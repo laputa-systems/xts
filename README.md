@@ -31,6 +31,27 @@ The selected grammar supports named imports, single aliases, identity functions,
 
 Offline archive tests use unscoped local packages, exact stable versions or bounded `>=a.b.c <x.y.z` ranges, SHA-256 and optional lock replay, refuse links and lifecycle scripts, and publish into a new node_modules directory only after validating the transitive graph. The installer writes `node_modules/.xts-lock.json` in the same rename as the packages. This XTS-specific array contains the reachable name, version and SHA-256 pins sorted by name. Replay validates the complete graph and archive digests. Registry access, updates and arbitrary untrusted archives remain outside this slice.
 
+## Use a local XSH build
+
+**XTS development, testing and qualification can proceed without waiting for an XSH release.** Build both tools from the same clean XSH checkout at the revision under test. Keep the pinned pair for comparison. After the initial bootstrap above, run this from XTS with `XSH_SRC` set to the absolute path of that checkout.
+
+```sh
+(
+  set -eu
+  git -C "$XSH_SRC" rev-parse HEAD
+  (cd "$XSH_SRC" && cargo dev build)
+  pair="$XSH_SRC/target/debug"
+  sha256sum "$pair/xsh" "$pair/xsht"
+  export PATH="$pair:$PATH" XSH_MODULE_PATH=.
+  xsht lint src dev tests bench
+  for profile in smoke conformance performance; do
+    xsh .work/tools/buildlib/buildlib.xsh check "$profile" --json
+  done
+)
+```
+
+This uses XSH’s default host build directory. Adjust `pair` if you override Cargo’s target directory. The subshell keeps the override local. Record the source commit, target, build command, binary hashes and results. For performance comparisons, build both revisions with matching optimized profiles and rerun the affected workloads. Keep the same correctness and performance gates for local builds. Updating the downloadable defaults in [tools.toml](tools.toml) is a separate step.
+
 ## Independent execution
 
 Use the macOS arm64 interim Bun release and the Microsoft 7.1.2 package pinned at 715a8bf8 in an isolated fixture environment. The reference profile verifies both executable digests, denies network access, supplies a print host, runs both artifacts and compares diagnostics with `bun check --no-script` and `tsc --noEmit`. Each oracle gets [minimal global declarations](tests/globals.d.ts) to satisfy its noLib prerequisites. XTS loads the ambient function declaration and models the two primitive types directly.
