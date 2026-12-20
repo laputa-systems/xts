@@ -58,7 +58,7 @@ while index < count {
   index += 1
 }
 
-print "resolve tests passed"
+
 
 let batch = resolver.resolve_relatives(
   files,
@@ -222,3 +222,31 @@ subpaths["node_modules/pkg/package.json"] = """{"exports":{"./feature":"./first.
 exit 53 unless resolver.resolve(subpaths, "main.ts", "pkg/feature").status == .Found
 exit 54 unless resolver.resolve(subpaths, "main.ts", "pkg/encoded").status == .Unsupported
 exit 55 unless resolver.resolve(subpaths, "main.ts", "pkg/pattern").status == .Unsupported
+
+var roots = files
+const manifest = "node_modules/pkg/package.json"
+roots[manifest] = """{"exports":"./index.ts"}"""
+exit 56 unless resolver.resolve(roots, "main.ts", "pkg") == package
+exit 57 unless resolver.resolve(roots, "main.ts", "pkg/private").status == .Missing
+roots[manifest] = """{"exports":{"import":{"require":"./not.ts"},"default":"./index.ts"}}"""
+exit 58 unless resolver.resolve(roots, "main.ts", "pkg") == package
+exit 59 unless resolver.resolve(roots, "main.ts", "pkg/private").status == .Missing
+roots[manifest] = """{"exports":{"import":{"default":"./first.ts"},"default":"./index.ts"}}"""
+let absent = resolver.resolve(roots, "main.ts", "pkg")
+exit 60 unless absent.status == .Missing and absent.trace == [manifest, "node_modules/pkg/first.ts"]
+let root_fixture = fs.tempdir()?
+root_fixture.mkdir(p"node_modules/pkg", parents: true)
+root_fixture.write(p"node_modules/pkg/package.json", roots.get(manifest) ?? "")
+root_fixture.write(p"node_modules/pkg/first.ts", "first")
+let found = resolver.siblings(root_fixture.host_path()?, [resolver.Request(importer: "main.ts", specifier: "pkg")])?
+exit 61 unless found.probes == absent.trace and (found.files.get("node_modules/pkg/first.ts") ?? "") == "first"
+root_fixture.close()
+roots[manifest] = """{"exports":{"default":"./index.ts","import":"./first.ts"}}"""
+exit 62 unless resolver.resolve(roots, "main.ts", "pkg") == package
+roots[manifest] = """{"exports":{".":"./index.ts","import":"./first.ts"}}"""
+exit 63 unless resolver.resolve(roots, "main.ts", "pkg").status == .Unsupported
+roots[manifest] = """{"exports":{".":"./index.ts",".":"./other.ts"}}"""
+exit 64 unless resolver.resolve(roots, "main.ts", "pkg").status == .Unsupported
+roots[manifest] = """{"exports":{"import":{"default":42},"default":"./index.ts"}}"""
+exit 65 unless resolver.resolve(roots, "main.ts", "pkg").status == .Unsupported
+print "resolve tests passed"

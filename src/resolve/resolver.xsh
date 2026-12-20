@@ -181,18 +181,44 @@ pure target(text: Str, section: Str, key: Str) -> Target {
   guard let value = json.decode(normalized) else { return Target("", Unsupported) }
   guard let fields = value.require(Map[Any]) else { return Target("", Unsupported) }
   return Target("", Missing) when section not in fields
+  let root = Span(start: skip_space(normalized, 0), end: normalized.byte_len())
+  let section_span = field(normalized, root, section)
+  return Target("", Unsupported) when section_span.end == 0
+  if section == "exports" and char(normalized, section_span.start) == "\"" {
+    return Target("", Missing) unless key == "."
+    return select_target(normalized, section_span)
+  }
   guard let entries = (fields.get(section) ?? null).require(Map[Any]) else { return Target("", Unsupported) }
+  if section == "exports" {
+    var conditions = false
+    var subpaths = false
+    for name in entries.keys() {
+      if name.starts_with(".") { subpaths = true } else { conditions = true }
+    }
+    return Target("", Unsupported) when conditions and subpaths
+    if conditions {
+      return Target("", Missing) unless key == "."
+      return select_target(normalized, section_span)
+    }
+  }
   if key not in entries {
     for pattern in entries.keys() {
       return Target("", Unsupported) when "*" in pattern
     }
     return Target("", Missing)
   }
-  let entry = entries.get(key) ?? null
-  if let Ok(s) = entry.require(Str) { return Target(s, Found) }
-  let root = Span(start: skip_space(normalized, 0), end: normalized.byte_len())
-  let section_span = field(normalized, root, section)
-  let entry_span = field(normalized, section_span, key)
+  select_target(normalized, field(normalized, section_span, key))
+}
+
+pure select_target(normalized: Str, entry_span: Span) -> Target {
+  return Target("", Unsupported) when entry_span.end == 0
+  if char(normalized, entry_span.start) == "\"" {
+    guard let value = json.decode(normalized.byte_slice(entry_span.start, entry_span.end - entry_span.start)) else {
+      return Target("", Unsupported)
+    }
+    guard let selected = value.require(Str) else { return Target("", Unsupported) }
+    return Target(selected, Found)
+  }
   return Target("", Unsupported) unless char(normalized, entry_span.start) == "{"
   return Target("", Unsupported) unless unique_fields(normalized, entry_span)
   var i = skip_space(normalized, entry_span.start + 1)
@@ -204,11 +230,8 @@ pure target(text: Str, section: Str, key: Str) -> Target {
     guard let key_value = json.decode(raw_key) else { return Target("", Unsupported) }
     guard let condition = key_value.require(Str) else { return Target("", Unsupported) }
     if condition in ["import", "default"] {
-      guard let selected_value = json.decode(normalized.byte_slice(start, end_value - start)) else {
-        return Target("", Unsupported)
-      }
-      guard let selected = selected_value.require(Str) else { return Target("", Unsupported) }
-      return Target(selected, Found)
+      let result = select_target(normalized, Span(start:, end: end_value))
+      return result unless result.status == Missing
     }
 
     i = skip_space(normalized, end_value)
