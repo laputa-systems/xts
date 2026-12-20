@@ -23,6 +23,15 @@ export type Fields = {payload: Str, recursive: Str, exported: Bool}
 ## A required named property with one type reference.
 export type Property = {name: Str, target: TypeRef}
 
+## An ambient signature may name a qualified generic or return a property list.
+export enum SignatureType { NamedType(List[Str], List[SignatureType]), ObjectType(List[Property]) }
+
+## A parameter in an ambient function declaration.
+export type Parameter = {name: Str, optional: Bool, target: SignatureType}
+
+## Function declarations retain source order for type parameters and arguments.
+export type Signature = {exported: Bool, type_parameters: List[Str], parameters: List[Parameter], result: SignatureType}
+
 ## Interface members in declaration order and the visibility of their containing type.
 export type Shape = {properties: List[Property], exported: Bool}
 
@@ -36,7 +45,7 @@ export type Variable = {binding: VariableKind, exported: Bool, targets: List[Typ
 export enum TypeClause { NamedImport, NamedExport, StarExport }
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import, SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, Constant(Call), Print, Declare, Ambient(Variable), Interface(Shape), Generic(Fields) }
+export enum Kind { Identity, Import, SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, Constant(Call), Print, Declare(Signature), Ambient(Variable), Interface(Shape), Generic(Fields) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }

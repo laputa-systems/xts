@@ -2,6 +2,7 @@ use src.core.model
 use src.parser.parser
 
 const source = "export function identity<T>(x: T): T { return x; }\nimport { identity } from \"./lib\";\nconst result: number = identity(42);\nprint(result);\ndeclare function print(x: number): void;"
+const signature_text = "import type { App } from 'kit'; export declare function plugin<T, U>(x: T, options?: U): Legacy.App<{ docs: T }, U>; export declare function make(): Legacy.Options;"
 
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text:))
@@ -21,7 +22,24 @@ assert parsed.statements[0] == model.Statement(
 assert parsed.statements[1].name == "identity" and parsed.statements[1].specifier == "./lib"
 assert parsed.statements[2].name == "result" and parsed.statements[2].kind == model.Constant(model.Call(site: model.Span(start: 91, end: 97), targets: [model.TypeRef(name: "number", argument: "")], path: [])) and parsed.statements[2].value == "42" and parsed.statements[2].specifier == "identity"
 assert parsed.statements[3].kind == .Print and parsed.statements[3].name == "result"
-assert parsed.statements[4].kind == .Declare and parsed.statements[4].value == "x" and parsed.statements[4].annotation == "number"
+let input = model.Parameter("x", false, .NamedType(["number"], []))
+assert parsed.statements[4].kind == .Declare(model.Signature(exported: false, type_parameters: [], parameters: [input], result: .NamedType(["void"], [])))
+
+let signatures = parser.parse(model.Source(id: model.FileId(5), name: "index.d.ts", text: signature_text))
+assert signatures.diagnostics.is_empty() and signatures.statements.len() == 3
+if let .Declare(plugin) = signatures.statements[1].kind {
+  assert plugin.exported and plugin.type_parameters == ["T", "U"]
+  assert plugin.parameters == [model.Parameter("x", false, .NamedType(["T"], [])), model.Parameter("options", true, .NamedType(["U"], []))]
+  let shape = model.ObjectType([model.Property("docs", model.TypeRef(name: "T", argument: ""))])
+  assert plugin.result == .NamedType(["Legacy", "App"], [shape, .NamedType(["U"], [])])
+} else { exit 1 }
+if let .Declare(make) = signatures.statements[2].kind {
+  assert make.parameters.is_empty() and make.result == .NamedType(["Legacy", "Options"], [])
+} else { exit 1 }
+for malformed_signature in ["declare function f(,): void;", "declare function f(x?: ): number;", "declare function f(): App<>;", "declare function f(): NS.;"] {
+  let invalid_signature = parse(malformed_signature)
+  assert invalid_signature.statements.is_empty() and ! invalid_signature.diagnostics.is_empty()
+}
 let renamed = parse("export function copy<U>(item: U): U { return item; }\nconst answer: string = copy(\"é\");")
 assert renamed.diagnostics.is_empty() and renamed.statements[0].name == "copy" and renamed.statements[1].value == "\"é\""
 assert renamed.statements[1].span.end == renamed.source.text.byte_len()

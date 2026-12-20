@@ -119,6 +119,96 @@ pure annotation_list(state: scanner.Cursor) -> Annotation {
   Annotation(cursor: s, targets:)
 }
 
+type Members = {cursor: scanner.Cursor, properties: List[model.Property]}
+
+pure members(state: scanner.Cursor) -> Members {
+  var s = expect(state, "{")
+  let properties = collect {
+    while s.diagnostics.is_empty() and s.text != "}" {
+      let field = s.text
+      let target = reference(expect(name_token(s), ":"))
+      yield model.Property(field, target.ref)
+      s = target.cursor
+      if s.text in [";", ","] and s.diagnostics.is_empty() {
+        s = scanner.scan(s)
+      } else if s.text != "}" and ! s.newline {
+        s = reject(s, false)
+      }
+    }
+  }
+  Members(s, properties)
+}
+
+type ParsedType = {cursor: scanner.Cursor, target: model.SignatureType}
+
+pure signature_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+  if depth >= 48 or ! state.diagnostics.is_empty() {
+    return ParsedType(reject(state, false), .ObjectType([]))
+  }
+  if state.text == "{" {
+    let shape = members(state)
+    return ParsedType(expect(shape.cursor, "}"), .ObjectType(shape.properties))
+  }
+  if state.text == "void" { return ParsedType(expect(state, "void"), .NamedType(["void"], [])) }
+  var path = [state.text]
+  var s = name_token(state)
+  while s.text == "." and s.diagnostics.is_empty() {
+    s = expect(s, ".")
+    path += [s.text]
+    s = name_token(s)
+  }
+  let arguments = collect {
+    if s.text == "<" {
+      s = expect(s, "<")
+      while s.diagnostics.is_empty() {
+        let nested = signature_type(s, depth + 1)
+        yield nested.target
+        s = nested.cursor
+        break when s.text != ","
+        s = expect(s, ",")
+        break when s.text == ">"
+      }
+      s = expect(s, ">")
+    }
+  }
+  ParsedType(s, .NamedType(path, arguments))
+}
+
+type ParsedSignature = {cursor: scanner.Cursor, signature: model.Signature}
+
+pure function_signature(state: scanner.Cursor, exported: Bool) -> ParsedSignature {
+  var s = state
+  let type_parameters = collect {
+    if s.text == "<" {
+      s = expect(s, "<")
+      while s.diagnostics.is_empty() {
+        yield s.text
+        s = name_token(s)
+        break when s.text != ","
+        s = expect(s, ",")
+        break when s.text == ">"
+      }
+      s = expect(s, ">")
+    }
+  }
+  s = expect(s, "(")
+  let parameters = collect {
+    while s.diagnostics.is_empty() and s.text != ")" {
+      let name = s.text
+      s = name_token(s)
+      let optional = s.text == "?"
+      if optional { s = expect(s, "?") }
+      let input = signature_type(expect(s, ":"), 0)
+      yield model.Parameter(name, optional, input.target)
+      s = input.cursor
+      break when s.text != ","
+      s = expect(s, ",")
+    }
+  }
+  let output = signature_type(expect(expect(s, ")"), ":"), 0)
+  ParsedSignature(cursor: output.cursor, signature: model.Signature(exported:, type_parameters:, parameters:, result: output.target))
+}
+
 type Specifier = {name: Str, original: Str, kind: model.Kind}
 
 pure type_modifier(state: scanner.Cursor) -> Bool {
@@ -158,15 +248,12 @@ export pure parse(source: model.Source) -> model.Parsed {
         let target = annotation_list(expect(name_token(s), ":"))
         kind = .Ambient(model.Variable(binding:, exported: exporting, targets: target.targets))
         s = target.cursor
-      } else if ! exporting {
-        kind = .Declare
+      } else if s.text == "function" {
         s = expect(s, "function")
         name = s.text
-        s = expect(name_token(s), "(")
-        value = s.text
-        s = expect(name_token(s), ":")
-        annotation = s.text
-        s = expect(expect(expect(name_token(s), ")"), ":"), "void")
+        let parsed = function_signature(name_token(s), exporting)
+        kind = .Declare(parsed.signature)
+        s = parsed.cursor
       } else {
         s = reject(s, false)
       }
@@ -190,20 +277,9 @@ export pure parse(source: model.Source) -> model.Parsed {
         annotation = s.text
         s = expect(name_token(s), ">")
       }
-      s = expect(s, "{")
-      let properties = collect {
-        while s.diagnostics.is_empty() and s.text != "}" {
-          let field = s.text
-          let target = reference(expect(name_token(s), ":"))
-          yield model.Property(field, target.ref)
-          s = target.cursor
-          if s.text in [";", ","] and s.diagnostics.is_empty() {
-            s = scanner.scan(s)
-          } else if s.text != "}" and ! s.newline {
-            s = reject(s, false)
-          }
-        }
-      }
+      let shape = members(s)
+      let properties = shape.properties
+      s = shape.cursor
       if annotation == "" {
         if properties.is_empty() { s = reject(s, false) }
         kind = .Interface(model.Shape(properties, exporting))

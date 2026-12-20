@@ -34,7 +34,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var previous_column = 0
   return Err(ParseErrors) when ! file.diagnostics.is_empty()
   for stmt in file.statements {
-    continue when stmt.kind == .Declare or (linked and stmt.kind == .Import)
+    continue when stmt.kind is .Declare(_) or (linked and stmt.kind == .Import)
     continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_)
     continue when stmt.kind is .Ambient(_) or stmt.kind is .TypeOnly(_)
     let {name, value, specifier: spec, ..} = stmt

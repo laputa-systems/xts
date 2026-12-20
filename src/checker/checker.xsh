@@ -206,6 +206,18 @@ pure build_arena(entry: model.Parsed) -> Result[edits.Arena, Checked] {
   Ok(edits.Arena(source: entry.source, nodes:, labels:, ids:, field_names:, annotations:))
 }
 
+pure output_parameter(kind: model.Kind) -> Str? {
+  if let .Declare(signature) = kind {
+    return null when signature.exported or ! signature.type_parameters.is_empty()
+    return null unless signature.parameters.len() == 1 and signature.result == .NamedType(["void"], [])
+    let input = signature.parameters[0]
+    return null when input.optional
+    return "number" when input.target == .NamedType(["number"], [])
+    return "string" when input.target == .NamedType(["string"], [])
+  }
+  null
+}
+
 pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.Parsed, previous: edits.Snapshot?) -> Checked {
   let file = entry.source.id
   let start = model.Span(start: 0, end: 0)
@@ -216,11 +228,11 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
 
   if ! ambient.statements.is_empty() {
     let declaration = ambient.statements[0]
-    if declaration.kind != .Declare or declaration.annotation not in ["number", "string"] {
+    guard let parameter = output_parameter(declaration.kind) else {
       return unsupported(ambient.source.id, declaration.span, "Unsupported ambient declaration")
     }
 
-    if declaration.name == "print" { print_type = declaration.annotation }
+    if declaration.name == "print" { print_type = parameter }
   }
 
   var exports: Map[List[Str]] = {}
