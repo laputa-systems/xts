@@ -1,0 +1,352 @@
+{
+  "source": {
+    "repository": "oxc-project/tsrs",
+    "commit": "6afe14935b68a2d61e71cbeb7307605a4590d003",
+    "truncated": false,
+    "tree_entries": 4773
+  },
+  "features": [
+    {
+      "id": "tsrs_api",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_api/Cargo.toml"
+    },
+    {
+      "id": "tsrs_api_codec",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_api_codec/Cargo.toml"
+    },
+    {
+      "id": "tsrs_api_transport",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_api_transport/Cargo.toml"
+    },
+    {
+      "id": "tsrs_ast",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_ast/Cargo.toml"
+    },
+    {
+      "id": "tsrs_astnav",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_astnav/Cargo.toml"
+    },
+    {
+      "id": "tsrs_bench",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_bench/Cargo.toml"
+    },
+    {
+      "id": "tsrs_binder",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_binder/Cargo.toml"
+    },
+    {
+      "id": "tsrs_checker",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_checker/Cargo.toml"
+    },
+    {
+      "id": "tsrs_cli",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_cli/Cargo.toml"
+    },
+    {
+      "id": "tsrs_compiler",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_compiler/Cargo.toml"
+    },
+    {
+      "id": "tsrs_contentmapper",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_contentmapper/Cargo.toml"
+    },
+    {
+      "id": "tsrs_contentmappertest",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_contentmappertest/Cargo.toml"
+    },
+    {
+      "id": "tsrs_core",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_core/Cargo.toml"
+    },
+    {
+      "id": "tsrs_declarations",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_declarations/Cargo.toml"
+    },
+    {
+      "id": "tsrs_diagnostics",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_diagnostics/Cargo.toml"
+    },
+    {
+      "id": "tsrs_execute",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_execute/Cargo.toml"
+    },
+    {
+      "id": "tsrs_fswatch",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_fswatch/Cargo.toml"
+    },
+    {
+      "id": "tsrs_incremental",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_incremental/Cargo.toml"
+    },
+    {
+      "id": "tsrs_ipc",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_ipc/Cargo.toml"
+    },
+    {
+      "id": "tsrs_lint",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_lint/Cargo.toml"
+    },
+    {
+      "id": "tsrs_ls",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_ls/Cargo.toml"
+    },
+    {
+      "id": "tsrs_lsp",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_lsp/Cargo.toml"
+    },
+    {
+      "id": "tsrs_lsproto",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_lsproto/Cargo.toml"
+    },
+    {
+      "id": "tsrs_module",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_module/Cargo.toml"
+    },
+    {
+      "id": "tsrs_modulespecifiers",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_modulespecifiers/Cargo.toml"
+    },
+    {
+      "id": "tsrs_parser",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_parser/Cargo.toml"
+    },
+    {
+      "id": "tsrs_printer",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_printer/Cargo.toml"
+    },
+    {
+      "id": "tsrs_project",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_project/Cargo.toml"
+    },
+    {
+      "id": "tsrs_projectutil",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_projectutil/Cargo.toml"
+    },
+    {
+      "id": "tsrs_pseudochecker",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_pseudochecker/Cargo.toml"
+    },
+    {
+      "id": "tsrs_scanner",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_scanner/Cargo.toml"
+    },
+    {
+      "id": "tsrs_sourcemap",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_sourcemap/Cargo.toml"
+    },
+    {
+      "id": "tsrs_spanmap",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_spanmap/Cargo.toml"
+    },
+    {
+      "id": "tsrs_testrunner",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_testrunner/Cargo.toml"
+    },
+    {
+      "id": "tsrs_transformers",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_transformers/Cargo.toml"
+    },
+    {
+      "id": "tsrs_tsoptions",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_tsoptions/Cargo.toml"
+    },
+    {
+      "id": "tsrs_vfs",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_vfs/Cargo.toml"
+    },
+    {
+      "id": "tsrs_wasm",
+      "owner": "unassigned",
+      "stage": "reference-inventory",
+      "oracle": "tsrs",
+      "test_count": null,
+      "applicability": "unreviewed",
+      "path": "crates/tsrs_wasm/Cargo.toml"
+    }
+  ]
+}
