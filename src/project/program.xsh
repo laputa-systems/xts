@@ -101,9 +101,16 @@ pure begin(files: Map[Str], prior: List[model.Parsed] = []) -> Graph {
 pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[model.Parsed] = []) -> Result[Graph, ResultSet] {
   var graph = current
   for i in range(current.cursor, current.sources.len()) {
-    let file = current.sources[i]
+    var file = current.sources[i]
     return Err(failed(file.diagnostics)) unless file.diagnostics.is_empty()
+    if operation == .Bundle {
+      file.statements = [stmt for stmt in file.statements if ! (stmt.kind is .TypeOnly(_))]
+      graph.sources[i] = file
+    }
     for stmt in file.statements {
+      if stmt.kind is .TypeOnly(_) {
+        return Err(problem(file.source.id, stmt.span, "unsupported", "Type-only binding resolution is unsupported"))
+      }
       if stmt.kind == .SideEffectImport or stmt.kind == .ModuleMarker {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Unsupported module evaluation"))
       }

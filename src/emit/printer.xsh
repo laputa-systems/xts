@@ -36,7 +36,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   for stmt in file.statements {
     continue when stmt.kind == .Declare or (linked and stmt.kind == .Import)
     continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_)
-    continue when stmt.kind is .Ambient(_)
+    continue when stmt.kind is .Ambient(_) or stmt.kind is .TypeOnly(_)
     let {name, value, specifier: spec, ..} = stmt
     var code = ""
     if stmt.kind == .Identity {

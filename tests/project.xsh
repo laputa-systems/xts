@@ -162,4 +162,17 @@ for op in [program.Bundle, program.CheckedEmit] {
   let blocked = program.compile(effects, op)
   assert blocked.diagnostics[0].category == .Unsupported and blocked.bundle == "" and blocked.artifacts.is_empty()
 }
+const erased: Map[Str] = {
+  "main.ts": "import type { A } from 'missing';\nexport type { B } from 'other';\nexport type * from 'third';\nimport { type C, type as answer } from './lib';\nprint(answer);",
+  "lib.ts": "export { type D } from 'missing'; export const type = 42;",
+  "tsconfig.json": """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}""",
+}
+let erased_js = program.compile(erased, .Emit)
+assert erased_js.diagnostics.is_empty()
+assert erased_js.artifacts[0].output.code == "import { type as answer } from \"./lib.js\";\nprint(answer);"
+assert erased_js.artifacts[0].output.mappings == "AAGA;AACA"
+assert erased_js.artifacts[1].output.code == "export const type = 42;"
+let erased_bundle = program.compile(erased, .Bundle)
+assert erased_bundle.diagnostics.is_empty() and erased_bundle.bundle == "const m1_0 = 42;\nprint(m1_0);\n"
+assert program.compile(erased, .CheckedBundle).diagnostics[0].category == .Unsupported
 print "project passed"

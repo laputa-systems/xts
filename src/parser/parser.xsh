@@ -119,7 +119,17 @@ pure annotation_list(state: scanner.Cursor) -> Annotation {
   Annotation(cursor: s, targets:)
 }
 
-type Specifier = {name: Str, original: Str}
+type Specifier = {name: Str, original: Str, kind: model.Kind}
+
+pure type_modifier(state: scanner.Cursor) -> Bool {
+  return false unless state.text == "type"
+  let next = scanner.scan(state)
+  return false unless next.kind == .Word
+  return true unless next.text == "as"
+  let alias = scanner.scan(next)
+  return true when alias.text in [",", "}"]
+  alias.text == "as" and scanner.scan(alias).kind == .Word
+}
 
 ## Parse complete statements atomically. Named imports share their statement span.
 export pure parse(source: model.Source) -> model.Parsed {
@@ -209,7 +219,7 @@ export pure parse(source: model.Source) -> model.Parsed {
       }
 
       terminator = "}"
-    } else if exporting and s.text != "{" and s.text != "*" {
+    } else if exporting and s.text not in ["{", "*", "type"] {
       s = expect(s, "function")
       name = s.text
       s = expect(name_token(s), "<")
@@ -231,11 +241,14 @@ export pure parse(source: model.Source) -> model.Parsed {
         s = expect(s, "import")
       }
 
-      if ! exporting and s.kind == .Quoted {
+      let erased = s.text == "type"
+      if erased { s = expect(s, "type") }
+      if ! exporting and ! erased and s.kind == .Quoted {
         kind = .SideEffectImport
         name = ""
       } else if exporting and s.text == "*" {
         kind = .ExportAll
+        if erased { kind = .TypeOnly(.StarExport) }
         name = ""
         s = expect(s, "*")
         if s.text == "as" {
@@ -245,12 +258,22 @@ export pure parse(source: model.Source) -> model.Parsed {
         }
       } else {
         s = expect(s, "{")
-        if exporting and s.text == "}" {
+        if exporting and ! erased and s.text == "}" {
           kind = .ModuleMarker
           name = ""
         }
         bindings = collect {
           while s.diagnostics.is_empty() and kind != .ModuleMarker {
+            var binding_kind = kind
+            let modifier = type_modifier(s)
+            if modifier {
+              if erased { s = reject(s, false) }
+              s = expect(s, "type")
+            }
+            if erased or modifier {
+              binding_kind = .TypeOnly(.NamedImport)
+              if exporting { binding_kind = .TypeOnly(.NamedExport) }
+            }
             var local = s.text
             var original = ""
             s = name_token(s)
@@ -262,7 +285,7 @@ export pure parse(source: model.Source) -> model.Parsed {
             }
 
             if exporting and original == "" { original = local }
-            yield Specifier(name: local, original:)
+            yield Specifier(name: local, original:, kind: binding_kind)
             break when s.text != "," or ! s.diagnostics.is_empty()
             s = scanner.scan(s)
             break when s.text == "}"
@@ -332,7 +355,7 @@ export pure parse(source: model.Source) -> model.Parsed {
       statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:)]
     } else {
       for binding in bindings {
-        statements += [model.Statement(kind:, span:, name: binding.name, annotation:, value: binding.original, specifier:)]
+        statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:)]
       }
     }
   }

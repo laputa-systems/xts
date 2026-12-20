@@ -32,8 +32,11 @@ export enum VariableKind { Var, Let, Const }
 ## Ambient declarations retain their visibility and ordered type alternatives.
 export type Variable = {binding: VariableKind, exported: Bool, targets: List[TypeRef]}
 
+## Explicit type-only bindings carry no runtime module dependency.
+export enum TypeClause { NamedImport, NamedExport, StarExport }
+
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import, SideEffectImport, ModuleMarker, Reexport, ExportAll, ExportInteger, Constant(Call), Print, Declare, Ambient(Variable), Interface(Shape), Generic(Fields) }
+export enum Kind { Identity, Import, SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, Constant(Call), Print, Declare, Ambient(Variable), Interface(Shape), Generic(Fields) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }
