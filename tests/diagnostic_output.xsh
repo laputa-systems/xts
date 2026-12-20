@@ -2,7 +2,7 @@
 use src.core.model
 
 ## Inputs chosen before the implementation was extended.
-export const cases = ["development/valid", "development/invalid", "heldout/cycle", "heldout/union", "development/project", "development/project_invalid", "heldout/malformed"]
+export const cases = ["development/valid", "development/invalid", "heldout/cycle", "heldout/union", "development/project", "development/project_invalid", "heldout/malformed", "heldout/property_mismatch", "heldout/missing_property", "heldout/assignment_union"]
 
 ## Render the known single-source LF fixtures using UTF-16 columns.
 export pure render(filename: Path, source: Str, diagnostics: List[model.Diagnostic]) -> Str {
