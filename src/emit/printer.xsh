@@ -35,7 +35,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   return Err(ParseErrors) when ! file.diagnostics.is_empty()
   for stmt in file.statements {
     continue when stmt.kind == .Declare or (linked and stmt.kind == .Import)
-    continue when stmt.kind is .Generic(_)
+    continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_)
     continue when stmt.kind is .Ambient(_)
     let {name, value, specifier: spec, ..} = stmt
     var code = ""
@@ -56,7 +56,8 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       if spec.starts_with("./") and ! spec.ends_with(".js") { target += ".js" }
       code = keyword + " { " + binding + " } from \"" + target + "\";"
     } else if stmt.kind is .Constant(_) {
-      code = f"const {name} = {spec}({value});"
+      let expression = if spec == "" { value } else { f"{spec}({value})" }
+      code = f"const {name} = {expression};"
     } else if stmt.kind == .Print {
       code = f"print({name});"
     } else {

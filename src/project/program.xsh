@@ -155,7 +155,7 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation) -> ResultSet {
   let id = entry.source.id
   var libraries: Map[model.Parsed] = {}
   if operation != .Emit {
-    if entry.statements.is_empty() or entry.statements[0].kind != .Import {
+    if operation != .Check and (entry.statements.is_empty() or entry.statements[0].kind != .Import) {
       return problem(id, start, "unsupported", "Expected an entry import")
     }
     if graph.integers and operation == .Bundle {
@@ -172,7 +172,7 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation) -> ResultSet {
     }
   }
   if checks(operation) {
-    if "ambient.d.ts" not in files {
+    if "ambient.d.ts" not in files and ! libraries.is_empty() {
       return problem(model.FileId(sources.len()), start, "TS6053", "File 'ambient.d.ts' not found.")
     }
 

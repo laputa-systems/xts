@@ -1,7 +1,6 @@
-use src.core.model
 use src.project.program
 
-const cases = ["development/valid", "development/invalid", "heldout/cycle", "heldout/union", "development/project", "development/project_invalid", "heldout/malformed"]
+use tests.diagnostic_output
 
 let linux = args.len() == 3
 guard args.len() == 2 or linux else {
@@ -19,29 +18,12 @@ if linux {
   exit 1 unless hash.sha256(tsc)?.hex() == "e3da09cd5f0df936cc6d15af4ec891be4cddcfe1787d4657afd576847cf45d29"
 }
 
-pure render(root: Path, source: Str, diagnostics: List[model.Diagnostic]) -> Str {
-  var text = ""
-  for item in diagnostics {
-    return "invalid diagnostic" unless item.file == model.FileId(0) and item.category in [model.Syntax, model.Semantic]
-    return "invalid diagnostic" unless item.span.start >= 0 and item.span.end >= item.span.start and item.span.end <= source.byte_len()
-    let before = source.byte_slice(0, item.span.start)
-    let lines = before.split("\n")
-    var column = 1
-    for index in range(lines[-1].byte_len()) {
-      let b = lines[-1].byte_at(index) ?? -1
-      if b >= 240 { column += 2 } else if b < 128 or b >= 192 { column += 1 }
-    }
-    text += f"{root}/main.ts({lines.len()},{column}): error {item.code}: {item.message}\n"
-  }
-  text
-}
-
 pure matches(expected: Str, actual: Str, status_matches: Bool) -> Bool {
   status_matches and actual == expected
 }
 var passed = 0
 var unsupported = 0
-for name in cases {
+for name in diagnostic_output.cases {
   let root = fp"tests/oracles/{name}"
   let project = name in ["development/project", "development/project_invalid", "heldout/malformed"]
   let config = if project { fp"{root}/oracle.json" } else { fp"{root}/tsconfig.json" }
@@ -72,7 +54,7 @@ for name in cases {
     print f"{name}: unsupported"
   } else if (negative and native.status.exited_with(1) and actual == codes) or (!negative and native.status.ok and actual == codes) {
     let source = fp"{root}/main.ts".read_text()?
-    exit 1 unless render(root, source, checked.diagnostics) == expected
+    exit 1 unless diagnostic_output.render(fp"{root}/main.ts", source, checked.diagnostics) == expected
     passed += 1
     print f"{name}: pass"
   } else {
@@ -85,4 +67,5 @@ exit 1 unless matches(golden, golden, true)
 exit 1 when matches(golden, "", true)
 exit 1 when matches(golden, golden, false)
 exit 1 when matches(golden, golden.replace("TS2322", with: "TS2307"), true)
-print f"result: {passed}/7 pass, {unsupported} unsupported, 0 failed"
+print f"result: {passed}/{diagnostic_output.cases.len()} pass, {unsupported} unsupported, 0 failed"
+exit 1 unless passed == diagnostic_output.cases.len()

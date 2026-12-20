@@ -1,5 +1,8 @@
 use src.core.model
 use src.project.program
+use tests.diagnostic_output
+
+const fixture = p"tests/oracles/relations.ts"
 
 var files: Map[Str] = {
   name: fp"tests/project/{name}".read_text()?
@@ -55,7 +58,6 @@ for item in recursive.diagnostics {
 }
 files["main.ts"] = files.get("main.ts")?.replace("Source<number>", with: "Source<string>")
 exit 16 unless program.compile(files, .Check).diagnostics[0].span.start == 186
-print "project passed"
 
 var multiple: Map[Str] = {
   name: fp"tests/multiple/{name}".read_text()?
@@ -86,3 +88,17 @@ let absent = program.compile(cycle, .Bundle)
 exit 26 unless absent.bundle == "" and absent.diagnostics[0].file == model.FileId(2) and absent.diagnostics[0].code == "TS2307"
 cycle["right.ts"] = "export { answer as same } from './left';"
 exit 27 unless program.compile(cycle, .Bundle).diagnostics[0].category == .Unsupported
+
+for name in diagnostic_output.cases {
+  let root = fp"tests/oracles/{name}"
+  let checked = program.directory(root, .Check)?
+  let path = fp"{root}/main.ts"
+  let actual = diagnostic_output.render(path, path.read_text()?, checked.diagnostics)
+  exit 28 unless actual == fp"{root}/expected".read_text()?
+}
+let text = fixture.read_text()?
+let ordered = program.compile({"main.ts": text}, .Check)
+exit 29 unless diagnostic_output.render(fixture, text, ordered.diagnostics) == p"tests/oracles/relations.expected".read_text()?
+let plain = program.compile({"main.ts": "interface Box { item: number } declare const box: Box; const x: number = box.item;"}, .Emit)
+exit 30 unless plain.artifacts[0].output.code == "const x = box.item;"
+print "project passed"

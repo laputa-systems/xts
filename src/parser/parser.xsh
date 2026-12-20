@@ -103,6 +103,22 @@ pure reference(state: scanner.Cursor) -> Reference {
   Reference(cursor: s, ref: model.TypeRef(name: state.text, argument:))
 }
 
+type Annotation = {cursor: scanner.Cursor, targets: List[model.TypeRef]}
+
+pure annotation_list(state: scanner.Cursor) -> Annotation {
+  var s = state
+  let targets = collect {
+    while s.diagnostics.is_empty() {
+      let target = reference(s)
+      yield target.ref
+      s = target.cursor
+      break when s.text != "|"
+      s = expect(s, "|")
+    }
+  }
+  Annotation(cursor: s, targets:)
+}
+
 ## Parse complete statements atomically. Named imports share their statement span.
 export pure parse(source: model.Source) -> model.Parsed {
   var statements: List[model.Statement] = []
@@ -125,7 +141,9 @@ export pure parse(source: model.Source) -> model.Parsed {
       value = s.text
       if s.kind != .Integer or rx"^0[0-9]".matches(value) {
         s = reject(s, false)
-      } else if s.diagnostics.is_empty() { s = scanner.scan(s) }
+      } else if s.diagnostics.is_empty() {
+        s = scanner.scan(s)
+      }
     } else if exporting and s.text != "{" {
       s = expect(s, "function")
       names[0] = s.text
@@ -147,6 +165,7 @@ export pure parse(source: model.Source) -> model.Parsed {
         kind = .Import
         s = expect(s, "import")
       }
+
       s = expect(s, "{")
       names = collect {
         while s.diagnostics.is_empty() {
@@ -176,41 +195,57 @@ export pure parse(source: model.Source) -> model.Parsed {
     } else if s.text == "interface" {
       s = expect(s, "interface")
       names[0] = s.text
-      s = expect(name_token(s), "<")
-      annotation = s.text
-      s = expect(expect(name_token(s), ">"), "{")
-      let payload = s.text
-      s = expect(name_token(s), ":")
-      if s.text != annotation { s = reject(s, false) }
-      s = expect(name_token(s), ";")
-      let recursive = s.text
-      s = expect(name_token(s), ":")
-      let next = reference(s)
-      s = next.cursor
-      if next.ref != model.TypeRef(name: names[0], argument: annotation) or payload == recursive {
-        s = reject(s, false)
+      s = name_token(s)
+      if s.text == "{" {
+        s = expect(s, "{")
+        let properties = collect {
+          while s.diagnostics.is_empty() and s.text != "}" {
+            let field = s.text
+            let target = reference(expect(name_token(s), ":"))
+            yield model.Property(field, target.ref)
+            s = target.cursor
+            if s.text != "}" { s = expect(s, ";") }
+          }
+        }
+        if properties.is_empty() { s = reject(s, false) }
+        kind = .Interface(properties)
+      } else {
+        s = expect(s, "<")
+        annotation = s.text
+        s = expect(expect(name_token(s), ">"), "{")
+        let payload = s.text
+        s = expect(name_token(s), ":")
+        if s.text != annotation { s = reject(s, false) }
+        s = expect(name_token(s), ";")
+        let recursive = s.text
+        s = expect(name_token(s), ":")
+        let next = reference(s)
+        s = next.cursor
+        if next.ref != model.TypeRef(name: names[0], argument: annotation) or payload == recursive {
+          s = reject(s, false)
+        }
+
+        if s.text == ";" { s = expect(s, ";") }
+        kind = .Generic(model.Fields(payload:, recursive:))
       }
 
-      if s.text == ";" { s = expect(s, ";") }
-      kind = .Generic(model.Fields(payload:, recursive:))
       terminator = "}"
     } else if s.text == "const" {
       s = expect(s, "const")
       let site = model.Span(start: s.start, end: s.end)
       names[0] = s.text
       s = expect(name_token(s), ":")
-      let targets = collect {
-        while s.diagnostics.is_empty() {
-          let target = reference(s)
-          yield target.ref
-          s = target.cursor
-          break when s.text != "|"
-          s = expect(s, "|")
+      let types = annotation_list(s)
+      let targets = types.targets
+      s = expect(types.cursor, "=")
+      if s.kind == .Word and s.diagnostics.is_empty() {
+        let after = name_token(s)
+        if after.text == "(" {
+          specifier = s.text
+          s = expect(after, "(")
         }
       }
-      s = expect(s, "=")
-      specifier = s.text
-      s = expect(name_token(s), "(")
+
       var path = []
       value = s.text
       if s.kind == .Word {
@@ -223,12 +258,13 @@ export pure parse(source: model.Source) -> model.Parsed {
         }
 
         value = path.join(".")
-        s = expect(s, ")")
       } else if s.kind == .Quoted or (s.kind == .Integer and ! rx"^0[0-9]".matches(value)) {
-        if s.diagnostics.is_empty() { s = expect(scanner.scan(s), ")") }
+        if s.diagnostics.is_empty() { s = scanner.scan(s) }
       } else {
-        s = reject(s, s.text == ";" or s.kind == .End)
+        s = reject(s, specifier != "" and (s.text == ";" or s.kind == .End))
       }
+
+      if specifier != "" { s = expect(s, ")") }
 
       kind = .Constant(model.Call(site:, targets:, path:))
     } else if s.text == "print" {
@@ -241,8 +277,8 @@ export pure parse(source: model.Source) -> model.Parsed {
       if s.text == "const" {
         s = expect(s, "const")
         names[0] = s.text
-        let target = reference(expect(name_token(s), ":"))
-        kind = .Ambient(target.ref)
+        let target = annotation_list(expect(name_token(s), ":"))
+        kind = .Ambient(target.targets)
         s = target.cursor
       } else {
         kind = .Declare

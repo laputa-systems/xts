@@ -31,17 +31,84 @@ pure type_name(ref: model.TypeRef) -> Str {
   f"{ref.name}<{ref.argument}>"
 }
 
+pure union_parts(targets: List[model.TypeRef], ids: Map[Int]) -> List[Int] {
+  var parts = []
+  for ref in targets {
+    guard let index = ids.get(type_name(ref)) else { return [] }
+    if index not in parts { parts += [index] }
+  }
+
+  [i for i in [1, 0, 2] if i in parts] + [i for i in parts if i > 2]
+}
+
+pure mismatch(source: Str, target: Str) -> Str {
+  f"Type '{source}' is not assignable to type '{target}'."
+}
+
+pure detail(nodes: List[relations.Node], labels: List[Str], fields: Map[List[Str]], source: Int, target: Int) -> Str? {
+  let message = mismatch(labels[source], labels[target])
+  if let .Union(parts) = nodes[source] {
+    for part in parts {
+      guard relations.assignable(nodes, part, target) else {
+        return message + "\n  " + mismatch(labels[part], labels[target])
+      }
+    }
+  }
+
+  var left = source
+  var right = target
+  var seen = []
+  var path = []
+  while left >= 3 and right >= 3 {
+    if let .Object(actual) = nodes[left] {
+      if let .Object(required) = nodes[right] {
+        let pair = f"{left}:{right}"
+        return null when pair in seen
+        seen += [pair]
+        guard let names = fields.get(labels[right]) else { return null }
+        var changed = false
+        for name in names {
+          guard let from = actual.get(name) else { return null }
+          guard let to = required.get(name) else { return null }
+          continue when f"{from}:{to}" in seen or relations.assignable(nodes, from, to)
+          path += [name]
+          left = from
+          right = to
+          changed = true
+          break
+        }
+
+        return null unless changed
+        continue
+      }
+    }
+
+    break
+  }
+
+  return message when path.is_empty()
+  let access = path.join(".")
+  var reason = f"Types of property '{access}' are incompatible."
+  if path.len() > 1 { reason = f"The types of '{access}' are incompatible between these types." }
+  message + "\n  " + reason + "\n    " + mismatch(labels[left], labels[right])
+}
+
 ## Check a sequence of identity calls and ambient output expressions in source order.
 export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.Parsed) -> List[model.Diagnostic] {
   let file = entry.source.id
   let start = model.Span(start: 0, end: 0)
-  if ambient.statements.len() != 1 {
-    return [problem(file, start, "unsupported", "Expected identity exports and one ambient declaration")]
+  var print_type = ""
+  if ambient.statements.len() > 1 {
+    return [problem(file, start, "unsupported", "Expected one ambient output declaration")]
   }
 
-  let declaration = ambient.statements[0]
-  if declaration.kind != .Declare or declaration.annotation not in ["number", "string"] {
-    return [problem(ambient.source.id, declaration.span, "unsupported", "Unsupported ambient declaration")]
+  if ! ambient.statements.is_empty() {
+    let declaration = ambient.statements[0]
+    if declaration.kind != .Declare or declaration.annotation not in ["number", "string"] {
+      return [problem(ambient.source.id, declaration.span, "unsupported", "Unsupported ambient declaration")]
+    }
+
+    if declaration.name == "print" { print_type = declaration.annotation }
   }
 
   var exports: Map[List[Str]] = {}
@@ -51,20 +118,23 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
       if stmt.kind != .Identity or stmt.name in names {
         return [problem(library.source.id, stmt.span, "unsupported", "Expected distinct identity exports")]
       }
+
       names += [stmt.name]
     }
+
     exports[key] = names
   }
 
   var unresolved = []
   var imports = []
   var locals: Map[Int] = {}
-  var nodes: List[relations.Node] = [.Number, .Text]
-  var labels = ["number", "string"]
-  var ids: Map[Int] = {number: 0, string: 1}
+  var nodes: List[relations.Node] = [.Number, .Text, .Boolean]
+  var labels = ["number", "string", "boolean"]
+  var ids: Map[Int] = {number: 0, string: 1, boolean: 2}
+  var field_names: Map[List[Str]] = {}
   for stmt in entry.statements {
     if let .Generic(fields) = stmt.kind {
-      for primitive in range(2) {
+      for primitive in range(3) {
         let label = f"{stmt.name}<{labels[primitive]}>"
         if label in ids { return [problem(file, stmt.span, "unsupported", "Duplicate interface")] }
         let index = nodes.len()
@@ -74,13 +144,56 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
         nodes += [.Object(properties)]
         labels += [label]
         ids[label] = index
+        field_names[label] = [fields.payload, fields.recursive]
       }
+    } else if stmt.kind is .Interface(_) {
+      return [problem(file, stmt.span, "unsupported", "Duplicate type")] when stmt.name in ids
+      ids[stmt.name] = nodes.len()
+      labels += [stmt.name]
+      nodes += [.Object({})]
+    }
+  }
+
+  for stmt in entry.statements {
+    if let .Interface(properties) = stmt.kind {
+      var members: Map[Int] = {}
+      let names = collect {
+        for member in properties {
+          let key = type_name(member.target)
+          guard let target = ids.get(key) else {
+            return [problem(file, stmt.span, "unsupported", "Unknown property type")]
+          }
+          if member.name in members { return [problem(file, stmt.span, "unsupported", "Duplicate member")] }
+          members[member.name] = target
+          yield member.name
+        }
+      }
+      field_names[stmt.name] = names
+      guard let index = ids.get(stmt.name) else {
+        return [problem(file, stmt.span, "unsupported", "Unknown interface")]
+      }
+      nodes[index] = .Object(members)
     }
   }
 
   var diagnostics: List[model.Diagnostic] = []
   for stmt in entry.statements {
     let {name, span, ..} = stmt
+    var targets: List[model.TypeRef] = []
+    if let .Ambient(refs) = stmt.kind { targets = refs }
+    if let .Constant(call) = stmt.kind { targets = call.targets }
+    var target = -1
+    if ! targets.is_empty() {
+      let parts = union_parts(targets, ids)
+      return [problem(file, span, "unsupported", "Unknown type")] when parts.is_empty()
+      target = parts[0]
+      if parts.len() > 1 {
+        target = nodes.len()
+        nodes += [.Union(parts)]
+        labels += [[labels[i] for i in parts].join(" | ")]
+      }
+    }
+
     if stmt.kind == .Import {
       var exported = name
       if stmt.value != "" { exported = stmt.value }
@@ -94,12 +207,11 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
       } else {
         imports += [name]
       }
-    } else if stmt.kind is .Generic(_) {
+    } else if stmt.kind is .Generic(_) or stmt.kind is .Interface(_) {
       continue
-    } else if let .Ambient(ref) = stmt.kind {
-      guard let index = ids.get(type_name(ref)) else { return [problem(file, span, "unsupported", "Unknown type")] }
+    } else if stmt.kind is .Ambient(_) {
       if name in locals or name in imports { return [problem(file, span, "unsupported", "Duplicate binding")] }
-      locals[name] = index
+      locals[name] = target
     } else if let .Constant(call) = stmt.kind {
       if name in imports {
         diagnostics += [
@@ -109,20 +221,7 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
         diagnostics += [problem(file, span, "TS2451", f"Cannot redeclare block-scoped variable '{name}'.")]
       }
 
-      var parts = []
-      for ref in call.targets {
-        guard let index = ids.get(type_name(ref)) else { return [problem(file, span, "unsupported", "Unknown type")] }
-        if index not in parts { parts += [index] }
-      }
-
-      var target = parts[0]
-      if parts.len() > 1 {
-        target = nodes.len()
-        nodes += [.Union(parts)]
-        labels += [[labels[i] for i in parts].join(" | ")]
-      }
-
-      if stmt.specifier in imports {
+      if stmt.specifier == "" or stmt.specifier in imports {
         var argument = 0
         if ! call.path.is_empty() {
           guard let root = locals.get(call.path[0]) else {
@@ -143,18 +242,19 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
           argument = 1
         }
 
-        guard let inferred = relations.infer(relations.Signature([0], 0), [argument]) else {
-          return [problem(file, span, "unsupported", "Cannot infer type")]
+        var inferred = argument
+        if stmt.specifier != "" {
+          guard let result = relations.infer(relations.Signature([0], 0), [argument]) else {
+            return [problem(file, span, "unsupported", "Cannot infer type")]
+          }
+          inferred = result
         }
+
         if ! relations.assignable(nodes, inferred, target) {
-          diagnostics += [
-            problem(
-              file,
-              call.site,
-              "TS2322",
-              f"Type '{labels[inferred]}' is not assignable to type '{labels[target]}'.",
-            ),
-          ]
+          guard let message = detail(nodes, labels, field_names, inferred, target) else {
+            return [problem(file, span, "unsupported", "Unsupported structural diagnostic")]
+          }
+          diagnostics += [problem(file, call.site, "TS2322", message)]
         }
       } else if stmt.specifier not in unresolved {
         diagnostics += [problem(file, span, "TS2304", f"Cannot find name '{stmt.specifier}'.")]
@@ -162,16 +262,16 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
 
       locals[name] = target
     } else if stmt.kind == .Print {
-      if declaration.name != "print" {
+      if print_type == "" {
         diagnostics += [problem(file, span, "TS2304", "Cannot find name 'print'.")]
       } else if let Ok(argument) = locals.get(name) {
-        if ! relations.assignable(nodes, argument, ids.get(declaration.annotation) ?? -1) {
+        if ! relations.assignable(nodes, argument, ids.get(print_type) ?? -1) {
           diagnostics += [
             problem(
               file,
               span,
               "TS2345",
-              f"Argument of type '{labels[argument]}' is not assignable to parameter of type '{declaration.annotation}'.",
+              f"Argument of type '{labels[argument]}' is not assignable to parameter of type '{print_type}'.",
             ),
           ]
         }

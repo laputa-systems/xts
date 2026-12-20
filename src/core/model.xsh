@@ -20,8 +20,11 @@ export type Call = {site: Span, targets: List[TypeRef], path: List[Str]}
 ## Required properties of a single-parameter self-recursive interface.
 export type Fields = {payload: Str, recursive: Str}
 
+## A required named property with one type reference.
+export type Property = {name: Str, target: TypeRef}
+
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import, Reexport, ExportInteger, Constant(Call), Print, Declare, Ambient(TypeRef), Generic(Fields) }
+export enum Kind { Identity, Import, Reexport, ExportInteger, Constant(Call), Print, Declare, Ambient(List[TypeRef]), Interface(List[Property]), Generic(Fields) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }
