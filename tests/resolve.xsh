@@ -25,8 +25,13 @@ exit 4 unless package.status == .Found and package.name == "node_modules/pkg/ind
   "node_modules/pkg/index.ts",
 ]
 var unsupported = files
-unsupported["node_modules/pkg/package.json"] = """{"exports":{".":{"default":"./index.ts","import":"./index.ts"}}}"""
-exit 5 unless resolver.resolve(unsupported, "main.ts", "pkg").status == .Unsupported
+unsupported["node_modules/pkg/package.json"] = """{"exports":{".":{"default":"./default.ts","import":"./index.ts"}}}"""
+unsupported["node_modules/pkg/default.ts"] = ""
+exit 5 unless resolver.resolve(unsupported, "main.ts", "pkg").name == "node_modules/pkg/default.ts"
+unsupported["node_modules/pkg/package.json"] = """{"exports":{".":{"import":"./index.ts","default":"./default.ts"}}}"""
+exit 17 unless resolver.resolve(unsupported, "main.ts", "pkg").name == "node_modules/pkg/index.ts"
+unsupported["node_modules/pkg/package.json"] = """{"exports":{".":{"import":42}}}"""
+exit 18 unless resolver.resolve(unsupported, "main.ts", "pkg").status == .Unsupported
 unsupported["tsconfig.json"] = """{"compilerOptions":{"moduleResolution":"node","noLib":true}}"""
 exit 6 unless resolver.resolve(unsupported, "main.ts", "./lib").status == .Unsupported
 exit 7 unless resolver.resolve(files, "main.ts", "#missing").status == .Missing
@@ -61,3 +66,15 @@ let batch = resolver.resolve_relatives(files, [
   resolver.Request(importer: "main.ts", specifier: "../unsafe"),
 ])
 exit 14 unless batch[0] == relative and batch[1] == missing and batch[2].status == .Unsupported
+
+var jsonc_files = files
+jsonc_files["tsconfig.json"] = """{/* config */ "compilerOptions": {"moduleResolution": "bundler", "noLib": true,},}"""
+jsonc_files["node_modules/pkg/package.json"] = """{"exports": {".": {"browser": "./bad.ts", // ignored
+  "import": "./index.ts", "default": "./other.ts",},},}"""
+exit 19 unless resolver.resolve(jsonc_files, "main.ts", "pkg").name == "node_modules/pkg/index.ts"
+jsonc_files["node_modules/pkg/package.json"] = """{"exports":{".":{"other":"é","default":"./index.ts"}}}"""
+exit 20 unless resolver.resolve(jsonc_files, "main.ts", "pkg").name == "node_modules/pkg/index.ts"
+jsonc_files["node_modules/pkg/package.json"] = """{"exports":{".":{"default":"./index.ts"}}} /*"""
+exit 21 unless resolver.resolve(jsonc_files, "main.ts", "pkg").status == .Unsupported
+jsonc_files["node_modules/pkg/package.json"] = """{"exports":{".":{"default":"./index.ts","default":"./other.ts"}}}"""
+exit 22 unless resolver.resolve(jsonc_files, "main.ts", "pkg").status == .Unsupported

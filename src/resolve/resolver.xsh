@@ -11,8 +11,148 @@ type Options = {moduleResolution: Str, noLib: Bool}
 
 type Target = {name: Str, status: ResolutionStatus}
 
+type Span = {start: Int, end: Int}
+
+pure char(text: Str, at: Int) -> Str {
+  return "" when at >= text.byte_len()
+  let byte = text.byte_at(at) ?? 0
+  var length = 1
+  if byte >= 240 { length = 4 } else if byte >= 224 { length = 3 } else if byte >= 192 { length = 2 }
+  text.byte_slice(at, length)
+}
+
+pure whitespace(c: Str) -> Bool { c in [" ", "\t", "\r", "\n"] }
+
+pure jsonc(text: Str) -> Str {
+  var out = ""
+  var i = 0
+  var quoted = false
+  var escaped = false
+  while i < text.byte_len() {
+    let c = char(text, i)
+    let next = if c == "/" { char(text, i + 1) } else { "" }
+    if quoted {
+      out += c
+      if escaped { escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { quoted = false }
+      i += c.byte_len()
+    } else if c == "\"" {
+      quoted = true
+      out += c
+      i += 1
+    } else if c == "/" and next == "/" {
+      i += 2
+      while i < text.byte_len() and char(text, i) not in ["\r", "\n"] { i += char(text, i).byte_len() }
+      out += " "
+    } else if c == "/" and next == "*" {
+      i += 2
+      while i < text.byte_len() and ! (char(text, i) == "*" and char(text, i + 1) == "/") { i += char(text, i).byte_len() }
+      return "" when i >= text.byte_len()
+      i += 2
+      out += " "
+    } else {
+      out += c
+      i += c.byte_len()
+    }
+  }
+  var normalized = ""
+  i = 0
+  while i < out.byte_len() {
+    let c = char(out, i)
+    if c == "\"" {
+      let end = string_end(out, i)
+      normalized += out.byte_slice(i, end - i)
+      i = end
+    } else if c == "," and char(out, skip_space(out, i + 1)) in ["}", "]"] {
+      i += c.byte_len()
+    } else {
+      normalized += c
+      i += 1
+    }
+  }
+  normalized
+}
+
+pure skip_space(text: Str, start: Int) -> Int {
+  var i = start
+  while whitespace(char(text, i)) { i += 1 }
+  i
+}
+
+pure string_end(text: Str, start: Int) -> Int {
+  var i = start + 1
+  var escaped = false
+  while i < text.byte_len() {
+    let c = char(text, i)
+    if escaped { escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { return i + 1 }
+    i += c.byte_len()
+  }
+  text.byte_len()
+}
+
+pure value_end(text: Str, start: Int) -> Int {
+  let first = char(text, start)
+  return string_end(text, start) when first == "\""
+  if first == "{" or first == "[" {
+    var depth = 1
+    var i = start + 1
+    while i < text.byte_len() and depth > 0 {
+      let c = char(text, i)
+      if c == "\"" { i = string_end(text, i); continue }
+      if c in ["{", "["] { depth += 1 }
+      if c in ["}", "]"] { depth -= 1 }
+      i += 1
+    }
+    return i
+  }
+  var i = start
+  while i < text.byte_len() and char(text, i) not in [",", "}", "]", " ", "\t", "\r", "\n"] { i += 1 }
+  i
+}
+
+pure field(text: Str, object: Span, key: Str) -> Span {
+  return Span(start: 0, end: 0) unless char(text, object.start) == "{"
+  var i = skip_space(text, object.start + 1)
+  var found = Span(start: 0, end: 0)
+  while i < object.end and char(text, i) == "\"" {
+    let end = string_end(text, i)
+    let raw = text.byte_slice(i, end - i)
+    let colon = skip_space(text, end)
+    let start = skip_space(text, colon + 1)
+    let value_end_at = value_end(text, start)
+    if let Ok(decoded) = json.decode(raw) {
+      if let Ok(name) = decoded.require(Str) {
+        if name == key {
+          return Span(start: 0, end: 0) when found.end != 0
+          found = Span(start:, end: value_end_at)
+        }
+      }
+    }
+    i = skip_space(text, value_end_at)
+    break unless char(text, i) == ","
+    i = skip_space(text, i + 1)
+  }
+  found
+}
+
+pure unique_fields(text: Str, object: Span) -> Bool {
+  var seen: Set[Str] = set.empty()
+  var i = skip_space(text, object.start + 1)
+  while i < object.end and char(text, i) == "\"" {
+    let end = string_end(text, i)
+    guard let value = json.decode(text.byte_slice(i, end - i)) else { return false }
+    guard let name = value.require(Str) else { return false }
+    return false when name in seen
+    seen = seen.add(name)
+    let start = skip_space(text, skip_space(text, end) + 1)
+    i = skip_space(text, value_end(text, start))
+    break unless char(text, i) == ","
+    i = skip_space(text, i + 1)
+  }
+  true
+}
+
 pure config_ok(text: Str) -> Bool {
-  guard let value = json.decode(text) else { return false }
+  guard let value = json.decode(jsonc(text)) else { return false }
   guard let config = value.require(Config) else { return false }
   guard let fields = value.require(Map[Any]) else { return false }
   guard let options = (fields.get("compilerOptions") ?? null).require(Map[Any]) else { return false }
@@ -20,18 +160,37 @@ pure config_ok(text: Str) -> Bool {
 }
 
 pure target(text: Str, section: Str, key: Str) -> Target {
-  guard let value = json.decode(text) else { return Target("", Unsupported) }
+  let normalized = jsonc(text)
+  guard let value = json.decode(normalized) else { return Target("", Unsupported) }
   guard let fields = value.require(Map[Any]) else { return Target("", Unsupported) }
   return Target("", Missing) when section not in fields
   guard let entries = (fields.get(section) ?? null).require(Map[Any]) else { return Target("", Unsupported) }
   return Target("", Missing) when key not in entries
   let entry = entries.get(key) ?? null
   if let Ok(s) = entry.require(Str) { return Target(s, Found) }
-  guard let conditions = entry.require(Map[Str]) else { return Target("", Unsupported) }
-  return Target("", Unsupported) when conditions.len() != 1
-  let selected = conditions.get("import") ?? conditions.get("default") ?? ""
-  return Target("", Unsupported) when selected == ""
-  Target(selected, Found)
+  let root = Span(start: skip_space(normalized, 0), end: normalized.byte_len())
+  let section_span = field(normalized, root, section)
+  let entry_span = field(normalized, section_span, key)
+  return Target("", Unsupported) unless char(normalized, entry_span.start) == "{"
+  return Target("", Unsupported) unless unique_fields(normalized, entry_span)
+  var i = skip_space(normalized, entry_span.start + 1)
+  while i < entry_span.end and char(normalized, i) == "\"" {
+    let end = string_end(normalized, i)
+    let raw_key = normalized.byte_slice(i, end - i)
+    let start = skip_space(normalized, skip_space(normalized, end) + 1)
+    let end_value = value_end(normalized, start)
+    guard let key_value = json.decode(raw_key) else { return Target("", Unsupported) }
+    guard let condition = key_value.require(Str) else { return Target("", Unsupported) }
+    if condition in ["import", "default"] {
+      guard let selected_value = json.decode(normalized.byte_slice(start, end_value - start)) else { return Target("", Unsupported) }
+      guard let selected = selected_value.require(Str) else { return Target("", Unsupported) }
+      return Target(selected, Found)
+    }
+    i = skip_space(normalized, end_value)
+    break unless char(normalized, i) == ","
+    i = skip_space(normalized, i + 1)
+  }
+  Target("", Missing)
 }
 
 pure safe(path: Str) -> Bool {
