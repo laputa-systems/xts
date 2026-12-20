@@ -188,7 +188,7 @@ export type Snapshot = {sources: List[model.Parsed], relations: edits.Snapshot}
 
 ## Begin a sequence of checks without prior syntax or decisions.
 export pure empty_snapshot() -> Snapshot {
-  Snapshot([], edits.Snapshot(nodes: [], labels: [], decisions: {}))
+  Snapshot([], edits.empty_snapshot())
 }
 
 ## A completed check may contain semantic errors.

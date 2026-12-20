@@ -20,7 +20,7 @@ pure verify(text: Str, previous: edits.Snapshot, hits: Int, errors: Int) -> chec
 }
 
 let source = p"tests/edits.ts".read_text()?
-let empty = edits.Snapshot(nodes: [], labels: [], decisions: {})
+let empty = edits.empty_snapshot()
 let initial = verify(source, empty, hits: 0, errors: 1)
 let changed = source.replace("back: A; payload: number", with: "back: A; payload: string")
 let broken = verify(changed, initial.snapshot, hits: 2, errors: 4)
@@ -40,7 +40,9 @@ let inserted = "interface Extra { next: Extra }\n" + source
 let moved = verify(inserted, initial.snapshot, hits: 0, errors: 1)
 assert verify(source, moved.snapshot, hits: 0, errors: 1).snapshot == initial.snapshot
 let renamed = source.replace("Copy", with: "Renamed")
-assert verify(renamed, initial.snapshot, hits: 4, errors: 1).snapshot.labels != initial.snapshot.labels
+guard let renamed_arena = verify(renamed, initial.snapshot, hits: 4, errors: 1).snapshot.arena else { exit 1 }
+guard let original_arena = initial.snapshot.arena else { exit 1 }
+assert renamed_arena.labels != original_arena.labels
 let invalid = source.replace("back: A", with: "back: Unknown")
 let rejected = verify(invalid, initial.snapshot, hits: 0, errors: 1)
 assert rejected.snapshot == empty and rejected.diagnostics[0].category == .Unsupported
@@ -64,6 +66,18 @@ var project = {
   for name in ["main.ts", "left.ts", "right.ts", "ambient.d.ts", "tsconfig.json"]
 }
 let blank = program.empty_snapshot()
+var failing = project
+failing["main.ts"] = project.get("main.ts")?.replace("Target<number>", with: "Target<string>")
+let negative = compare(failing, blank, 0, ["TS2322", "TS2322"])
+failing["ambient.d.ts"] = "declare function print(x: string): void;"
+failing["right.ts"] = "export function other<T>(x: T): T { return x; }"
+let both = compare(failing, negative, 1, ["TS2305", "TS2322", "TS2345"])
+assert both.relations.arena == negative.relations.arena
+failing["right.ts"] = project.get("right.ts")?
+let rebound = compare(failing, both, 1, ["TS2322", "TS2322", "TS2345"])
+failing["ambient.d.ts"] = project.get("ambient.d.ts")?
+assert compare(failing, rebound, 2, ["TS2322", "TS2322"]) == negative
+assert compare(project, negative, 0, []).relations.arena != negative.relations.arena
 let original = compare(project, blank, 0, [])
 assert original.sources.len() == 4
 assert compare(project, original, 2, []) == original
