@@ -15,6 +15,7 @@ for tool in xsh xsht buildlib; do
  xsht) key=xsht ;;
  buildlib) key=buildlib ;;
  esac
+ # shellcheck disable=SC2016
  pin=$(jaq -er --arg k "$key" --arg t "$target" '(.[$k][$t] // .[$k]) | [.sha256,.url] | @tsv' tools.toml)
  read -r hash url <<END
 $pin

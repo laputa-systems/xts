@@ -44,6 +44,7 @@ export proc install(
   if beta.name != "beta" or beta.version != "1.0.0" or beta.dependency != "" or beta.scripts { return .Unsupported }
   let cache = fp"{root}/cache"
   cache.mkdir()
+  var verified: Map[Str] = {}
   for package in registry {
     let file = fp"{cache}/{package.name}-{package.version}"
     if ! file.exists() {
@@ -51,13 +52,15 @@ export proc install(
       file.write(package.source)
     }
 
-    if bytes.from_text(file.read_text()?).sha256().hex() != package.sha256 { return .Integrity }
+    let content = file.read_text()?
+    guard bytes.from_text(content).sha256().hex() == package.sha256 else { return .Integrity }
+    verified[package.name] = content
   }
 
   for package in registry {
     let dir = fp"{root}/node_modules/{package.name}"
     dir.mkdir()
-    let source = fp"{cache}/{package.name}-{package.version}".read_text()?
+    let source = verified.get(package.name)?
     fp"{dir}/index.js".write(source)
   }
 

@@ -20,10 +20,10 @@ level = "local"
 timeout = 30
 
 [profiles.conformance]
-checks = ["smoke", "parser", "emit", "resolve", "install", "project"]
+checks = ["smoke", "controls", "parser", "emit", "resolve", "install", "project"]
 
 [profiles.performance]
-checks = ["graph", "kernel"]
+checks = ["graph", "kernel", "controls"]
 
 [checks.parser]
 needs = ["check"]
@@ -66,3 +66,24 @@ needs = ["check"]
 command = ["xsh", "bench/kernel.xsh", "--", "1000"]
 level = "local"
 timeout = 120
+
+[checks.native]
+needs = ["check"]
+command = ["xsht", "lint", "--runless", "src", "bench", "tests"]
+level = "local"
+timeout = 60
+
+[checks.controls]
+needs = ["native"]
+command = ["xsh", "dev/controls.xsh"]
+level = "local"
+timeout = 30
+
+[profiles.reference]
+checks = ["reference"]
+
+[checks.reference]
+needs = ["project"]
+command = ["sandbox-exec", "-p", "(version 1)(allow default)(deny network*)", "xsh", "dev/reference.xsh"]
+level = "local"
+timeout = 60

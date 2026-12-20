@@ -1,5 +1,3 @@
-# The XSH release `repomod` and `fleet` run, one asset per supported host. Replace the revision,
-# URLs, sizes and digests together; xsh/work-pilot/verify_linux.sh pins the same release for CI.
 revision = "702157aa0d86d7d4a03cbfa89cd9f373fd450cc4"
 
 [targets.aarch64-apple-darwin]
