@@ -216,11 +216,35 @@ pure target(text: Str, section: Str, key: Str) -> Target {
 
 pure safe(path: Str) -> Bool {
   return false when path == ""
+  return false when "\\" in path or "%" in path
   for part in path.split("/") {
     return false when part == "" or part == "." or part == ".." or part == "node_modules"
   }
 
   true
+}
+
+type PackageRequest = {prefix: Str, key: Str}
+
+pure package_request(specifier: Str) -> PackageRequest {
+  let invalid = PackageRequest(prefix: "", key: "")
+  return invalid unless safe(specifier)
+  return invalid when "*" in specifier
+  let parts = specifier.split("/")
+  var count = 1
+  if parts[0].starts_with("@") {
+    return invalid when parts[0] == "@" or parts.len() < 2
+    count = 2
+  }
+  var name = parts[0]
+  if count == 2 { name += f"/{parts[1]}" }
+  var key = "."
+  var i = count
+  while i < parts.len() {
+    key += f"/{parts[i]}"
+    i += 1
+  }
+  PackageRequest(prefix: f"node_modules/{name}/", key:)
 }
 
 pure safe_importer(importer: Str) -> Bool {
@@ -283,11 +307,14 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot) [fs,
         candidate = "package.json"
         section = .Imports
         key = request.specifier
-      } else if ! request.specifier.starts_with(".") and safe(request.specifier) and "/" not in request.specifier {
-        prefix = f"node_modules/{request.specifier}/"
-        candidate = f"{prefix}package.json"
-        section = .Exports
-        key = "."
+      } else if ! request.specifier.starts_with(".") {
+        let package = package_request(request.specifier)
+        if package.prefix != "" {
+          prefix = package.prefix
+          candidate = f"{prefix}package.json"
+          section = .Exports
+          key = package.key
+        }
       }
 
       continue when candidate == "" or (section == .None and candidate.ends_with(".d.ts"))
@@ -362,12 +389,13 @@ export pure resolve(files: Map[Str], importer: Str, specifier: Str) -> Resolutio
     return Resolution(name: "", trace:, status: Unsupported) unless safe(relative)
     candidate = relative
   } else {
-    if ! safe(specifier) or "/" in specifier { return Resolution(name: "", trace:, status: Unsupported) }
-    let prefix = f"node_modules/{specifier}/"
+    let package = package_request(specifier)
+    if package.prefix == "" { return Resolution(name: "", trace:, status: Unsupported) }
+    let prefix = package.prefix
     let manifest = f"{prefix}package.json"
     trace += [manifest]
     return Resolution(name: "", trace:, status: Missing) when manifest not in files
-    let selected_target = target(files.get(manifest) ?? "", "exports", ".")
+    let selected_target = target(files.get(manifest) ?? "", "exports", package.key)
     if selected_target.status != Found { return Resolution(name: "", trace:, status: selected_target.status) }
     let selected = selected_target.name
     if ! selected.starts_with("./") { return Resolution(name: "", trace:, status: Unsupported) }
