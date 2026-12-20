@@ -194,3 +194,25 @@ var package_source_files = package_siblings.files
 package_source_files["tsconfig.json"] = config
 exit 41 unless resolver.resolve(package_source_files, "node_modules/@scope/pkg/main.ts", "./other").name == "node_modules/@scope/pkg/other.ts"
 fixture.close()
+
+var subpaths = files
+subpaths["node_modules/pkg/package.json"] = """{"exports":{"./feature":{"default":"./first.ts","import":"./index.ts"},"./missing":"./absent.ts","./bad":"./../lib.ts"}}"""
+subpaths["node_modules/pkg/first.ts"] = ""
+exit 42 unless resolver.resolve(subpaths, "main.ts", "pkg/feature").name == "node_modules/pkg/first.ts"
+exit 43 unless resolver.resolve(subpaths, "main.ts", "pkg/nope").status == .Missing
+exit 44 unless resolver.resolve(subpaths, "main.ts", "pkg/missing").status == .Missing
+exit 45 unless resolver.resolve(subpaths, "main.ts", "pkg/bad").status == .Unsupported
+exit 46 unless resolver.resolve(subpaths, "main.ts", "pkg/../feature").status == .Unsupported
+exit 49 unless resolver.resolve(subpaths, "main.ts", "pkg/%2e%2e/feature").status == .Unsupported
+exit 50 unless resolver.resolve(subpaths, "main.ts", "pkg/\\feature").status == .Unsupported
+exit 51 unless resolver.resolve(subpaths, "main.ts", "pkg/*").status == .Unsupported
+subpaths["node_modules/@scope/pkg/package.json"] = """{"exports":{"./feature":"./first.ts"}}"""
+subpaths["node_modules/@scope/pkg/first.ts"] = ""
+exit 47 unless resolver.resolve(subpaths, "main.ts", "@scope/pkg/feature").name == "node_modules/@scope/pkg/first.ts"
+let subfixture = fs.tempdir()?
+subfixture.mkdir(p"node_modules/pkg", parents: true)
+subfixture.write(p"node_modules/pkg/package.json", subpaths.get("node_modules/pkg/package.json") ?? "")
+subfixture.write(p"node_modules/pkg/first.ts", "first")
+let subsnapshot = resolver.siblings(subfixture.host_path()?, [resolver.Request(importer: "main.ts", specifier: "pkg/feature"), resolver.Request(importer: "main.ts", specifier: "pkg/nope"), resolver.Request(importer: "main.ts", specifier: "pkg/bad")])?
+exit 48 unless subsnapshot.probes == ["node_modules/pkg/package.json", "node_modules/pkg/first.ts"]
+subfixture.close()
