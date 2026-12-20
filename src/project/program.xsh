@@ -1,5 +1,6 @@
 ##! Independent product operations over the shared frontend.
 use src.build.linker
+use src.build.modules
 use src.checker.checker
 use src.core.model
 use src.emit.printer
@@ -60,68 +61,114 @@ export proc directory(root: Path, operation: Operation) [fs, error] -> Result[Re
     if input.exists() and ! input.is_symlink() and input.is_file() { files[name] = input.read_text()? }
   }
   return compile(files, operation) unless "main.ts" in files
-  let entry = parse(files, 0, "main.ts")
-  let requests = [
-    resolver.Request(importer: "main.ts", specifier: stmt.specifier)
-    for stmt in entry.statements if stmt.kind == .Import
-  ]
-  let snapshot = resolver.siblings(root, requests)?
-  for {key, value} in snapshot.files { files[key] = value }
-  compile_entry(files, entry, operation)
+  var snapshot = resolver.Snapshot(files, files.keys())
+  var graph = begin(files)
+  while graph.cursor < graph.sources.len() {
+    let requests = collect {
+      for i in range(graph.cursor, graph.sources.len()) {
+        let file = graph.sources[i]
+        for stmt in file.statements {
+          if stmt.kind == .Import or stmt.kind == .Reexport {
+            yield resolver.Request(importer: file.source.name, specifier: stmt.specifier)
+          }
+        }
+      }
+    }
+    if ! requests.is_empty() { snapshot = resolver.extend(root, requests, snapshot)? }
+    match advance(graph, snapshot.files) {
+      Ok(next) => graph = next
+      Err(result) => return result
+    }
+  }
+  finish(snapshot.files, graph, operation)
+}
+
+type Graph = {
+  sources: List[model.Parsed],
+  indices: Map[Int],
+  edges: Map[Str],
+  cursor: Int,
+  integers: Bool,
+}
+
+pure begin(files: Map[Str]) -> Graph {
+  Graph(sources: [parse(files, 0, "main.ts")], indices: {"main.ts": 0}, edges: {}, cursor: 0, integers: false)
+}
+
+pure advance(current: Graph, files: Map[Str]) -> Result[Graph, ResultSet] {
+  var graph = current
+  for i in range(current.cursor, current.sources.len()) {
+    let file = current.sources[i]
+    return Err(failed(file.diagnostics)) unless file.diagnostics.is_empty()
+    for stmt in file.statements {
+      if stmt.kind == .ExportInteger or stmt.kind == .Reexport { graph.integers = true }
+      continue unless stmt.kind == .Import or stmt.kind == .Reexport
+      let key = modules.edge_key(file.source.name, stmt.specifier)
+      continue when key in graph.edges
+      let resolution = resolver.resolve(files, file.source.name, stmt.specifier)
+      let name = resolution.name
+      if resolution.status == .Missing {
+        return Err(problem(file.source.id, stmt.span, "TS2307", f"Cannot find module '{stmt.specifier}' or its corresponding type declarations."))
+      }
+      if resolution.status != .Found or name.ends_with(".d.ts") or ! name.ends_with(".ts") {
+        return Err(problem(file.source.id, stmt.span, "unsupported", "Unsupported module resolution"))
+      }
+      graph.edges[key] = name
+      if name not in graph.indices {
+        graph.indices[name] = graph.sources.len()
+        graph.sources += [parse(files, graph.sources.len(), name)]
+      }
+    }
+  }
+  graph.cursor = current.sources.len()
+  Ok(graph)
 }
 
 ## Transpile files independently. Only linking and checking require resolution.
 export pure compile(files: Map[Str], operation: Operation) -> ResultSet {
   let start = model.Span(start: 0, end: 0)
   if "main.ts" not in files { return problem(model.FileId(0), start, "TS6053", "File 'main.ts' not found.") }
-  compile_entry(files, parse(files, 0, "main.ts"), operation)
+  var graph = begin(files)
+  if operation == .Emit {
+    for name in files.keys() |> sort {
+      continue when name == "main.ts" or ! name.ends_with(".ts") or name.ends_with(".d.ts")
+      graph.sources += [parse(files, graph.sources.len(), name)]
+    }
+    for source in graph.sources {
+      return failed(source.diagnostics) unless source.diagnostics.is_empty()
+    }
+  } else {
+    while graph.cursor < graph.sources.len() {
+      match advance(graph, files) {
+        Ok(next) => graph = next
+        Err(result) => return result
+      }
+    }
+  }
+  finish(files, graph, operation)
 }
 
-pure compile_entry(files: Map[Str], entry: model.Parsed, operation: Operation) -> ResultSet {
+pure finish(files: Map[Str], graph: Graph, operation: Operation) -> ResultSet {
   let start = model.Span(start: 0, end: 0)
-  return failed(entry.diagnostics) unless entry.diagnostics.is_empty()
+  let sources = graph.sources
+  let entry = sources[0]
   let id = entry.source.id
-  var sources = [entry]
   var libraries: Map[model.Parsed] = {}
   if operation != .Emit {
     if entry.statements.is_empty() or entry.statements[0].kind != .Import {
       return problem(id, start, "unsupported", "Expected an entry import")
     }
-
-    var indices: Map[Int] = {}
-    for stmt in entry.statements {
-      if stmt.kind == .Import {
-        continue when stmt.specifier in libraries
-        let resolution = resolver.resolve(files, "main.ts", stmt.specifier)
-        if resolution.status == .Missing {
-          return problem(
-            id,
-            stmt.span,
-            "TS2307",
-            f"Cannot find module '{stmt.specifier}' or its corresponding type declarations.",
-          )
-        }
-
-        if resolution.status != .Found or resolution.name == "main.ts" or resolution.name.ends_with(".d.ts") {
-          return problem(id, stmt.span, "unsupported", "Unsupported module resolution")
-        }
-        if let Ok(index) = indices.get(resolution.name) {
-          libraries[stmt.specifier] = sources[index]
-          continue
-        }
-        indices[resolution.name] = sources.len()
-        let library = parse(files, sources.len(), resolution.name)
-        return failed(library.diagnostics) unless library.diagnostics.is_empty()
-        sources += [library]
-        libraries[stmt.specifier] = library
-      }
+    if graph.integers and operation == .Bundle {
+      let linked = modules.bundle(sources, graph.edges)
+      if linked.status != .Linked { return problem(id, start, "unsupported", "Unsupported module graph") }
+      return ResultSet(diagnostics: [], artifacts: [], bundle: linked.code)
     }
-  } else {
-    for name in files.keys() |> sort {
-      continue when name == "main.ts" or ! name.ends_with(".ts") or name.ends_with(".d.ts")
-      let source = parse(files, sources.len(), name)
-      return failed(source.diagnostics) unless source.diagnostics.is_empty()
-      sources += [source]
+    for stmt in entry.statements {
+      continue unless stmt.kind == .Import
+      let key = modules.edge_key(entry.source.name, stmt.specifier)
+      guard let name = graph.edges.get(key) else { return problem(id, stmt.span, "unsupported", "Unresolved import") }
+      guard let index = graph.indices.get(name) else { return problem(id, stmt.span, "unsupported", "Missing source") }
+      libraries[stmt.specifier] = sources[index]
     }
   }
   if checks(operation) {

@@ -121,3 +121,19 @@ for name in ["main.ts", "linked.js"] {
   exit 1 unless output.trim() == "42"
 }
 print "multiple modules: recursive declarations checked and both programs printed 42"
+
+let cyclic = fp"{root}/cyclic"
+cyclic.mkdir()
+let graph_output = run.text xsh src/xts.xsh -- bundle tests/graph
+fp"{cyclic}/bundle.js".write_atomic(graph_output)
+let graph_modules = run.text xsh src/xts.xsh -- emit tests/graph
+for line in graph_modules.trim().split("\n") {
+  let artifact = json.decode(line)?.require(Artifact)?
+  exit 1 unless artifact.name in ["main", "left", "right"]
+  fp"{cyclic}/{artifact.name}.js".write_atomic(artifact.code)
+}
+for file in [p"tests/graph/main.ts", fp"{cyclic}/main.js", fp"{cyclic}/bundle.js"] {
+  let output = run.text --timeout=10s $bun --no-install --preload $host_file $file
+  exit 1 unless output.trim() == "42\n1"
+}
+print "cyclic re-export: source, emitted ESM and bundle agree"

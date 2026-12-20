@@ -73,3 +73,16 @@ exit 23 when ".js.js" in artifacts[0].output.code
 multiple["right.ts"] = multiple.get("right.ts")?.replace("identity", with: "missing")
 exit 20 unless program.compile(multiple, .Check).diagnostics[0].code == "TS2305"
 exit 21 unless program.compile(multiple, .Bundle).bundle == ""
+
+let from_disk = program.directory(p"tests/graph", .Bundle)?
+exit 24 unless from_disk.diagnostics == [] and from_disk.bundle == "const m1_0 = 1;\nconst m2_0 = 42;\nprint(m2_0);\nprint(m1_0);\n"
+var cycle: Map[Str] = {
+  name: fp"tests/graph/{name}".read_text()?
+  for name in ["main.ts", "left.ts", "right.ts", "tsconfig.json"]
+}
+exit 25 unless program.compile(cycle, .Bundle) == from_disk
+cycle["right.ts"] = "export { same } from './absent';"
+let absent = program.compile(cycle, .Bundle)
+exit 26 unless absent.bundle == "" and absent.diagnostics[0].file == model.FileId(2) and absent.diagnostics[0].code == "TS2307"
+cycle["right.ts"] = "export { answer as same } from './left';"
+exit 27 unless program.compile(cycle, .Bundle).diagnostics[0].category == .Unsupported
