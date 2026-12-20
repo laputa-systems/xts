@@ -1,0 +1,9 @@
+# XTS agent guide
+
+Read [the roadmap](docs/roadmap.md), [Fleet Creed](https://github.com/laputa-systems/stuff/blob/main/docs/charter.md), [XSH charter](https://github.com/laputa-systems/xsh/blob/master/docs/charter.md) and the current usr orchestration instructions before working. XTS is Tier 2 campaign-led dogfood, not an authorization to divert Tier 1.
+
+Resume at the roadmap Status. One coordinator owns shared interfaces, pins, Buildlib, CI and integration. Six disjoint lanes maximum plus coordinator; reassign as dependencies become ready. Use existing usr worktrees/dispatch, small exact-head-tested merges, one writer per overlapping module. No duplicate status/queue infrastructure. Read the pinned tsrs porting guide and nearest donor code/test before implementing a slice; preserve provenance and license notices.
+
+Production implementation is XSH, with normal XSH substrate. Foreign code is reference-only; mark delegated results and never count them as native. Only current Bun's TypeScript 7.1 target is supported; do not create legacy version modes. Preserve observable semantics and maintain executable oracle tests. Do not add TypeScript-specific intrinsics or ship foreign engine fallback. Do not begin original GC/JIT/native guest compiler R&D before the evidence review in the roadmap.
+
+Run admitted exact xsh/xsht pair and Buildlib profiles once bootstrapped; use offline fixtures and deterministic differential tests. Report pin, commands, artifact hashes, applicability, skipped/unsupported cases, measured results and blockers. Linux amd64/arm64 are primary; macOS numbers are not authoritative. Do not invent qualification or performance claims. Reduce XSH defects to standalone reproductions, coordinate fixes with producer owner, consume qualified releases and measure improvement. No changes to unrelated repos, live registry credentials, production rollout or tool replacement without scope authorization.
