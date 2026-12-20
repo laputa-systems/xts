@@ -99,4 +99,17 @@ for invalid in ["export *;", "export * as from 'pkg';", "export * from name;", "
   let rejected = parse(invalid)
   assert rejected.statements.is_empty() and ! rejected.diagnostics.is_empty()
 }
+let interfaces = parse("export interface Point { x: number, y: number\nlabel: string, }\ninterface Local { p: Point }")
+assert interfaces.diagnostics.is_empty() and interfaces.statements.len() == 2
+if let .Interface(point) = interfaces.statements[0].kind {
+  assert point.exported and [item.name for item in point.properties] == ["x", "y", "label"]
+} else { exit 1 }
+if let .Interface(local) = interfaces.statements[1].kind {
+  assert ! local.exported
+} else { exit 1 }
+let generic = parse("export interface Cell<T> { data: T\r\nnext: Cell<T> }")
+assert generic.statements[0].kind == .Generic(model.Fields(payload: "data", recursive: "next", exported: true))
+for bad in ["interface Bad { a: number b: string }", "interface Bad { a: number,, }", "export interface Bad<T> { value: T; next: Bad<string> }"] {
+  assert ! parse(bad).diagnostics.is_empty()
+}
 print "parser tests passed"

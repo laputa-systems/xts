@@ -18,10 +18,13 @@ export type TypeRef = {name: Str, argument: Str}
 export type Call = {site: Span, targets: List[TypeRef], path: List[Str]}
 
 ## Required properties of a single-parameter self-recursive interface.
-export type Fields = {payload: Str, recursive: Str}
+export type Fields = {payload: Str, recursive: Str, exported: Bool}
 
 ## A required named property with one type reference.
 export type Property = {name: Str, target: TypeRef}
+
+## Interface members in declaration order and the visibility of their containing type.
+export type Shape = {properties: List[Property], exported: Bool}
 
 ## The declaration keyword determines the variable binding.
 export enum VariableKind { Var, Let, Const }
@@ -30,7 +33,7 @@ export enum VariableKind { Var, Let, Const }
 export type Variable = {binding: VariableKind, exported: Bool, targets: List[TypeRef]}
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import, Reexport, ExportAll, ExportInteger, Constant(Call), Print, Declare, Ambient(Variable), Interface(List[Property]), Generic(Fields) }
+export enum Kind { Identity, Import, Reexport, ExportAll, ExportInteger, Constant(Call), Print, Declare, Ambient(Variable), Interface(Shape), Generic(Fields) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }

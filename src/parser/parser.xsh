@@ -171,6 +171,44 @@ export pure parse(source: model.Source) -> model.Parsed {
       } else if s.diagnostics.is_empty() {
         s = scanner.scan(s)
       }
+    } else if s.text == "interface" {
+      s = expect(s, "interface")
+      name = s.text
+      s = name_token(s)
+      if s.text == "<" {
+        s = expect(s, "<")
+        annotation = s.text
+        s = expect(name_token(s), ">")
+      }
+      s = expect(s, "{")
+      let properties = collect {
+        while s.diagnostics.is_empty() and s.text != "}" {
+          let field = s.text
+          let target = reference(expect(name_token(s), ":"))
+          yield model.Property(field, target.ref)
+          s = target.cursor
+          if s.text in [";", ","] and s.diagnostics.is_empty() {
+            s = scanner.scan(s)
+          } else if s.text != "}" and ! s.newline {
+            s = reject(s, false)
+          }
+        }
+      }
+      if annotation == "" {
+        if properties.is_empty() { s = reject(s, false) }
+        kind = .Interface(model.Shape(properties, exporting))
+      } else if properties.len() == 2 {
+        let payload = properties[0].name
+        let recursive = properties[1].name
+        if properties[0].target != model.TypeRef(name: annotation, argument: "") or properties[1].target != model.TypeRef(name:, argument: annotation) or payload == recursive {
+          s = reject(s, false)
+        }
+        kind = .Generic(model.Fields(payload:, recursive:, exported: exporting))
+      } else {
+        s = reject(s, false)
+      }
+
+      terminator = "}"
     } else if exporting and s.text != "{" and s.text != "*" {
       s = expect(s, "function")
       name = s.text
@@ -232,44 +270,6 @@ export pure parse(source: model.Source) -> model.Parsed {
       } else {
         s = reject(s, false)
       }
-    } else if s.text == "interface" {
-      s = expect(s, "interface")
-      name = s.text
-      s = name_token(s)
-      if s.text == "{" {
-        s = expect(s, "{")
-        let properties = collect {
-          while s.diagnostics.is_empty() and s.text != "}" {
-            let field = s.text
-            let target = reference(expect(name_token(s), ":"))
-            yield model.Property(field, target.ref)
-            s = target.cursor
-            if s.text != "}" { s = expect(s, ";") }
-          }
-        }
-        if properties.is_empty() { s = reject(s, false) }
-        kind = .Interface(properties)
-      } else {
-        s = expect(s, "<")
-        annotation = s.text
-        s = expect(expect(name_token(s), ">"), "{")
-        let payload = s.text
-        s = expect(name_token(s), ":")
-        if s.text != annotation { s = reject(s, false) }
-        s = expect(name_token(s), ";")
-        let recursive = s.text
-        s = expect(name_token(s), ":")
-        let next = reference(s)
-        s = next.cursor
-        if next.ref != model.TypeRef(name:, argument: annotation) or payload == recursive {
-          s = reject(s, false)
-        }
-
-        if s.text == ";" { s = expect(s, ";") }
-        kind = .Generic(model.Fields(payload:, recursive:))
-      }
-
-      terminator = "}"
     } else if s.text == "const" {
       s = expect(s, "const")
       let site = model.Span(start: s.start, end: s.end)

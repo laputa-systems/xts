@@ -193,10 +193,10 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   }
 
   for stmt in entry.statements {
-    if let .Interface(properties) = stmt.kind {
+    if let .Interface(shape) = stmt.kind {
       var members: Map[Int] = {}
       let names = collect {
-        for member in properties {
+        for member in shape.properties {
           let key = type_name(member.target)
           guard let target = ids.get(key) else {
             return unsupported(file, stmt.span, "Unknown property type")
