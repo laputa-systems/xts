@@ -33,10 +33,10 @@ for step in range(steps) {
   let index = if mode == Random { seed % size } else { (base + step % 8) % size }
   let sibling = if index < width { size - 1 } else { index % width }
   let snapshot = current
-  let prior = relations.read(snapshot, index)
-  let independent = relations.read(snapshot, sibling)
+  let prior = relations.read(snapshot, index)?
+  let independent = relations.read(snapshot, sibling)?
   let target = if step % 2 == 0 { 4 } else { 6 }
-  current = relations.edit(current, index, 2, target)
+  current = relations.edit(current, index, 2, target)?
   for attempt in range(2) {
     let result = relations.check(current, index)?
     exit 1 unless result.hit == (attempt == 1) and result.accepted == (step % 2 == 0)
@@ -51,11 +51,11 @@ for step in range(steps) {
     }
     current = result.program
   }
-  exit 1 unless prior == relations.read(snapshot, index)
-  exit 1 unless independent == relations.read(current, sibling)
-  exit 1 unless relations.read(initial, index).cached == null
+  exit 1 unless prior == relations.read(snapshot, index)?
+  exit 1 unless independent == relations.read(current, sibling)?
+  exit 1 unless (relations.read(initial, index)?).cached == null
 }
 
-exit 1 unless initial.pages.len() == (size + width - 1) / width
-exit 1 unless relations.read(initial, size - 1).target == 4
+exit 1 unless initial.size == size and initial.width == width
+exit 1 unless (relations.read(initial, size - 1)?).target == 4
 print f"{size} {width} {args[2]} {steps} {hits} {misses} {errors} {checksum}"

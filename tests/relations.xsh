@@ -36,7 +36,7 @@ let initial = relations.prepare(nodes, 2, 5, 3, 5)
 let cold = relations.check(initial, 0)?
 exit 11 unless !cold.hit and cold.accepted
 let snapshot = relations.check(cold.program, 4)?
-let edited = relations.edit(snapshot.program, 0, 3, 7)
+let edited = relations.edit(snapshot.program, 0, 3, 7)?
 let rejected = relations.check(edited, 0)?
 exit 12 when rejected.hit or rejected.accepted
 let warm = relations.check(rejected.program, 0)?
@@ -45,11 +45,11 @@ let sibling = relations.check(warm.program, 4)?
 exit 14 unless sibling.hit and sibling.accepted
 let previous = relations.check(snapshot.program, 0)?
 exit 15 unless previous.hit and previous.accepted
-exit 16 unless relations.read(initial, 0).cached == null
+exit 16 unless (relations.read(initial, 0)?).cached == null
 
 var assignments = relations.prepare(nodes, 2, 4, 1, 0)
-assignments = relations.edit(assignments, 0, 14, 15)
-assignments = relations.edit(assignments, 1, 0, 9)
+assignments = relations.edit(assignments, 0, 14, 15)?
+assignments = relations.edit(assignments, 1, 0, 9)?
 let sites = [
   relations.Site(start: 186, length: 10),
   relations.Site(start: 233, length: 6),
@@ -69,4 +69,30 @@ exit 21 unless relations.check(assignments, 4) is Err(.InvalidIndex)
 var invalid = assignments
 invalid.identity = relations.Signature([0], 1)
 exit 22 unless relations.diagnostics(invalid, sites) is Err(.UnsupportedInference)
+exit 23 unless relations.read(initial, -1) is Err(.InvalidIndex)
+exit 24 unless relations.edit(initial, 5, 3, 5) is Err(.InvalidIndex)
+exit 25 unless relations.check(initial, 5) is Err(.InvalidIndex)
+
+let original = relations.prepare(nodes, 2, 547, 3, 5)
+let changed = relations.edit(original, 546, 3, 7)?
+const neighbors = [0, 2, 3, 34, 35, 32, 544]
+let negative = relations.check(changed, 546)?
+var branch = negative.program
+for index in neighbors {
+  branch = relations.edit(branch, index, 0, 9)?
+  let filled = relations.check(branch, index)?
+  exit 26 unless !filled.hit and filled.accepted
+  branch = filled.program
+}
+let reset = relations.edit(branch, 546, 3, 7)?
+let fork = relations.edit(negative.program, 546, 0, 9)?
+exit 27 unless !(relations.check(reset, 546)?).hit
+exit 28 unless (relations.check(fork, 546)?).accepted
+exit 29 unless relations.read(branch, 546)? == relations.Assignment(argument: 3, target: 7, cached: false)
+exit 30 unless relations.read(negative.program, 546)? == relations.Assignment(argument: 3, target: 7, cached: false)
+exit 31 unless relations.read(original, 546)? == relations.Assignment(argument: 3, target: 5, cached: null)
+for index in neighbors {
+  exit 32 unless relations.read(reset, index)? == relations.Assignment(argument: 0, target: 9, cached: true)
+  exit 33 unless relations.read(fork, index)? == relations.Assignment(argument: 3, target: 5, cached: null)
+}
 print "relations passed"
