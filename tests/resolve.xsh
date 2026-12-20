@@ -272,4 +272,20 @@ pattern_fixture.write(p"node_modules/@scope/pkg/src/nested/a.ts", "a")
 let pattern_snapshot = resolver.siblings(pattern_fixture.host_path()?, [resolver.Request(importer: "main.ts", specifier: "@scope/pkg/nested/a")])?
 exit 71 unless pattern_snapshot.probes == scoped_pattern.trace
 pattern_fixture.close()
+patterns["package.json"] = """{"imports":{"#*":"./generic/*.ts","#foo/*":"./foo/*.ts","#foo/*.js":{"import":"./js/*.ts"},"#foo/index.js":"./entry.ts"}}"""
+patterns["js/deep/x.ts"] = ""
+patterns["entry.ts"] = ""
+let mapped = resolver.resolve(patterns, "main.ts", "#foo/deep/x.js")
+assert mapped.status == .Found and mapped.trace == ["package.json", "js/deep/x.ts"]
+assert resolver.resolve(patterns, "main.ts", "#foo/index.js").name == "entry.ts"
+for invalid in ["#foo/../x.js", "#foo/%2e%2e/x.js", "#foo/*", "#/bad", "#"] {
+  assert resolver.resolve(patterns, "main.ts", invalid).status == .Unsupported
+}
+let internal_fixture = fs.tempdir()?
+internal_fixture.mkdir(p"js/deep", parents: true)
+internal_fixture.write(p"package.json", patterns.get("package.json") ?? "")
+internal_fixture.write(p"js/deep/x.ts", "selected")
+let internal_snapshot = resolver.siblings(internal_fixture.host_path()?, [resolver.Request(importer: "main.ts", specifier: "#foo/deep/x.js")])?
+assert internal_snapshot.probes == mapped.trace and internal_snapshot.files.get(mapped.name)? == "selected"
+internal_fixture.close()
 print "resolve tests passed"

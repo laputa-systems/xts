@@ -177,6 +177,9 @@ pure config_ok(text: Str) -> Bool {
 }
 
 pure target(text: Str, section: Str, key: Str) -> Target {
+  if section == "imports" {
+    return Target("", Unsupported) when key == "#" or key.starts_with("#/") or "*" in key or "%" in key or ! safe(key)
+  }
   let normalized = jsonc(text)
   guard let value = json.decode(normalized) else { return Target("", Unsupported) }
   guard let fields = value.require(Map[Any]) else { return Target("", Unsupported) }
@@ -201,10 +204,7 @@ pure target(text: Str, section: Str, key: Str) -> Target {
       return select_target(normalized, section_span)
     }
   }
-  if key not in entries {
-    return pattern_target(normalized, section_span, entries, key) when section == "exports"
-    return Target("", Missing)
-  }
+  return pattern_target(normalized, section_span, entries, key) when key not in entries
   select_target(normalized, field(normalized, section_span, key))
 }
 
@@ -215,7 +215,7 @@ pure pattern_target(text: Str, section: Span, entries: Map[Any], key: Str) -> Ta
   var matched = ""
   for pattern in entries.keys() {
     let parts = pattern.split("*")
-    continue unless parts.len() == 2 and pattern.starts_with("./")
+    continue unless parts.len() == 2 and (pattern.starts_with("./") or pattern.starts_with("#"))
     let prefix = parts[0]
     let suffix = parts[1]
     continue unless key.starts_with(prefix) and key.ends_with(suffix)
