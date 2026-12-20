@@ -64,5 +64,9 @@ for i in range(sites.len()) {
   let site = sites[i]
   exit 18 unless source[site.start..site.start + site.length] == identifiers[i]
 }
-if let Ok(_) = relations.diagnostics(assignments, []) { exit 19 }
+exit 20 unless relations.diagnostics(assignments, []) is Err(.SiteCount)
+exit 21 unless relations.check(assignments, 4) is Err(.InvalidIndex)
+var invalid = assignments
+invalid.identity = relations.Signature([0], 1)
+exit 22 unless relations.diagnostics(invalid, sites) is Err(.UnsupportedInference)
 print "relations passed"

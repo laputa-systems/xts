@@ -92,16 +92,23 @@ export pure edit(program: Program, index: Int, argument: Int, target: Int) -> Pr
 ## Report actual cache reuse, including cached negative decisions.
 export type Lookup = {program: Program, hit: Bool, accepted: Bool}
 
+## Invalid experiment inputs are distinct from semantic rejection.
+export enum Failure { UnsupportedInference, SiteCount, InvalidIndex }
+
 ## Check a resolved identity call against the assignment target.
-export proc check(program: Program, index: Int) {
+export pure check(program: Program, index: Int) -> Result[Lookup, Failure] {
+  if index < 0 or program.width <= 0 or index / program.width >= program.pages.len() {
+    return Err(InvalidIndex)
+  }
+  return Err(InvalidIndex) when index % program.width >= program.pages[index / program.width].len()
   let item = read(program, index)
   let cached = item.cached
-  return Lookup(program:, hit: true, accepted: cached) when cached != null
+  return Ok(Lookup(program:, hit: true, accepted: cached)) when cached != null
   let inferred = infer(program.identity, [item.argument])
-  fail "unsupported generic inference" when inferred == null
+  return Err(UnsupportedInference) when inferred == null
   let accepted = assignable(program.nodes, inferred, item.target)
   let filled = Assignment(argument: item.argument, target: item.target, cached: accepted)
-  Lookup(program: write(program, index, filled), hit: false, accepted:)
+  Ok(Lookup(program: write(program, index, filled), hit: false, accepted:))
 }
 
 ## Byte span of an assignment identifier in source order.
@@ -110,15 +117,15 @@ export type Site = {start: Int, length: Int}
 ## Assignment error with its source span.
 export type Diagnostic = {site: Site, code: Int}
 
-## Each site corresponds to the assignment with the same ordinal.
-export proc diagnostics(program: Program, sites: List[Site]) {
+## Return all ordered assignment errors or the first experiment failure without partial diagnostics.
+export pure diagnostics(program: Program, sites: List[Site]) -> Result[List[Diagnostic], Failure] {
   let last = program.pages.len() - 1
   let count = if last < 0 { 0 } else { last * program.width + program.pages[last].len() }
-  fail "assignment count mismatch" unless sites.len() == count
+  return Err(SiteCount) unless sites.len() == count
   var errors: List[Diagnostic] = []
   for i in range(sites.len()) {
     let result = check(program, i)?
     if !result.accepted { errors = [@errors, Diagnostic(sites[i], 2322)] }
   }
-  errors
+  Ok(errors)
 }
