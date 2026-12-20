@@ -155,7 +155,7 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation) -> ResultSet {
   let id = entry.source.id
   var libraries: Map[model.Parsed] = {}
   if operation != .Emit {
-    if operation != .Check and (entry.statements.is_empty() or entry.statements[0].kind != .Import) {
+    if operation in [Bundle, CheckedBundle] and (entry.statements.is_empty() or entry.statements[0].kind != .Import) {
       return problem(id, start, "unsupported", "Expected an entry import")
     }
     if graph.integers and operation == .Bundle {
