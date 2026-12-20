@@ -1,6 +1,7 @@
 ##! Install pinned local tarballs into a new node_modules directory.
 ## An exact local archive pin.
 export type Package = {name: Str, version: Str, archive: Path, sha256: Str}
+type LockPin = {name: Str, version: Str, sha256: Str}
 ## Outcome of validating an offline package graph.
 export enum InstallStatus { Installed, Invalid, Integrity, Unsupported }
 
@@ -13,6 +14,33 @@ pure safe(text: Str) -> Bool {
 
 ## Verify, extract and publish an exact script-free package graph.
 export proc install(root: Path, packages: List[Package], name: Str, version: Str) [fs, error] -> Result[InstallStatus, Error] {
+  install_graph(root, packages, name, version, false)
+}
+
+## Replay the complete JSON array of name, version and SHA-256 pins into a new node_modules directory.
+export proc replay(root: Path, packages: List[Package], lockfile: Path, name: Str, version: Str) [fs, error] -> Result[InstallStatus, Error] {
+  guard let decoded = json.decode(lockfile.read_text()?) else { return .Invalid }
+  guard let pins = decoded.require(List[LockPin]) else { return .Invalid }
+  var locked: List[Package] = []
+  var names: Map[Bool] = {}
+  for pin in pins {
+    return .Invalid when pin.name in names
+    names[pin.name] = true
+    var selected: Package? = null
+    for package in packages {
+      if package.name == pin.name and package.version == pin.version {
+        return .Invalid when selected != null
+        selected = package
+      }
+    }
+    guard let package = selected else { return .Invalid }
+    return .Integrity when package.sha256 != pin.sha256
+    locked += [package]
+  }
+  install_graph(root, locked, name, version, true)
+}
+
+proc install_graph(root: Path, packages: List[Package], name: Str, version: Str, exact: Bool) [fs, error] -> Result[InstallStatus, Error] {
   return .Invalid unless safe(name) and safe(version)
   let scratch = fs.tempdir_in(root)?
   let stage = fp"{scratch.host_path()?}/node_modules"
@@ -59,6 +87,7 @@ export proc install(root: Path, packages: List[Package], name: Str, version: Str
     }
     installed[request.name] = request.version
   }
+  return .Invalid when exact and installed.len() != packages.len()
   stage.rename(to: fp"{root}/node_modules", overwrite: false)
   let outcome: InstallStatus = .Installed
   outcome
