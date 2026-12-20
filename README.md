@@ -1,6 +1,6 @@
 # XTS
 
-XTS is an experimental TypeScript 7.1 toolchain written in XSH. It checks, erases and links the small [two-module project](tests/project) in this repository. The [roadmap](docs/roadmap.md) describes the intended Bun surface, open qualification work and performance goals. Development follows the [Fleet Creed](https://github.com/laputa-systems/stuff/blob/main/docs/charter.md), [XSH charter](https://github.com/laputa-systems/xsh/blob/master/docs/charter.md) and [agent guide](AGENTS.md).
+XTS is an experimental TypeScript 7.1 toolchain written in XSH. It checks, erases and links the [original project](tests/project) and [multiple-import project](tests/multiple) in this repository. The [roadmap](docs/roadmap.md) describes the intended Bun surface, open qualification work and performance goals. Development follows the [Fleet Creed](https://github.com/laputa-systems/stuff/blob/main/docs/charter.md), [XSH charter](https://github.com/laputa-systems/xsh/blob/master/docs/charter.md) and [agent guide](AGENTS.md).
 
 ## Run locally
 
@@ -19,11 +19,17 @@ xsh "$bin/buildlib/buildlib.xsh" check performance --json
 xsh src/xts.xsh -- check tests/project
 xsh src/xts.xsh -- emit tests/project
 xsh src/xts.xsh -- bundle tests/project
+xsh src/xts.xsh -- check tests/multiple
+xsh src/xts.xsh -- bundle --check tests/multiple
 ```
 
 [tools.toml](tools.toml) locks the per-platform pair at 702157aa and Buildlib at c92aedf9. The offline command verifies sizes and SHA-256 before use. The conformance profile runs the local suite, including negative controls. Performance runs small correctness probes only. Native sources, tests and benchmarks must pass `xsht lint --runless`. The Go reference and Bun runs are development-only.
 
-The CLI reads main.ts, lib.ts, ambient.d.ts and tsconfig.json. It supports one named relative import of an exported identity function, one number or string literal call assigned to a typed constant and one ambient print call. It expects the fixture's bundler/noLib config. Successful checks exit 0. Diagnostics exit 1 and unsupported syntax or invocation exits 2. Host failures use XSH's status. Emit prints one JSON object per module with code, digest and serialized v3 map. Bundle writes linked JS to stdout. No code runs during compilation. Only statement starts are mapped. General TS semantics, unrestricted package inputs and compatibility with arbitrary projects remain unqualified.
+The CLI accepts `check PROJECT`, `emit [--check] PROJECT` and `bundle [--check] PROJECT`. Ordinary emit and bundle skip checking. Checked failures publish no artifacts. Check and bundle start at main.ts, use the bundler/noLib tsconfig and probe sibling .ts files for extensionless and .js imports. Checking also loads ambient.d.ts. Standalone emit reads the directory's non-declaration TypeScript files independently. Each emitted line is a JSON object with code, digest and serialized source map v3. Bundle writes linked JavaScript. Statement starts use UTF-16 columns.
+
+The selected grammar supports named imports, single aliases, identity functions, typed calls, primitive unions, two-field self-recursive generic interfaces and member reads. The entry linker binds named identity exports and requires a print effect. The separate integer graph tests cover re-exports and cycles. The host supplies print and any declared values such as the cyclic input in tests/multiple. The compiler never runs the input. Checks exit 0 on success, 1 on diagnostics, 2 on unsupported input or invocation and 3 on internal errors. The CLI prints diagnostic codes. The program API also carries categories, messages, file IDs and half-open byte spans.
+
+Offline archive tests use exact unscoped local pins and SHA-256, refuse links and lifecycle scripts, and publish into a new node_modules directory only after validating the transitive graph. Registry access, updates and arbitrary untrusted archives remain outside this slice.
 
 ## Independent execution
 
@@ -55,4 +61,6 @@ for n in 1000 10000 100000 1000000; do
 done
 ```
 
-The kernel prints nodes, resolved aliases, inferences, union alternatives visited, recursive pair visits, cache misses, hits, diagnostic count and ordered checksum. Run `timeout 120 xsh bench/workload.xsh -- resolve 1000` for a module ring, then 10000. Use `intern` with 100000 and 1000000 to build and verify a symbol map and node handles. Use `frontend` with 1, 10 and 100 for aggregate MiB of repeated fixture parsing and source-map emission. Stop on timeout or memory pressure. These are separate workloads. For the map boundary control, compare `xsh bench/map-call.xsh -- 10000 local` with `xsh bench/map-call.xsh -- 10000 call`. To distinguish preparation, set XSH_PREPARED_CACHE_RECEIPT to an absolute writable file and run the project check once with XSH_PREPARED_CACHE=off and twice with an initially empty absolute cache directory. Verify the disabled, miss and hit receipts.
+The kernel prints nodes, resolved aliases, inferences, union alternatives visited, recursive pair visits, cache misses, hits, diagnostic count and ordered checksum. Run `timeout 120 xsh bench/workload.xsh -- resolve 1000` for a module ring, then 10000. Use `intern` with 100000 and 1000000 to build and verify a symbol map and node handles. The old repeated-fixture `frontend` mode combines parsing and printing. Keep the 100 MiB timeout parked. Stop on timeout or memory pressure. These are separate workloads. For the map boundary control, compare `xsh bench/map-call.xsh -- 10000 local` with `xsh bench/map-call.xsh -- 10000 call`. To distinguish preparation, set XSH_PREPARED_CACHE_RECEIPT to an absolute writable file and run the project check once with XSH_PREPARED_CACHE=off and twice with an initially empty absolute cache directory. Verify the disabled, miss and hit receipts.
+
+For the import workload, extract the single-name imports described in commit b8935bd. Run `xsh bench/frontend.xsh -- scan combined imports.ts`, substituting `parse` for scanning plus parsing and `split` for one source per line. For relation snapshots run `xsh bench/relations.xsh -- 1000 32 random 100` and vary size (1000 or 10000), width (32 or 128), access (random or clustered) and steps (0 for preparation). The smaller `xsh bench/page-call.xsh -- 10000 call` reproduces 100 paged record updates with retained snapshots. Compare `prepare`, `local` and `call` at 1000 and 10000 cells with the same tool and cache policy.
