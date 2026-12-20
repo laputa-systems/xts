@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       - run: dev/acquire
       - run: dev/acquire --offline
-      - run: .work/tools/xsht lint .
+      - run: .work/tools/xsht lint src dev tests bench
       - run: .work/tools/xsh .work/tools/buildlib/buildlib.xsh check conformance --json
         env:
           PATH: ${{ github.workspace }}/.work/tools:/usr/bin:/bin

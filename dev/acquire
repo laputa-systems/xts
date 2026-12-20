@@ -35,8 +35,8 @@ for tool in xsh xsht buildlib; do
  buildlib) key=buildlib ;;
  esac
  # shellcheck disable=SC2016
- pin=$(jaq -er --arg k "$key" --arg t "$target" '(.[$k][$t] // .[$k]) | [.sha256,.url] | @tsv' tools.toml)
- read -r hash url <<END
+ pin=$(jaq -er --arg k "$key" --arg t "$target" '(.[$k][$t] // .[$k]) | [.sha256,.size,.url] | @tsv' tools.toml)
+ read -r hash size url <<END
 $pin
 END
  file="$root/$hash"
@@ -47,6 +47,7 @@ END
    mv "$file.part.$$" "$file"
  fi
  printf '%s  %s\n' "$hash" "$file" | sha256sum -c - >&2
+ test "$(wc -c < "$file")" -eq "$size"
  if test "$tool" = buildlib; then
    unzip -qo "$file" -d "$root/$hash.lib"
    ln -sfn "$hash.lib" "$root/buildlib"

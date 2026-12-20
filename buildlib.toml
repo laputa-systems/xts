@@ -9,7 +9,7 @@ XSH_MODULE_PATH = "."
 checks = ["smoke"]
 
 [checks.check]
-command = ["xsht", "check", "."]
+command = ["xsht", "check", "src", "dev", "tests", "bench"]
 level = "local"
 timeout = 60
 
