@@ -14,6 +14,14 @@ exit 1 unless result.diagnostics == [] and result.artifacts[0].output.mappings =
 exit 1 unless result.artifacts[1].output.code == "export function identity(x) { return x; }"
 exit 1 unless linked.bundle == "function identity(x) { return x; }\nconst result = identity(42);\nprint(result);"
 let main = files.get("main.ts")?
+var aliases = files
+aliases["main.ts"] = "import { identity as left, copy as right } from './lib'; const a: number = left(1); const b: number = right(42); print(b);"
+aliases["lib.ts"] = files.get("lib.ts")? + "export function copy<T>(n: T): T { return n; }"
+let checked_aliases = program.compile(aliases, .CheckedBundle)
+exit 36 unless checked_aliases.diagnostics.is_empty() and checked_aliases.bundle == "function left(x) { return x; }\nfunction right(n) { return n; }\nconst a = left(1);\nconst b = right(42);\nprint(b);"
+aliases["lib.ts"] = files.get("lib.ts")?
+let missing_alias = program.compile(aliases, .CheckedBundle)
+exit 37 unless missing_alias.bundle == "" and missing_alias.diagnostics[0].code == "TS2305"
 let invalid: Map[Str] = {
   TS2307: main.replace("./lib", with: "./missing"),
   TS2305: main.replace("identity", with: "absent"),
@@ -83,6 +91,15 @@ var cycle: Map[Str] = {
   for name in ["main.ts", "left.ts", "right.ts", "tsconfig.json"]
 }
 exit 25 unless program.compile(cycle, .Bundle) == from_disk
+var combined = cycle
+combined["main.ts"] = "import { answer as m1_0, same } from './left'; print(m1_0); print(same);"
+exit 33 unless program.compile(combined, .Bundle) == from_disk
+combined["left.ts"] = "export { same as answer, extra as same } from './right';"
+combined["right.ts"] = "export const same = 42; export const extra = 1;"
+let forwarded = program.compile(combined, .Bundle)
+exit 34 unless forwarded.diagnostics.is_empty() and forwarded.bundle == "const m2_0 = 42;\nconst m2_1 = 1;\nprint(m2_0);\nprint(m2_1);\n"
+let emitted = program.compile(combined, .Emit)
+exit 35 unless emitted.artifacts[0].output.code == "import { answer as m1_0 } from \"./left.js\";\nimport { same } from \"./left.js\";\nprint(m1_0);\nprint(same);"
 cycle["right.ts"] = "export { same } from './absent';"
 let absent = program.compile(cycle, .Bundle)
 exit 26 unless absent.bundle == "" and absent.diagnostics[0].file == model.FileId(2) and absent.diagnostics[0].code == "TS2307"

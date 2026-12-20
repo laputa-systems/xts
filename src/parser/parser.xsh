@@ -119,6 +119,8 @@ pure annotation_list(state: scanner.Cursor) -> Annotation {
   Annotation(cursor: s, targets:)
 }
 
+type Specifier = {name: Str, original: Str}
+
 ## Parse complete statements atomically. Named imports share their statement span.
 export pure parse(source: model.Source) -> model.Parsed {
   var statements: List[model.Statement] = []
@@ -126,7 +128,8 @@ export pure parse(source: model.Source) -> model.Parsed {
   while s.kind != .End and s.diagnostics.is_empty() {
     let start = s.start
     var kind = model.Identity
-    var names = [s.text]
+    var name = s.text
+    var bindings: List[Specifier] = []
     var annotation = ""
     var value = ""
     var specifier = ""
@@ -136,7 +139,7 @@ export pure parse(source: model.Source) -> model.Parsed {
     if exporting and s.text == "const" {
       kind = .ExportInteger
       s = expect(s, "const")
-      names[0] = s.text
+      name = s.text
       s = expect(name_token(s), "=")
       value = s.text
       if s.kind != .Integer or rx"^0[0-9]".matches(value) {
@@ -146,7 +149,7 @@ export pure parse(source: model.Source) -> model.Parsed {
       }
     } else if exporting and s.text != "{" {
       s = expect(s, "function")
-      names[0] = s.text
+      name = s.text
       s = expect(name_token(s), "<")
       annotation = s.text
       s = expect(expect(name_token(s), ">"), "(")
@@ -167,24 +170,25 @@ export pure parse(source: model.Source) -> model.Parsed {
       }
 
       s = expect(s, "{")
-      names = collect {
+      bindings = collect {
         while s.diagnostics.is_empty() {
           var local = s.text
+          var original = ""
           s = name_token(s)
           if s.text == "as" {
-            value = local
+            original = local
             s = expect(s, "as")
             local = s.text
             s = name_token(s)
           }
 
-          yield local
+          if exporting and original == "" { original = local }
+          yield Specifier(name: local, original:)
           break when s.text != "," or ! s.diagnostics.is_empty()
           s = scanner.scan(s)
           break when s.text == "}"
         }
       }
-      if value != "" and names.len() != 1 { s = reject(s, false) }
       s = expect(expect(s, "}"), "from")
       if s.kind == .Quoted and s.diagnostics.is_empty() {
         specifier = s.text.byte_slice(1, s.text.byte_len() - 2)
@@ -194,7 +198,7 @@ export pure parse(source: model.Source) -> model.Parsed {
       }
     } else if s.text == "interface" {
       s = expect(s, "interface")
-      names[0] = s.text
+      name = s.text
       s = name_token(s)
       if s.text == "{" {
         s = expect(s, "{")
@@ -221,7 +225,7 @@ export pure parse(source: model.Source) -> model.Parsed {
         s = expect(name_token(s), ":")
         let next = reference(s)
         s = next.cursor
-        if next.ref != model.TypeRef(name: names[0], argument: annotation) or payload == recursive {
+        if next.ref != model.TypeRef(name:, argument: annotation) or payload == recursive {
           s = reject(s, false)
         }
 
@@ -233,7 +237,7 @@ export pure parse(source: model.Source) -> model.Parsed {
     } else if s.text == "const" {
       s = expect(s, "const")
       let site = model.Span(start: s.start, end: s.end)
-      names[0] = s.text
+      name = s.text
       s = expect(name_token(s), ":")
       let types = annotation_list(s)
       let targets = types.targets
@@ -270,20 +274,20 @@ export pure parse(source: model.Source) -> model.Parsed {
     } else if s.text == "print" {
       kind = .Print
       s = expect(expect(s, "print"), "(")
-      names[0] = s.text
+      name = s.text
       s = expect(name_token(s), ")")
     } else if s.text == "declare" {
       s = expect(s, "declare")
       if s.text == "const" {
         s = expect(s, "const")
-        names[0] = s.text
+        name = s.text
         let target = annotation_list(expect(name_token(s), ":"))
         kind = .Ambient(target.targets)
         s = target.cursor
       } else {
         kind = .Declare
         s = expect(s, "function")
-        names[0] = s.text
+        name = s.text
         s = expect(name_token(s), "(")
         value = s.text
         s = expect(name_token(s), ":")
@@ -297,10 +301,12 @@ export pure parse(source: model.Source) -> model.Parsed {
     let span = model.Span(start:, end: s.end)
     s = expect(s, terminator)
     break unless s.diagnostics.is_empty()
-    for name in names {
-      var original = value
-      if kind == .Reexport and original == "" { original = name }
-      statements += [model.Statement(kind:, span:, name:, annotation:, value: original, specifier:)]
+    if bindings.is_empty() {
+      statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:)]
+    } else {
+      for binding in bindings {
+        statements += [model.Statement(kind:, span:, name: binding.name, annotation:, value: binding.original, specifier:)]
+      }
     }
   }
 
