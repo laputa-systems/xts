@@ -39,6 +39,12 @@ assert scan("😀").end == 4
 assert scan("\u{feff}变量").start == 3
 assert scan("x\u{301}").end == 3
 assert scan("a\\u00E9").text == "aé"
+let mixed = scan(" \t\u{b}\u{c}$A0z_β\\u0031x9+")
+assert mixed.text == "$A0z_β1x9" and ! mixed.newline
+assert scanner.scan(mixed).text == "+"
+let separated = scan("\r\n\t_0\u{a0}9")
+assert separated.newline and separated.text == "_0"
+assert scanner.scan(separated).text == "9"
 let extended = scan("\\u{00000061}β\\u{30}\\u00e9;")
 assert extended.text == "aβ0é" and extended.end == extended.source.text.byte_len() - 1
 assert scanner.scan(extended).text == ";"

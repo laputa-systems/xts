@@ -59,11 +59,18 @@ pure trivia(state: Cursor) -> Cursor {
   var s = state
   let text = s.source.text
   while s.end < text.byte_len() {
+    let byte = text.byte_at(s.end) ?? -1
+    if byte == 32 or (byte >= 9 and byte <= 13) {
+      if byte == 10 or byte == 13 { s.newline = true }
+      s.end += 1
+      continue
+    }
+    break when byte < 128 and byte != 47
     let c = scalar(text, s.end)
     if line_break(c) {
       s.newline = true
       s.end += c.byte_len()
-    } else if c in [" ", "\t", "\u{b}", "\u{c}", "\u{feff}"] or space_separator(c) {
+    } else if c == "\u{feff}" or space_separator(c) {
       s.end += c.byte_len()
     } else if c == "/" and (text.byte_at(s.end + 1) ?? -1) in [42, 47] {
       let block = text.byte_at(s.end + 1) == 42
@@ -232,19 +239,28 @@ pure scan_word(state: Cursor) -> Cursor {
   var s = state
   let text = s.source.text
   var part = s.start
-  while s.end < text.byte_len() {
-    let ch = scalar(text, s.end)
+  var end = s.end
+  while end < text.byte_len() {
+    let b = text.byte_at(end) ?? -1
+    if b < 128 and b != 92 {
+      break unless (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 36 or b == 95 or
+        (end != s.start and b >= 48 and b <= 57)
+      end += 1
+      continue
+    }
+    let ch = scalar(text, end)
     if ch == "\\" {
-      let escaped = identifier_escape(text, s.end)
-      break when ! identifier_part(escaped.value, s.end == s.start)
-      s.text += text.byte_slice(part, s.end - part) + escaped.value
-      s.end = escaped.end
-      part = s.end
+      let escaped = identifier_escape(text, end)
+      break when ! identifier_part(escaped.value, end == s.start)
+      s.text += text.byte_slice(part, end - part) + escaped.value
+      end = escaped.end
+      part = end
     } else {
-      break when ! identifier_part(ch, s.end == s.start)
-      s.end += ch.byte_len()
+      break when ! identifier_part(ch, end == s.start)
+      end += ch.byte_len()
     }
   }
+  s.end = end
   if s.end > s.start {
     s.kind = .Word
     s.text += text.byte_slice(part, s.end - part)
@@ -374,16 +390,18 @@ export pure scan(state: Cursor) -> Cursor {
     s.kind = .End
     return s
   }
-  let c = scalar(text, s.end)
-  return scan_string(s, c) when c in ["'", "\""]
-  return scan_template(s) when c == "`"
-  if digit(text.byte_at(s.end) ?? -1, 10) or (c == "." and digit(text.byte_at(s.end + 1) ?? -1, 10)) {
+  let b = text.byte_at(s.end) ?? -1
+  return scan_string(s, text.byte_slice(s.end, 1)) when b == 39 or b == 34
+  return scan_template(s) when b == 96
+  if (b >= 48 and b <= 57) or (b == 46 and digit(text.byte_at(s.end + 1) ?? -1, 10)) {
     s = scan_number(s)
   } else {
-    s = scan_word(s)
-    return s when s.end > s.start
+    if b >= 128 or b == 92 or b == 36 or b == 95 or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) {
+      s = scan_word(s)
+      return s when s.end > s.start
+    }
     s.kind = .Punctuation
-    s.end += c.byte_len()
+    s.end += if b < 128 { 1 } else { scalar(text, s.end).byte_len() }
   }
   s.text = text.byte_slice(s.start, s.end - s.start)
   s
