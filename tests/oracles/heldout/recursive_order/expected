@@ -1,0 +1,9 @@
+tests/oracles/heldout/recursive_order/main.ts(7,7): error TS2322: Type 'A' is not assignable to type 'C'.
+  The types of 'next.value' are incompatible between these types.
+    Type 'number' is not assignable to type 'string'.
+tests/oracles/heldout/recursive_order/main.ts(8,7): error TS2322: Type 'C' is not assignable to type 'A'.
+  The types of 'next.value' are incompatible between these types.
+    Type 'string' is not assignable to type 'number'.
+tests/oracles/heldout/recursive_order/main.ts(10,7): error TS2322: Type 'A' is not assignable to type 'C'.
+  The types of 'next.value' are incompatible between these types.
+    Type 'number' is not assignable to type 'string'.
