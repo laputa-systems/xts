@@ -40,12 +40,11 @@ for name in cases {
     print f"{name}: pass (diagnostic codes only)"
   } else {
     failed += 1
-    print f"{name}: failed"
     exit 1 unless name == "heldout/malformed" and native.status.exited_with(1) and actual == ["TS1109"]
+    print f"{name}: failed (expected TS1005, got TS1109)"
   }
 }
-let broken = "tests/oracles/development/invalid/expected" 
-let golden = fp"{broken}".read_text()?
+let golden = p"tests/oracles/development/invalid/expected".read_text()?
 exit 1 unless matches(golden, golden, true)
 exit 1 when matches(golden, "", true)
 exit 1 when matches(golden, golden, false)
