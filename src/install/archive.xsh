@@ -1,19 +1,71 @@
 ##! Install pinned local tarballs into a new node_modules directory.
 ## An exact local archive pin.
 export type Package = {name: Str, version: Str, archive: Path, sha256: Str}
+type LockPin = {name: Str, version: Str, sha256: Str}
 ## Outcome of validating an offline package graph.
 export enum InstallStatus { Installed, Invalid, Integrity, Unsupported }
 
 type Manifest = {name: Str, version: Str}
 type Request = {name: Str, version: Str}
+type Version = {major: Int, minor: Int, patch: Int}
+type Interval = {lower: Version, upper: Version}
+
+pure parse_version(text: Str) -> Version? {
+  return null unless rx"^(0|[1-9][0-9]{0,8})[.](0|[1-9][0-9]{0,8})[.](0|[1-9][0-9]{0,8})$".matches(text)
+  let parts = text.split(".")
+  Version(major: parts[0].parse_int() ?? -1, minor: parts[1].parse_int() ?? -1, patch: parts[2].parse_int() ?? -1)
+}
+
+pure less(a: Version, b: Version) -> Bool {
+  if a.major != b.major { return a.major < b.major }
+  if a.minor != b.minor { return a.minor < b.minor }
+  a.patch < b.patch
+}
+
+pure parse_interval(text: Str) -> Interval? {
+  let parts = text.split(" ")
+  return null unless parts.len() == 2
+  return null unless parts[0].starts_with(">=") and parts[1].starts_with("<")
+  guard let lower = parse_version(parts[0][2..]) else { return null }
+  guard let upper = parse_version(parts[1][1..]) else { return null }
+  return null unless less(lower, upper)
+  Interval(lower:, upper:)
+}
 
 pure safe(text: Str) -> Bool {
   rx"^[a-zA-Z0-9][a-zA-Z0-9._-]*$".matches(text) and text != "." and text != ".."
 }
 
-## Verify, extract and publish an exact script-free package graph.
+## Verify and publish a script-free graph using exact stable versions or >=lower <upper stable intervals.
 export proc install(root: Path, packages: List[Package], name: Str, version: Str) [fs, error] -> Result[InstallStatus, Error] {
-  return .Invalid unless safe(name) and safe(version)
+  install_graph(root, packages, name, version, false)
+}
+
+## Replay the complete JSON array of name, version and SHA-256 pins into a new node_modules directory.
+export proc replay(root: Path, packages: List[Package], lockfile: Path, name: Str, version: Str) [fs, error] -> Result[InstallStatus, Error] {
+  guard let decoded = json.decode(lockfile.read_text()?) else { return .Invalid }
+  guard let pins = decoded.require(List[LockPin]) else { return .Invalid }
+  var locked: List[Package] = []
+  var names: Map[Bool] = {}
+  for pin in pins {
+    return .Invalid when pin.name in names
+    names[pin.name] = true
+    var selected: Package? = null
+    for package in packages {
+      if package.name == pin.name and package.version == pin.version {
+        return .Invalid when selected != null
+        selected = package
+      }
+    }
+    guard let package = selected else { return .Invalid }
+    return .Integrity when package.sha256 != pin.sha256
+    locked += [package]
+  }
+  install_graph(root, locked, name, version, true)
+}
+
+proc install_graph(root: Path, packages: List[Package], name: Str, version: Str, exact: Bool) [fs, error] -> Result[InstallStatus, Error] {
+  return .Invalid unless safe(name)
   let scratch = fs.tempdir_in(root)?
   let stage = fp"{scratch.host_path()?}/node_modules"
   stage.mkdir()
@@ -23,17 +75,37 @@ export proc install(root: Path, packages: List[Package], name: Str, version: Str
   while cursor < queue.len() {
     let request = queue[cursor]
     cursor += 1
-    return .Invalid unless safe(request.name) and safe(request.version)
+    return .Invalid unless safe(request.name)
+    let exact_version = parse_version(request.version)
+    let interval = parse_interval(request.version)
+    return .Unsupported when exact_version == null and interval == null
     if request.name in installed {
-      return .Unsupported when installed.get(request.name)? != request.version
+      let previous = installed.get(request.name)?
+      guard let parsed = parse_version(previous) else { return .Invalid }
+      if exact_version != null {
+        return .Unsupported when previous != request.version
+      } else if let bounds = interval {
+        return .Unsupported when less(parsed, bounds.lower) or !less(parsed, bounds.upper)
+      }
       continue
     }
     var selected: Package? = null
+    var selected_version: Version? = null
+    var seen_versions: Map[Bool] = {}
     for package in packages {
-      if package.name == request.name and package.version == request.version {
-        return .Invalid when selected != null
-        selected = package
+      continue when package.name != request.name
+      guard let candidate = parse_version(package.version) else { return .Unsupported }
+      return .Invalid when package.version in seen_versions
+      seen_versions[package.version] = true
+      var matches = false
+      if exact_version != null { matches = package.version == request.version }
+      if let bounds = interval { matches = !less(candidate, bounds.lower) and less(candidate, bounds.upper) }
+      continue unless matches
+      if let current = selected_version {
+        continue when less(candidate, current)
       }
+      selected = package
+      selected_version = candidate
     }
     guard let package = selected else { return .Invalid }
     let data = package.archive.read_bytes()?
@@ -47,7 +119,7 @@ export proc install(root: Path, packages: List[Package], name: Str, version: Str
       return .Unsupported when unsupported in fields
     }
     guard let manifest = decoded.require(Manifest) else { return .Invalid }
-    return .Invalid when manifest.name != request.name or manifest.version != request.version
+    return .Invalid when manifest.name != request.name or manifest.version != package.version
     var dependencies: Map[Str] = {}
     if "dependencies" in fields {
       let raw = fields.get("dependencies")?
@@ -57,8 +129,9 @@ export proc install(root: Path, packages: List[Package], name: Str, version: Str
     for dependency in dependencies.keys() |> sort {
       queue += [Request(name: dependency, version: dependencies.get(dependency)?)]
     }
-    installed[request.name] = request.version
+    installed[request.name] = package.version
   }
+  return .Invalid when exact and installed.len() != packages.len()
   stage.rename(to: fp"{root}/node_modules", overwrite: false)
   let outcome: InstallStatus = .Installed
   outcome

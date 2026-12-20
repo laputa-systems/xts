@@ -86,3 +86,59 @@ scripted[1].sha256 = hash.sha256(b_tar)?.hex()
 exit 34 unless archives.install(corrupt_target, scripted, "gadget", "2.3.0") is Err(_)
 exit 35 when fp"{corrupt_target}/node_modules".exists()
 print "archive installation tests passed"
+
+fp"{b}/link.js".remove()
+b_tar.remove()
+archive.create(b_tar, fp"{fixture_root}/b", [p"package"], .Tar)
+let lockfile = fp"{fixture_root}/lock.json"
+let a_digest = hash.sha256(a_tar)?.hex()
+let b_digest = hash.sha256(b_tar)?.hex()
+lockfile.write(f"""[{{"name":"gadget","version":"2.3.0","sha256":"{a_digest}"}},{{"name":"helper","version":"4.0.0","sha256":"{b_digest}"}}]""")
+let replay_target = fp"{fixture_root}/replay"
+replay_target.mkdir()
+exit 36 unless archives.replay(replay_target, registry_archives, lockfile, "gadget", "2.3.0")? == .Installed
+exit 37 unless fp"{replay_target}/node_modules/helper/index.js".read_text()? == "module.exports = 42;\n"
+let range_replay_target = fp"{fixture_root}/range-replay"
+range_replay_target.mkdir()
+exit 52 unless archives.replay(range_replay_target, registry_archives, lockfile, "gadget", ">=2.0.0 <3.0.0")? == .Installed
+let rejected_target = fp"{fixture_root}/rejected"
+rejected_target.mkdir()
+lockfile.write(f"""[{{"name":"gadget","version":"2.3.0","sha256":"{a_digest}"}},{{"name":"helper","version":"4.0.0","sha256":"bad"}}]""")
+exit 38 unless archives.replay(rejected_target, registry_archives, lockfile, "gadget", "2.3.0")? == .Integrity
+exit 39 when fp"{rejected_target}/node_modules".exists()
+lockfile.write(f"""[{{"name":"gadget","version":"2.3.0","sha256":"{a_digest}"}}]""")
+exit 40 unless archives.replay(rejected_target, registry_archives, lockfile, "gadget", "2.3.0")? == .Invalid
+exit 41 when fp"{rejected_target}/node_modules".exists()
+lockfile.write(f"""[{{"name":"gadget","version":"2.3.0","sha256":"{a_digest}"}},{{"name":"gadget","version":"2.3.0","sha256":"{a_digest}"}},{{"name":"helper","version":"4.0.0","sha256":"{b_digest}"}}]""")
+exit 42 unless archives.replay(rejected_target, registry_archives, lockfile, "gadget", "2.3.0")? == .Invalid
+exit 43 when fp"{rejected_target}/node_modules".exists()
+lockfile.write(f"""[{{"name":"gadget","version":"2.3.0","sha256":"{a_digest}"}},{{"name":"helper","version":"4.0.0","sha256":"{b_digest}"}}]""")
+fp"{a}/index.js".write("changed")
+a_tar.remove()
+archive.create(a_tar, fp"{fixture_root}/a", [p"package"], .Tar)
+exit 44 unless archives.replay(rejected_target, registry_archives, lockfile, "gadget", "2.3.0")? == .Integrity
+exit 45 when fp"{rejected_target}/node_modules".exists()
+print "lockfile replay tests passed"
+let c = fp"{fixture_root}/c/package"
+c.mkdir()
+fp"{c}/package.json".write("""{"name":"helper","version":"4.10.0"}""")
+fp"{c}/index.js".write("new")
+let c_tar = fp"{fixture_root}/new.tar"
+archive.create(c_tar, fp"{fixture_root}/c", [p"package"], .Tar)
+let choices = [registry_archives[1], archives.Package(name: "helper", version: "4.10.0", archive: c_tar, sha256: hash.sha256(c_tar)?.hex())]
+let range_target = fp"{fixture_root}/range"
+range_target.mkdir()
+exit 46 unless archives.install(range_target, choices, "helper", ">=4.0.0 <5.0.0")? == .Installed
+exit 47 unless fp"{range_target}/node_modules/helper/index.js".read_text()? == "new"
+let bounded_target = fp"{fixture_root}/bounded"
+bounded_target.mkdir()
+exit 48 unless archives.install(bounded_target, choices, "helper", ">=4.0.0 <4.10.0")? == .Installed
+exit 49 unless fp"{bounded_target}/node_modules/helper/index.js".read_text()? == "module.exports = 42;\n"
+let unsupported_target = fp"{fixture_root}/unsupported"
+unsupported_target.mkdir()
+exit 50 unless archives.install(unsupported_target, choices, "helper", "^4.0.0")? == .Unsupported
+exit 51 when fp"{unsupported_target}/node_modules".exists()
+print "bounded version selection tests passed"
+let duplicates = [choices[1], choices[0], choices[0]]
+exit 53 unless archives.install(unsupported_target, duplicates, "helper", ">=4.0.0 <5.0.0")? == .Invalid
+exit 54 when fp"{unsupported_target}/node_modules".exists()
