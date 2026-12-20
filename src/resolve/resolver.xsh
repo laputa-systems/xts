@@ -11,6 +11,8 @@ type Options = {moduleResolution: Str, noLib: Bool}
 
 type Target = {name: Str, status: ResolutionStatus}
 
+enum ManifestSection { None, Imports, Exports }
+
 type Span = {start: Int, end: Int}
 
 pure char(text: Str, at: Int) -> Str {
@@ -225,6 +227,7 @@ pure safe(path: Str) -> Bool {
 export type Request = {importer: Str, specifier: Str}
 
 pure relative_candidate(importer: Str, specifier: Str) -> Str {
+  return "" unless safe(importer)
   return "" unless specifier.starts_with("./")
   let parts = importer.split("/")
   var prefix = ""
@@ -240,23 +243,62 @@ pure relative_candidate(importer: Str, specifier: Str) -> Str {
   f"{prefix}{relative}.ts"
 }
 
-## File contents and ordered filesystem probes for a single flat project snapshot.
+## File contents and ordered filesystem probes for a single project snapshot.
 export type Snapshot = {files: Map[Str], probes: List[Str]}
 
-## Probe each supported sibling at most once, including misses. Never reuse misses across snapshots.
+## Probe each supported path at most once, including misses. Never reuse misses across snapshots.
 export proc siblings(root: Path, requests: List[Request]) [fs, error] -> Result[Snapshot, Error] {
   var files: Map[Str] = {}
   var seen: Set[Str] = set.empty()
+  let rooted = fs.open_root(root)?
   let probes = collect {
     for request in requests {
-      let candidate = relative_candidate(request.importer, request.specifier)
-      continue when candidate == "" or "/" in candidate or candidate in seen or candidate.ends_with(".d.ts")
-      seen = seen.add(candidate)
-      yield candidate
-      let path = fp"{root}/{candidate}"
-      if path.exists() and ! path.is_symlink() and path.is_file() { files[candidate] = path.read_text()? }
+      var candidate = relative_candidate(request.importer, request.specifier)
+      var section: ManifestSection = .None
+      var key = ""
+      var prefix = ""
+      if request.specifier.starts_with("#") {
+        candidate = "package.json"
+        section = .Imports
+        key = request.specifier
+      } else if ! request.specifier.starts_with(".") and safe(request.specifier) and "/" not in request.specifier {
+        prefix = f"node_modules/{request.specifier}/"
+        candidate = f"{prefix}package.json"
+        section = .Exports
+        key = "."
+      }
+      continue when candidate == "" or (section == .None and candidate.ends_with(".d.ts"))
+      if candidate not in seen {
+        seen = seen.add(candidate)
+        yield candidate
+        let relative = fp"{candidate}".require(RelPath)?
+        if rooted.exists(relative, follow_symlinks: false)? {
+          let contents = rooted.read_regular(relative, max_bytes: 16777216)?
+          files[candidate] = contents.data.utf8()?
+        }
+      }
+      if section != .None and candidate in files {
+        let section_name = if section == .Imports { "imports" } else { "exports" }
+        let selected = target(files.get(candidate) ?? "", section_name, key)
+        if selected.status == Found and selected.name.starts_with("./") {
+          let name = selected.name[2..]
+          if safe(name) {
+            candidate = f"{prefix}{name}"
+            if candidate not in seen {
+              seen = seen.add(candidate)
+              yield candidate
+              let relative = fp"{candidate}".require(RelPath)?
+              if rooted.exists(relative, follow_symlinks: false)? {
+                let contents = rooted.read_regular(relative, max_bytes: 16777216)?
+                files[candidate] = contents.data.utf8()?
+              }
+            }
+          }
+        }
+      }
     }
   }
+  rooted.close()?
   Snapshot(files:, probes:)
 }
 

@@ -86,3 +86,37 @@ let siblings = resolver.siblings(p"tests/multiple", [
 exit 23 unless siblings.probes == ["left.ts", "missing.ts", "right.ts"]
 exit 24 unless siblings.files.len() == 2 and "missing.ts" not in siblings.files
 exit 25 unless resolver.resolve(files, "main.ts", "./lib.js") == relative
+
+let nested = resolver.siblings(p"tests", [
+  resolver.Request(importer: "multiple/main.ts", specifier: "./left.js"),
+  resolver.Request(importer: "multiple/main.ts", specifier: "./left"),
+  resolver.Request(importer: "multiple/main.ts", specifier: "./missing"),
+])?
+exit 26 unless nested.probes == ["multiple/left.ts", "multiple/missing.ts"]
+exit 27 unless "multiple/left.ts" in nested.files and "multiple/missing.ts" not in nested.files
+
+let fixture = fs.tempdir()?
+fixture.mkdir(p"real")?
+fixture.write(p"real/source.ts", "export const x = 1")?
+fixture.symlink(target: p"real", path: p"alias")?
+let refused = resolver.siblings(fixture.host_path()?, [
+  resolver.Request(importer: "alias/main.ts", specifier: "./source"),
+])
+if let Ok(_) = refused { exit 28 }
+fixture.mkdir(p"node_modules/pkg", parents: true)?
+fixture.write(p"package.json", """{"imports":{"#x":"./real/source.ts"}}""")?
+fixture.write(p"node_modules/pkg/package.json", """{"exports":{".":{"default":"./first.ts","import":"./second.ts"}}}""")?
+fixture.write(p"node_modules/pkg/first.ts", "first")?
+let package_snapshot = resolver.siblings(fixture.host_path()?, [
+  resolver.Request(importer: "main.ts", specifier: "pkg"),
+  resolver.Request(importer: "main.ts", specifier: "pkg"),
+  resolver.Request(importer: "main.ts", specifier: "#x"),
+  resolver.Request(importer: "main.ts", specifier: "absent"),
+  resolver.Request(importer: "main.ts", specifier: "absent"),
+])?
+exit 29 unless package_snapshot.probes == ["node_modules/pkg/package.json", "node_modules/pkg/first.ts", "package.json", "real/source.ts", "node_modules/absent/package.json"]
+var package_files = package_snapshot.files
+package_files["tsconfig.json"] = config
+exit 30 unless resolver.resolve(package_files, "main.ts", "pkg").name == "node_modules/pkg/first.ts"
+exit 31 unless resolver.resolve(package_files, "main.ts", "#x").name == "real/source.ts"
+fixture.close()?
