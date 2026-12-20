@@ -2,7 +2,7 @@
 use src.core.model
 
 ## Integer is the parser's plain decimal subset. Numeric preserves all other raw spellings.
-export enum Kind { Word, Integer, Numeric, Quoted, Punctuation, End }
+export enum Kind { Word, Integer, Numeric, Quoted, TemplateHead, TemplateMiddle, TemplateTail, NoSubstitutionTemplate, Punctuation, End }
 
 ## Saving this value marks the cursor. Restoring it rewinds diagnostics and directives too.
 export type Cursor = {
@@ -163,6 +163,45 @@ pure scan_string(state: Cursor, quote: Str) -> Cursor {
   }
   s.text = text.byte_slice(s.start, s.end - s.start)
   problem(s, "TS1002", "Unterminated string literal.")
+}
+
+pure scan_template(state: Cursor) -> Cursor {
+  var s = state
+  let text = s.source.text
+  let head = text.byte_at(s.start) == 96
+  s.end = s.start + 1
+  while s.end < text.byte_len() {
+    let ch = scalar(text, s.end)
+    s.end += ch.byte_len()
+    if ch == "`" {
+      s.kind = .TemplateTail
+      if head { s.kind = .NoSubstitutionTemplate }
+      s.text = text.byte_slice(s.start, s.end - s.start)
+      return s
+    }
+    if ch == "$" and text.byte_at(s.end) == 123 {
+      s.end += 1
+      s.kind = .TemplateMiddle
+      if head { s.kind = .TemplateHead }
+      s.text = text.byte_slice(s.start, s.end - s.start)
+      return s
+    }
+    if ch == "\\" and s.end < text.byte_len() {
+      let escaped = scalar(text, s.end)
+      s.end += escaped.byte_len()
+      if escaped == "\r" and text.byte_at(s.end) == 10 { s.end += 1 }
+    }
+  }
+  s.kind = .TemplateTail
+  if head { s.kind = .NoSubstitutionTemplate }
+  s.text = text.byte_slice(s.start, s.end - s.start)
+  problem(s, "TS1160", "Unterminated template literal.")
+}
+
+## Rescan a closing brace as a raw template middle or tail.
+export pure re_scan_template_token(state: Cursor) -> Cursor {
+  return state when state.kind != .Punctuation or state.text != "}"
+  scan_template(state)
 }
 
 type IdentifierEscape = { value: Str, end: Int }
@@ -337,6 +376,7 @@ export pure scan(state: Cursor) -> Cursor {
   }
   let c = scalar(text, s.end)
   return scan_string(s, c) when c in ["'", "\""]
+  return scan_template(s) when c == "`"
   if digit(text.byte_at(s.end) ?? -1, 10) or (c == "." and digit(text.byte_at(s.end + 1) ?? -1, 10)) {
     s = scan_number(s)
   } else {
