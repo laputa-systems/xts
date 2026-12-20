@@ -102,6 +102,18 @@ xsh bench/check-project.xsh -- "$project"
 
 Compare stdout byte for byte against the same reference commands as the diagnostic harness with this tsconfig. Expect 16 ordered TS2322 errors here. XTS and standalone Bun exit 1 on these errors, Microsoft and both tsrs modes exit 2. Valid projects exit 0 with empty stdout. XTS checks the generated entry directly with built-in primitive types. Reference checkers also load the minimal global declarations.
 
+### Compare edits with fresh checks
+
+Generate a valid project and alternate one payload between number and string. Each process parses both versions once and computes the expected diagnostics before the loop.
+
+```sh
+xsh bench/project.xsh -- 64 valid > .work/tmp/valid.ts
+xsh bench/edits.xsh -- .work/tmp/valid.ts fresh 16
+xsh bench/edits.xsh -- .work/tmp/valid.ts reuse 16
+```
+
+Both paths rebuild the type arena. Reuse must retain 63 of 64 assignment decisions per edit and match fresh diagnostics, including their locations. The hit count alone cannot establish a speedup.
+
 ## Reproduce feasibility probes
 
 Use a disposable, network-disabled Linux environment with the verified tools, a 2 GiB memory limit, two CPUs and a 120 s watchdog per invocation. The measured image was `alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc`. Build the independent control with Go 1.27.5 for the target architecture before entering the environment. It models the synthetic relation workload. Its timings do not measure Microsoft TypeScript or tsrs.
