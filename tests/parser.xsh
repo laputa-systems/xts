@@ -46,4 +46,21 @@ for _ in range(100) { many += "print(value);\n" }
 
 let scaled = parse(many)
 assert scaled.diagnostics.is_empty() and scaled.statements.len() == 100
+
+
+let imports = parse("// test\u{2028}import { α, beta, } from './lib';\nconst café: string = α('it\\'s');\nconst y: number = beta(5);")
+assert imports.diagnostics == [] and imports.statements.len() == 4
+assert imports.statements[0].span == imports.statements[1].span and imports.statements[0].span.start == 10
+assert imports.statements[0].name == "α" and imports.statements[1].name == "beta"
+assert imports.statements[2].name == "café" and imports.statements[2].value == "'it\\'s'"
+assert imports.statements[3].value == "5"
+let syntax = parse("const x: number = identity(;")
+assert syntax.statements == [] and syntax.diagnostics[0].category == .Syntax
+assert syntax.diagnostics[0].span == model.Span(start: 27, end: 28)
+for unsupported in [source + "?", p"tests/relation.ts".read_text()?, "print(x);/*ok*/ interface I {}"] {
+  let rejected = parse(unsupported)
+  assert rejected.statements == [] and rejected.diagnostics[0].category == .Unsupported
+}
+assert parse("export function f<T>(x: T): T { return/*\u{2028}*/x; }").statements == []
+assert parse("const \\u0078: number = f(1);").statements[0].name == "x"
 print "parser tests passed"
