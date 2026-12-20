@@ -15,7 +15,7 @@ let original = parse(source)
 let changed = parse(source.replace("Target7 { next: Target0; value: number", with: "Target7 { next: Target0; value: string"))
 let ambient = parse("")
 assert original.diagnostics.is_empty() and changed.diagnostics.is_empty()
-let empty = edits.Snapshot(nodes: [], labels: [], decisions: {})
+let empty = edits.empty_snapshot()
 let baseline = checker.recheck(original, {}, ambient, empty)
 let expected = checker.check(changed, {}, ambient)
 assert baseline.diagnostics.is_empty() and expected.len() == 1 and expected[0].code == "TS2322"
