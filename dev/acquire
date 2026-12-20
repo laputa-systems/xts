@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+case "$(uname -s)-$(uname -m)" in
+ Darwin-arm64) target=aarch64-apple-darwin ;;
+ Linux-aarch64|Linux-arm64) target=aarch64-linux-musl ;;
+ Linux-x86_64) target=x86_64-linux-musl ;;
+ *) exit 2 ;;
+esac
+root="$PWD/.work/tools"
+mkdir -p "$root"
+for tool in xsh xsht buildlib; do
+ case "$tool" in
+ xsh) key=targets ;;
+ xsht) key=xsht ;;
+ buildlib) key=buildlib ;;
+ esac
+ pin=$(jaq -er --arg k "$key" --arg t "$target" '(.[$k][$t] // .[$k]) | [.sha256,.url] | @tsv' tools.toml)
+ read -r hash url <<END
+$pin
+END
+ file="$root/$hash"
+ if ! test -f "$file"; then
+   test "${1:-}" != --offline || exit 1
+   curl -fsSL --max-time 180 "$url" -o "$file.part.$$"
+   printf '%s  %s\n' "$hash" "$file.part.$$" | sha256sum -c - >&2
+   mv "$file.part.$$" "$file"
+ fi
+ printf '%s  %s\n' "$hash" "$file" | sha256sum -c - >&2
+ if test "$tool" = buildlib; then
+   unzip -qo "$file" -d "$root/$hash.lib"
+   ln -sfn "$hash.lib" "$root/buildlib"
+ else
+   chmod 755 "$file"
+   ln -sfn "$hash" "$root/$tool"
+ fi
+done
+echo "$root"

@@ -1,0 +1,20 @@
+[project]
+tools = []
+jobs = 1
+
+[project.env]
+XSH_MODULE_PATH = "."
+
+[profiles.smoke]
+checks = ["smoke"]
+
+[checks.check]
+command = ["xsht", "check", "."]
+level = "local"
+timeout = 60
+
+[checks.smoke]
+needs = ["check"]
+command = ["xsh", "dev/smoke.xsh"]
+level = "local"
+timeout = 30

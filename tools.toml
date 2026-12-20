@@ -1,0 +1,38 @@
+# The XSH release `repomod` and `fleet` run, one asset per supported host. Replace the revision,
+# URLs, sizes and digests together; xsh/work-pilot/verify_linux.sh pins the same release for CI.
+revision = "702157aa0d86d7d4a03cbfa89cd9f373fd450cc4"
+
+[targets.aarch64-apple-darwin]
+url = "https://github.com/laputa-systems/xsh/releases/download/release-702157aa0d86d7d4a03cbfa89cd9f373fd450cc4/xsh-release-702157aa0d86d7d4a03cbfa89cd9f373fd450cc4-aarch64-apple-darwin"
+size = 22985872
+sha256 = "8ac29e43345f4da5f44a44aa33ba0dc45e7b07ece947db4b162c700748e7889e"
+
+[targets.aarch64-linux-musl]
+url = "https://github.com/laputa-systems/xsh/releases/download/release-702157aa0d86d7d4a03cbfa89cd9f373fd450cc4/xsh-release-702157aa0d86d7d4a03cbfa89cd9f373fd450cc4-aarch64-linux-musl"
+size = 26328112
+sha256 = "076ff856f5b4329e027e41e0eab0ebc0b30d77d97551040496a125df937e68b8"
+
+[targets.x86_64-linux-musl]
+url = "https://github.com/laputa-systems/xsh/releases/download/release-702157aa0d86d7d4a03cbfa89cd9f373fd450cc4/xsh-release-702157aa0d86d7d4a03cbfa89cd9f373fd450cc4-x86_64-linux-musl"
+size = 31880192
+sha256 = "de80283e16c9c79e5e36b3f407f429a5e015f5b88bc002f0a3ae0ea77c53e4fb"
+
+[xsht.aarch64-apple-darwin]
+url = "https://github.com/laputa-systems/xsh/releases/download/release-702157aa0d86d7d4a03cbfa89cd9f373fd450cc4/xsht-release-702157aa0d86d7d4a03cbfa89cd9f373fd450cc4-aarch64-apple-darwin"
+size = 34831904
+sha256 = "00324b55d5868f444b6aa1cf9b941eb470bcbbebd08cbfa0422782c12b3237a2"
+
+[xsht.aarch64-linux-musl]
+url = "https://github.com/laputa-systems/xsh/releases/download/release-702157aa0d86d7d4a03cbfa89cd9f373fd450cc4/xsht-release-702157aa0d86d7d4a03cbfa89cd9f373fd450cc4-aarch64-linux-musl"
+size = 38832688
+sha256 = "f00839821d4866e46fb74ea5c95dd3edabd1d9aacd03984e62796ab448e91b27"
+
+[xsht.x86_64-linux-musl]
+url = "https://github.com/laputa-systems/xsh/releases/download/release-702157aa0d86d7d4a03cbfa89cd9f373fd450cc4/xsht-release-702157aa0d86d7d4a03cbfa89cd9f373fd450cc4-x86_64-linux-musl"
+size = 46473984
+sha256 = "5812a0c576502ad809b95a975445c20251c9ca984b47d2a0a94c38ff569663f9"
+
+[buildlib]
+url = "https://github.com/laputa-systems/buildlib/releases/download/release-c92aedf9ca574bcc4d25f2956d9f2fbd02b50e4f/buildlib-xsh.zip"
+size = 275801
+sha256 = "ebcbcab8e8da51941cb871c09fc5c68042057d9e7c8be1b6d3022e44d4e9477c"
