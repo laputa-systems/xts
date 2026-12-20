@@ -43,12 +43,16 @@ pure line_break(c: Str) -> Bool {
   c in ["\n", "\r", "\u{2028}", "\u{2029}"]
 }
 
-pure problem(state: Cursor, code: Str, message: Str, category: model.Category = .Syntax) -> Cursor {
+pure problem_at(state: Cursor, start: Int, code: Str, message: Str, category: model.Category = .Syntax) -> Cursor {
   var s = state
   s.diagnostics += [model.Diagnostic(
-    category:, code:, message:, file: s.source.id, span: model.Span(start: s.start, end: s.end),
+    category:, code:, message:, file: s.source.id, span: model.Span(start:, end: s.end),
   )]
   s
+}
+
+pure problem(state: Cursor, code: Str, message: Str, category: model.Category = .Syntax) -> Cursor {
+  problem_at(state, state.start, code, message, category:)
 }
 
 pure trivia(state: Cursor) -> Cursor {
@@ -65,7 +69,7 @@ pure trivia(state: Cursor) -> Cursor {
       let block = text.byte_at(s.end + 1) == 42
       s.start = s.end
       s.end += 2
-      var last = s.end
+      var last = s.start
       var closed = ! block
       while s.end < text.byte_len() {
         let ch = scalar(text, s.end)
@@ -83,14 +87,31 @@ pure trivia(state: Cursor) -> Cursor {
       }
       return problem(s, "TS1010", "'*/' expected.") unless closed
       let tail = text.byte_slice(last, s.end - last)
-      if rx"^[/\s*]*@ts-(ignore|expect-error)".matches(tail) {
-        s.directives += [model.Span(start: s.start, end: s.end)]
+      var directive = rx"^///*[ \t]*@ts-(ignore|expect-error)".matches(tail)
+      if block { directive = rx"^[ \t]*[/*]*[ \t]*@ts-(ignore|expect-error)".matches(tail) }
+      if directive {
+        s.directives += [model.Span(start: last, end: s.end)]
       }
     } else {
       break
     }
   }
   s
+}
+
+type HexEscape = { digits: Str, end: Int }
+
+pure scan_hex_digits(text: Str, start: Int, width: Int) -> HexEscape {
+  var end = start
+  var significant = start
+  while end < text.byte_len() and (width == 0 or end - start < width) {
+    let c = scalar(text, end)
+    break unless rx"^[0-9A-Fa-f]$".matches(c)
+    if c == "0" and significant == end { significant += 1 }
+    end += 1
+  }
+  if significant == end and end > start { significant -= 1 }
+  HexEscape(digits: text.byte_slice(significant, end - significant), end:)
 }
 
 pure scan_string(state: Cursor, quote: Str) -> Cursor {
@@ -117,13 +138,23 @@ pure scan_string(state: Cursor, quote: Str) -> Cursor {
         var digits = 2
         if escape == "u" { digits = 4 }
         if escape == "u" and text.byte_at(s.end) == 123 {
-          s = problem(s, "unsupported", "Extended Unicode escape", category: .Unsupported)
-        } else {
-          for _ in range(digits) {
-            guard rx"^[a-fA-F0-9]$".matches(scalar(text, s.end)) else {
-              s = problem(s, "TS1125", "Hexadecimal digit expected.")
-              break
-            }
+          s.end += 1
+          digits = 0
+        }
+        let hex = scan_hex_digits(text, s.end, digits)
+        let consumed = hex.end - s.end
+        s.end = hex.end
+        if consumed == 0 or consumed < digits {
+          s = problem_at(s, s.end, "TS1125", "Hexadecimal digit expected.")
+        } else if digits == 0 {
+          if hex.digits.byte_len() > 6 or (hex.digits.byte_len() == 6 and ! hex.digits.starts_with("10")) {
+            s = problem_at(s, s.end - consumed, "TS1198", "An extended Unicode escape value must be between 0x0 and 0x10FFFF inclusive.")
+          }
+          if s.end == text.byte_len() {
+            s = problem_at(s, s.end, "TS1126", "Unexpected end of text.")
+          } else if text.byte_at(s.end) != 125 {
+            s = problem_at(s, s.end, "TS1199", "Unterminated Unicode escape sequence.")
+          } else {
             s.end += 1
           }
         }
@@ -134,15 +165,28 @@ pure scan_string(state: Cursor, quote: Str) -> Cursor {
   problem(s, "TS1002", "Unterminated string literal.")
 }
 
-pure identifier_escape(text: Str, i: Int) -> Str {
-  return "" when i + 6 > text.byte_len()
-  for j in range(6) {
-    return "" when (text.byte_at(i + j) ?? -1) >= 128
+type IdentifierEscape = { value: Str, end: Int }
+
+pure identifier_escape(text: Str, i: Int) -> IdentifierEscape {
+  let invalid = IdentifierEscape("", i)
+  return invalid when text.byte_at(i + 1) != 117
+  let braced = text.byte_at(i + 2) == 123
+  var width = 4
+  var start = i + 2
+  if braced {
+    width = 0
+    start += 1
   }
-  let raw = text.byte_slice(i, 6)
-  return "" when ! rx"^\\u[0-9a-fA-F]{4}$".matches(raw)
-  guard let decoded = json.decode("\"" + raw + "\"") else { return "" }
-  decoded.require(Str) ?? ""
+  var hex = scan_hex_digits(text, start, width)
+  if braced {
+    return invalid when text.byte_at(hex.end) != 125 or hex.digits == "" or hex.digits.byte_len() > 4
+    hex.end += 1
+  } else if hex.end != i + 6 {
+    return invalid
+  }
+  let padded = "0000".byte_slice(0, 4 - hex.digits.byte_len()) + hex.digits
+  guard let decoded = json.decode("\"\\u" + padded + "\"") else { return invalid }
+  IdentifierEscape(decoded.require(Str) ?? "", hex.end)
 }
 
 ## Scan one token, accumulating diagnostics until drained by the consumer.
@@ -165,15 +209,15 @@ export pure scan(state: Cursor) -> Cursor {
   } else {
     var part = s.start
     while s.end < text.byte_len() {
-      var ch = scalar(text, s.end)
-      let escaped = ch == "\\"
-      if escaped { ch = identifier_escape(text, s.end) }
-      break when ! identifier_part(ch, s.end == s.start)
-      if escaped {
-        s.text += text.byte_slice(part, s.end - part) + ch
-        s.end += 6
+      let ch = scalar(text, s.end)
+      if ch == "\\" {
+        let escaped = identifier_escape(text, s.end)
+        break when ! identifier_part(escaped.value, s.end == s.start)
+        s.text += text.byte_slice(part, s.end - part) + escaped.value
+        s.end = escaped.end
         part = s.end
       } else {
+        break when ! identifier_part(ch, s.end == s.start)
         s.end += ch.byte_len()
       }
     }
@@ -210,4 +254,38 @@ export pure re_scan_greater_than_token(state: Cursor) -> Cursor {
   if text.byte_at(s.end) == 61 { s.end += 1 }
   s.text = text.byte_slice(s.start, s.end - s.start)
   s
+}
+
+## In expression context consume the literal as one punctuation token.
+## The caller validates the regular expression body and flags separately.
+export pure re_scan_slash_token(state: Cursor) -> Cursor {
+  return state when state.text != "/"
+  var s = state
+  let text = s.source.text
+  var escaped = false
+  var in_class = false
+  while s.end < text.byte_len() {
+    let ch = scalar(text, s.end)
+    break when line_break(ch)
+    s.end += ch.byte_len()
+    if escaped {
+      escaped = false
+    } else if ch == "\\" {
+      escaped = true
+    } else if ch == "[" {
+      in_class = true
+    } else if ch == "]" {
+      in_class = false
+    } else if ch == "/" and ! in_class {
+      while s.end < text.byte_len() {
+        let flag = scalar(text, s.end)
+        break unless identifier_part(flag, false)
+        s.end += flag.byte_len()
+      }
+      s.text = text.byte_slice(s.start, s.end - s.start)
+      return s
+    }
+  }
+  s.text = text.byte_slice(s.start, s.end - s.start)
+  problem(s, "TS1161", "Unterminated regular expression literal.")
 }
