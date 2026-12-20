@@ -122,4 +122,15 @@ exit 30 unless plain.artifacts[0].output.code == "const x = box.item;"
 exit 31 unless program.compile(standalone, .CheckedEmit) == plain
 let rejected = program.compile({"main.ts": text}, .CheckedEmit)
 exit 32 unless rejected == ordered and rejected.artifacts.is_empty()
+
+
+const barrel: Map[Str] = {"main.ts": "export * from './data'; export * as ns from 'pkg';"}
+let transpiled = program.compile(barrel, .Emit)
+assert transpiled.diagnostics.is_empty() and transpiled.artifacts.len() == 1
+assert transpiled.artifacts[0].output.code == "export * from \"./data.js\";\nexport * as ns from \"pkg\";"
+for op in [program.Check, program.Bundle, program.CheckedBundle, program.CheckedEmit] {
+  let star_error = program.compile(barrel, op)
+  assert star_error.diagnostics.len() == 1 and star_error.diagnostics[0].category == .Unsupported
+  assert star_error.artifacts.is_empty() and star_error.bundle == ""
+}
 print "project passed"

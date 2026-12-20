@@ -64,7 +64,7 @@ for unsupported in [source + "?", "interface Bad<T> { value: T; next: Other<T> }
 }
 assert parse("export function f<T>(x: T): T { return/*\u{2028}*/x; }").statements == []
 assert parse("const \\u0078: number = f(1);").statements[0].name == "x"
-print "parser tests passed"
+
 let exports = parse("export const answer = 42; export { answer as result } from './data'; export { x, y } from './more';")
 assert exports.diagnostics == [] and exports.statements.len() == 4
 assert exports.statements[0].kind == .ExportInteger and exports.statements[0].value == "42"
@@ -88,3 +88,15 @@ assert ! incomplete.diagnostics.is_empty() and incomplete.statements.is_empty()
 for invalid in ["export const x = 01;", "export { x };", "export { x as y, z as } from './lib';"] {
   assert ! parse(invalid).diagnostics.is_empty()
 }
+
+let stars = parse("export * from './data'; export * as ns from 'pkg';")
+assert stars.diagnostics.is_empty() and stars.statements.len() == 2
+assert stars.statements[0].kind == .ExportAll and stars.statements[0].name == ""
+assert stars.statements[0].specifier == "./data" and stars.statements[0].span == model.Span(start: 0, end: 23)
+assert stars.statements[1].kind == .ExportAll and stars.statements[1].name == "ns"
+assert stars.statements[1].specifier == "pkg"
+for invalid in ["export *;", "export * as from 'pkg';", "export * from name;", "export * as 2 from 'pkg';"] {
+  let rejected = parse(invalid)
+  assert rejected.statements.is_empty() and ! rejected.diagnostics.is_empty()
+}
+print "parser tests passed"

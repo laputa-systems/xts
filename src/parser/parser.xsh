@@ -171,7 +171,7 @@ export pure parse(source: model.Source) -> model.Parsed {
       } else if s.diagnostics.is_empty() {
         s = scanner.scan(s)
       }
-    } else if exporting and s.text != "{" {
+    } else if exporting and s.text != "{" and s.text != "*" {
       s = expect(s, "function")
       name = s.text
       s = expect(name_token(s), "<")
@@ -193,27 +193,39 @@ export pure parse(source: model.Source) -> model.Parsed {
         s = expect(s, "import")
       }
 
-      s = expect(s, "{")
-      bindings = collect {
-        while s.diagnostics.is_empty() {
-          var local = s.text
-          var original = ""
+      if exporting and s.text == "*" {
+        kind = .ExportAll
+        name = ""
+        s = expect(s, "*")
+        if s.text == "as" {
+          s = expect(s, "as")
+          name = s.text
           s = name_token(s)
-          if s.text == "as" {
-            original = local
-            s = expect(s, "as")
-            local = s.text
-            s = name_token(s)
-          }
-
-          if exporting and original == "" { original = local }
-          yield Specifier(name: local, original:)
-          break when s.text != "," or ! s.diagnostics.is_empty()
-          s = scanner.scan(s)
-          break when s.text == "}"
         }
+      } else {
+        s = expect(s, "{")
+        bindings = collect {
+          while s.diagnostics.is_empty() {
+            var local = s.text
+            var original = ""
+            s = name_token(s)
+            if s.text == "as" {
+              original = local
+              s = expect(s, "as")
+              local = s.text
+              s = name_token(s)
+            }
+
+            if exporting and original == "" { original = local }
+            yield Specifier(name: local, original:)
+            break when s.text != "," or ! s.diagnostics.is_empty()
+            s = scanner.scan(s)
+            break when s.text == "}"
+          }
+        }
+        s = expect(s, "}")
       }
-      s = expect(expect(s, "}"), "from")
+      s = expect(s, "from")
       if s.kind == .Quoted and s.diagnostics.is_empty() {
         specifier = s.text.byte_slice(1, s.text.byte_len() - 2)
         if "\\" in specifier or "\"" in specifier { s = reject(s, false) } else { s = scanner.scan(s) }

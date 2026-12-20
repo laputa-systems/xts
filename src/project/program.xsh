@@ -101,6 +101,9 @@ pure advance(current: Graph, files: Map[Str]) -> Result[Graph, ResultSet] {
     let file = current.sources[i]
     return Err(failed(file.diagnostics)) unless file.diagnostics.is_empty()
     for stmt in file.statements {
+      if stmt.kind == .ExportAll {
+        return Err(problem(file.source.id, stmt.span, "unsupported", "Star export linking is unsupported"))
+      }
       if stmt.kind == .ExportInteger or stmt.kind == .Reexport { graph.integers = true }
       continue unless stmt.kind == .Import or stmt.kind == .Reexport
       let key = modules.edge_key(file.source.name, stmt.specifier)
