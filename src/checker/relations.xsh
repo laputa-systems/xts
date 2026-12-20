@@ -1,5 +1,6 @@
 ##! Typed fixture subset of tsrs 6afe1493 tsrs_checker relater_1, relater_2 and inference.
-const fanout = 16
+## Number of children per assignment page.
+export const fanout = 16
 
 ## Interned primitive identities, required properties and normalized union constituents.
 export enum Node { Number, Text, Boolean, Object(Map[Int]), Union(List[Int]) }
