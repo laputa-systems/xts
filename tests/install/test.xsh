@@ -195,6 +195,66 @@ exit 70 unless archives.replay(selected, versions, pins, "helper", "^4.0.0")? ==
 exit 71 unless fp"{selected}/node_modules/.xts-lock.json".read_text()? == pins.read_text()?
 print "stable caret and tilde tests passed"
 
+let installed = fp"{selected}/node_modules"
+let active_lock = fp"{installed}/.xts-lock.json"
+let initial = fs.stat(installed)?
+let edited = fp"{installed}/helper/index.js"
+let original = edited.read_text()?
+let unknown = fp"{installed}/helper/.private"
+unknown.write("preserve")
+exit 73 unless archives.update(selected, choices, "helper", "^4.0.0")? == .Integrity
+exit 74 unless unknown.read_text()? == "preserve"
+unknown.remove()
+edited.write("changed")
+exit 75 unless archives.update(selected, choices, "helper", "^4.0.0")? == .Integrity
+exit 76 unless edited.read_text()? == "changed"
+edited.remove()
+edited.symlink(to: p"package.json")
+exit 77 unless archives.update(selected, choices, "helper", "^4.0.0")? == .Integrity
+exit 78 unless edited.readlink()? == p"package.json"
+edited.remove()
+edited.write(original)
+var failed = choices
+failed[1].sha256 = "bad"
+exit 79 unless archives.update(selected, failed, "helper", "^4.0.0")? == .Integrity
+exit 80 unless archives.update(selected, choices, "helper", "5.0.0")? == .Invalid
+exit 81 unless fs.stat(installed)?.ino == initial.ino and active_lock.read_bytes()? == pins.read_bytes()?
+exit 82 unless edited.read_text()? == original
+let busy = fs.lock(selected)?
+exit 92 unless archives.update(selected, choices, "helper", "^4.0.0") is Err(is WouldBlock)
+fs.unlock(busy)
+exit 93 unless fs.stat(installed)?.ino == initial.ino and edited.read_text()? == original
+let abandoned = fp"{selected}/abandoned"
+abandoned.mkdir()
+exit 83 unless archives.install(abandoned, choices, "helper", "^4.0.0")? == .Installed
+let prepared = fp"{abandoned}/node_modules"
+exit 84 unless archives.update(selected, choices, "helper", "^4.0.0")? == .Installed
+exit 85 unless edited.read_text()? == "new" and active_lock.read_bytes()? == fp"{prepared}/.xts-lock.json".read_bytes()?
+let committed = fs.stat(installed)?
+exit 86 unless archives.update(selected, choices, "helper", "^4.0.0")? == .Installed
+exit 87 unless fs.stat(installed)?.ino == committed.ino
+exit 88 unless (fs.children(selected)? |> count()) == 2
+exit 94 unless archives.update(abandoned, choices, "helper", "4.0.0")? == .Installed
+fs.rename_exchange(prepared, installed)
+let interrupted = fs.stat(installed)?
+exit 95 unless archives.update(selected, choices, "helper", "4.0.0")? == .Installed
+exit 96 unless fs.stat(installed)?.ino == interrupted.ino and active_lock.read_bytes()? == pins.read_bytes()?
+exit 97 unless fp"{prepared}/helper/index.js".read_text()? == "new"
+let foreign = fp"{fixture_root}/foreign"
+foreign.mkdir()
+let unowned = fp"{foreign}/node_modules"
+unowned.symlink(to: p"../selected/node_modules")
+exit 89 unless archives.update(foreign, choices, "helper", "^4.0.0")? == .Invalid
+exit 90 unless unowned.readlink()? == p"../selected/node_modules" and edited.read_text()? == original
+unowned.remove()
+unowned.mkdir()
+exit 91 unless archives.update(foreign, choices, "helper", "4.0.0")? == .Invalid
+let foreign_lock = fp"{unowned}/.xts-lock.json"
+foreign_lock.symlink(to: p"../../selected/node_modules/.xts-lock.json")
+exit 98 unless archives.update(foreign, choices, "helper", "^4.0.0")? == .Invalid
+exit 99 unless foreign_lock.is_symlink()
+print "offline updates, rejected edits and retry tests passed"
+
 let scoped = fp"{fixture_root}/scoped"
 scoped.mkdir()
 for invalid in ["@/tool", "@scope/", "@scope", "@scope/../tool", "@scope/@tool", "scope/tool", "@scope/tool/more", "@scope/.."] {

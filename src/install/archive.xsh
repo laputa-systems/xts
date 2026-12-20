@@ -1,4 +1,4 @@
-##! Install pinned local tarballs into a new node_modules directory.
+##! Install and update pinned local tarballs offline.
 ## An exact local archive pin.
 export type Package = {name: Str, version: Str, archive: Path, sha256: Str}
 
@@ -63,6 +63,54 @@ export proc install(
   install_graph(root, packages, name, version, false)
 }
 
+proc matches_tree(current: Path, expected: Path) -> Result[Bool, Error] {
+  let entry = fs.stat(current, follow_symlinks: false)?
+  let source = fs.stat(expected, follow_symlinks: false)?
+  return false when entry.kind != source.kind or entry.mode != source.mode
+  return false when entry.uid != source.uid or entry.gid != source.gid
+  if expected.is_file() {
+    return false when entry.nlink != 1 or entry.size != source.size
+    return hash.sha256(current)? == hash.sha256(expected)?
+  }
+  return false unless expected.is_dir()
+  let names = [child.name for child in fs.children(current, ordered: true)?]
+  let wanted = [child.name for child in fs.children(expected, ordered: true)?]
+  return false when names != wanted
+  for name in wanted {
+    return false unless matches_tree(fp"{current}/{name}", fp"{expected}/{name}")
+  }
+  true
+}
+
+## Replace an unmodified XTS tree in a trusted project with cooperating writers.
+## Both old and new archives are required. Retry after interruption on either side
+## of the kernel exchange. Unsupported filesystems fail without a rename fallback.
+export proc update(
+  root: Path,
+  packages: List[Package],
+  name: Str,
+  version: Str,
+) [fs, error] -> Result[InstallStatus, Error] {
+  return .Invalid unless root.is_dir()
+  let current = fp"{root}/node_modules"
+  let lockfile = fp"{current}/.xts-lock.json"
+  return .Invalid unless current.is_dir()
+  return .Invalid unless lockfile.exists(follow_symlinks: false) and lockfile.is_file()
+  let previous = fs.tempdir_in(root)?
+  let restored = replay_graph(previous.host_path()?, packages, lockfile, name, null)?
+  return restored unless restored == .Installed
+  let next = fs.tempdir_in(root)?
+  let result = install(next.host_path()?, packages, name, version)?
+  return result unless result == .Installed
+  let staged = fp"{next.host_path()?}/node_modules"
+  let _lock = fs.lock(root, nonblocking: true)?
+  return .Integrity unless matches_tree(current, fp"{previous.host_path()?}/node_modules")
+  if fp"{staged}/.xts-lock.json".read_bytes()? != lockfile.read_bytes()? {
+    fs.rename_exchange(staged, current)
+  }
+  result
+}
+
 ## Replay the complete JSON array of name, version and SHA-256 pins into a new node_modules directory.
 export proc replay(
   root: Path,
@@ -71,6 +119,16 @@ export proc replay(
   name: Str,
   version: Str,
 ) [fs, error] -> Result[InstallStatus, Error] {
+  replay_graph(root, packages, lockfile, name, version)
+}
+
+proc replay_graph(
+  root: Path,
+  packages: List[Package],
+  lockfile: Path,
+  name: Str,
+  version: Str?,
+) -> Result[InstallStatus, Error] {
   guard let decoded = json.decode(lockfile.read_text()?) else { return .Invalid }
   guard let pins = decoded.require(List[LockPin]) else { return .Invalid }
   var names: Set[Str] = set.empty()
@@ -91,7 +149,12 @@ export proc replay(
       yield package
     }
   }
-  install_graph(root, locked, name, version, true)
+  for package in locked {
+    if package.name == name {
+      return install_graph(root, locked, name, version ?? package.version, true)
+    }
+  }
+  .Invalid
 }
 
 proc install_graph(
