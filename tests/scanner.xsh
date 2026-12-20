@@ -117,8 +117,10 @@ assert scan(r"""`a\${b}\`c`""").kind == .NoSubstitutionTemplate
 assert scan("`a\nβ`").text == "`a\nβ`"
 let unterminated = scan("`abc")
 assert unterminated.kind == .NoSubstitutionTemplate and unterminated.diagnostics[0].code == "TS1160"
+assert unterminated.diagnostics[0].span == model.Span(start: 4, end: 4)
 let broken_tail = scanner.re_scan_template_token(scan("}abc"))
 assert broken_tail.kind == .TemplateTail and broken_tail.diagnostics[0].code == "TS1160"
+assert broken_tail.diagnostics[0].span == model.Span(start: 4, end: 4)
 let unsupported_template = parser.parse(model.Source(id: model.FileId(7), name: "test.ts", text: "const x: string = `abc`;"))
 assert unsupported_template.statements == [] and unsupported_template.diagnostics[0].category == .Unsupported
 print "scanner tests passed"

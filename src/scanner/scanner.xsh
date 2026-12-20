@@ -195,7 +195,7 @@ pure scan_template(state: Cursor) -> Cursor {
   s.kind = .TemplateTail
   if head { s.kind = .NoSubstitutionTemplate }
   s.text = text.byte_slice(s.start, s.end - s.start)
-  problem(s, "TS1160", "Unterminated template literal.")
+  problem_at(s, s.end, "TS1160", "Unterminated template literal.")
 }
 
 ## Rescan a closing brace as a raw template middle or tail.
