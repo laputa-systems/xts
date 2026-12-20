@@ -1,0 +1,12 @@
+def lines($raw): $raw | split("\n") | map(select(length>0));
+def families($raw; $prefix; $oracle; $unit):
+  lines($raw) | group_by(.) | map({
+    id: ($prefix + .[0]), owner: "F", stage: "discovery", oracle: $oracle,
+    applicability: "unreviewed", test_count: null, count_unit: $unit, files: length
+  });
+.sources = [(.sources[0] // .source),
+  {repository:"oven-sh/bun", commit:"bf1961009cf0044c2ddaa485fd3fc911d8d720bf", archive_sha256:"5af730b3ef5d31c341abc6b91891f98f67c6832051afcc2a52db90b5cf47f24f"},
+  {repository:"microsoft/TypeScript", commit:"715a8bf8d11b6ffac48be74167ea8caefa09e7a7", archive_sha256:"b99296e570919e70675a3bfbf3379fa0a69399c99ff89841e58342eeda6de5e4"}] |
+del(.source) |
+.bun = {command_files:lines($commands), flag_mentions:lines($flags), declarations:lines($api)} |
+.features = (.features | map(select(.oracle == "tsrs"))) + families($tests; "bun.test."; "bun"; "test file") + families($baselines; "ts.baseline."; "ts7.1.2"; "baseline file")

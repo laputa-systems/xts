@@ -1,12 +1,27 @@
-# Compatibility inventory progress
+# Source inventory
 
-`../compatibility.json` inventories the pinned tsrs crate manifests, not test cases or implemented XTS features. `test_count: null` and `applicability: unreviewed` mean unknown. Reproduce its source count and crate paths with:
+The compatibility manifest distinguishes discovered files from executable cases. Counts refer to Bun test files and Microsoft baseline files. Test cardinality remains null until a harness expands variants. The Bun lists are source discovery aids. Command filenames include internal helpers, flag mentions include documentation, and declaration names include interfaces. They do not prove CLI or API support.
+
+The tsrs tree at the manifest commit has 4,773 entries and 38 crate manifests. Recheck with `gh api 'repos/oxc-project/tsrs/git/trees/6afe14935b68a2d61e71cbeb7307605a4590d003?recursive=1'` and verify `truncated` is false. The Bun and Microsoft root trees truncate. Use their full codeload archives, verified against the manifest digests. From the repository root with those archives in .work/tmp as bun.tgz and ts.tgz, reproduce the census with the following commands.
 
 ```sh
-gh api 'repos/oxc-project/tsrs/git/trees/6afe14935b68a2d61e71cbeb7307605a4590d003?recursive=1' | jaq '{truncated, entries:(.tree|length), crates:[.tree[] | select(.path | test("^crates/[^/]+/Cargo.toml$")) | .path]}'
+b=bun-bf1961009cf0044c2ddaa485fd3fc911d8d720bf
+d=.work/tmp
+export LC_ALL=C
+tar -tzf "$d/bun.tgz" > "$d/bun.list"
+tar -tzf "$d/ts.tgz" > "$d/ts.list"
+tar -xOf "$d/bun.tgz" "$b/src/runtime/cli/Arguments.rs" "$b/src/runtime/cli/mod.rs" > "$d/args.rs"
+tar -xOf "$d/bun.tgz" "$b/packages/bun-types/bun.d.ts" > "$d/bun.d.ts"
+rg '^[^/]+/src/runtime/cli/[^/]*_command.rs$' "$d/bun.list" | awk -F/ '{sub(/_command.rs$/,"",$5);print $5}' | sort -u > "$d/commands"
+rg -o -- '--[a-z][a-z0-9-]+' "$d/args.rs" | sort -u > "$d/flags"
+rg -o '^  (function|class|const|interface|type) [a-zA-Z0-9_$]+' "$d/bun.d.ts" | awk '{print $2}' | sort -u > "$d/api"
+rg '^[^/]+/test/[^/]+/.*\.test\.[jt]sx?$' "$d/bun.list" | cut -d/ -f3 > "$d/families"
+rg '^[^/]+/tsc/testdata/baselines/reference/[^/]+/.+[^/]$' "$d/ts.list" | cut -d/ -f6 > "$d/baselines"
+jaq --rawfile commands "$d/commands" --rawfile flags "$d/flags" --rawfile api "$d/api" --rawfile tests "$d/families" --rawfile baselines "$d/baselines" -f dev/inventory/census.jaq dev/compatibility.json > "$d/rebuilt.json"
+cmp dev/compatibility.json "$d/rebuilt.json"
 ```
 
-The tree returned `truncated: false`, 4,773 entries and 38 crate manifests. Bun and Microsoft TypeScript recursive GitHub trees returned `truncated: true`; their returned counts are not complete inventories. Walk subtrees or acquire complete pinned sources before assigning their counts. Bun commands, options, APIs, test families, baseline variants, licensing of individual inputs, and XSH gaps remain unreviewed. Repository-level SPDX metadata alone does not establish rights for all included fixtures, declarations, assets or dependencies. Bun's GitHub repository license metadata returned `NOASSERTION`; review its actual license files before reuse.
+Bun LICENSE.md identifies the core as MIT and separately covers WebKit and JavaScriptCore. No upstream implementations, fixtures or binary assets are distributed here. Review individual notices before importing any such inputs. XTS's original fixture uses the byte ranges and program identities described in tsrs docs/PORTING.md and crates/tsrs_core/src/text.rs. The narrow relation and binding checks follow the responsibilities of tsrs_checker/src/relater_1.rs and tsrs_binder/src/binder.rs. The independent Go control models the fixture and is not an extracted donor.
 
 Candidate project pins below are selection inputs, not qualified benchmark fixtures. Development and held-out assignments are provisional until dependency snapshots, configs, licenses and independence are reviewed; no sources, outputs, benchmark baselines or artifact hashes have been acquired. The Microsoft TypeScript pinned corpus is separately specified by the roadmap.
 
