@@ -1,0 +1,4 @@
+tests/oracles/heldout/assignment_union/main.ts(4,7): error TS2322: Type 'A | B' is not assignable to type 'A'.
+  Type 'B' is not assignable to type 'A'.
+    Types of property 'value' are incompatible.
+      Type 'string' is not assignable to type 'number'.

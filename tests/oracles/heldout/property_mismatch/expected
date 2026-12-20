@@ -1,0 +1,3 @@
+tests/oracles/heldout/property_mismatch/main.ts(4,7): error TS2322: Type 'Source' is not assignable to type 'Target'.
+  Types of property 'value' are incompatible.
+    Type 'string' is not assignable to type 'number'.
