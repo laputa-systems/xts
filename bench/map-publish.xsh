@@ -1,3 +1,17 @@
+enum Matrix { Rows(Map[Map[Int]]) }
+
+pure update(matrix: Matrix, row: Str, column: Str) -> Result[Matrix] {
+  match matrix {
+    Rows(previous) => {
+      var rows = previous
+      var values = rows.get(row)?
+      values[column] = values.get(column)? + 1
+      rows[row] = values
+      Ok(Rows(rows))
+    }
+  }
+}
+
 exit 2 unless args.len() == 2 and args[0] in ["32", "256"] and args[1] in ["0", "2000"]
 let width = args[0] as Int
 let steps = args[1] as Int
@@ -9,10 +23,9 @@ for _ in range(steps) {
   let row = f"{seed % 32}"
   let column = f"{seed / 32 % width}"
   let snapshot = rows
-  var values = rows.get(row)?
-  let old = values.get(column)?
-  values[column] = old + 1
-  rows[row] = values
+  let old = (rows.get(row)?).get(column)?
+  if let Rows(next) = update(Rows(rows), row, column)? { rows = next }
+  exit 1 unless (rows.get(row)?).get(column)? == old + 1
   exit 1 unless (snapshot.get(row)?).get(column)? == old
   exit 1 unless (original.get(row)?).get(column)? == 0
 }
