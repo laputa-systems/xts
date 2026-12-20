@@ -1,4 +1,5 @@
 ##! Check assignments and identity calls, including required properties from tsrs 6afe1493 relater_2::report_unmatched_property.
+use src.checker.edits
 use src.checker.relations
 use src.core.model
 
@@ -19,10 +20,6 @@ export pure relation(source: Str, targets: List[Str]) -> Int {
 }
 
 pure problem(file: model.FileId, span: model.Span, code: Str, message: Str) -> model.Diagnostic {
-  if code == "unsupported" {
-    return model.Diagnostic(category: .Unsupported, code:, message:, file:, span:)
-  }
-
   model.Diagnostic(category: .Semantic, code:, message:, file:, span:)
 }
 
@@ -119,17 +116,34 @@ pure detail(nodes: List[relations.Node], labels: List[Str], fields: Map[List[Str
 
 ## Check a sequence of identity calls and ambient output expressions in source order.
 export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.Parsed) -> List[model.Diagnostic] {
+  evaluate(entry, libraries, ambient, null).diagnostics
+}
+
+## Assignments served by a previous snapshot count as hits.
+export type Checked = {diagnostics: List[model.Diagnostic], snapshot: edits.Snapshot, hits: Int}
+
+pure unsupported(file: model.FileId, span: model.Span, message: Str) -> Checked {
+  let diagnostic = model.Diagnostic(category: .Unsupported, code: "unsupported", message:, file:, span:)
+  Checked([diagnostic], edits.Snapshot(nodes: [], labels: [], decisions: {}), 0)
+}
+
+## Supply an empty snapshot or an intact prior result. Refresh diagnostic spans and explanations even on hits.
+export pure recheck(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.Parsed, previous: edits.Snapshot) -> Checked {
+  evaluate(entry, libraries, ambient, previous)
+}
+
+pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.Parsed, previous: edits.Snapshot?) -> Checked {
   let file = entry.source.id
   let start = model.Span(start: 0, end: 0)
   var print_type = ""
   if ambient.statements.len() > 1 {
-    return [problem(file, start, "unsupported", "Expected one ambient output declaration")]
+    return unsupported(file, start, "Expected one ambient output declaration")
   }
 
   if ! ambient.statements.is_empty() {
     let declaration = ambient.statements[0]
     if declaration.kind != .Declare or declaration.annotation not in ["number", "string"] {
-      return [problem(ambient.source.id, declaration.span, "unsupported", "Unsupported ambient declaration")]
+      return unsupported(ambient.source.id, declaration.span, "Unsupported ambient declaration")
     }
 
     if declaration.name == "print" { print_type = declaration.annotation }
@@ -140,7 +154,7 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
     var names = []
     for stmt in library.statements {
       if stmt.kind != .Identity or stmt.name in names {
-        return [problem(library.source.id, stmt.span, "unsupported", "Expected distinct identity exports")]
+        return unsupported(library.source.id, stmt.span, "Expected distinct identity exports")
       }
 
       names += [stmt.name]
@@ -160,7 +174,7 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
     if let .Generic(fields) = stmt.kind {
       for primitive in range(3) {
         let label = f"{stmt.name}<{labels[primitive]}>"
-        if label in ids { return [problem(file, stmt.span, "unsupported", "Duplicate interface")] }
+        return unsupported(file, stmt.span, "Duplicate interface") when label in ids
         let index = nodes.len()
         var properties: Map[Int] = {}
         properties[fields.payload] = primitive
@@ -171,7 +185,7 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
         field_names[label] = [fields.payload, fields.recursive]
       }
     } else if stmt.kind is .Interface(_) {
-      return [problem(file, stmt.span, "unsupported", "Duplicate type")] when stmt.name in ids
+      return unsupported(file, stmt.span, "Duplicate type") when stmt.name in ids
       ids[stmt.name] = nodes.len()
       labels += [stmt.name]
       nodes += [.Object({})]
@@ -185,37 +199,32 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
         for member in properties {
           let key = type_name(member.target)
           guard let target = ids.get(key) else {
-            return [problem(file, stmt.span, "unsupported", "Unknown property type")]
+            return unsupported(file, stmt.span, "Unknown property type")
           }
-          if member.name in members { return [problem(file, stmt.span, "unsupported", "Duplicate member")] }
+          return unsupported(file, stmt.span, "Duplicate member") when member.name in members
           members[member.name] = target
           yield member.name
         }
       }
       field_names[stmt.name] = names
       guard let index = ids.get(stmt.name) else {
-        return [problem(file, stmt.span, "unsupported", "Unknown interface")]
+        return unsupported(file, stmt.span, "Unknown interface")
       }
       nodes[index] = .Object(members)
     }
   }
 
-  var diagnostics: List[model.Diagnostic] = []
+  var annotations = []
   for stmt in entry.statements {
-    let {name, span, ..} = stmt
     var targets: List[model.TypeRef] = []
     if let .Ambient(variable) = stmt.kind {
-      if variable.exported or variable.binding != .Const {
-        return [problem(file, span, "unsupported", "Unsupported ambient variable binding")]
-      }
       targets = variable.targets
     }
     if let .Constant(call) = stmt.kind { targets = call.targets }
     var target = -1
     if ! targets.is_empty() {
       let parts = union_parts(targets, ids)
-      return [problem(file, span, "unsupported", "Unknown type")] when parts.is_empty()
-      target = parts[0]
+      if ! parts.is_empty() { target = parts[0] }
       if parts.len() > 1 {
         target = nodes.len()
         nodes += [.Union(parts)]
@@ -223,6 +232,26 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
       }
     }
 
+    annotations += [target]
+  }
+
+  var retained: Map[edits.Decision] = {}
+  if previous != null { retained = edits.reusable(previous, nodes, labels) }
+  var decisions: Map[edits.Decision] = {}
+  var hits = 0
+  var diagnostics: List[model.Diagnostic] = []
+  for i in range(entry.statements.len()) {
+    let stmt = entry.statements[i]
+    let {name, span, ..} = stmt
+    let target = annotations[i]
+    if let .Ambient(variable) = stmt.kind {
+      if variable.exported or variable.binding != .Const {
+        return unsupported(file, span, "Unsupported ambient variable binding")
+      }
+    }
+    if target < 0 and (stmt.kind is .Ambient(_) or stmt.kind is .Constant(_)) {
+      return unsupported(file, span, "Unknown type")
+    }
     if stmt.kind == .Import {
       var exported = name
       if stmt.value != "" { exported = stmt.value }
@@ -239,7 +268,7 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
     } else if stmt.kind is .Generic(_) or stmt.kind is .Interface(_) {
       continue
     } else if stmt.kind is .Ambient(_) {
-      if name in locals or name in imports { return [problem(file, span, "unsupported", "Duplicate binding")] }
+      if name in locals or name in imports { return unsupported(file, span, "Duplicate binding") }
       locals[name] = target
     } else if let .Constant(call) = stmt.kind {
       if name in imports {
@@ -254,17 +283,17 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
         var argument = 0
         if ! call.path.is_empty() {
           guard let root = locals.get(call.path[0]) else {
-            return [problem(file, span, "unsupported", "Unknown value")]
+            return unsupported(file, span, "Unknown value")
           }
           argument = root
           for member in call.path[1..] {
             if let .Object(properties) = nodes[argument] {
               guard let index = properties.get(member) else {
-                return [problem(file, span, "unsupported", "Unknown property")]
+                return unsupported(file, span, "Unknown property")
               }
               argument = index
             } else {
-              return [problem(file, span, "unsupported", "Expected object")]
+              return unsupported(file, span, "Expected object")
             }
           }
         } else if stmt.value.starts_with("\"") or stmt.value.starts_with("'") {
@@ -274,14 +303,27 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
         var inferred = argument
         if stmt.specifier != "" {
           guard let result = relations.infer(relations.Signature([0], 0), [argument]) else {
-            return [problem(file, span, "unsupported", "Cannot infer type")]
+            return unsupported(file, span, "Cannot infer type")
           }
           inferred = result
         }
 
-        if ! relations.assignable(nodes, inferred, target) {
+        var accepted = false
+        if previous == null {
+          accepted = relations.assignable(nodes, inferred, target)
+        } else {
+          let key = f"{inferred}:{target}"
+          if let Ok(decision) = retained.get(key) {
+            accepted = decision.accepted
+            hits += 1
+          } else {
+            accepted = relations.assignable(nodes, inferred, target)
+          }
+          decisions[key] = edits.Decision(source: inferred, target:, accepted:)
+        }
+        if ! accepted {
           guard let explanation = detail(nodes, labels, field_names, inferred, target) else {
-            return [problem(file, span, "unsupported", "Unsupported structural diagnostic")]
+            return unsupported(file, span, "Unsupported structural diagnostic")
           }
           diagnostics += [problem(file, call.site, explanation.code, explanation.message)]
         }
@@ -308,9 +350,9 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
         diagnostics += [problem(file, span, "TS2304", f"Cannot find name '{name}'.")]
       }
     } else {
-      return [problem(file, span, "unsupported", "Unsupported statement in entry module")]
+      return unsupported(file, span, "Unsupported statement in entry module")
     }
   }
 
-  diagnostics
+  Checked(diagnostics, edits.Snapshot(nodes:, labels:, decisions:), hits)
 }
