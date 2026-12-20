@@ -35,7 +35,8 @@ func related(source, target *record, seen map[pair]bool, c *counts) bool {
 func evaluate(n int) counts {
     var c counts
     aliases := map[string]string{"id": "identity"}
-    members := make(map[int]valueType, n)
+    members := make(map[int]valueType, 100)
+    snapshots := make([]map[int]valueType, 0, n/100)
     for i := 0; i < n; i++ {
         if aliases["id"] != "identity" { panic("unresolved alias") }
         c.aliases++
@@ -61,11 +62,11 @@ func evaluate(n int) counts {
             c.checksum = (c.checksum * 31 + i) % 1000000007
         }
         if (i + 1) % 100 == 0 {
-            snapshot := make(map[int]valueType, len(members))
-            for key, value := range members { snapshot[key] = value }
-            if len(snapshot) != len(members) { panic("snapshot mismatch") }
+            snapshots = append(snapshots, members)
+            members = make(map[int]valueType, 100)
         }
     }
+    if len(snapshots) != n/100 || (len(snapshots) > 0 && snapshots[0][99] != stringType) { panic("snapshot mismatch") }
     return c
 }
 

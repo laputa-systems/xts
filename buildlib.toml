@@ -18,3 +18,51 @@ needs = ["check"]
 command = ["xsh", "dev/smoke.xsh"]
 level = "local"
 timeout = 30
+
+[profiles.conformance]
+checks = ["smoke", "parser", "emit", "resolve", "install", "project"]
+
+[profiles.performance]
+checks = ["graph", "kernel"]
+
+[checks.parser]
+needs = ["check"]
+command = ["xsh", "tests/parser.xsh"]
+level = "local"
+timeout = 120
+
+[checks.emit]
+needs = ["check"]
+command = ["xsh", "tests/emit.xsh"]
+level = "local"
+timeout = 120
+
+[checks.resolve]
+needs = ["check"]
+command = ["xsh", "tests/resolve.xsh"]
+level = "local"
+timeout = 120
+
+[checks.install]
+needs = ["check"]
+command = ["xsh", "tests/install/test.xsh"]
+level = "local"
+timeout = 120
+
+[checks.project]
+needs = ["check"]
+command = ["xsh", "tests/project.xsh"]
+level = "local"
+timeout = 120
+
+[checks.graph]
+needs = ["check"]
+command = ["xsh", "bench/graph.xsh", "--", "1000"]
+level = "local"
+timeout = 120
+
+[checks.kernel]
+needs = ["check"]
+command = ["xsh", "bench/kernel.xsh", "--", "1000"]
+level = "local"
+timeout = 120
