@@ -55,6 +55,7 @@ pure binding(graph: List[GraphModule], start: Int, name: Str) -> Str? {
         index = target
         local = selected
         imported = true
+        break
       }
     }
     return null unless imported

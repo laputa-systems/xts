@@ -27,4 +27,9 @@ exit 6 unless modules.link(ambiguous, "main").status == .Invalid
 var recursive = cycle
 recursive[1].imports[0].module = "barrel"
 exit 7 unless modules.link(recursive, "main").status == .Invalid
+var collision = cycle
+collision[1].imports[0].local = "right"
+collision[1].exports[0].local = "right"
+collision[0].imports[1] = modules.Import(local: "right", module: "main", name: "local")
+exit 8 unless modules.link(collision, "main").code == "const m0_0 = 1;\nconst m2_0 = 42;\nconsole.log(m2_0);\nconsole.log(m0_0);\nconsole.log(m0_0);\n"
 print "module graph tests passed"
