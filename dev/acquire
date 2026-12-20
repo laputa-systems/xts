@@ -9,6 +9,25 @@ case "$(uname -s)-$(uname -m)" in
 esac
 root="$PWD/.work/tools"
 mkdir -p "$root"
+if ! command -v jaq >/dev/null 2>&1; then
+ case "$target" in
+ aarch64-linux-musl) digest=27e723b7c95775511070d9e9c88206ed1b3fbec8ef1bc35d7b083d357b1a28ed ;;
+ x86_64-linux-musl) digest=47ab25725dd0dc99643bd3151b88fed7105a1ff45da247619f6debde17bd6765 ;;
+ *) echo "install jaq to read tools.toml" >&2; exit 1 ;;
+ esac
+ asset=jaq-${target%%-*}-unknown-linux-musl
+ archive=$root/$digest
+ if ! test -f "$archive"; then
+   test "${1:-}" != --offline || exit 1
+   curl -fsSL --max-time 180 "https://github.com/laputa-systems/jaq/releases/download/release-477b0407d558e61531336f9ac5040d200cf5d728/$asset.tar.xz" -o "$archive.part.$$"
+   printf '%s  %s\n' "$digest" "$archive.part.$$" | sha256sum -c - >&2
+   mv "$archive.part.$$" "$archive"
+ fi
+ printf '%s  %s\n' "$digest" "$archive" | sha256sum -c - >&2
+ tar -xJf "$archive" -C "$root" "$asset"
+ ln -sfn "$asset" "$root/jaq"
+ export PATH="$root:$PATH"
+fi
 for tool in xsh xsht buildlib; do
  case "$tool" in
  xsh) key=targets ;;
