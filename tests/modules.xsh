@@ -9,9 +9,9 @@ pure parsed(index: Int, name: Str, text: Str) -> model.Parsed {
 }
 
 let graph = [
-  modules.GraphModule(name: "main", values: [modules.Value("same", 1)], imports: [modules.Import(local: "left", module: "barrel", name: "answer"), modules.Import(local: "right", module: "other", name: "answer")], exports: [], prints: ["left", "right", "same"], unsupported_effect: false),
-  modules.GraphModule(name: "barrel", values: [], imports: [modules.Import(local: "reexport", module: "other", name: "answer")], exports: [modules.Export(name: "answer", local: "reexport")], prints: [], unsupported_effect: false),
-  modules.GraphModule(name: "other", values: [modules.Value("same", 42)], imports: [modules.Import(local: "cycle", module: "main", name: "local")], exports: [modules.Export(name: "answer", local: "same")], prints: [], unsupported_effect: false),
+  modules.GraphModule(name: "main", values: [modules.Value("same", 1)], imports: [modules.Import(local: "left", module: "barrel", name: "answer"), modules.Import(local: "right", module: "other", name: "answer")], exports: [], stars: [], prints: ["left", "right", "same"], unsupported_effect: false),
+  modules.GraphModule(name: "barrel", values: [], imports: [modules.Import(local: "reexport", module: "other", name: "answer")], exports: [modules.Export(name: "answer", local: "reexport")], stars: [], prints: [], unsupported_effect: false),
+  modules.GraphModule(name: "other", values: [modules.Value("same", 42)], imports: [modules.Import(local: "cycle", module: "main", name: "local")], exports: [modules.Export(name: "answer", local: "same")], stars: [], prints: [], unsupported_effect: false),
 ]
 var cycle = graph
 cycle[0].exports = [modules.Export(name: "local", local: "same")]

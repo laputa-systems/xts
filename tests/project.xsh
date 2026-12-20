@@ -133,4 +133,25 @@ for op in [program.Check, program.Bundle, program.CheckedBundle, program.Checked
   assert star_error.diagnostics.len() == 1 and star_error.diagnostics[0].category == .Unsupported
   assert star_error.artifacts.is_empty() and star_error.bundle == ""
 }
+let diamond = program.directory(p"tests/stars", .Bundle)?
+assert diamond.diagnostics.is_empty() and diamond.bundle == "const m4_0 = 42;\nprint(m4_0);\n"
+var stars: Map[Str] = {
+  name: fp"tests/stars/{name}".read_text()?
+  for name in ["main.ts", "barrel.ts", "left.ts", "right.ts", "origin.ts", "tsconfig.json"]
+}
+assert program.compile(stars, .Bundle) == diamond
+assert program.compile(stars, .Check).diagnostics[0].category == .Unsupported
+stars["right.ts"] = "export const answer = 42;"
+let ambiguous = program.compile(stars, .Bundle)
+assert ambiguous.diagnostics[0].category == .Unsupported and ambiguous.bundle == ""
+stars["barrel.ts"] = "export * from './left'; export * from './right'; export const answer = 7;"
+let shadow = program.compile(stars, .Bundle)
+assert shadow.diagnostics.is_empty() and shadow.bundle.ends_with("print(m1_0);\n")
+stars["barrel.ts"] = "export * from './left'; export * from './right'; export { answer } from './right';"
+let selected = program.compile(stars, .Bundle)
+assert selected.diagnostics.is_empty() and selected.bundle.ends_with("print(m3_0);\n")
+stars["barrel.ts"] = "export * from './barrel';"
+assert program.compile(stars, .Bundle) == ambiguous
+stars["barrel.ts"] = "export * as answer from './origin';"
+assert program.compile(stars, .Bundle).diagnostics[0].category == .Unsupported
 print "project passed"

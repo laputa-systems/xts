@@ -68,14 +68,14 @@ export proc directory(root: Path, operation: Operation) [fs, error] -> Result[Re
       for i in range(graph.cursor, graph.sources.len()) {
         let file = graph.sources[i]
         for stmt in file.statements {
-          if stmt.kind == .Import or stmt.kind == .Reexport {
+          if stmt.kind == .Import or stmt.kind == .Reexport or stmt.kind == .ExportAll {
             yield resolver.Request(importer: file.source.name, specifier: stmt.specifier)
           }
         }
       }
     }
     if ! requests.is_empty() { snapshot = resolver.extend(root, requests, snapshot)? }
-    match advance(graph, snapshot.files) {
+    match advance(graph, snapshot.files, operation) {
       Ok(next) => graph = next
       Err(result) => return result
     }
@@ -95,17 +95,17 @@ pure begin(files: Map[Str]) -> Graph {
   Graph(sources: [parse(files, 0, "main.ts")], indices: {"main.ts": 0}, edges: {}, cursor: 0, integers: false)
 }
 
-pure advance(current: Graph, files: Map[Str]) -> Result[Graph, ResultSet] {
+pure advance(current: Graph, files: Map[Str], operation: Operation) -> Result[Graph, ResultSet] {
   var graph = current
   for i in range(current.cursor, current.sources.len()) {
     let file = current.sources[i]
     return Err(failed(file.diagnostics)) unless file.diagnostics.is_empty()
     for stmt in file.statements {
-      if stmt.kind == .ExportAll {
+      if stmt.kind == .ExportAll and (operation != .Bundle or file.source.name == "main.ts" or stmt.name != "") {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Star export linking is unsupported"))
       }
-      if stmt.kind == .ExportInteger or stmt.kind == .Reexport { graph.integers = true }
-      continue unless stmt.kind == .Import or stmt.kind == .Reexport
+      if stmt.kind == .ExportInteger or stmt.kind == .Reexport or stmt.kind == .ExportAll { graph.integers = true }
+      continue unless stmt.kind == .Import or stmt.kind == .Reexport or stmt.kind == .ExportAll
       let key = modules.edge_key(file.source.name, stmt.specifier)
       continue when key in graph.edges
       let resolution = resolver.resolve(files, file.source.name, stmt.specifier)
@@ -142,7 +142,7 @@ export pure compile(files: Map[Str], operation: Operation) -> ResultSet {
     }
   } else {
     while graph.cursor < graph.sources.len() {
-      match advance(graph, files) {
+      match advance(graph, files, operation) {
         Ok(next) => graph = next
         Err(result) => return result
       }

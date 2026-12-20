@@ -8,7 +8,7 @@ export type Import = {local: Str, module: Str, name: Str}
 ## A named export of a local binding.
 export type Export = {name: Str, local: Str}
 ## A module with integer bindings and entry print effects.
-export type GraphModule = {name: Str, values: List[Value], imports: List[Import], exports: List[Export], prints: List[Str], unsupported_effect: Bool}
+export type GraphModule = {name: Str, values: List[Value], imports: List[Import], exports: List[Export], stars: List[Str], prints: List[Str], unsupported_effect: Bool}
 ## Linking outcome.
 export enum LinkStatus { Linked, Invalid, Unsupported }
 ## Generated code or failure.
@@ -27,42 +27,52 @@ pure module_index(graph: List[GraphModule], name: Str) -> Int {
   found
 }
 
+type Lookup = {index: Int, name: Str, exported: Bool}
+
 pure binding(graph: List[GraphModule], start: Int, name: Str) -> Str? {
-  var index = start
-  var local = name
-  var seen = []
-  while true {
-    let key = f"{index}:{local}"
-    return null when key in seen
-    seen += [key]
+  var pending = [Lookup(index: start, name:, exported: false)]
+  var cursor = 0
+  var seen: Set[Str] = set.empty()
+  var resolved = null
+  while cursor < pending.len() {
+    let item = pending[cursor]
+    cursor += 1
+    let index = item.index
+    return null when index < 0
+    let key = f"{index}:{item.exported}:{item.name}"
+    continue when key in seen
+    seen = seen.add(key)
     let module = graph[index]
-    var i = 0
-    while i < module.values.len() {
-      return f"m{index}_{i}" when module.values[i].name == local
-      i += 1
-    }
-    var imported = false
-    for item in module.imports {
-      if item.local == local {
-        let target = module_index(graph, item.module)
-        return null when target < 0
-        var exported = null
-        for item_export in graph[target].exports {
-          if item_export.name == item.name {
-            return null when exported != null
-            exported = item_export.local
-          }
+    if item.exported {
+      var explicit = false
+      for entry in module.exports {
+        if entry.name == item.name {
+          pending += [Lookup(index:, name: entry.local, exported: false)]
+          explicit = true
+          break
         }
-        guard let selected = exported else { return null }
-        index = target
-        local = selected
-        imported = true
-        break
+      }
+      if ! explicit and item.name != "default" {
+        for star in module.stars {
+          pending += [Lookup(module_index(graph, star), item.name, true)]
+        }
+      }
+      continue
+    }
+    for i in range(module.values.len()) {
+      if module.values[i].name == item.name {
+        let symbol = f"m{index}_{i}"
+        return null when resolved != null and resolved != symbol
+        resolved = symbol
       }
     }
-    return null unless imported
+    for imported in module.imports {
+      if imported.local == item.name {
+        pending += [Lookup(module_index(graph, imported.module), imported.name, true)]
+      }
+    }
   }
-  null
+  resolved
 }
 
 ## Link reachable modules and reject unsupported effects.
@@ -89,6 +99,11 @@ pure render(graph: List[GraphModule], entry: Str, output: Str) -> LinkResult {
       return LinkResult(Invalid, "") when imported.local == "" or imported.local in locals
       locals += [imported.local]
       let target = module_index(graph, imported.module)
+      return LinkResult(Invalid, "") when target < 0
+      if target not in reachable { reachable += [target] }
+    }
+    for star in module.stars {
+      let target = module_index(graph, star)
       return LinkResult(Invalid, "") when target < 0
       if target not in reachable { reachable += [target] }
     }
@@ -136,7 +151,7 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
   for file in files {
     return LinkResult(Invalid, "") unless file.diagnostics.is_empty()
     let name = file.source.name
-    var module = GraphModule(name:, values: [], imports: [], exports: [], prints: [], unsupported_effect: false)
+    var module = GraphModule(name:, values: [], imports: [], exports: [], stars: [], prints: [], unsupported_effect: false)
     for stmt in file.statements {
       if stmt.kind == .ExportInteger {
         return LinkResult(Unsupported, "") when name == entry
@@ -144,6 +159,10 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
         return LinkResult(Unsupported, "") when stmt.value != f"{number}"
         module.values += [Value(stmt.name, number)]
         module.exports += [Export(name: stmt.name, local: stmt.name)]
+      } else if stmt.kind == .ExportAll {
+        return LinkResult(Unsupported, "") when name == entry or stmt.name != ""
+        guard let target = edges.get(edge_key(name, stmt.specifier)) else { return LinkResult(Invalid, "") }
+        module.stars += [target]
       } else if stmt.kind == .Import or stmt.kind == .Reexport {
         guard let target = edges.get(edge_key(name, stmt.specifier)) else { return LinkResult(Invalid, "") }
         var local = stmt.name
