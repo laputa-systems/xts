@@ -9,17 +9,18 @@ exit 1 unless hash.sha256(tsc)?.hex() == "e3da09cd5f0df936cc6d15af4ec891be4cddcf
 pure matches(expected: Str, actual: Str, status_matches: Bool) -> Bool {
   status_matches and actual == expected
 }
-let cases = ["development/valid", "development/invalid", "heldout/cycle", "heldout/union"]
+let cases = ["development/valid", "development/invalid", "heldout/cycle", "heldout/union", "development/project", "development/project_invalid", "heldout/malformed"]
 var passed = 0
 var unsupported = 0
 var failed = 0
 for name in cases {
   let root = fp"tests/oracles/{name}"
-  let config = fp"{root}/tsconfig.json"
+  let project = name in ["development/project", "development/project_invalid", "heldout/malformed"]
+  let config = if project { fp"{root}/oracle.json" } else { fp"{root}/tsconfig.json" }
   let expected = fp"{root}/expected".read_text()?
   let microsoft = run.capture --text --timeout=10s $tsc --noEmit --pretty false --project $config
   let interim = run.capture --text --timeout=10s $bun check --no-script --project $config
-  let negative = name != "development/valid"
+  let negative = name not in ["development/valid", "development/project"]
   exit 1 unless matches(expected, microsoft.stdout, true) and matches(expected, interim.stdout, true)
   if negative {
     exit 1 unless microsoft.status.exited_with(2) and interim.status.exited_with(1)
@@ -27,9 +28,11 @@ for name in cases {
     exit 1 unless microsoft.status.ok and interim.status.ok
   }
   let native = run.capture --text --timeout=10s xsh src/xts.xsh -- check $root
-  let codes = ["TS2322" for line in expected.split("\n") if "error TS2322:" in line]
+  var codes = ["TS2322" for line in expected.split("\n") if "error TS2322:" in line]
+  if name == "heldout/malformed" { codes = ["TS1005"] }
   let actual = [line for line in native.stdout.split("\n") if line != ""]
-  if native.status.exited_with(2) {
+  exit 1 unless native.stderr == ""
+  if native.status.exited_with(2) and actual == ["unsupported"] and !project {
     unsupported += 1
     print f"{name}: unsupported"
   } else if (negative and native.status.exited_with(1) and actual == codes) or (!negative and native.status.ok and actual == codes) {
@@ -38,6 +41,7 @@ for name in cases {
   } else {
     failed += 1
     print f"{name}: failed"
+    exit 1 unless name == "heldout/malformed" and native.status.exited_with(1) and actual == ["TS1109"]
   }
 }
 let broken = "tests/oracles/development/invalid/expected" 
@@ -46,4 +50,4 @@ exit 1 unless matches(golden, golden, true)
 exit 1 when matches(golden, "", true)
 exit 1 when matches(golden, golden, false)
 exit 1 when matches(golden, golden.replace("TS2322", with: "TS2307"), true)
-print f"code-only result: {passed}/4 pass, {unsupported} unsupported, {failed} failed"
+print f"code-only result: {passed}/7 pass, {unsupported} unsupported, {failed} failed"
