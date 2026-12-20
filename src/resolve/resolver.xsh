@@ -202,12 +202,34 @@ pure target(text: Str, section: Str, key: Str) -> Target {
     }
   }
   if key not in entries {
-    for pattern in entries.keys() {
-      return Target("", Unsupported) when "*" in pattern
-    }
+    return pattern_target(normalized, section_span, entries, key) when section == "exports"
     return Target("", Missing)
   }
   select_target(normalized, field(normalized, section_span, key))
+}
+
+pure pattern_target(text: Str, section: Span, entries: Map[Any], key: Str) -> Target {
+  return Target("", Unsupported) unless unique_fields(text, section)
+  var best = ""
+  var best_prefix = 0
+  var matched = ""
+  for pattern in entries.keys() {
+    let parts = pattern.split("*")
+    continue unless parts.len() == 2 and pattern.starts_with("./")
+    let prefix = parts[0]
+    let suffix = parts[1]
+    continue unless key.starts_with(prefix) and key.ends_with(suffix)
+    continue when key.byte_len() < prefix.byte_len() + suffix.byte_len() + 1
+    if best == "" or prefix.byte_len() > best_prefix or (prefix.byte_len() == best_prefix and pattern.byte_len() > best.byte_len()) {
+      best = pattern
+      best_prefix = prefix.byte_len()
+      matched = key.byte_slice(prefix.byte_len(), key.byte_len() - prefix.byte_len() - suffix.byte_len())
+    }
+  }
+  return Target("", Missing) when best == ""
+  let result = select_target(text, field(text, section, best))
+  return result unless result.status == Found
+  Target(result.name.replace("*", with: matched), Found)
 }
 
 pure select_target(normalized: Str, entry_span: Span) -> Target {
@@ -361,7 +383,7 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot) [fs,
         let selected = target(files.get(candidate) ?? "", section_name, key)
         if selected.status == Found and selected.name.starts_with("./") {
           let name = selected.name[2..]
-          if safe(name) and "%" not in name {
+          if safe(name) and "%" not in name and "*" not in name {
             candidate = f"{prefix}{name}"
             if candidate not in seen {
               seen = seen.add(candidate)
@@ -414,7 +436,7 @@ export pure resolve(files: Map[Str], importer: Str, specifier: Str) -> Resolutio
     let selected = selected_target.name
     if ! selected.starts_with("./") { return Resolution(name: "", trace:, status: Unsupported) }
     let relative = selected[2..]
-    return Resolution(name: "", trace:, status: Unsupported) when ! safe(relative) or "%" in relative
+    return Resolution(name: "", trace:, status: Unsupported) when ! safe(relative) or "%" in relative or "*" in relative
     candidate = relative
   } else {
     let package = package_request(specifier)
@@ -428,7 +450,7 @@ export pure resolve(files: Map[Str], importer: Str, specifier: Str) -> Resolutio
     let selected = selected_target.name
     if ! selected.starts_with("./") { return Resolution(name: "", trace:, status: Unsupported) }
     let relative = selected[2..]
-    return Resolution(name: "", trace:, status: Unsupported) when ! safe(relative) or "%" in relative
+    return Resolution(name: "", trace:, status: Unsupported) when ! safe(relative) or "%" in relative or "*" in relative
     candidate = f"{prefix}{relative}"
   }
 

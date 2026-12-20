@@ -221,7 +221,7 @@ exit 52 unless resolver.resolve(subpaths, "main.ts", "./100%").name == "100%.ts"
 subpaths["node_modules/pkg/package.json"] = """{"exports":{"./feature":"./first.ts","./encoded":"./%2e%2e/escape.ts","./*":"./src/*.ts"}}"""
 exit 53 unless resolver.resolve(subpaths, "main.ts", "pkg/feature").status == .Found
 exit 54 unless resolver.resolve(subpaths, "main.ts", "pkg/encoded").status == .Unsupported
-exit 55 unless resolver.resolve(subpaths, "main.ts", "pkg/pattern").status == .Unsupported
+exit 55 unless resolver.resolve(subpaths, "main.ts", "pkg/pattern").status == .Missing
 
 var roots = files
 const manifest = "node_modules/pkg/package.json"
@@ -249,4 +249,27 @@ roots[manifest] = """{"exports":{".":"./index.ts",".":"./other.ts"}}"""
 exit 64 unless resolver.resolve(roots, "main.ts", "pkg").status == .Unsupported
 roots[manifest] = """{"exports":{"import":{"default":42},"default":"./index.ts"}}"""
 exit 65 unless resolver.resolve(roots, "main.ts", "pkg").status == .Unsupported
+var patterns = files
+patterns[manifest] = """{"exports":{"./*":"./generic/*.ts","./foo/*":"./foo/*.ts","./foo/*.js":{"import":{"default":"./js/*.ts"}},"./foo/exact.js":"./exact.ts"}}"""
+patterns["node_modules/pkg/exact.ts"] = ""
+patterns["node_modules/pkg/js/bar.ts"] = ""
+patterns["node_modules/pkg/foo/bar"] = ""
+exit 66 unless resolver.resolve(patterns, "main.ts", "pkg/foo/exact.js").name == "node_modules/pkg/exact.ts"
+exit 67 unless resolver.resolve(patterns, "main.ts", "pkg/foo/bar.js").name == "node_modules/pkg/js/bar.ts"
+exit 68 unless resolver.resolve(patterns, "main.ts", "pkg/foo/bar").trace == [manifest, "node_modules/pkg/foo/bar.ts"]
+patterns["node_modules/@scope/pkg/package.json"] = """{"exports":{"./*":"./src/*.ts"}}"""
+patterns["node_modules/@scope/pkg/src/nested/a.ts"] = ""
+let scoped_pattern = resolver.resolve(patterns, "main.ts", "@scope/pkg/nested/a")
+exit 69 unless scoped_pattern.name == "node_modules/@scope/pkg/src/nested/a.ts"
+patterns[manifest] = """{"exports":{"./*":"./../*.ts"}}"""
+exit 70 unless resolver.resolve(patterns, "main.ts", "pkg/a").status == .Unsupported
+patterns[manifest] = """{"exports":{"./a":"./*.ts"}}"""
+exit 72 unless resolver.resolve(patterns, "main.ts", "pkg/a").status == .Unsupported
+let pattern_fixture = fs.tempdir()?
+pattern_fixture.mkdir(p"node_modules/@scope/pkg/src/nested", parents: true)
+pattern_fixture.write(p"node_modules/@scope/pkg/package.json", patterns.get("node_modules/@scope/pkg/package.json") ?? "")
+pattern_fixture.write(p"node_modules/@scope/pkg/src/nested/a.ts", "a")
+let pattern_snapshot = resolver.siblings(pattern_fixture.host_path()?, [resolver.Request(importer: "main.ts", specifier: "@scope/pkg/nested/a")])?
+exit 71 unless pattern_snapshot.probes == scoped_pattern.trace
+pattern_fixture.close()
 print "resolve tests passed"
