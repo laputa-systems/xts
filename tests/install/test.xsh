@@ -1,4 +1,5 @@
 use src.install.offline
+use src.project.program
 
 const root = p".work/tmp/install-test"
 root.remove()
@@ -35,12 +36,14 @@ fixture_root.remove()
 fixture_root.mkdir()
 let a = fp"{fixture_root}/a/package"
 a.mkdir()
-fp"{a}/package.json".write("""{"name":"gadget","version":"2.3.0","dependencies":{"helper":"4.0.0"}}""")
+fp"{a}/package.json".write("""{"name":"gadget","version":"2.3.0","dependencies":{"helper":"4.0.0"},"exports":{".":{"import":"./index.ts"}}}""")
 fp"{a}/index.js".write("module.exports = require('helper');\n")
 let b = fp"{fixture_root}/b/package"
 b.mkdir()
-fp"{b}/package.json".write("""{"name":"helper","version":"4.0.0"}""")
+fp"{b}/package.json".write("""{"name":"helper","version":"4.0.0","exports":{".":{"import":"./index.ts"}}}""")
 fp"{b}/index.js".write("module.exports = 42;\n")
+fp"{a}/index.ts".write("export { answer as result } from 'helper';")
+fp"{b}/index.ts".write("export const answer = 42;")
 let a_tar = fp"{fixture_root}/gadget.tar"
 let b_tar = fp"{fixture_root}/helper.tar"
 archive.create(a_tar, fp"{fixture_root}/a", [p"package"], .Tar)
@@ -54,6 +57,16 @@ target.mkdir()
 exit 20 unless archives.install(target, registry_archives, "gadget", "2.3.0")? == .Installed
 exit 21 unless fp"{target}/node_modules/helper/index.js".read_text()? == "module.exports = 42;\n"
 exit 22 unless archives.install(target, registry_archives, "gadget", "2.3.0") is Err(_)
+let generated = fp"{target}/node_modules/.xts-lock.json"
+let restored = fp"{fixture_root}/restored"
+restored.mkdir()
+let reversed = [registry_archives[1], registry_archives[0]]
+exit 55 unless archives.replay(restored, reversed, generated, "gadget", ">=2.0.0 <3.0.0")? == .Installed
+exit 56 unless generated.read_text()? == fp"{restored}/node_modules/.xts-lock.json".read_text()?
+fp"{restored}/main.ts".write("import { result as value } from 'gadget'; print(value);")
+fp"{restored}/tsconfig.json".write(p"tests/graph/tsconfig.json".read_text()?)
+let linked = program.directory(restored, .Bundle)?
+exit 57 unless linked.diagnostics.is_empty() and linked.bundle == "const m2_0 = 42;\nprint(m2_0);\n"
 let corrupt_target = fp"{fixture_root}/corrupt-target"
 corrupt_target.mkdir()
 var broken = registry_archives
@@ -78,7 +91,7 @@ archive.create(b_tar, fp"{fixture_root}/b", [p"package"], .Tar)
 scripted[1].sha256 = hash.sha256(b_tar)?.hex()
 exit 32 unless archives.install(corrupt_target, scripted, "gadget", "2.3.0")? == .Invalid
 exit 33 when fp"{corrupt_target}/node_modules".exists()
-fp"{b}/package.json".write("""{"name":"helper","version":"4.0.0"}""")
+fp"{b}/package.json".write("""{"name":"helper","version":"4.0.0","exports":{".":{"import":"./index.ts"}}}""")
 fp"{b}/link.js".symlink(to: p"index.js")
 b_tar.remove()
 archive.create(b_tar, fp"{fixture_root}/b", [p"package"], .Tar)
@@ -134,6 +147,11 @@ let bounded_target = fp"{fixture_root}/bounded"
 bounded_target.mkdir()
 exit 48 unless archives.install(bounded_target, choices, "helper", ">=4.0.0 <4.10.0")? == .Installed
 exit 49 unless fp"{bounded_target}/node_modules/helper/index.js".read_text()? == "module.exports = 42;\n"
+let pinned = fp"{fixture_root}/pinned"
+pinned.mkdir()
+let pins = fp"{bounded_target}/node_modules/.xts-lock.json"
+exit 58 unless archives.replay(pinned, choices, pins, "helper", ">=4.0.0 <5.0.0")? == .Installed
+exit 59 unless fp"{pinned}/node_modules/helper/index.js".read_text()? == "module.exports = 42;\n"
 let unsupported_target = fp"{fixture_root}/unsupported"
 unsupported_target.mkdir()
 exit 50 unless archives.install(unsupported_target, choices, "helper", "^4.0.0")? == .Unsupported

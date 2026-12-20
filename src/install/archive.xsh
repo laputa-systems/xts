@@ -94,7 +94,7 @@ proc install_graph(
   let stage = fp"{scratch.host_path()?}/node_modules"
   stage.mkdir()
   var queue = [Request(name:, version:)]
-  var installed: Map[Str] = {}
+  var installed: Map[LockPin] = {}
   var cursor = 0
   while cursor < queue.len() {
     let request = queue[cursor]
@@ -104,7 +104,7 @@ proc install_graph(
     let interval = parse_interval(request.version)
     return .Unsupported when exact_version == null and interval == null
     if request.name in installed {
-      let previous = installed.get(request.name)?
+      let previous = (installed.get(request.name)?).version
       guard let parsed = parse_version(previous) else { return .Invalid }
       if exact_version != null {
         return .Unsupported when previous != request.version
@@ -176,10 +176,12 @@ proc install_graph(
       queue += [Request(name: dependency, version: dependencies.get(dependency)?)]
     }
 
-    installed[request.name] = package.version
+    installed[request.name] = LockPin(name: package.name, version: package.version, sha256: package.sha256)
   }
 
   return .Invalid when exact and installed.len() != packages.len()
+  let pins = [installed.get(key)? for key in installed.keys() |> sort]
+  fp"{stage}/.xts-lock.json".write(json.encode(pins)?)
   stage.rename(to: fp"{root}/node_modules", overwrite: false)
   let outcome: InstallStatus = .Installed
   outcome
