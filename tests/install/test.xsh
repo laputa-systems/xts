@@ -139,3 +139,6 @@ unsupported_target.mkdir()
 exit 50 unless archives.install(unsupported_target, choices, "helper", "^4.0.0")? == .Unsupported
 exit 51 when fp"{unsupported_target}/node_modules".exists()
 print "bounded version selection tests passed"
+let duplicates = [choices[1], choices[0], choices[0]]
+exit 53 unless archives.install(unsupported_target, duplicates, "helper", ">=4.0.0 <5.0.0")? == .Invalid
+exit 54 when fp"{unsupported_target}/node_modules".exists()

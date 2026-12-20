@@ -91,15 +91,17 @@ proc install_graph(root: Path, packages: List[Package], name: Str, version: Str,
     }
     var selected: Package? = null
     var selected_version: Version? = null
+    var seen_versions: Map[Bool] = {}
     for package in packages {
       continue when package.name != request.name
       guard let candidate = parse_version(package.version) else { return .Unsupported }
+      return .Invalid when package.version in seen_versions
+      seen_versions[package.version] = true
       var matches = false
       if exact_version != null { matches = package.version == request.version }
       if let bounds = interval { matches = !less(candidate, bounds.lower) and less(candidate, bounds.upper) }
       continue unless matches
       if let current = selected_version {
-        return .Invalid when !less(current, candidate) and !less(candidate, current)
         continue when less(candidate, current)
       }
       selected = package
