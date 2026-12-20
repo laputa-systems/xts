@@ -272,6 +272,7 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot) [fs,
   var seen: Set[Str] = set.empty()
   for probe in snapshot.probes { seen = seen.add(probe) }
   let rooted = fs.open_root(root)?
+  defer rooted.close()
   let probes = collect {
     for request in requests {
       var candidate = relative_candidate(request.importer, request.specifier)
@@ -321,7 +322,6 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot) [fs,
       }
     }
   }
-  rooted.close()
   Snapshot(files:, probes: snapshot.probes + probes)
 }
 
