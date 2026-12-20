@@ -23,7 +23,7 @@ timeout = 30
 checks = ["smoke", "controls", "parser", "emit", "resolve", "install", "project", "scanner", "relations", "modules", "sourcemap"]
 
 [profiles.performance]
-checks = ["graph", "kernel", "controls"]
+checks = ["graph", "kernel", "controls", "pages"]
 
 [checks.parser]
 needs = ["check"]
@@ -117,3 +117,9 @@ needs = ["check"]
 command = ["sandbox-exec", "-p", "(version 1)(allow default)(deny network*)", "xsh", "dev/oracles/relations.xsh", "--", ".work/tmp/bun-darwin-aarch64/bun", ".work/tmp/package/lib/tsc"]
 level = "local"
 timeout = 60
+
+[checks.pages]
+needs = ["check"]
+command = ["xsh", "bench/page-call.xsh", "--", "1000", "call"]
+level = "local"
+timeout = 30
