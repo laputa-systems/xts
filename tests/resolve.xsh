@@ -216,3 +216,9 @@ subfixture.write(p"node_modules/pkg/first.ts", "first")
 let subsnapshot = resolver.siblings(subfixture.host_path()?, [resolver.Request(importer: "main.ts", specifier: "pkg/feature"), resolver.Request(importer: "main.ts", specifier: "pkg/nope"), resolver.Request(importer: "main.ts", specifier: "pkg/bad")])?
 exit 48 unless subsnapshot.probes == ["node_modules/pkg/package.json", "node_modules/pkg/first.ts"]
 subfixture.close()
+subpaths["100%.ts"] = ""
+exit 52 unless resolver.resolve(subpaths, "main.ts", "./100%").name == "100%.ts"
+subpaths["node_modules/pkg/package.json"] = """{"exports":{"./feature":"./first.ts","./encoded":"./%2e%2e/escape.ts","./*":"./src/*.ts"}}"""
+exit 53 unless resolver.resolve(subpaths, "main.ts", "pkg/feature").status == .Found
+exit 54 unless resolver.resolve(subpaths, "main.ts", "pkg/encoded").status == .Unsupported
+exit 55 unless resolver.resolve(subpaths, "main.ts", "pkg/pattern").status == .Unsupported

@@ -182,7 +182,12 @@ pure target(text: Str, section: Str, key: Str) -> Target {
   guard let fields = value.require(Map[Any]) else { return Target("", Unsupported) }
   return Target("", Missing) when section not in fields
   guard let entries = (fields.get(section) ?? null).require(Map[Any]) else { return Target("", Unsupported) }
-  return Target("", Missing) when key not in entries
+  if key not in entries {
+    for pattern in entries.keys() {
+      return Target("", Unsupported) when "*" in pattern
+    }
+    return Target("", Missing)
+  }
   let entry = entries.get(key) ?? null
   if let Ok(s) = entry.require(Str) { return Target(s, Found) }
   let root = Span(start: skip_space(normalized, 0), end: normalized.byte_len())
@@ -216,7 +221,7 @@ pure target(text: Str, section: Str, key: Str) -> Target {
 
 pure safe(path: Str) -> Bool {
   return false when path == ""
-  return false when "\\" in path or "%" in path
+  return false when "\\" in path
   for part in path.split("/") {
     return false when part == "" or part == "." or part == ".." or part == "node_modules"
   }
@@ -229,7 +234,7 @@ type PackageRequest = {prefix: Str, key: Str}
 pure package_request(specifier: Str) -> PackageRequest {
   let invalid = PackageRequest(prefix: "", key: "")
   return invalid unless safe(specifier)
-  return invalid when "*" in specifier
+  return invalid when "*" in specifier or "%" in specifier
   let parts = specifier.split("/")
   var count = 1
   if parts[0].starts_with("@") {
@@ -333,7 +338,7 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot) [fs,
         let selected = target(files.get(candidate) ?? "", section_name, key)
         if selected.status == Found and selected.name.starts_with("./") {
           let name = selected.name[2..]
-          if safe(name) {
+          if safe(name) and "%" not in name {
             candidate = f"{prefix}{name}"
             if candidate not in seen {
               seen = seen.add(candidate)
@@ -386,11 +391,11 @@ export pure resolve(files: Map[Str], importer: Str, specifier: Str) -> Resolutio
     let selected = selected_target.name
     if ! selected.starts_with("./") { return Resolution(name: "", trace:, status: Unsupported) }
     let relative = selected[2..]
-    return Resolution(name: "", trace:, status: Unsupported) unless safe(relative)
+    return Resolution(name: "", trace:, status: Unsupported) when ! safe(relative) or "%" in relative
     candidate = relative
   } else {
     let package = package_request(specifier)
-    if package.prefix == "" { return Resolution(name: "", trace:, status: Unsupported) }
+    return Resolution(name: "", trace:, status: Unsupported) when package.prefix == ""
     let prefix = package.prefix
     let manifest = f"{prefix}package.json"
     trace += [manifest]
@@ -400,7 +405,7 @@ export pure resolve(files: Map[Str], importer: Str, specifier: Str) -> Resolutio
     let selected = selected_target.name
     if ! selected.starts_with("./") { return Resolution(name: "", trace:, status: Unsupported) }
     let relative = selected[2..]
-    return Resolution(name: "", trace:, status: Unsupported) unless safe(relative)
+    return Resolution(name: "", trace:, status: Unsupported) when ! safe(relative) or "%" in relative
     candidate = f"{prefix}{relative}"
   }
 
