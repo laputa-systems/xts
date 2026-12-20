@@ -27,7 +27,7 @@ xsh src/xts.xsh -- bundle --check tests/multiple
 
 The CLI accepts `check PROJECT`, `emit [--check] PROJECT` and `bundle [--check] PROJECT`. Ordinary emit and bundle skip checking. Checked failures publish no artifacts. Check and bundle start at main.ts, use the bundler/noLib tsconfig and probe sibling .ts files for extensionless and .js imports. Checking imported identity functions requires ambient.d.ts. Standalone checked scripts can declare their own inputs. Standalone emit reads the directory's non-declaration TypeScript files independently. Each emitted line is a JSON object with code, digest and serialized source map v3. Bundle writes linked JavaScript. Statement starts use UTF-16 columns.
 
-The selected grammar supports named imports, single aliases, identity functions, typed calls, primitive unions, two-field self-recursive generic interfaces and member reads. The entry linker binds named identity exports and requires a print effect. For integer exports, unchecked bundling follows reachable aliased imports and re-exports through cycles. The [graph fixture](tests/graph) prints 42 then 1. Structural checks cover direct assignments between selected recursive declarations and primitive unions. The host supplies print and any declared values such as the cyclic input in tests/multiple. The compiler never runs the input. Checks exit 0 on success, 1 on diagnostics, 2 on unsupported input or invocation and 3 on internal errors. The CLI prints diagnostic codes. The program API also carries categories, messages, file IDs and half-open byte spans.
+The selected grammar supports named imports, per-specifier aliases, identity functions, typed calls, primitive unions, two-field self-recursive generic interfaces and member reads. The entry linker binds named identity exports and requires a print effect. For integer exports, unchecked bundling follows reachable aliased imports and re-exports through cycles. The [graph fixture](tests/graph) prints 42 then 1. Structural checks cover direct assignments between selected recursive declarations and primitive unions. The host supplies print and any declared values such as the cyclic input in tests/multiple. The compiler never runs the input. Checks exit 0 on success, 1 on diagnostics, 2 on unsupported input or invocation and 3 on internal errors. The CLI prints diagnostic codes. The program API also carries categories, messages, file IDs and half-open byte spans.
 
 Offline archive tests use unscoped local packages, exact stable versions or bounded `>=a.b.c <x.y.z` ranges, SHA-256 and optional lock replay, refuse links and lifecycle scripts, and publish into a new node_modules directory only after validating the transitive graph. The installer writes `node_modules/.xts-lock.json` in the same rename as the packages. This XTS-specific array contains the reachable name, version and SHA-256 pins sorted by name. Replay validates the complete graph and archive digests. Registry access, updates and arbitrary untrusted archives remain outside this slice.
 
@@ -75,6 +75,17 @@ XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS"
 ```
 
 This compares eleven small projects against the standalone Bun checker, Microsoft and both tsrs modes. The two-argument Apple silicon invocation uses interim Bun 1.5.0 and Microsoft. All eleven inputs are now visible regression cases.
+
+## Measure declaration syntax coverage
+
+Set `TSRS_SRC` to a clean checkout of tsrs at `6afe14935b68a2d61e71cbeb7307605a4590d003`. Include hidden files and checked-in package fixtures to preserve the 69-file denominator.
+
+```sh
+rg --files --hidden --no-ignore "$TSRS_SRC/testdata" -g '*.d.ts' -0 |
+  xargs -0 xsh bench/declarations.xsh --
+```
+
+The probe reports complete parses, unsupported files and other diagnostics separately. It rejects partial statement lists. Parsing a declaration file does not establish binding or type correctness.
 
 ## Compare parsed recursive projects
 

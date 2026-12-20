@@ -136,7 +136,31 @@ export pure parse(source: model.Source) -> model.Parsed {
     var terminator = ";"
     let exporting = s.text == "export"
     if exporting { s = expect(s, "export") }
-    if exporting and s.text == "const" {
+    if s.text == "declare" {
+      s = expect(s, "declare")
+      if s.text in ["const", "let", "var"] {
+        if (exporting or s.text != "const") and ! source.name.ends_with(".d.ts") { s = reject(s, false) }
+        var binding = model.Const
+        if s.text == "let" { binding = .Let }
+        if s.text == "var" { binding = .Var }
+        s = expect(s, s.text)
+        name = s.text
+        let target = annotation_list(expect(name_token(s), ":"))
+        kind = .Ambient(model.Variable(binding:, exported: exporting, targets: target.targets))
+        s = target.cursor
+      } else if ! exporting {
+        kind = .Declare
+        s = expect(s, "function")
+        name = s.text
+        s = expect(name_token(s), "(")
+        value = s.text
+        s = expect(name_token(s), ":")
+        annotation = s.text
+        s = expect(expect(expect(name_token(s), ")"), ":"), "void")
+      } else {
+        s = reject(s, false)
+      }
+    } else if exporting and s.text == "const" {
       kind = .ExportInteger
       s = expect(s, "const")
       name = s.text
@@ -276,24 +300,6 @@ export pure parse(source: model.Source) -> model.Parsed {
       s = expect(expect(s, "print"), "(")
       name = s.text
       s = expect(name_token(s), ")")
-    } else if s.text == "declare" {
-      s = expect(s, "declare")
-      if s.text == "const" {
-        s = expect(s, "const")
-        name = s.text
-        let target = annotation_list(expect(name_token(s), ":"))
-        kind = .Ambient(target.targets)
-        s = target.cursor
-      } else {
-        kind = .Declare
-        s = expect(s, "function")
-        name = s.text
-        s = expect(name_token(s), "(")
-        value = s.text
-        s = expect(name_token(s), ":")
-        annotation = s.text
-        s = expect(expect(expect(name_token(s), ")"), ":"), "void")
-      }
     } else {
       s = reject(s, false)
     }

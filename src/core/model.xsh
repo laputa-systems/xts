@@ -23,8 +23,14 @@ export type Fields = {payload: Str, recursive: Str}
 ## A required named property with one type reference.
 export type Property = {name: Str, target: TypeRef}
 
+## The declaration keyword determines the variable binding.
+export enum VariableKind { Var, Let, Const }
+
+## Ambient declarations retain their visibility and ordered type alternatives.
+export type Variable = {binding: VariableKind, exported: Bool, targets: List[TypeRef]}
+
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import, Reexport, ExportInteger, Constant(Call), Print, Declare, Ambient(List[TypeRef]), Interface(List[Property]), Generic(Fields) }
+export enum Kind { Identity, Import, Reexport, ExportInteger, Constant(Call), Print, Declare, Ambient(Variable), Interface(List[Property]), Generic(Fields) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }

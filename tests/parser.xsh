@@ -74,6 +74,17 @@ let aliases = parse("export { x as y, z } from './lib'; import { alpha as ca, Ga
 assert aliases.diagnostics.is_empty() and aliases.statements.len() == 4
 assert [s.name for s in aliases.statements] == ["y", "z", "ca", "cg"]
 assert [s.value for s in aliases.statements] == ["x", "z", "alpha", "Gamma"]
+let declarations = parser.parse(model.Source(
+  id: model.FileId(3), name: "index.d.ts",
+  text: "declare var dup: string; export declare const x: number; declare let flag: boolean | string;",
+))
+assert declarations.diagnostics.is_empty() and declarations.statements.len() == 3
+assert declarations.statements[0].kind == .Ambient(model.Variable(.Var, false, [model.TypeRef(name: "string", argument: "")]))
+assert declarations.statements[1].kind == .Ambient(model.Variable(.Const, true, [model.TypeRef(name: "number", argument: "")]))
+assert declarations.statements[2].kind == .Ambient(model.Variable(.Let, false, [model.TypeRef(name: "boolean", argument: ""), model.TypeRef(name: "string", argument: "")]))
+assert ! parse("export declare const x: number;").diagnostics.is_empty()
+let incomplete = parser.parse(model.Source(id: model.FileId(4), name: "x.d.ts", text: "declare var a: number; export declare let b: ;"))
+assert ! incomplete.diagnostics.is_empty() and incomplete.statements.is_empty()
 for invalid in ["export const x = 01;", "export { x };", "export { x as y, z as } from './lib';"] {
   assert ! parse(invalid).diagnostics.is_empty()
 }

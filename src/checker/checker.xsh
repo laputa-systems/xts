@@ -204,7 +204,12 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
   for stmt in entry.statements {
     let {name, span, ..} = stmt
     var targets: List[model.TypeRef] = []
-    if let .Ambient(refs) = stmt.kind { targets = refs }
+    if let .Ambient(variable) = stmt.kind {
+      if variable.exported or variable.binding != .Const {
+        return [problem(file, span, "unsupported", "Unsupported ambient variable binding")]
+      }
+      targets = variable.targets
+    }
     if let .Constant(call) = stmt.kind { targets = call.targets }
     var target = -1
     if ! targets.is_empty() {
