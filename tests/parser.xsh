@@ -17,7 +17,7 @@ assert parsed.statements[4].kind == "declare" and parsed.statements[4].value == 
 let renamed = parse("export function copy<U>(item: U): U { return item; }\nconst answer: string = copy(\"é\");")
 assert renamed.diagnostic == "" and renamed.statements[0].name == "copy" and renamed.statements[1].value == "\"é\""
 assert renamed.statements[1].span.end == renamed.source.text.byte_len()
-for invalid in ["export function f<T>(x: U): T { return x; }", "export function f<T>(x: T): T { return y; }", "export function f<T>(x: T): T { return\nx; }", "const x: number = f(1); broken", "import { x } from \"x';", "const const: number = f(1);", "const x: return = f(1);"] {
+for invalid in ["export function f<T>(x: U): T { return x; }", "export function f<T>(x: T): T { return y; }", "export function f<T>(x: T): T { return\nx; }", "const x: number = f(1); broken", "import { x } from \"x';", "const const: number = f(1);", "const x: return = f(1);", "constx: number = f(1);"] {
   let result = parse(invalid)
   assert result.diagnostic != "" and result.statements == [], invalid
 }

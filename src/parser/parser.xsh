@@ -17,11 +17,11 @@ export pure parse(source: model.Source) -> model.Parsed {
     offset += ws.end
     if offset == text.byte_len() { break }
     let input = text.byte_slice(offset, text.byte_len() - offset)
-    let function = rx"^export\s+function\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*<\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*>\s*\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\{\s*return[ \t]+([A-Za-z_$][A-Za-z0-9_$]*)\s*;\s*\}".captures(input)
-    let imported = rx"""^import\s*\{\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\}\s*from\s*('[^'\r\n\x5c]*'|"[^"\r\n\x5c]*")\s*;""".captures(input)
-    let constant = rx"""^const\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\(\s*(0|[1-9][0-9]*|'[^'\r\n\x5c]*'|"[^"\r\n\x5c]*")\s*\)\s*;""".captures(input)
-    let output = rx"^print\s*\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)\s*;".captures(input)
-    let declaration = rx"^declare\s+function\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)\s*:\s*void\s*;".captures(input)
+    let function = rx"^export[ \t\r\n]+function[ \t\r\n]+([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*<[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*>[ \t\r\n]*\([ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*:[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\)[ \t\r\n]*:[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\{[ \t\r\n]*return[ \t]+([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*;[ \t\r\n]*\}".captures(input)
+    let imported = rx"""^import[ \t\r\n]*\{[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\}[ \t\r\n]*from[ \t\r\n]*('[^'\r\n\x5c]*'|"[^"\r\n\x5c]*")[ \t\r\n]*;""".captures(input)
+    let constant = rx"""^const[ \t\r\n]+([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*:[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*=[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\([ \t\r\n]*(0|[1-9][0-9]*|'[^'\r\n\x5c]*'|"[^"\r\n\x5c]*")[ \t\r\n]*\)[ \t\r\n]*;""".captures(input)
+    let output = rx"^print[ \t\r\n]*\([ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\)[ \t\r\n]*;".captures(input)
+    let declaration = rx"^declare[ \t\r\n]+function[ \t\r\n]+([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\([ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*:[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\)[ \t\r\n]*:[ \t\r\n]*void[ \t\r\n]*;".captures(input)
     var kind = ""
     var name = ""
     var annotation = ""
