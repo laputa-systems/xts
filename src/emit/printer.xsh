@@ -44,7 +44,9 @@ export pure emit(file: model.Parsed, linked: Bool) -> Output {
     } else if stmt.kind == .Import {
       var binding = name
       if value != "" { binding = f"{value} as {name}" }
-      code = "import { " + binding + " } from \"" + spec + ".js\";"
+      var target = spec
+      if spec.starts_with("./") and ! spec.ends_with(".js") { target += ".js" }
+      code = "import { " + binding + " } from \"" + target + "\";"
     } else if stmt.kind is .Constant(_) {
       code = f"const {name} = {spec}({value});"
     } else if stmt.kind == .Print {

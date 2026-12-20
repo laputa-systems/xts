@@ -78,3 +78,11 @@ jsonc_files["node_modules/pkg/package.json"] = """{"exports":{".":{"default":"./
 exit 21 unless resolver.resolve(jsonc_files, "main.ts", "pkg").status == .Unsupported
 jsonc_files["node_modules/pkg/package.json"] = """{"exports":{".":{"default":"./index.ts","default":"./other.ts"}}}"""
 exit 22 unless resolver.resolve(jsonc_files, "main.ts", "pkg").status == .Unsupported
+
+let siblings = resolver.siblings(p"tests/multiple", [
+  resolver.Request(importer: "main.ts", specifier: f"./{name}")
+  for name in ["left", "left.js", "missing", "missing", "right.js", "../globals"]
+])?
+exit 23 unless siblings.probes == ["left.ts", "missing.ts", "right.ts"]
+exit 24 unless siblings.files.len() == 2 and "missing.ts" not in siblings.files
+exit 25 unless resolver.resolve(files, "main.ts", "./lib.js") == relative

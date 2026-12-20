@@ -65,6 +65,11 @@ let graph = program.compile(multiple, .CheckedBundle)
 exit 17 unless graph.diagnostics == [] and graph.bundle == program.compile(multiple, .Bundle).bundle
 exit 18 unless "function left(x)" in graph.bundle and "function right(item)" in graph.bundle
 exit 19 unless program.compile(multiple, .CheckedEmit).artifacts.len() == 3
+var shared = multiple
+shared["main.ts"] = shared.get("main.ts")?.replace("./right.js", with: "./left.js")
+let artifacts = program.compile(shared, .CheckedEmit).artifacts
+exit 22 unless artifacts.len() == 2 and "from \"./left.js\";" in artifacts[0].output.code
+exit 23 when ".js.js" in artifacts[0].output.code
 multiple["right.ts"] = multiple.get("right.ts")?.replace("identity", with: "missing")
 exit 20 unless program.compile(multiple, .Check).diagnostics[0].code == "TS2305"
 exit 21 unless program.compile(multiple, .Bundle).bundle == ""

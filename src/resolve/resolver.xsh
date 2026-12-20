@@ -45,7 +45,10 @@ pure jsonc(text: Str) -> Str {
       out += " "
     } else if c == "/" and next == "*" {
       i += 2
-      while i < text.byte_len() and ! (char(text, i) == "*" and char(text, i + 1) == "/") { i += char(text, i).byte_len() }
+      while i < text.byte_len() and ! (char(text, i) == "*" and char(text, i + 1) == "/") {
+        i += char(text, i).byte_len()
+      }
+
       return "" when i >= text.byte_len()
       i += 2
       out += " "
@@ -54,6 +57,7 @@ pure jsonc(text: Str) -> Str {
       i += c.byte_len()
     }
   }
+
   var normalized = ""
   i = 0
   while i < out.byte_len() {
@@ -69,6 +73,7 @@ pure jsonc(text: Str) -> Str {
       i += 1
     }
   }
+
   normalized
 }
 
@@ -86,6 +91,7 @@ pure string_end(text: Str, start: Int) -> Int {
     if escaped { escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { return i + 1 }
     i += c.byte_len()
   }
+
   text.byte_len()
 }
 
@@ -97,13 +103,19 @@ pure value_end(text: Str, start: Int) -> Int {
     var i = start + 1
     while i < text.byte_len() and depth > 0 {
       let c = char(text, i)
-      if c == "\"" { i = string_end(text, i); continue }
+      if c == "\"" {
+        i = string_end(text, i)
+        continue
+      }
+
       if c in ["{", "["] { depth += 1 }
       if c in ["}", "]"] { depth -= 1 }
       i += 1
     }
+
     return i
   }
+
   var i = start
   while i < text.byte_len() and char(text, i) not in [",", "}", "]", " ", "\t", "\r", "\n"] { i += 1 }
   i
@@ -127,10 +139,12 @@ pure field(text: Str, object: Span, key: Str) -> Span {
         }
       }
     }
+
     i = skip_space(text, value_end_at)
     break unless char(text, i) == ","
     i = skip_space(text, i + 1)
   }
+
   found
 }
 
@@ -148,6 +162,7 @@ pure unique_fields(text: Str, object: Span) -> Bool {
     break unless char(text, i) == ","
     i = skip_space(text, i + 1)
   }
+
   true
 }
 
@@ -182,14 +197,18 @@ pure target(text: Str, section: Str, key: Str) -> Target {
     guard let key_value = json.decode(raw_key) else { return Target("", Unsupported) }
     guard let condition = key_value.require(Str) else { return Target("", Unsupported) }
     if condition in ["import", "default"] {
-      guard let selected_value = json.decode(normalized.byte_slice(start, end_value - start)) else { return Target("", Unsupported) }
+      guard let selected_value = json.decode(normalized.byte_slice(start, end_value - start)) else {
+        return Target("", Unsupported)
+      }
       guard let selected = selected_value.require(Str) else { return Target("", Unsupported) }
       return Target(selected, Found)
     }
+
     i = skip_space(normalized, end_value)
     break unless char(normalized, i) == ","
     i = skip_space(normalized, i + 1)
   }
+
   Target("", Missing)
 }
 
@@ -215,9 +234,30 @@ pure relative_candidate(importer: Str, specifier: Str) -> Str {
     i += 1
   }
 
-  let relative = specifier[2..]
+  var relative = specifier[2..]
+  if relative.ends_with(".js") { relative = relative.byte_slice(0, relative.byte_len() - 3) }
   return "" unless safe(relative)
   f"{prefix}{relative}.ts"
+}
+
+## File contents and ordered filesystem probes for a single flat project snapshot.
+export type Snapshot = {files: Map[Str], probes: List[Str]}
+
+## Probe each supported sibling at most once, including misses. Never reuse misses across snapshots.
+export proc siblings(root: Path, requests: List[Request]) [fs, error] -> Result[Snapshot, Error] {
+  var files: Map[Str] = {}
+  var seen: Set[Str] = set.empty()
+  let probes = collect {
+    for request in requests {
+      let candidate = relative_candidate(request.importer, request.specifier)
+      continue when candidate == "" or "/" in candidate or candidate in seen or candidate.ends_with(".d.ts")
+      seen = seen.add(candidate)
+      yield candidate
+      let path = fp"{root}/{candidate}"
+      if path.exists() and ! path.is_symlink() and path.is_file() { files[candidate] = path.read_text()? }
+    }
+  }
+  Snapshot(files:, probes:)
 }
 
 ## Probe all relative imports while keeping the full file map in one call.

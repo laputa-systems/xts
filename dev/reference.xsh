@@ -4,8 +4,8 @@ const bun = p".work/tmp/bun-darwin-aarch64/bun"
 const tsc = p".work/tmp/package/lib/tsc"
 exit 1 unless hash.sha256(tsc)?.hex() == "e3da09cd5f0df936cc6d15af4ec891be4cddcfe1787d4657afd576847cf45d29"
 exit 1 unless hash.sha256(bun)?.hex() == "1a41a4c12c8d5ea97ae760da50fdd914a8c912214ac12581026530f75f3a3a00"
-const root = p".work/tmp/execution"
-root.mkdir()
+let workspace = fs.tempdir_in(p".work/tmp")?
+let root = workspace.host_path()?
 let emitted = run.text xsh src/xts.xsh -- emit tests/project
 let names: List[Str] = collect {
   for line in emitted.trim().split("\n") {
@@ -104,7 +104,7 @@ multi.mkdir()
 for name in ["main.ts", "left.ts", "right.ts", "ambient.d.ts", "tsconfig.json"] {
   fp"{multi}/{name}".write_atomic(fp"tests/multiple/{name}".read_text()?)
 }
-fp"{multi}/globals.d.ts".write_atomic(p"tests/globals.d.ts".read_text()?)
+fp"{root}/globals.d.ts".write_atomic(p"tests/globals.d.ts".read_text()?)
 let settings = fp"{multi}/tsconfig.json"
 let ms_check = run.capture --text --timeout=10s $tsc --noEmit --pretty false --project $settings
 let bun_check = run.capture --text --timeout=10s $bun check --no-script --project $settings

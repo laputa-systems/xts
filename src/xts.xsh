@@ -19,23 +19,7 @@ if args[0] == "emit" {
   if checked { operation = .CheckedBundle }
 }
 
-var files: Map[Str] = {}
-
-for input in root.glob("*.ts")? {
-  let name = input.basename()
-  continue when name.ends_with(".d.ts")
-  exit 2 when input.is_symlink() or ! input.is_file()
-  files[name] = input.read_text()?
-}
-
-for name in ["ambient.d.ts", "tsconfig.json"] {
-  continue when name == "ambient.d.ts" and ! program.checks(operation)
-  continue when name == "tsconfig.json" and operation == .Emit
-  let input = fp"{root}/{name}"
-  if input.exists() { files[name] = input.read_text()? }
-}
-
-let result = program.compile(files, operation)
+let result = program.directory(root, operation)?
 
 if ! result.diagnostics.is_empty() {
   for item in result.diagnostics { print $item.code }

@@ -40,11 +40,45 @@ export pure checks(operation: Operation) -> Bool {
   operation in [Check, CheckedEmit, CheckedBundle]
 }
 
+## Read reachable siblings for checked and linked operations. Standalone emit covers the directory.
+export proc directory(root: Path, operation: Operation) [fs, error] -> Result[ResultSet, Error] {
+  var files: Map[Str] = {}
+  if operation == .Emit {
+    for input in root.glob("*.ts")? {
+      let name = input.basename()
+      continue when name.ends_with(".d.ts")
+      if input.is_symlink() or ! input.is_file() {
+        return problem(model.FileId(0), model.Span(start: 0, end: 0), "unsupported", "Expected regular source")
+      }
+      files[name] = input.read_text()?
+    }
+    return compile(files, operation)
+  }
+  for name in ["main.ts", "ambient.d.ts", "tsconfig.json"] {
+    continue when name == "ambient.d.ts" and ! checks(operation)
+    let input = fp"{root}/{name}"
+    if input.exists() and ! input.is_symlink() and input.is_file() { files[name] = input.read_text()? }
+  }
+  return compile(files, operation) unless "main.ts" in files
+  let entry = parse(files, 0, "main.ts")
+  let requests = [
+    resolver.Request(importer: "main.ts", specifier: stmt.specifier)
+    for stmt in entry.statements if stmt.kind == .Import
+  ]
+  let snapshot = resolver.siblings(root, requests)?
+  for {key, value} in snapshot.files { files[key] = value }
+  compile_entry(files, entry, operation)
+}
+
 ## Transpile files independently. Only linking and checking require resolution.
 export pure compile(files: Map[Str], operation: Operation) -> ResultSet {
   let start = model.Span(start: 0, end: 0)
   if "main.ts" not in files { return problem(model.FileId(0), start, "TS6053", "File 'main.ts' not found.") }
-  let entry = parse(files, 0, "main.ts")
+  compile_entry(files, parse(files, 0, "main.ts"), operation)
+}
+
+pure compile_entry(files: Map[Str], entry: model.Parsed, operation: Operation) -> ResultSet {
+  let start = model.Span(start: 0, end: 0)
   return failed(entry.diagnostics) unless entry.diagnostics.is_empty()
   let id = entry.source.id
   var sources = [entry]
@@ -54,6 +88,7 @@ export pure compile(files: Map[Str], operation: Operation) -> ResultSet {
       return problem(id, start, "unsupported", "Expected an entry import")
     }
 
+    var indices: Map[Int] = {}
     for stmt in entry.statements {
       if stmt.kind == .Import {
         continue when stmt.specifier in libraries
@@ -70,6 +105,11 @@ export pure compile(files: Map[Str], operation: Operation) -> ResultSet {
         if resolution.status != .Found or resolution.name == "main.ts" or resolution.name.ends_with(".d.ts") {
           return problem(id, stmt.span, "unsupported", "Unsupported module resolution")
         }
+        if let Ok(index) = indices.get(resolution.name) {
+          libraries[stmt.specifier] = sources[index]
+          continue
+        }
+        indices[resolution.name] = sources.len()
         let library = parse(files, sources.len(), resolution.name)
         return failed(library.diagnostics) unless library.diagnostics.is_empty()
         sources += [library]
