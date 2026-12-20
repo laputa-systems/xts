@@ -22,7 +22,7 @@ pure parse(files: Map[Str], index: Int, name: Str) -> model.Parsed {
 export pure compile(files: Map[Str]) -> ResultSet {
   return failed(["TS6053"]) when "main.ts" not in files or "ambient.d.ts" not in files
   let entry = parse(files, 0, "main.ts")
-  if entry.statements.is_empty() or entry.statements[0].kind != "import" { return failed(["unsupported"]) }
+  if entry.statements.is_empty() or entry.statements[0].kind != .Import { return failed(["unsupported"]) }
   let resolution = resolver.resolve(files, "main.ts", entry.statements[0].specifier)
   return failed(["TS2307"]) when resolution.status == .Missing
   if resolution.status != .Found or resolution.name != "lib.ts" { return failed(["unsupported"]) }

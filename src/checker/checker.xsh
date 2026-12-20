@@ -19,7 +19,7 @@ export pure relation(source: Str, targets: List[Str]) -> Int {
 
 ## Produce diagnostics in statement order for the supported program shape.
 export pure check(entry: model.Parsed, library: model.Parsed, ambient: model.Parsed) -> List[Str] {
-  if entry.diagnostic != "" or library.diagnostic != "" or ambient.diagnostic != "" { return ["unsupported"] }
+  if ! entry.diagnostics.is_empty() or ! library.diagnostics.is_empty() or ! ambient.diagnostics.is_empty() { return ["unsupported"] }
   if entry.statements.len() != 3 or library.statements.len() != 1 or ambient.statements.len() != 1 {
     return ["unsupported"]
   }
@@ -29,7 +29,7 @@ export pure check(entry: model.Parsed, library: model.Parsed, ambient: model.Par
   let call = entry.statements[2]
   let function = library.statements[0]
   let declaration = ambient.statements[0]
-  if imported.kind != "import" or local.kind != "const" or call.kind != "print" or function.kind != "identity" or declaration.kind != "declare" {
+  if imported.kind != .Import or local.kind != .Constant or call.kind != .Print or function.kind != .Identity or declaration.kind != .Declare {
     return ["unsupported"]
   }
 

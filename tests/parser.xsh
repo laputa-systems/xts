@@ -8,10 +8,10 @@ pure parse(text: Str) -> model.Parsed {
 }
 
 let parsed = parse(source)
-assert parsed.diagnostic == ""
+assert parsed.diagnostics.is_empty()
 assert parsed.statements.len() == 5
 assert parsed.statements[0] == model.Statement(
-  kind: "identity",
+  kind: .Identity,
   span: model.Span(start: 0, end: 50),
   name: "identity",
   annotation: "T",
@@ -20,10 +20,10 @@ assert parsed.statements[0] == model.Statement(
 )
 assert parsed.statements[1].name == "identity" and parsed.statements[1].specifier == "./lib"
 assert parsed.statements[2].name == "result" and parsed.statements[2].annotation == "number" and parsed.statements[2].value == "42" and parsed.statements[2].specifier == "identity"
-assert parsed.statements[3].kind == "print" and parsed.statements[3].name == "result"
-assert parsed.statements[4].kind == "declare" and parsed.statements[4].value == "x" and parsed.statements[4].annotation == "number"
+assert parsed.statements[3].kind == .Print and parsed.statements[3].name == "result"
+assert parsed.statements[4].kind == .Declare and parsed.statements[4].value == "x" and parsed.statements[4].annotation == "number"
 let renamed = parse("export function copy<U>(item: U): U { return item; }\nconst answer: string = copy(\"é\");")
-assert renamed.diagnostic == "" and renamed.statements[0].name == "copy" and renamed.statements[1].value == "\"é\""
+assert renamed.diagnostics.is_empty() and renamed.statements[0].name == "copy" and renamed.statements[1].value == "\"é\""
 assert renamed.statements[1].span.end == renamed.source.text.byte_len()
 
 for invalid in [
@@ -37,7 +37,7 @@ for invalid in [
   "const\u{85}x: number = f(1);",
 ] {
   let result = parse(invalid)
-  assert result.diagnostic != "" and result.statements == [], invalid
+  assert ! result.diagnostics.is_empty() and result.statements == [], invalid
 }
 
 var many = ""
@@ -45,5 +45,5 @@ var many = ""
 for _ in range(100) { many += "print(value);\n" }
 
 let scaled = parse(many)
-assert scaled.diagnostic == "" and scaled.statements.len() == 100
+assert scaled.diagnostics.is_empty() and scaled.statements.len() == 100
 print "parser tests passed"

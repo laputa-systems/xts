@@ -30,20 +30,20 @@ export pure emit(file: model.Parsed, linked: Bool) -> Output {
   var previous_line = 0
   var previous_column = 0
   let empty = Output(code: "", mappings: "")
-  return empty when file.diagnostic != ""
+  return empty when ! file.diagnostics.is_empty()
   for stmt in file.statements {
-    continue when stmt.kind == "declare" or (linked and stmt.kind == "import")
+    continue when stmt.kind == .Declare or (linked and stmt.kind == .Import)
     let {name, value, specifier: spec, ..} = stmt
     var code = ""
-    if stmt.kind == "identity" {
+    if stmt.kind == .Identity {
       var prefix = "export "
       if linked { prefix = "" }
       code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
-    } else if stmt.kind == "import" {
+    } else if stmt.kind == .Import {
       code = "import { " + name + " } from \"" + spec + ".js\";"
-    } else if stmt.kind == "const" {
+    } else if stmt.kind == .Constant {
       code = f"const {name} = {spec}({value});"
-    } else if stmt.kind == "print" {
+    } else if stmt.kind == .Print {
       code = f"print({name});"
     } else {
       return empty

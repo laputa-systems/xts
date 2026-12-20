@@ -4,13 +4,13 @@ use src.emit.printer
 
 let span = model.Span(start: 0, end: 1)
 let source = model.Source(id: model.FileId(0), name: "lib.ts", text: "x")
-let stmt = model.Statement(kind: "identity", span:, name: "id", annotation: "T", value: "n", specifier: "")
-let library = model.Parsed(source:, statements: [stmt], diagnostic: "")
+let stmt = model.Statement(kind: .Identity, span:, name: "id", annotation: "T", value: "n", specifier: "")
+let library = model.Parsed(source:, statements: [stmt], diagnostics: [])
 let js = printer.emit(library, false)
 exit 1 unless js.code == "export function id(n) { return n; }" and js.mappings == "AAAA"
-let imported = model.Statement(kind: "import", span:, name: "id", annotation: "", value: "", specifier: "./lib")
+let imported = model.Statement(kind: .Import, span:, name: "id", annotation: "", value: "", specifier: "./lib")
 let local = model.Statement(
-  kind: "const",
+  kind: .Constant,
   span: model.Span(start: 5, end: 6),
   name: "v",
   annotation: "number",
@@ -18,7 +18,7 @@ let local = model.Statement(
   specifier: "id",
 )
 let output = model.Statement(
-  kind: "print",
+  kind: .Print,
   span: model.Span(start: 7, end: 8),
   name: "v",
   annotation: "",
@@ -26,7 +26,7 @@ let output = model.Statement(
   specifier: "",
 )
 let main = model.Source(id: model.FileId(1), name: "main.ts", text: "😀 x\ny")
-let entry = model.Parsed(main, [imported, local, output], "")
+let entry = model.Parsed(source: main, statements: [imported, local, output], diagnostics: [])
 exit 2 unless printer.emit(entry, false).mappings == "AAAA;AAAG;AACH"
 exit 3 unless linker.link(entry, library) == "function id(n) { return n; }\nconst v = id(7);\nprint(v);"
 exit 4 unless linker.link(library, entry) == ""

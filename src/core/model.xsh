@@ -1,9 +1,9 @@
 ##! Shared syntax and program identities.
 ## Zero-based program file slot.
-export type FileId = {index: Int}
+export nominal type FileId = {index: Int}
 
 ## Statement slot scoped to one file.
-export type NodeId = {file: FileId, index: Int}
+export nominal type NodeId = {file: FileId, index: Int}
 
 ## Half-open UTF-8 byte range.
 export type Span = {start: Int, end: Int}
@@ -11,23 +11,32 @@ export type Span = {start: Int, end: Int}
 ## Immutable source bytes decoded as UTF-8.
 export type Source = {id: FileId, name: Str, text: Str}
 
-## Identity function, import, constant, print or ambient declaration.
-export type Statement = {kind: Str, span: Span, name: Str, annotation: Str, value: Str, specifier: Str}
+## Statement forms accepted by the shared frontend.
+export enum Kind { Identity, Import, Constant, Print, Declare }
 
-## Nonempty diagnostic rejects the file.
-export type Parsed = {source: Source, statements: List[Statement], diagnostic: Str}
+## Syntax errors and unsupported features have different command statuses.
+export enum Category { Syntax, Semantic, Unsupported, Internal }
+
+## A diagnostic belongs to one source and a half-open byte range.
+export type Diagnostic = {category: Category, code: Str, message: Str, file: FileId, span: Span}
+
+## Identity function, import, constant, print or ambient declaration.
+export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str}
+
+## Diagnostics are in discovery order.
+export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic]}
 
 ## Program-local symbol slot.
-export type SymbolId = {generation: Int, index: Int}
+export nominal type SymbolId = {generation: Int, index: Int}
 
 ## Program-local type slot.
-export type TypeId = {generation: Int, index: Int}
+export nominal type TypeId = {generation: Int, index: Int}
 
 ## Semantic links for one syntax node.
 export type Binding = {node: NodeId, symbol: SymbolId, target: TypeId}
 
 ## Published files and generation-local links.
-export type Graph = {generation: Int, files: List[Parsed], bindings: List[Binding]}
+export type Graph = {generation: Int, files: List[Parsed], symbol_count: Int, type_count: Int, bindings: List[Binding]}
 
 ## Reject invalid slots or stale links without publishing them.
 export pure bind_node(graph: Graph, binding: Binding) -> Graph {
@@ -40,6 +49,7 @@ export pure bind_node(graph: Graph, binding: Binding) -> Graph {
 
   if binding.symbol.generation != graph.generation or binding.target.generation != graph.generation { return graph }
   return graph when binding.symbol.index < 0 or binding.target.index < 0
+  return graph when binding.symbol.index >= graph.symbol_count or binding.target.index >= graph.type_count
   next.bindings += [binding]
   next
 }

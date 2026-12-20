@@ -9,9 +9,9 @@ export pure link(entry: model.Parsed, library: model.Parsed) -> Str {
   let imported = entry.statements[0]
   let local = entry.statements[1]
   let output = entry.statements[2]
-  if function.kind != "identity" or imported.kind != "import" or function.name != imported.name { return "" }
-  if local.kind != "const" or local.specifier != imported.name or local.name == imported.name { return "" }
-  if output.kind != "print" or output.name != local.name or "print" in [local.name, imported.name] { return "" }
+  if function.kind != .Identity or imported.kind != .Import or function.name != imported.name { return "" }
+  if local.kind != .Constant or local.specifier != imported.name or local.name == imported.name { return "" }
+  if output.kind != .Print or output.name != local.name or "print" in [local.name, imported.name] { return "" }
   let first = printer.emit(library, true)
   let second = printer.emit(entry, true)
   return "" when first.code == "" or second.code == ""
