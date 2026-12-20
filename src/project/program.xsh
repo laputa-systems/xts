@@ -146,9 +146,8 @@ pure compile_entry(files: Map[Str], entry: model.Parsed, operation: Operation) -
   let artifacts: List[Artifact] = collect {
     for file in sources {
       if file.source.name in files {
-        let output = printer.emit(file, false)
-        if output.code == "" and ! file.statements.is_empty() {
-          return problem(file.source.id, start, "unsupported", "Unsupported emit")
+        guard let output = printer.emit(file, false) else {
+          return failed([model.Diagnostic(category: .Internal, code: "invalid-ast", message: "Cannot emit parsed source", file: file.source.id, span: start)])
         }
 
         yield Artifact(name: file.source.name.replace(".ts", with: ""), output:)

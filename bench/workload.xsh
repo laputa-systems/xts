@@ -47,7 +47,7 @@ if args[0] == "resolve" {
   while total < size * 1048576 {
     let parsed = parser.parse(model.Source(id: model.FileId(files), name: "main.ts", text: source))
     exit 1 unless parsed.statements.len() == 3
-    let result = printer.emit(parsed, false)
+    let result = printer.emit(parsed, false)?
     exit 1 unless result.mappings == "AAAA;AACA;AACA" and result.code.ends_with("print(result);")
     total += source.byte_len()
     files += 1

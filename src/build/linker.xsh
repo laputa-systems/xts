@@ -27,7 +27,7 @@ export pure link(entry: model.Parsed, libraries: Map[model.Parsed]) -> Str {
           selected.statements = [binding]
         }
       }
-      let definition = printer.emit(selected, true)
+      guard let definition = printer.emit(selected, true) else { return "" }
       return "" when definition.code == ""
       definitions += [definition.code]
       functions += [name]
@@ -46,7 +46,7 @@ export pure link(entry: model.Parsed, libraries: Map[model.Parsed]) -> Str {
     } else { return "" }
   }
   return "" unless printed and ! functions.is_empty()
-  let body = printer.emit(entry, true)
+  guard let body = printer.emit(entry, true) else { return "" }
   return "" when body.code == ""
   definitions.join("\n") + "\n" + body.code
 }

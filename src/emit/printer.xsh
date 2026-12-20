@@ -4,6 +4,9 @@ use src.core.model
 ## JavaScript and a source map v3 mappings field for one input.
 export type Output = {code: Str, mappings: Str}
 
+## Input errors never return a partial script or map.
+export enum Failure { ParseErrors, InvalidSpan, Unsupported }
+
 pure vlq(delta: Int) -> Str {
   let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
   var n = delta * 2
@@ -21,7 +24,7 @@ pure vlq(delta: Int) -> Str {
 }
 
 ## Emit one line per statement. Linked modules omit their import/export syntax.
-export pure emit(file: model.Parsed, linked: Bool) -> Output {
+export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var lines = []
   var segments = []
   var offset = 0
@@ -29,8 +32,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Output {
   var column = 0
   var previous_line = 0
   var previous_column = 0
-  let empty = Output(code: "", mappings: "")
-  return empty when ! file.diagnostics.is_empty()
+  return Err(ParseErrors) when ! file.diagnostics.is_empty()
   for stmt in file.statements {
     continue when stmt.kind == .Declare or (linked and stmt.kind == .Import)
     continue when stmt.kind is .Generic(_)
@@ -52,15 +54,15 @@ export pure emit(file: model.Parsed, linked: Bool) -> Output {
     } else if stmt.kind == .Print {
       code = f"print({name});"
     } else {
-      return empty
+      return Err(Unsupported)
     }
 
     if stmt.span.start < offset or stmt.span.end < stmt.span.start or stmt.span.end > file.source.text.byte_len() {
-      return empty
+      return Err(InvalidSpan)
     }
 
     let first = file.source.text.byte_at(stmt.span.start) ?? -1
-    return empty when first >= 128 and first < 192
+    return Err(InvalidSpan) when first >= 128 and first < 192
     while offset < stmt.span.start {
       let b = file.source.text.byte_at(offset) ?? -1
       if b == 13 {
@@ -84,5 +86,5 @@ export pure emit(file: model.Parsed, linked: Bool) -> Output {
     previous_column = column
   }
 
-  Output(code: lines.join("\n"), mappings: segments.join(";"))
+  Ok(Output(code: lines.join("\n"), mappings: segments.join(";")))
 }
