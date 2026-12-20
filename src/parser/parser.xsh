@@ -231,7 +231,10 @@ export pure parse(source: model.Source) -> model.Parsed {
         s = expect(s, "import")
       }
 
-      if exporting and s.text == "*" {
+      if ! exporting and s.kind == .Quoted {
+        kind = .SideEffectImport
+        name = ""
+      } else if exporting and s.text == "*" {
         kind = .ExportAll
         name = ""
         s = expect(s, "*")
@@ -242,8 +245,12 @@ export pure parse(source: model.Source) -> model.Parsed {
         }
       } else {
         s = expect(s, "{")
+        if exporting and s.text == "}" {
+          kind = .ModuleMarker
+          name = ""
+        }
         bindings = collect {
-          while s.diagnostics.is_empty() {
+          while s.diagnostics.is_empty() and kind != .ModuleMarker {
             var local = s.text
             var original = ""
             s = name_token(s)
@@ -263,12 +270,14 @@ export pure parse(source: model.Source) -> model.Parsed {
         }
         s = expect(s, "}")
       }
-      s = expect(s, "from")
-      if s.kind == .Quoted and s.diagnostics.is_empty() {
-        specifier = s.text.byte_slice(1, s.text.byte_len() - 2)
-        if "\\" in specifier or "\"" in specifier { s = reject(s, false) } else { s = scanner.scan(s) }
-      } else {
-        s = reject(s, false)
+      if kind != .ModuleMarker {
+        if kind != .SideEffectImport { s = expect(s, "from") }
+        if s.kind == .Quoted and s.diagnostics.is_empty() {
+          specifier = s.text.byte_slice(1, s.text.byte_len() - 2)
+          if "\\" in specifier or "\"" in specifier { s = reject(s, false) } else { s = scanner.scan(s) }
+        } else {
+          s = reject(s, false)
+        }
       }
     } else if s.text == "const" {
       s = expect(s, "const")

@@ -154,4 +154,12 @@ stars["barrel.ts"] = "export * from './barrel';"
 assert program.compile(stars, .Bundle) == ambiguous
 stars["barrel.ts"] = "export * as answer from './origin';"
 assert program.compile(stars, .Bundle).diagnostics[0].category == .Unsupported
+const effects: Map[Str] = {"main.ts": "import './first.js'; import 'second'; export {};"}
+let emitted_effects = program.compile(effects, .Emit)
+assert emitted_effects.diagnostics.is_empty()
+assert emitted_effects.artifacts[0].output.code == "import \"./first.js\";\nimport \"second\";\nexport {};"
+for op in [program.Bundle, program.CheckedEmit] {
+  let blocked = program.compile(effects, op)
+  assert blocked.diagnostics[0].category == .Unsupported and blocked.bundle == "" and blocked.artifacts.is_empty()
+}
 print "project passed"

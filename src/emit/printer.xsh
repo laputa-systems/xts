@@ -46,6 +46,12 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
     } else if stmt.kind == .ExportInteger {
       return Err(Unsupported) when linked
       code = f"export const {name} = {value};"
+    } else if stmt.kind == .ModuleMarker {
+      return Err(Unsupported) when linked
+      code = "export {};"
+    } else if stmt.kind == .SideEffectImport {
+      return Err(Unsupported) when linked
+      code = f"import \"{spec}\";"
     } else if stmt.kind in [model.Import, model.Reexport, model.ExportAll] {
       return Err(Unsupported) when linked
       let keyword = if stmt.kind == .Import { "import" } else { "export" }

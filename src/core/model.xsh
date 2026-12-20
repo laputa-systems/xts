@@ -33,7 +33,7 @@ export enum VariableKind { Var, Let, Const }
 export type Variable = {binding: VariableKind, exported: Bool, targets: List[TypeRef]}
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import, Reexport, ExportAll, ExportInteger, Constant(Call), Print, Declare, Ambient(Variable), Interface(Shape), Generic(Fields) }
+export enum Kind { Identity, Import, SideEffectImport, ModuleMarker, Reexport, ExportAll, ExportInteger, Constant(Call), Print, Declare, Ambient(Variable), Interface(Shape), Generic(Fields) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }

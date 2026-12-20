@@ -112,4 +112,12 @@ assert generic.statements[0].kind == .Generic(model.Fields(payload: "data", recu
 for bad in ["interface Bad { a: number b: string }", "interface Bad { a: number,, }", "export interface Bad<T> { value: T; next: Bad<string> }"] {
   assert ! parse(bad).diagnostics.is_empty()
 }
+let effects = parse("import './first'; import 'second'; export {};")
+assert effects.diagnostics.is_empty() and effects.statements.len() == 3
+assert effects.statements[0].kind == .SideEffectImport and effects.statements[0].specifier == "./first"
+assert effects.statements[1].kind == .SideEffectImport and effects.statements[1].specifier == "second"
+assert effects.statements[2].kind == .ModuleMarker and effects.statements[2].specifier == ""
+for malformed in ["export 'side';", "import './x' from './y';", "export {,};"] {
+  assert ! parse(malformed).diagnostics.is_empty()
+}
 print "parser tests passed"

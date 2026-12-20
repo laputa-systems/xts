@@ -101,6 +101,9 @@ pure advance(current: Graph, files: Map[Str], operation: Operation) -> Result[Gr
     let file = current.sources[i]
     return Err(failed(file.diagnostics)) unless file.diagnostics.is_empty()
     for stmt in file.statements {
+      if stmt.kind == .SideEffectImport or stmt.kind == .ModuleMarker {
+        return Err(problem(file.source.id, stmt.span, "unsupported", "Unsupported module evaluation"))
+      }
       if stmt.kind == .ExportAll and (operation != .Bundle or file.source.name == "main.ts" or stmt.name != "") {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Star export linking is unsupported"))
       }
