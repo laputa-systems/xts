@@ -49,11 +49,16 @@ export pure emit(file: model.Parsed, linked: Bool) -> Output {
       return empty
     }
 
-    if stmt.span.start < offset or stmt.span.end > file.source.text.byte_len() { return empty }
+    if stmt.span.start < offset or stmt.span.end < stmt.span.start or stmt.span.end > file.source.text.byte_len() { return empty }
+    let first = file.source.text.byte_at(stmt.span.start) ?? -1
+    return empty when first >= 128 and first < 192
     while offset < stmt.span.start {
       let b = file.source.text.byte_at(offset) ?? -1
-      if b == 10 {
+      if b == 13 {
         line += 1
+        column = 0
+      } else if b == 10 {
+        if offset == 0 or file.source.text.byte_at(offset - 1) != 13 { line += 1 }
         column = 0
       } else if b >= 240 {
         column += 2
