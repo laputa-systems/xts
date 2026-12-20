@@ -223,11 +223,26 @@ pure safe(path: Str) -> Bool {
   true
 }
 
+pure safe_importer(importer: Str) -> Bool {
+  let parts = importer.split("/")
+  return safe(importer) when parts[0] != "node_modules"
+  return false when parts.len() < 3
+  if parts[1].starts_with("@") {
+    return false when parts[1] == "@" or parts.len() < 4
+  }
+
+  for part in parts[1..] {
+    return false when part == "" or part == "." or part == ".." or part == "node_modules"
+  }
+
+  true
+}
+
 ## One relative import in a project-wide resolution pass.
 export type Request = {importer: Str, specifier: Str}
 
 pure relative_candidate(importer: Str, specifier: Str) -> Str {
-  return "" unless safe(importer)
+  return "" unless safe_importer(importer)
   return "" unless specifier.starts_with("./")
   let parts = importer.split("/")
   var prefix = ""
@@ -248,8 +263,14 @@ export type Snapshot = {files: Map[Str], probes: List[Str]}
 
 ## Probe each supported path at most once, including misses. Never reuse misses across snapshots.
 export proc siblings(root: Path, requests: List[Request]) [fs, error] -> Result[Snapshot, Error] {
-  var files: Map[Str] = {}
+  extend(root, requests, Snapshot({}, []))?
+}
+
+## Extend a snapshot without re-reading previously probed paths.
+export proc extend(root: Path, requests: List[Request], snapshot: Snapshot) [fs, error] -> Result[Snapshot, Error] {
+  var files = snapshot.files
   var seen: Set[Str] = set.empty()
+  for probe in snapshot.probes { seen = seen.add(probe) }
   let rooted = fs.open_root(root)?
   let probes = collect {
     for request in requests {
@@ -267,16 +288,18 @@ export proc siblings(root: Path, requests: List[Request]) [fs, error] -> Result[
         section = .Exports
         key = "."
       }
+
       continue when candidate == "" or (section == .None and candidate.ends_with(".d.ts"))
       if candidate not in seen {
         seen = seen.add(candidate)
         yield candidate
         let relative = fp"{candidate}".require(RelPath)?
-        if rooted.exists(relative, follow_symlinks: false)? {
+        if rooted.exists(relative, follow_symlinks: false) {
           let contents = rooted.read_regular(relative, max_bytes: 16777216)?
-          files[candidate] = contents.data.utf8()?
+          files[candidate] = contents.data as Str
         }
       }
+
       if section != .None and candidate in files {
         let section_name = if section == .Imports { "imports" } else { "exports" }
         let selected = target(files.get(candidate) ?? "", section_name, key)
@@ -288,9 +311,9 @@ export proc siblings(root: Path, requests: List[Request]) [fs, error] -> Result[
               seen = seen.add(candidate)
               yield candidate
               let relative = fp"{candidate}".require(RelPath)?
-              if rooted.exists(relative, follow_symlinks: false)? {
+              if rooted.exists(relative, follow_symlinks: false) {
                 let contents = rooted.read_regular(relative, max_bytes: 16777216)?
-                files[candidate] = contents.data.utf8()?
+                files[candidate] = contents.data as Str
               }
             }
           }
@@ -298,8 +321,8 @@ export proc siblings(root: Path, requests: List[Request]) [fs, error] -> Result[
       }
     }
   }
-  rooted.close()?
-  Snapshot(files:, probes:)
+  rooted.close()
+  Snapshot(files:, probes: snapshot.probes + probes)
 }
 
 ## Probe all relative imports while keeping the full file map in one call.

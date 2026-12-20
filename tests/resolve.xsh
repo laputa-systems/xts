@@ -60,11 +60,14 @@ while index < count {
 
 print "resolve tests passed"
 
-let batch = resolver.resolve_relatives(files, [
-  resolver.Request(importer: "main.ts", specifier: "./lib"),
-  resolver.Request(importer: "main.ts", specifier: "./missing"),
-  resolver.Request(importer: "main.ts", specifier: "../unsafe"),
-])
+let batch = resolver.resolve_relatives(
+  files,
+  [
+    resolver.Request(importer: "main.ts", specifier: "./lib"),
+    resolver.Request(importer: "main.ts", specifier: "./missing"),
+    resolver.Request(importer: "main.ts", specifier: "../unsafe"),
+  ],
+)
 exit 14 unless batch[0] == relative and batch[1] == missing and batch[2].status == .Unsupported
 
 var jsonc_files = files
@@ -79,44 +82,115 @@ exit 21 unless resolver.resolve(jsonc_files, "main.ts", "pkg").status == .Unsupp
 jsonc_files["node_modules/pkg/package.json"] = """{"exports":{".":{"default":"./index.ts","default":"./other.ts"}}}"""
 exit 22 unless resolver.resolve(jsonc_files, "main.ts", "pkg").status == .Unsupported
 
-let siblings = resolver.siblings(p"tests/multiple", [
-  resolver.Request(importer: "main.ts", specifier: f"./{name}")
-  for name in ["left", "left.js", "missing", "missing", "right.js", "../globals"]
-])?
+let siblings = resolver.siblings(
+  p"tests/multiple",
+  [
+    resolver.Request(importer: "main.ts", specifier: f"./{name}")
+    for name in ["left", "left.js", "missing", "missing", "right.js", "../globals"]
+  ],
+)?
 exit 23 unless siblings.probes == ["left.ts", "missing.ts", "right.ts"]
 exit 24 unless siblings.files.len() == 2 and "missing.ts" not in siblings.files
 exit 25 unless resolver.resolve(files, "main.ts", "./lib.js") == relative
 
-let nested = resolver.siblings(p"tests", [
-  resolver.Request(importer: "multiple/main.ts", specifier: "./left.js"),
-  resolver.Request(importer: "multiple/main.ts", specifier: "./left"),
-  resolver.Request(importer: "multiple/main.ts", specifier: "./missing"),
-])?
+let nested = resolver.siblings(
+  p"tests",
+  [
+    resolver.Request(importer: "multiple/main.ts", specifier: "./left.js"),
+    resolver.Request(importer: "multiple/main.ts", specifier: "./left"),
+    resolver.Request(importer: "multiple/main.ts", specifier: "./missing"),
+  ],
+)?
 exit 26 unless nested.probes == ["multiple/left.ts", "multiple/missing.ts"]
 exit 27 unless "multiple/left.ts" in nested.files and "multiple/missing.ts" not in nested.files
 
 let fixture = fs.tempdir()?
-fixture.mkdir(p"real")?
-fixture.write(p"real/source.ts", "export const x = 1")?
-fixture.symlink(target: p"real", path: p"alias")?
-let refused = resolver.siblings(fixture.host_path()?, [
-  resolver.Request(importer: "alias/main.ts", specifier: "./source"),
-])
+fixture.mkdir(p"real")
+fixture.write(p"real/source.ts", "export const x = 1")
+fixture.symlink(target: p"real", path: p"alias")
+let refused = resolver.siblings(
+  fixture.host_path()?,
+  [
+    resolver.Request(importer: "alias/main.ts", specifier: "./source"),
+  ],
+)
+
 if let Ok(_) = refused { exit 28 }
-fixture.mkdir(p"node_modules/pkg", parents: true)?
-fixture.write(p"package.json", """{"imports":{"#x":"./real/source.ts"}}""")?
-fixture.write(p"node_modules/pkg/package.json", """{"exports":{".":{"default":"./first.ts","import":"./second.ts"}}}""")?
-fixture.write(p"node_modules/pkg/first.ts", "first")?
-let package_snapshot = resolver.siblings(fixture.host_path()?, [
-  resolver.Request(importer: "main.ts", specifier: "pkg"),
-  resolver.Request(importer: "main.ts", specifier: "pkg"),
-  resolver.Request(importer: "main.ts", specifier: "#x"),
-  resolver.Request(importer: "main.ts", specifier: "absent"),
-  resolver.Request(importer: "main.ts", specifier: "absent"),
-])?
-exit 29 unless package_snapshot.probes == ["node_modules/pkg/package.json", "node_modules/pkg/first.ts", "package.json", "real/source.ts", "node_modules/absent/package.json"]
+
+fixture.mkdir(p"node_modules/pkg", parents: true)
+fixture.write(p"package.json", """{"imports":{"#x":"./real/source.ts"}}""")
+fixture.write(p"node_modules/pkg/package.json", """{"exports":{".":{"default":"./first.ts","import":"./second.ts"}}}""")
+fixture.write(p"node_modules/pkg/first.ts", "first")
+let package_snapshot = resolver.siblings(
+  fixture.host_path()?,
+  [
+    resolver.Request(importer: "main.ts", specifier: "pkg"),
+    resolver.Request(importer: "main.ts", specifier: "pkg"),
+    resolver.Request(importer: "main.ts", specifier: "#x"),
+    resolver.Request(importer: "main.ts", specifier: "absent"),
+    resolver.Request(importer: "main.ts", specifier: "absent"),
+  ],
+)?
+exit 29 unless package_snapshot.probes == [
+  "node_modules/pkg/package.json",
+  "node_modules/pkg/first.ts",
+  "package.json",
+  "real/source.ts",
+  "node_modules/absent/package.json",
+]
 var package_files = package_snapshot.files
 package_files["tsconfig.json"] = config
 exit 30 unless resolver.resolve(package_files, "main.ts", "pkg").name == "node_modules/pkg/first.ts"
 exit 31 unless resolver.resolve(package_files, "main.ts", "#x").name == "real/source.ts"
-fixture.close()?
+fixture.write(p"real/source.ts", "changed")
+fixture.write(p"real/new.ts", "new")
+let first = resolver.siblings(
+  fixture.host_path()?,
+  [
+    resolver.Request(importer: "real/main.ts", specifier: "./source"),
+    resolver.Request(importer: "real/main.ts", specifier: "./later"),
+  ],
+)?
+fixture.write(p"real/source.ts", "changed again")
+fixture.write(p"real/later.ts", "later")
+let extended = resolver.extend(
+  fixture.host_path()?,
+  [
+    resolver.Request(importer: "real/main.ts", specifier: "./source"),
+    resolver.Request(importer: "real/main.ts", specifier: "./later"),
+    resolver.Request(importer: "real/main.ts", specifier: "./new"),
+  ],
+  first,
+)?
+exit 32 unless extended.probes == ["real/source.ts", "real/later.ts", "real/new.ts"]
+exit 33 unless (extended.files.get("real/source.ts") ?? "") == "changed"
+exit 34 when "real/later.ts" in extended.files
+exit 35 unless (extended.files.get("real/new.ts") ?? "") == "new"
+let fresh = resolver.siblings(
+  fixture.host_path()?,
+  [
+    resolver.Request(importer: "real/main.ts", specifier: "./source"),
+    resolver.Request(importer: "real/main.ts", specifier: "./later"),
+  ],
+)?
+exit 36 unless (fresh.files.get("real/source.ts") ?? "") == "changed again"
+exit 37 unless (fresh.files.get("real/later.ts") ?? "") == "later"
+fixture.mkdir(p"node_modules/@scope/pkg", parents: true)
+fixture.write(p"node_modules/pkg/other.ts", "plain")
+fixture.write(p"node_modules/@scope/pkg/other.ts", "scoped")
+let package_siblings = resolver.siblings(
+  fixture.host_path()?,
+  [
+    resolver.Request(importer: "node_modules/pkg/main.ts", specifier: "./other"),
+    resolver.Request(importer: "node_modules/@scope/pkg/main.ts", specifier: "./other"),
+    resolver.Request(importer: "node_modules/../main.ts", specifier: "./other"),
+    resolver.Request(importer: "node_modules/pkg/main.ts", specifier: "./../other"),
+  ],
+)?
+exit 38 unless package_siblings.probes == ["node_modules/pkg/other.ts", "node_modules/@scope/pkg/other.ts"]
+exit 39 unless (package_siblings.files.get("node_modules/pkg/other.ts") ?? "") == "plain"
+exit 40 unless (package_siblings.files.get("node_modules/@scope/pkg/other.ts") ?? "") == "scoped"
+var package_source_files = package_siblings.files
+package_source_files["tsconfig.json"] = config
+exit 41 unless resolver.resolve(package_source_files, "node_modules/@scope/pkg/main.ts", "./other").name == "node_modules/@scope/pkg/other.ts"
+fixture.close()
