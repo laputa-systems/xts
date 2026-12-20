@@ -1,6 +1,10 @@
 ##! Contextual UTF-8 scanner for the declaration and call subset.
 use src.core.model
 
+const escapes: Map[Str] = {
+  b: "\u{8}", t: "\t", n: "\n", v: "\u{b}", f: "\u{c}", r: "\r", "0": "\u{0}",
+}
+
 ## Integer is the parser's plain decimal subset. Numeric preserves all other raw spellings.
 export enum Kind { Word, Integer, Numeric, Quoted, TemplateHead, TemplateMiddle, TemplateTail, NoSubstitutionTemplate, Punctuation, End }
 
@@ -121,6 +125,41 @@ pure scan_hex_digits(text: Str, start: Int, width: Int) -> HexEscape {
   HexEscape(digits: text.byte_slice(significant, end - significant), end:)
 }
 
+type ParsedEscape = { cursor: Cursor, point: Int }
+
+pure hex_escape(state: Cursor, escape: Str) -> ParsedEscape {
+  var s = state
+  let text = s.source.text
+  var digits = 2
+  if escape == "u" { digits = 4 }
+  if escape == "u" and text.byte_at(s.end) == 123 {
+    s.end += 1
+    digits = 0
+  }
+  let hex = scan_hex_digits(text, s.end, digits)
+  let consumed = hex.end - s.end
+  s.end = hex.end
+  if consumed == 0 or consumed < digits {
+    s = problem_at(s, s.end, "TS1125", "Hexadecimal digit expected.")
+  } else if digits == 0 {
+    if hex.digits.byte_len() > 6 or (hex.digits.byte_len() == 6 and ! hex.digits.starts_with("10")) {
+      s = problem_at(s, s.end - consumed, "TS1198", "An extended Unicode escape value must be between 0x0 and 0x10FFFF inclusive.")
+    }
+    if s.end == text.byte_len() {
+      s = problem_at(s, s.end, "TS1126", "Unexpected end of text.")
+    } else if text.byte_at(s.end) != 125 {
+      s = problem_at(s, s.end, "TS1199", "Unterminated Unicode escape sequence.")
+    } else {
+      s.end += 1
+    }
+  }
+  return ParsedEscape(s, -1) when s.diagnostics.len() != state.diagnostics.len()
+  guard let point = ("0x" + hex.digits).parse_int() else {
+    return ParsedEscape(problem_at(s, state.end, "unsupported", "Unrepresentable escape", category: .Unsupported), -1)
+  }
+  ParsedEscape(s, point)
+}
+
 pure scan_string(state: Cursor, quote: Str) -> Cursor {
   var s = state
   let text = s.source.text
@@ -142,29 +181,7 @@ pure scan_string(state: Cursor, quote: Str) -> Cursor {
         s = problem(s, "unsupported", "Legacy numeric escape", category: .Unsupported)
       }
       if escape in ["x", "u"] {
-        var digits = 2
-        if escape == "u" { digits = 4 }
-        if escape == "u" and text.byte_at(s.end) == 123 {
-          s.end += 1
-          digits = 0
-        }
-        let hex = scan_hex_digits(text, s.end, digits)
-        let consumed = hex.end - s.end
-        s.end = hex.end
-        if consumed == 0 or consumed < digits {
-          s = problem_at(s, s.end, "TS1125", "Hexadecimal digit expected.")
-        } else if digits == 0 {
-          if hex.digits.byte_len() > 6 or (hex.digits.byte_len() == 6 and ! hex.digits.starts_with("10")) {
-            s = problem_at(s, s.end - consumed, "TS1198", "An extended Unicode escape value must be between 0x0 and 0x10FFFF inclusive.")
-          }
-          if s.end == text.byte_len() {
-            s = problem_at(s, s.end, "TS1126", "Unexpected end of text.")
-          } else if text.byte_at(s.end) != 125 {
-            s = problem_at(s, s.end, "TS1199", "Unterminated Unicode escape sequence.")
-          } else {
-            s.end += 1
-          }
-        }
+        s = hex_escape(s, escape).cursor
       }
     }
   }
@@ -193,6 +210,9 @@ pure scan_template(state: Cursor) -> Cursor {
       s.text = text.byte_slice(s.start, s.end - s.start)
       return s
     }
+    if ch == "\\" and s.end == text.byte_len() {
+      s = problem_at(s, s.end, "TS1126", "Unexpected end of text.")
+    }
     if ch == "\\" and s.end < text.byte_len() {
       let escaped = scalar(text, s.end)
       s.end += escaped.byte_len()
@@ -209,6 +229,119 @@ pure scan_template(state: Cursor) -> Cursor {
 export pure re_scan_template_token(state: Cursor) -> Cursor {
   return state when state.kind != .Punctuation or state.text != "}"
   scan_template(state)
+}
+
+## Diagnostics supplement the raw cursor. Invalid tagged escapes have no value.
+export type TemplateValue = { value: Str?, diagnostics: List[model.Diagnostic] }
+
+pure hex_byte(n: Int) -> Str {
+  let alphabet = "0123456789abcdef"
+  alphabet.byte_slice(n / 16, 1) + alphabet.byte_slice(n % 16, 1)
+}
+
+pure unicode_unit(n: Int) -> Str {
+  "\\u" + hex_byte(n / 256) + hex_byte(n % 256)
+}
+
+pure decode_point(point: Int) -> Str? {
+  var encoded = ""
+  if point > 65535 {
+    let n = point - 65536
+    encoded = unicode_unit(55296 + n / 1024) + unicode_unit(56320 + n % 1024)
+  } else {
+    encoded = unicode_unit(point)
+  }
+  guard let decoded = json.decode("\"" + encoded + "\"") else { return null }
+  guard let value = decoded.require(Str) else { return null }
+  value
+}
+
+pure numeric_escape(state: Cursor, start: Int, initial: Str) -> Cursor {
+  var s = state
+  if initial in ["8", "9"] {
+    return problem_at(s, start, "TS1488", "Escape sequence '\\" + initial + "' is not allowed.")
+  }
+  var limit = start + 3
+  if initial in ["0", "1", "2", "3"] { limit += 1 }
+  var n = initial.parse_int() ?? 0
+  while s.end < limit {
+    let octal = s.source.text.byte_at(s.end) ?? -1
+    break when octal < 48 or octal > 55
+    n = n * 8 + octal - 48
+    s.end += 1
+  }
+  problem_at(s, start, "TS1487", "Octal escape sequences are not allowed. Use the syntax '\\x" + hex_byte(n) + "'.")
+}
+
+pure template_point(state: Cursor, escape: Str) -> ParsedEscape {
+  let high = hex_escape(state, escape)
+  return high when high.point < 55296 or high.point > 56319
+  var next = high.cursor
+  let text = next.source.text
+  return high unless text.byte_at(next.end) == 92 and text.byte_at(next.end + 1) == 117
+  next.end += 2
+  let low = hex_escape(next, "u")
+  return high when low.point < 56320 or low.point > 57343
+  ParsedEscape(low.cursor, 65536 + (high.point - 55296) * 1024 + low.point - 56320)
+}
+
+## Cook a template segment once the parser knows whether it has a tag.
+export pure cook_template(state: Cursor, tagged: Bool) -> TemplateValue {
+  var s = state
+  s.diagnostics = []
+  let substitution = state.kind == .TemplateHead or state.kind == .TemplateMiddle
+  if ! substitution and state.kind != .TemplateTail and state.kind != .NoSubstitutionTemplate {
+    return TemplateValue(null, problem(s, "unsupported", "Expected template token", category: .Unsupported).diagnostics)
+  }
+  let text = s.source.text
+  var stop = state.end - 1
+  if substitution { stop -= 1 }
+  if ! state.diagnostics.is_empty() and state.diagnostics[-1].code == "TS1160" and state.diagnostics[-1].span.end == state.end {
+    stop = state.end
+  }
+  s.end = s.start + 1
+  var part = s.end
+  var value = ""
+  while s.end < stop {
+    let start = s.end
+    let ch = scalar(text, start)
+    s.end += ch.byte_len()
+    continue unless ch in ["\r", "\\"]
+    value += text.byte_slice(part, start - part)
+    if ch == "\r" {
+      if text.byte_at(s.end) == 10 { s.end += 1 }
+      value += "\n"
+    } else if s.end < stop {
+      let escape = scalar(text, s.end)
+      s.end += escape.byte_len()
+      if line_break(escape) {
+        if escape == "\r" and text.byte_at(s.end) == 10 { s.end += 1 }
+      } else if escape in ["x", "u"] {
+        let parsed = template_point(s, escape)
+        s = parsed.cursor
+        if parsed.point >= 0 {
+          if let decoded = decode_point(parsed.point) {
+            value += decoded
+          } else {
+            s = problem_at(s, start, "unsupported", "Unrepresentable UTF-16 escape", category: .Unsupported)
+          }
+        }
+      } else if rx"^[0-9]$".matches(escape) and (escape != "0" or rx"^[0-9]$".matches(scalar(text, s.end))) {
+        s = numeric_escape(s, start, escape)
+      } else {
+        value += escapes.get(escape) ?? escape
+      }
+    }
+    part = s.end
+  }
+  if ! s.diagnostics.is_empty() {
+    if tagged {
+      return TemplateValue(null, [d for d in s.diagnostics if d.category == .Unsupported])
+    }
+    return TemplateValue(null, s.diagnostics)
+  }
+  return TemplateValue(null, []) when stop == state.end
+  TemplateValue(value + text.byte_slice(part, stop - part), [])
 }
 
 type IdentifierEscape = { value: Str, end: Int }
