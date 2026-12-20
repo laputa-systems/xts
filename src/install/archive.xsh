@@ -38,7 +38,7 @@ pure parse_interval(text: Str) -> Interval? {
 }
 
 pure safe(text: Str) -> Bool {
-  rx"^[a-zA-Z0-9][a-zA-Z0-9._-]*$".matches(text) and text != "." and text != ".."
+  rx"^(@[a-zA-Z0-9][a-zA-Z0-9._-]{0,253}/)?[a-zA-Z0-9][a-zA-Z0-9._-]{0,254}$".matches(text)
 }
 
 ## Verify and publish a script-free graph using exact stable versions or >=lower <upper stable intervals.

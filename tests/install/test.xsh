@@ -160,3 +160,30 @@ print "bounded version selection tests passed"
 let duplicates = [choices[1], choices[0], choices[0]]
 exit 53 unless archives.install(unsupported_target, duplicates, "helper", ">=4.0.0 <5.0.0")? == .Invalid
 exit 54 when fp"{unsupported_target}/node_modules".exists()
+
+let scoped = fp"{fixture_root}/scoped"
+scoped.mkdir()
+for invalid in ["@/tool", "@scope/", "@scope", "@scope/../tool", "@scope/@tool", "scope/tool", "@scope/tool/more", "@scope/.."] {
+  let forbidden = archives.Package(name: invalid, version: "1.0.0", archive: a_tar, sha256: "bad")
+  exit 60 unless archives.install(scoped, [forbidden], invalid, "1.0.0")? == .Invalid
+}
+exit 61 when fp"{scoped}/node_modules".exists()
+fp"{a}/package.json".write("""{"name":"@demo/tools","version":"1.0.0","exports":{"./answer":"./index.ts"},"dependencies":{"@demo/helper":"4.0.0"}}""")
+fp"{a}/index.ts".write("export { answer as result } from '@demo/helper';")
+fp"{b}/package.json".write("""{"name":"@demo/helper","version":"4.0.0","exports":{".":"./index.ts"}}""")
+let tool_tar = fp"{fixture_root}/tools.tar"
+let helper_tar = fp"{fixture_root}/scoped-helper.tar"
+archive.create(tool_tar, fp"{fixture_root}/a", [p"package"], .Tar)
+archive.create(helper_tar, fp"{fixture_root}/b", [p"package"], .Tar)
+let scoped_packages = [
+  archives.Package(name: "@demo/tools", version: "1.0.0", archive: tool_tar, sha256: hash.sha256(tool_tar)?.hex()),
+  archives.Package(name: "@demo/helper", version: "4.0.0", archive: helper_tar, sha256: hash.sha256(helper_tar)?.hex()),
+]
+exit 62 unless archives.install(scoped, scoped_packages, "@demo/tools", "1.0.0")? == .Installed
+let copy = fp"{fixture_root}/scoped-copy"
+copy.mkdir()
+let scoped_lock = fp"{scoped}/node_modules/.xts-lock.json"
+exit 63 unless archives.replay(copy, scoped_packages, scoped_lock, "@demo/tools", "1.0.0")? == .Installed
+fp"{copy}/main.ts".write("import { result as value } from '@demo/tools/answer'; print(value);")
+fp"{copy}/tsconfig.json".write(p"tests/graph/tsconfig.json".read_text()?)
+exit 64 unless program.directory(copy, .Bundle)? == linked
