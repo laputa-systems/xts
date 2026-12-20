@@ -1,0 +1,61 @@
+use src.checker.relations
+
+enum Pattern: Str { Random = "random", Clustered = "clustered" }
+
+exit 2 unless args.len() == 4
+let size = args[0].parse_int() ?? -1
+let width = args[1].parse_int() ?? -1
+let mode = args[2].require(Pattern)?
+let steps = args[3].parse_int() ?? -1
+exit 2 unless width > 0 and width < size and steps >= 0
+
+let nodes: List[relations.Node] = [
+  .Number,
+  .Text,
+  .Object({next: 3, value: 0}),
+  .Object({next: 2, value: 0}),
+  .Object({next: 5, value: 0}),
+  .Object({next: 4, value: 0}),
+  .Object({next: 7, value: 0}),
+  .Object({next: 6, value: 1}),
+]
+let initial = relations.prepare(nodes, width, size, 2, 4)
+var current = initial
+var hits = 0
+var misses = 0
+var errors = 0
+var checksum = 0
+var seed = 17
+var base = 0
+for step in range(steps) {
+  seed = seed * 48271 % 2147483647
+  if step % 8 == 0 { base = seed % size }
+  let index = if mode == Random { seed % size } else { (base + step % 8) % size }
+  let sibling = if index < width { size - 1 } else { index % width }
+  let snapshot = current
+  let prior = relations.read(snapshot, index)
+  let independent = relations.read(snapshot, sibling)
+  let target = if step % 2 == 0 { 4 } else { 6 }
+  current = relations.edit(current, index, 2, target)
+  for attempt in range(2) {
+    let result = relations.check(current, index)?
+    exit 1 unless result.hit == (attempt == 1) and result.accepted == (step % 2 == 0)
+    if result.hit {
+      hits += 1
+    } else {
+      misses += 1
+      if !result.accepted {
+        errors += 1
+        checksum = (checksum * 31 + index) % 1000000007
+      }
+    }
+    current = result.program
+  }
+  exit 1 unless prior == relations.read(snapshot, index)
+  exit 1 unless independent == relations.read(current, sibling)
+  exit 1 unless relations.read(initial, index).cached == null
+}
+
+exit 1 unless initial.pages.len() == (size + width - 1) / width
+exit 1 unless relations.read(initial, size - 1).target == 4
+print f"{size} {width} {args[2]} {steps} {hits} {misses} {errors} {checksum}"
