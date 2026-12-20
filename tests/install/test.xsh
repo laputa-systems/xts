@@ -27,3 +27,62 @@ var corrupt = registry
 corrupt[0].source = "corrupt"
 exit 12 unless offline.install(root, corrupt, "alpha", "1.0.0")? == .Integrity
 print "offline install: cold, warm, corruption, unsupported passed"
+
+use src.install.archive as archives
+
+const fixture_root = p".work/tmp/archive-install"
+fixture_root.remove()
+fixture_root.mkdir()
+let a = fp"{fixture_root}/a/package"
+a.mkdir()
+fp"{a}/package.json".write("""{"name":"gadget","version":"2.3.0","dependencies":{"helper":"4.0.0"}}""")
+fp"{a}/index.js".write("module.exports = require('helper');\n")
+let b = fp"{fixture_root}/b/package"
+b.mkdir()
+fp"{b}/package.json".write("""{"name":"helper","version":"4.0.0"}""")
+fp"{b}/index.js".write("module.exports = 42;\n")
+let a_tar = fp"{fixture_root}/gadget.tar"
+let b_tar = fp"{fixture_root}/helper.tar"
+archive.create(a_tar, fp"{fixture_root}/a", [p"package"], .Tar)
+archive.create(b_tar, fp"{fixture_root}/b", [p"package"], .Tar)
+let registry_archives = [
+  archives.Package(name: "gadget", version: "2.3.0", archive: a_tar, sha256: hash.sha256(a_tar)?.hex()),
+  archives.Package(name: "helper", version: "4.0.0", archive: b_tar, sha256: hash.sha256(b_tar)?.hex()),
+]
+let target = fp"{fixture_root}/target"
+target.mkdir()
+exit 20 unless archives.install(target, registry_archives, "gadget", "2.3.0")? == .Installed
+exit 21 unless fp"{target}/node_modules/helper/index.js".read_text()? == "module.exports = 42;\n"
+exit 22 unless archives.install(target, registry_archives, "gadget", "2.3.0") is Err(_)
+let corrupt_target = fp"{fixture_root}/corrupt-target"
+corrupt_target.mkdir()
+var broken = registry_archives
+broken[1].sha256 = "bad"
+exit 23 unless archives.install(corrupt_target, broken, "gadget", "2.3.0")? == .Integrity
+exit 24 when fp"{corrupt_target}/node_modules".exists()
+exit 25 unless archives.install(corrupt_target, registry_archives, "../escape", "2.3.0")? == .Invalid
+exit 26 unless archives.install(corrupt_target, registry_archives, "gadget", "9.0.0")? == .Invalid
+exit 27 when fp"{corrupt_target}/node_modules".exists()
+exit 28 unless archives.install(corrupt_target, [registry_archives[0]], "gadget", "2.3.0")? == .Invalid
+exit 29 when fp"{corrupt_target}/node_modules".exists()
+fp"{b}/package.json".write("""{"name":"helper","version":"4.0.0","scripts":{"install":"echo unsafe"}}""")
+b_tar.remove()
+archive.create(b_tar, fp"{fixture_root}/b", [p"package"], .Tar)
+var scripted = registry_archives
+scripted[1].sha256 = hash.sha256(b_tar)?.hex()
+exit 30 unless archives.install(corrupt_target, scripted, "gadget", "2.3.0")? == .Unsupported
+exit 31 when fp"{corrupt_target}/node_modules".exists()
+fp"{b}/package.json".write("""{"name":"wrong","version":"4.0.0"}""")
+b_tar.remove()
+archive.create(b_tar, fp"{fixture_root}/b", [p"package"], .Tar)
+scripted[1].sha256 = hash.sha256(b_tar)?.hex()
+exit 32 unless archives.install(corrupt_target, scripted, "gadget", "2.3.0")? == .Invalid
+exit 33 when fp"{corrupt_target}/node_modules".exists()
+fp"{b}/package.json".write("""{"name":"helper","version":"4.0.0"}""")
+fp"{b}/link.js".symlink(to: p"index.js")
+b_tar.remove()
+archive.create(b_tar, fp"{fixture_root}/b", [p"package"], .Tar)
+scripted[1].sha256 = hash.sha256(b_tar)?.hex()
+exit 34 unless archives.install(corrupt_target, scripted, "gadget", "2.3.0") is Err(_)
+exit 35 when fp"{corrupt_target}/node_modules".exists()
+print "archive installation tests passed"
