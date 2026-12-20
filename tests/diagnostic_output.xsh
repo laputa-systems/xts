@@ -1,8 +1,8 @@
 ##! Compare ordered diagnostics against the frozen plain-text oracle files.
 use src.core.model
 
-## Inputs chosen before the implementation was extended.
-export const cases = ["development/valid", "development/invalid", "heldout/cycle", "heldout/union", "development/project", "development/project_invalid", "heldout/malformed", "heldout/property_mismatch", "heldout/missing_property", "heldout/assignment_union"]
+## Development regressions and independently frozen projects.
+export const cases = ["development/valid", "development/invalid", "heldout/cycle", "heldout/union", "development/project", "development/project_invalid", "heldout/malformed", "heldout/property_mismatch", "heldout/missing_property", "heldout/assignment_union", "development/missing_many"]
 
 ## Render the known single-source LF fixtures using UTF-16 columns.
 export pure render(filename: Path, source: Str, diagnostics: List[model.Diagnostic]) -> Str {

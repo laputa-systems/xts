@@ -1,0 +1,6 @@
+tests/oracles/development/missing_many/main.ts(9,7): error TS2741: Property 'absent' is missing in type 'Source' but required in type 'One'.
+tests/oracles/development/missing_many/main.ts(10,7): error TS2739: Type 'Source' is missing the following properties from type 'Five': z, a, c, d, e
+tests/oracles/development/missing_many/main.ts(11,7): error TS2740: Type 'Source' is missing the following properties from type 'Six': z, a, c, d, and 2 more.
+tests/oracles/development/missing_many/main.ts(12,7): error TS2322: Type 'Given' is not assignable to type 'Inner'.
+  Types of property 'nested' are incompatible.
+    Property 'absent' is missing in type 'Source' but required in type 'One'.

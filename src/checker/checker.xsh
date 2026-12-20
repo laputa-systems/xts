@@ -1,4 +1,4 @@
-##! Bind and check a resolved identity call and ambient output function.
+##! Check assignments and identity calls, including required properties from tsrs 6afe1493 relater_2::report_unmatched_property.
 use src.checker.relations
 use src.core.model
 
@@ -45,12 +45,27 @@ pure mismatch(source: Str, target: Str) -> Str {
   f"Type '{source}' is not assignable to type '{target}'."
 }
 
-pure detail(nodes: List[relations.Node], labels: List[Str], fields: Map[List[Str]], source: Int, target: Int) -> Str? {
+type Explanation = {code: Str, message: Str}
+
+pure missing_properties(source: Str, target: Str, missing: List[Str]) -> Explanation {
+  if missing.len() == 1 {
+    return Explanation(code: "TS2741", message: f"Property '{missing[0]}' is missing in type '{source}' but required in type '{target}'.")
+  }
+  let prefix = f"Type '{source}' is missing the following properties from type '{target}': "
+  if missing.len() > 5 {
+    let first = missing[..4].join(", ")
+    return Explanation(code: "TS2740", message: prefix + f"{first}, and {missing.len() - 4} more.")
+  }
+  Explanation(code: "TS2739", message: prefix + missing.join(", "))
+}
+
+pure detail(nodes: List[relations.Node], labels: List[Str], fields: Map[List[Str]], source: Int, target: Int) -> Explanation? {
   let message = mismatch(labels[source], labels[target])
   if let .Union(parts) = nodes[source] {
     for part in parts {
       guard relations.assignable(nodes, part, target) else {
-        return message + "\n  " + mismatch(labels[part], labels[target])
+        guard let cause = detail(nodes, labels, fields, part, target) else { return null }
+        return Explanation(code: "TS2322", message: message + "\n  " + cause.message.replace("\n", with: "\n  "))
       }
     }
   }
@@ -59,6 +74,7 @@ pure detail(nodes: List[relations.Node], labels: List[Str], fields: Map[List[Str
   var right = target
   var seen = []
   var path = []
+  var reason = ""
   while left >= 3 and right >= 3 {
     if let .Object(actual) = nodes[left] {
       if let .Object(required) = nodes[right] {
@@ -66,6 +82,13 @@ pure detail(nodes: List[relations.Node], labels: List[Str], fields: Map[List[Str
         return null when pair in seen
         seen += [pair]
         guard let names = fields.get(labels[right]) else { return null }
+        let missing = [name for name in names if name not in actual]
+        if ! missing.is_empty() {
+          let cause = missing_properties(labels[left], labels[right], missing)
+          return cause when path.is_empty()
+          reason = cause.message
+          break
+        }
         var changed = false
         for name in names {
           guard let from = actual.get(name) else { return null }
@@ -86,11 +109,12 @@ pure detail(nodes: List[relations.Node], labels: List[Str], fields: Map[List[Str
     break
   }
 
-  return message when path.is_empty()
+  return Explanation(code: "TS2322", message:) when path.is_empty()
   let access = path.join(".")
-  var reason = f"Types of property '{access}' are incompatible."
-  if path.len() > 1 { reason = f"The types of '{access}' are incompatible between these types." }
-  message + "\n  " + reason + "\n    " + mismatch(labels[left], labels[right])
+  var context = f"Types of property '{access}' are incompatible."
+  if path.len() > 1 { context = f"The types of '{access}' are incompatible between these types." }
+  if reason == "" { reason = mismatch(labels[left], labels[right]) }
+  Explanation(code: "TS2322", message: message + "\n  " + context + "\n    " + reason)
 }
 
 ## Check a sequence of identity calls and ambient output expressions in source order.
@@ -251,10 +275,10 @@ export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: mo
         }
 
         if ! relations.assignable(nodes, inferred, target) {
-          guard let message = detail(nodes, labels, field_names, inferred, target) else {
+          guard let explanation = detail(nodes, labels, field_names, inferred, target) else {
             return [problem(file, span, "unsupported", "Unsupported structural diagnostic")]
           }
-          diagnostics += [problem(file, call.site, "TS2322", message)]
+          diagnostics += [problem(file, call.site, explanation.code, explanation.message)]
         }
       } else if stmt.specifier not in unresolved {
         diagnostics += [problem(file, span, "TS2304", f"Cannot find name '{stmt.specifier}'.")]
