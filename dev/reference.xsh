@@ -95,6 +95,6 @@ for text in [bun_relation.stdout + bun_relation.stderr, ts_relation.stdout + ts_
   let message = "error TS2322: Type 'string' is not assignable to type 'number'."
   exit 1 unless errors.len() == 2 and errors[0].ends_with(f"main.ts(9,7): {message}") and errors[1].ends_with(f"main.ts(10,7): {message}")
 }
-let unsupported = run.capture --text xsh src/xts.xsh -- check $project
-exit 1 unless unsupported.status.exited_with(2) and unsupported.stdout.trim() == "unsupported"
-print "recursive source: Bun and Microsoft agree, XTS source grammar unsupported"
+let native = run.capture --text xsh src/xts.xsh -- check $project
+exit 1 unless native.status.exited_with(1) and native.stdout == "TS2322\nTS2322\n"
+print "recursive source: Bun, Microsoft and XTS agree on two ordered TS2322 diagnostics"

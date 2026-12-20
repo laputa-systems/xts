@@ -19,7 +19,7 @@ assert parsed.statements[0] == model.Statement(
   specifier: "",
 )
 assert parsed.statements[1].name == "identity" and parsed.statements[1].specifier == "./lib"
-assert parsed.statements[2].name == "result" and parsed.statements[2].annotation == "number" and parsed.statements[2].value == "42" and parsed.statements[2].specifier == "identity"
+assert parsed.statements[2].name == "result" and parsed.statements[2].kind == model.Constant(model.Call(site: model.Span(start: 91, end: 97), targets: [model.TypeRef(name: "number", argument: "")], path: [])) and parsed.statements[2].value == "42" and parsed.statements[2].specifier == "identity"
 assert parsed.statements[3].kind == .Print and parsed.statements[3].name == "result"
 assert parsed.statements[4].kind == .Declare and parsed.statements[4].value == "x" and parsed.statements[4].annotation == "number"
 let renamed = parse("export function copy<U>(item: U): U { return item; }\nconst answer: string = copy(\"é\");")
@@ -57,7 +57,7 @@ assert imports.statements[3].value == "5"
 let syntax = parse("const x: number = identity(;")
 assert syntax.statements == [] and syntax.diagnostics[0].category == .Syntax
 assert syntax.diagnostics[0].span == model.Span(start: 27, end: 28)
-for unsupported in [source + "?", p"tests/relation.ts".read_text()?, "print(x);/*ok*/ interface I {}"] {
+for unsupported in [source + "?", "interface Bad<T> { value: T; next: Other<T> }", "print(x);/*ok*/ interface I {}"] {
   let rejected = parse(unsupported)
   assert rejected.statements == [] and rejected.diagnostics[0].category == .Unsupported
 }

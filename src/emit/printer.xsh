@@ -33,6 +33,8 @@ export pure emit(file: model.Parsed, linked: Bool) -> Output {
   return empty when ! file.diagnostics.is_empty()
   for stmt in file.statements {
     continue when stmt.kind == .Declare or (linked and stmt.kind == .Import)
+    continue when stmt.kind is .Generic(_)
+    continue when stmt.kind is .Ambient(_)
     let {name, value, specifier: spec, ..} = stmt
     var code = ""
     if stmt.kind == .Identity {
@@ -40,8 +42,10 @@ export pure emit(file: model.Parsed, linked: Bool) -> Output {
       if linked { prefix = "" }
       code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
     } else if stmt.kind == .Import {
-      code = "import { " + name + " } from \"" + spec + ".js\";"
-    } else if stmt.kind == .Constant {
+      var binding = name
+      if value != "" { binding = f"{value} as {name}" }
+      code = "import { " + binding + " } from \"" + spec + ".js\";"
+    } else if stmt.kind is .Constant(_) {
       code = f"const {name} = {spec}({value});"
     } else if stmt.kind == .Print {
       code = f"print({name});"
@@ -49,7 +53,10 @@ export pure emit(file: model.Parsed, linked: Bool) -> Output {
       return empty
     }
 
-    if stmt.span.start < offset or stmt.span.end < stmt.span.start or stmt.span.end > file.source.text.byte_len() { return empty }
+    if stmt.span.start < offset or stmt.span.end < stmt.span.start or stmt.span.end > file.source.text.byte_len() {
+      return empty
+    }
+
     let first = file.source.text.byte_at(stmt.span.start) ?? -1
     return empty when first >= 128 and first < 192
     while offset < stmt.span.start {

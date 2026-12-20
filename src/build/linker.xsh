@@ -10,7 +10,13 @@ export pure link(entry: model.Parsed, library: model.Parsed) -> Str {
   let local = entry.statements[1]
   let output = entry.statements[2]
   if function.kind != .Identity or imported.kind != .Import or function.name != imported.name { return "" }
-  if local.kind != .Constant or local.specifier != imported.name or local.name == imported.name { return "" }
+  if let .Constant(call) = local.kind {
+    return "" unless call.path.is_empty() and imported.value == ""
+  } else {
+    return ""
+  }
+
+  return "" when local.specifier != imported.name or local.name == imported.name
   if output.kind != .Print or output.name != local.name or "print" in [local.name, imported.name] { return "" }
   let first = printer.emit(library, true)
   let second = printer.emit(entry, true)

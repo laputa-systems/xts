@@ -10,7 +10,7 @@ let js = printer.emit(library, false)
 exit 1 unless js.code == "export function id(n) { return n; }" and js.mappings == "AAAA"
 let imported = model.Statement(kind: .Import, span:, name: "id", annotation: "", value: "", specifier: "./lib")
 let local = model.Statement(
-  kind: .Constant,
+  kind: .Constant(model.Call(site: span, targets: [model.TypeRef(name: "number", argument: "")], path: [])),
   span: model.Span(start: 5, end: 6),
   name: "v",
   annotation: "number",

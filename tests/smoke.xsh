@@ -8,7 +8,7 @@ if args != ["fixture"] {
 let id = model.FileId(0)
 let source = model.Source(id:, name: "fixture.ts", text: "const x = 1;")
 let span = model.Span(start: 0, end: source.text.byte_len())
-let stmt = model.Statement(kind: .Constant, span:, name: "x", annotation: "", value: "1", specifier: "")
+let stmt = model.Statement(kind: .Constant(model.Call(site: span, targets: [model.TypeRef(name: "number", argument: "")], path: [])), span:, name: "x", annotation: "", value: "1", specifier: "")
 let file = model.Parsed(source:, statements: [stmt], diagnostics: [])
 let graph = model.Graph(generation: 1, files: [file], symbol_count: 1, type_count: 1, bindings: [])
 let node = model.NodeId(id, 0)

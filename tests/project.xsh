@@ -37,7 +37,7 @@ files["main.ts"] = invalid.get("TS2322")?
 let failure = program.compile(files, .Check).diagnostics[0]
 exit 5 unless failure.category == .Semantic and failure.file == model.FileId(0)
 exit 6 unless failure.message == "Type 'string' is not assignable to type 'number'."
-exit 7 unless failure.span.start == 34 and failure.span.end > failure.span.start
+exit 7 unless failure.span == model.Span(start: 40, end: 46)
 exit 8 unless "identity('wrong')" in program.compile(files, .Bundle).bundle
 exit 9 unless "identity('wrong')" in program.compile(files, .Emit).artifacts[0].output.code
 files["main.ts"] = main.replace("print(result);", with: "")
@@ -46,4 +46,13 @@ exit 10 unless only.diagnostics.is_empty() and only.artifacts.is_empty() and onl
 exit 11 unless program.compile(files, .Bundle).diagnostics[0].category == .Unsupported
 let isolated: Map[Str] = {"main.ts": main}
 exit 12 unless program.compile(isolated, .Emit).artifacts.len() == 1
+files["main.ts"] = p"tests/relation.ts".read_text()?
+let recursive = program.compile(files, .Check)
+exit 13 unless [item.code for item in recursive.diagnostics] == ["TS2322", "TS2322"]
+exit 14 unless [item.span for item in recursive.diagnostics] == [model.Span(start: 292, end: 297), model.Span(start: 325, end: 331)]
+for item in recursive.diagnostics {
+  exit 15 unless item.file == failure.file and item.message == failure.message and item.category == .Semantic
+}
+files["main.ts"] = files.get("main.ts")?.replace("Source<number>", with: "Source<string>")
+exit 16 unless program.compile(files, .Check).diagnostics[0].span.start == 186
 print "project passed"

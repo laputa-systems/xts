@@ -5,6 +5,7 @@ export enum Node { Number, Text, Boolean, Object(Map[Int]), Union(List[Int]) }
 type Pair = {source: Int, target: Int}
 
 pure related(nodes: List[Node], source: Int, target: Int, active: List[Pair]) -> Bool {
+  return false when source < 0 or target < 0 or source >= nodes.len() or target >= nodes.len()
   return true when source == target
   if let Union(parts) = nodes[source] {
     for part in parts {

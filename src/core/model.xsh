@@ -11,8 +11,17 @@ export type Span = {start: Int, end: Int}
 ## Immutable source bytes decoded as UTF-8.
 export type Source = {id: FileId, name: Str, text: Str}
 
+## A named type with at most one primitive type argument.
+export type TypeRef = {name: Str, argument: Str}
+
+## Binding site, annotation alternatives and optional member access argument.
+export type Call = {site: Span, targets: List[TypeRef], path: List[Str]}
+
+## Required properties of a single-parameter self-recursive interface.
+export type Fields = {payload: Str, recursive: Str}
+
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import, Constant, Print, Declare }
+export enum Kind { Identity, Import, Constant(Call), Print, Declare, Ambient(TypeRef), Generic(Fields) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }
@@ -20,7 +29,7 @@ export enum Category { Syntax, Semantic, Unsupported, Internal }
 ## A diagnostic belongs to one source and a half-open byte range.
 export type Diagnostic = {category: Category, code: Str, message: Str, file: FileId, span: Span}
 
-## Identity function, import, constant, print or ambient declaration.
+## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path.
 export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str}
 
 ## Diagnostics are in discovery order.

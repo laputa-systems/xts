@@ -18,6 +18,7 @@ let nodes: List[relations.Node] = [
   .Object({value: 0, next: 14}),
   .Object({value: 0, next: 15}),
 ]
+exit 19 when relations.assignable(nodes, -1, -1) or relations.assignable(nodes, 16, 16)
 exit 1 unless relations.assignable(nodes, 3, 5)
 exit 2 when relations.assignable(nodes, 3, 7)
 exit 3 unless relations.assignable(nodes, 3, 12)
