@@ -64,3 +64,11 @@ for unsupported in [source + "?", "interface Bad<T> { value: T; next: Other<T> }
 assert parse("export function f<T>(x: T): T { return/*\u{2028}*/x; }").statements == []
 assert parse("const \\u0078: number = f(1);").statements[0].name == "x"
 print "parser tests passed"
+let exports = parse("export const answer = 42; export { answer as result } from './data'; export { x, y } from './more';")
+assert exports.diagnostics == [] and exports.statements.len() == 4
+assert exports.statements[0].kind == .ExportInteger and exports.statements[0].value == "42"
+assert exports.statements[1].kind == .Reexport and exports.statements[1].value == "answer" and exports.statements[1].name == "result"
+assert exports.statements[2].value == "x" and exports.statements[3].value == "y"
+for invalid in ["export const x = 01;", "export { x };", "export { x as y, z } from './lib';"] {
+  assert ! parse(invalid).diagnostics.is_empty()
+}

@@ -115,8 +115,19 @@ export pure parse(source: model.Source) -> model.Parsed {
     var value = ""
     var specifier = ""
     var terminator = ";"
-    if s.text == "export" {
-      s = expect(expect(s, "export"), "function")
+    let exporting = s.text == "export"
+    if exporting { s = expect(s, "export") }
+    if exporting and s.text == "const" {
+      kind = .ExportInteger
+      s = expect(s, "const")
+      names[0] = s.text
+      s = expect(name_token(s), "=")
+      value = s.text
+      if s.kind != .Integer or rx"^0[0-9]".matches(value) {
+        s = reject(s, false)
+      } else if s.diagnostics.is_empty() { s = scanner.scan(s) }
+    } else if exporting and s.text != "{" {
+      s = expect(s, "function")
       names[0] = s.text
       s = expect(name_token(s), "<")
       annotation = s.text
@@ -130,9 +141,13 @@ export pure parse(source: model.Source) -> model.Parsed {
       if s.newline or s.text != value { s = reject(s, false) }
       s = expect(name_token(s), ";")
       terminator = "}"
-    } else if s.text == "import" {
-      kind = .Import
-      s = expect(expect(s, "import"), "{")
+    } else if exporting or s.text == "import" {
+      kind = .Reexport
+      if ! exporting {
+        kind = .Import
+        s = expect(s, "import")
+      }
+      s = expect(s, "{")
       names = collect {
         while s.diagnostics.is_empty() {
           var local = s.text
@@ -247,7 +262,9 @@ export pure parse(source: model.Source) -> model.Parsed {
     s = expect(s, terminator)
     break unless s.diagnostics.is_empty()
     for name in names {
-      statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:)]
+      var original = value
+      if kind == .Reexport and original == "" { original = name }
+      statements += [model.Statement(kind:, span:, name:, annotation:, value: original, specifier:)]
     }
   }
 

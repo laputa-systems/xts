@@ -21,7 +21,7 @@ export type Call = {site: Span, targets: List[TypeRef], path: List[Str]}
 export type Fields = {payload: Str, recursive: Str}
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import, Constant(Call), Print, Declare, Ambient(TypeRef), Generic(Fields) }
+export enum Kind { Identity, Import, Reexport, ExportInteger, Constant(Call), Print, Declare, Ambient(TypeRef), Generic(Fields) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }

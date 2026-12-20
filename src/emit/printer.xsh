@@ -43,12 +43,18 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       var prefix = "export "
       if linked { prefix = "" }
       code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
-    } else if stmt.kind == .Import {
+    } else if stmt.kind == .ExportInteger {
+      return Err(Unsupported) when linked
+      code = f"export const {name} = {value};"
+    } else if stmt.kind == .Import or stmt.kind == .Reexport {
+      return Err(Unsupported) when linked
+      var keyword = "import"
+      if stmt.kind == .Reexport { keyword = "export" }
       var binding = name
-      if value != "" { binding = f"{value} as {name}" }
+      if value != "" and value != name { binding = f"{value} as {name}" }
       var target = spec
       if spec.starts_with("./") and ! spec.ends_with(".js") { target += ".js" }
-      code = "import { " + binding + " } from \"" + target + "\";"
+      code = keyword + " { " + binding + " } from \"" + target + "\";"
     } else if stmt.kind is .Constant(_) {
       code = f"const {name} = {spec}({value});"
     } else if stmt.kind == .Print {
