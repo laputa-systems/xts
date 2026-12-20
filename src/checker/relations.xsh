@@ -1,4 +1,7 @@
 ##! Typed fixture subset of tsrs 6afe1493 tsrs_checker relater_1, relater_2 and inference.
+## Number of children per assignment page.
+export const fanout = 16
+
 ## Interned primitive identities, required properties and normalized union constituents.
 export enum Node { Number, Text, Boolean, Object(Map[Int]), Union(List[Int]) }
 
@@ -59,49 +62,72 @@ export pure infer(signature: Signature, arguments: List[Int]) -> Int? {
 ## Cached result belongs to this assignment and is dropped on replacement.
 export type Assignment = {argument: Int, target: Int, cached: Bool?}
 
-## A single program snapshot with stable shared types and paged symbol assignments.
-export type Program = {nodes: List[Node], identity: Signature, width: Int, pages: List[List[Assignment]]}
+## Invalid experiment inputs are distinct from semantic rejection.
+export enum Failure { UnsupportedInference, SiteCount, InvalidIndex }
+
+## Page zero is the root. Each nonzero page consumes one base-fanout digit after subtracting one.
+export enum Pages { Empty, Page(Map[Assignment], Map[Pages]) }
+
+## Untouched symbols share the original assignment in every snapshot.
+export type Program = {nodes: List[Node], identity: Signature, width: Int, size: Int, initial: Assignment, pages: Pages}
 
 ## Initialize a program with size symbols sharing an imported identity signature.
 export pure prepare(nodes: List[Node], width: Int, size: Int, argument: Int, target: Int) -> Program {
   let initial = Assignment(argument:, target:, cached: null)
-  let pages: List[List[Assignment]] = collect {
-    for page in range((size + width - 1) / width) {
-      yield [initial for i in range(width) if page * width + i < size]
+  Program(nodes:, identity: Signature([0], 0), width:, size:, initial:, pages: .Empty)
+}
+
+pure lookup(tree: Pages, page: Int, slot: Str, initial: Assignment) -> Assignment {
+  if let Page(slots, children) = tree {
+    return slots.get(slot) ?? initial when page == 0
+    if let Ok(child) = children.get(f"{(page - 1) % fanout}") {
+      return lookup(child, (page - 1) / fanout, slot, initial)
     }
   }
-  Program(nodes:, identity: Signature([0], 0), width:, pages:)
+  initial
 }
 
 ## Read a symbol by its index within this snapshot.
-export pure read(program: Program, index: Int) -> Assignment {
-  program.pages[index / program.width][index % program.width]
+export pure read(program: Program, index: Int) -> Result[Assignment, Failure] {
+  return Err(InvalidIndex) when index < 0 or index >= program.size or program.width <= 0
+  Ok(lookup(program.pages, index / program.width, f"{index % program.width}", program.initial))
+}
+
+pure replace(tree: Pages, page: Int, slot: Str, assignment: Assignment) -> Pages {
+  var slots: Map[Assignment] = {}
+  var children: Map[Pages] = {}
+  if let Page(items, branches) = tree {
+    slots = items
+    children = branches
+  }
+  if page == 0 {
+    slots[slot] = assignment
+  } else {
+    let key = f"{(page - 1) % fanout}"
+    let child = children.get(key) ?? .Empty
+    children[key] = replace(child, (page - 1) / fanout, slot, assignment)
+  }
+  .Page(slots, children)
 }
 
 pure write(program: Program, index: Int, assignment: Assignment) -> Program {
   var updated = program
-  updated.pages[index / program.width][index % program.width] = assignment
+  updated.pages = replace(program.pages, index / program.width, f"{index % program.width}", assignment)
   updated
 }
 
 ## Keep independent assignments intact across edits.
-export pure edit(program: Program, index: Int, argument: Int, target: Int) -> Program {
-  write(program, index, Assignment(argument:, target:, cached: null))
+export pure edit(program: Program, index: Int, argument: Int, target: Int) -> Result[Program, Failure] {
+  return Err(InvalidIndex) when index < 0 or index >= program.size or program.width <= 0
+  Ok(write(program, index, Assignment(argument:, target:, cached: null)))
 }
 
 ## Report actual cache reuse, including cached negative decisions.
 export type Lookup = {program: Program, hit: Bool, accepted: Bool}
 
-## Invalid experiment inputs are distinct from semantic rejection.
-export enum Failure { UnsupportedInference, SiteCount, InvalidIndex }
-
 ## Check a resolved identity call against the assignment target.
 export pure check(program: Program, index: Int) -> Result[Lookup, Failure] {
-  if index < 0 or program.width <= 0 or index / program.width >= program.pages.len() {
-    return Err(InvalidIndex)
-  }
-  return Err(InvalidIndex) when index % program.width >= program.pages[index / program.width].len()
-  let item = read(program, index)
+  let item = read(program, index)?
   let cached = item.cached
   return Ok(Lookup(program:, hit: true, accepted: cached)) when cached != null
   let inferred = infer(program.identity, [item.argument])
@@ -119,9 +145,7 @@ export type Diagnostic = {site: Site, code: Int}
 
 ## Return all ordered assignment errors or the first experiment failure without partial diagnostics.
 export pure diagnostics(program: Program, sites: List[Site]) -> Result[List[Diagnostic], Failure] {
-  let last = program.pages.len() - 1
-  let count = if last < 0 { 0 } else { last * program.width + program.pages[last].len() }
-  return Err(SiteCount) unless sites.len() == count
+  return Err(SiteCount) unless sites.len() == program.size
   var errors: List[Diagnostic] = []
   for i in range(sites.len()) {
     let result = check(program, i)?

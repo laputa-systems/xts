@@ -1,8 +1,30 @@
 use src.checker.relations
 
 enum Pattern: Str { Random = "random", Clustered = "clustered" }
+enum Initialization: Str { Uniform = "uniform", Dense = "dense" }
 
-exit 2 unless args.len() == 4
+pure seed_assignment(index: Int) -> relations.Assignment {
+  relations.Assignment(argument: 3 + index % 2, target: 5 + 2 * (index % 2), cached: null)
+}
+
+pure populate(size: Int, width: Int, page: Int, stride: Int) -> relations.Pages {
+  var slots: Map[relations.Assignment] = {}
+  for slot in range(width) {
+    let index = page * width + slot
+    break when index >= size
+    slots[f"{slot}"] = seed_assignment(index)
+  }
+  var children: Map[relations.Pages] = {}
+  for digit in range(relations.fanout) {
+    let child = page + stride * (digit + 1)
+    break when child * width >= size
+    children[f"{digit}"] = populate(size, width, child, stride * relations.fanout)
+  }
+  .Page(slots, children)
+}
+
+exit 2 unless args.len() == 4 or args.len() == 5
+let setup = if args.len() == 5 { args[4].require(Initialization)? } else { .Uniform }
 let size = args[0].parse_int() ?? -1
 let width = args[1].parse_int() ?? -1
 let mode = args[2].require(Pattern)?
@@ -19,7 +41,8 @@ let nodes: List[relations.Node] = [
   .Object({next: 7, value: 0}),
   .Object({next: 6, value: 1}),
 ]
-let initial = relations.prepare(nodes, width, size, 2, 4)
+var initial = relations.prepare(nodes, width, size, 2, 4)
+if setup == Dense { initial.pages = populate(size, width, 0, 1) }
 var current = initial
 var hits = 0
 var misses = 0
@@ -33,10 +56,10 @@ for step in range(steps) {
   let index = if mode == Random { seed % size } else { (base + step % 8) % size }
   let sibling = if index < width { size - 1 } else { index % width }
   let snapshot = current
-  let prior = relations.read(snapshot, index)
-  let independent = relations.read(snapshot, sibling)
+  let prior = relations.read(snapshot, index)?
+  let independent = relations.read(snapshot, sibling)?
   let target = if step % 2 == 0 { 4 } else { 6 }
-  current = relations.edit(current, index, 2, target)
+  current = relations.edit(current, index, 2, target)?
   for attempt in range(2) {
     let result = relations.check(current, index)?
     exit 1 unless result.hit == (attempt == 1) and result.accepted == (step % 2 == 0)
@@ -51,11 +74,13 @@ for step in range(steps) {
     }
     current = result.program
   }
-  exit 1 unless prior == relations.read(snapshot, index)
-  exit 1 unless independent == relations.read(current, sibling)
-  exit 1 unless relations.read(initial, index).cached == null
+  exit 1 unless prior == relations.read(snapshot, index)?
+  exit 1 unless independent == relations.read(current, sibling)?
+  let expected = if setup == Dense { seed_assignment(index) } else { initial.initial }
+  exit 1 unless relations.read(initial, index)? == expected
 }
 
-exit 1 unless initial.pages.len() == (size + width - 1) / width
-exit 1 unless relations.read(initial, size - 1).target == 4
+exit 1 unless initial.size == size and initial.width == width
+let last = if setup == Dense { seed_assignment(size - 1) } else { relations.Assignment(argument: 2, target: 4, cached: null) }
+exit 1 unless relations.read(initial, size - 1)? == last
 print f"{size} {width} {args[2]} {steps} {hits} {misses} {errors} {checksum}"
