@@ -1,4 +1,12 @@
 use src.build.modules
+use src.core.model
+use src.parser.parser
+
+pure parsed(index: Int, name: Str, text: Str) -> model.Parsed {
+  let file = parser.parse(model.Source(id: model.FileId(index), name:, text:))
+  assert file.diagnostics.is_empty()
+  file
+}
 
 let graph = [
   modules.GraphModule(name: "main", values: [modules.Value("same", 1)], imports: [modules.Import(local: "left", module: "barrel", name: "answer"), modules.Import(local: "right", module: "other", name: "answer")], exports: [], prints: ["left", "right", "same"], unsupported_effect: false),
@@ -32,4 +40,29 @@ collision[1].imports[0].local = "right"
 collision[1].exports[0].local = "right"
 collision[0].imports[1] = modules.Import(local: "right", module: "main", name: "local")
 exit 8 unless modules.link(collision, "main").code == "const m0_0 = 1;\nconst m2_0 = 42;\nconsole.log(m2_0);\nconsole.log(m0_0);\nconsole.log(m0_0);\n"
+let main = parsed(0, "main.ts", "import { answer as m1_0 } from \"./left\"; import { same } from \"./left\"; print(m1_0); print(same);")
+let left = parsed(1, "left.ts", "export const same = 1; export { same as answer } from \"./right\";")
+let right = parsed(2, "right.ts", "import { same as answer } from \"./left\"; export const same = 42;")
+var edges: Map[Str] = {}
+edges[modules.edge_key("main.ts", "./left")] = "left.ts"
+edges[modules.edge_key("left.ts", "./right")] = "right.ts"
+assert modules.bundle([main, left, right], edges).status == .Invalid
+edges[modules.edge_key("right.ts", "./left")] = "left.ts"
+let linked = modules.bundle([main, left, right], edges)
+assert linked.status == .Linked
+assert linked.code == "const m1_0 = 1;\nconst m2_0 = 42;\nprint(m2_0);\nprint(m1_0);\n"
+let circular = parsed(2, "right.ts", "export { answer as same } from \"./left\";")
+assert modules.bundle([main, left, circular], edges).status == .Invalid
+let duplicate = parsed(1, "left.ts", left.source.text + "export { same as answer } from \"./right\";")
+assert modules.bundle([main, duplicate, right], edges).status == .Invalid
+let shadow = parsed(1, "left.ts", left.source.text + "import { same as answer } from \"./right\";")
+assert modules.bundle([main, shadow, right], edges) == linked
+let effectful = parsed(2, "right.ts", right.source.text + "print(same);")
+assert modules.bundle([main, left, effectful], edges) == modules.LinkResult(.Unsupported, "")
+assert modules.bundle([right, left], edges).status == .Unsupported
+let captured = parsed(0, "main.ts", "import { same as print } from \"./left\"; print(print);")
+assert modules.bundle([captured, left, right], edges).status == .Unsupported
+let large = parsed(2, "right.ts", "export const same = 99999999999999999999999999999;")
+assert modules.bundle([main, left, large], edges) == modules.LinkResult(.Unsupported, "")
+assert modules.edge_key("x:y", "z") != modules.edge_key("x", "y:z")
 print "module graph tests passed"

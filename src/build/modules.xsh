@@ -1,4 +1,6 @@
 ##! Link a bounded typed module graph.
+use src.core.model
+
 ## An integer-valued local binding.
 export type Value = {name: Str, value: Int}
 ## A local alias for a named export.
@@ -65,6 +67,10 @@ pure binding(graph: List[GraphModule], start: Int, name: Str) -> Str? {
 
 ## Link reachable modules and reject unsupported effects.
 export pure link(graph: List[GraphModule], entry: Str) -> LinkResult {
+  render(graph, entry, "console.log")
+}
+
+pure render(graph: List[GraphModule], entry: Str, output: Str) -> LinkResult {
   let root = module_index(graph, entry)
   return LinkResult(Invalid, "") when root < 0
   var reachable = [root]
@@ -112,7 +118,52 @@ export pure link(graph: List[GraphModule], entry: Str) -> LinkResult {
   }
   for name in graph[root].prints {
     guard let resolved = binding(graph, root, name) else { return LinkResult(Invalid, "") }
-    code += f"console.log({resolved});\n"
+    code += f"{output}({resolved});\n"
   }
   LinkResult(Linked, code)
+}
+
+## Key for a resolved source edge, including its importing filename.
+export pure edge_key(importer: Str, specifier: Str) -> Str {
+  f"{importer.byte_len()}:{importer}{specifier}"
+}
+
+## Bundle the reachable parsed files with the entry first and host print effects.
+export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
+  return LinkResult(Invalid, "") when files.is_empty()
+  let entry = files[0].source.name
+  var graph = []
+  for file in files {
+    return LinkResult(Invalid, "") unless file.diagnostics.is_empty()
+    let name = file.source.name
+    var module = GraphModule(name:, values: [], imports: [], exports: [], prints: [], unsupported_effect: false)
+    for stmt in file.statements {
+      if stmt.kind == .ExportInteger {
+        return LinkResult(Unsupported, "") when name == entry
+        guard let number = stmt.value.parse_int() else { return LinkResult(Unsupported, "") }
+        return LinkResult(Unsupported, "") when stmt.value != f"{number}"
+        module.values += [Value(stmt.name, number)]
+        module.exports += [Export(name: stmt.name, local: stmt.name)]
+      } else if stmt.kind == .Import or stmt.kind == .Reexport {
+        guard let target = edges.get(edge_key(name, stmt.specifier)) else { return LinkResult(Invalid, "") }
+        var local = stmt.name
+        var original = stmt.value
+        if original == "" { original = stmt.name }
+        if stmt.kind == .Reexport {
+          return LinkResult(Unsupported, "") when name == entry
+          local = f":{stmt.name}"
+          module.exports += [Export(name: stmt.name, local:)]
+        } else if name == entry and local == "print" {
+          return LinkResult(Unsupported, "")
+        }
+        module.imports += [Import(local:, module: target, name: original)]
+      } else if stmt.kind == .Print {
+        module.prints += [stmt.name]
+      } else {
+        return LinkResult(Unsupported, "")
+      }
+    }
+    graph += [module]
+  }
+  render(graph, entry, "print")
 }
