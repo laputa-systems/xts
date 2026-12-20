@@ -21,51 +21,84 @@ if linux {
 pure matches(expected: Str, actual: Str, status_matches: Bool) -> Bool {
   status_matches and actual == expected
 }
-var passed = 0
-var unsupported = 0
-for name in diagnostic_output.cases {
-  let root = fp"tests/oracles/{name}"
-  let project = name in ["development/project", "development/project_invalid", "heldout/malformed"]
-  let config = if project { fp"{root}/oracle.json" } else { fp"{root}/tsconfig.json" }
-  let expected = fp"{root}/expected".read_text()?
-  let microsoft = run.capture --text --timeout=10s $tsc --noEmit --pretty false --project $config
-  let negative = name not in ["development/valid", "development/project"]
-  let status = if negative { 2 } else { 0 }
-  exit 1 unless matches(expected, microsoft.stdout, microsoft.status.exited_with(status))
-  if linux {
-    let tsrs = fp"{args[2]}"
-    let regular = run.capture --text --timeout=10s $tsrs --noEmit --pretty false --project $config
-    let fast = run.capture --text --timeout=10s $tsrs --fast --noEmit --pretty false --project $config
-    let standalone = run.capture --text --timeout=10s $bun cli --project $config --plain --no-color
-    exit 1 unless matches(expected, regular.stdout, regular.status.exited_with(status))
-    exit 1 unless matches(expected, fast.stdout, fast.status.exited_with(status))
-    exit 1 unless matches(expected, standalone.stdout, standalone.status.exited_with(if negative { 1 } else { 0 }))
-  } else {
-    let interim = run.capture --text --timeout=10s $bun check --no-script --project $config
-    exit 1 unless matches(expected, interim.stdout, interim.status.exited_with(if negative { 1 } else { 0 }))
-  }
-  let checked = program.directory(root, .Check)?
-  let native = run.capture --text --timeout=10s xsh src/xts.xsh -- check $root
-  let codes = [item.code for item in checked.diagnostics]
-  let actual = [line for line in native.stdout.split("\n") if line != ""]
-  exit 1 unless native.stderr == ""
-  if native.status.exited_with(2) and actual == ["unsupported"] and codes == actual and !project {
-    unsupported += 1
-    print f"{name}: unsupported"
-  } else if (negative and native.status.exited_with(1) and actual == codes) or (!negative and native.status.ok and actual == codes) {
-    let source = fp"{root}/main.ts".read_text()?
-    exit 1 unless diagnostic_output.render(fp"{root}/main.ts", source, checked.diagnostics) == expected
-    passed += 1
-    print f"{name}: pass"
-  } else {
-    print f"{name}: failed"
-    exit 1
+enum Outcome { Pass, Failed, Unsupported, Timeout, Blocked }
+
+pure bun_summary(text: Str, status: Int) -> Bool {
+  if status == 0 { return rx"^✓ No type errors in [0-9]+ files \[[0-9.]+ms\]\n$".matches(text) }
+  rx"^(note: Stopped before type checking [0-9]+ files\. Fix the errors above to see the rest\.\n)?Found [0-9]+ errors? in [0-9]+ files?, checked [0-9]+ files \[[0-9.]+ms\]\n$".matches(text)
+}
+
+proc compare(argv: List[Str], expected: Str, status: Int, summary = false) -> Outcome {
+  let result = try run.capture --text --timeout=10s @argv
+  match result {
+    Err(ProcessError.Timeout {..}) => .Timeout
+    Err(_) => .Blocked
+    Ok(output) => {
+      let clean = if summary { bun_summary(output.stderr, status) } else { output.stderr == "" }
+      if clean and matches(expected, output.stdout, output.status.exited_with(status)) {
+        return .Pass
+      }
+      .Failed
+    }
   }
 }
+
+proc verify(name: Str, tools: List[Str]) -> Result[Outcome] {
+  let root = fp"tests/oracles/{name}"
+  let project = name in ["development/project", "development/project_invalid", "heldout/malformed"]
+  let config = if project { f"{root}/oracle.json" } else { f"{root}/tsconfig.json" }
+  let expected = fp"{root}/expected".read_text()?
+  let negative = name not in ["development/valid", "development/project"]
+  let status = if negative { 2 } else { 0 }
+  let bun_status = if negative { 1 } else { 0 }
+  let flags = ["--noEmit", "--pretty", "false", "--project", config]
+  let microsoft = compare([tools[1], @flags], expected, status)
+  if microsoft != Pass { print f"{name} Microsoft"; return microsoft }
+  if tools.len() == 3 {
+    let regular = compare([tools[2], @flags], expected, status)
+    if regular != Pass { print f"{name} tsrs"; return regular }
+    let fast = compare([tools[2], "--fast", @flags], expected, status)
+    if fast != Pass { print f"{name} tsrs fast"; return fast }
+    let standalone = compare([tools[0], "cli", "--project", config, "--plain", "--no-color"], expected, bun_status, summary: true)
+    if standalone != Pass { print f"{name} Bun standalone"; return standalone }
+  } else {
+    let interim = compare([tools[0], "check", "--no-script", "--project", config], expected, bun_status, summary: true)
+    if interim != Pass { print f"{name} interim Bun"; return interim }
+  }
+  let checked = program.directory(root, .Check)?
+  let codes = [item.code for item in checked.diagnostics]
+  let unsupported = codes == ["unsupported"]
+  let cli_status = if unsupported { 2 } else { bun_status }
+  let stdout = if codes.is_empty() { "" } else { codes.join("\n") + "\n" }
+  let cli = compare(["xsh", "src/xts.xsh", "--", "check", f"{root}"], stdout, cli_status)
+  if cli != Pass { print f"{name} XTS CLI"; return cli }
+  return .Unsupported when unsupported
+  let source = fp"{root}/main.ts".read_text()?
+  if diagnostic_output.render(fp"{root}/main.ts", source, checked.diagnostics) != expected { return .Failed }
+  .Pass
+}
+
+var passed = 0
+var unsupported = 0
+var failed = 0
+var timed_out = 0
+var blocked = 0
+for name in diagnostic_output.cases {
+  let outcome = verify(name, args) ?? Blocked
+  match outcome {
+    Pass => { passed += 1; print f"{name}: pass" }
+    Unsupported => { unsupported += 1; print f"{name}: unsupported" }
+    Timeout => { timed_out += 1; print f"{name}: timeout" }
+    Blocked => { blocked += 1; print f"{name}: blocked" }
+    Failed => { failed += 1; print f"{name}: failed" }
+  }
+}
+exit 1 when bun_summary("unexpected\n✓ No type errors in 2 files [1.00ms]\n", 0)
+exit 1 when bun_summary("✓ No type errors in 2 files [1.00ms]\n", 1)
 let golden = p"tests/oracles/development/invalid/expected".read_text()?
 exit 1 unless matches(golden, golden, true)
 exit 1 when matches(golden, "", true)
 exit 1 when matches(golden, golden, false)
 exit 1 when matches(golden, golden.replace("TS2322", with: "TS2307"), true)
-print f"result: {passed}/{diagnostic_output.cases.len()} pass, {unsupported} unsupported, 0 failed"
+print f"result: {passed}/{diagnostic_output.cases.len()} pass, {unsupported} unsupported, {failed} failed, {timed_out} timed out, {blocked} blocked"
 exit 1 unless passed == diagnostic_output.cases.len()
