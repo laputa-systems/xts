@@ -129,4 +129,28 @@ assert broken_tail.kind == .TemplateTail and broken_tail.diagnostics[0].code == 
 assert broken_tail.diagnostics[0].span == model.Span(start: 4, end: 4)
 let unsupported_template = parser.parse(model.Source(id: model.FileId(7), name: "test.ts", text: "const x: string = `abc`;"))
 assert unsupported_template.statements == [] and unsupported_template.diagnostics[0].category == .Unsupported
+assert scanner.cook_template(template, tagged: false).value == "a"
+assert scanner.cook_template(middle, tagged: true).value == "b"
+assert scanner.cook_template(tail, tagged: false).value == "c"
+assert scanner.cook_template(unterminated, tagged: true).value == null
+assert scanner.cook_template(scan("`a\r\nb\rc\\\r\nd\\\u{2028}e`"), tagged: true).value == "a\nb\ncde"
+assert scanner.cook_template(scan(r"""`\x41\u03b2\u{1F600}\uD83D\u{DE00}`"""), tagged: false).value == "Aβ😀😀"
+assert scanner.cook_template(scan(r"""`\n\t\v\b\f\r\0\z\\\``"""), tagged: false).value == "\n\t\u{b}\u{8}\u{c}\r\u{0}z\\`"
+let lone = scanner.cook_template(scan("`\\ud800`"), tagged: true)
+assert lone.value == null and lone.diagnostics[0].category == .Unsupported
+let bad_tail = scanner.re_scan_template_token(scanner.scan(scanner.scan(scan(r"""`a${x}β\x1z\8`"""))))
+assert scanner.cook_template(bad_tail, tagged: true) == scanner.TemplateValue(null, [])
+let bad_value = scanner.cook_template(bad_tail, tagged: false)
+assert bad_value.value == null and bad_value.diagnostics.len() == 2
+assert bad_value.diagnostics[0].code == "TS1125" and bad_value.diagnostics[0].span == model.Span(start: 11, end: 11)
+assert bad_value.diagnostics[1].code == "TS1488" and bad_value.diagnostics[1].span == model.Span(start: 12, end: 14)
+let bad_octal = scanner.cook_template(scan("`\\477\\08`"), tagged: false)
+assert bad_octal.diagnostics[0].code == "TS1487" and bad_octal.diagnostics[0].span == model.Span(start: 1, end: 4)
+assert bad_octal.diagnostics[0].message == "Octal escape sequences are not allowed. Use the syntax '\\x27'."
+assert bad_octal.diagnostics[1].span == model.Span(start: 5, end: 7)
+let out_of_range = scanner.cook_template(scan("`\\u{110000}`"), tagged: false)
+assert out_of_range.diagnostics[0].code == "TS1198" and out_of_range.diagnostics[0].span == model.Span(start: 4, end: 10)
+assert scanner.cook_template(scan("`\\u{ab!`"), tagged: false).diagnostics[0].code == "TS1199"
+assert scanner.cook_template(scan("`\\u{}`"), tagged: true) == scanner.TemplateValue(null, [])
+assert scan("`a\\").diagnostics[0].code == "TS1126"
 print "scanner tests passed"
