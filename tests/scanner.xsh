@@ -1,7 +1,14 @@
 use src.core.model
+use src.parser.parser
 use src.scanner.scanner
 
 const raw = "'\\u{0000000}\\u{DFFF}\\u{10FFFF}\\u{1f600}'"
+const malformed: Map[Str] = {
+  "0x": "TS1125", "0b": "TS1177", "0o": "TS1178", "007": "TS1121", "08.5e2": "TS1489",
+  "1e+": "TS1124", "0_1": "TS6188", "1_": "TS6188", "1__2": "TS6189", "0x_1": "TS6188",
+  "0o7_": "TS6188", "0b1__0": "TS6189", "1._2": "TS6188", "1e_2": "TS6188",
+  "1.2n": "TS1353", "3e2n": "TS1352",
+}
 
 pure scan(text: Str) -> scanner.Cursor {
   scanner.first(model.Source(id: model.FileId(7), name: "test.ts", text:))
@@ -65,4 +72,35 @@ assert scanner.re_scan_slash_token(scan("/[[]/;")).text == "/[[]/"
 let broken = scanner.re_scan_slash_token(scan("/x\\\u{2028}next"))
 assert broken.text == "/x\\" and broken.diagnostics[0].code == "TS1161"
 assert scanner.scan(broken).newline and scanner.scan(broken).text == "next"
+
+for decimal in ["0", "7", "123456789012345678901234567890"] {
+  let token = scan(decimal + ")")
+  assert token.kind == .Integer and token.text == decimal and token.diagnostics == []
+}
+for literal_text in [
+  "0xA_b", "0XFn", "0o7_0n", "0O5", "0b10_01", "0B1n", "0n", "123n", "1_000", "1_2n",
+  "0.", ".5", "1.2_3", "1.e+3", ".5E-1", "1_2.3_4e5_6",
+] {
+  let token = scan(literal_text + ")")
+  assert token.kind == .Numeric and token.text == literal_text and token.diagnostics == [], literal_text
+  assert scanner.scan(token).text == ")"
+  let parsed = parser.parse(model.Source(id: model.FileId(7), name: "test.ts", text: "const x: number = f(" + literal_text + ");"))
+  assert parsed.statements == [] and parsed.diagnostics[0].category == .Unsupported, literal_text
+}
+for {key: spelling, value: code} in malformed {
+  let token = scan(spelling + ";")
+  assert token.kind == .Numeric and token.text == spelling and token.diagnostics[0].code == code, spelling
+  assert scanner.scan(token).text == ";"
+}
+let exponent = scan("1e+_")
+assert [d.code for d in exponent.diagnostics] == ["TS6188", "TS1124"]
+assert exponent.diagnostics[1].span == model.Span(start: 4, end: 4)
+let adjacent = scan("123α\\u{62}1;")
+assert adjacent.kind == .Numeric and adjacent.text == "123" and adjacent.diagnostics[0].code == "TS1351"
+assert adjacent.diagnostics[0].span == model.Span(start: 3, end: 12)
+assert scanner.scan(scanner.drain(adjacent)).text == "αb1"
+assert scan("1..toString").text == "1."
+assert scan(".name").text == "."
+assert scan("0b2").end == 2 and scanner.scan(scan("0b2")).text == "2"
+assert scan("1.2name").text == "1.2" and scanner.scan(scan("1.2name")).text == "name"
 print "scanner tests passed"
