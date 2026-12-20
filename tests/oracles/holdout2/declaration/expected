@@ -1,0 +1,2 @@
+tests/oracles/holdout2/declaration/main.ts(3,7): error TS2322: Type 'Box<string>' is not assignable to type 'Box<number>'.
+  Type 'string' is not assignable to type 'number'.

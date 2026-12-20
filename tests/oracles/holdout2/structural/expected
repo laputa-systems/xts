@@ -1,0 +1,4 @@
+tests/oracles/holdout2/structural/main.ts(6,7): error TS2322: Type 'Source' is not assignable to type 'Target'.
+  The types of 'inner.count' are incompatible between these types.
+    Type 'number' is not assignable to type 'string'.
+tests/oracles/holdout2/structural/main.ts(7,7): error TS2741: Property 'inner' is missing in type '{}' but required in type 'Source'.
