@@ -28,5 +28,5 @@ let output = model.Statement(
 let main = model.Source(id: model.FileId(1), name: "main.ts", text: "😀 x\ny")
 let entry = model.Parsed(source: main, statements: [imported, local, output], diagnostics: [])
 exit 2 unless printer.emit(entry, false).mappings == "AAAA;AAAG;AACH"
-exit 3 unless linker.link(entry, library) == "function id(n) { return n; }\nconst v = id(7);\nprint(v);"
-exit 4 unless linker.link(library, entry) == ""
+exit 3 unless linker.link(entry, {"./lib": library}) == "function id(n) { return n; }\nconst v = id(7);\nprint(v);"
+exit 4 unless linker.link(library, {"./lib": entry}) == ""

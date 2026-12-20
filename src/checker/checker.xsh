@@ -32,10 +32,10 @@ pure type_name(ref: model.TypeRef) -> Str {
 }
 
 ## Check a sequence of identity calls and ambient output expressions in source order.
-export pure check(entry: model.Parsed, library: model.Parsed, ambient: model.Parsed) -> List[model.Diagnostic] {
+export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.Parsed) -> List[model.Diagnostic] {
   let file = entry.source.id
   let start = model.Span(start: 0, end: 0)
-  if library.statements.is_empty() or ambient.statements.len() != 1 {
+  if ambient.statements.len() != 1 {
     return [problem(file, start, "unsupported", "Expected identity exports and one ambient declaration")]
   }
 
@@ -44,17 +44,20 @@ export pure check(entry: model.Parsed, library: model.Parsed, ambient: model.Par
     return [problem(ambient.source.id, declaration.span, "unsupported", "Unsupported ambient declaration")]
   }
 
-  var exports: Map[Str] = {}
-  for stmt in library.statements {
-    if stmt.kind != .Identity or stmt.name in exports {
-      return [problem(library.source.id, stmt.span, "unsupported", "Expected distinct identity exports")]
+  var exports: Map[List[Str]] = {}
+  for {key, value: library} in libraries {
+    var names = []
+    for stmt in library.statements {
+      if stmt.kind != .Identity or stmt.name in names {
+        return [problem(library.source.id, stmt.span, "unsupported", "Expected distinct identity exports")]
+      }
+      names += [stmt.name]
     }
-
-    exports[stmt.name] = stmt.annotation
+    exports[key] = names
   }
 
   var unresolved = []
-  var imports: Map[Str] = {}
+  var imports = []
   var locals: Map[Int] = {}
   var nodes: List[relations.Node] = [.Number, .Text]
   var labels = ["number", "string"]
@@ -81,7 +84,7 @@ export pure check(entry: model.Parsed, library: model.Parsed, ambient: model.Par
     if stmt.kind == .Import {
       var exported = name
       if stmt.value != "" { exported = stmt.value }
-      if exported not in exports {
+      if exported not in (exports.get(stmt.specifier) ?? []) {
         unresolved += [name]
         diagnostics += [
           problem(file, span, "TS2305", f"Module '{stmt.specifier}' has no exported member '{exported}'."),
@@ -89,7 +92,7 @@ export pure check(entry: model.Parsed, library: model.Parsed, ambient: model.Par
       } else if name in imports or name in locals {
         diagnostics += [problem(file, span, "TS2300", f"Duplicate identifier '{name}'.")]
       } else {
-        imports[name] = exports.get(exported) ?? ""
+        imports += [name]
       }
     } else if stmt.kind is .Generic(_) {
       continue

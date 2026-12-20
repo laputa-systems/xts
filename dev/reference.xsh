@@ -98,3 +98,26 @@ for text in [bun_relation.stdout + bun_relation.stderr, ts_relation.stdout + ts_
 let native = run.capture --text xsh src/xts.xsh -- check $project
 exit 1 unless native.status.exited_with(1) and native.stdout == "TS2322\nTS2322\n"
 print "recursive source: Bun, Microsoft and XTS agree on two ordered TS2322 diagnostics"
+
+let multi = fp"{root}/multiple"
+multi.mkdir()
+for name in ["main.ts", "left.ts", "right.ts", "ambient.d.ts", "tsconfig.json"] {
+  fp"{multi}/{name}".write_atomic(fp"tests/multiple/{name}".read_text()?)
+}
+fp"{multi}/globals.d.ts".write_atomic(p"tests/globals.d.ts".read_text()?)
+let settings = fp"{multi}/tsconfig.json"
+let ms_check = run.capture --text --timeout=10s $tsc --noEmit --pretty false --project $settings
+let bun_check = run.capture --text --timeout=10s $bun check --no-script --project $settings
+exit 1 unless ms_check.status.ok and bun_check.status.ok
+let checked = run.text xsh src/xts.xsh -- bundle --check $multi
+let linked_code = run.text xsh src/xts.xsh -- bundle $multi
+exit 1 unless checked == linked_code
+fp"{multi}/linked.js".write_atomic(linked_code)
+let preload = path.absolute(fp"{multi}/host.js")?
+preload.write_atomic("globalThis.print = console.log; globalThis.input = {item: 42}; input.next = input;")
+for name in ["main.ts", "linked.js"] {
+  let file = fp"{multi}/{name}"
+  let output = run.text --timeout=10s $bun --no-install --preload $preload $file
+  exit 1 unless output.trim() == "42"
+}
+print "multiple modules: recursive declarations checked and both programs printed 42"

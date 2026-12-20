@@ -56,3 +56,15 @@ for item in recursive.diagnostics {
 files["main.ts"] = files.get("main.ts")?.replace("Source<number>", with: "Source<string>")
 exit 16 unless program.compile(files, .Check).diagnostics[0].span.start == 186
 print "project passed"
+
+var multiple: Map[Str] = {
+  name: fp"tests/multiple/{name}".read_text()?
+  for name in ["main.ts", "left.ts", "right.ts", "ambient.d.ts", "tsconfig.json"]
+}
+let graph = program.compile(multiple, .CheckedBundle)
+exit 17 unless graph.diagnostics == [] and graph.bundle == program.compile(multiple, .Bundle).bundle
+exit 18 unless "function left(x)" in graph.bundle and "function right(item)" in graph.bundle
+exit 19 unless program.compile(multiple, .CheckedEmit).artifacts.len() == 3
+multiple["right.ts"] = multiple.get("right.ts")?.replace("identity", with: "missing")
+exit 20 unless program.compile(multiple, .Check).diagnostics[0].code == "TS2305"
+exit 21 unless program.compile(multiple, .Bundle).bundle == ""

@@ -21,7 +21,14 @@ if args[0] == "emit" {
 
 var files: Map[Str] = {}
 
-for name in ["main.ts", "lib.ts", "ambient.d.ts", "tsconfig.json"] {
+for input in root.glob("*.ts")? {
+  let name = input.basename()
+  continue when name.ends_with(".d.ts")
+  exit 2 when input.is_symlink() or ! input.is_file()
+  files[name] = input.read_text()?
+}
+
+for name in ["ambient.d.ts", "tsconfig.json"] {
   continue when name == "ambient.d.ts" and ! program.checks(operation)
   continue when name == "tsconfig.json" and operation == .Emit
   let input = fp"{root}/{name}"

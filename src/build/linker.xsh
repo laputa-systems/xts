@@ -1,25 +1,52 @@
-##! Link an already resolved two-module ESM graph.
+##! Bind entry imports to side-effect-free identity exports.
 use src.core.model
 use src.emit.printer
 
-## Reject missing exports and collisions before flattening module scopes.
-export pure link(entry: model.Parsed, library: model.Parsed) -> Str {
-  return "" when library.statements.len() != 1 or entry.statements.len() != 3
-  let function = library.statements[0]
-  let imported = entry.statements[0]
-  let local = entry.statements[1]
-  let output = entry.statements[2]
-  if function.kind != .Identity or imported.kind != .Import or function.name != imported.name { return "" }
-  if let .Constant(call) = local.kind {
-    return "" unless call.path.is_empty() and imported.value == ""
-  } else {
-    return ""
+## Only declarations reachable by a named entry import become runtime functions.
+export pure link(entry: model.Parsed, libraries: Map[model.Parsed]) -> Str {
+  var definitions = []
+  var functions = []
+  var values = []
+  var printed = false
+  for stmt in entry.statements {
+    let name = stmt.name
+    if stmt.kind == .Import {
+      return "" when name in functions or name in values or name == "print"
+      guard let library = libraries.get(stmt.specifier) else { return "" }
+      var exported = name
+      if stmt.value != "" { exported = stmt.value }
+      var selected = library
+      selected.statements = []
+      var seen = []
+      for item in library.statements {
+        return "" when item.kind != .Identity or item.name in seen
+        seen += [item.name]
+        if item.name == exported {
+          var binding = item
+          binding.name = name
+          selected.statements = [binding]
+        }
+      }
+      let definition = printer.emit(selected, true)
+      return "" when definition.code == ""
+      definitions += [definition.code]
+      functions += [name]
+    } else if stmt.kind is .Generic(_) {
+      continue
+    } else if stmt.kind is .Ambient(_) {
+      return "" when name in values or name in functions or name == "print"
+      values += [name]
+    } else if let .Constant(call) = stmt.kind {
+      return "" when name in values or name in functions or name == "print" or stmt.specifier not in functions
+      return "" when ! call.path.is_empty() and call.path[0] not in values
+      values += [name]
+    } else if stmt.kind == .Print {
+      return "" when name not in values
+      printed = true
+    } else { return "" }
   }
-
-  return "" when local.specifier != imported.name or local.name == imported.name
-  if output.kind != .Print or output.name != local.name or "print" in [local.name, imported.name] { return "" }
-  let first = printer.emit(library, true)
-  let second = printer.emit(entry, true)
-  return "" when first.code == "" or second.code == ""
-  first.code + "\n" + second.code
+  return "" unless printed and ! functions.is_empty()
+  let body = printer.emit(entry, true)
+  return "" when body.code == ""
+  definitions.join("\n") + "\n" + body.code
 }
