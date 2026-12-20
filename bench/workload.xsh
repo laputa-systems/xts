@@ -13,9 +13,13 @@ if args[0] == "resolve" {
     files[f"m{i}.ts"] = f"./m{(i + 1) % size}"
   }
 
+  let requests = [resolver.Request(importer: f"m{i}.ts", specifier: files.get(f"m{i}.ts")?) for i in range(size)]
+  let resolutions = resolver.resolve_relatives(files, requests)
+  exit 1 unless resolutions.len() == size
   var current = "m0.ts"
   for i in range(size) {
-    let found = resolver.resolve(files, current, files.get(current)?)
+    exit 1 unless requests[i].importer == current
+    let found = resolutions[i]
     exit 1 unless found.status == .Found and found.name == f"m{(i + 1) % size}.ts"
     current = found.name
   }

@@ -54,3 +54,10 @@ while index < count {
 }
 
 print "resolve tests passed"
+
+let batch = resolver.resolve_relatives(files, [
+  resolver.Request(importer: "main.ts", specifier: "./lib"),
+  resolver.Request(importer: "main.ts", specifier: "./missing"),
+  resolver.Request(importer: "main.ts", specifier: "../unsafe"),
+])
+exit 14 unless batch[0] == relative and batch[1] == missing and batch[2].status == .Unsupported

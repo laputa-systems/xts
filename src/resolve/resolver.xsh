@@ -43,23 +43,49 @@ pure safe(path: Str) -> Bool {
   true
 }
 
+## One relative import in a project-wide resolution pass.
+export type Request = {importer: Str, specifier: Str}
+
+pure relative_candidate(importer: Str, specifier: Str) -> Str {
+  return "" unless specifier.starts_with("./")
+  let parts = importer.split("/")
+  var prefix = ""
+  var i = 0
+  while i + 1 < parts.len() {
+    prefix += f"{parts[i]}/"
+    i += 1
+  }
+
+  let relative = specifier[2..]
+  return "" unless safe(relative)
+  f"{prefix}{relative}.ts"
+}
+
+## Probe all relative imports while keeping the full file map in one call.
+export pure resolve_relatives(files: Map[Str], requests: List[Request]) -> List[Resolution] {
+  let configured = config_ok(files.get("tsconfig.json") ?? "")
+  collect {
+    for request in requests {
+      let candidate = relative_candidate(request.importer, request.specifier)
+      if ! configured or candidate == "" {
+        yield Resolution("", [], Unsupported)
+      } else if candidate in files {
+        yield Resolution(candidate, [candidate], Found)
+      } else {
+        yield Resolution("", [candidate], Missing)
+      }
+    }
+  }
+}
+
 ## Resolve the supported bundler subset; empty name indicates failure.
 export pure resolve(files: Map[Str], importer: Str, specifier: Str) -> Resolution {
   var trace = []
   if ! config_ok(files.get("tsconfig.json") ?? "") { return Resolution(name: "", trace:, status: Unsupported) }
   var candidate = ""
   if specifier.starts_with("./") {
-    let parts = importer.split("/")
-    var prefix = ""
-    var i = 0
-    while i + 1 < parts.len() {
-      prefix += f"{parts[i]}/"
-      i += 1
-    }
-
-    let relative = specifier[2..]
-    return Resolution(name: "", trace:, status: Unsupported) unless safe(relative)
-    candidate = f"{prefix}{relative}.ts"
+    candidate = relative_candidate(importer, specifier)
+    return Resolution(name: "", trace:, status: Unsupported) when candidate == ""
   } else if specifier.starts_with("#") {
     let manifest = "package.json"
     trace += [manifest]
