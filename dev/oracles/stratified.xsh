@@ -1,3 +1,5 @@
+const cases = ["development/valid", "development/invalid", "heldout/cycle", "heldout/union", "development/project", "development/project_invalid", "heldout/malformed"]
+
 guard args.len() == 2 else {
   print "usage: xsh dev/oracles/stratified.xsh -- BUN TSC"
   exit 2
@@ -9,7 +11,6 @@ exit 1 unless hash.sha256(tsc)?.hex() == "e3da09cd5f0df936cc6d15af4ec891be4cddcf
 pure matches(expected: Str, actual: Str, status_matches: Bool) -> Bool {
   status_matches and actual == expected
 }
-let cases = ["development/valid", "development/invalid", "heldout/cycle", "heldout/union", "development/project", "development/project_invalid", "heldout/malformed"]
 var passed = 0
 var unsupported = 0
 for name in cases {
