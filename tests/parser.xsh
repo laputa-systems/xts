@@ -56,6 +56,7 @@ assert imports.statements[2].name == "café" and imports.statements[2].value == 
 assert imports.statements[3].value == "5"
 let syntax = parse("const x: number = identity(;")
 assert syntax.statements == [] and syntax.diagnostics[0].category == .Syntax
+assert syntax.diagnostics[0].code == "TS1005" and syntax.diagnostics[0].message == "')' expected."
 assert syntax.diagnostics[0].span == model.Span(start: 27, end: 28)
 for unsupported in [source + "?", "interface Bad<T> { value: T; next: Other<T> }", "print(x);/*ok*/ interface I {}"] {
   let rejected = parse(unsupported)

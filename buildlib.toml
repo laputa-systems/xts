@@ -80,7 +80,7 @@ level = "local"
 timeout = 30
 
 [profiles.reference]
-checks = ["reference", "diagnostics"]
+checks = ["reference", "diagnostics", "stratified"]
 
 [checks.reference]
 needs = ["project"]
@@ -123,3 +123,9 @@ needs = ["check"]
 command = ["xsh", "bench/page-call.xsh", "--", "1000", "call"]
 level = "local"
 timeout = 30
+
+[checks.stratified]
+needs = ["check"]
+command = ["sandbox-exec", "-p", "(version 1)(allow default)(deny network*)", "xsh", "dev/oracles/stratified.xsh", "--", ".work/tmp/bun-darwin-aarch64/bun", ".work/tmp/package/lib/tsc"]
+level = "local"
+timeout = 60

@@ -12,7 +12,6 @@ pure matches(expected: Str, actual: Str, status_matches: Bool) -> Bool {
 let cases = ["development/valid", "development/invalid", "heldout/cycle", "heldout/union", "development/project", "development/project_invalid", "heldout/malformed"]
 var passed = 0
 var unsupported = 0
-var failed = 0
 for name in cases {
   let root = fp"tests/oracles/{name}"
   let project = name in ["development/project", "development/project_invalid", "heldout/malformed"]
@@ -39,9 +38,8 @@ for name in cases {
     passed += 1
     print f"{name}: pass (diagnostic codes only)"
   } else {
-    failed += 1
-    exit 1 unless name == "heldout/malformed" and native.status.exited_with(1) and actual == ["TS1109"]
-    print f"{name}: failed (expected TS1005, got TS1109)"
+    print f"{name}: failed"
+    exit 1
   }
 }
 let golden = p"tests/oracles/development/invalid/expected".read_text()?
@@ -49,4 +47,4 @@ exit 1 unless matches(golden, golden, true)
 exit 1 when matches(golden, "", true)
 exit 1 when matches(golden, golden, false)
 exit 1 when matches(golden, golden.replace("TS2322", with: "TS2307"), true)
-print f"code-only result: {passed}/7 pass, {unsupported} unsupported, {failed} failed"
+print f"code-only result: {passed}/7 pass, {unsupported} unsupported, 0 failed"

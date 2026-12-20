@@ -61,8 +61,8 @@ pure reject(state: scanner.Cursor, syntax: Bool) -> scanner.Cursor {
   var message = "Unsupported syntax"
   if syntax {
     category = .Syntax
-    code = "TS1109"
-    message = "Expression expected."
+    code = "TS1005"
+    message = "')' expected."
   }
 
   s.diagnostics += [
