@@ -74,7 +74,7 @@ On Linux arm64, set `BUN_SEMA_TS_LIB` to the Microsoft 7.1.2 declaration directo
 XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS"
 ```
 
-This compares eleven small projects against the standalone Bun checker, Microsoft and both tsrs modes. The two-argument Apple silicon invocation uses interim Bun 1.5.0 and Microsoft. All eleven inputs are now visible regression cases.
+This compares thirteen small projects against the standalone Bun checker, Microsoft and both tsrs modes. The two-argument Apple silicon invocation uses interim Bun 1.5.0 and Microsoft. All thirteen inputs are now visible regression cases.
 
 ## Measure declaration syntax coverage
 

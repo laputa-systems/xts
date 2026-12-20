@@ -2,19 +2,17 @@ use src.project.program
 
 use tests.diagnostic_output
 
-let recursive = args.len() >= 3 and args[-1] == "--recursive"
-let oracle_tools = if recursive and args.len() == 4 { [args[0], args[1], args[2]] } else if recursive { [args[0], args[1]] } else { args }
-let linux = oracle_tools.len() == 3
-guard (oracle_tools.len() == 2 or linux) and args.len() <= 4 else {
-  print "usage: xsh dev/oracles/stratified.xsh -- BUN TSC [TSRS] [--recursive]"
+let linux = args.len() == 3
+guard args.len() == 2 or linux else {
+  print "usage: xsh dev/oracles/stratified.xsh -- BUN TSC [TSRS]"
   exit 2
 }
-let bun = fp"{oracle_tools[0]}"
-let tsc = fp"{oracle_tools[1]}"
+let bun = fp"{args[0]}"
+let tsc = fp"{args[1]}"
 if linux {
   exit 1 unless hash.sha256(bun)?.hex() == "69a61f4ea1121de19a14cf41256f73187038832a7064c27cbff6529ab498783f"
   exit 1 unless hash.sha256(tsc)?.hex() == "0adaee78a80a98212ef25e0d85ebcb73ab94e18384decb7a57a79608006d2502"
-  exit 1 unless hash.sha256(fp"{oracle_tools[2]}")?.hex() == "193db2563a610f8b475f5dd2116a00afc8b5a4ee0abd3b73bcf4f3ee53485c50"
+  exit 1 unless hash.sha256(fp"{args[2]}")?.hex() == "193db2563a610f8b475f5dd2116a00afc8b5a4ee0abd3b73bcf4f3ee53485c50"
 } else {
   exit 1 unless hash.sha256(bun)?.hex() == "1a41a4c12c8d5ea97ae760da50fdd914a8c912214ac12581026530f75f3a3a00"
   exit 1 unless hash.sha256(tsc)?.hex() == "e3da09cd5f0df936cc6d15af4ec891be4cddcfe1787d4657afd576847cf45d29"
@@ -85,9 +83,8 @@ var unsupported = 0
 var failed = 0
 var timed_out = 0
 var blocked = 0
-let cases = if recursive { ["heldout/recursive_graph", "heldout/recursive_order"] } else { diagnostic_output.cases }
-for name in cases {
-  let outcome = verify(name, oracle_tools) ?? Blocked
+for name in diagnostic_output.cases {
+  let outcome = verify(name, args) ?? Blocked
   match outcome {
     Pass => { passed += 1; print f"{name}: pass" }
     Unsupported => { unsupported += 1; print f"{name}: unsupported" }
@@ -103,5 +100,5 @@ exit 1 unless matches(golden, golden, true)
 exit 1 when matches(golden, "", true)
 exit 1 when matches(golden, golden, false)
 exit 1 when matches(golden, golden.replace("TS2322", with: "TS2307"), true)
-print f"result: {passed}/{cases.len()} pass, {unsupported} unsupported, {failed} failed, {timed_out} timed out, {blocked} blocked"
-exit 1 unless passed == cases.len()
+print f"result: {passed}/{diagnostic_output.cases.len()} pass, {unsupported} unsupported, {failed} failed, {timed_out} timed out, {blocked} blocked"
+exit 1 unless passed == diagnostic_output.cases.len()
