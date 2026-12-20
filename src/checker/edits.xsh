@@ -7,7 +7,7 @@ export type Decision = {source: Int, target: Int, accepted: Bool}
 
 ## Entry declarations and annotation targets are independent of imported identities and ambient output.
 export type Arena = {
-  source: model.Source,
+  entry: model.Parsed,
   nodes: List[relations.Node],
   labels: List[Str],
   ids: Map[Int],
@@ -21,6 +21,31 @@ export type Snapshot = {arena: Arena?, decisions: Map[Decision]}
 ## Start a new sequence of parsed checks.
 export pure empty_snapshot() -> Snapshot {
   Snapshot(arena: null, decisions: {})
+}
+
+## Preserve type slots only when all declaration names and annotation targets stay in place.
+export pure changed_interfaces(entry: model.Parsed, prior: Arena) -> List[model.Statement]? {
+  let old = prior.entry
+  return null unless old.source.id == entry.source.id and old.source.name == entry.source.name
+  return null unless old.statements.len() == entry.statements.len()
+  collect {
+    for i in range(entry.statements.len()) {
+      let stmt = entry.statements[i]
+      let before = old.statements[i]
+      return null unless stmt.name == before.name
+      continue when stmt.kind == before.kind
+      if stmt.kind is .Interface(_) and before.kind is .Interface(_) {
+        yield stmt
+      } else if let .Constant(call) = stmt.kind {
+        if let .Constant(previous) = before.kind {
+          continue when call.targets == previous.targets
+        }
+        return null
+      } else {
+        return null
+      }
+    }
+  }
 }
 
 ## Revalidate old identities against the new graph before transferring any decisions.

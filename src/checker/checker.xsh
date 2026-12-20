@@ -132,35 +132,47 @@ export pure recheck(entry: model.Parsed, libraries: Map[model.Parsed], ambient: 
   evaluate(entry, libraries, ambient, previous)
 }
 
-pure build_arena(entry: model.Parsed) -> Result[edits.Arena, Checked] {
+pure build_arena(entry: model.Parsed, prior: edits.Arena?) -> Result[edits.Arena, Checked] {
   let file = entry.source.id
   var nodes: List[relations.Node] = [.Number, .Text, .Boolean]
   var labels = ["number", "string", "boolean"]
   var ids: Map[Int] = {number: 0, string: 1, boolean: 2}
   var field_names: Map[List[Str]] = {}
-  for stmt in entry.statements {
-    if let .Generic(fields) = stmt.kind {
-      for primitive in range(3) {
-        let label = f"{stmt.name}<{labels[primitive]}>"
-        return Err(unsupported(file, stmt.span, "Duplicate interface")) when label in ids
-        let index = nodes.len()
-        var properties: Map[Int] = {}
-        properties[fields.payload] = primitive
-        properties[fields.recursive] = index
-        nodes += [.Object(properties)]
-        labels += [label]
-        ids[label] = index
-        field_names[label] = [fields.payload, fields.recursive]
+  var annotations = []
+  var interfaces = entry.statements
+  let changed = if prior != null { edits.changed_interfaces(entry, prior) } else { null }
+  if changed != null and prior != null {
+    nodes = prior.nodes
+    labels = prior.labels
+    ids = prior.ids
+    field_names = prior.field_names
+    annotations = prior.annotations
+    interfaces = changed
+  } else {
+    for stmt in entry.statements {
+      if let .Generic(fields) = stmt.kind {
+        for primitive in range(3) {
+          let label = f"{stmt.name}<{labels[primitive]}>"
+          return Err(unsupported(file, stmt.span, "Duplicate interface")) when label in ids
+          let index = nodes.len()
+          var properties: Map[Int] = {}
+          properties[fields.payload] = primitive
+          properties[fields.recursive] = index
+          nodes += [.Object(properties)]
+          labels += [label]
+          ids[label] = index
+          field_names[label] = [fields.payload, fields.recursive]
+        }
+      } else if stmt.kind is .Interface(_) {
+        return Err(unsupported(file, stmt.span, "Duplicate type")) when stmt.name in ids
+        ids[stmt.name] = nodes.len()
+        labels += [stmt.name]
+        nodes += [.Object({})]
       }
-    } else if stmt.kind is .Interface(_) {
-      return Err(unsupported(file, stmt.span, "Duplicate type")) when stmt.name in ids
-      ids[stmt.name] = nodes.len()
-      labels += [stmt.name]
-      nodes += [.Object({})]
     }
   }
 
-  for stmt in entry.statements {
+  for stmt in interfaces {
     if let .Interface(shape) = stmt.kind {
       var members: Map[Int] = {}
       let names = collect {
@@ -182,28 +194,29 @@ pure build_arena(entry: model.Parsed) -> Result[edits.Arena, Checked] {
     }
   }
 
-  var annotations = []
-  for stmt in entry.statements {
-    var targets: List[model.TypeRef] = []
-    if let .Ambient(variable) = stmt.kind {
-      targets = variable.targets
-    }
-    if let .Constant(call) = stmt.kind { targets = call.targets }
-    var target = -1
-    if ! targets.is_empty() {
-      let parts = union_parts(targets, ids)
-      if ! parts.is_empty() { target = parts[0] }
-      if parts.len() > 1 {
-        target = nodes.len()
-        nodes += [.Union(parts)]
-        labels += [[labels[i] for i in parts].join(" | ")]
+  if changed == null {
+    for stmt in entry.statements {
+      var targets: List[model.TypeRef] = []
+      if let .Ambient(variable) = stmt.kind {
+        targets = variable.targets
       }
-    }
+      if let .Constant(call) = stmt.kind { targets = call.targets }
+      var target = -1
+      if ! targets.is_empty() {
+        let parts = union_parts(targets, ids)
+        if ! parts.is_empty() { target = parts[0] }
+        if parts.len() > 1 {
+          target = nodes.len()
+          nodes += [.Union(parts)]
+          labels += [[labels[i] for i in parts].join(" | ")]
+        }
+      }
 
-    annotations += [target]
+      annotations += [target]
+    }
   }
 
-  Ok(edits.Arena(source: entry.source, nodes:, labels:, ids:, field_names:, annotations:))
+  Ok(edits.Arena(entry:, nodes:, labels:, ids:, field_names:, annotations:))
 }
 
 pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.Parsed, previous: edits.Snapshot?) -> Checked {
@@ -242,11 +255,11 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   var locals: Map[Int] = {}
   let prior = previous?.arena
   var retained: Map[edits.Decision] = {}
-  let current = if prior != null and prior.source == entry.source {
+  let current = if prior != null and prior.entry.source == entry.source {
     if previous != null { retained = previous.decisions }
     prior
   } else {
-    match build_arena(entry) {
+    match build_arena(entry, prior) {
       Err(failure) => { return failure }
       Ok(built) => {
         if previous != null { retained = edits.reusable(previous, built.nodes, built.labels) }
