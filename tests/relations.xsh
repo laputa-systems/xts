@@ -1,0 +1,67 @@
+use src.checker.relations
+
+let nodes: List[relations.Node] = [
+  .Number,
+  .Text,
+  .Boolean,
+  .Object({next: 4, value: 0}),
+  .Object({next: 3, value: 0}),
+  .Object({next: 6, value: 0}),
+  .Object({next: 5, value: 0}),
+  .Object({next: 8, value: 0}),
+  .Object({next: 7, value: 1}),
+  .Union([0, 1]),
+  .Union([2, 1, 0]),
+  .Union([0, 2]),
+  .Union([7, 5]),
+  .Object({next: 13}),
+  .Object({value: 0, next: 14}),
+  .Object({value: 0, next: 15}),
+]
+exit 1 unless relations.assignable(nodes, 3, 5)
+exit 2 when relations.assignable(nodes, 3, 7)
+exit 3 unless relations.assignable(nodes, 3, 12)
+exit 4 unless relations.assignable(nodes, 9, 10)
+exit 5 when relations.assignable(nodes, 9, 11)
+exit 6 when relations.assignable(nodes, 13, 3)
+exit 7 unless relations.assignable(nodes, 3, 13)
+
+let pick = relations.Signature([1, 0, 1], 1)
+exit 8 unless relations.infer(pick, [3, 1, 3]) == 3
+exit 9 unless relations.infer(pick, [3, 1, 4]) == null
+exit 10 unless relations.infer(pick, [3]) == null
+
+let initial = relations.prepare(nodes, 2, 5, 3, 5)
+let cold = relations.check(initial, 0)?
+exit 11 unless !cold.hit and cold.accepted
+let snapshot = relations.check(cold.program, 4)?
+let edited = relations.edit(snapshot.program, 0, 3, 7)
+let rejected = relations.check(edited, 0)?
+exit 12 when rejected.hit or rejected.accepted
+let warm = relations.check(rejected.program, 0)?
+exit 13 unless warm.hit and !warm.accepted
+let sibling = relations.check(warm.program, 4)?
+exit 14 unless sibling.hit and sibling.accepted
+let previous = relations.check(snapshot.program, 0)?
+exit 15 unless previous.hit and previous.accepted
+exit 16 unless relations.read(initial, 0).cached == null
+
+var assignments = relations.prepare(nodes, 2, 4, 1, 0)
+assignments = relations.edit(assignments, 0, 14, 15)
+assignments = relations.edit(assignments, 1, 0, 9)
+let sites = [
+  relations.Site(start: 186, length: 10),
+  relations.Site(start: 233, length: 6),
+  relations.Site(start: 292, length: 5),
+  relations.Site(start: 325, length: 6),
+]
+let errors = relations.diagnostics(assignments, sites)?
+exit 17 unless errors == [relations.Diagnostic(sites[2], 2322), relations.Diagnostic(sites[3], 2322)]
+let source = p"tests/relation.ts".read_text()?
+const identifiers = ["compatible", "either", "first", "second"]
+for i in range(sites.len()) {
+  let site = sites[i]
+  exit 18 unless source[site.start..site.start + site.length] == identifiers[i]
+}
+if let Ok(_) = relations.diagnostics(assignments, []) { exit 19 }
+print "relations passed"
