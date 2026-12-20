@@ -1,8 +1,8 @@
 ##! Contextual UTF-8 scanner for the declaration and call subset.
 use src.core.model
 
-## Punctuation is distinguished by token text.
-export enum Kind { Word, Integer, Quoted, Punctuation, End }
+## Integer is the parser's plain decimal subset. Numeric preserves all other raw spellings.
+export enum Kind { Word, Integer, Numeric, Quoted, Punctuation, End }
 
 ## Saving this value marks the cursor. Restoring it rewinds diagnostics and directives too.
 export type Cursor = {
@@ -189,6 +189,140 @@ pure identifier_escape(text: Str, i: Int) -> IdentifierEscape {
   IdentifierEscape(decoded.require(Str) ?? "", hex.end)
 }
 
+pure scan_word(state: Cursor) -> Cursor {
+  var s = state
+  let text = s.source.text
+  var part = s.start
+  while s.end < text.byte_len() {
+    let ch = scalar(text, s.end)
+    if ch == "\\" {
+      let escaped = identifier_escape(text, s.end)
+      break when ! identifier_part(escaped.value, s.end == s.start)
+      s.text += text.byte_slice(part, s.end - part) + escaped.value
+      s.end = escaped.end
+      part = s.end
+    } else {
+      break when ! identifier_part(ch, s.end == s.start)
+      s.end += ch.byte_len()
+    }
+  }
+  if s.end > s.start {
+    s.kind = .Word
+    s.text += text.byte_slice(part, s.end - part)
+  }
+  s
+}
+
+pure digit(b: Int, base: Int) -> Bool {
+  return true when base == 16 and ((b >= 65 and b <= 70) or (b >= 97 and b <= 102))
+  b >= 48 and b <= 57 and b - 48 < base
+}
+
+pure invalid_separator(state: Cursor) -> Cursor {
+  problem_at(state, state.end - 1, "TS6188", "Numeric separators are not allowed here.")
+}
+
+pure scan_number_fragment(state: Cursor, base: Int, exponent = false) -> Cursor {
+  var s = state
+  let text = s.source.text
+  var has_digits = false
+  var separator = false
+  while s.end < text.byte_len() {
+    let b = text.byte_at(s.end) ?? -1
+    if digit(b, base) {
+      s.end += 1
+      has_digits = true
+      separator = false
+    } else if b == 95 {
+      s.end += 1
+      if ! has_digits {
+        s = invalid_separator(s)
+      } else if separator {
+        s = problem_at(s, s.end - 1, "TS6189", "Multiple consecutive numeric separators are not permitted.")
+      } else {
+        separator = true
+      }
+    } else {
+      break
+    }
+  }
+  if separator { s = invalid_separator(s) }
+  if ! has_digits {
+    return problem_at(s, s.end, "TS1124", "Digit expected.") when exponent
+    return problem_at(s, s.end, "TS1177", "Binary digit expected.") when base == 2
+    return problem_at(s, s.end, "TS1178", "Octal digit expected.") when base == 8
+    return problem_at(s, s.end, "TS1125", "Hexadecimal digit expected.") when base == 16
+  }
+  s
+}
+
+pure scan_number(state: Cursor) -> Cursor {
+  var s = state
+  let text = s.source.text
+  s.kind = .Numeric
+  var leading_zero = false
+  if text.byte_at(s.start) == 48 {
+    let next = text.byte_at(s.start + 1) ?? -1
+    var base = 10
+    if next in [88, 120] { base = 16 }
+    if next in [66, 98] { base = 2 }
+    if next in [79, 111] { base = 8 }
+    if base != 10 {
+      s.end += 2
+      s = scan_number_fragment(s, base)
+      if text.byte_at(s.end) == 110 { s.end += 1 }
+      return s
+    }
+    if next == 95 {
+      s.end += 2
+      s = invalid_separator(s)
+      s.end = s.start
+    }
+    if digit(next, 10) {
+      while digit(text.byte_at(s.end) ?? -1, 10) { s.end += 1 }
+      let raw = text.byte_slice(s.start, s.end - s.start)
+      if rx"^0[0-7]+$".matches(raw) {
+        var first_digit = 1
+        while first_digit < raw.byte_len() - 1 and raw.byte_at(first_digit) == 48 { first_digit += 1 }
+        let digits = raw.byte_slice(first_digit, raw.byte_len() - first_digit)
+        return problem(s, "TS1121", f"Octal literals are not allowed. Use the syntax '0o{digits}'.")
+      }
+      leading_zero = true
+    }
+  }
+  if ! leading_zero { s = scan_number_fragment(s, 10) }
+  let fixed_end = s.end
+  if text.byte_at(s.end) == 46 {
+    s.end += 1
+    s = scan_number_fragment(s, 10)
+  }
+  let scientific = (text.byte_at(s.end) ?? -1) in [69, 101]
+  if scientific {
+    s.end += 1
+    if (text.byte_at(s.end) ?? -1) in [43, 45] { s.end += 1 }
+    s = scan_number_fragment(s, 10, exponent: true)
+  }
+  return problem(s, "TS1489", "Decimals with leading zeros are not allowed.") when leading_zero
+  let bigint = fixed_end == s.end and text.byte_at(s.end) == 110
+  if bigint { s.end += 1 }
+  if identifier_part(scalar(text, s.end), true) {
+    let end = s.end
+    var lookahead = s
+    lookahead.start = end
+    lookahead = scan_word(lookahead)
+    s.end = lookahead.end
+    if ! bigint and end > fixed_end and s.end == end + 1 and lookahead.text == "n" {
+      return problem(s, "TS1352", "A bigint literal cannot use exponential notation.") when scientific
+      return problem(s, "TS1353", "A bigint literal must be an integer.")
+    }
+    s = problem_at(s, end, "TS1351", "An identifier or keyword cannot immediately follow a numeric literal.")
+    s.end = end
+  } else if fixed_end == s.end and rx"^[0-9]+$".matches(text.byte_slice(s.start, s.end - s.start)) {
+    s.kind = .Integer
+  }
+  s
+}
+
 ## Scan one token, accumulating diagnostics until drained by the consumer.
 export pure scan(state: Cursor) -> Cursor {
   var s = state
@@ -203,29 +337,11 @@ export pure scan(state: Cursor) -> Cursor {
   }
   let c = scalar(text, s.end)
   return scan_string(s, c) when c in ["'", "\""]
-  if rx"^[0-9]$".matches(c) {
-    s.kind = .Integer
-    while (text.byte_at(s.end) ?? -1) >= 48 and (text.byte_at(s.end) ?? -1) <= 57 { s.end += 1 }
+  if digit(text.byte_at(s.end) ?? -1, 10) or (c == "." and digit(text.byte_at(s.end + 1) ?? -1, 10)) {
+    s = scan_number(s)
   } else {
-    var part = s.start
-    while s.end < text.byte_len() {
-      let ch = scalar(text, s.end)
-      if ch == "\\" {
-        let escaped = identifier_escape(text, s.end)
-        break when ! identifier_part(escaped.value, s.end == s.start)
-        s.text += text.byte_slice(part, s.end - part) + escaped.value
-        s.end = escaped.end
-        part = s.end
-      } else {
-        break when ! identifier_part(ch, s.end == s.start)
-        s.end += ch.byte_len()
-      }
-    }
-    if s.end > s.start {
-      s.kind = .Word
-      s.text += text.byte_slice(part, s.end - part)
-      return s
-    }
+    s = scan_word(s)
+    return s when s.end > s.start
     s.kind = .Punctuation
     s.end += c.byte_len()
   }
