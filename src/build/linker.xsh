@@ -4,7 +4,7 @@ use src.emit.printer
 
 ## Reject missing exports and collisions before flattening module scopes.
 export pure link(entry: model.Parsed, library: model.Parsed) -> Str {
-  if library.statements.len() != 1 or entry.statements.len() != 3 { return "" }
+  return "" when library.statements.len() != 1 or entry.statements.len() != 3
   let function = library.statements[0]
   let imported = entry.statements[0]
   let local = entry.statements[1]
@@ -14,6 +14,6 @@ export pure link(entry: model.Parsed, library: model.Parsed) -> Str {
   if output.kind != "print" or output.name != local.name or "print" in [local.name, imported.name] { return "" }
   let first = printer.emit(library, true)
   let second = printer.emit(entry, true)
-  if first.code == "" or second.code == "" { return "" }
+  return "" when first.code == "" or second.code == ""
   first.code + "\n" + second.code
 }
