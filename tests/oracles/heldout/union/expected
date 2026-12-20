@@ -1,0 +1,2 @@
+tests/oracles/heldout/union/main.ts(3,7): error TS2322: Type 'string | number' is not assignable to type 'number | boolean'.
+  Type 'string' is not assignable to type 'number | boolean'.

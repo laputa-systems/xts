@@ -1,0 +1,3 @@
+tests/oracles/heldout/cycle/main.ts(6,7): error TS2322: Type 'A' is not assignable to type 'C'.
+  The types of 'next.value' are incompatible between these types.
+    Type 'number' is not assignable to type 'string'.

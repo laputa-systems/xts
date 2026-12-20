@@ -1,0 +1,1 @@
+{"compilerOptions":{"moduleResolution":"bundler","noLib":true},"files":["../../../globals.d.ts","ambient.d.ts","lib.ts","main.ts"]}
