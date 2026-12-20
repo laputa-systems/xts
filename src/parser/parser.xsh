@@ -1,8 +1,8 @@
 ##! Parse the supported identity program subset.
 use src.core.model
+use src.scanner.scanner
 
 pure identifier(name: Str) -> Bool {
-  guard rx"^[A-Za-z_$][A-Za-z0-9_$]*$".matches(name) else { return false }
   ! (name in [
     "break",
     "case",
@@ -53,86 +53,120 @@ pure identifier(name: Str) -> Bool {
   ])
 }
 
-## Reject sources outside the supported identity program subset.
+pure reject(state: scanner.Cursor, syntax: Bool) -> scanner.Cursor {
+  return state unless state.diagnostics.is_empty()
+  var s = state
+  var category = model.Unsupported
+  var code = "unsupported"
+  var message = "Unsupported syntax"
+  if syntax {
+    category = .Syntax
+    code = "TS1109"
+    message = "Expression expected."
+  }
+  s.diagnostics += [model.Diagnostic(
+    category:, code:, message:, file: s.source.id, span: model.Span(start: s.start, end: s.end),
+  )]
+  s
+}
+
+pure expect(state: scanner.Cursor, expected: Str) -> scanner.Cursor {
+  return state unless state.diagnostics.is_empty()
+  if state.text != expected or state.end - state.start != expected.byte_len() { return reject(state, false) }
+  scanner.scan(state)
+}
+
+pure name_token(state: scanner.Cursor) -> scanner.Cursor {
+  return state unless state.diagnostics.is_empty()
+  return reject(state, false) when state.kind != .Word or ! identifier(state.text)
+  scanner.scan(state)
+}
+
+## Parse complete statements atomically. Named imports share their statement span.
 export pure parse(source: model.Source) -> model.Parsed {
   var statements: List[model.Statement] = []
-  var offset = 0
-  let text = source.text
-  while offset < text.byte_len() {
-    let rest = text.byte_slice(offset, text.byte_len() - offset)
-    let ws = rx"^[ \t\r\n]*".find(rest)[0]
-    offset += ws.end
-    break when offset == text.byte_len()
-    let input = text.byte_slice(offset, text.byte_len() - offset)
-    let function = rx"^export[ \t\r\n]+function[ \t\r\n]+([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*<[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*>[ \t\r\n]*\([ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*:[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\)[ \t\r\n]*:[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\{[ \t\r\n]*return[ \t]+([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*;[ \t\r\n]*\}".captures(
-      input,
-    )
-    let imported = rx"""^import[ \t\r\n]*\{[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\}[ \t\r\n]*from[ \t\r\n]*('[^'\r\n\x5c]*'|"[^"\r\n\x5c]*")[ \t\r\n]*;""".captures(
-      input,
-    )
-    let constant = rx"""^const[ \t\r\n]+([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*:[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*=[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\([ \t\r\n]*(0|[1-9][0-9]*|'[^'\r\n\x5c]*'|"[^"\r\n\x5c]*")[ \t\r\n]*\)[ \t\r\n]*;""".captures(
-      input,
-    )
-    let output = rx"^print[ \t\r\n]*\([ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\)[ \t\r\n]*;".captures(input)
-    let declaration = rx"^declare[ \t\r\n]+function[ \t\r\n]+([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\([ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*:[ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*\)[ \t\r\n]*:[ \t\r\n]*void[ \t\r\n]*;".captures(
-      input,
-    )
+  var s = scanner.first(source)
+  while s.kind != .End and s.diagnostics.is_empty() {
+    let start = s.start
     var kind = model.Identity
-    var name = ""
+    var names = [s.text]
     var annotation = ""
     var value = ""
     var specifier = ""
-    var length = 0
-    if ! function.is_empty() and identifier(function[1]) and identifier(function[2]) and identifier(function[3]) and function[2] == function[4] and function[2] == function[5] and function[3] == function[6] {
-      kind = .Identity
-      name = function[1]
-      annotation = function[2]
-      value = function[3]
-      length = function[0].byte_len()
-    } else if ! imported.is_empty() and identifier(imported[1]) {
+    var terminator = ";"
+    if s.text == "export" {
+      s = expect(expect(s, "export"), "function")
+      names[0] = s.text
+      s = expect(name_token(s), "<")
+      annotation = s.text
+      s = expect(expect(name_token(s), ">"), "(")
+      value = s.text
+      s = expect(name_token(s), ":")
+      if s.text != annotation { s = reject(s, false) }
+      s = expect(expect(name_token(s), ")"), ":")
+      if s.text != annotation { s = reject(s, false) }
+      s = expect(expect(name_token(s), "{"), "return")
+      if s.newline or s.text != value { s = reject(s, false) }
+      s = expect(name_token(s), ";")
+      terminator = "}"
+    } else if s.text == "import" {
       kind = .Import
-      name = imported[1]
-      specifier = imported[2].byte_slice(1, imported[2].byte_len() - 2)
-      length = imported[0].byte_len()
-    } else if ! constant.is_empty() and identifier(constant[1]) and identifier(constant[2]) and identifier(constant[3]) {
+      s = expect(expect(s, "import"), "{")
+      names = collect {
+        while s.diagnostics.is_empty() {
+          yield s.text
+          s = name_token(s)
+          break when s.text != "," or ! s.diagnostics.is_empty()
+          s = scanner.scan(s)
+          break when s.text == "}"
+        }
+      }
+      s = expect(expect(s, "}"), "from")
+      if s.kind == .Quoted and s.diagnostics.is_empty() {
+        specifier = s.text.byte_slice(1, s.text.byte_len() - 2)
+        if "\\" in specifier or "\"" in specifier { s = reject(s, false) } else { s = scanner.scan(s) }
+      } else {
+        s = reject(s, false)
+      }
+    } else if s.text == "const" {
       kind = .Constant
-      name = constant[1]
-      annotation = constant[2]
-      specifier = constant[3]
-      value = constant[4]
-      length = constant[0].byte_len()
-    } else if ! output.is_empty() and identifier(output[1]) {
+      s = expect(s, "const")
+      names[0] = s.text
+      s = expect(name_token(s), ":")
+      annotation = s.text
+      s = expect(name_token(s), "=")
+      specifier = s.text
+      s = expect(name_token(s), "(")
+      value = s.text
+      if s.kind == .Quoted or (s.kind == .Integer and ! rx"^0[0-9]".matches(value)) {
+        if s.diagnostics.is_empty() { s = expect(scanner.scan(s), ")") }
+      } else {
+        s = reject(s, s.text == ";" or s.kind == .End)
+      }
+    } else if s.text == "print" {
       kind = .Print
-      name = output[1]
-      length = output[0].byte_len()
-    } else if ! declaration.is_empty() and identifier(declaration[1]) and identifier(declaration[2]) and identifier(
-      declaration[3],
-    ) {
+      s = expect(expect(s, "print"), "(")
+      names[0] = s.text
+      s = expect(name_token(s), ")")
+    } else if s.text == "declare" {
       kind = .Declare
-      name = declaration[1]
-      value = declaration[2]
-      annotation = declaration[3]
-      length = declaration[0].byte_len()
+      s = expect(expect(s, "declare"), "function")
+      names[0] = s.text
+      s = expect(name_token(s), "(")
+      value = s.text
+      s = expect(name_token(s), ":")
+      annotation = s.text
+      s = expect(expect(expect(name_token(s), ")"), ":"), "void")
     } else {
-      return model.Parsed(
-        source:,
-        statements: [],
-        diagnostics: [
-          model.Diagnostic(
-            category: .Unsupported,
-            code: "unsupported",
-            message: "Unsupported syntax",
-            file: source.id,
-            span: model.Span(start: offset, end: offset),
-          ),
-        ],
-      )
+      s = reject(s, false)
     }
-
-    let span = model.Span(start: offset, end: offset + length)
-    statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:)]
-    offset += length
+    let span = model.Span(start:, end: s.end)
+    s = expect(s, terminator)
+    break unless s.diagnostics.is_empty()
+    for name in names {
+      statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:)]
+    }
   }
-
-  model.Parsed(source:, statements:, diagnostics: [])
+  if ! s.diagnostics.is_empty() { statements = [] }
+  model.Parsed(source:, statements:, diagnostics: s.diagnostics)
 }
