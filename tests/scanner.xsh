@@ -103,4 +103,22 @@ assert scan("1..toString").text == "1."
 assert scan(".name").text == "."
 assert scan("0b2").end == 2 and scanner.scan(scan("0b2")).text == "2"
 assert scan("1.2name").text == "1.2" and scanner.scan(scan("1.2name")).text == "name"
+let template = scan(r"""`a${x}b${y}c`;""")
+assert template.kind == .TemplateHead and template.text == r"""`a${"""
+let expression = scanner.scan(template)
+let close = scanner.scan(expression)
+let middle = scanner.re_scan_template_token(close)
+assert middle.kind == .TemplateMiddle and middle.text == r"""}b${"""
+let tail = scanner.re_scan_template_token(scanner.scan(scanner.scan(middle)))
+assert tail.kind == .TemplateTail and tail.text == "}c`"
+assert scanner.scan(tail).text == ";"
+assert scanner.re_scan_template_token(tail) == tail
+assert scan(r"""`a\${b}\`c`""").kind == .NoSubstitutionTemplate
+assert scan("`a\nβ`").text == "`a\nβ`"
+let unterminated = scan("`abc")
+assert unterminated.kind == .NoSubstitutionTemplate and unterminated.diagnostics[0].code == "TS1160"
+let broken_tail = scanner.re_scan_template_token(scan("}abc"))
+assert broken_tail.kind == .TemplateTail and broken_tail.diagnostics[0].code == "TS1160"
+let unsupported_template = parser.parse(model.Source(id: model.FileId(7), name: "test.ts", text: "const x: string = `abc`;"))
+assert unsupported_template.statements == [] and unsupported_template.diagnostics[0].category == .Unsupported
 print "scanner tests passed"
