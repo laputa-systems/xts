@@ -25,11 +25,11 @@ xsh src/xts.xsh -- bundle --check tests/multiple
 
 [tools.toml](tools.toml) locks the per-platform pair at 702157aa and Buildlib at c92aedf9. The offline command verifies sizes and SHA-256 before use. The conformance profile runs the local suite, including negative controls. Performance runs small correctness probes only. Native sources, tests and benchmarks must pass `xsht lint --runless`. The Go reference and Bun runs are development-only.
 
-The CLI accepts `check PROJECT`, `emit [--check] PROJECT` and `bundle [--check] PROJECT`. Ordinary emit and bundle skip checking. Checked failures publish no artifacts. Check and bundle start at main.ts, use the bundler/noLib tsconfig and probe sibling .ts files for extensionless and .js imports. Checking also loads ambient.d.ts. Standalone emit reads the directory's non-declaration TypeScript files independently. Each emitted line is a JSON object with code, digest and serialized source map v3. Bundle writes linked JavaScript. Statement starts use UTF-16 columns.
+The CLI accepts `check PROJECT`, `emit [--check] PROJECT` and `bundle [--check] PROJECT`. Ordinary emit and bundle skip checking. Checked failures publish no artifacts. Check and bundle start at main.ts, use the bundler/noLib tsconfig and probe sibling .ts files for extensionless and .js imports. Checking imported identity functions requires ambient.d.ts. Standalone checked scripts can declare their own inputs. Standalone emit reads the directory's non-declaration TypeScript files independently. Each emitted line is a JSON object with code, digest and serialized source map v3. Bundle writes linked JavaScript. Statement starts use UTF-16 columns.
 
-The selected grammar supports named imports, single aliases, identity functions, typed calls, primitive unions, two-field self-recursive generic interfaces and member reads. The entry linker binds named identity exports and requires a print effect. The separate integer graph tests cover re-exports and cycles. The host supplies print and any declared values such as the cyclic input in tests/multiple. The compiler never runs the input. Checks exit 0 on success, 1 on diagnostics, 2 on unsupported input or invocation and 3 on internal errors. The CLI prints diagnostic codes. The program API also carries categories, messages, file IDs and half-open byte spans.
+The selected grammar supports named imports, single aliases, identity functions, typed calls, primitive unions, two-field self-recursive generic interfaces and member reads. The entry linker binds named identity exports and requires a print effect. For integer exports, unchecked bundling follows reachable aliased imports and re-exports through cycles. The [graph fixture](tests/graph) prints 42 then 1. Structural checks cover direct assignments between selected recursive declarations and primitive unions. The host supplies print and any declared values such as the cyclic input in tests/multiple. The compiler never runs the input. Checks exit 0 on success, 1 on diagnostics, 2 on unsupported input or invocation and 3 on internal errors. The CLI prints diagnostic codes. The program API also carries categories, messages, file IDs and half-open byte spans.
 
-Offline archive tests use exact unscoped local pins and SHA-256, refuse links and lifecycle scripts, and publish into a new node_modules directory only after validating the transitive graph. Registry access, updates and arbitrary untrusted archives remain outside this slice.
+Offline archive tests use unscoped local packages, exact stable versions or bounded `>=a.b.c <x.y.z` ranges, SHA-256 and optional lock replay, refuse links and lifecycle scripts, and publish into a new node_modules directory only after validating the transitive graph. Registry access, updates and arbitrary untrusted archives remain outside this slice.
 
 ## Independent execution
 
@@ -44,6 +44,16 @@ printf '%s  %s\n' f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e
   unzip -qo .work/tmp/bun.zip -d .work/tmp
 xsh "$bin/buildlib/buildlib.xsh" check reference --json
 ```
+
+## Compare diagnostics
+
+On Linux arm64, set `BUN_SEMA_TS_LIB` to the Microsoft 7.1.2 declaration directory. Follow [the standalone build recipe](https://github.com/laputa-systems/xts/commit/219c229) and use the exact executable hashes recorded in [the harness](dev/oracles/stratified.xsh). In a network-disabled environment, run
+
+```sh
+XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS"
+```
+
+This compares seven small projects against the standalone Bun checker, Microsoft and both tsrs modes. The two-argument Apple silicon invocation uses interim Bun 1.5.0 and Microsoft. All seven inputs are now visible regression cases.
 
 ## Reproduce feasibility probes
 
@@ -63,4 +73,4 @@ done
 
 The kernel prints nodes, resolved aliases, inferences, union alternatives visited, recursive pair visits, cache misses, hits, diagnostic count and ordered checksum. Run `timeout 120 xsh bench/workload.xsh -- resolve 1000` for a module ring, then 10000. Use `intern` with 100000 and 1000000 to build and verify a symbol map and node handles. The old repeated-fixture `frontend` mode combines parsing and printing. Keep the 100 MiB timeout parked. Stop on timeout or memory pressure. These are separate workloads. For the map boundary control, compare `xsh bench/map-call.xsh -- 10000 local` with `xsh bench/map-call.xsh -- 10000 call`. To distinguish preparation, set XSH_PREPARED_CACHE_RECEIPT to an absolute writable file and run the project check once with XSH_PREPARED_CACHE=off and twice with an initially empty absolute cache directory. Verify the disabled, miss and hit receipts.
 
-For the import workload, extract the single-name imports described in commit b8935bd. Run `xsh bench/frontend.xsh -- scan combined imports.ts`, substituting `parse` for scanning plus parsing and `split` for one source per line. For relation snapshots run `xsh bench/relations.xsh -- 1000 32 random 100` and vary size (1000 or 10000), width (32 or 128), access (random or clustered) and steps (0 for preparation). The smaller `xsh bench/page-call.xsh -- 10000 call` reproduces 100 paged record updates with retained snapshots. Compare `prepare`, `local` and `call` at 1000 and 10000 cells with the same tool and cache policy.
+For the import workload, extract the single-name imports described in commit b8935bd. Run `xsh bench/frontend.xsh -- scan combined imports.ts`, substituting `parse` for scanning plus parsing and `split` for one source per line. For relation snapshots run `xsh bench/relations.xsh -- 1000 32 random 100` and vary size (1000 or 10000), width (32 or 128), access (random or clustered) and steps (0 for preparation). Append `dense` to prepopulate alternating assignments before edits. The default shares one initial assignment. The smaller `xsh bench/page-call.xsh -- 10000 call` reproduces 100 paged record updates with retained snapshots. Compare `prepare`, `local` and `call` at 1000 and 10000 cells with the same tool and cache policy.
