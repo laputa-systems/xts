@@ -154,12 +154,46 @@ exit 58 unless archives.replay(pinned, choices, pins, "helper", ">=4.0.0 <5.0.0"
 exit 59 unless fp"{pinned}/node_modules/helper/index.js".read_text()? == "module.exports = 42;\n"
 let unsupported_target = fp"{fixture_root}/unsupported"
 unsupported_target.mkdir()
-exit 50 unless archives.install(unsupported_target, choices, "helper", "^4.0.0")? == .Unsupported
+for invalid in ["^4", "~4.0", "^", "~", "^4.0.0-beta", "~4.0.0+build", "^04.0.0", "^4.0.0 || ^5.0.0"] {
+  exit 50 unless archives.install(unsupported_target, choices, "helper", invalid)? == .Unsupported
+}
 exit 51 when fp"{unsupported_target}/node_modules".exists()
 print "bounded version selection tests passed"
 let duplicates = [choices[1], choices[0], choices[0]]
 exit 53 unless archives.install(unsupported_target, duplicates, "helper", ">=4.0.0 <5.0.0")? == .Invalid
 exit 54 when fp"{unsupported_target}/node_modules".exists()
+
+var versions = choices
+for version in ["5.0.0", "4.0.9", "0.3.0", "0.2.8", "0.2.1", "0.0.2", "0.0.1", "0.0.0"] {
+  fp"{c}/package.json".write(f"""{{"name":"helper","version":"{version}"}}""")
+  fp"{c}/index.js".write(version)
+  let tar = fp"{fixture_root}/{version}.tar"
+  archive.create(tar, fp"{fixture_root}/c", [p"package"], .Tar)
+  versions += [archives.Package(name: "helper", version:, archive: tar, sha256: hash.sha256(tar)?.hex())]
+}
+let selected = fp"{fixture_root}/selected"
+selected.mkdir()
+for pair in [
+  ["^4.0.0", "new"],
+  ["~4.0.0", "4.0.9"],
+  ["^0.2.1", "0.2.8"],
+  ["^0.0.1", "0.0.1"],
+  ["^0.0.0", "0.0.0"],
+  ["~0.0.0", "0.0.2"],
+] {
+  exit 65 unless archives.install(selected, versions, "helper", pair[0])? == .Installed
+  exit 66 unless fp"{selected}/node_modules/helper/index.js".read_text()? == pair[1]
+  fp"{selected}/node_modules".remove()
+}
+exit 67 unless archives.install(selected, versions, "helper", "^0.2.9")? == .Invalid
+exit 68 unless archives.replay(selected, versions, pins, "helper", "~4.0.1")? == .Invalid
+var damaged = versions
+damaged[0].sha256 = "bad"
+exit 72 unless archives.replay(selected, damaged, pins, "helper", "^4.0.0")? == .Integrity
+exit 69 when fp"{selected}/node_modules".exists()
+exit 70 unless archives.replay(selected, versions, pins, "helper", "^4.0.0")? == .Installed
+exit 71 unless fp"{selected}/node_modules/.xts-lock.json".read_text()? == pins.read_text()?
+print "stable caret and tilde tests passed"
 
 let scoped = fp"{fixture_root}/scoped"
 scoped.mkdir()
@@ -168,7 +202,7 @@ for invalid in ["@/tool", "@scope/", "@scope", "@scope/../tool", "@scope/@tool",
   exit 60 unless archives.install(scoped, [forbidden], invalid, "1.0.0")? == .Invalid
 }
 exit 61 when fp"{scoped}/node_modules".exists()
-fp"{a}/package.json".write("""{"name":"@demo/tools","version":"1.0.0","exports":{"./answer":"./index.ts"},"dependencies":{"@demo/helper":"4.0.0"}}""")
+fp"{a}/package.json".write("""{"name":"@demo/tools","version":"1.0.0","exports":{"./answer":"./index.ts"},"dependencies":{"@demo/helper":"~4.0.0"}}""")
 fp"{a}/index.ts".write("export { answer as result } from '@demo/helper';")
 fp"{b}/package.json".write("""{"name":"@demo/helper","version":"4.0.0","exports":{".":"./index.ts"}}""")
 let tool_tar = fp"{fixture_root}/tools.tar"

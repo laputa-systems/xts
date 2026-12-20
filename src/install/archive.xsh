@@ -28,6 +28,18 @@ pure less(a: Version, b: Version) -> Bool {
 }
 
 pure parse_interval(text: Str) -> Interval? {
+  let caret = text.starts_with("^")
+  if caret or text.starts_with("~") {
+    guard let lower = parse_version(text[1..]) else { return null }
+    if caret and lower.major > 0 {
+      return Interval(lower:, upper: Version(major: lower.major + 1, minor: 0, patch: 0))
+    }
+    if caret and lower.minor == 0 {
+      return Interval(lower:, upper: Version(major: 0, minor: 0, patch: lower.patch + 1))
+    }
+    return Interval(lower:, upper: Version(major: lower.major, minor: lower.minor + 1, patch: 0))
+  }
+
   let parts = text.split(" ")
   return null unless parts.len() == 2
   return null unless parts[0].starts_with(">=") and parts[1].starts_with("<")
@@ -41,7 +53,7 @@ pure safe(text: Str) -> Bool {
   rx"^(@[a-zA-Z0-9][a-zA-Z0-9._-]{0,253}/)?[a-zA-Z0-9][a-zA-Z0-9._-]{0,254}$".matches(text)
 }
 
-## Verify and publish a script-free graph using exact stable versions or >=lower <upper stable intervals.
+## Verify and publish a script-free graph using full stable triples with exact, ^, ~ or >=lower <upper bounds.
 export proc install(
   root: Path,
   packages: List[Package],
