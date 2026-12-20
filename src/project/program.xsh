@@ -2,6 +2,7 @@
 use src.build.linker
 use src.build.modules
 use src.checker.checker
+use src.checker.edits
 use src.core.model
 use src.emit.printer
 use src.parser.parser
@@ -32,8 +33,10 @@ pure problem(file: model.FileId, span: model.Span, code: Str, message: Str) -> R
   failed([model.Diagnostic(category:, code:, message:, file:, span:)])
 }
 
-pure parse(files: Map[Str], index: Int, name: Str) -> model.Parsed {
-  parser.parse(model.Source(id: model.FileId(index:), name:, text: files.get(name) ?? ""))
+pure parse(files: Map[Str], index: Int, name: Str, prior: List[model.Parsed] = []) -> model.Parsed {
+  let source = model.Source(id: model.FileId(index:), name:, text: files.get(name) ?? "")
+  return prior[index] when index < prior.len() and prior[index].source == source
+  parser.parse(source)
 }
 
 ## Only checking requires ambient declarations.
@@ -91,11 +94,11 @@ type Graph = {
   integers: Bool,
 }
 
-pure begin(files: Map[Str]) -> Graph {
-  Graph(sources: [parse(files, 0, "main.ts")], indices: {"main.ts": 0}, edges: {}, cursor: 0, integers: false)
+pure begin(files: Map[Str], prior: List[model.Parsed] = []) -> Graph {
+  Graph(sources: [parse(files, 0, "main.ts", prior:)], indices: {"main.ts": 0}, edges: {}, cursor: 0, integers: false)
 }
 
-pure advance(current: Graph, files: Map[Str], operation: Operation) -> Result[Graph, ResultSet] {
+pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[model.Parsed] = []) -> Result[Graph, ResultSet] {
   var graph = current
   for i in range(current.cursor, current.sources.len()) {
     let file = current.sources[i]
@@ -122,7 +125,7 @@ pure advance(current: Graph, files: Map[Str], operation: Operation) -> Result[Gr
       graph.edges[key] = name
       if name not in graph.indices {
         graph.indices[name] = graph.sources.len()
-        graph.sources += [parse(files, graph.sources.len(), name)]
+        graph.sources += [parse(files, graph.sources.len(), name, prior:)]
       }
     }
   }
@@ -130,28 +133,78 @@ pure advance(current: Graph, files: Map[Str], operation: Operation) -> Result[Gr
   Ok(graph)
 }
 
-## Transpile files independently. Only linking and checking require resolution.
-export pure compile(files: Map[Str], operation: Operation) -> ResultSet {
+pure load(files: Map[Str], operation: Operation, prior: List[model.Parsed]) -> Result[Graph, ResultSet] {
   let start = model.Span(start: 0, end: 0)
-  if "main.ts" not in files { return problem(model.FileId(0), start, "TS6053", "File 'main.ts' not found.") }
-  var graph = begin(files)
+  if "main.ts" not in files { return Err(problem(model.FileId(0), start, "TS6053", "File 'main.ts' not found.")) }
+  var graph = begin(files, prior:)
   if operation == .Emit {
     for name in files.keys() |> sort {
       continue when name == "main.ts" or ! name.ends_with(".ts") or name.ends_with(".d.ts")
       graph.sources += [parse(files, graph.sources.len(), name)]
     }
     for source in graph.sources {
-      return failed(source.diagnostics) unless source.diagnostics.is_empty()
+      return Err(failed(source.diagnostics)) unless source.diagnostics.is_empty()
     }
   } else {
     while graph.cursor < graph.sources.len() {
-      match advance(graph, files, operation) {
-        Ok(next) => graph = next
-        Err(result) => return result
-      }
+      graph = advance(graph, files, operation, prior:)?
     }
   }
-  finish(files, graph, operation)
+  Ok(graph)
+}
+
+## Transpile files independently. Only linking and checking require resolution.
+export pure compile(files: Map[Str], operation: Operation) -> ResultSet {
+  match load(files, operation, []) {
+    Ok(graph) => finish(files, graph, operation)
+    Err(result) => result
+  }
+}
+
+pure dependencies(graph: Graph) -> Result[Map[model.Parsed], ResultSet] {
+  let entry = graph.sources[0]
+  var libraries: Map[model.Parsed] = {}
+  for stmt in entry.statements {
+    continue unless stmt.kind == .Import
+    let key = modules.edge_key(entry.source.name, stmt.specifier)
+    guard let name = graph.edges.get(key) else { return Err(problem(entry.source.id, stmt.span, "unsupported", "Unresolved import")) }
+    guard let index = graph.indices.get(name) else { return Err(problem(entry.source.id, stmt.span, "unsupported", "Missing source")) }
+    libraries[stmt.specifier] = graph.sources[index]
+  }
+  Ok(libraries)
+}
+
+pure declarations(files: Map[Str], index: Int, required: Bool, prior: List[model.Parsed]) -> Result[model.Parsed, ResultSet] {
+  if "ambient.d.ts" not in files and required {
+    return Err(problem(model.FileId(index:), model.Span(start: 0, end: 0), "TS6053", "File 'ambient.d.ts' not found."))
+  }
+  let ambient = parse(files, index, "ambient.d.ts", prior:)
+  return Err(failed(ambient.diagnostics)) unless ambient.diagnostics.is_empty()
+  Ok(ambient)
+}
+
+## Keep parsed identities and checker decisions from one in-memory check.
+export type Snapshot = {sources: List[model.Parsed], relations: edits.Snapshot}
+
+## Begin a sequence of checks without prior syntax or decisions.
+export pure empty_snapshot() -> Snapshot {
+  Snapshot([], edits.Snapshot(nodes: [], labels: [], decisions: {}))
+}
+
+## A completed check may contain semantic errors.
+export type Update = {snapshot: Snapshot, diagnostics: List[model.Diagnostic], hits: Int}
+
+## Re-resolve all imports and reuse syntax only for identical paths, slots and bytes.
+export pure recheck(files: Map[Str], previous: Snapshot) -> Result[Update, ResultSet] {
+  let graph = load(files, .Check, previous.sources)?
+  let libraries = dependencies(graph)?
+  let ambient = declarations(files, graph.sources.len(), ! libraries.is_empty(), previous.sources)?
+  let checked = checker.recheck(graph.sources[0], libraries, ambient, previous.relations)
+  for item in checked.diagnostics {
+    return Err(failed(checked.diagnostics)) when item.category == .Unsupported
+  }
+  let snapshot = Snapshot(graph.sources + [ambient], checked.snapshot)
+  Ok(Update(snapshot, checked.diagnostics, checked.hits))
 }
 
 pure finish(files: Map[Str], graph: Graph, operation: Operation) -> ResultSet {
@@ -169,24 +222,20 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation) -> ResultSet {
       if linked.status != .Linked { return problem(id, start, "unsupported", "Unsupported module graph") }
       return ResultSet(diagnostics: [], artifacts: [], bundle: linked.code)
     }
-    for stmt in entry.statements {
-      continue unless stmt.kind == .Import
-      let key = modules.edge_key(entry.source.name, stmt.specifier)
-      guard let name = graph.edges.get(key) else { return problem(id, stmt.span, "unsupported", "Unresolved import") }
-      guard let index = graph.indices.get(name) else { return problem(id, stmt.span, "unsupported", "Missing source") }
-      libraries[stmt.specifier] = sources[index]
+    match dependencies(graph) {
+      Err(result) => return result
+      Ok(loaded) => libraries = loaded
     }
   }
   if checks(operation) {
-    if "ambient.d.ts" not in files and ! libraries.is_empty() {
-      return problem(model.FileId(sources.len()), start, "TS6053", "File 'ambient.d.ts' not found.")
-    }
-
-    let ambient = parse(files, sources.len(), "ambient.d.ts")
-    return failed(ambient.diagnostics) unless ambient.diagnostics.is_empty()
-    let diagnostics = checker.check(entry, libraries, ambient)
-    if ! diagnostics.is_empty() or operation == .Check {
-      return ResultSet(diagnostics:, artifacts: [], bundle: "")
+    match declarations(files, sources.len(), ! libraries.is_empty(), []) {
+      Err(result) => return result
+      Ok(ambient) => {
+        let diagnostics = checker.check(entry, libraries, ambient)
+        if ! diagnostics.is_empty() or operation == .Check {
+          return ResultSet(diagnostics:, artifacts: [], bundle: "")
+        }
+      }
     }
   }
 

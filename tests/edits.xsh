@@ -2,6 +2,7 @@ use src.checker.checker
 use src.checker.edits
 use src.core.model
 use src.parser.parser
+use src.project.program
 
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "main.ts", text:))
@@ -43,4 +44,51 @@ assert verify(renamed, initial.snapshot, hits: 4, errors: 1).snapshot.labels != 
 let invalid = source.replace("back: A", with: "back: Unknown")
 let rejected = verify(invalid, initial.snapshot, hits: 0, errors: 1)
 assert rejected.snapshot == empty and rejected.diagnostics[0].category == .Unsupported
+pure compare(files: Map[Str], prior: program.Snapshot, hits: Int, codes: List[Str]) -> program.Snapshot {
+  let fresh = program.compile(files, .Check)
+  assert [d.code for d in fresh.diagnostics] == codes
+  match program.recheck(files, prior) {
+    Err(failure) => {
+      assert failure == fresh and hits == -1
+      prior
+    }
+    Ok(update) => {
+      assert update.diagnostics == fresh.diagnostics and update.hits == hits
+      update.snapshot
+    }
+  }
+}
+
+var project = {
+  name: fp"tests/multiple/{name}".read_text()?
+  for name in ["main.ts", "left.ts", "right.ts", "ambient.d.ts", "tsconfig.json"]
+}
+let blank = program.empty_snapshot()
+let original = compare(project, blank, 0, [])
+assert original.sources.len() == 4
+assert compare(project, original, 2, []) == original
+var modified = project
+modified["right.ts"] = "export function other<T>(x: T): T { return x; }"
+let missing = compare(modified, original, 1, ["TS2305"])
+assert compare(project, missing, 1, []) == original
+modified["right.ts"] = "export function"
+assert compare(modified, original, -1, ["unsupported"]) == original
+modified["right.ts"] = "export const identity = 1;"
+assert compare(modified, original, -1, ["unsupported"]) == original
+modified = project
+modified["ambient.d.ts"] = "declare function print(x: string): void;"
+let changed_ambient = compare(modified, original, 2, ["TS2345"])
+assert compare(project, changed_ambient, 2, []) == original
+modified = project
+modified["main.ts"] = project.get("main.ts")?.replace("./right.js", with: "pkg")
+assert compare(modified, original, -1, ["TS2307"]) == original
+modified["node_modules/pkg/package.json"] = """{"exports":"./one.ts"}"""
+modified["node_modules/pkg/one.ts"] = project.get("right.ts")?
+modified["node_modules/pkg/two.ts"] = "export function other<T>(x: T): T { return x; }"
+let first_path = compare(modified, original, 2, [])
+modified["node_modules/pkg/package.json"] = """{"exports":"./two.ts"}"""
+let second_path = compare(modified, first_path, 1, ["TS2305"])
+assert first_path.sources[2].source.name == "node_modules/pkg/one.ts"
+assert second_path.sources[2].source.name == "node_modules/pkg/two.ts"
+assert compare(project, original, 2, []) == original
 print "edits passed"

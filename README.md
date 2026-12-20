@@ -114,6 +114,17 @@ xsh bench/edits.xsh -- .work/tmp/valid.ts reuse 16
 
 Both paths rebuild the type arena. Reuse must retain 63 of 64 assignment decisions per edit and match fresh diagnostics, including their locations. The hit count alone cannot establish a speedup.
 
+### Recheck an in-memory project
+
+Call `program.recheck(files, program.empty_snapshot())` for the first check. Pass the returned update's `snapshot` to the next call with a complete filename-to-source map. Every call resolves imports again. It reuses a parsed file only if its path, file slot and contents match. An update includes semantic diagnostics and the number of reused assignment decisions. Loading or unsupported-input errors return no new snapshot. The caller can retain the last successful snapshot and retry.
+
+Use the valid input above to compare eight changes to an imported identity function. Both modes alternate between a valid import and TS2305. The reuse path also checks that unrelated assignment decisions survive.
+
+```sh
+xsh bench/module-edits.xsh -- .work/tmp/valid.ts fresh 8
+xsh bench/module-edits.xsh -- .work/tmp/valid.ts reuse 8
+```
+
 ## Reproduce feasibility probes
 
 Use a disposable, network-disabled Linux environment with the verified tools, a 2 GiB memory limit, two CPUs and a 120 s watchdog per invocation. The measured image was `alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc`. Build the independent control with Go 1.27.5 for the target architecture before entering the environment. It models the synthetic relation workload. Its timings do not measure Microsoft TypeScript or tsrs.
