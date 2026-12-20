@@ -68,13 +68,16 @@ export enum Failure { UnsupportedInference, SiteCount, InvalidIndex }
 ## Page zero is the root. Each nonzero page consumes one base-fanout digit after subtracting one.
 export enum Pages { Empty, Page(Map[Assignment], Map[Pages]) }
 
+## Immutable type identities belong to the same snapshot as cached decisions.
+export enum Arena { Types(List[Node]) }
+
 ## Untouched symbols share the original assignment in every snapshot.
-export type Program = {nodes: List[Node], identity: Signature, width: Int, size: Int, initial: Assignment, pages: Pages}
+export type Program = {arena: Arena, identity: Signature, width: Int, size: Int, initial: Assignment, pages: Pages}
 
 ## Initialize a program with size symbols sharing an imported identity signature.
 export pure prepare(nodes: List[Node], width: Int, size: Int, argument: Int, target: Int) -> Program {
   let initial = Assignment(argument:, target:, cached: null)
-  Program(nodes:, identity: Signature([0], 0), width:, size:, initial:, pages: .Empty)
+  Program(arena: .Types(nodes), identity: Signature([0], 0), width:, size:, initial:, pages: .Empty)
 }
 
 pure lookup(tree: Pages, page: Int, slot: Str, initial: Assignment) -> Assignment {
@@ -132,7 +135,9 @@ export pure check(program: Program, index: Int) -> Result[Lookup, Failure] {
   return Ok(Lookup(program:, hit: true, accepted: cached)) when cached != null
   let inferred = infer(program.identity, [item.argument])
   return Err(UnsupportedInference) when inferred == null
-  let accepted = assignable(program.nodes, inferred, item.target)
+  let accepted = match program.arena {
+    Types(nodes) => assignable(nodes, inferred, item.target)
+  }
   let filled = Assignment(argument: item.argument, target: item.target, cached: accepted)
   Ok(Lookup(program: write(program, index, filled), hit: false, accepted:))
 }

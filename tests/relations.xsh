@@ -95,4 +95,14 @@ for index in neighbors {
   exit 32 unless relations.read(reset, index)? == relations.Assignment(argument: 0, target: 9, cached: true)
   exit 33 unless relations.read(fork, index)? == relations.Assignment(argument: 3, target: 5, cached: null)
 }
+var revised = nodes
+revised[6] = .Object({next: 5, value: 1})
+let replacement = relations.prepare(revised, 2, 5, 3, 5)
+let recomputed = relations.check(replacement, 0)?
+exit 34 unless !recomputed.hit and !recomputed.accepted
+let retained = relations.check(cold.program, 0)?
+exit 35 unless retained.hit and retained.accepted
+let invalid_width = relations.prepare(nodes, 0, 5, 3, 5)
+exit 36 unless relations.edit(invalid_width, 0, 3, 5) is Err(.InvalidIndex)
+exit 37 unless relations.check(invalid_width, 0) is Err(.InvalidIndex)
 print "relations passed"

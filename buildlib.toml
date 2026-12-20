@@ -23,7 +23,13 @@ timeout = 30
 checks = ["smoke", "controls", "parser", "emit", "resolve", "install", "project", "scanner", "relations", "modules", "sourcemap"]
 
 [profiles.performance]
-checks = ["graph", "kernel", "controls", "pages", "dense"]
+checks = ["graph", "kernel", "controls", "pages", "dense", "arena"]
+
+[checks.arena]
+needs = ["check"]
+command = ["xsh", "bench/relations.xsh", "--", "1000", "32", "clustered", "100", "graph"]
+level = "local"
+timeout = 30
 
 [checks.dense]
 needs = ["check"]
