@@ -66,7 +66,8 @@ let ts_relation = run.capture --text --timeout=10s $tsc --noEmit --pretty false 
 exit 1 when bun_relation.status.ok or ts_relation.status.ok
 for text in [bun_relation.stdout + bun_relation.stderr, ts_relation.stdout + ts_relation.stderr] {
   let errors = [line for line in text.split("\n") if "error TS" in line]
-  exit 1 unless errors.len() == 2 and "main.ts(9,7): error TS2322:" in errors[0] and "main.ts(10,7): error TS2322:" in errors[1]
+  let message = "error TS2322: Type 'string' is not assignable to type 'number'."
+  exit 1 unless errors.len() == 2 and errors[0].ends_with(f"main.ts(9,7): {message}") and errors[1].ends_with(f"main.ts(10,7): {message}")
 }
 let unsupported = run.capture --text xsh src/xts.xsh -- check $project
 exit 1 unless unsupported.status.exited_with(2) and unsupported.stdout.trim() == "unsupported"
