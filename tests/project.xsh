@@ -1,13 +1,15 @@
+use src.core.model
 use src.project.program
 
 var files: Map[Str] = {
   name: fp"tests/project/{name}".read_text()?
   for name in ["main.ts", "lib.ts", "ambient.d.ts", "tsconfig.json"]
 }
-let result = program.compile(files)
-exit 1 unless result.diagnostics == [] and result.entry.mappings == "AAAA;AACA;AACA"
-exit 1 unless result.library.code == "export function identity(x) { return x; }"
-exit 1 unless result.bundle == "function identity(x) { return x; }\nconst result = identity(42);\nprint(result);"
+let result = program.compile(files, .CheckedEmit)
+let linked = program.compile(files, .CheckedBundle)
+exit 1 unless result.diagnostics == [] and result.artifacts[0].output.mappings == "AAAA;AACA;AACA"
+exit 1 unless result.artifacts[1].output.code == "export function identity(x) { return x; }"
+exit 1 unless linked.bundle == "function identity(x) { return x; }\nconst result = identity(42);\nprint(result);"
 let main = files.get("main.ts")?
 let invalid: Map[Str] = {
   TS2307: main.replace("./lib", with: "./missing"),
@@ -20,10 +22,28 @@ let invalid: Map[Str] = {
 for {key: code, value: text} in invalid {
   var changed = files
   changed["main.ts"] = text
-  let rejected = program.compile(changed)
-  exit 2 unless rejected.diagnostics == [code] and rejected.bundle == "" and rejected.entry.code == ""
+  for action in [program.Check, program.CheckedEmit, program.CheckedBundle] {
+    let rejected = program.compile(changed, action)
+    exit 2 unless [item.code for item in rejected.diagnostics] == [code] and rejected.bundle == "" and rejected.artifacts.is_empty()
+  }
 }
 
 files["ambient.d.ts"] = "declare function print(x: string): void;"
-exit 3 unless program.compile(files).diagnostics == ["TS2345"]
+exit 3 unless [item.code for item in program.compile(files, .Check).diagnostics] == ["TS2345"]
+let unchecked = program.compile(files, .Emit)
+exit 4 unless unchecked == result and program.compile(files, .Bundle) == linked
+files["ambient.d.ts"] = "declare function print(x: number): void;"
+files["main.ts"] = invalid.get("TS2322")?
+let failure = program.compile(files, .Check).diagnostics[0]
+exit 5 unless failure.category == .Semantic and failure.file == model.FileId(0)
+exit 6 unless failure.message == "Type 'string' is not assignable to type 'number'."
+exit 7 unless failure.span.start == 34 and failure.span.end > failure.span.start
+exit 8 unless "identity('wrong')" in program.compile(files, .Bundle).bundle
+exit 9 unless "identity('wrong')" in program.compile(files, .Emit).artifacts[0].output.code
+files["main.ts"] = main.replace("print(result);", with: "")
+let only = program.compile(files, .Check)
+exit 10 unless only.diagnostics.is_empty() and only.artifacts.is_empty() and only.bundle == ""
+exit 11 unless program.compile(files, .Bundle).diagnostics[0].category == .Unsupported
+let isolated: Map[Str] = {"main.ts": main}
+exit 12 unless program.compile(isolated, .Emit).artifacts.len() == 1
 print "project passed"

@@ -1,4 +1,4 @@
-##! Link an already resolved and checked two-module ESM graph.
+##! Link an already resolved two-module ESM graph.
 use src.core.model
 use src.emit.printer
 

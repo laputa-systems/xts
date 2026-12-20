@@ -17,38 +17,98 @@ export pure relation(source: Str, targets: List[Str]) -> Int {
   0
 }
 
-## Produce diagnostics in statement order for the supported program shape.
-export pure check(entry: model.Parsed, library: model.Parsed, ambient: model.Parsed) -> List[Str] {
-  if ! entry.diagnostics.is_empty() or ! library.diagnostics.is_empty() or ! ambient.diagnostics.is_empty() { return ["unsupported"] }
-  if entry.statements.len() != 3 or library.statements.len() != 1 or ambient.statements.len() != 1 {
-    return ["unsupported"]
+pure problem(file: model.FileId, span: model.Span, code: Str, message: Str) -> model.Diagnostic {
+  if code == "unsupported" {
+    return model.Diagnostic(category: .Unsupported, code:, message:, file:, span:)
   }
 
-  let imported = entry.statements[0]
-  let local = entry.statements[1]
-  let call = entry.statements[2]
-  let function = library.statements[0]
+  model.Diagnostic(category: .Semantic, code:, message:, file:, span:)
+}
+
+## Check a sequence of identity calls and ambient output expressions in source order.
+export pure check(entry: model.Parsed, library: model.Parsed, ambient: model.Parsed) -> List[model.Diagnostic] {
+  let file = entry.source.id
+  let start = model.Span(start: 0, end: 0)
+  if library.statements.is_empty() or ambient.statements.len() != 1 {
+    return [problem(file, start, "unsupported", "Expected identity exports and one ambient declaration")]
+  }
+
   let declaration = ambient.statements[0]
-  if imported.kind != .Import or local.kind != .Constant or call.kind != .Print or function.kind != .Identity or declaration.kind != .Declare {
-    return ["unsupported"]
+  if declaration.kind != .Declare or declaration.annotation not in ["number", "string"] {
+    return [problem(ambient.source.id, declaration.span, "unsupported", "Unsupported ambient declaration")]
   }
 
-  return ["TS2305"] when imported.name != function.name
-  return ["TS2440"] when imported.name == local.name
-  return ["unsupported"] when declaration.name in [imported.name, local.name]
-  return ["TS2304"] when local.specifier != imported.name
-  let primitives = ["number", "string"]
-  if local.annotation not in primitives or declaration.annotation not in primitives { return ["unsupported"] }
-  var primitive = "number"
-  if local.value.starts_with("\"") or local.value.starts_with("'") { primitive = "string" }
-  let inferred = infer(function.annotation, primitive)
-  let diagnostics: List[Str] = collect {
-    yield "TS2322" when relation(inferred, [local.annotation]) == 0
-    if declaration.name != "print" or call.name != local.name {
-      yield "TS2304"
-    } else if relation(local.annotation, [declaration.annotation]) == 0 {
-      yield "TS2345"
+  var exports: Map[Str] = {}
+  for stmt in library.statements {
+    if stmt.kind != .Identity or stmt.name in exports {
+      return [problem(library.source.id, stmt.span, "unsupported", "Expected distinct identity exports")]
+    }
+
+    exports[stmt.name] = stmt.annotation
+  }
+
+  var unresolved = []
+  var imports: Map[Str] = {}
+  var locals: Map[Str] = {}
+  var diagnostics: List[model.Diagnostic] = []
+  for stmt in entry.statements {
+    let {name, span, ..} = stmt
+    if stmt.kind == .Import {
+      if name not in exports {
+        unresolved += [name]
+        diagnostics += [problem(file, span, "TS2305", f"Module '{stmt.specifier}' has no exported member '{name}'.")]
+      } else if name in imports or name in locals {
+        diagnostics += [problem(file, span, "TS2300", f"Duplicate identifier '{name}'.")]
+      } else {
+        imports[name] = exports.get(name) ?? ""
+      }
+    } else if stmt.kind == .Constant {
+      if name in imports {
+        diagnostics += [
+          problem(file, span, "TS2440", f"Import declaration conflicts with local declaration of '{name}'."),
+        ]
+      } else if name in locals {
+        diagnostics += [problem(file, span, "TS2451", f"Cannot redeclare block-scoped variable '{name}'.")]
+      }
+
+      if stmt.annotation not in ["number", "string"] {
+        return [problem(file, span, "unsupported", "Unsupported type annotation")]
+      }
+
+      locals[name] = stmt.annotation
+      if let Ok(parameter) = imports.get(stmt.specifier) {
+        var primitive = "number"
+        if stmt.value.starts_with("\"") or stmt.value.starts_with("'") { primitive = "string" }
+        let inferred = infer(parameter, primitive)
+        if relation(inferred, [stmt.annotation]) == 0 {
+          diagnostics += [
+            problem(file, span, "TS2322", f"Type '{inferred}' is not assignable to type '{stmt.annotation}'."),
+          ]
+        }
+      } else if stmt.specifier not in unresolved {
+        diagnostics += [problem(file, span, "TS2304", f"Cannot find name '{stmt.specifier}'.")]
+      }
+    } else if stmt.kind == .Print {
+      if declaration.name != "print" {
+        diagnostics += [problem(file, span, "TS2304", "Cannot find name 'print'.")]
+      } else if let Ok(argument) = locals.get(name) {
+        if relation(argument, [declaration.annotation]) == 0 {
+          diagnostics += [
+            problem(
+              file,
+              span,
+              "TS2345",
+              f"Argument of type '{argument}' is not assignable to parameter of type '{declaration.annotation}'.",
+            ),
+          ]
+        }
+      } else {
+        diagnostics += [problem(file, span, "TS2304", f"Cannot find name '{name}'.")]
+      }
+    } else {
+      return [problem(file, span, "unsupported", "Unsupported statement in entry module")]
     }
   }
+
   diagnostics
 }

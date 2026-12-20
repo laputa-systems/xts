@@ -59,6 +59,32 @@ for {key: code, value: text} in cases {
   print f"check {code} matched"
 }
 
+fp"{project}/main.ts".write_atomic(cases.get("TS2322")?)
+for action in ["emit", "bundle"] {
+  let checked = run.capture --text xsh src/xts.xsh -- $action --check $project
+  exit 1 unless checked.status.exited_with(1) and checked.stdout.trim() == "TS2322"
+}
+let unchecked = run.text xsh src/xts.xsh -- emit $project
+for line in unchecked.trim().split("\n") {
+  let artifact = json.decode(line)?.require(Artifact)?
+  let name = artifact.name
+  exit 1 unless name in ["main", "lib"]
+  fp"{root}/{name}.js".write_atomic(artifact.code)
+}
+let invalid_bundle = run.text xsh src/xts.xsh -- bundle $project
+fp"{root}/bundle.js".write_atomic(invalid_bundle)
+let input = fp"{project}/main.ts"
+let oracle_bundle = fp"{root}/bun.js"
+let built = run.capture --text --timeout=10s $bun build $input --target=bun --outfile $oracle_bundle
+exit 1 unless built.status.ok
+let host_file = path.absolute(fp"{root}/host.js")?
+for name in ["main", "bundle", "bun"] {
+  let file = fp"{root}/{name}.js"
+  let output = run.text --timeout=10s $bun --no-install --preload $host_file $file
+  exit 1 unless output.trim() == "wrong"
+}
+print "unchecked emit and bundle matched Bun on TS2322"
+
 fp"{project}/main.ts".write_atomic(p"tests/relation.ts".read_text()?)
 let config = fp"{project}/tsconfig.json"
 let bun_relation = run.capture --text --timeout=10s $bun check --no-script --project $config
