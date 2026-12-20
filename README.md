@@ -27,9 +27,12 @@ The CLI reads main.ts, lib.ts, ambient.d.ts and tsconfig.json. It supports one n
 
 ## Independent execution
 
-Use the macOS arm64 interim Bun release in an isolated fixture environment. The reference profile verifies the executable digest, denies network access, supplies a print host, runs both artifacts and compares diagnostics with `bun check --no-script`. The oracle gets [minimal global declarations](tests/globals.d.ts) to satisfy its noLib prerequisites. XTS loads the ambient function declaration and models the two primitive types directly.
+Use the macOS arm64 interim Bun release and the Microsoft 7.1.2 package pinned at 715a8bf8 in an isolated fixture environment. The reference profile verifies both executable digests, denies network access, supplies a print host, runs both artifacts and compares diagnostics with `bun check --no-script` and `tsc --noEmit`. Each oracle gets [minimal global declarations](tests/globals.d.ts) to satisfy its noLib prerequisites. XTS loads the ambient function declaration and models the two primitive types directly.
 
 ```sh
+curl -fsSL https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.1.2.tgz -o .work/tmp/tsc.tgz
+printf '%s  %s\n' 2b7fe05be9042551561fe37c9e5e9056d2dd44682593e236246a99c45698e673 .work/tmp/tsc.tgz | sha256sum -c - &&
+  tar -xzf .work/tmp/tsc.tgz -C .work/tmp package/lib
 curl -fsSL https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-aarch64.zip -o .work/tmp/bun.zip
 printf '%s  %s\n' f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67 .work/tmp/bun.zip | sha256sum -c - &&
   unzip -qo .work/tmp/bun.zip -d .work/tmp

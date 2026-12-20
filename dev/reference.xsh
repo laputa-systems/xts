@@ -1,6 +1,8 @@
 type Artifact = {name: Str, code: Str, sourceMap: Str, sha256: Str}
 
 const bun = p".work/tmp/bun-darwin-aarch64/bun"
+const tsc = p".work/tmp/package/lib/tsc"
+exit 1 unless hash.sha256(tsc)?.hex() == "e3da09cd5f0df936cc6d15af4ec891be4cddcfe1787d4657afd576847cf45d29"
 exit 1 unless hash.sha256(bun)?.hex() == "1a41a4c12c8d5ea97ae760da50fdd914a8c912214ac12581026530f75f3a3a00"
 const root = p".work/tmp/execution"
 root.mkdir()
@@ -45,12 +47,27 @@ for {key: code, value: text} in cases {
   fp"{project}/main.ts".write_atomic(text)
   let config = fp"{project}/tsconfig.json"
   let oracle = run.capture --text --timeout=10s $bun check --no-script --project $config
+  let microsoft = run.capture --text --timeout=10s $tsc --noEmit --pretty false --project $config
   let native = run.capture --text xsh src/xts.xsh -- check $project
   if code == "valid" {
-    exit 1 unless oracle.status.ok and native.status.ok
+    exit 1 unless microsoft.status.ok and oracle.status.ok and native.status.ok
   } else {
     exit 1 unless native.status.exited_with(1) and native.stdout.trim() == code
+    exit 1 unless ! microsoft.status.ok and code in microsoft.stdout + microsoft.stderr
     exit 1 unless ! oracle.status.ok and code in oracle.stdout + oracle.stderr
   }
   print f"check {code} matched"
 }
+
+fp"{project}/main.ts".write_atomic(p"tests/relation.ts".read_text()?)
+let config = fp"{project}/tsconfig.json"
+let bun_relation = run.capture --text --timeout=10s $bun check --no-script --project $config
+let ts_relation = run.capture --text --timeout=10s $tsc --noEmit --pretty false --project $config
+exit 1 when bun_relation.status.ok or ts_relation.status.ok
+for text in [bun_relation.stdout + bun_relation.stderr, ts_relation.stdout + ts_relation.stderr] {
+  let errors = [line for line in text.split("\n") if "error TS" in line]
+  exit 1 unless errors.len() == 2 and "main.ts(9,7): error TS2322:" in errors[0] and "main.ts(10,7): error TS2322:" in errors[1]
+}
+let unsupported = run.capture --text xsh src/xts.xsh -- check $project
+exit 1 unless unsupported.status.exited_with(2) and unsupported.stdout.trim() == "unsupported"
+print "recursive source: Bun and Microsoft agree, XTS source grammar unsupported"
