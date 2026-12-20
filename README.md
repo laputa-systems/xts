@@ -74,7 +74,22 @@ On Linux arm64, set `BUN_SEMA_TS_LIB` to the Microsoft 7.1.2 declaration directo
 XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS"
 ```
 
-This compares seven small projects against the standalone Bun checker, Microsoft and both tsrs modes. The two-argument Apple silicon invocation uses interim Bun 1.5.0 and Microsoft. All seven inputs are now visible regression cases.
+This compares eleven small projects against the standalone Bun checker, Microsoft and both tsrs modes. The two-argument Apple silicon invocation uses interim Bun 1.5.0 and Microsoft. All eleven inputs are now visible regression cases.
+
+## Compare parsed recursive projects
+
+Generate the same project for each checker. Each group declares two eight-node cycles and assigns one root to the other. Use `valid` for matching payloads or `mismatch` for one incompatible leaf per group. Supported group counts are 1, 16 and 64.
+
+```sh
+project=.work/tmp/parsed-16-mismatch
+mkdir -p "$project"
+xsh bench/project.xsh -- 16 mismatch > "$project/main.ts"
+cp tests/globals.d.ts "$project"
+printf '%s\n' '{"compilerOptions":{"noLib":true},"files":["globals.d.ts","main.ts"]}' > "$project/tsconfig.json"
+xsh bench/check-project.xsh -- "$project"
+```
+
+Compare stdout byte for byte against the same reference commands as the diagnostic harness with this tsconfig. Expect 16 ordered TS2322 errors here. XTS and standalone Bun exit 1 on these errors, Microsoft and both tsrs modes exit 2. Valid projects exit 0 with empty stdout. XTS checks the generated entry directly with built-in primitive types. Reference checkers also load the minimal global declarations.
 
 ## Reproduce feasibility probes
 
