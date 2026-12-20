@@ -27,3 +27,30 @@ for name in ["main", "bundle"] {
   exit 1 unless output.trim() == "42"
   print f"oracle bun 1.5.0 {name}: 42"
 }
+
+let project = fp"{root}/check"
+project.mkdir()
+for name in ["tsconfig.json", "lib.ts", "ambient.d.ts"] {
+  fp"{project}/{name}".write_atomic(fp"tests/project/{name}".read_text()?)
+}
+fp"{project}/globals.d.ts".write_atomic(p"tests/globals.d.ts".read_text()?)
+let main = p"tests/project/main.ts".read_text()?
+let cases: Map[Str] = {
+  valid: main,
+  TS2307: main.replace("./lib", with: "./missing"),
+  TS2305: main.replace("identity", with: "absent"),
+  TS2322: main.replace("42", with: "'wrong'"),
+}
+for {key: code, value: text} in cases {
+  fp"{project}/main.ts".write_atomic(text)
+  let config = fp"{project}/tsconfig.json"
+  let oracle = run.capture --text --timeout=10s $bun check --no-script --project $config
+  let native = run.capture --text xsh src/xts.xsh -- check $project
+  if code == "valid" {
+    exit 1 unless oracle.status.ok and native.status.ok
+  } else {
+    exit 1 unless native.status.exited_with(1) and native.stdout.trim() == code
+    exit 1 unless ! oracle.status.ok and code in oracle.stdout + oracle.stderr
+  }
+  print f"check {code} matched"
+}
