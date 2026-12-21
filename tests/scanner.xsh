@@ -14,6 +14,20 @@ pure scan(text: Str) -> scanner.Cursor {
   scanner.first(model.Source(id: model.FileId(7), name: "test.ts", text:))
 }
 
+let hashbang = scan("#!/usr/bin/env bun\r\n// @ts-ignore\nconst")
+assert hashbang.kind == .Word and hashbang.text == "const" and hashbang.newline
+assert hashbang.directives.len() == 1 and hashbang.diagnostics == []
+let unicode_hashbang = scan("#!𐐀\u{2028}next")
+assert unicode_hashbang.text == "next" and unicode_hashbang.start == 9 and unicode_hashbang.newline
+let empty_hashbang = scan("#!anything")
+assert empty_hashbang.kind == .End and empty_hashbang.start == 10 and ! empty_hashbang.newline
+let late_hashbang = scan(" #!not-first")
+assert late_hashbang.text == "#!" and late_hashbang.diagnostics[0].code == "TS18026"
+assert late_hashbang.diagnostics[0].span == model.Span(start: 1, end: 3)
+let bom_hashbang = scan("\u{feff}#!not-first")
+assert bom_hashbang.text == "#!" and bom_hashbang.diagnostics[0].span == model.Span(start: 3, end: 5)
+assert scanner.scan(scan("x #!late")).diagnostics[0].code == "TS18026"
+
 for sign in ["+", "-"] {
   let operator = scan(sign + "=2")
   assert operator.kind == .Punctuation and operator.text == sign + "="
