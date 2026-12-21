@@ -11,7 +11,7 @@ host.write_atomic("globalThis.print = console.log;")
 for item in [
   {name: "cycle", expected: "13\n7\n13\n", supported: true},
   {name: "diamond", expected: "23\n23\n", supported: true},
-  {name: "effects", expected: "31\n32\n", supported: false},
+  {name: "effects", expected: "31\n32\n", supported: true},
   {name: "mutable", expected: "1\n2\n", supported: false},
 ] {
   let {name, expected, supported} = item
@@ -31,4 +31,4 @@ for item in [
     print f"{name}: original verified; bundling unsupported"
   }
 }
-print "evaluation: 2 supported comparisons, 2 unsupported controls"
+print "evaluation: 3 supported comparisons, 1 unsupported control"

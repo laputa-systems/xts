@@ -48,7 +48,7 @@ export type Variable = {binding: VariableKind, exported: Bool, targets: List[Typ
 export enum TypeClause { NamedImport, NamedExport, StarExport }
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import, SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, Constant(Call), Print, Declare(Signature), Ambient(Variable), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape) }
+export enum Kind { Identity, Import, SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }

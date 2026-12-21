@@ -107,6 +107,8 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
       if stmt.kind == .ExportInteger {
         initialized = initialized.add(f"m{index}_{slot}")
         slot += 1
+      } else if let .PrintInteger(number) = stmt.kind {
+        code += f"print({number});\n"
       } else if stmt.kind == .Print {
         guard let symbol = binding(graph, index, stmt.name) else { return LinkResult(Invalid, "") }
         return LinkResult(Unsupported, "") when symbol not in initialized
@@ -125,17 +127,13 @@ export pure link(graph: List[GraphModule], entry: Str) -> LinkResult {
 pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
   let root = module_index(graph, entry)
   return LinkResult(Invalid, "") when root < 0
-  var dependency_prints = false
   var reachable = [root]
   var cursor = 0
   while cursor < reachable.len() {
     let index = reachable[cursor]
     let module = graph[index]
     return LinkResult(Unsupported, "") when module.unsupported_effect
-    if index != root and !module.prints.is_empty() {
-      return LinkResult(Unsupported, "") when files.is_empty()
-      dependency_prints = true
-    }
+    return LinkResult(Unsupported, "") when files.is_empty() and index != root and !module.prints.is_empty()
     var locals = []
     for value in module.values {
       return LinkResult(Invalid, "") when value.name == "" or value.name in locals
@@ -148,7 +146,12 @@ pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edg
       return LinkResult(Invalid, "") when target < 0
       if target not in reachable { reachable += [target] }
     }
-    return LinkResult(Unsupported, "") when !files.is_empty() and (index == root or !module.prints.is_empty()) and "print" in locals
+    if !files.is_empty() and "print" in locals {
+      return LinkResult(Unsupported, "") when index == root or !module.prints.is_empty()
+      for stmt in files[index].statements {
+        return LinkResult(Unsupported, "") when stmt.kind is .PrintInteger(_)
+      }
+    }
     for star in module.stars {
       let target = module_index(graph, star)
       return LinkResult(Invalid, "") when target < 0
@@ -178,15 +181,14 @@ pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edg
     }
     i += 1
   }
-  if dependency_prints {
+  if !files.is_empty() {
     let result = effects(graph, files, edges)
     return result unless result.status == .Linked
     return LinkResult(Linked, code + result.code)
   }
-  let output = if files.is_empty() { "console.log" } else { "print" }
   for name in graph[root].prints {
     guard let resolved = binding(graph, root, name) else { return LinkResult(Invalid, "") }
-    code += f"{output}({resolved});\n"
+    code += f"console.log({resolved});\n"
   }
   LinkResult(Linked, code)
 }
@@ -227,6 +229,8 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
           module.exports += [Export(name: stmt.name, local:)]
         }
         module.imports += [Import(local:, module: target, name: original)]
+      } else if stmt.kind is .PrintInteger(_) {
+        continue
       } else if stmt.kind == .Print {
         module.prints += [stmt.name]
       } else {

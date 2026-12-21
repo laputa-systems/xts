@@ -468,10 +468,21 @@ export pure parse(source: model.Source) -> model.Parsed {
 
       kind = .Constant(model.Call(site:, targets:, path:))
     } else if s.text == "print" {
-      kind = .Print
       s = expect(expect(s, "print"), "(")
-      name = s.text
-      s = expect(name_token(s), ")")
+      if s.kind == .Integer and s.diagnostics.is_empty() {
+        guard let number = s.text.parse_int() else {
+          s = reject(s, false)
+          break
+        }
+        if s.text != f"{number}" { s = reject(s, false); break }
+        kind = .PrintInteger(number)
+        s = scanner.scan(s)
+      } else {
+        kind = .Print
+        name = s.text
+        s = name_token(s)
+      }
+      s = expect(s, ")")
     } else {
       s = reject(s, false)
     }

@@ -1,5 +1,6 @@
 use src.build.modules
 use src.core.model
+use src.emit.printer
 use src.parser.parser
 
 pure parsed(index: Int, name: Str, text: Str) -> model.Parsed {
@@ -49,6 +50,26 @@ edges[modules.edge_key("left.ts", "./right")] = "right.ts"
 assert modules.bundle([main, left, right], edges).status == .Invalid
 edges[modules.edge_key("right.ts", "./left")] = "left.ts"
 let linked = modules.bundle([main, left, right], edges)
+let literal_main = parsed(0, "main.ts", "import { same } from './left'; print(0); print(same);")
+let literal_left = parsed(1, "left.ts", "print(31);\nexport const same = 32;\nprint(same);")
+assert literal_left.statements[0].kind == model.PrintInteger(31)
+assert literal_left.statements[0].span == model.Span(start: 0, end: 10)
+let printed = printer.emit(literal_left, false)?
+assert printed.code == literal_left.source.text and printed.mappings == "AAAA;AACA;AACA"
+assert modules.bundle([literal_main, literal_left], edges) == modules.LinkResult(.Linked, "const m1_0 = 32;\nprint(31);\nprint(m1_0);\nprint(0);\nprint(m1_0);\n")
+let hidden = parsed(1, "left.ts", "print(31); export const print = 1; export const same = 32;")
+assert modules.bundle([literal_main, hidden], edges) == modules.LinkResult(.Unsupported, "")
+for spelling in ["01", "-1", "1.0", "0x1", "1_0", "9223372036854775808"] {
+  let rejected = parser.parse(model.Source(id: model.FileId(0), name: "main.ts", text: f"print({spelling});"))
+  assert rejected.statements.is_empty() and rejected.diagnostics.len() == 1
+  let reason = rejected.diagnostics[0]
+  assert reason.span.start == 6
+  if spelling == "01" {
+    assert reason.category == .Syntax and reason.code == "TS1121"
+  } else {
+    assert reason.category == .Unsupported and reason.code == "unsupported"
+  }
+}
 assert linked.status == .Linked
 assert linked.code == "const m1_0 = 1;\nconst m2_0 = 42;\nprint(m2_0);\nprint(m1_0);\n"
 let circular = parsed(2, "right.ts", "export { answer as same } from \"./left\";")
