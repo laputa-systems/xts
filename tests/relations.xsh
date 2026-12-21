@@ -105,4 +105,22 @@ exit 35 unless retained.hit and retained.accepted
 let invalid_width = relations.prepare(nodes, 0, 5, 3, 5)
 exit 36 unless relations.edit(invalid_width, 0, 3, 5) is Err(.InvalidIndex)
 exit 37 unless relations.check(invalid_width, 0) is Err(.InvalidIndex)
+let pairs = [
+  relations.Pair(source: 3, target: 5),
+  relations.Pair(source: 3, target: 7),
+  relations.Pair(source: 3, target: 12),
+]
+let indexed = relations.indexed(nodes, 1, pairs)
+assert relations.read(indexed, 3) is Err(.InvalidIndex)
+let indexed_failure = relations.check(indexed, 1)?
+assert !indexed_failure.accepted and !indexed_failure.hit
+let repeat = relations.check(indexed_failure.program, 1)?
+assert repeat.hit and !repeat.accepted
+let revised_pair = relations.edit(indexed_failure.program, 1, 3, 5)?
+let positive = relations.check(revised_pair, 1)?
+assert positive.accepted and !positive.hit
+assert (relations.read(indexed, 1)?).cached == null
+assert (relations.read(indexed_failure.program, 1)?).cached == false
+assert relations.read(positive.program, 2)? == relations.read(indexed, 2)?
+assert (relations.check(positive.program, 2)?).accepted
 print "relations passed"

@@ -84,29 +84,48 @@ export enum Pages { Empty, Page(Map[Assignment], Map[Pages]) }
 ## Immutable type identities belong to the same snapshot as cached decisions.
 export enum Arena { Types(List[Node]) }
 
-## Untouched symbols share the original assignment in every snapshot.
-export type Program = {arena: Arena, identity: Signature, width: Int, size: Int, initial: Assignment, pages: Pages}
+## Initial pairs have no cached decisions. Edits and cache fills live in pages.
+export enum Defaults { Repeated(Pair), Indexed(List[Pair]) }
+
+## Untouched symbols share their original type identities in every snapshot.
+export type Program = {arena: Arena, identity: Signature, width: Int, size: Int, initial: Defaults, pages: Pages}
 
 ## Initialize a program with size symbols sharing an imported identity signature.
 export pure prepare(nodes: List[Node], width: Int, size: Int, argument: Int, target: Int) -> Program {
-  let initial = Assignment(argument:, target:, cached: null)
-  Program(arena: .Types(nodes), identity: Signature([0], 0), width:, size:, initial:, pages: .Empty)
+  Program(arena: .Types(nodes), identity: Signature([0], 0), width:, size:, initial: .Repeated(Pair(source: argument, target:)), pages: .Empty)
 }
 
-pure lookup(tree: Pages, page: Int, slot: Str, initial: Assignment) -> Assignment {
+## Keep the immutable assignment pairs outside the sparse edit pages.
+export pure indexed(nodes: List[Node], width: Int, pairs: List[Pair]) -> Program {
+  Program(arena: .Types(nodes), identity: Signature([0], 0), width:, size: pairs.len(), initial: .Indexed(pairs), pages: .Empty)
+}
+
+pure lookup(tree: Pages, page: Int, slot: Str) -> Assignment? {
   if let Page(slots, children) = tree {
-    return slots.get(slot) ?? initial when page == 0
+    if page == 0 {
+      if let Ok(item) = slots.get(slot) { return item }
+      return null
+    }
     if let Ok(child) = children.get(f"{(page - 1) % fanout}") {
-      return lookup(child, (page - 1) / fanout, slot, initial)
+      return lookup(child, (page - 1) / fanout, slot)
     }
   }
-  initial
+  null
 }
 
 ## Read a symbol by its index within this snapshot.
 export pure read(program: Program, index: Int) -> Result[Assignment, Failure] {
   return Err(InvalidIndex) when index < 0 or index >= program.size or program.width <= 0
-  Ok(lookup(program.pages, index / program.width, f"{index % program.width}", program.initial))
+  let assignment = lookup(program.pages, index / program.width, f"{index % program.width}")
+  return Ok(assignment) when assignment != null
+  let pair = match program.initial {
+    Repeated(item) => item
+    Indexed(items) => {
+      guard let item = items.get(index) else { return Err(InvalidIndex) }
+      item
+    }
+  }
+  Ok(Assignment(argument: pair.source, target: pair.target, cached: null))
 }
 
 pure replace(tree: Pages, page: Int, slot: Str, assignment: Assignment) -> Pages {

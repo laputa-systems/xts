@@ -26,8 +26,8 @@ pure populate(size: Int, width: Int, page: Int, stride: Int, setup: Initializati
   .Page(slots, children)
 }
 
-exit 2 unless args.len() == 4 or args.len() == 5
-let setup = if args.len() == 5 { args[4].require(Initialization)? } else { .Uniform }
+exit 2 unless args.len() in [4, 5] or (args.len() == 6 and args[4] == "graph" and args[5] == "indexed")
+let setup = if args.len() >= 5 { args[4].require(Initialization)? } else { .Uniform }
 let size = args[0].parse_int() ?? -1
 let width = args[1].parse_int() ?? -1
 let mode = args[2].require(Pattern)?
@@ -55,8 +55,14 @@ if setup == Graph {
     }
   }
 }
-var initial = relations.prepare(nodes, width, size, 2, 4)
-if setup != Uniform { initial.pages = populate(size, width, 0, 1, setup) }
+let initial = if args.len() == 6 {
+  let pairs = [relations.Pair(source: first_object + i, target: 9 + i % 4) for i in range(size)]
+  relations.indexed(nodes, width, pairs)
+} else {
+  var prepared = relations.prepare(nodes, width, size, 2, 4)
+  if setup != Uniform { prepared.pages = populate(size, width, 0, 1, setup) }
+  prepared
+}
 var current = initial
 var hits = 0
 var misses = 0
@@ -91,7 +97,7 @@ for step in range(steps) {
   }
   exit 1 unless prior == relations.read(snapshot, index)?
   exit 1 unless independent == relations.read(current, sibling)?
-  let expected = if setup != Uniform { seed_assignment(index, setup) } else { initial.initial }
+  let expected = if setup != Uniform { seed_assignment(index, setup) } else { relations.Assignment(argument: 2, target: 4, cached: null) }
   exit 1 unless relations.read(initial, index)? == expected
 }
 

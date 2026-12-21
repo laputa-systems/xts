@@ -159,9 +159,13 @@ for size in 1000 10000; do
     .work/tmp/ref-graph "$size" 32 "$mode" 500 graph > .work/tmp/graph-expected || exit 1
     xsh bench/relations.xsh -- "$size" 32 "$mode" 500 graph > .work/tmp/graph-actual || exit 1
     cmp .work/tmp/graph-expected .work/tmp/graph-actual || exit 1
+    xsh bench/relations.xsh -- "$size" 32 "$mode" 500 graph indexed > .work/tmp/graph-actual || exit 1
+    cmp .work/tmp/graph-expected .work/tmp/graph-actual || exit 1
   done
 done
 ```
+
+The default graph seeds all pages. The `indexed` variant retains the same immutable type pairs in a list and creates pages only for edits and cache entries. Use zero steps to measure preparation separately.
 
 ## Reproduce feasibility probes
 
