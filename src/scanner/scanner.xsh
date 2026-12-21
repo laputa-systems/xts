@@ -37,7 +37,8 @@ export type Cursor = {
   template_breaks: List[Int],
 }
 
-pure scalar(text: Str, i: Int) -> Str {
+## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.
+export pure scalar(text: Str, i: Int) -> Str {
   let b = text.byte_at(i) ?? -1
   return "" when b < 0
   return text.byte_slice(i, 1) when b < 128
@@ -51,7 +52,8 @@ pure space_separator(c: Str) -> Bool {
   n in [160, 5760, 8239, 8287, 12288] or (n >= 8192 and n <= 8202)
 }
 
-pure identifier_part(c: Str, initial: Bool) -> Bool {
+## Whether a scalar may continue an identifier, or start one when initial is set.
+export pure identifier_part(c: Str, initial: Bool) -> Bool {
   let n = c.ord() ?? -1
   return true when !initial and n >= 48 and n <= 57
   return n in [36, 95] or (n >= 65 and n <= 90) or (n >= 97 and n <= 122) when n < 128
@@ -641,7 +643,7 @@ export pure re_scan_slash_token(state: Cursor) -> Cursor {
   var in_class = false
   while s.end < text.byte_len() {
     let ch = scalar(text, s.end)
-    break when line_break(ch)
+    break when ch in ["\n", "\r"]
     s.end += ch.byte_len()
     if escaped {
       escaped = false

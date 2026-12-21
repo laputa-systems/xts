@@ -1,5 +1,6 @@
 ##! Parse the supported identity program subset.
 use src.core.model
+use src.parser.regexp
 use src.scanner.scanner
 
 const reserved_words = [
@@ -2073,6 +2074,19 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
   } else if s.diagnostics.is_empty() and s.kind == .Numeric {
     value = .Scalar(.NumberLiteral(s.text))
     s = scanner.scan(s)
+  } else if s.diagnostics.is_empty() and s.text == "/" {
+    let literal = scanner.re_scan_slash_token(s)
+    s = literal
+    if literal.diagnostics.is_empty() {
+      value = .RegularExpression(literal.text)
+      let verdict = regexp.validate(literal.source.text, literal.start, literal.end)
+      if verdict.unknown {
+        s = unsupported_construct(literal, "regular expression literal")
+      } else if let problem = verdict.problem {
+        s = postpone(literal, problem.start, problem.start + problem.length, problem.code, problem.message)
+      }
+      s = scanner.scan(s)
+    }
   } else {
     if s.text == "eval" { s = reject(s, false) }
     if s.text == "." { s = fail_token(s, "TS1109", "Expression expected.") }
@@ -3151,7 +3165,7 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   return false when s.text in ["import", "class", "interface", "declare", "abstract", "enum"]
   return false when s.text in ["namespace", "module"] and after.kind in [scanner.Word, scanner.Quoted] and !after.newline
   return false when s.text == "type" and after.kind == .Word
-  s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--"]
+  s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--", "/"]
 }
 
 pure module_statement(state: scanner.Cursor, has_default: Bool) -> ModuleParsed {

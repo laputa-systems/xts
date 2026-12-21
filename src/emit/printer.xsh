@@ -467,6 +467,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .Negate(input) = value { return Ok("!" + expression_code(input)?) }
   if let .TypeOfValue(input) = value { return Ok("typeof " + expression_code(input)?) }
   if let .AwaitValue(input) = value { return Ok("await " + expression_code(input)?) }
+  if let .RegularExpression(text) = value { return Ok(text) }
   if let .Unary(operator, input) = value {
     let token = match operator {
       model.Plus => "+"
