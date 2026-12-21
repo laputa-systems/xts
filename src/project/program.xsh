@@ -159,6 +159,7 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       graph.sources[i] = file
     }
     for stmt in file.statements {
+      continue when stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientInterface(_)
       if stmt.kind is .TypeOnly(_) {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Type-only binding resolution is unsupported"))
       }
