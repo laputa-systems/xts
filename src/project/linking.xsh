@@ -7,6 +7,9 @@ use src.project.exports
 ## The bundled module, or the diagnostics that stop it. A problem the linker names is Unsupported; a syntax error in a linked module keeps its own diagnostics.
 export type Linked = {diagnostics: List[model.Diagnostic], code: Str}
 
+## How the bundle is wrapped. An Esm bundle exports what the entry exports. An Iife bundle is one arrow function called at once, the form of bun build --format=iife without minify: it keeps no exports and no package imports, and its entry may be a script.
+export enum Format { Esm, Iife }
+
 type Target = {module: Str, local: Str, written: Bool}
 type Built = {table: Map[Target], names: List[Str]}
 type Made = {built: Built, bound: Map[Target], problem: Str}
@@ -93,7 +96,7 @@ pure live_edges(project: exports.Project, name: Str, free: Set[Str]) -> Edges {
   Edges(targets:, problem: "")
 }
 
-pure visit(project: exports.Project, name: Str, walk: Walk) -> Walk {
+pure visit(project: exports.Project, name: Str, walk: Walk, script_entry: Str) -> Walk {
   var state = walk
   return state when state.problem != "" or state.syntax != "" or name in state.done
   if name in state.active {
@@ -105,7 +108,7 @@ pure visit(project: exports.Project, name: Str, walk: Walk) -> Walk {
     state.syntax = name
     return state
   }
-  if !printer.has_module_syntax(file) {
+  if !printer.has_module_syntax(file) and name != script_entry {
     state.problem = f"{name} is a script, not a library module"
     return state
   }
@@ -119,7 +122,7 @@ pure visit(project: exports.Project, name: Str, walk: Walk) -> Walk {
     return state
   }
   state.active += [name]
-  for target in edges.targets { state = visit(project, target, state) }
+  for target in edges.targets { state = visit(project, target, state, script_entry) }
   return state when state.problem != "" or state.syntax != ""
   state.active = [item for item in state.active if item != name]
   state.done = state.done.add(name)
@@ -206,11 +209,11 @@ pure build(project: exports.Project, name: Str, free: Set[Str], tables: Map[Buil
 }
 
 ## Each module the entry reaches through imports that survive emit is emitted without its import and export syntax, in dependency order, so the bundle runs the modules in the order the imports did. The entry keeps its own exports, and what it re-exports becomes one export clause naming the bindings. Cycles, default exports, renamed and namespace bindings, two top-level names that collide, and a name that one module reads and another declares without an import are Unsupported.
-export pure link(files: Map[Str], entry: Str) -> Linked {
+export pure link(files: Map[Str], entry: Str, format: Format) -> Linked {
   let sources = discover(files, entry)
   return stopped(f"{entry} is not a source of the project") when entry not in sources
   let project = exports.Project(sources:)
-  let walk = visit(project, entry, Walk(order: [], done: set.empty(), active: [], problem: "", syntax: ""))
+  let walk = visit(project, entry, Walk(order: [], done: set.empty(), active: [], problem: "", syntax: ""), if format == .Iife { entry } else { "" })
   return stopped(walk.problem) when walk.problem != ""
   return Linked(diagnostics: sources[walk.syntax].diagnostics, code: "") when walk.syntax != ""
   var tables: Map[Built] = {}
@@ -241,6 +244,7 @@ export pure link(files: Map[Str], entry: Str) -> Linked {
   for name in walk.order {
     let file = sources[name]
     return stopped(f"{name} has a top-level await, which the modules beside it do not wait for") when file.module_await and name != entry
+    return stopped(f"{name} has a top-level await, which an iife cannot hold") when file.module_await and format == .Iife
     return stopped(f"{name} imports a package after an earlier module has run code, and the bundle imports packages first") when ran and imports_package(file, frees[name])
     ran = true when runs_code(file)
     for read in frees[name] {
@@ -264,6 +268,11 @@ export pure link(files: Map[Str], entry: Str) -> Linked {
     }
   }
   let surface = tables[entry]
+  if format == .Iife {
+    return stopped(f"{entry} exports {surface.names[0]}, which an iife cannot keep") unless surface.names.is_empty()
+    return stopped(f"{entry} or a module it reaches imports a package, which an iife cannot hold") unless imports.is_empty()
+    return Linked(diagnostics: [], code: "(() => {\n" + bodies.join("\n") + "\n})();")
+  }
   let clause = collect {
     for exported in surface.names {
       let target = surface.table[exported]

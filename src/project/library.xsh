@@ -54,13 +54,13 @@ export pure transpile(files: Map[Str], names: List[Str]) -> Outcome {
   Outcome(diagnostics: [], units:)
 }
 
-## A library entry that imports only packages is emitted alone, with its package imports kept. One that imports or re-exports local modules is linked with them into one module (see linking.link), and anything the linker cannot follow is Unsupported.
-export pure bundle(files: Map[Str], entry: Str) -> Outcome {
+## A library entry that imports only packages is emitted alone as a module, with its package imports kept. One that imports or re-exports local modules, or any entry bundled as an iife, is linked with them into one bundle (see linking.link), and anything the linker cannot follow is Unsupported.
+export pure bundle(files: Map[Str], entry: Str, format: linking.Format) -> Outcome {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: entry, text: files.get(entry) ?? ""))
   let local = [stmt for stmt in parsed.statements if linking.relative(stmt.specifier)]
-  return transpile(files, [entry]) when local.is_empty()
+  return transpile(files, [entry]) when local.is_empty() and format == .Esm
   return unsupported(parsed.source.id, "Expected a TypeScript source inside the project") when !contained(entry) or !entry.ends_with(".ts") or entry.ends_with(".d.ts")
-  let linked = linking.link(files, entry)
+  let linked = linking.link(files, entry, format)
   return failed(linked.diagnostics) unless linked.diagnostics.is_empty()
   Outcome(diagnostics: [], units: [Emitted(name: entry.byte_slice(0, entry.byte_len() - 3), output: printer.Output(code: linked.code, mappings: ""))])
 }

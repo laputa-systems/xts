@@ -109,6 +109,8 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
     return .Value
   }
   if let .AmbientVariable(_, exported) = kind { return if exported and stmt.name == name { .Value } else { .Absent } }
+  if let .Ambient(variable) = kind { return if variable.exported { .Unknown } else { .Absent } }
+  return .Absent when kind == .AmbientGlobal
   if kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportMemberCall(_, _) or kind is .ExportConstruction(_, _) or kind is .ExportLet(_) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind == .Identity {
     return if stmt.name == name { .Value } else { .Absent }
   }
