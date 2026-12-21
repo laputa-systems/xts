@@ -80,9 +80,10 @@ XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS" -
 XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS" --oracle4
 XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS" --diagmore
 XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS" --projectsuite
+XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS" --unicode
 ```
 
-The default invocation compares sixteen small projects against the standalone Bun checker, Microsoft and both tsrs modes. The two-argument Apple silicon invocation uses interim Bun 1.5.0 and Microsoft. These include typed number exports, aliased missing members and a library diagnostic. Each of `--holdout2` and `--holdout3` compares five additional cases and exits nonzero on unsupported input or mismatch. The `--oracle4` suite adds six property diagnostics. `--diagmore` adds five recursive and union cases. `--projectsuite` adds five import and declaration collisions. All 42 cases are now visible regressions.
+The default invocation compares sixteen small projects against the standalone Bun checker, Microsoft and both tsrs modes. The two-argument Apple silicon invocation uses interim Bun 1.5.0 and Microsoft. These include typed number exports, aliased missing members and a library diagnostic. Each of `--holdout2` and `--holdout3` compares five additional cases and exits nonzero on unsupported input or mismatch. The `--oracle4` suite adds six property diagnostics. `--diagmore` adds five recursive and union cases. `--projectsuite` adds five import and declaration collisions. `--unicode` checks five identifier and diagnostic span cases. All 47 cases are now visible regressions.
 
 ## Measure declaration syntax coverage
 
