@@ -153,4 +153,12 @@ assert out_of_range.diagnostics[0].code == "TS1198" and out_of_range.diagnostics
 assert scanner.cook_template(scan("`\\u{ab!`"), tagged: false).diagnostics[0].code == "TS1199"
 assert scanner.cook_template(scan("`\\u{}`"), tagged: true) == scanner.TemplateValue(null, [])
 assert scan("`a\\").diagnostics[0].code == "TS1126"
+let prefix = scan(" \t\r\nAlpha12\\u0030β\\u{30} // @ts-ignore\n  'after'")
+assert prefix.start == 4 and prefix.newline and prefix.text == "Alpha120β0"
+let quoted = scanner.scan(prefix)
+assert quoted.text == "'after'" and quoted.newline and quoted.directives.len() == 1
+let trailing = scanner.scan(scan("abc  \r\n  "))
+assert trailing.kind == .End and trailing.newline and trailing.start == 9 and trailing.end == 9
+let invalid_suffix = scan("ab12\\u0021")
+assert invalid_suffix.text == "ab12" and scanner.scan(invalid_suffix).text == "\\"
 print "scanner tests passed"
