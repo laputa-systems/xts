@@ -297,7 +297,7 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
           module.exports += [Export(name: stmt.name, local:)]
         }
         module.imports += [Import(local:, module: target, name: original)]
-      } else if stmt.kind is .PrintInteger(_) or stmt.kind is .Invoke(_) or stmt.kind == .SideEffectImport {
+      } else if stmt.kind is .PrintInteger(_) or stmt.kind is .Invoke(_) or stmt.kind == .SideEffectImport or stmt.kind == .ModuleMarker {
         continue
       } else if stmt.kind == .Print {
         module.prints += [stmt.name]

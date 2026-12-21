@@ -187,4 +187,9 @@ assert modules.bundle([mutable_entry, bare_bridge, state], edges) == modules.Lin
 let early_call = parsed(2, "right.ts", "import { change } from './left'; change();")
 let delayed = parsed(1, "left.ts", "import './right'; export let value = 1; export function change() { value += 1; }")
 assert modules.bundle([bare_entry, delayed, early_call], edges) == modules.LinkResult(.Unsupported, "")
+let late_bare = parsed(0, "main.ts", "print(3); import './right'; import './left'; import './right';")
+let marked = parsed(1, "left.ts", "export {}; print(1);")
+assert modules.bundle([late_bare, marked, bare_right], edges) == modules.LinkResult(.Linked, "print(2);\nprint(1);\nprint(3);\n")
+let missing_export = parsed(0, "main.ts", "print(x); import { x } from './left';")
+assert modules.bundle([missing_export, marked], edges) == modules.LinkResult(.Invalid, "")
 print "module graph tests passed"
