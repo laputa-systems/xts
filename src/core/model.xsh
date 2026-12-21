@@ -154,16 +154,17 @@ export type FunctionBody = {actions: List[FunctionAction], returned: Str, assert
 ## An empty array initializer allocates a fresh array on each assignment.
 export enum AssignedLiteral { EmptyArray, Boolean(Bool), Integer(Int) }
 
-## Ordered writes in a block-bodied arrow.
+## A property assignment in a function or arrow block.
 export type PropertyWrite = {receiver: Str, member: Str, value: AssignedLiteral}
 
-## A concise call returns its result implicitly.
-export enum ArrowBody { Writes(List[PropertyWrite]), MemberCall(Str, Str, List[Str]) }
+## Binary operators admitted by the source expression parser.
+export enum BinaryOperator { LogicalOr, LogicalAnd, StrictEqual, NotEqual, StrictNotEqual, InstanceOf }
 
 ## A shorthand property reads the binding with the same name.
 export enum ValueExpression {
   ReadName(Str), Negate(ValueExpression), TypeOfValue(ValueExpression),
-  StrictEqual(ValueExpression, ValueExpression), InstanceOf(ValueExpression, ValueExpression),
+  Scalar(LiteralType), PropertyAccess(ValueExpression, Str), ParenthesizedValue(ValueExpression),
+  Binary(ValueExpression, BinaryOperator, ValueExpression), Write(PropertyWrite),
   Shorthand(Str), Construct(Str, List[ValueExpression]), CallMember(Str, Str, List[ValueExpression]),
 }
 
@@ -172,6 +173,9 @@ export enum FunctionStatement {
   Conditional(ValueExpression, List[FunctionStatement]), ReturnValue(ValueExpression),
   ThrowValue(ValueExpression), Evaluate(ValueExpression),
 }
+
+## A concise call returns its result implicitly.
+export enum ArrowBody { ArrowBlock(List[FunctionStatement]), MemberCall(Str, Str, List[Str]) }
 
 ## Statement forms accepted by the shared frontend.
 export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger(Span), ExportString(Span), ExportLet(Int), LocalArrow(List[Parameter], ArrowBody), ExportConstruction(List[Str], List[SignatureType]), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke(Int?), IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration), TemplateInterface(InterfaceTemplate), ExportFunction(Signature, FunctionBody), Overload(Signature), Implementation(List[Parameter], SignatureType?, List[FunctionStatement]) }

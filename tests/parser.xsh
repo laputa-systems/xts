@@ -37,6 +37,26 @@ for invalid in [
   let rejected = parse("let handler = " + invalid)
   assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty(), invalid
 }
+let spy_on = p"tests/external/tinyspy/src/spyOn.ts".read_text()?
+let prefix = parse(spy_on.split("export function internalSpyOn")[0])
+assert prefix.diagnostics.is_empty()
+let prefix_js = printer.emit(prefix, false)?
+assert prefix_js.code == """let getDescriptor = (obj, method) => Object.getOwnPropertyDescriptor(obj, method);
+let prototype = (fn, val) => { if (val != null && typeof val === 'function' && val.prototype != null) { Object.setPrototypeOf(fn.prototype, val.prototype); } };"""
+let precedence_example = parse("export function ready(a: any, b: any, c: any) { return a || b && c.tag !== null }")
+assert precedence_example.diagnostics.is_empty()
+if let .Implementation(_, _, body) = precedence_example.statements[0].kind {
+  let test = model.Binary(.PropertyAccess(.ReadName("c"), "tag"), .StrictNotEqual, .Scalar(.NullLiteral))
+  assert body == [model.ReturnValue(.Binary(.ReadName("a"), .LogicalOr, .Binary(.ReadName("b"), .LogicalAnd, test)))]
+} else { exit 1 }
+let grouped = parse("import { sink, Item, fallback } from './lib'; let call = (item: Item) => { if ((item || fallback) && !item.done) { sink.use(item.data.key) } }")
+assert printer.emit(grouped, false)?.code == """import { sink } from "./lib.js";
+import { fallback } from "./lib.js";
+let call = (item) => { if ((item || fallback) && !item.done) { sink.use(item.data.key); } };"""
+for bad_test in ["a & & b", "a |/**/| b", "a ! = b", "a = == b", "a &&", "a || (b", "a.", "a?.b", "!"] {
+  let failure = parse("let check = (a: any, b: any) => { if (" + bad_test + ") { a.run(b) } }")
+  assert failure.statements.is_empty() and !failure.diagnostics.is_empty(), bad_test
+}
 let template_alias = declaration_file(r"""type Key = `a\n${A | B}:${C}!`; type Fixed = `done`""")
 assert template_alias.diagnostics.is_empty() and template_alias.statements.len() == 2
 if let .TypeAlias(alias) = template_alias.statements[0].kind {
