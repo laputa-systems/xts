@@ -25,6 +25,7 @@ export type Cursor = {
   directives: List[model.Span],
   deferred: List[model.Diagnostic],
   function_depth: Int,
+  module_level: Bool,
   loop_depth: Int,
   labels: List[Str],
   loop_labels: List[Str],
@@ -614,7 +615,7 @@ export pure drain(state: Cursor) -> Cursor {
 
 ## Return the first significant token or EOF.
 export pure first(source: model.Source) -> Cursor {
-  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: []))
+  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: []))
 }
 
 ## In expression context a single type closer may begin a shift or comparison.

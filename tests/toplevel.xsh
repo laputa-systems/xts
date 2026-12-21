@@ -57,6 +57,23 @@ for row in [
   Row(source: "import * as ns from './x';\nexport { y } from './z';", code: "export { y } from \"./z.js\";"),
   Row(source: "import { a } from './x';\nconst MAX = a.b;\nfunction f() { return MAX; }\nexport { f };", code: "import { a } from \"./x.js\";\nconst MAX = a.b;\nfunction f() { return MAX; }\nexport { f };"),
   Row(source: "const x = 1;\nlet y = 2\nexport const z = x + y", code: "const x = 1;\nlet y = 2;\nexport const z = x + y;"),
+  Row(source: "f()\n(g)()\nexport {};", code: "f()(g)();\nexport {};"),
+  Row(source: "f(1)\n[0].x = 1\nexport {};", code: "f(1)[0].x = 1;\nexport {};"),
+  Row(source: "f(1)\n(g)\n(x)\nexport {};", code: "f(1)(g)(x);\nexport {};"),
+  Row(source: "print(x)\n(foo)()\nexport {};", code: "print(x)(foo)();\nexport {};"),
+  Row(source: "f(1);\n(g)();\nexport {};", code: "f(1);\n(g)();\nexport {};"),
+  Row(source: "const q = f\n(g)()\nexport {};", code: "const q = f(g)();\nexport {};"),
+  Row(source: "export const id = api.make('id')\n[0].x = 1", code: "export const id = api.make('id')[0].x = 1;"),
+  Row(source: "export let t = new Map()\n(foo)()", code: "export let t = new Map()(foo)();"),
+  Row(source: "import a from './x';\nfoo();", code: "foo();\nexport {};"),
+  Row(source: "import * as ns from './x';\nfoo();", code: "foo();\nexport {};"),
+  Row(source: "const a = 1;\nexport type { a };", code: "const a = 1;\nexport {};"),
+  Row(source: "const a = 1;\nexport { type a };", code: "const a = 1;\nexport {};"),
+  Row(source: "export {};\nconst x = [1];", code: "const x = [1];\nexport {};"),
+  Row(source: "export {};\nexport const a = 1;", code: "export const a = 1;"),
+  Row(source: "import './a';\nexport {};\nconst x = [1];", code: "import \"./a\";\nconst x = [1];"),
+  Row(source: "import type { I } from './x';\nconst I = [1];\nexport {};", code: "const I = [1];\nexport {};"),
+  Row(source: "const f = (x: number) => { return x; };\nexport { f };", code: "const f = (x) => { return x; };\nexport { f };"),
 ] {
   assert emitted(row.source) == row.code, row.source
 }
@@ -130,6 +147,32 @@ for source in [
   "export default 1;\nexport default 2;",
   "export { default };",
   "x\n++\ny\nexport {};",
+  "export const a = 1\n[1].forEach(f)",
+  "export let n = 1\n[n].forEach(f)",
+  "f(1)\n`t`.x()\nexport {};",
+  "let a = [1];\nexport const a = 1;",
+  "var a = [1];\nexport const a = 1;",
+  "export const a = 1;\nlet a = [1];",
+  "export const a = 1;\nfunction a() {}",
+  "export const a = 1;\nexport const a = 2;",
+  "function f() {}\nexport const f = 1;",
+  "var a = 1;\nexport var a = 2;",
+  "export let a = 1;\nvar a = 1;",
+  "export class C {}\nclass C {}",
+  "class C {}\nexport const C = 1;",
+  "function f() {}\nexport function f() {}",
+  "export const a = 1;\nfunction f() {}\nfunction f() {}",
+  "import a from './x';\nimport a from './y';\nexport {};",
+  "import a, * as a from './x';\nexport {};",
+  "import * as n from './x';\nimport * as n from './y';\nexport {};",
+  "import d from './x';\nimport { a as d } from './y';\nexport {};",
+  "import type { a } from './x';\nimport a from './y';\nexport {};",
+  "import d from './x';\nlet d = [1];\nexport {};",
+  "import * as d from './x';\nvar d = [1];\nexport {};",
+  "let = 1;\nexport {};",
+  "let;\nexport {};",
+  "let.x = 1;\nexport {};",
+  "let(1);\nexport {};",
 ] {
   let failure = first_error(source)
   assert failure.category == .Unsupported or failure.category == .Semantic, source
@@ -147,6 +190,9 @@ for row in [
   Rejection(source: "function arguments() {}\nexport {};", code: "TS1215", column: 10),
   Rejection(source: "const [eval] = x;\nexport {};", code: "TS1215", column: 8),
   Rejection(source: "export function", code: "TS1003", column: 16),
+  Rejection(source: "return 1;", code: "TS1108", column: 1),
+  Rejection(source: "export const a = 1;\nreturn;", code: "TS1108", column: 21),
+  Rejection(source: "export {};\nif (x) { return 1; }", code: "TS1108", column: 21),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -164,5 +210,8 @@ for source in [
   assert failure.category == .Unsupported, source
   assert parse(source).statements.is_empty(), source
 }
+
+let marked = printer.emit(parse("import a from './x';\nfoo();"), false)?
+assert marked.code == "foo();\nexport {};" and marked.mappings.split(";").len() == 2
 
 print "toplevel tests passed"

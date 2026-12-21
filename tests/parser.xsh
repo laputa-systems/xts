@@ -9,7 +9,7 @@ const default_source = "export default function collect<T>(all?: Map<string, T>)
 const nested = "export function sweep() { for (const x of rows) { for (var item of x) { item.default(); } x.done(); } }"
 const template_source = "export interface Pair<K extends Key = Text, V = Value> extends Map<K, V>, View<K> { key: K; value: V }"
 const class_text = "export declare class C<T, U> { private p; value: T\nother: NS.Box<U> }"
-const source = "export function identity<T>(x: T): T { return x; }\nimport { identity } from \"./lib\";\nconst result: number = identity(42);\nprint(result);\ndeclare function print(x: number): void;"
+const source = "export function identify<T>(x: T): T { return x; }\nimport { identity } from \"./lib\";\nconst result: number = identity(42);\nprint(result);\ndeclare function print(x: number): void;"
 const signature_text = "import type { App } from 'kit'; export declare function plugin<T, U>(x: T, options?: U): Legacy.App<{ docs: T }, U>; export declare function make(): Legacy.Options;"
 
 pure parse(text: Str) -> model.Parsed {
@@ -101,7 +101,8 @@ let prefix = parse(spy_on.split("export function internalSpyOn")[0])
 assert prefix.diagnostics.is_empty()
 let prefix_js = printer.emit(prefix, false)?
 assert prefix_js.code == """let getDescriptor = (obj, method) => Object.getOwnPropertyDescriptor(obj, method);
-let prototype = (fn, val) => { if (val != null && typeof val === 'function' && val.prototype != null) { Object.setPrototypeOf(fn.prototype, val.prototype); } };"""
+let prototype = (fn, val) => { if (val != null && typeof val === 'function' && val.prototype != null) { Object.setPrototypeOf(fn.prototype, val.prototype); } };
+export {};"""
 let precedence_example = parse("export function ready(a: any, b: any, c: any) { return a || b && c.tag !== null }")
 assert precedence_example.diagnostics.is_empty()
 if let .Implementation(fn) = precedence_example.statements[0].kind {
@@ -227,7 +228,7 @@ assert parsed.statements.len() == 5
 assert parsed.statements[0] == model.Statement(
   kind: .Identity,
   span: model.Span(start: 0, end: 50),
-  name: "identity",
+  name: "identify",
   annotation: "T",
   value: "x",
   specifier: "",
@@ -464,13 +465,14 @@ assert effects.statements[2].kind == .ModuleMarker and effects.statements[2].spe
 for malformed in ["export 'side';", "import './x' from './y';", "export {,};"] {
   assert ! parse(malformed).diagnostics.is_empty()
 }
-let mixed = parse("import { type Node as N, type as alias, type as, type as as, type as as last } from './lib';")
-assert mixed.diagnostics.is_empty() and mixed.statements.len() == 5
+let mixed = parse("import { type Node as N, type as alias, type as, type as as last } from './lib';")
+assert mixed.diagnostics.is_empty() and mixed.statements.len() == 4
+let keyword_alias = parse("import { type as as } from './lib';")
+assert keyword_alias.diagnostics.is_empty() and keyword_alias.statements.len() == 1 and keyword_alias.statements[0].kind is .Import(_) and keyword_alias.statements[0].name == "as"
 assert mixed.statements[0].kind == .TypeOnly(.NamedImport) and mixed.statements[0].name == "N" and mixed.statements[0].value == "Node"
 assert mixed.statements[1].kind is .Import(_) and mixed.statements[1].value == "type" and mixed.statements[1].name == "alias"
 assert mixed.statements[2].kind == .TypeOnly(.NamedImport) and mixed.statements[2].name == "as"
-assert mixed.statements[3].kind is .Import(_) and mixed.statements[3].name == "as"
-assert mixed.statements[4].kind == .TypeOnly(.NamedImport) and mixed.statements[4].value == "as" and mixed.statements[4].name == "last"
+assert mixed.statements[3].kind == .TypeOnly(.NamedImport) and mixed.statements[3].value == "as" and mixed.statements[3].name == "last"
 let types = parse("export type { X as A, Y } from 'one'; export { type Z, type as t } from 'two'; export type * from 'three';")
 assert types.statements[0].kind == .TypeOnly(.NamedExport) and types.statements[0].name == "A"
 assert types.statements[1].kind == .TypeOnly(.NamedExport) and types.statements[2].kind == .TypeOnly(.NamedExport)
@@ -570,8 +572,8 @@ if let .TypeAlias(alias) = makers.statements[0].kind {
   assert alias.target == .IndexedAccess(.MappedType("K", .KeyOf(item), choice), .KeyOf(item))
 } else { exit 1 }
 assert printer.emit(makers, false)? == printer.Output(code: "export const count = 1;", mappings: "AACA")
-assert printer.emit(parse(alias_source), false)? == printer.Output(code: "", mappings: "")
-assert printer.emit(parse(alias_source + "\nexport {};"), false)? == printer.Output(code: "export {};", mappings: "AACA")
+assert printer.emit(parse(alias_source), false)? == printer.Output(code: "export {};", mappings: "AAAyG")
+assert printer.emit(parse(alias_source + "\nexport {};"), false)? == printer.Output(code: "export {};", mappings: "AACU")
 let generic_constructor = parse("type Maker = new <A>(input: A) => Box<A>")
 if let .TypeAlias(alias) = generic_constructor.statements[0].kind {
   let parameter = model.TypeParameter(name: "A", constraint: null, fallback: null)

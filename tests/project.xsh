@@ -366,7 +366,7 @@ assert missing_bare.diagnostics[0].code == "TS2307" and missing_bare.bundle == "
 const effects: Map[Str] = {"main.ts": "import './first.js'; import 'second'; export {};"}
 let emitted_effects = program.compile(effects, .Emit)
 assert emitted_effects.diagnostics.is_empty()
-assert emitted_effects.artifacts[0].output.code == "import \"./first.js\";\nimport \"second\";\nexport {};"
+assert emitted_effects.artifacts[0].output.code == "import \"./first.js\";\nimport \"second\";"
 for op in [program.Bundle, program.CheckedEmit] {
   let blocked = program.compile(effects, op)
   assert blocked.diagnostics[0].category == .Unsupported and blocked.bundle == "" and blocked.artifacts.is_empty()
