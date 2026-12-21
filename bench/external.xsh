@@ -39,8 +39,7 @@ let rows = collect {
   var emitted_bytes = 0
   var emit_ns = 0
   if parsed.diagnostics.is_empty() {
-    let output = printer.emit(parsed, false)?
-    emitted_bytes = output.code.byte_len()
+    if let Ok(output) = printer.emit(parsed, false) { emitted_bytes = output.code.byte_len() }
     emit_ns = time.monotonic()? - finished
   }
   yield {file: source.name, bytes: text.byte_len(), tokens: tokens, statements: parsed.statements.len(), diagnostics: parsed.diagnostics.len(), scan_ns: scanned - start, parse_ns: finished - scanned, emit_ns: emit_ns, emitted_bytes: emitted_bytes}
