@@ -105,6 +105,16 @@ let fixtures = [
     portable: true,
   ),
   Fixture(
+    name: "numbers",
+    directory: "dev/external/runtime/numbers",
+    files: ["numbers"],
+    digests: ["a219b702e6c0abebc30c37f8a192e73f13e544b87df5d1ebf939b172d903f905"],
+    probe: "dev/external/runtime/numbers.js",
+    expected: "dev/external/runtime/numbers.expected",
+    control: Corruption(file: "numbers", from: "0o17", to: "0o16"),
+    portable: true,
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],
