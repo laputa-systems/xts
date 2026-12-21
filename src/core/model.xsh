@@ -121,7 +121,8 @@ export enum InterfaceMember {
   MethodSignature(Str, Signature),
   CallSignature(Signature),
   ConstructSignature(Signature),
-  ComputedMethod(Str, Str, Signature),
+  ComputedMethod(List[Str], Bool, Signature),
+  ComputedProperty(List[Str], Bool, SignatureType),
 }
 
 ## Declaration-file interfaces with heritage or non-required members are syntax only.

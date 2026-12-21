@@ -367,7 +367,15 @@ if let .AmbientInterface(derived) = environments.statements[1].kind {
   assert ! derived.exported and derived.members.is_empty()
   assert derived.bases == [model.TypeRef(name: "ProcessEnv", argument: ""), model.TypeRef(name: "RequiredEnv", argument: "")]
 } else { exit 1 }
-for invalid in ["extends {}", "extends A,,B {}", "{ x?: }", "{ [k: string: number }", "{ [k: string]: number | }", "{ [k]: number }"] {
+let computed_fields = declaration_file("interface Values { [S]: A; [N.k]?: B }")
+assert computed_fields.diagnostics.is_empty()
+if let .AmbientInterface(values) = computed_fields.statements[0].kind {
+  assert values.members == [
+    model.ComputedProperty(["S"], false, .NamedType(["A"], [])),
+    model.ComputedProperty(["N", "k"], true, .NamedType(["B"], [])),
+  ]
+} else { exit 1 }
+for invalid in ["extends {}", "extends A,,B {}", "{ x?: }", "{ [k: string: number }", "{ [k: string]: number | }", "{ [k]: }", "{ [k.]: number }", "{ [k + a]: number }"] {
   let bad_env = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad " + invalid))
   assert bad_env.statements.is_empty() and bad_env.diagnostics[0].category == .Unsupported
 }
@@ -688,7 +696,7 @@ if let .AmbientInterface(api) = objects.statements[3].kind {
   assert api.members == [
     model.MethodSignature("read", read),
     model.TypedProperty("mod", true, .TypeOfImport("'./other'")),
-    model.ComputedMethod("Symbol", "iterator", iterator),
+    model.ComputedMethod(["Symbol", "iterator"], false, iterator),
   ]
 } else { exit 1 }
 assert printer.emit(objects, false) is Err(.Unsupported)

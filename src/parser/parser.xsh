@@ -241,17 +241,32 @@ pure object_members(state: scanner.Cursor, depth: Int) -> ObjectMembers {
         s = expect(s, "[")
         let name = s.text
         s = name_token(s)
-        if s.text == "." {
-          s = expect(s, ".")
-          let member = s.text
-          let method = function_signature(expect(name_token(s), "]"), false, depth: depth + 1)
-          yield .ComputedMethod(name, member, method.signature)
-          s = method.cursor
-        } else {
+        if s.text == ":" {
           let key = reference(expect(s, ":"))
           let result = annotation_list(expect(expect(key.cursor, "]"), ":"))
           yield .IndexMember(model.IndexSignature(name:, key: key.ref, targets: result.targets))
           s = result.cursor
+        } else {
+          let path = collect {
+            yield name
+            while s.diagnostics.is_empty() and s.text == "." {
+              s = expect(s, ".")
+              yield s.text
+              s = name_token(s)
+            }
+          }
+          s = expect(s, "]")
+          let optional = s.text == "?"
+          if optional { s = expect(s, "?") }
+          if s.text in ["(", "<"] {
+            let method = function_signature(s, false, depth: depth + 1)
+            yield .ComputedMethod(path, optional, method.signature)
+            s = method.cursor
+          } else {
+            let target = signature_type(expect(s, ":"), depth + 1)
+            yield .ComputedProperty(path, optional, target.target)
+            s = target.cursor
+          }
         }
       } else {
         let name = s.text
