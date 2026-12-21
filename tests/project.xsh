@@ -58,6 +58,13 @@ exit 1 unless result.diagnostics == [] and result.artifacts[0].output.mappings =
 exit 1 unless result.artifacts[1].output.code == "export function identity(x) { return x; }"
 exit 1 unless linked.bundle == "function identity(x) { return x; }\nconst result = identity(42);\nprint(result);"
 let main = files.get("main.ts")?
+var checked_source = files
+checked_source["main.ts"] = main + "\ntype Factory = new () => any;"
+for checked_mode in [program.Check, program.CheckedEmit, program.CheckedBundle] {
+  let unsupported = program.compile(checked_source, checked_mode)
+  assert unsupported.artifacts.is_empty() and unsupported.bundle == "" and unsupported.diagnostics[0].category == .Unsupported
+  assert unsupported.diagnostics[0].span.start == main.byte_len() + 1
+}
 var aliases = files
 aliases["main.ts"] = "import { identity as left, copy as right } from './lib'; const a: number = left(1); const b: number = right(42); print(b);"
 aliases["lib.ts"] = files.get("lib.ts")? + "export function copy<T>(n: T): T { return n; }"
@@ -218,4 +225,15 @@ assert erased_js.artifacts[1].output.code == "export const type = 42;"
 let erased_bundle = program.compile(erased, .Bundle)
 assert erased_bundle.diagnostics.is_empty() and erased_bundle.bundle == "const m1_0 = 42;\nprint(m1_0);\n"
 assert program.compile(erased, .CheckedBundle).diagnostics[0].category == .Unsupported
+let with_alias: Map[Str] = {
+  "main.ts": "type Factory = new (...args: any[]) => any;\nimport { answer } from './lib';\nprint(answer);",
+  "lib.ts": "export type Value = number;\nexport const answer = 42;",
+  "tsconfig.json": erased.get("tsconfig.json")?,
+}
+let alias_output = program.compile(with_alias, .Emit)
+assert alias_output.diagnostics.is_empty()
+assert alias_output.artifacts[0].output.code == "import { answer } from \"./lib.js\";\nprint(answer);"
+assert alias_output.artifacts[0].output.mappings == "AACA;AACA"
+assert alias_output.artifacts[1].output.code == "export const answer = 42;"
+assert program.compile(with_alias, .Bundle) == erased_bundle
 print "project passed"
