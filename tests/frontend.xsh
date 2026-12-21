@@ -368,6 +368,10 @@ assert parse(shell("return { m: () => new.target }")).diagnostics.is_empty()
 assert emitted(shell("return function () { return new.target }")) == "export default function host() { return function() { return new.target; }; }"
 assert emitted(shell("function g() { return () => new.target } return g")) == "export default function host() { function g() { return () => new.target; } return g; }"
 assert parse("export function f() { return new.target }").diagnostics.is_empty()
+assert emitted("export class C { constructor() { const t = new.target; } }") == "export class C { constructor() { const t = new.target; } }"
+assert emitted("export const k = class { constructor() { const f = () => new.target; } };") == "export const k = class { constructor() { const f = () => new.target; } };"
+assert first_error("export class E { m() { return new.target; } }").code == "TS17013"
+assert first_error("export class F { x = new.target; }").code == "TS17013"
 for arrow in [
   "return a || x => x", "return !x => 1", "return typeof x => 1", "return typeof (x) => 1", "return a && (x) => 1", "return a === x => 1",
   "return x => {}(1)", "return x => {}.y", "return (x) => {}[0]", "return (x) => {} || a", "return (x) => {} as any", "return x => 1 ? 2",
