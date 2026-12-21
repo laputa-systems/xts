@@ -193,9 +193,12 @@ pure source_interface(state: scanner.Cursor, exported: Bool, name: Str, annotati
   if annotation == "" and (s.text == "(" or s.text == "<" or s.text == "new") {
     return ambient_interface(state, exported)
   }
+  var named = []
   let properties = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
       let field = s.text
+      if annotation == "" and field in named { s = reject(s, false); break }
+      named += [field]
       s = name_token(s)
       return ambient_interface(state, exported) when annotation == "" and s.text == "?"
       let target = reference(expect(s, ":"))
@@ -373,6 +376,48 @@ pure index_targets(target: model.SignatureType) -> List[model.TypeRef]? {
   refs
 }
 
+pure union_key_error(types: List[model.SignatureType]) -> Str {
+  let plain = collect {
+    for alternative in types {
+      if let .NamedType(path, arguments) = alternative {
+        yield path[0] when arguments.is_empty() and path.len() == 1
+      }
+    }
+  }
+  let has_string = "string" in plain
+  let has_number = "number" in plain
+  var failure = ""
+  for alternative in types {
+    let found = match alternative {
+      model.LiteralTypeNode(.StringLiteral(_)) => if has_string { "" } else { "TS1337" }
+      model.LiteralTypeNode(.NumberLiteral(_)) => if has_number { "" } else { "TS1337" }
+      else => index_key_error(alternative)
+    }
+    return "TS1337" when found == "TS1337"
+    if found != "" { failure = found }
+  }
+  failure
+}
+
+pure index_key_error(key: model.SignatureType) -> Str {
+  match key {
+    model.NamedType(path, arguments) => if path.len() == 1 and arguments.is_empty() and path[0] in ["boolean", "any", "unknown", "object", "bigint", "null", "undefined", "void", "never"] { "TS1268" } else { "" }
+    model.LiteralTypeNode(.StringLiteral(_)) => "TS1337"
+    model.LiteralTypeNode(.NumberLiteral(_)) => "TS1337"
+    model.LiteralTypeNode(_) => "TS1268"
+    model.ParenthesizedType(inner) => index_key_error(inner)
+    model.ArrayType(_) => "TS1268"
+    model.TupleType(_) => "TS1268"
+    model.ReadonlyType(_) => "TS1268"
+    model.FunctionType(_, _) => "TS1268"
+    model.ConstructorType(_, _, _) => "TS1268"
+    model.ObjectType(_) => "TS1268"
+    model.UnionType(types) => union_key_error(types)
+    model.ThisType => "TS1337"
+    else => ""
+  }
+}
+
 pure accessor_shape(getter: Bool, signature: LooseSignature) -> Bool {
   let value = signature.signature
   return false unless value.type_parameters.is_empty()
@@ -441,10 +486,11 @@ pure type_member(state: scanner.Cursor, depth: Int) -> ParsedMembers {
     t = expect(name_token(t), ":")
     let key = signature_type(t, depth + 1)
     t = expect(expect(key.cursor, "]"), ":")
-    if let .NamedType(key_path, key_arguments) = key.target {
-      if key_path.len() == 1 and key_arguments.is_empty() and key_path[0] in ["boolean", "any", "unknown", "object", "bigint", "null", "undefined", "void", "never"] {
-        t = postpone(t, key_start, key_end, "TS1268", "An index signature parameter type must be 'string', 'number', 'symbol', or a template literal type.")
-      }
+    let key_error = index_key_error(key.target)
+    if key_error == "TS1337" {
+      t = postpone(t, key_start, key_end, "TS1337", "An index signature parameter type cannot be a literal type or generic type. Consider using a mapped object type instead.")
+    } else if key_error == "TS1268" {
+      t = postpone(t, key_start, key_end, "TS1268", "An index signature parameter type must be 'string', 'number', 'symbol', or a template literal type.")
     }
     let value = signature_type(t, depth + 1)
     var member: model.InterfaceMember = .TypedIndex(key_name, key.target, value.target)
@@ -561,19 +607,40 @@ pure member_class(member: model.InterfaceMember) -> MemberClass? {
     model.LiteralProperty(name, _, _) => MemberClass(name, 1)
     model.MethodSignature(name, _) => MemberClass(name, 2)
     model.OptionalMethod(name, _) => MemberClass(name, 2)
-    model.Accessor(name, _, _) => MemberClass(name, 3)
+    model.Accessor(name, getter, _) => MemberClass(name, if getter { 3 } else { 4 })
     model.ReadonlyMember(inner) => member_class(inner)
     else => null
   }
 }
 
+pure index_key_name(member: model.InterfaceMember) -> Str {
+  match member {
+    model.IndexMember(signature) => signature.key.name
+    model.TypedIndex(_, key, _) => if let .NamedType(path, arguments) = key { if path.len() == 1 and arguments.is_empty() { path[0] } else { "" } } else { "" }
+    model.ReadonlyMember(inner) => index_key_name(inner)
+    else => ""
+  }
+}
+
 pure duplicate_member(elements: List[model.InterfaceMember]) -> Bool {
-  var seen: Map[Int] = {}
+  var seen: Map[List[Int]] = {}
+  var keys = []
   for element in elements {
+    let key = index_key_name(element)
+    if key != "" {
+      return true when key in keys
+      keys += [key]
+    }
     guard let pair = member_class(element) else { continue }
-    let prior = seen.get(pair.name) ?? 0
-    return true when prior != 0 and (prior != pair.kind or pair.kind == 1)
-    seen[pair.name] = pair.kind
+    let prior = seen.get(pair.name) ?? []
+    let conflict = match pair.kind {
+      1 => !prior.is_empty()
+      2 => ![kind for kind in prior if kind != 2].is_empty()
+      3 => ![kind for kind in prior if kind != 4].is_empty()
+      else => ![kind for kind in prior if kind != 3].is_empty()
+    }
+    return true when conflict
+    seen[pair.name] = [@prior, pair.kind]
   }
   false
 }
@@ -3610,9 +3677,9 @@ export pure parse(source: model.Source) -> model.Parsed {
         has_default = true
         s = expect(s, "default")
       }
-      if s.text == "declare" and scanner.scan(s).text == "interface" { s = expect(s, "declare") }
+      if s.text == "declare" and scanner.scan(s).text == "interface" and !scanner.scan(s).newline { s = expect(s, "declare") }
       let ambient_variable = exporting and source.name.ends_with(".d.ts") and s.text in ["const", "let", "var"]
-      if s.text == "declare" or ambient_variable {
+      if (s.text == "declare" and !scanner.scan(s).newline) or ambient_variable {
         if ! ambient_variable { s = expect(s, "declare") }
         if s.text in ["const", "let", "var"] {
           if (exporting or s.text != "const") and ! source.name.ends_with(".d.ts") { s = reject(s, false) }

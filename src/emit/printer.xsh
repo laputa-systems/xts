@@ -286,11 +286,12 @@ pure value_names(statements: List[model.Statement]) -> List[Str] {
   }
 }
 
-pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?, Failure] {
+pure function_references(statements: List[model.Statement], linked: Bool) -> Result[Set[Str]?, Failure] {
   var references: Set[Str] = set.empty()
   var found = false
   var mixed = false
   var plain = false
+  var inert = false
   for stmt in statements {
     if let .ExportFunction(signature, body) = stmt.kind {
       found = true
@@ -330,7 +331,9 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
     } else if let .ExportConstruction(path, _) = stmt.kind {
       guard let root = path.get(0) else { return Err(Unsupported) }
       references = references.add(root)
-    } else if stmt.kind is .Import(_) or stmt.kind is .TypeAlias(_) or stmt.kind is .TypeOnly(_) {
+    } else if stmt.kind is .TypeAlias(_) or stmt.kind is .TypeOnly(_) or stmt.kind is .TemplateInterface(_) {
+      inert = true
+    } else if stmt.kind is .Import(_) {
       continue
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
       found = true
@@ -351,7 +354,7 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
     } else if stmt.kind == .Print or stmt.kind is .Invoke(_) or stmt.kind == .IdentifierExpression {
       references = references.add(stmt.name)
     } else if stmt.kind is .AmbientInterface(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) {
-      continue
+      inert = true
     } else if ! (stmt.kind is .TypeAlias(_) or stmt.kind is .Overload(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
       if !(stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind is .PrintInteger(_) or stmt.kind is .Declare(_) or stmt.kind is .Ambient(_)) {
         if stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport {
@@ -359,10 +362,12 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
         } else if !(stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .ModuleMarker) {
           mixed = true
         }
+      } else if !(stmt.kind is .ExportSetter(_)) {
+        inert = true
       }
     }
   }
-  return Ok(null) unless found
+  return Ok(null) unless found or (inert and !linked)
   return Err(Unsupported) when mixed
   return Err(Unsupported) when plain and [stmt for stmt in statements if module_syntax(stmt.kind)].is_empty()
   Ok(references)
@@ -828,7 +833,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   return Err(ParseErrors) when ! file.diagnostics.is_empty()
   var overload = null
   var module_seen = false
-  let references = function_references(file.statements)?
+  let references = function_references(file.statements, linked)?
   return Err(Unsupported) when linked and references != null
   for stmt in file.statements {
     if overload != null {
