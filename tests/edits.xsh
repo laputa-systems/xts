@@ -7,6 +7,7 @@ use src.project.program
 const named = "interface Box { x: number } declare const source: Box; const copy: Box = source;"
 
 const generic = "interface Pair<X> { prior: Pair<X>; first: X; last: X } declare const p: Pair<string>; const q: Pair<number> = p;"
+const interleaved = "declare const a: A; interface A { x: number } const b: B = a; interface B { x: number } const c: number = a.x;"
 
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "main.ts", text:))
@@ -25,6 +26,10 @@ pure verify(text: Str, previous: edits.Snapshot, hits: Int, errors: Int) -> chec
 
 let source = p"tests/edits.ts".read_text()?
 let empty = edits.empty_snapshot()
+let ordered = verify(interleaved, empty, hits: 0, errors: 0)
+let updated = verify(interleaved.replace("B { x: number", with: "B { x: string"), ordered.snapshot, hits: 1, errors: 1)
+assert updated.diagnostics[0].code == "TS2322"
+assert verify(interleaved, updated.snapshot, hits: 1, errors: 0).snapshot == ordered.snapshot
 let original_box = verify(named, empty, hits: 0, errors: 0)
 let absent = named.replace("= source;", with: "= { /* vacant */ };")
 let vacant = verify(absent, original_box.snapshot, hits: 0, errors: 1)

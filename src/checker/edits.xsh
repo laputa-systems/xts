@@ -8,6 +8,9 @@ export type Decision = {source: Int, target: Int, accepted: Bool}
 ## A covariant interface applied to one primitive argument.
 export type Instantiation = {declaration: Str, argument: Int}
 
+## Value-bearing statement slot and its resolved annotation, or -1 when absent or unresolved.
+export type Annotation = {statement: Int, target: Int}
+
 ## Entry declarations and annotation targets are independent of imported identities and ambient output.
 export type Arena = {
   entry: model.Parsed,
@@ -16,7 +19,7 @@ export type Arena = {
   ids: Map[Int],
   field_names: Map[List[Str]],
   instances: Map[Instantiation],
-  annotations: List[Int],
+  annotations: List[Annotation],
 }
 
 ## The arena and its decisions travel together across edits.

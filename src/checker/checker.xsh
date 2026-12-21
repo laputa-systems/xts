@@ -233,7 +233,7 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
             if parts.len() > 1 {
               members[name] = nodes.len()
               nodes += [.Union(parts)]
-              labels += [[labels[i] for i in parts].join(" | ")]
+              labels += [[labels[part] for part in parts].join(" | ")]
             } else { members[name] = parts[0] }
             yield name
             continue
@@ -296,7 +296,9 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
   }
 
   if changed == null {
-    for stmt in entry.statements {
+    for i in range(entry.statements.len()) {
+      let stmt = entry.statements[i]
+      continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_) or stmt.kind is .AmbientInterface(_)
       var targets: List[model.TypeRef] = []
       if let .Ambient(variable) = stmt.kind {
         targets = variable.targets
@@ -317,11 +319,11 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
         if parts.len() > 1 {
           target = nodes.len()
           nodes += [.Union(parts)]
-          labels += [[labels[i] for i in parts].join(" | ")]
+          labels += [[labels[part] for part in parts].join(" | ")]
         }
       }
 
-      annotations += [target]
+      annotations += [edits.Annotation(statement: i, target:)]
     }
   }
 
@@ -420,10 +422,10 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   let {nodes, labels, ids, annotations, ..} = current
   var decisions: Map[edits.Decision] = {}
   var hits = 0
-  for i in range(entry.statements.len()) {
+  for annotation in annotations {
+    let {statement: i, target} = annotation
     let stmt = entry.statements[i]
     let {name, span, ..} = stmt
-    let target = annotations[i]
     if let .Ambient(variable) = stmt.kind {
       if variable.exported or variable.binding != .Const {
         return unsupported(file, span, "Unsupported ambient variable binding")
@@ -453,8 +455,6 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         return unsupported(file, span, "Unsupported function declaration")
       }
       imports += [name]
-    } else if stmt.kind is .Generic(_) or stmt.kind is .Interface(_) or stmt.kind is .AmbientInterface(_) {
-      continue
     } else if stmt.kind is .Ambient(_) {
       if name in locals or name in imports { return unsupported(file, span, "Duplicate binding") }
       locals[name] = target
