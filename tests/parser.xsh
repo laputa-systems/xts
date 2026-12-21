@@ -306,7 +306,7 @@ let keyword_exports = parse("export { g as default, h as class } from './re3'; i
 assert keyword_exports.diagnostics.is_empty()
 assert [s.name for s in keyword_exports.statements] == ["default", "class", "item"]
 assert [s.value for s in keyword_exports.statements] == ["g", "h", "default"]
-assert printer.emit(parse("export { g as default } from './re3'"), false)?.code == "export { g as default } from \"./re3.js\";"
+assert printer.emit(parse("export { g as default } from './re3'"), false) is Err(.Unsupported)
 assert printer.emit(parse("export * as default from './re3'"), false)?.code == "export * as default from \"./re3.js\";"
 assert printer.emit(parse("import { default as item } from './lib'; print(item);"), false)?.code == "import { default as item } from \"./lib.js\";\nprint(item);"
 for bad_import in ["default", "a as class", "default as default"] {

@@ -73,7 +73,7 @@ pure local_meaning(project: Project, file: model.Parsed, local: Str, depth: Int)
       let target = resolved(project, file.source.name, stmt.specifier)
       let original = if stmt.kind == .DefaultImport { "default" } else if stmt.value != "" { stmt.value } else { local }
       found = meaning_rank(found, if target == "" { .Unknown } else { exported_meaning(project, target, original, depth + 1) })
-    } else if stmt.name == local and (stmt.kind == .NamespaceImport or stmt.kind is .ImportEquals(_)) {
+    } else if stmt.name == local and (stmt.kind == .NamespaceImport or model.ambient_declaration(stmt.kind)) {
       found = .Unknown
     }
   }
@@ -129,10 +129,12 @@ pure statement_meaning(project: Project, file: model.Parsed, stmt: model.Stateme
     return exported_meaning(project, target, if stmt.value != "" { stmt.value } else { name }, depth + 1)
   }
   if kind == .ExportAll { return if stmt.name != "" and stmt.name == name { .Unknown } else { .Absent } }
-  if kind == .ExportEquals or kind is .AmbientNamespace(_) or kind is .AmbientClass(_) or kind is .Ambient(_) or kind is .AmbientTyped(_, _, _) or kind is .AmbientLiteral(_, _, _) or kind is .AmbientInitializer(_, _) {
+  if model.ambient_declaration(kind) or kind == .ExportEquals {
     return if stmt.name == name or kind == .ExportEquals { .Unknown } else { .Absent }
   }
-  .Absent
+  return .Absent when kind is .Import(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .SideEffectImport or kind == .ModuleMarker
+  return .Absent when kind is .Constant(_) or kind == .Print or kind is .PrintInteger(_) or kind is .Invoke(_) or kind == .IdentifierExpression
+  if stmt.name == name and name != "" { .Unknown } else { .Absent }
 }
 
 ## The meaning of one exported name, with "default" for the default export. A star re-export contributes every name except the default.

@@ -363,6 +363,12 @@ export pure lexical_names(statement: FunctionStatement) -> List[Str] {
   }
 }
 
+## Whether a statement declares a name that a type of the same name may merge with: an ambient variable, function, class or namespace, or an import alias.
+export pure ambient_declaration(kind: Kind) -> Bool {
+  return true when kind is .AmbientVariable(_, _) or kind is .Ambient(_) or kind is .AmbientTyped(_, _, _) or kind is .AmbientLiteral(_, _, _) or kind is .AmbientInitializer(_, _)
+  kind is .AmbientClass(_) or kind is .AmbientNamespace(_) or kind is .Declare(_) or kind is .ImportEquals(_)
+}
+
 ## The name a statement declares as a local function, or none.
 export pure declared_functions(statement: FunctionStatement) -> List[Str] {
   if let .LocalFunction(function) = statement { return [function.name] }

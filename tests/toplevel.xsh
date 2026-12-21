@@ -54,7 +54,6 @@ for row in [
   Row(source: "import a, * as ns from './x';\nconsole.log(a, ns);", code: "import a from \"./x.js\";\nimport * as ns from \"./x.js\";\nconsole.log(a, ns);"),
   Row(source: "import a from './x'\nexport const b = a.f()", code: "import a from \"./x.js\";\nexport const b = a.f();"),
   Row(source: "import a from './x';\nexport const b = 1;", code: "export const b = 1;"),
-  Row(source: "import * as ns from './x';\nexport { y } from './z';", code: "export { y } from \"./z.js\";"),
   Row(source: "import { a } from './x';\nconst MAX = a.b;\nfunction f() { return MAX; }\nexport { f };", code: "import { a } from \"./x.js\";\nconst MAX = a.b;\nfunction f() { return MAX; }\nexport { f };"),
   Row(source: "const x = 1;\nlet y = 2\nexport const z = x + y", code: "const x = 1;\nlet y = 2;\nexport const z = x + y;"),
   Row(source: "f()\n(g)()\nexport {};", code: "f()(g)();\nexport {};"),
@@ -77,6 +76,9 @@ for row in [
 ] {
   assert emitted(row.source) == row.code, row.source
 }
+
+## A re-export from another module is emitted only when a project proves what it names, so a single file refuses it.
+assert emitted("import * as ns from './x';\nexport { y } from './z';") == "emit error"
 
 let mapped = printer.emit(parse("const a = 1;\nfunction f() { return a; }\n\nexport { f };"), false)?
 assert mapped.code == "const a = 1;\nfunction f() { return a; }\nexport { f };"

@@ -302,7 +302,9 @@ pure value_names(statements: List[model.Statement]) -> List[Str] {
   }
 }
 
-pure function_references(statements: List[model.Statement], linked: Bool) -> Result[Set[Str]?, Failure] {
+type Uses = {names: Set[Str], decided: Bool, complete: Bool}
+
+pure function_references(statements: List[model.Statement], linked: Bool) -> Result[Uses, Failure] {
   var references: Set[Str] = set.empty()
   var found = false
   var mixed = false
@@ -383,10 +385,12 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
       }
     }
   }
-  return Ok(null) unless found or (inert and !linked)
-  return Err(Unsupported) when mixed
-  return Err(Unsupported) when linked and plain and [stmt for stmt in statements if module_syntax(stmt.kind)].is_empty()
-  Ok(references)
+  let decided = found or (inert and !linked)
+  if decided {
+    return Err(Unsupported) when mixed
+    return Err(Unsupported) when linked and plain and [stmt for stmt in statements if module_syntax(stmt.kind)].is_empty()
+  }
+  Ok(Uses(names: references, decided:, complete: !mixed))
 }
 
 pure arrow_code(name: Str, arrow: model.ArrowDeclaration) -> Result[Str, Failure] {
@@ -906,11 +910,11 @@ export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}) -> R
   var overload = null
   var module_seen = false
   let locals = value_names(file.statements)
-  let types = type_names(file.statements)
+  let shadowed = [stmt.name for stmt in file.statements if model.ambient_declaration(stmt.kind)]
+  let types = [name for name in type_names(file.statements) if name not in shadowed]
   let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports)]
-  var references = function_references(live, linked)?
-  if references == null and live.len() != file.statements.len() { references = set.empty() }
-  return Err(Unsupported) when linked and references != null
+  let uses = function_references(live, linked)?
+  return Err(Unsupported) when linked and uses.decided
   if !linked and !file.source.name.ends_with(".d.ts") {
     if file.source.text.starts_with("#!") {
       lines += [file.source.text.split("\n")[0].replace("\r", with: "")]
@@ -937,8 +941,8 @@ export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}) -> R
       overload = null
     }
     continue when stmt.kind is .TemplateInterface(_) or erased_export(stmt, locals, types, imports)
-    if references != null {
-      continue when stmt.name not in references and (stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport)
+    if uses.complete and !linked {
+      continue when stmt.name not in uses.names and (stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport)
     }
     continue when stmt.kind is .Declare(_) or (linked and stmt.kind is .Import(_))
     continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_)
@@ -996,7 +1000,7 @@ export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}) -> R
       return Err(Unsupported) when linked
       code = f"import \"{spec}\"" + stmt.attributes + ";"
     } else if stmt.kind is .Import(_) or stmt.kind in [model.Reexport, model.ExportAll] {
-      return Err(Unsupported) when linked
+      return Err(Unsupported) when linked or (stmt.kind == .Reexport and "export " + name not in imports)
       let keyword = if stmt.kind is .Import(_) { "import" } else { "export" }
       var binding = name
       if value != "" and value != name { binding = f"{value} as {name}" }

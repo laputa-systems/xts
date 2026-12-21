@@ -31,6 +31,6 @@ let entry = model.Parsed(source: main, statements: [imported, local, output], di
 exit 2 unless printer.emit(entry, false)?.mappings == "AAAA;AAAG;AACH"
 var split = imported
 split.span = span
-assert printer.emit(model.Parsed(source: main, statements: [split], diagnostics: []), false) is Err(.InvalidSpan)
+assert printer.emit(model.Parsed(source: main, statements: [split, local], diagnostics: []), false) is Err(.InvalidSpan)
 exit 3 unless linker.link(entry, {"./lib": library}) == "function id(n) { return n; }\nconst v = id(7);\nprint(v);"
 exit 4 unless linker.link(library, {"./lib": entry}) == ""

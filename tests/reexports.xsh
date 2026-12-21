@@ -15,6 +15,16 @@ let unresolved: List[Map[Str]] = [
   {"main.ts": "import {a} from \"./M.ts\";\nexport {a};", "M.ts": "export enum a { X }"},
   {"main.ts": "import {a} from \"./M.ts\";\nexport {a};", "M.ts": "export const b = 1;"},
   {"main.ts": "import {a} from \"./R.ts\";\nexport {a};", "R.ts": "export * from \"./Missing.ts\";"},
+  {"main.ts": "declare const Q: number;\ninterface Q {}\nexport { Q };"},
+  {"main.ts": "declare let Q: number;\ntype Q = number;\nexport default Q;"},
+  {"main.ts": "declare function Q(): void;\ninterface Q {}\nexport { Q };"},
+  {"main.ts": "declare class Q {}\ninterface Q {}\nexport { Q };"},
+  {"main.ts": "export { X } from \"./m.ts\";", "m.ts": "export interface X {}\nexport declare function X(): void;"},
+  {"main.ts": "export { T } from \"./m.ts\";", "m/index.ts": "export interface T {}"},
+  {"main.ts": "export { T } from \"./nowhere.ts\";"},
+  {"main.ts": "export { T } from \"./m\";", "m/index.ts": "export interface T {}"},
+  {"main.ts": "export { T } from \"./m.ts\";", "m.d.ts": "export interface T {}"},
+  {"main.ts": "export { Opt } from \"./Gone.ts\";\nexport const k = 1;"},
 ]
 
 pure parse(text: Str) -> model.Parsed {
@@ -26,7 +36,7 @@ pure emitted(text: Str) -> Str {
   if let Ok(output) = result { output.code } else { "emit error" }
 }
 
-## A default or local export of a type declared in the same module is dropped as tsc drops it, together with an import type or an inline type specifier, and a type that merges with a value keeps its export. Without the project, a re-export of an imported name stays unsupported.
+## A default or local export of a type declared in the same module is dropped as tsc drops it, together with an import type or an inline type specifier, and a type that merges with a value keeps its export. A type of the same name as an ambient variable, function, class or namespace is not erased, and without the project a re-export of an imported name, or of a name from another module, stays unsupported.
 type Printed = {source: Str, code: Str}
 for row in [
   Printed(source: "interface Q { a: number }\nexport default Q;", code: "export {};"),
@@ -52,7 +62,7 @@ for source in [
   assert emitted(source) == "emit error", source
 }
 
-## The project settles an imported or re-exported name from the exports of its own sources: a class, function, variable or default expression is a value and an interface, type alias or type-only export is a type, followed through re-exports and `export *`. A type is dropped with its import, and the output matches tsc.
+## The project settles an imported or re-exported name from the exports of its own sources: a class, function, variable or default expression is a value and an interface, type alias or type-only export is a type, followed through re-exports and `export *`. A type is dropped with its import, an import nothing uses is dropped whether it names a value or a type, and the output matches tsc.
 type Case = {files: Map[Str], code: Str}
 for row in [
   Case({"main.ts": "import M from \"./M.ts\";\nexport * from \"./M.ts\";\nexport default M;", "M.ts": shapes}, "import M from \"./M.ts\";\nexport * from \"./M.ts\";\nexport default M;"),
@@ -90,9 +100,26 @@ for row in [
   Case({"main.ts": "export { Opt } from \"./M.ts\";\nexport const k = 1;", "M.ts": shapes}, "export const k = 1;"),
   Case({"main.ts": "export { Opt } from \"./R.ts\";\nexport const k = 1;", "R.ts": "export { Opt } from \"./M.ts\";", "M.ts": shapes}, "export const k = 1;"),
   Case({"main.ts": "export { Opt } from \"./M.ts\";", "M.ts": "export type Opt = {a: number}; export interface Opt2 {}"}, "export {};"),
-  Case({"main.ts": "export { Opt } from \"./Gone.ts\";\nexport const k = 1;"}, "export { Opt } from \"./Gone.ts\";\nexport const k = 1;"),
   Case({"main.ts": "export { Opt } from \"./M.ts\";", "M.ts": "export class Opt {}\nexport interface Opt { a: number }"}, "export { Opt } from \"./M.ts\";"),
   Case({"main.ts": "export { Opt } from \"./M.ts\";", "M.ts": "export declare const Opt: number;\nexport interface Opt { a: number }"}, "export { Opt } from \"./M.ts\";"),
+  Case({"main.ts": "import { a } from \"./x.ts\";\nexport { T } from \"./m.ts\";\na();", "m.ts": "export interface T { b: string }\nexport const v = 1;\n", "x.ts": "export const a = () => 1;"}, "import { a } from \"./x.ts\";\na();"),
+  Case({"main.ts": "import { a } from \"./x.ts\";\nexport { T } from \"./m.ts\";\nexport const c = a.b();", "m.ts": "export interface T { b: string }\nexport const v = 1;\n", "x.ts": "export const a = { b: () => 1 };"}, "import { a } from \"./x.ts\";\nexport const c = a.b();"),
+  Case({"main.ts": "import { T } from \"./m.ts\";", "m.ts": "export interface T { b: string }\nexport const v = 1;\n"}, "export {};"),
+  Case({"main.ts": "import { T } from \"./m.ts\";\nexport {};", "m.ts": "export interface T { b: string }\nexport const v = 1;\n"}, "export {};"),
+  Case({"main.ts": "import { v } from \"./m.ts\";\nexport {};", "m.ts": "export interface T { b: string }\nexport const v = 1;\n"}, "export {};"),
+  Case({"main.ts": "import { v } from \"./m.ts\";", "m.ts": "export interface T { b: string }\nexport const v = 1;\n"}, "export {};"),
+  Case({"main.ts": "import { T } from \"./nowhere.ts\";"}, "export {};"),
+  Case({"main.ts": "export * from \"./m.ts\";", "m.ts": "export interface T {}"}, "export * from \"./m.ts\";"),
+  Case({"main.ts": "export * as ns from \"./m.ts\";", "m.ts": "export interface T {}"}, "export * as ns from \"./m.ts\";"),
+  Case({"main.ts": "export * as ns from \"./m.ts\";", "m.ts": "export const v = 1;"}, "export * as ns from \"./m.ts\";"),
+  Case({"main.ts": "import { T } from \"./m\";\nexport {};", "m/index.ts": "export interface T {}"}, "export {};"),
+  Case({"main.ts": "export { T } from \"./m.ts\";", "m.ts": "export type T = number;\nexport declare const T: number;"}, "export { T } from \"./m.ts\";"),
+  Case({"main.ts": "import { a } from \"./x.ts\";\nexport { T } from \"./m.ts\";\nexport {};", "m.ts": "export interface T { b: string }\nexport const v = 1;\n", "x.ts": "export const a = 1;"}, "export {};"),
+  Case({"main.ts": "import { a } from \"./x.ts\";\nimport { T } from \"./m.ts\";\nexport { T };\nprint(a);\ndeclare function print(x: unknown): void;", "m.ts": "export interface T { b: string }\nexport const v = 1;\n", "x.ts": "export const a = 1;"}, "import { a } from \"./x.ts\";\nprint(a);"),
+  Case({"main.ts": "import { a } from \"./x.ts\";\nconsole.log(a);", "x.ts": "export const a = 1;"}, "import { a } from \"./x.ts\";\nconsole.log(a);"),
+  Case({"main.ts": "import { a } from \"./x.ts\";\nexport function f() { return a; }", "x.ts": "export const a = 1;"}, "import { a } from \"./x.ts\";\nexport function f() { return a; }"),
+  Case({"main.ts": "import a from \"./x.ts\";\nimport * as b from \"./y.ts\";\nexport {};", "x.ts": "export default 1;", "y.ts": "export const y = 1;"}, "export {};"),
+  Case({"main.ts": "import \"./x.ts\";\nimport { a } from \"./x.ts\";", "x.ts": "export const a = 1;"}, "import \"./x.ts\";"),
 ] {
   let result = program.compile(row.files, .Emit)
   assert result.diagnostics.is_empty(), row.files["main.ts"]
@@ -109,7 +136,7 @@ assert program.compile(suffixed, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(bare, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(outside, .Emit).diagnostics[0].category == .Unsupported
 
-## A name the sources do not decide fails closed: an unresolved module, a cycle, a namespace import, an enum, a name no source exports, and an `export *` in a module that cannot be followed.
+## A name the sources do not decide fails closed: an unresolved module, a cycle, a namespace import, an enum, a name no source exports, an `export *` in a module that cannot be followed, an ambient declaration that a type of the same name merges with (in the file or in the module it re-exports from), and a re-export from a module that is missing, is a directory index or a declaration file, or is reached by an extensionless specifier of one.
 for files in unresolved {
   let result = program.compile(files, .Emit)
   assert result.artifacts.is_empty() and result.diagnostics[0].category == .Unsupported, files["main.ts"]
