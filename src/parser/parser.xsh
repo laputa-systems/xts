@@ -139,6 +139,64 @@ pure members(state: scanner.Cursor) -> Members {
   Members(s, properties)
 }
 
+type ParsedInterface = {cursor: scanner.Cursor, kind: model.Kind}
+
+pure ambient_interface(state: scanner.Cursor, exported: Bool) -> ParsedInterface {
+  var s = state
+  let bases = collect {
+    if s.text == "extends" {
+      s = expect(s, "extends")
+      while s.diagnostics.is_empty() {
+        let parent = reference(s)
+        yield parent.ref
+        s = parent.cursor
+        break when s.text != ","
+        s = expect(s, ",")
+        break when s.text == "{"
+      }
+    }
+  }
+  s = expect(s, "{")
+  let elements: List[model.InterfaceMember] = collect {
+    while s.diagnostics.is_empty() and s.text != "}" {
+      if s.text == "[" {
+        s = expect(s, "[")
+        let name = s.text
+        let key = reference(expect(name_token(s), ":"))
+        let result = annotation_list(expect(expect(key.cursor, "]"), ":"))
+        yield .IndexMember(model.IndexSignature(name:, key: key.ref, targets: result.targets))
+        s = result.cursor
+      } else {
+        let name = s.text
+        s = name_token(s)
+        let optional = s.text == "?"
+        if optional { s = expect(s, "?") }
+        let target = reference(expect(s, ":"))
+        let property = model.Property(name, target.ref)
+        if optional { yield .OptionalProperty(property) } else { yield .RequiredProperty(property) }
+        s = target.cursor
+      }
+      if s.text in [";", ","] and s.diagnostics.is_empty() {
+        s = scanner.scan(s)
+      } else if s.text != "}" and ! s.newline {
+        s = reject(s, false)
+      }
+    }
+  }
+  if bases.is_empty() {
+    let properties = collect {
+      for element in elements {
+        if let .RequiredProperty(property) = element { yield property }
+      }
+    }
+    if properties.len() == elements.len() {
+      if properties.is_empty() { s = reject(s, false) }
+      return ParsedInterface(s, .Interface(model.Shape(properties, exported)))
+    }
+  }
+  ParsedInterface(s, .AmbientInterface(model.InterfaceDeclaration(exported:, bases:, members: elements)))
+}
+
 type ParsedType = {cursor: scanner.Cursor, target: model.SignatureType}
 
 pure signature_type(state: scanner.Cursor, depth: Int) -> ParsedType {
@@ -338,27 +396,33 @@ export pure parse(source: model.Source) -> model.Parsed {
         annotation = s.text
         s = expect(name_token(s), ">")
       }
-      let shape = members(s)
-      let properties = shape.properties
-      s = shape.cursor
-      if annotation == "" {
-        if properties.is_empty() { s = reject(s, false) }
-        kind = .Interface(model.Shape(properties, exporting))
+      if annotation == "" and source.name.ends_with(".d.ts") {
+        let parsed = ambient_interface(s, exporting)
+        s = parsed.cursor
+        kind = parsed.kind
       } else {
-        let parameter = model.TypeRef(name: annotation, argument: "")
-        let recursive = model.TypeRef(name:, argument: annotation)
-        var names = []
-        var uses_parameter = false
-        for member in properties {
-          if member.name in names or member.target not in [parameter, recursive] {
-            s = reject(s, false)
-            break
+        let shape = members(s)
+        let properties = shape.properties
+        s = shape.cursor
+        if annotation == "" {
+          if properties.is_empty() { s = reject(s, false) }
+          kind = .Interface(model.Shape(properties, exporting))
+        } else {
+          let parameter = model.TypeRef(name: annotation, argument: "")
+          let recursive = model.TypeRef(name:, argument: annotation)
+          var names = []
+          var uses_parameter = false
+          for member in properties {
+            if member.name in names or member.target not in [parameter, recursive] {
+              s = reject(s, false)
+              break
+            }
+            if member.target == parameter { uses_parameter = true }
+            names += [member.name]
           }
-          if member.target == parameter { uses_parameter = true }
-          names += [member.name]
+          if ! uses_parameter { s = reject(s, false) }
+          kind = .Generic(model.Shape(properties, exporting))
         }
-        if ! uses_parameter { s = reject(s, false) }
-        kind = .Generic(model.Shape(properties, exporting))
       }
 
       terminator = "}"
