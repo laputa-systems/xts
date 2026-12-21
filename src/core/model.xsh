@@ -20,10 +20,15 @@ export type Call = {site: Span, targets: List[TypeRef], path: List[Str]}
 ## A required named property with one type reference.
 export type Property = {name: Str, target: TypeRef}
 
+## Object types and interfaces preserve member order.
+export type TypeMembers = List[InterfaceMember]
+
 ## Declaration types retain operator nesting, union order and mapped bindings.
 export enum SignatureType {
   NamedType(List[Str], List[SignatureType]),
-  ObjectType(List[Property]),
+  ObjectType(TypeMembers),
+  InferType(Str),
+  TypeOfImport(Str),
   KeyOf(SignatureType),
   IndexedAccess(SignatureType, SignatureType),
   UnionType(List[SignatureType]),
@@ -63,10 +68,18 @@ export type IndexSignature = {name: Str, key: TypeRef, targets: List[TypeRef]}
 export enum LiteralType { StringLiteral(Str), NumberLiteral(Str), BooleanLiteral(Bool), NullLiteral }
 
 ## Required, optional and indexed members remain distinct in source order.
-export enum InterfaceMember { RequiredProperty(Property), OptionalProperty(Property), IndexMember(IndexSignature), LiteralProperty(Str, Bool, LiteralType) }
+export enum InterfaceMember {
+  RequiredProperty(Property),
+  OptionalProperty(Property),
+  IndexMember(IndexSignature),
+  LiteralProperty(Str, Bool, LiteralType),
+  TypedProperty(Str, Bool, SignatureType),
+  MethodSignature(Str, Signature),
+  ComputedMethod(Str, Str, Signature),
+}
 
 ## Declaration-file interfaces with heritage or non-required members are syntax only.
-export type InterfaceDeclaration = {exported: Bool, bases: List[TypeRef], members: List[InterfaceMember]}
+export type InterfaceDeclaration = {exported: Bool, bases: List[TypeRef], members: TypeMembers}
 
 ## The declaration keyword determines the variable binding.
 export enum VariableKind { Var, Let, Const }
@@ -93,7 +106,7 @@ export type Iteration = {binding: VariableKind, name: Str, iterable: Str}
 export enum BodyStatement { MethodCall(Str, Str), ForOf(Iteration, List[BodyStatement]) }
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, ExportString(Span), ExportLet(Int), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke, IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration) }
+export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, ExportString(Span), ExportLet(Int), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke, IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }

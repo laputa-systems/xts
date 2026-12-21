@@ -78,7 +78,7 @@ assert signatures.diagnostics.is_empty() and signatures.statements.len() == 3
 if let .Declare(plugin) = signatures.statements[1].kind {
   assert plugin.exported and plugin.type_parameters == [model.TypeParameter(name:, constraint: null, fallback: null) for name in ["T", "U"]]
   assert plugin.parameters == [model.Parameter("x", false, .NamedType(["T"], [])), model.Parameter("options", true, .NamedType(["U"], []))]
-  let shape = model.ObjectType([model.Property("docs", model.TypeRef(name: "T", argument: ""))])
+  let shape = model.ObjectType([.RequiredProperty(model.Property("docs", model.TypeRef(name: "T", argument: "")))])
   assert plugin.result == .NamedType(["Legacy", "App"], [shape, .NamedType(["U"], [])])
 } else { exit 1 }
 if let .Declare(make) = signatures.statements[2].kind {
@@ -366,5 +366,43 @@ for invalid in ["A |", "{ [K in ]: T }", "{ [K in A]: }", "A[K", "A extends B ? 
 }
 for invalid in ["type\nX = A", "type X<K extends> = K", "type X<K => = K"] {
   assert !declaration_file(invalid).diagnostics.is_empty()
+}
+let objects = declaration_file("""
+export declare const nested: Box<{ outer: Box<{ value: null }> }, string>
+declare let plain: Box<A> | B
+type Unwrap<T> = T extends { value: infer U } ? U : never
+export interface API {
+  read(input: { path: string }): this
+  mod?: typeof import('./other')
+  [Symbol.iterator](): Iterator<number>
+}
+""")
+assert objects.diagnostics.is_empty() and objects.statements.len() == 4
+let inner = model.NamedType(["Box"], [.ObjectType([.LiteralProperty("value", false, .NullLiteral)])])
+let outer = model.ObjectType([.TypedProperty("outer", false, inner)])
+assert objects.statements[0].kind == .AmbientTyped(.Const, true, .NamedType(["Box"], [outer, .NamedType(["string"], [])]))
+assert objects.statements[1].kind == .Ambient(model.Variable(.Let, false, [model.TypeRef(name: "Box", argument: "A"), model.TypeRef(name: "B", argument: "")]))
+if let .TypeAlias(unwrapped) = objects.statements[2].kind {
+  let infer = model.ObjectType([.TypedProperty("value", false, .InferType("U"))])
+  assert unwrapped.target == .ConditionalType(.NamedType(["T"], []), infer, .NamedType(["U"], []), .NamedType(["never"], []))
+} else { exit 1 }
+if let .AmbientInterface(api) = objects.statements[3].kind {
+  let input_type = model.ObjectType([.RequiredProperty(model.Property("path", string_ref))])
+  let read = model.Signature(exported: false, type_parameters: [], parameters: [model.Parameter("input", false, input_type)], result: .ThisType)
+  let iterator = model.Signature(exported: false, type_parameters: [], parameters: [], result: .NamedType(["Iterator"], [.NamedType(["number"], [])]))
+  assert api.members == [
+    model.MethodSignature("read", read),
+    model.TypedProperty("mod", true, .TypeOfImport("'./other'")),
+    model.ComputedMethod("Symbol", "iterator", iterator),
+  ]
+} else { exit 1 }
+assert printer.emit(objects, false) is Err(.Unsupported)
+let computed = declaration_file("type Iterable = { [Symbol.iterator](): this }")
+assert computed.diagnostics.is_empty() and computed.statements.len() == 1
+var nested_method = "string"
+for _ in range(55) { nested_method = "{ get(): " + nested_method + " }" }
+for bad in ["{ x: infer }", "{ f(x: ): void }", "{ mod: typeof import(other) }", "{ [Symbol.](): A }", "Box<{ x: A y: B }>", nested_method] {
+  let rejected = declaration_file(f"declare const ok: string; declare const bad: {bad};")
+  assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty(), bad
 }
 print "parser tests passed"
