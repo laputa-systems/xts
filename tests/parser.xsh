@@ -289,6 +289,16 @@ assert exports.diagnostics == [] and exports.statements.len() == 4
 assert exports.statements[0].kind is .ExportInteger(_) and exports.statements[0].value == "42"
 assert exports.statements[1].kind == .Reexport and exports.statements[1].value == "answer" and exports.statements[1].name == "result"
 assert exports.statements[2].value == "x" and exports.statements[3].value == "y"
+let keyword_exports = parse("export { g as default, h as class } from './re3'; import { default as item } from './lib';")
+assert keyword_exports.diagnostics.is_empty()
+assert [s.name for s in keyword_exports.statements] == ["default", "class", "item"]
+assert [s.value for s in keyword_exports.statements] == ["g", "h", "default"]
+assert printer.emit(parse("export { g as default } from './re3'"), false)?.code == "export { g as default } from \"./re3.js\";"
+assert printer.emit(parse("export * as default from './re3'"), false)?.code == "export * as default from \"./re3.js\";"
+assert printer.emit(parse("import { default as item } from './lib'; print(item);"), false)?.code == "import { default as item } from \"./lib.js\";\nprint(item);"
+for bad_import in ["default", "a as class", "default as default"] {
+  assert !parse("import { " + bad_import + " } from './lib';").diagnostics.is_empty()
+}
 let aliases = parse("export { x as y, z } from './lib'; import { alpha as ca, Gamma as cg } from './cancelled-a';")
 assert aliases.diagnostics.is_empty() and aliases.statements.len() == 4
 assert [s.name for s in aliases.statements] == ["y", "z", "ca", "cg"]

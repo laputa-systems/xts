@@ -115,11 +115,10 @@ let prefer_right = parsed(0, "main.ts", root_stars.source.text + "export { count
 assert modules.bundle([prefer_right, one, two], edges).code == "const m1_0 = 1;\nconst m2_0 = 1;\nexport { m2_0 as count };\n"
 let broken_star = parsed(1, "left.ts", "export { absent } from './right';")
 assert modules.bundle([root_stars, broken_star, two], edges) == modules.LinkResult(.Invalid, "")
-# The parser does not yet accept reserved export aliases. Exercise the
-# linker's default exclusion directly at the typed statement boundary.
-var default_alias = parsed(1, "left.ts", "export { count as hidden } from './right';")
-default_alias.statements[0].name = "default"
+let default_alias = parsed(1, "left.ts", "export { count as default } from './right';")
 assert modules.bundle([root_stars, default_alias, two], edges).code == "const m2_0 = 1;\nexport { m2_0 as count };\n"
+let through_default = parsed(0, "main.ts", "export { default as item } from './left';")
+assert modules.bundle([through_default, default_alias, two], edges).code == "const m2_0 = 1;\nexport { m2_0 as item };\n"
 let root_duplicate = parsed(0, "main.ts", "export const current = 1; export { same as current } from './left';")
 assert modules.bundle([root_duplicate, left, right], edges) == modules.LinkResult(.Invalid, "")
 let captured = parsed(0, "main.ts", "import { same as print } from \"./left\"; print(print);")

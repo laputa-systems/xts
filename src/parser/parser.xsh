@@ -91,6 +91,12 @@ pure name_token(state: scanner.Cursor) -> scanner.Cursor {
   scanner.scan(state)
 }
 
+pure module_export_name(state: scanner.Cursor) -> scanner.Cursor {
+  return state unless state.diagnostics.is_empty()
+  return reject(state, false) when state.kind != .Word
+  scanner.scan(state)
+}
+
 type Reference = {cursor: scanner.Cursor, ref: model.TypeRef}
 
 pure reference(state: scanner.Cursor) -> Reference {
@@ -1457,7 +1463,7 @@ export pure parse(source: model.Source) -> model.Parsed {
         if s.text == "as" {
           s = expect(s, "as")
           name = s.text
-          s = name_token(s)
+          s = module_export_name(s)
         }
       } else {
         s = expect(s, "{")
@@ -1481,13 +1487,15 @@ export pure parse(source: model.Source) -> model.Parsed {
             var local_site = member
             var local = s.text
             var original = ""
-            s = name_token(s)
+            s = module_export_name(s)
             if s.text == "as" {
               original = local
               s = expect(s, "as")
               local = s.text
               local_site = model.Span(start: s.start, end: s.end)
-              s = name_token(s)
+              s = if exporting { module_export_name(s) } else { name_token(s) }
+            } else if !exporting and !identifier(local) {
+              s = reject(s, false)
             }
 
             if ! exporting and ! erased and ! modifier {
