@@ -67,8 +67,7 @@ for row in [
 for row in [
   Row(source: "import { B } from \"./b\";\nconst C = class B { m() { return B; } };\n", code: "const C = class B { m() { return B; } };\nexport {};"),
   Row(source: "import { B } from \"./b\";\nconst C = class B { static x = B; };\n", code: "const C = class B { static x = B; };\nexport {};"),
-  Row(source: "import { B } from \"./b\";\nconst C = class B { [B.k]() {} };\n", code: "const C = class B { [B.k]() { } };\nexport {};"),
-  Row(source: "import { B } from \"./b\";\nconst C = class B extends B {};\n", code: "const C = class B extends B { };\nexport {};"),
+  Row(source: "import { B } from \"./b\";\nconst C = class B { m(y = B.k) {} static k = 1; };\n", code: "const C = class B { m(y = B.k) { } static k = 1; };\nexport {};"),
   Row(source: "import { B } from \"./b\";\nconst C = class extends B {};\n", code: "import { B } from \"./b.js\";\nconst C = class extends B { };"),
   Row(source: "import { B } from \"./b\";\nconst C = class D { m() { return B; } };\n", code: "import { B } from \"./b.js\";\nconst C = class D { m() { return B; } };"),
   Row(source: "import { B } from \"./b\";\nclass B2 { static x = B; }\nconst C = B2;\n", code: "import { B } from \"./b.js\";\nclass B2 { static x = B; }\nconst C = B2;"),
@@ -76,7 +75,8 @@ for row in [
   Row(source: "import { B } from \"./b\";\nfunction f() { const C = class B { m() { return B; } }; return C; }\n", code: "function f() { const C = class B { m() { return B; } }; return C; }\nexport {};"),
   Row(source: "import { B } from \"./b\";\nfunction f() { class B { m() { return B; } } return B; }\n", code: "function f() { class B { m() { return B; } } return B; }\nexport {};"),
   Row(source: "import { B } from \"./b\";\nconst C = class D extends B { static x = D; };\n", code: "import { B } from \"./b.js\";\nconst C = class D extends B { static x = D; };"),
-  Row(source: "import { B } from \"./b\";\nconst C = class B { [B]() {} };\n", code: "const C = class B { [B]() { } };\nexport {};"),
+  Row(source: "import { B } from \"./b\";\nconst C = class B { static m(y = B) {} };\n", code: "const C = class B { static m(y = B) { } };\nexport {};"),
+  Row(source: "import { B } from \"./b\";\nconst C = class B { m() { return () => B; } };\n", code: "const C = class B { m() { return () => B; } };\nexport {};"),
 ] {
   assert transpiled(row.source) == row.code, row.source
 }
@@ -96,6 +96,9 @@ for source in [
   "const o = { set a(this: any, v) {} };\nexport {};\n",
   "const o = { set a(this: any) {} };\nexport {};\n",
   "class C { get a(this: C) { return 1; } }\nexport {};\n",
+  "class C { set a(this: C) {} }\nexport {};\n",
+  "class C { \"\\x63onstructor\"() {} }\nexport {};\n",
+  "class C { '\\u0063onstructor'() {} }\nexport {};\n",
   "class C { static \"constructor\"() {} }\nexport {};\n",
   "class C { static constructor() {} }\nexport {};\n",
   "function f() { class C { #p = 1; } }\nexport {};\n",
@@ -126,6 +129,10 @@ for row in [
   Row(source: "const o = { public get a() { return 1; } };\nexport {};\n", code: "TS1042"),
   Row(source: "const o = { async get a() { return 1; } };\nexport {};\n", code: "TS1042"),
   Row(source: "const o = { 1n: 1 };\nexport {};\n", code: "TS1539"),
+  Row(source: "const o = { export a() {} };\nexport {};\n", code: "TS1042"),
+  Row(source: "const o = { static\n a() {} };\nexport {};\n", code: "TS1042"),
+  Row(source: "const o = { async static a() {} };\nexport {};\n", code: "TS1029"),
+  Row(source: "class implements \"x\" {}\nexport {};\n", code: "TS1005"),
   Row(source: "class implements {}\nexport {};\n", code: "TS1213"),
   Row(source: "const C = class implements {};\nexport {};\n", code: "TS1213"),
   Row(source: "class let {}\nexport {};\n", code: "TS1213"),

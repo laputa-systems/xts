@@ -95,7 +95,7 @@ const statement_words = ["return", "if", "else", "for", "while", "do", "switch",
 const type_prefix_words = ["keyof", "typeof", "readonly", "unique", "infer", "new", "abstract", "asserts", "is"]
 
 const strict_reserved = ["implements", "interface", "let", "package", "private", "protected", "public", "static", "yield"]
-const object_modifiers = ["public", "private", "protected", "static", "readonly", "abstract", "declare", "override", "accessor"]
+const object_modifiers = ["public", "private", "protected", "static", "readonly", "abstract", "declare", "override", "accessor", "export"]
 const type_modifiers = ["public", "private", "protected", "static", "readonly", "abstract", "async", "declare", "override", "accessor", "in", "out", "export", "default", "const"]
 
 const misplaced_modifiers = ["public", "private", "protected", "static", "abstract", "async", "declare", "override"]
@@ -323,7 +323,7 @@ pure accessor_ahead(s: scanner.Cursor) -> Bool {
 pure object_modifier_ahead(s: scanner.Cursor) -> Bool {
   return false unless exact_word(s) and s.text in object_modifiers and s.diagnostics.is_empty()
   let next = scanner.scan(s)
-  !next.newline and (next.text in ["[", "*"] or property_name_start(next))
+  (s.text == "static" or !next.newline) and (next.text in ["[", "*"] or property_name_start(next))
 }
 
 pure object_accessor_ahead(s: scanner.Cursor) -> Bool {
@@ -2454,6 +2454,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         let asynchronous = async_method_follows(s)
         let async_token = s
         if asynchronous { s = expect(s, "async") }
+        while asynchronous and object_modifier_ahead(s) {
+          let modifier = s
+          s = postpone(expect(s, s.text), modifier.start, modifier.end, "TS1029", f"'{modifier.text}' modifier must precede 'async' modifier.")
+        }
         var accessor_form = model.MethodForm
         if object_accessor_ahead(s) {
           if asynchronous { s = postpone(s, async_token.start, async_token.end, "TS1042", "'async' modifier cannot be used here.") }
@@ -2561,7 +2565,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
             prototype = true
           }
           if literal and key_token.kind != .Quoted and key_token.text.ends_with("n") {
-            s = postpone(s, key_token.start, key_token.end, "TS1539", "A property name cannot be a bigint literal.")
+            s = postpone(s, key_token.start, key_token.end, "TS1539", "A 'bigint' literal cannot be used as a property name.")
           }
           s = expect(s, ":")
           let nested = expression(s, depth: depth + 1)
@@ -3486,7 +3490,7 @@ type ParsedClass = {cursor: scanner.Cursor, name: Str, declaration: model.ClassI
 pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, default_export: Bool, depth: Int) -> ParsedClass {
   var s = expect(state, "class")
   var name = ""
-  let heritage_first = s.text == "extends" or (s.text == "implements" and property_name_start(scanner.scan(s)))
+  let heritage_first = s.text == "extends" or (s.text == "implements" and scanner.scan(s).kind == .Word)
   if s.kind == .Word and !heritage_first and s.text not in ["{", "<"] {
     name = s.text
     let named = s
@@ -3575,6 +3579,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       } else if s.text == "*" {
         s = unsupported_construct(s, "generator method")
         break
+      } else if s.kind == .Quoted and "\\" in s.text {
+        s = unsupported_construct(s, "escaped member name")
+        break
       } else if s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] {
         written = s.text
         element_name = .WrittenName(s.text)
@@ -3619,7 +3626,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         let method_counted = if method_this { method.value.parameters.len() - 1 } else { method.value.parameters.len() }
         if accessor == 1 and method_counted != 0 {
           s = postpone(s, at.start, at.end, "TS1054", "A 'get' accessor cannot have parameters.")
-        } else if accessor == 2 and method_counted != 1 {
+        } else if accessor == 2 and !method_this and method_counted != 1 {
           s = postpone(s, at.start, at.end, "TS1049", "A 'set' accessor must have exactly one parameter.")
         } else if accessor != 0 and method_this {
           s = unsupported_construct(at, "accessor this parameter")
