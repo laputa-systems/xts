@@ -20,20 +20,8 @@ export type Call = {site: Span, targets: List[TypeRef], path: List[Str]}
 ## A required named property with one type reference.
 export type Property = {name: Str, target: TypeRef}
 
-## Declaration types retain operator nesting, union order and mapped bindings.
-export enum SignatureType {
-  NamedType(List[Str], List[SignatureType]),
-  FunctionType(List[Parameter], SignatureType),
-  ObjectType(List[Property]),
-  KeyOf(SignatureType),
-  IndexedAccess(SignatureType, SignatureType),
-  UnionType(List[SignatureType]),
-  MappedType(Str, SignatureType, SignatureType),
-  ConditionalType(SignatureType, SignatureType, SignatureType, SignatureType),
-  ThisType,
-  LiteralTypeNode(LiteralType),
-  TemplateType(TemplateText, List[TemplateSpan]),
-}
+## Literal type spellings preserve delimiters and escapes for source operations.
+export enum LiteralType { StringLiteral(Str), NumberLiteral(Str), BooleanLiteral(Bool), NullLiteral }
 
 ## Raw template segments include their delimiters. Cooked text excludes them.
 export type TemplateText = {raw: Str, cooked: Str}
@@ -49,6 +37,21 @@ export type AliasDeclaration = {exported: Bool, type_parameters: List[TypeParame
 
 ## A parameter in an ambient function declaration.
 export type Parameter = {name: Str, optional: Bool, target: SignatureType}
+
+## Declaration types retain operator nesting, union order and mapped bindings.
+export enum SignatureType {
+  NamedType(List[Str], List[SignatureType]),
+  FunctionType(List[Parameter], SignatureType),
+  ObjectType(List[Property]),
+  KeyOf(SignatureType),
+  IndexedAccess(SignatureType, SignatureType),
+  UnionType(List[SignatureType]),
+  MappedType(Str, SignatureType, SignatureType),
+  ConditionalType(SignatureType, SignatureType, SignatureType, SignatureType),
+  ThisType,
+  LiteralTypeNode(LiteralType),
+  TemplateType(TemplateText, List[TemplateSpan]),
+}
 
 ## Function declarations retain source order for type parameters and arguments.
 export type Signature = {exported: Bool, type_parameters: List[TypeParameter], parameters: List[Parameter], result: SignatureType}
@@ -76,9 +79,6 @@ export type Shape = {properties: List[Property], exported: Bool}
 
 ## Index signatures retain the key binding and the ordered union of result types.
 export type IndexSignature = {name: Str, key: TypeRef, targets: List[TypeRef]}
-
-## Literal type spellings preserve delimiters and escapes for source operations.
-export enum LiteralType { StringLiteral(Str), NumberLiteral(Str), BooleanLiteral(Bool), NullLiteral }
 
 ## Required, optional and indexed members remain distinct in source order.
 export enum InterfaceMember { RequiredProperty(Property), OptionalProperty(Property), IndexMember(IndexSignature), LiteralProperty(Str, Bool, LiteralType) }
