@@ -12,8 +12,9 @@ for item in [
   {name: "cycle", expected: "13\n7\n13\n", supported: true},
   {name: "diamond", expected: "23\n23\n", supported: true},
   {name: "effects", expected: "31\n32\n", supported: true},
-  {name: "mutable", expected: "1\n2\n", supported: false},
-  {name: "mutable_alias", expected: "1\n10\n1\n20\n20\n2\n", supported: false},
+  {name: "mutable", expected: "1\n2\n", supported: true},
+  {name: "mutable_alias", expected: "1\n10\n1\n20\n20\n2\n", supported: true},
+  {name: "compound", expected: "3\n7\n", supported: false},
 ] {
   let {name, expected, supported} = item
   let project = fp"tests/evaluation/{name}"
@@ -32,4 +33,4 @@ for item in [
     print f"{name}: original verified; bundling unsupported"
   }
 }
-print "evaluation: 3 supported comparisons, 2 unsupported controls"
+print "evaluation: 5 supported comparisons, 1 unsupported control"
