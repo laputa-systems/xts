@@ -2,11 +2,11 @@ use src.project.program
 
 use tests.diagnostic_output
 
-let extended = args.len() >= 3 and args[-1] == "--holdout2"
-let inputs = if extended { args[0..args.len() - 1] } else { args }
+let suite = if args.len() >= 3 and args[-1] in ["--holdout2", "--holdout3"] { args[-1] } else { "" }
+let inputs = if suite != "" { args[0..args.len() - 1] } else { args }
 let linux = inputs.len() == 3
 guard inputs.len() == 2 or linux else {
-  print "usage: xsh dev/oracles/stratified.xsh -- BUN TSC [TSRS] [--holdout2]"
+  print "usage: xsh dev/oracles/stratified.xsh -- BUN TSC [TSRS] [--holdout2|--holdout3]"
   exit 2
 }
 let bun = fp"{inputs[0]}"
@@ -50,7 +50,7 @@ proc verify(name: Str, tools: List[Str]) -> Result[Outcome] {
   let project = name.starts_with("imports/") or name in ["development/project", "development/project_invalid", "heldout/malformed"]
   let config = if project { f"{root}/oracle.json" } else { f"{root}/tsconfig.json" }
   let expected = fp"{root}/expected".read_text()?
-  let negative = name not in ["development/valid", "development/project", "holdout2/valid_shape", "holdout2/module_valid", "imports/alias_valid"]
+  let negative = name not in ["development/valid", "development/project", "holdout2/valid_shape", "holdout2/module_valid", "holdout3/optional_valid", "imports/alias_valid"]
   let status = if negative { 2 } else { 0 }
   let bun_status = if negative { 1 } else { 0 }
   let flags = ["--noEmit", "--pretty", "false", "--project", config]
@@ -84,8 +84,10 @@ var unsupported = 0
 var failed = 0
 var timed_out = 0
 var blocked = 0
-let cases = if extended {
+let cases = if suite == "--holdout2" {
   ["holdout2/valid_shape", "holdout2/structural", "holdout2/declaration", "holdout2/module_valid", "holdout2/module_missing"]
+} else if suite == "--holdout3" {
+  ["holdout3/optional_valid", "holdout3/optional_required", "holdout3/generic_call", "holdout3/import_alias", "holdout3/nested_order"]
 } else { diagnostic_output.cases }
 for name in cases {
   let outcome = verify(name, inputs) ?? Blocked
