@@ -44,8 +44,11 @@ export type Shape = {properties: List[Property], exported: Bool}
 ## Index signatures retain the key binding and the ordered union of result types.
 export type IndexSignature = {name: Str, key: TypeRef, targets: List[TypeRef]}
 
+## Literal type spellings preserve delimiters and escapes for source operations.
+export enum LiteralType { StringLiteral(Str), NumberLiteral(Str), BooleanLiteral(Bool), NullLiteral }
+
 ## Required, optional and indexed members remain distinct in source order.
-export enum InterfaceMember { RequiredProperty(Property), OptionalProperty(Property), IndexMember(IndexSignature) }
+export enum InterfaceMember { RequiredProperty(Property), OptionalProperty(Property), IndexMember(IndexSignature), LiteralProperty(Str, Bool, LiteralType) }
 
 ## Declaration-file interfaces with heritage or non-required members are syntax only.
 export type InterfaceDeclaration = {exported: Bool, bases: List[TypeRef], members: List[InterfaceMember]}
@@ -63,7 +66,7 @@ export enum TypeClause { NamedImport, NamedExport, StarExport }
 export type Setter = {target: Str, value: Int}
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, ExportString(Span), ExportLet(Int), ExportSetter(Setter), Invoke, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration) }
+export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, ExportString(Span), ExportLet(Int), ExportSetter(Setter), Invoke, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }

@@ -127,6 +127,23 @@ assert declarations.statements[1].kind == .Ambient(model.Variable(.Const, true, 
 assert declarations.statements[2].kind == .Ambient(model.Variable(.Let, false, [model.TypeRef(name: "boolean", argument: ""), model.TypeRef(name: "string", argument: "")]))
 assert ! parse("export declare const x: number;").diagnostics.is_empty()
 let incomplete = parser.parse(model.Source(id: model.FileId(4), name: "x.d.ts", text: "declare var a: number; export declare let b: ;"))
+let literals = parser.parse(model.Source(id: model.FileId(4), name: "x.d.ts",
+  text: "export const x = 1; export const b: 2; declare let t: true; interface Left { kind: 'left'; ok?: false; none: null }"))
+assert literals.diagnostics.is_empty() and literals.statements.len() == 4
+assert literals.statements[0].kind == .AmbientInitializer(true, .NumberLiteral("1"))
+assert literals.statements[1].kind == .AmbientLiteral(.Const, true, .NumberLiteral("2"))
+assert literals.statements[2].kind == .AmbientLiteral(.Let, false, .BooleanLiteral(true))
+if let .AmbientInterface(shape) = literals.statements[3].kind {
+  assert shape.members == [
+    model.LiteralProperty("kind", false, .StringLiteral("'left'")),
+    model.LiteralProperty("ok", true, .BooleanLiteral(false)),
+    model.LiteralProperty("none", false, .NullLiteral),
+  ]
+} else { exit 1 }
+for bad in ["export const missing: ;", "export let a = 1;", "declare const b = null;", "export const c: 01;"] {
+  let rejected = parser.parse(model.Source(id: model.FileId(4), name: "x.d.ts", text: bad))
+  assert ! rejected.diagnostics.is_empty() and rejected.statements.is_empty()
+}
 assert ! incomplete.diagnostics.is_empty() and incomplete.statements.is_empty()
 for invalid in ["export const x = 01;", "export { x };", "export { x as y, z as } from './lib';"] {
   assert ! parse(invalid).diagnostics.is_empty()

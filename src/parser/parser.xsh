@@ -141,6 +141,17 @@ pure members(state: scanner.Cursor) -> Members {
 
 type ParsedInterface = {cursor: scanner.Cursor, kind: model.Kind}
 
+pure literal_type(s: scanner.Cursor) -> model.LiteralType? {
+  return null unless s.diagnostics.is_empty()
+  return .StringLiteral(s.text) when s.kind == .Quoted
+  return .NumberLiteral(s.text) when s.kind == .Integer and ! rx"^0[0-9]".matches(s.text)
+  if s.kind == .Word and s.text.byte_len() == s.end - s.start {
+    return .BooleanLiteral(s.text == "true") when s.text in ["true", "false"]
+    return .NullLiteral when s.text == "null"
+  }
+  null
+}
+
 pure ambient_interface(state: scanner.Cursor, exported: Bool) -> ParsedInterface {
   var s = state
   let bases = collect {
@@ -171,10 +182,17 @@ pure ambient_interface(state: scanner.Cursor, exported: Bool) -> ParsedInterface
         s = name_token(s)
         let optional = s.text == "?"
         if optional { s = expect(s, "?") }
-        let target = reference(expect(s, ":"))
-        let property = model.Property(name, target.ref)
-        if optional { yield .OptionalProperty(property) } else { yield .RequiredProperty(property) }
-        s = target.cursor
+        s = expect(s, ":")
+        let literal = literal_type(s)
+        if literal != null {
+          yield .LiteralProperty(name, optional, literal)
+          s = scanner.scan(s)
+        } else {
+          let target = reference(s)
+          let property = model.Property(name, target.ref)
+          if optional { yield .OptionalProperty(property) } else { yield .RequiredProperty(property) }
+          s = target.cursor
+        }
       }
       if s.text in [";", ","] and s.diagnostics.is_empty() {
         s = scanner.scan(s)
@@ -354,8 +372,9 @@ export pure parse(source: model.Source) -> model.Parsed {
     var terminator = ";"
     let exporting = s.text == "export"
     if exporting { s = expect(s, "export") }
-    if s.text == "declare" {
-      s = expect(s, "declare")
+    let ambient_variable = exporting and source.name.ends_with(".d.ts") and s.text in ["const", "let", "var"]
+    if s.text == "declare" or ambient_variable {
+      if ! ambient_variable { s = expect(s, "declare") }
       if s.text in ["const", "let", "var"] {
         if (exporting or s.text != "const") and ! source.name.ends_with(".d.ts") { s = reject(s, false) }
         var binding = model.Const
@@ -363,9 +382,25 @@ export pure parse(source: model.Source) -> model.Parsed {
         if s.text == "var" { binding = .Var }
         s = expect(s, s.text)
         name = s.text
-        let target = annotation_list(expect(name_token(s), ":"))
-        kind = .Ambient(model.Variable(binding:, exported: exporting, targets: target.targets))
-        s = target.cursor
+        s = name_token(s)
+        if s.text == "=" and binding == .Const and source.name.ends_with(".d.ts") {
+          s = expect(s, "=")
+          let initializer = literal_type(s)
+          if initializer == null or initializer == .NullLiteral { s = reject(s, false); break }
+          kind = .AmbientInitializer(exporting, initializer)
+          s = scanner.scan(s)
+        } else {
+          s = expect(s, ":")
+          let literal = literal_type(s)
+          if literal != null and source.name.ends_with(".d.ts") {
+            kind = .AmbientLiteral(binding, exporting, literal)
+            s = scanner.scan(s)
+          } else {
+            let target = annotation_list(s)
+            kind = .Ambient(model.Variable(binding:, exported: exporting, targets: target.targets))
+            s = target.cursor
+          }
+        }
       } else if s.text == "class" and source.name.ends_with(".d.ts") {
         s = expect(s, "class")
         name = s.text
