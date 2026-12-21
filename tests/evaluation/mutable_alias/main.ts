@@ -1,0 +1,10 @@
+import { value as leftValue, change as changeLeft } from './left';
+import { value as rightValue, change as changeRight } from './right';
+print(leftValue);
+print(rightValue);
+changeRight();
+print(leftValue);
+print(rightValue);
+changeLeft();
+print(rightValue);
+print(leftValue);
