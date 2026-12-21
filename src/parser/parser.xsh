@@ -930,6 +930,11 @@ pure spelled(s: scanner.Cursor, text: Str) -> Bool {
   s.source.text.byte_slice(s.start, text.byte_len()) == text
 }
 
+pure trivia_follows(s: scanner.Cursor) -> Bool {
+  let next = s.source.text.byte_at(s.end) ?? -1
+  next in [9, 10, 11, 12, 13, 32, 47, 61] or next >= 128
+}
+
 pure skip(state: scanner.Cursor, count: Int) -> scanner.Cursor {
   var s = state
   for _ in range(count) { s = scanner.scan(s) }
@@ -1239,7 +1244,7 @@ pure binary_operator(s: scanner.Cursor) -> model.BinaryOperator? {
   return .LogicalAnd when s.text == "&"
   return .LogicalOr when s.text == "|"
   return .StrictEqual when s.text == "="
-  return .UnsignedShiftRight when spelled(s, ">>>")
+  return .UnsignedShiftRight when s.text == ">" and spelled(s, ">>>")
   return .InOperator when s.text == "in" and s.kind == .Word
   if s.text == "!" {
     return .StrictNotEqual when s.source.text.byte_at(s.end + 1) == 61
@@ -1365,7 +1370,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0) -> ParsedValue {
     let arrow = function_value(s, .ArrowForm, "", depth + 1)
     value = .FunctionExpression(arrow.value)
     s = arrow.cursor
-  } else if s.kind == .Word and identifier(s.text) and spelled(scanner.scan(s), "=>") {
+  } else if s.kind == .Word and identifier(s.text) and trivia_follows(s) and spelled(scanner.scan(s), "=>") {
     let parameter = model.ParameterBinding(target: .NamePattern(s.text), kind: .RequiredParameter, annotation: null, fallback: null)
     let arrow = arrow_body(binding_name(s), depth, [s.text])
     let arrow_value = model.FunctionValue(form: .ArrowForm, name: "", type_parameters: [], parameters: [parameter], result: null, body: arrow.body)
@@ -1437,8 +1442,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0) -> ParsedValue {
       s = unsupported_construct(s, "nullish coalescing")
       break
     }
-    if (spelled(s, "++") or spelled(s, "--")) and !s.newline {
-      value = .Update(value, if spelled(s, "++") { .Increment } else { .Decrement })
+    if (s.text == "+" or s.text == "-") and (spelled(s, "++") or spelled(s, "--")) and !s.newline {
+      value = .Update(value, if s.text == "+" { .Increment } else { .Decrement })
       s = skip(s, 2)
       continue
     }
@@ -1562,6 +1567,7 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
       let parsed = function_statement(s, depth)
       s = parsed.cursor
       for statement in parsed.statements {
+        continue unless statement is .Declaration(_, _) or statement is .LocalFunction(_)
         let names = collect {
           if let .Declaration(binding, declarators) = statement {
             if binding != .Var {

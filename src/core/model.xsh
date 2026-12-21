@@ -170,14 +170,14 @@ export enum BinaryOperator { LogicalOr, LogicalAnd, StrictEqual, NotEqual, Stric
 ## A missing initializer denotes a shorthand property reading the same name.
 export type ObjectElement = {name: Str, initializer: ValueExpression?}
 
-## Binding patterns keep names, renames, defaults and rest targets in source order.
-export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?), ArrayPattern(List[PatternElement], Pattern?) }
-
 ## A shorthand property binds the key itself; a rename binds the pattern after the colon.
 export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpression?}
 
 ## An elision has no target. A default applies when the source element is undefined.
 export type PatternElement = {target: Pattern?, fallback: ValueExpression?}
+
+## Binding patterns keep names, renames, defaults and rest targets in source order.
+export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?), ArrayPattern(List[PatternElement], Pattern?) }
 
 ## Parameters bind a pattern. The receiver parameter binds the name this and is erased.
 export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?}
