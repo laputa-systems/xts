@@ -53,7 +53,6 @@ const messages: Map[Str] = {
   TS1499: "Unknown regular expression flag.",
   TS1500: "Duplicate regular expression flag.",
   TS1502: "The Unicode (u) flag and the Unicode Sets (v) flag cannot be set simultaneously.",
-  TS1503: "Named capturing groups are only available when targeting 'ES2018' or later.",
   TS1504: "Subpattern flags must be present when there is a minus sign.",
   TS1505: "Incomplete quantifier. Digit expected.",
   TS1506: "Numbers out of order in quantifier.",
