@@ -67,6 +67,16 @@ for row in [
   Row(source: "new a.b() ? 1 : 2;\nexport {};\n", code: "new a.b() ? 1 : 2;\nexport {};"),
   Row(source: "new a.b() as T;\nexport {};\n", code: "new a.b();\nexport {};"),
   Row(source: "(new a.b)!;\nexport {};\n", code: "(new a.b);\nexport {};"),
+  Row(source: "function f() { ; }\nexport {};\n", code: "function f() { ; }\nexport {};"),
+  Row(source: "function f() { a(); ;(b as any).c = 1; }\nexport {};\n", code: "function f() { a(); ; b.c = 1; }\nexport {};"),
+  Row(source: "function f() { class A {}; return A; }\nexport {};\n", code: "function f() { class A { } ; return A; }\nexport {};"),
+  Row(source: "function f() { switch (x) { case 1: ; break; } }\nexport {};\n", code: "function f() { switch (x) { case 1: ; break; } }\nexport {};"),
+  Row(source: "const g = () => { ; };\nexport {};\n", code: "const g = () => { ; };\nexport {};"),
+  Row(source: "function f() { let a = 1; return a; }\nexport {};\n", code: "function f() { let a = 1; return a; }\nexport {};"),
+  Row(source: "function f() { let a = 1;; return a; }\nexport {};\n", code: "function f() { let a = 1; ; return a; }\nexport {};"),
+  Row(source: "function f() { let a = 1\n; return a; }\nexport {};\n", code: "function f() { let a = 1; return a; }\nexport {};"),
+  Row(source: "function f() { const C = class { }; return C; }\nexport {};\n", code: "function f() { const C = class { }; return C; }\nexport {};"),
+  Row(source: "function f() { let a = 1, b = 2; { const c = 3; } return a + b; }\nexport {};\n", code: "function f() { let a = 1, b = 2; { const c = 3; } return a + b; }\nexport {};"),
   Row(source: "export function f<T>(x: T): T { return\nx; }", code: "export function f(x) { return; x; }"),
 ] {
   assert parse(row.source).diagnostics.is_empty(), row.source

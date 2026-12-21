@@ -1,0 +1,8 @@
+{
+  "name": "tinyspy-test-deps",
+  "private": true,
+  "dependencies": {
+    "vitest": "1.6.1",
+    "happy-dom": "14.12.3"
+  }
+}

@@ -67,7 +67,7 @@ for row in [
   Print(source: "switch (a) { case 1: case 2: f() }", code: "switch (a) { case 1: case 2: f(); }"),
   Print(source: "switch (a) { default: f(); case 1: f() }", code: "switch (a) { default: f(); case 1: f(); }"),
   Print(source: "switch (a) { case 1: default: }", code: "switch (a) { case 1: default: }"),
-  Print(source: "switch (a) { case 1: ; ; }", code: "switch (a) { case 1: }"),
+  Print(source: "switch (a) { case 1: ; ; }", code: "switch (a) { case 1: ; ; }"),
   Print(source: "switch (a) { case b ? 1 : 2: f() }", code: "switch (a) { case b ? 1 : 2: f(); }"),
   Print(source: "switch (a) { case (b): f() }", code: "switch (a) { case (b): f(); }"),
   Print(source: "switch (a) { case 1: { let y = 1; f(y) } }", code: "switch (a) { case 1: { let y = 1; f(y); } }"),

@@ -916,6 +916,10 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       code += "return; "
       continue
     }
+    if statement == .EmptyStatement {
+      code += "; "
+      continue
+    }
     if let .Reassign(target, right) = statement {
       code += f"{target} = " + expression_code(right)? + "; "
       continue

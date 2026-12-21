@@ -271,7 +271,7 @@ export enum FunctionStatement {
   ForLoop(ForInit?, ValueExpression?, ValueExpression?, Suite),
   ForEach(ForEachKind, ForEachTarget, ValueExpression, Suite),
   Switch(ValueExpression, List[FunctionStatement]), Case(ValueExpression), DefaultCase, NestedBlock(Suite),
-  Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]),
+  Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]), EmptyStatement,
 }
 
 ## A list written on one line without a trailing comma.

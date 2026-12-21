@@ -91,6 +91,21 @@ cp dev/external/mitt-upstream/package.json dev/external/mitt-upstream/bun.lock .
 
 The harness runs `xts config` on the unmodified tsconfig.json and requires tsc 7.1.2's one diagnostic ([tsconfig.expected](mitt-upstream/tsconfig.expected)). It then bundles `src/index.ts` to `dist/mitt.mjs` with `xts bundle-library`, transpiles `test/index_test.ts` with `xts transpile`, requires that their tokens (layout and comments aside) equal tsc 7.1.2's emit of the same files, recorded under [tsc-emit](mitt-upstream/tsc-emit) with its digests, and runs the 19 mocha tests of the emitted test under Node (mocha 11.7.5, through [hook.mjs](mitt-upstream/hook.mjs)) and Bun (`bun test`). Three corrupted bundles (`handlers.push` to `handlers.unshift`, the wildcard lookup emptied, and the first handler not stored) must each fail them on both. The Opus reviewer could not run the Bun half; Bun 1.5.0 ran only in the XTS worker's tools. Checking the project and `test-types-compilation.ts` is blocked on the bulk checker ([XTS-18](../../TODO.md)): in a derived project (bundler resolution, strict, `--types mocha`, the declaration file tsc writes for `src` as the root `index.d.ts`) tsc 7.1.2 reports no diagnostics, and 10 when the `@ts-expect-error` lines are removed.
 
+# Tinyspy upstream tests
+
+[Tinyspy 3.0.2](https://github.com/tinylibs/tinyspy/tree/2650a4a2cc68e68c245f82da1fcb6351f4f8fe6c) is the second library taken through the ladder. [tests/external/tinyspy](../../tests/external/tinyspy) holds its seven `src` files, `test/class.test.ts`, `test/index.test.ts`, `test/mod/mod.test.ts`, `test/mod/mod.ts`, `test/mod/other.ts`, `package.json`, `tsconfig.json`, LICENCE and AUTHORS byte for byte; the harness checks each SHA-256. The tests use vitest 1.6.1 and happy-dom 14.12.3, locked in [bun.lock](tinyspy-upstream/bun.lock).
+
+```sh
+mkdir -p .work/tmp/tinyspy-deps
+cp dev/external/tinyspy-upstream/package.json dev/external/tinyspy-upstream/bun.lock .work/tmp/tinyspy-deps/
+(cd .work/tmp/tinyspy-deps && "$BUN" install --frozen-lockfile)
+(ulimit -t 300 && xsh dev/external/tinyspy-upstream.xsh -- "$BUN" "$NODE" .work/tmp/tinyspy-deps)
+```
+
+The harness runs `xts config` on the unmodified tsconfig.json and requires tsc 7.1.2's three lines ([tsconfig.expected](tinyspy-upstream/tsconfig.expected)): TS5108 for `moduleResolution: node` and TS5102 for `baseUrl` with its `paths` suggestion. It transpiles the twelve `.ts` files with `xts transpile` and requires that their tokens (layout, comments and the `.js` suffix XTS adds to a relative specifier aside) equal tsc 7.1.2's emit of the same files, recorded under [tsc-emit](tinyspy-upstream/tsc-emit) with its digests. It then runs the 40 tests (one more is a todo) of the three test files against the XTS emit under Node (vitest 1.6.1 with `--no-isolate`) and Bun (`bun test`, which runs the `vitest` imports as `bun:test`). Four corrupted emits (the call count incremented twice, the call arguments not stored, the accessor descriptor value replaced and the `typeof` check negated) must each fail them on both. `xts bundle-library` of `src/index.ts` must fail closed, because the entry re-exports local modules that the library bundler does not link yet ([XTS-18](../../TODO.md)); the harness binds the tests to the bundle once it links.
+
+The tsconfig.json include is `src/**/*` and `tests/**/*`, and the tests live in `test/`, so upstream's own project never checks them. tsc 7.1.2 reports no diagnostics for `src` in a derived project (bundler resolution, strict, `--esModuleInterop`, `--noUncheckedIndexedAccess`) and 23 for `test/` under the same options (TS7009, TS2683, TS2532, TS2322 and others); checking stays with the bulk checker ([XTS-18](../../TODO.md)). The `../src` specifiers of the tests keep their written form under the pending specifier decision ([XTS-16](../../TODO.md)).
+
 # Tier 1 emit census
 
 [dev/external/tier1.xsh](tier1.xsh) is the executable gate for the Tier 1 sources. It reads each given checkout in place (every `.ts` file outside node_modules, target and dist, declaration files excluded), parses all of them, and emits each file with the import bindings the project proves, as `xts transpile` does. It exits 1 and names each file that does not parse or emit, and prints the count of files that emit.

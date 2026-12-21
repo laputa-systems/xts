@@ -1742,7 +1742,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   let generic = parse_type_parameters(head, depth: depth + 1)
   var entry = generic.cursor
   if form in [model.ExpressionForm, model.DeclarationForm] { entry.function_depth += 1 }
-  if form == .MethodForm { entry.function_depth = 0 }
+  if form == .MethodForm { entry.function_depth = if constructing { 1 } else { 0 } }
   entry.async_context = if asynchronous { await_parameters } else { await_none }
   entry.module_level = false
   entry.loop_depth = 0
@@ -2988,6 +2988,7 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
       }
       if s.text == ";" {
         s = expect(s, ";")
+        yield .EmptyStatement
         continue
       }
       let start = s.start
@@ -3298,7 +3299,8 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
   if s.text in ["const", "let", "var"] and s.kind == .Word {
     let declaration = variable_statement(s, depth)
     s = declaration.cursor
-    return Block(s, declaration.statements) when s.text == ";" or s.newline or s.text == "}" or (s.kind == .End and s.function_depth == 0)
+    return Block(expect(s, ";"), declaration.statements) when s.text == ";"
+    return Block(s, declaration.statements) when s.newline or s.text == "}" or (s.kind == .End and s.function_depth == 0)
     return Block(expect(s, ";"), declaration.statements)
   }
   if s.text == "function" or async_function_follows(s) {
@@ -3691,10 +3693,12 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         if s.text == "=" {
           var entry = expect(s, "=")
           entry.async_context = await_none
+          entry.function_depth = 0
           let value = expression(entry, depth: depth + 1)
           initial = value.value
           s = value.cursor
           s.async_context = state.async_context
+          s.function_depth = state.function_depth
         }
         if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() {
           if initial != null {
