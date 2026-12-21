@@ -989,6 +989,10 @@ pure postpone_at(state: scanner.Cursor, index: Int, start: Int, end: Int, code: 
 }
 
 pure redeclaration(state: scanner.Cursor, start: Int, name: Str) -> scanner.Cursor {
+  redeclaration_at(state, model.Span(start:, end: state.previous_end), name)
+}
+
+pure redeclaration_at(state: scanner.Cursor, span: model.Span, name: Str) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
   var s = state
   s.diagnostics += [
@@ -997,7 +1001,7 @@ pure redeclaration(state: scanner.Cursor, start: Int, name: Str) -> scanner.Curs
       code: "unsupported",
       message: f"Unsupported syntax: redeclaration of '{name}'",
       file: s.source.id,
-      span: model.Span(start:, end: s.previous_end),
+      span:,
     ),
   ]
   s
@@ -1246,8 +1250,12 @@ pure arrow_body(state: scanner.Cursor, depth: Int, parameters: List[Str] = []) -
   if s.start != s.previous_end { s = reject(s, false) }
   s = expect(s, ">")
   if s.text == "{" {
-    let block = function_block(s, depth + 1, parameters)
-    return ParsedArrowBody(expect(block.cursor, "}"), .ArrowBlock(block.statements))
+    var inside = s
+    inside.module_level = false
+    let block = function_block(inside, depth + 1, parameters)
+    var after = expect(block.cursor, "}")
+    after.module_level = s.module_level
+    return ParsedArrowBody(after, .ArrowBlock(block.statements))
   }
   let concise = expression(s, depth: depth + 1)
   ParsedArrowBody(concise.cursor, .Concise(concise.value))
@@ -1275,6 +1283,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   if form in [model.ExpressionForm, model.DeclarationForm] { entry.function_depth += 1 }
   if form == .MethodForm { entry.function_depth = 0 }
   entry.async_context = if asynchronous { await_parameters } else { await_none }
+  entry.module_level = false
   entry.loop_depth = 0
   entry.labels = []
   entry.loop_labels = []
@@ -1318,6 +1327,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   }
   s.function_depth = state.function_depth
   s.async_context = state.async_context
+  s.module_level = state.module_level
   s.loop_depth = state.loop_depth
   s.labels = state.labels
   s.loop_labels = state.loop_labels
@@ -2019,6 +2029,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       updated = true
       continue
     }
+    if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
+      s = unsupported_construct(s, "tagged template")
+      break
+    }
     if value is .AsExpression(_, _) and s.text in [".", "(", "["] { s = reject(s, false); break }
     if updated and (s.text in [".", "(", "["] or (s.text == "!" and s.source.text.byte_at(s.end) != 61)) { s = reject(s, false); break }
     if s.text == "." {
@@ -2544,6 +2558,7 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
     statement = .LocalType(alias.name, alias.declaration)
   } else if s.text in ["throw", "return"] {
     let keyword = s.text
+    if keyword == "return" and s.module_level { s = postpone(s, s.start, s.end, "TS1108", "A 'return' statement can only be used within a function body.") }
     s = expect(s, keyword)
     if keyword == "return" and (s.newline or s.text in [";", "}"]) {
       statement = .ReturnVoid
@@ -2879,28 +2894,83 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   ParsedClass(cursor: s, name:, declaration: model.ClassImplementation(exported:, default_export:, type_parameters: generic.parameters, base: heritage.base, elements:))
 }
 
-type ModuleScope = {lexical: List[Str], functions: List[Str], vars: List[Str]}
+type ModuleParsed = {cursor: scanner.Cursor, statements: List[model.Statement], has_default: Bool}
 
-type ModuleParsed = {cursor: scanner.Cursor, statements: List[model.Statement], has_default: Bool, scope: ModuleScope}
+type Conflict = {span: model.Span, name: Str}
 
-pure scope_with(scope: ModuleScope, stmt: model.Statement) -> ModuleScope {
-  var next = scope
-  return next when stmt.name == ""
-  let kind = stmt.kind
-  if kind is .Constant(_) or kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportMemberCall(_, _) or kind is .ExportConstruction(_, _) {
-    next.lexical += [stmt.name]
-  } else if kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ClassDeclared(_) or kind is .Import(_) or kind == .DefaultImport or kind == .NamespaceImport {
-    next.lexical += [stmt.name]
-  } else if kind is .Implementation(_) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind == .Identity {
-    next.functions += [stmt.name]
-  }
-  next
+enum Role { Import, TypeImport, Lexical, Function, Var }
+
+type Declared = {name: Str, role: Role, exported: Bool}
+
+pure statement_names(inner: model.FunctionStatement, exported: Bool) -> List[Declared] {
+  let lexical: List[Declared] = [Declared(name, .Lexical, exported) for name in model.lexical_names(inner)]
+  let functions: List[Declared] = [Declared(name, .Function, exported) for name in model.declared_functions(inner)]
+  let vars: List[Declared] = [Declared(name, .Var, exported) for name in model.hoisted_vars([inner])]
+  lexical + functions + vars
 }
 
-pure scope_through(scope: ModuleScope, statements: List[model.Statement], from: Int) -> ModuleScope {
-  var next = scope
-  for index in range(from, statements.len()) { next = scope_with(next, statements[index]) }
-  next
+pure declared_names(stmt: model.Statement) -> List[Declared] {
+  let kind = stmt.kind
+  if let .ModuleStatement(exported, inner) = kind { return statement_names(inner, exported) }
+  return [] when stmt.name == ""
+  let name = stmt.name
+  if kind is .Import(_) or kind == .DefaultImport or kind == .NamespaceImport { return [Declared(name, .Import, false)] }
+  return [Declared(name, .TypeImport, false)] when kind == .TypeOnly(.NamedImport)
+  if kind is .Constant(_) or kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportMemberCall(_, _) or kind is .ExportConstruction(_, _) {
+    return [Declared(name, .Lexical, true)]
+  }
+  if kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ClassDeclared(_) { return [Declared(name, .Lexical, true)] }
+  if kind is .Implementation(_) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind == .Identity {
+    return [Declared(name, .Function, true)]
+  }
+  []
+}
+
+pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
+  var imports: Set[Str] = set.empty()
+  var values: Set[Str] = set.empty()
+  var lexical: Set[Str] = set.empty()
+  var functions: Set[Str] = set.empty()
+  var vars: Set[Str] = set.empty()
+  var exported_vars: Set[Str] = set.empty()
+  var local_vars: Set[Str] = set.empty()
+  var watched: Set[Str] = set.empty()
+  for stmt in statements {
+    let kind = stmt.kind
+    let watching = kind is .ModuleStatement(_, _) or kind == .DefaultImport or kind == .NamespaceImport or kind == .TypeOnly(.NamedImport)
+    for declared in declared_names(stmt) {
+      let {name, role, ..} = declared
+      let local = name in lexical or name in functions or name in vars
+      var clash = name in values or local
+      if role == .TypeImport {
+        clash = name in imports
+      } else if role == .Import {
+        clash = name in imports or local
+      } else if role == .Var {
+        clash = name in values or name in lexical or name in functions or name in (if declared.exported { local_vars } else { exported_vars })
+      }
+      return Conflict(span: stmt.span, name:) when clash and (watching or name in watched)
+      watched = if watching { watched.add(name) } else { watched }
+      if role == .TypeImport {
+        imports = imports.add(name)
+      } else if role == .Import {
+        imports = imports.add(name)
+        values = values.add(name)
+      } else if role == .Lexical {
+        lexical = lexical.add(name)
+      } else if role == .Function {
+        functions = functions.add(name)
+      } else {
+        vars = vars.add(name)
+        if declared.exported { exported_vars = exported_vars.add(name) } else { local_vars = local_vars.add(name) }
+      }
+    }
+  }
+  null
+}
+
+pure expression_kind(kind: model.Kind) -> Bool {
+  kind is .Constant(_) or kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ExportConstruction(_, _) or kind is .ExportMemberCall(_, _) or kind is .Invoke(_) or kind == .IdentifierExpression or kind == .Print or kind is .PrintInteger(_)
 }
 
 pure module_candidate(state: scanner.Cursor) -> Bool {
@@ -2918,63 +2988,55 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--"]
 }
 
-pure module_statement(state: scanner.Cursor, has_default: Bool, scope: ModuleScope) -> ModuleParsed {
+pure module_statement(state: scanner.Cursor, has_default: Bool) -> ModuleParsed {
   var entry = state
   entry.async_context = await_module
-  var parsed = module_body(entry, has_default, scope)
+  var parsed = module_body(entry, has_default)
   parsed.cursor.async_context = state.async_context
   parsed
 }
 
-pure module_body(state: scanner.Cursor, has_default: Bool, scope: ModuleScope) -> ModuleParsed {
+pure module_body(state: scanner.Cursor, has_default: Bool) -> ModuleParsed {
   let start = state.start
   var s = state
   var kept = has_default
   let exporting = s.text == "export"
   if exporting { s = expect(s, "export") }
+  let upcoming = scanner.scan(s)
+  if s.text == "let" and s.kind == .Word and upcoming.kind != .Word and upcoming.text not in ["[", "{"] {
+    return ModuleParsed(cursor: unsupported_construct(s, "'let' as an identifier"), statements: [], has_default: kept)
+  }
   if exporting and s.text == "default" {
-    if kept { return ModuleParsed(cursor: reject(s, false), statements: [], has_default: kept, scope:) }
+    if kept { return ModuleParsed(cursor: reject(s, false), statements: [], has_default: kept) }
     kept = true
     let head = expect(s, "default")
     if async_function_follows(head) {
-      return ModuleParsed(cursor: unsupported_construct(head, "async function"), statements: [], has_default: kept, scope:)
+      return ModuleParsed(cursor: unsupported_construct(head, "async function"), statements: [], has_default: kept)
     }
     let value = expression(head, depth: 0)
     s = value.cursor
     if s.diagnostics.is_empty() and s.text != ";" and !(s.kind == .End or s.newline or s.text == "}") { s = expect(s, ";") }
     if s.text == ";" and s.diagnostics.is_empty() { s = expect(s, ";") }
     let item = model.Statement(kind: .ExportDefault(value.value), span: model.Span(start:, end: s.previous_end), name: "default", annotation: "", value: "", specifier: "")
-    return ModuleParsed(cursor: s, statements: [item], has_default: kept, scope:)
+    return ModuleParsed(cursor: s, statements: [item], has_default: kept)
   }
   let head = s
-  let parsed = function_statement(s, 0)
+  var top = s
+  top.module_level = true
+  let parsed = function_statement(top, 0)
   s = parsed.cursor
-  if !s.diagnostics.is_empty() { return ModuleParsed(cursor: s, statements: [], has_default: kept, scope:) }
+  s.module_level = false
+  if !s.diagnostics.is_empty() { return ModuleParsed(cursor: s, statements: [], has_default: kept) }
   if s.text == ";" and parsed.statements.len() == 1 and parsed.statements[0] is .Declaration(_, _) { s = expect(s, ";") }
-  if parsed.statements.len() != 1 { return ModuleParsed(cursor: reject(head, false), statements: [], has_default: kept, scope:) }
+  if parsed.statements.len() != 1 { return ModuleParsed(cursor: reject(head, false), statements: [], has_default: kept) }
   let statement = parsed.statements[0]
   if exporting and !(statement is .Declaration(_, _) or statement is .LocalFunction(_)) {
-    return ModuleParsed(cursor: reject(head, false), statements: [], has_default: kept, scope:)
+    return ModuleParsed(cursor: reject(head, false), statements: [], has_default: kept)
   }
-  var next = scope
-  var first = ""
-  for name in model.lexical_names(statement) {
-    if name in next.lexical or name in next.functions or name in next.vars { s = redeclaration(s, start, name) }
-    next.lexical += [name]
-    if first == "" { first = name }
-  }
-  for name in model.declared_functions(statement) {
-    if name in next.lexical or name in next.functions or name in next.vars { s = redeclaration(s, start, name) }
-    next.functions += [name]
-    if first == "" { first = name }
-  }
-  for name in model.hoisted_vars([statement]) {
-    if name in next.lexical or name in next.functions { s = redeclaration(s, start, name) }
-    next.vars += [name]
-    if first == "" { first = name }
-  }
+  let names = statement_names(statement, exporting)
+  let first = if names.is_empty() { "" } else { names[0].name }
   let item = model.Statement(kind: .ModuleStatement(exporting, statement), span: model.Span(start:, end: s.previous_end), name: first, annotation: "", value: "", specifier: "")
-  ModuleParsed(cursor: s, statements: [item], has_default: kept, scope: next)
+  ModuleParsed(cursor: s, statements: [item], has_default: kept)
 }
 
 ## Parse complete statements atomically. Imports share their statement span.
@@ -2984,8 +3046,6 @@ export pure parse(source: model.Source) -> model.Parsed {
   var has_default = false
   var general_at = -1
   var fallback: List[model.Diagnostic] = []
-  var scope = ModuleScope(lexical: [], functions: [], vars: [])
-  var scope_len = 0
   while true {
     var origin = s
     var origin_default = has_default
@@ -2994,13 +3054,11 @@ export pure parse(source: model.Source) -> model.Parsed {
       origin_default = has_default
       let start = s.start
       if start == general_at {
-        let general = module_statement(s, has_default, scope_through(scope, statements, scope_len))
+        let general = module_statement(s, has_default)
         s = general.cursor
         break unless s.diagnostics.is_empty()
         statements += general.statements
         has_default = general.has_default
-        scope = general.scope
-        scope_len = statements.len()
         continue
       }
       var kind = model.Identity
@@ -3510,6 +3568,9 @@ export pure parse(source: model.Source) -> model.Parsed {
       }
 
       let implicit = terminator == ";" and s.text != ";" and (s.kind == .End or s.newline or s.text == "}")
+      if implicit and s.newline and s.kind != .End and expression_kind(kind) and (s.text in ["(", "["] or s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]) {
+        s = reject(s, false)
+      }
       let span = model.Span(start:, end: if implicit { s.previous_end } else { s.end })
       if ! implicit { s = expect(s, terminator) }
       break unless s.diagnostics.is_empty()
@@ -3534,6 +3595,9 @@ export pure parse(source: model.Source) -> model.Parsed {
     has_default = origin_default
   }
 
+  if s.diagnostics.is_empty() {
+    if let conflict = scope_conflict(statements) { s = redeclaration_at(s, conflict.span, conflict.name) }
+  }
   var diagnostics = s.diagnostics
   if diagnostics.is_empty() and !s.deferred.is_empty() { diagnostics = [s.deferred[0]] }
   if !diagnostics.is_empty() { statements = [] }

@@ -803,6 +803,20 @@ pure line_breaks(code: Str) -> Int {
   code.split("\n").len() + code.split("\u{2028}").len() + code.split("\u{2029}").len() - 3
 }
 
+pure has_module_syntax(file: model.Parsed) -> Bool {
+  let text = file.source.text
+  for stmt in file.statements {
+    let head = text.byte_slice(stmt.span.start, 7)
+    return true when head.starts_with("export") and !identifier_byte(text.byte_at(stmt.span.start + 6) ?? -1)
+    return true when head.starts_with("import") and (text.byte_at(stmt.span.start + 6) ?? -1) not in [40, 46]
+  }
+  false
+}
+
+pure identifier_byte(byte: Int) -> Bool {
+  (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte in [36, 95]
+}
+
 ## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax.
 export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var lines = []
@@ -812,6 +826,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var mapped_column = 0
   return Err(ParseErrors) when ! file.diagnostics.is_empty()
   var overload = null
+  var module_seen = false
   let references = function_references(file.statements)?
   return Err(Unsupported) when linked and references != null
   for stmt in file.statements {
@@ -881,7 +896,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       code = f"export const {name} = " + path.join(".") + "(" + literals.join(", ") + ");"
     } else if stmt.kind == .ModuleMarker {
       return Err(Unsupported) when linked
-      code = "export {};"
+      continue
     } else if stmt.kind == .SideEffectImport {
       return Err(Unsupported) when linked
       code = f"import \"{spec}\";"
@@ -916,6 +931,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
 
     guard let point = locations.locate(file.source.text, stmt.span, previous) else { return Err(InvalidSpan) }
     lines += [code]
+    if code.starts_with("import ") or code.starts_with("export ") { module_seen = true }
     segments += ["AA" + vlq(point.line - mapped_line) + vlq(point.column - mapped_column)]
     previous = point
     mapped_line = point.line
@@ -935,5 +951,11 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   }
 
   return Err(Unsupported) when overload != null
+  if !linked and !file.source.name.ends_with(".d.ts") and !module_seen and has_module_syntax(file) {
+    let text = file.source.text
+    guard let point = locations.locate(text, model.Span(start: text.byte_len(), end: text.byte_len()), previous) else { return Err(InvalidSpan) }
+    lines += ["export {};"]
+    segments += ["AA" + vlq(point.line - mapped_line) + vlq(point.column - mapped_column)]
+  }
   Ok(Output(code: lines.join("\n"), mappings: segments.join(";")))
 }
