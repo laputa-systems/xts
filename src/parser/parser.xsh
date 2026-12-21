@@ -288,6 +288,15 @@ pure union_type(state: scanner.Cursor, depth: Int) -> ParsedType {
 }
 
 pure signature_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+  if state.text == "(" and state.diagnostics.is_empty() and depth < 48 {
+    let inputs = parameter_list(state, depth + 1)
+    let arrow = expect(inputs.cursor, "=")
+    if arrow.start != arrow.previous_end {
+      return ParsedType(reject(arrow, false), .ObjectType([]))
+    }
+    let output = signature_type(expect(arrow, ">"), depth + 1)
+    return ParsedType(output.cursor, .FunctionType(inputs.parameters, output.target))
+  }
   let check = union_type(state, depth)
   let s = check.cursor
   return check when s.text != "extends" or s.newline or ! s.diagnostics.is_empty()
@@ -378,24 +387,56 @@ pure class_body(state: scanner.Cursor) -> ClassBody {
 
 type ParsedSignature = {cursor: scanner.Cursor, signature: model.Signature}
 
-pure function_signature(state: scanner.Cursor, exported: Bool) -> ParsedSignature {
-  let generic = parse_type_parameters(state)
-  var s = expect(generic.cursor, "(")
+type ParameterList = {cursor: scanner.Cursor, parameters: List[model.Parameter]}
+
+pure parameter_list(state: scanner.Cursor, depth: Int) -> ParameterList {
+  var s = expect(state, "(")
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
       let name = s.text
       s = name_token(s)
       let optional = s.text == "?"
       if optional { s = expect(s, "?") }
-      let input = signature_type(expect(s, ":"), 0)
+      let input = signature_type(expect(s, ":"), depth)
       yield model.Parameter(name, optional, input.target)
       s = input.cursor
       break when s.text != ","
       s = expect(s, ",")
     }
   }
-  let output = signature_type(expect(expect(s, ")"), ":"), 0)
-  ParsedSignature(cursor: output.cursor, signature: model.Signature(exported:, type_parameters: generic.parameters, parameters:, result: output.target))
+  ParameterList(expect(s, ")"), parameters)
+}
+
+pure function_signature(state: scanner.Cursor, exported: Bool) -> ParsedSignature {
+  let generic = parse_type_parameters(state)
+  let inputs = parameter_list(generic.cursor, 0)
+  let output = signature_type(expect(inputs.cursor, ":"), 0)
+  ParsedSignature(cursor: output.cursor, signature: model.Signature(exported:, type_parameters: generic.parameters, parameters: inputs.parameters, result: output.target))
+}
+
+pure generic_interface(state: scanner.Cursor, exported: Bool, variance: model.Variance) -> ParsedInterface {
+  var s = state
+  var base: model.TypeRef? = null
+  if s.text == "extends" {
+    let parent = reference(expect(s, "extends"))
+    base = parent.ref
+    s = parent.cursor
+  }
+  s = expect(s, "{")
+  let properties = collect {
+    while s.diagnostics.is_empty() and s.text != "}" {
+      let name = s.text
+      let target = signature_type(expect(name_token(s), ":"), 0)
+      yield model.TypedProperty(name, target.target)
+      s = target.cursor
+      if s.text in [";", ","] and s.diagnostics.is_empty() {
+        s = scanner.scan(s)
+      } else if s.text != "}" and ! s.newline {
+        s = reject(s, false)
+      }
+    }
+  }
+  ParsedInterface(s, .GenericInterface(model.GenericDeclaration(exported:, variance:, base:, properties:)))
 }
 
 type Specifier = {name: Str, original: Str, kind: model.Kind}
@@ -655,12 +696,27 @@ export pure parse(source: model.Source) -> model.Parsed {
       s = expect(s, "interface")
       name = s.text
       s = name_token(s)
+      var variance = model.Unspecified
       if s.text == "<" {
         s = expect(s, "<")
+        if source.name.ends_with(".d.ts") {
+          if s.text == "in" {
+            variance = .In
+            s = expect(s, "in")
+          }
+          if s.text == "out" and scanner.scan(s).kind == .Word {
+            variance = if variance == .In { model.InOut } else { model.Out }
+            s = expect(s, "out")
+          }
+        }
         annotation = s.text
         s = expect(name_token(s), ">")
       }
-      if annotation == "" and source.name.ends_with(".d.ts") {
+      if annotation != "" and source.name.ends_with(".d.ts") and (variance != .Unspecified or s.text == "extends") {
+        let parsed = generic_interface(s, exporting, variance)
+        kind = parsed.kind
+        s = parsed.cursor
+      } else if annotation == "" and source.name.ends_with(".d.ts") {
         let parsed = ambient_interface(s, exporting)
         s = parsed.cursor
         kind = parsed.kind
