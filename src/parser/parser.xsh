@@ -308,6 +308,10 @@ pure template_type(state: scanner.Cursor, depth: Int) -> ParsedType {
 }
 
 pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+  if state.text == "(" {
+    let nested = signature_type(expect(state, "("), depth + 1)
+    return ParsedType(expect(nested.cursor, ")"), .ParenthesizedType(nested.target))
+  }
   return template_type(state, depth) when state.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]
   let literal = literal_type(state)
   return ParsedType(scanner.scan(state), .LiteralTypeNode(literal)) when literal != null
@@ -398,8 +402,14 @@ pure union_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   ParsedType(s, .UnionType(types))
 }
 
+pure starts_function_type(state: scanner.Cursor) -> Bool {
+  let next = scanner.scan(state)
+  return true when next.text in [")", "."]
+  next.kind == .Word and scanner.scan(next).text in [":", "?"]
+}
+
 pure signature_type(state: scanner.Cursor, depth: Int, conditional = true) -> ParsedType {
-  if state.text in ["(", "new"] and state.diagnostics.is_empty() and depth < 48 {
+  if (state.text == "new" or (state.text == "(" and starts_function_type(state))) and state.diagnostics.is_empty() and depth < 48 {
     let construct = state.text == "new"
     let start = if construct { expect(state, "new") } else { state }
     let generic = parse_type_parameters(start, depth: depth + 1)
@@ -725,6 +735,49 @@ pure procedure_body(state: scanner.Cursor, depth: Int) -> Body {
   Body(s, statements)
 }
 
+type ParsedFunction = {cursor: scanner.Cursor, body: model.FunctionBody}
+
+pure function_body(state: scanner.Cursor, signature: model.Signature) -> ParsedFunction {
+  var s = state
+  var locals = []
+  for parameter in signature.parameters {
+    continue when parameter.kind == .ThisParameter
+    if parameter.name in ["eval", "arguments"] or parameter.name in locals { s = reject(s, false) }
+    locals += [parameter.name]
+  }
+  let actions: List[model.FunctionAction] = collect {
+    while s.diagnostics.is_empty() and s.text != "return" {
+      var binding = null
+      if s.text == "const" {
+        s = expect(s, "const")
+        binding = s.text
+        if s.text in ["eval", "arguments"] or s.text in locals { s = reject(s, false) }
+        locals += [s.text]
+        s = expect(name_token(s), "=")
+      }
+      let callee = s.text
+      if callee == "eval" { s = reject(s, false) }
+      s = expect(name_token(s), "(")
+      let call = model.NamedCall(callee:, argument: s.text)
+      s = expect(name_token(s), ")")
+      if s.text == ";" or ! s.newline { s = expect(s, ";") }
+      yield model.FunctionAction(binding:, call:)
+    }
+  }
+  s = expect(s, "return")
+  if s.newline { s = reject(s, false) }
+  let returned = s.text
+  s = name_token(s)
+  var assertion: model.SignatureType? = null
+  if s.text == "as" and ! s.newline {
+    let cast = signature_type(expect(s, "as"), 0)
+    assertion = cast.target
+    s = cast.cursor
+  }
+  if s.text == ";" { s = expect(s, ";") }
+  ParsedFunction(cursor: s, body: model.FunctionBody(actions:, returned:, assertion:))
+}
+
 ## Parse complete statements atomically. Named imports share their statement span.
 export pure parse(source: model.Source) -> model.Parsed {
   var statements: List[model.Statement] = []
@@ -963,17 +1016,28 @@ export pure parse(source: model.Source) -> model.Parsed {
           s = body.cursor
         }
       } else {
-        s = expect(s, "<")
-        annotation = s.text
-        s = expect(expect(name_token(s), ">"), "(")
-        value = s.text
-        s = expect(name_token(s), ":")
-        if s.text != annotation { s = reject(s, false) }
-        s = expect(expect(name_token(s), ")"), ":")
-        if s.text != annotation { s = reject(s, false) }
-        s = expect(expect(name_token(s), "{"), "return")
-        if s.newline or s.text != value { s = reject(s, false) }
-        s = expect(name_token(s), ";")
+        if s.text != "<" or name in ["eval", "arguments"] or source.name.ends_with(".d.ts") { s = reject(s, false) }
+        let parsed = function_signature(s, true)
+        let signature = parsed.signature
+        s = expect(parsed.cursor, "{")
+        if s.text == "return" and s.diagnostics.is_empty() {
+          if signature.type_parameters.len() != 1 or signature.parameters.len() != 1 { s = reject(s, false); break }
+          let parameter = signature.type_parameters[0]
+          annotation = parameter.name
+          value = signature.parameters[0].name
+          let target = model.NamedType([annotation], [])
+          if parameter.constraint != null or parameter.fallback != null or signature.result != target or
+            signature.parameters[0] != model.Parameter(value, .RequiredParameter, target) or value in ["eval", "arguments"] {
+            s = reject(s, false)
+          }
+          s = expect(s, "return")
+          if s.newline or s.text != value { s = reject(s, false) }
+          s = expect(name_token(s), ";")
+        } else {
+          let body = function_body(s, signature)
+          kind = .ExportFunction(signature, body.body)
+          s = body.cursor
+        }
       }
       terminator = "}"
     } else if exporting or s.text == "import" {

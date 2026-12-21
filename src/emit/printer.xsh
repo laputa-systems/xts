@@ -40,6 +40,47 @@ pure procedure_body(statements: List[model.BodyStatement]) -> Str {
   code + "}"
 }
 
+pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?, Failure] {
+  var references: Set[Str] = set.empty()
+  var found = false
+  var mixed = false
+  for stmt in statements {
+    if let .ExportFunction(signature, body) = stmt.kind {
+      found = true
+      var locals = [p.name for p in signature.parameters if p.kind != .ThisParameter]
+      for action in body.actions {
+        if let name = action.binding { locals += [name] }
+      }
+      for action in body.actions {
+        let call = action.call
+        if call.callee not in locals { references = references.add(call.callee) }
+        if call.argument not in locals { references = references.add(call.argument) }
+      }
+      if body.returned not in locals { references = references.add(body.returned) }
+    } else if ! (stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
+      mixed = true
+    }
+  }
+  return Ok(null) unless found
+  return Err(Unsupported) when mixed
+  Ok(references)
+}
+
+pure function_code(name: Str, signature: model.Signature, body: model.FunctionBody) -> Str {
+  let parameters = collect {
+    for parameter in signature.parameters {
+      continue when parameter.kind == .ThisParameter
+      yield if parameter.kind == .RestParameter { "..." + parameter.name } else { parameter.name }
+    }
+  }
+  var code = f"export function {name}(" + parameters.join(", ") + ") { "
+  for action in body.actions {
+    if let local = action.binding { code += f"const {local} = " }
+    code += f"{action.call.callee}({action.call.argument}); "
+  }
+  code + f"return {body.returned}; " + "}"
+}
+
 ## Emit one line per statement. Linked modules omit their import/export syntax.
 export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var lines = []
@@ -50,7 +91,13 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var previous_line = 0
   var previous_column = 0
   return Err(ParseErrors) when ! file.diagnostics.is_empty()
+  let references = function_references(file.statements)?
+  return Err(Unsupported) when linked and references != null
   for stmt in file.statements {
+    if references != null {
+      continue when stmt.kind is .TemplateInterface(_)
+      continue when stmt.kind is .Import(_) and stmt.name not in references
+    }
     continue when stmt.kind is .Declare(_) or (linked and stmt.kind is .Import(_))
     continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_)
     continue when stmt.kind is .Ambient(_) or stmt.kind is .TypeOnly(_)
@@ -61,6 +108,8 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       var prefix = "export "
       if linked { prefix = "" }
       code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
+    } else if let .ExportFunction(signature, body) = stmt.kind {
+      code = function_code(name, signature, body)
     } else if let .ExportProcedure(statements) = stmt.kind {
       return Err(Unsupported) when linked
       code = f"export function {name}() " + procedure_body(statements)

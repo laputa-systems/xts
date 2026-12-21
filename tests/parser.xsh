@@ -621,4 +621,50 @@ for input_form in ["this: number", "...values: number", "value?: number"] {
   let rejected = program.compile(unsupported_signature, .CheckedEmit)
   assert rejected.artifacts.is_empty() and rejected.diagnostics[0].category == .Unsupported
 }
+let spy_source = p"tests/external/tinyspy/src/spy.ts".read_text()?
+let spy_file = parse(spy_source)
+assert spy_file.diagnostics.is_empty() and spy_file.statements.len() == 5
+if let .ExportFunction(signature, body) = spy_file.statements[4].kind {
+  assert signature.exported and signature.type_parameters.len() == 2
+  assert signature.parameters[0].kind == .OptionalParameter
+  if let .UnionType(alternatives) = signature.parameters[0].target {
+    assert alternatives.len() == 2 and alternatives[0] is .ParenthesizedType(_)
+    if let .ObjectType(signatures_in_union) = alternatives[1] {
+      assert signatures_in_union[0] is .ConstructSignature(_)
+    } else { exit 1 }
+  } else { exit 1 }
+  assert body.actions.len() == 2 and body.actions[0].binding == "spy" and body.actions[1].binding == null
+  assert body.returned == "spy" and body.assertion == model.NamedType(["any"], [])
+} else { exit 1 }
+let spy_output = printer.emit(spy_file, false)?
+assert spy_output.code == "import { createInternalSpy } from \"./internal.js\";\nimport { populateSpy } from \"./internal.js\";\nexport function spy(cb) { const spy = createInternalSpy(cb); populateSpy(spy); return spy; }"
+assert spy_output.mappings == "AAAA;AAAA;AAOA"
+assert printer.emit(spy_file, true) is Err(.Unsupported)
+var spy_project = project
+spy_project["main.ts"] = spy_source
+let spy_emit = program.compile(spy_project, .Emit)
+assert spy_emit.diagnostics.is_empty() and spy_emit.artifacts[0].output == spy_output
+let scoped = parse("""
+import './startup'
+import { fromArg, run as invoke, answer, input, result, Other } from './lib'
+export function apply<T>(input: T): Other {
+  const result = invoke(input)
+  invoke(fromArg)
+  return answer as Other
+}
+""")
+assert printer.emit(scoped, false)?.code == "import \"./startup\";\nimport { fromArg } from \"./lib.js\";\nimport { run as invoke } from \"./lib.js\";\nimport { answer } from \"./lib.js\";\nexport function apply(input) { const result = invoke(input); invoke(fromArg); return answer; }"
+let mixed_module = parse(spy_source + "\nexport const version = 1;")
+assert mixed_module.diagnostics.is_empty() and printer.emit(mixed_module, false) is Err(.Unsupported)
+let two_functions = parse("""
+import { keep, consume, erase } from './helpers'
+export function first<T>(keep: T): T { consume(keep); return keep; }
+export function second<T>(x: T): T { const y = keep(x); return y; }
+""")
+let shared_code = printer.emit(two_functions, false)?.code
+assert "import { keep }" in shared_code and "import { consume }" in shared_code and "erase" not in shared_code
+for invalid_body in ["const y = f(x); return\ny", "const y = f(x, x); return y", "f(x); return x as", "eval(x); return x", "const x = f(x); return x", "f(x); return x; f(x)"] {
+  let invalid_fn = parse("export function f<T>(x: T): T { " + invalid_body + " }")
+  assert invalid_fn.statements.is_empty() and !invalid_fn.diagnostics.is_empty()
+}
 print "parser tests passed"
