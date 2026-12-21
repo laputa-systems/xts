@@ -2831,7 +2831,7 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
   var watched: Set[Str] = set.empty()
   for stmt in statements {
     let kind = stmt.kind
-    let watching = !(kind is .Constant(_) or kind is .Import(_))
+    let watching = kind is .ModuleStatement(_, _) or kind == .DefaultImport or kind == .NamespaceImport or kind == .TypeOnly(.NamedImport)
     for declared in declared_names(stmt) {
       let {name, role, ..} = declared
       let local = name in lexical or name in functions or name in vars
