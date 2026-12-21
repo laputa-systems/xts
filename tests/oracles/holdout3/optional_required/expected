@@ -1,0 +1,4 @@
+tests/oracles/holdout3/optional_required/main.ts(4,7): error TS2322: Type 'Optional' is not assignable to type 'Required'.
+  Types of property 'note' are incompatible.
+    Type 'string | undefined' is not assignable to type 'string'.
+      Type 'undefined' is not assignable to type 'string'.
