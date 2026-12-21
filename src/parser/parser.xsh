@@ -1686,7 +1686,7 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
           lexical += [name]
         }
         for name in model.declared_functions(statement) {
-          if name in lexical or name in functions or name in vars or name in parameters or (destructured and name in catching) { s = redeclaration(s, start, name) }
+          if name in lexical or name in functions or name in vars or name in parameters or name in catching { s = redeclaration(s, start, name) }
           functions += [name]
         }
         for name in model.hoisted_vars([statement]) {

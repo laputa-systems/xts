@@ -163,12 +163,13 @@ for collision in [
   "try { a() } catch (e) { let e = 1 }", "try { a() } catch (e) { const e = 1 }", "function g() {} function g() {}",
   "try { a() } catch ({ a }) { var a = 1 }", "try { a() } catch ([a]) { var a }", "try { a() } catch ({ a }) { if (b) { var a = 2 } }",
   "try { a() } catch ({ a }) { function a() {} }", "try { a() } catch ({ x: [a] }) { let a = 1 }",
+  "try { a() } catch (e) { function e() {} }", "try { a() } catch ([e]) { const e = 1 }",
 ] {
   let failure = first_error(shell(collision))
   assert failure.category == .Unsupported and failure.message.starts_with("Unsupported syntax: redeclaration of"), collision
 }
 assert first_error(shell("try { a() } catch (e) { let e = 1 }")).span == model.Span(start: 57, end: 66)
-for allowed in ["var z = 1; var z = 2; return z", "try { a() } catch (e) { var e = 1 }", "try { a() } catch (e) { function e() {} }", "try { a() } catch (e) { b(e) } let e = 1", "try { a() } catch ({ a }) { var b = 1 }", "try { a() } catch ({ a: b }) { var a = 1 }", "try { a() } catch ({ a }) { b(a) } var a = 1"] {
+for allowed in ["var z = 1; var z = 2; return z", "try { a() } catch (e) { var e = 1 }", "try { a() } catch (e) { function f() { var e = 1 } }", "try { a() } catch (e) { b(e) } let e = 1", "try { a() } catch ({ a }) { var b = 1 }", "try { a() } catch ({ a: b }) { var a = 1 }", "try { a() } catch ({ a }) { b(a) } var a = 1"] {
   assert parse(shell(allowed)).diagnostics.is_empty(), allowed
 }
 assert first_error("export function f(x: any) { let x = 1 }").message == "Unsupported syntax: redeclaration of 'x'"
