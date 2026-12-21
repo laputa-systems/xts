@@ -1590,18 +1590,47 @@ pure type_arguments_call(state: scanner.Cursor, depth: Int) -> Bool {
 
 type Arguments = {cursor: scanner.Cursor, items: List[model.ValueExpression]}
 
+pure ellipsis_ahead(state: scanner.Cursor) -> Bool {
+  state.text == "." and (state.source.text.byte_at(state.start + 1) ?? -1) == 46 and (state.source.text.byte_at(state.start + 2) ?? -1) == 46
+}
+
+pure spread_operand(state: scanner.Cursor, depth: Int, code: Str, message: Str) -> ParsedValue {
+  guard ellipsis_ahead(state) else { return ParsedValue(fail_token(state, code, message), .ReadName("")) }
+  let after = skip(state, 3)
+  if after.kind == .End or after.text in [")", "]", "}", ",", ";"] {
+    return ParsedValue(fail_token(after, "TS1109", "Expression expected."), .ReadName(""))
+  }
+  let operand = expression(after, depth: depth + 1)
+  ParsedValue(operand.cursor, .SpreadValue(operand.value))
+}
+
+pure list_end(state: scanner.Cursor, closer: Str, after_spread: Bool) -> scanner.Cursor {
+  return expect(state, closer) unless after_spread and state.diagnostics.is_empty() and state.text != closer
+  return fail_token(state, "TS1005", f"'{closer}' expected.") when state.kind == .End
+  if state.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] or state.text in [":", ".", ")", "]", "}"] {
+    return fail_token(state, "TS1005", "',' expected.")
+  }
+  reject(state, false)
+}
+
 pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
   var s = expect(state, "(")
+  var spread_last = false
   let items = collect {
     while s.text != ")" and s.diagnostics.is_empty() {
-      let argument = expression(s, depth:)
+      if s.text == "," {
+        s = fail_token(s, "TS1135", "Argument expression expected.")
+        break
+      }
+      spread_last = s.text == "."
+      let argument = if spread_last { spread_operand(s, depth, "TS1135", "Argument expression expected.") } else { expression(s, depth:) }
       yield argument.value
       s = argument.cursor
       break when s.text != ","
       s = expect(s, ",")
     }
   }
-  Arguments(expect(s, ")"), items)
+  Arguments(list_end(s, ")", spread_last), items)
 }
 
 pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true) -> ParsedValue {
@@ -1683,8 +1712,22 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
   } else if s.text == "{" {
     s = expect(s, "{")
     var prototype = false
+    var spread_last = false
     let elements: List[model.ObjectElement] = collect {
       while s.diagnostics.is_empty() and s.text != "}" {
+        if s.text == "," {
+          s = fail_token(s, "TS1136", "Property assignment expected.")
+          break
+        }
+        spread_last = s.text == "."
+        if spread_last {
+          let spread = spread_operand(s, depth, "TS1003", "Identifier expected.")
+          yield model.ObjectElement("", spread.value)
+          s = spread.cursor
+          break when s.text != ","
+          s = expect(s, ",")
+          continue
+        }
         let key = s.text
         if key == "*" {
           s = unsupported_construct(s, "generator method")
@@ -1721,12 +1764,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       }
     }
     value = .ObjectLiteral(elements)
-    s = expect(s, "}")
+    s = list_end(s, "}", spread_last)
   } else if s.text == "[" {
     s = expect(s, "[")
+    var spread_last = false
     let items = collect {
       while s.diagnostics.is_empty() and s.text != "]" {
-        let item = expression(s, depth: depth + 1)
+        spread_last = s.text == "."
+        let item = if spread_last { spread_operand(s, depth, "TS1109", "Expression expected.") } else { expression(s, depth: depth + 1) }
         yield item.value
         s = item.cursor
         break when s.text != ","
@@ -1734,7 +1779,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       }
     }
     value = .ArrayLiteral(items)
-    s = expect(s, "]")
+    s = list_end(s, "]", spread_last)
   } else if s.text == "function" {
     s = expect(s, "function")
     var name = ""
@@ -1790,6 +1835,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
     s = scanner.scan(s)
   } else {
     if s.text == "eval" { s = reject(s, false) }
+    if s.text == "." { s = fail_token(s, "TS1109", "Expression expected.") }
     s = name_token(s)
   }
   var level = depth
@@ -1889,12 +1935,20 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
     if updated and (s.text in [".", "(", "["] or (s.text == "!" and s.source.text.byte_at(s.end) != 61)) { s = reject(s, false); break }
     if s.text == "." {
       if level >= 48 or state.kind == .Integer { s = reject(s, false); break }
+      let dot = s
       s = expect(s, ".")
+      if s.text == "." and s.start == dot.end {
+        s = dot
+        break
+      }
       if chain != chain_none and s.text == "#" and scanner.scan(s).kind == .Word {
         s = fail_token(s, "TS18030", "An optional chain cannot contain private identifiers.")
         break
       }
-      if s.kind != .Word { s = reject(s, false); break }
+      if s.kind != .Word {
+        s = if s.kind == .End or s.text in [")", "]", "}", ",", ";"] { fail_token(s, "TS1003", "Identifier expected.") } else { reject(s, false) }
+        break
+      }
       value = .PropertyAccess(value, s.text)
       s = scanner.scan(s)
       level += 1
