@@ -1,0 +1,2 @@
+tests/oracles/diagmore/union_width/main.ts(3,7): error TS2322: Type 'string | number | boolean | null' is not assignable to type 'number | boolean'.
+  Type 'null' is not assignable to type 'number | boolean'.

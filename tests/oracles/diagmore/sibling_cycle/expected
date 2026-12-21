@@ -1,0 +1,3 @@
+tests/oracles/diagmore/sibling_cycle/main.ts(4,7): error TS2322: Type 'A' is not assignable to type 'B'.
+  Types of property 'right' are incompatible.
+    Type 'string' is not assignable to type 'number'.
