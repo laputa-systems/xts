@@ -2827,7 +2827,7 @@ pure sequence(state: scanner.Cursor, depth: Int) -> ParsedValue {
   parsed
 }
 
-pure call_or_write(state: scanner.Cursor) -> ParsedValue {
+pure expression_statement(state: scanner.Cursor) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when state.text == "{"
   var s = state
   let receiver = s.text
@@ -2854,11 +2854,7 @@ pure call_or_write(state: scanner.Cursor) -> ParsedValue {
       return ParsedValue(s, .Write(model.PropertyWrite(receiver:, member:, value:))) when literal and ends
     }
   }
-  let parsed = expression(state)
-  return parsed when parsed.value is .Apply(_, _) or parsed.value is .OptionalCall(_, _) or parsed.value is .Construct(_, _) or parsed.value is .Assignment(_, _, _)
-  return parsed when parsed.value is .Update(_, _) or parsed.value is .DeleteValue(_) or parsed.value is .PrefixUpdate(_, _)
-  return parsed when parsed.value is .Scalar(.StringLiteral(_)) or parsed.value is .Unary(.VoidOperator, _) or parsed.value is .AwaitValue(_)
-  ParsedValue(reject(parsed.cursor, false), parsed.value)
+  expression(state)
 }
 
 type ParsedAlias = {cursor: scanner.Cursor, name: Str, declaration: model.AliasDeclaration}
@@ -3301,7 +3297,7 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
     s = right.cursor
     statement = .Reassign(target, right.value)
   } else {
-    let call = call_or_write(s)
+    let call = expression_statement(s)
     s = call.cursor
     statement = .Evaluate(call.value)
   }

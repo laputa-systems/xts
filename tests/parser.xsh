@@ -171,11 +171,11 @@ assert restored.code == "import { spies } from './internal.js';\nexport function
 assert restored.mappings == "AAAA;AAEA"
 assert printer.emit(restore, true) is Err(.Unsupported)
 assert printer.emit(parse(nested), false)?.code == nested
-for body in ["for (let eval of xs) {}", "for (let x of xs) { x.f()", "x.f() y.g()", "x.f"] {
+for body in ["for (let eval of xs) {}", "for (let x of xs) { x.f()", "x.f() y.g()"] {
   let invalid = parse("export function run() { " + body + " }")
   assert invalid.statements.is_empty() and !invalid.diagnostics.is_empty(), body
 }
-for body in ["for (let x in xs) { x.f() }", "for (x of xs) { x.f() }", "for (let x of xs) x.f()", "for (let x of xs) { x.f(1) }"] {
+for body in ["for (let x in xs) { x.f() }", "for (x of xs) { x.f() }", "for (let x of xs) x.f()", "for (let x of xs) { x.f(1) }", "x.f"] {
   assert parse("export function run() { " + body + " }").diagnostics.is_empty(), body
 }
 assert parse("export function run() { x.f().g() }").diagnostics.is_empty()
@@ -259,8 +259,7 @@ assert renamed.diagnostics.is_empty() and renamed.statements[0].name == "copy" a
 assert renamed.statements[1].span.end == renamed.source.text.byte_len()
 
 for invalid in [
-  "export function f<T>(x: T): T { return\nx; }",
-  "const x: number = f(1); broken",
+  "const x: number = f(1); )",
   "import { x } from \"x';",
   "const const: number = f(1);",
   "const x: return = f(1);",
@@ -292,7 +291,7 @@ for unsupported in [source + "?"] {
   let rejected = parse(unsupported)
   assert rejected.statements == [] and rejected.diagnostics[0].category == .Unsupported
 }
-assert parse("export function f<T>(x: T): T { return/*\u{2028}*/x; }").statements == []
+assert printer.emit(parse("export function f<T>(x: T): T { return/*\u{2028}*/x; }"), false)?.code == "export function f(x) { return; x; }"
 assert parse("const \\u0078: number = f(1);").statements[0].name == "x"
 
 let exports = parse("export const answer = 42; export { answer as result } from './data'; export { x, y } from './more';")
@@ -877,7 +876,7 @@ let object_code = printer.emit(object_module, false)?.code
 assert "import { key, source }" in object_code
 assert "import { empty }" not in object_code and "skipped" not in object_code
 assert "return { key, empty: {}, nested: { first: source, second: () => key, }, };" in object_code
-for bad_object in ["{,}", "{a,,b}", "{x:}", "{x y}", "{__proto__: a, __proto__: b}", "{x: () => { y }}"] {
+for bad_object in ["{,}", "{a,,b}", "{x:}", "{x y}", "{__proto__: a, __proto__: b}", "{x: () => { y z }}"] {
   let invalid = parse("export default function f() { return " + bad_object + " }")
   assert !invalid.diagnostics.is_empty() and invalid.statements.is_empty()
 }
@@ -930,7 +929,7 @@ for invalid in [
   "function f() { type\nAlias = T }", "function f() { type X = }", "function f() { type T = X return x }",
   "function f() { type X = A | ; }", "function f() { x = }", "function f() { x = y = }",
   "function f() { eval = x }", "function f() { arguments = x }", "function f() { x = = y }",
-  "function f() { return\nx }", "function f() { x = y return x }", "function f() { x => x }",
+  "function f() { x = y return x }", "function f() { x => x }",
   "function f<T>(eval: T) {}", "function f<T>(arguments: T) {}", "function f<T>(x: T, ...x: T[]) {}",
 ] {
   let bad = parse("type Earlier = A; export default " + invalid)
@@ -961,7 +960,7 @@ if let .Implementation(fn) = guard_function.statements[0].kind {
 } else { exit 1 }
 for source_text in [
   "export function f(x: any): x is ;", "export function f(x: any): asserts x is {} { throw\nnew Error() }",
-  "export function f(x: any) { return\nx }", "export function f(x: any) { return x = = = x }", "export function f(x: any) { if (!x) }",
+  "export function f(x: any) { return x = = = x }", "export function f(x: any) { if (!x) }",
   "export function f(x: any) { a.b(x, {x: }) }", "export function f(x: any, x: any) { return x }",
 ] {
   let failure = parse(source_text)
@@ -1035,7 +1034,7 @@ export function second<T>(x: T): T { const y = keep(x); return y; }
 """)
 let shared_code = printer.emit(two_functions, false)?.code
 assert "import { keep, consume }" in shared_code and "erase" not in shared_code
-for invalid_body in ["const y = f(x); return\ny", "const y = f(x,, x); return y", "f(x); return x as", "eval(x); return x", "const x = f(x); return x"] {
+for invalid_body in ["const y = f(x,, x); return y", "f(x); return x as", "eval(x); return x", "const x = f(x); return x"] {
   let invalid_fn = parse("export function f<T>(x: T): T { " + invalid_body + " }")
   assert invalid_fn.statements.is_empty() and !invalid_fn.diagnostics.is_empty()
 }

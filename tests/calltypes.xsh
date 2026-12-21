@@ -179,8 +179,6 @@ for source in [
   "export const x = a<number>`x`;",
   "export const x = f<-1>(1);",
   "export const x = f<1n>(1);",
-  "f<number>;",
-  "export function g() { f<number>; }",
   "export const x = a < b! > (c);",
   "export const x = f<import('m').T>(1);",
 ] {

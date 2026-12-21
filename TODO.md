@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 18
+Next: 19
 
 ### XTS-4 · P3 · Valid statements and expressions that the operator and loop parser rejects
 
@@ -126,3 +126,12 @@ Next: 18
 - **Recommendation:** Give the parser a module-ness result so a script with top-level await reports TS1375 and TS1431 and the `await` text check goes. Then move the export meanings into the checker's module symbols (enums, namespaces, `export =`, ambient merges, packages, `paths` and directory indexes) once the bulk checker is admitted, so a named re-export of a module outside the compile can be decided.
 - **Fix with:** none
 - **Effort:** M
+
+### XTS-18 · P3 · The mitt 3.0.1 ladder stops at checking, and its library bundle links no local modules
+
+- **Area:** Checker, bundler and project configuration
+- **Where:** src/checker/, src/project/program.xsh `directory`, src/project/library.xsh `bundle`, src/resolve/resolver.xsh `removed_options`; verified on dev/external/mitt-upstream.xsh against tsc 7.1.2
+- **Problem:** (1) `xts check` cannot check mitt: the entry must be `main.ts` and the project `noLib`, `program.compile` reports "Unsupported statement in entry module" and "Unsupported project configuration", and the checker has no `lib` declarations, generic or conditional types, `keyof` and indexed access, overload resolution, assertions or non-null, the `..` package specifier, or the chai, mocha and sinon declarations. The oracle is 0 diagnostics for `src/index.ts`, `test/index_test.ts` and `test/test-types-compilation.ts` in a derived project (bundler resolution, strict, `--types mocha`, the declaration file tsc writes for `src` as the root `index.d.ts`), and exactly 10 (TS2769 six times, TS2345 four times) when the ten `@ts-expect-error` lines are removed. (2) `xts config` reports TS5102 and TS5108 for the options TypeScript 7 removed, as tsc 7.1.2 does for the unmodified upstream tsconfig.json (TS5108 at 7,23, nothing else, exit 2), but leaves unknown option names (TS5023, TS5025), `baseUrl` (which carries a suggestion), the removed `module` kinds and Classic resolution (tsc adds TS5095) and any option name in another case Unsupported or unreported. (3) `xts bundle-library` bundles one module: a relative import, re-export or side-effect import is Unsupported (the module linker handles only typed integer graphs), and a dynamic `import()` of a relative specifier is not detected. (4) A statement-level comma sequence, `satisfies`, `import.meta`, and an arrow or `async` arrow as an expression statement are Unsupported. (5) `test-types-compilation.ts` is a type-level test, not executable; it belongs to the checking stage.
+- **Recommendation:** Hold until the bulk checker is admitted: then check the derived project and require the 0 and 10 diagnostics above, and add the option name table from tsc's declarations for TS5023 and TS5025. Link local modules when a second library enters the ladder (Tinyspy has seven sources).
+- **Fix with:** none
+- **Effort:** L

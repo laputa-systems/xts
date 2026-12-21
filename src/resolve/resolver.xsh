@@ -28,6 +28,13 @@ pure char(text: Str, at: Int) -> Str {
 
 pure whitespace(c: Str) -> Bool { c in [" ", "\t", "\r", "\n"] }
 
+pure blank(count: Int) -> Str {
+  var gap = ""
+  for _ in range(count) { gap += " " }
+  gap
+}
+
+# Comments and trailing commas become spaces, so offsets in the result are offsets in the text.
 pure jsonc(text: Str) -> Str {
   var out = ""
   var i = 0
@@ -45,10 +52,12 @@ pure jsonc(text: Str) -> Str {
       out += c
       i += 1
     } else if c == "/" and next == "/" {
+      let start = i
       i += 2
       while i < text.byte_len() and char(text, i) not in ["\r", "\n"] { i += char(text, i).byte_len() }
-      out += " "
+      out += blank(i - start)
     } else if c == "/" and next == "*" {
+      let start = i
       i += 2
       while i < text.byte_len() and ! (char(text, i) == "*" and char(text, i + 1) == "/") {
         i += char(text, i).byte_len()
@@ -56,7 +65,7 @@ pure jsonc(text: Str) -> Str {
 
       return "" when i >= text.byte_len()
       i += 2
-      out += " "
+      out += blank(i - start)
     } else {
       out += c
       i += c.byte_len()
@@ -72,10 +81,11 @@ pure jsonc(text: Str) -> Str {
       normalized += out.byte_slice(i, end - i)
       i = end
     } else if c == "," and char(out, skip_space(out, i + 1)) in ["}", "]"] {
-      i += c.byte_len()
+      normalized += " "
+      i += 1
     } else {
       normalized += c
-      i += 1
+      i += c.byte_len()
     }
   }
 
@@ -201,6 +211,103 @@ pure project_config(text: Str) -> ProjectConfig? {
     roots = files
   }
   ProjectConfig(mode:, roots:)
+}
+
+## A configuration option TypeScript 7 has removed, with the byte range its diagnostic marks.
+export type OptionDiagnostic = {code: Str, message: Str, start: Int, end: Int}
+
+type Entry = {name: Str, key: Span, value: Span}
+
+pure members(text: Str, object: Span) -> List[Entry] {
+  var found: List[Entry] = []
+  return found unless char(text, object.start) == "{"
+  var i = skip_space(text, object.start + 1)
+  while i < object.end and char(text, i) == "\"" {
+    let end = string_end(text, i)
+    let colon = skip_space(text, end)
+    let start = skip_space(text, colon + 1)
+    let value_end_at = value_end(text, start)
+    if let Ok(decoded) = json.decode(text.byte_slice(i, end - i)) {
+      if let Ok(name) = decoded.require(Str) { found += [Entry(name:, key: Span(start: i, end:), value: Span(start:, end: value_end_at))] }
+    }
+
+    i = skip_space(text, value_end_at)
+    break unless char(text, i) == ","
+    i = skip_space(text, i + 1)
+  }
+
+  found
+}
+
+pure canonical_name(option: Str) -> Str {
+  match option {
+    "downleveliteration" => "downlevelIteration"
+    "outfile" => "outFile"
+    "alwaysstrict" => "alwaysStrict"
+    "esmoduleinterop" => "esModuleInterop"
+    "allowsyntheticdefaultimports" => "allowSyntheticDefaultImports"
+    "moduleresolution" => "moduleResolution"
+    "baseurl" => "baseUrl"
+    "target" => "target"
+    "module" => "module"
+    else => option
+  }
+}
+
+pure removed_message(option: Str, value: Str) -> Str {
+  let name = canonical_name(option)
+  return f"Option '{name}' has been removed. Please remove it from your configuration." when value == ""
+  f"Option '{name}={value}' has been removed. Please remove it from your configuration."
+}
+
+# The value a removed setting is reported with, an empty string when the option is removed whatever its value, and null when the setting remains valid.
+pure removed_setting(option: Str, value: Any) -> Str? {
+  return "" when option == "downleveliteration"
+  if option == "outfile" {
+    guard let path = value.require(Str) else { return null }
+    return if path == "" { null } else { "" }
+  }
+  if option in ["alwaysstrict", "esmoduleinterop", "allowsyntheticdefaultimports"] {
+    guard let flag = value.require(Bool) else { return null }
+    return if flag { null } else { "false" }
+  }
+  guard let choice = value.require(Str) else { return null }
+  let lowered = choice.lower()
+  return "ES5" when option == "target" and lowered == "es5"
+  return "node10" when option == "moduleresolution" and lowered in ["node", "node10"]
+  null
+}
+
+# tsc adds TS5095 to the removed module kinds and the removed classic resolution, and reports an option name written in another case as unknown. Neither is reproduced.
+pure unreproduced(name: Str, value: Any) -> Bool {
+  let option = name.lower()
+  return true when option == "baseurl"
+  return true when option in ["target", "module", "moduleresolution", "downleveliteration", "outfile", "alwaysstrict", "esmoduleinterop", "allowsyntheticdefaultimports"] and name != canonical_name(option)
+  guard let choice = value.require(Str) else { return false }
+  let lowered = choice.lower()
+  (option == "module" and lowered in ["amd", "system", "umd"]) or (option == "moduleresolution" and lowered == "classic")
+}
+
+## The removed options TypeScript 7.1 reports at the configuration, in source order. Null when the text is not a configuration this reads: duplicate option names, the removed baseUrl (its diagnostic carries a suggestion), removed option names in another case, and the removed module kinds and classic resolution, where tsc adds TS5095. Unknown option names (TS5023, TS5025) are not reported.
+export pure removed_options(text: Str) -> List[OptionDiagnostic]? {
+  let normalized = jsonc(text)
+  guard let value = json.decode(normalized) else { return null }
+  guard let fields = value.require(Map[Any]) else { return null }
+  let root = Span(start: skip_space(normalized, 0), end: normalized.byte_len())
+  return null unless unique_fields(normalized, root)
+  var found: List[OptionDiagnostic] = []
+  guard let options = (fields.get("compilerOptions") ?? null).require(Map[Any]) else { return found }
+  let option_span = field(normalized, root, "compilerOptions")
+  return null unless unique_fields(normalized, option_span)
+  for entry in members(normalized, option_span) {
+    let option = entry.name.lower()
+    return null when unreproduced(entry.name, options.get(entry.name) ?? null)
+    guard let setting = removed_setting(option, options.get(entry.name) ?? null) else { continue }
+    let range = if setting == "" { entry.key } else { entry.value }
+    found += [OptionDiagnostic(code: if setting == "" { "TS5102" } else { "TS5108" }, message: removed_message(option, setting), ...range)]
+  }
+
+  found
 }
 
 ## Return explicit root names for a supported noLib configuration.
