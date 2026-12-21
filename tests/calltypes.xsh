@@ -105,6 +105,50 @@ for row in [
   assert emitted(row.source) == row.code, row.source
 }
 
+## A scan for type arguments stops where tsc's type parser cannot continue, so templates, line breaks and operators later in the span leave a comparison alone.
+for row in [
+  Row(source: r"""export function h(n: number) {
+  const small = n < 10
+  return `${small}`
+}""", code: r"""export function h(n) { const small = n < 10; return `${small}`; }"""),
+  Row(source: r"""const ok = a < b
+console.log(`done ${ok}`)
+export {};""", code: r"""const ok = a < b;
+console.log(`done ${ok}`);
+export {};"""),
+  Row(source: r"""assert(x < y, `x=${x}`);
+export {};""", code: r"""assert(x < y, `x=${x}`);
+export {};"""),
+  Row(source: r"""log(i < n, `msg`);
+export {};""", code: r"""log(i < n, `msg`);
+export {};"""),
+  Row(source: r"""export const t = [a < b, `t`];""", code: r"""export const t = [a < b, `t`];"""),
+  Row(source: r"""export const t = a < b + c > (d);""", code: r"""export const t = a < b + c > (d);"""),
+  Row(source: r"""export const t = a < b - c > (d);""", code: r"""export const t = a < b - c > (d);"""),
+  Row(source: r"""export const t = c ? a < b : d > (e);""", code: r"""export const t = c ? a < b : d > (e);"""),
+  Row(source: r"""export const t = { a: x < y, b: z > (w) };""", code: r"""export const t = { a: x < y, b: z > (w) };"""),
+  Row(source: r"""export const t = a < this.n > (c);""", code: r"""export const t = a < this.n > (c);"""),
+  Row(source: r"""export const t = a < b() > (c);""", code: r"""export const t = a < b() > (c);"""),
+  Row(source: r"""export const t = a < b as c > (d);""", code: r"""export const t = a < b > (d);"""),
+  Row(source: r"""export const t = a < b in c > (d);""", code: r"""export const t = a < b in c > (d);"""),
+  Row(source: r"""export const t = a < b > <= c;""", code: r"""export const t = a <= c;"""),
+  Row(source: r"""export const t = a < b > << c;""", code: r"""export const t = a << c;"""),
+  Row(source: r"""export const t = a < b > += c;""", code: r"""export const t = a += c;"""),
+  Row(source: r"""export const t = f<`x${A}`>(1);""", code: r"""export const t = f(1);"""),
+  Row(source: r"""export const t = f<A extends B ? C : D>(1);""", code: r"""export const t = f(1);"""),
+  Row(source: r"""export const t = f<T extends infer U ? U : never>(1);""", code: r"""export const t = f(1);"""),
+  Row(source: r"""export const t = a < b;
+export const u = a > (c);""", code: r"""export const t = a < b;
+export const u = a > (c);"""),
+  Row(source: r"""export function s() {
+  const small = a < b
+  g(small)
+  return small
+}""", code: r"""export function s() { const small = a < b; g(small); return small; }"""),
+] {
+  assert emitted(row.source) == row.code, row.source
+}
+
 ## An empty list, a trailing comma, and an instantiation expression followed by a property access are rejected where tsc rejects them.
 type Rejection = {source: Str, code: Str, column: Int}
 for row in [
@@ -118,6 +162,15 @@ for row in [
   assert emitted(row.source) == "emit error", row.source
 }
 
+## A comparison followed by thousands of ordinary statements still parses, because the scan for type arguments ends at the first token that cannot continue a type.
+var long = "export const ok = a < b\n"
+for _ in range(1500) { long += "g(i)\n" }
+assert emitted(long).starts_with("export const ok = a < b;") and "g(i);" in emitted(long)
+
+var wide = "export const xs = ["
+for index in range(400) { wide += f"a{index} < b{index}, " }
+assert emitted(wide + "];").starts_with("export const xs = [a0 < b0, ")
+
 ## Forms whose type arguments or call XTS does not parse yet stay Unsupported rather than printing a guess.
 for source in [
   "export const x = a<number>`x`;",
@@ -128,6 +181,7 @@ for source in [
   "export const x = new K<number>;",
   "export function g() { f<number>; }",
   "export const x = f<unique symbol>(1);",
+  "export const x = a < b! > (c);",
   "export const x = f<import('m').T>(1);",
 ] {
   assert first_error(source).category == .Unsupported, source
