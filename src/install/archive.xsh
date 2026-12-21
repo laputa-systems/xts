@@ -83,6 +83,8 @@ proc matches_tree(current: Path, expected: Path) -> Result[Bool, Error] {
 }
 
 ## Replace an unmodified XTS tree in a trusted project with cooperating writers.
+## A frozen lockfile selects the entire target graph, including transitive pins.
+## Missing or incompatible pins fail without falling back to range selection.
 ## Both old and new archives are required. Retry after interruption on either side
 ## of the kernel exchange. Unsupported filesystems fail without a rename fallback.
 export proc update(
@@ -90,6 +92,7 @@ export proc update(
   packages: List[Package],
   name: Str,
   version: Str,
+  frozen_lockfile: Path? = null,
 ) [fs, error] -> Result[InstallStatus, Error] {
   return .Invalid unless root.is_dir()
   let current = fp"{root}/node_modules"
@@ -100,7 +103,12 @@ export proc update(
   let restored = replay_graph(previous.host_path()?, packages, lockfile, name, null)?
   return restored unless restored == .Installed
   let next = fs.tempdir_in(root)?
-  let result = install(next.host_path()?, packages, name, version)?
+  let result = if frozen_lockfile != null {
+    return .Invalid unless frozen_lockfile.is_file()
+    replay(next.host_path()?, packages, frozen_lockfile, name, version)?
+  } else {
+    install(next.host_path()?, packages, name, version)?
+  }
   return result unless result == .Installed
   let staged = fp"{next.host_path()?}/node_modules"
   let _lock = fs.lock(root, nonblocking: true)?
