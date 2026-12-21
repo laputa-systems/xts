@@ -3644,6 +3644,8 @@ pure declared_names(stmt: model.Statement) -> List[Declared] {
     return [Declared(name, .Lexical, true)]
   }
   if kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ClassDeclared(_) { return [Declared(name, .Lexical, true)] }
+  if let .AmbientVariable(binding, exported) = kind { return [Declared(name, if binding == .Var { .Var } else { .Lexical }, exported)] }
+  return [Declared(name, .Lexical, false)] when kind is .Ambient(_)
   if kind is .Implementation(_) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind == .Identity {
     return [Declared(name, .Function, true)]
   }
@@ -3661,7 +3663,7 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
   var watched: Set[Str] = set.empty()
   for stmt in statements {
     let kind = stmt.kind
-    let watching = kind is .ModuleStatement(_, _) or kind == .DefaultImport or kind == .NamespaceImport or kind == .TypeOnly(.NamedImport)
+    let watching = kind is .ModuleStatement(_, _) or kind is .AmbientVariable(_, _) or kind is .Ambient(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .TypeOnly(.NamedImport)
     for declared in declared_names(stmt) {
       let {name, role, ..} = declared
       let local = name in lexical or name in functions or name in vars
@@ -3671,7 +3673,7 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
       } else if role == .Import {
         clash = name in imports or local
       } else if role == .Var {
-        clash = name in values or name in lexical or name in functions or name in (if declared.exported { local_vars } else { exported_vars })
+        clash = name in values or name in lexical or name in functions or (declared.exported and name in exported_vars) or name in (if declared.exported { local_vars } else { exported_vars })
       }
       return Conflict(span: stmt.span, name:) when clash and (watching or name in watched)
       watched = if watching { watched.add(name) } else { watched }
@@ -3695,6 +3697,70 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
 
 pure expression_kind(kind: model.Kind) -> Bool {
   kind is .Constant(_) or kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ExportConstruction(_, _) or kind is .ExportMemberCall(_, _) or kind is .Invoke(_) or kind == .IdentifierExpression or kind == .Print or kind is .PrintInteger(_)
+}
+
+type ImportAttributes = {cursor: scanner.Cursor, text: Str}
+
+pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
+  return ImportAttributes(cursor: state, text: "") when state.text != "with" and !(state.text == "assert" and !state.newline)
+  return ImportAttributes(cursor: reject(state, false), text: "") when state.text == "assert"
+  let head = expect(state, "with")
+  var s = expect_token(head, "{")
+  let entries = collect {
+    while s.diagnostics.is_empty() and s.text != "}" {
+      guard s.kind == .Word or s.kind == .Quoted else { s = fail_token(s, "TS1478", "Identifier or string literal expected."); break }
+      let key = s.text
+      s = expect_token(scanner.scan(s), ":")
+      guard s.diagnostics.is_empty() else { break }
+      guard s.kind == .Quoted else { s = reject(s, false); break }
+      yield key + ": " + s.text
+      s = scanner.scan(s)
+      guard s.kind != .Punctuation or s.text in [",", "}"] else { s = reject(s, false); break }
+      break when s.text != ","
+      s = expect(s, ",")
+    }
+  }
+  let close = s
+  s = expect_token(s, "}")
+  let inside = close.source.text.byte_slice(head.start, close.end - head.start)
+  if s.diagnostics.is_empty() and ("\n" in inside or "\r" in inside or "/*" in inside or "//" in inside) { s = reject(head, false) }
+  let text = if entries.is_empty() { " with {" + "}" } else { " with {" + " " + entries.join(", ") + " " + "}" }
+  ImportAttributes(cursor: s, text:)
+}
+
+pure declaration_end(state: scanner.Cursor) -> scanner.Cursor {
+  return scanner.scan(state) when state.text == ";" and state.diagnostics.is_empty()
+  return state when state.kind == .End or state.newline or state.text == "}" or !state.diagnostics.is_empty()
+  fail_token(state, "TS1005", "';' expected.")
+}
+
+pure global_block(state: scanner.Cursor) -> scanner.Cursor {
+  var s = expect(state, "{")
+  while s.diagnostics.is_empty() and s.text != "}" and s.kind != .End {
+    if s.text == "interface" and scanner.scan(s).kind == .Word and !scanner.scan(s).newline {
+      let header = parse_type_parameters(name_token(scanner.scan(s)), variance: true, constant: false, declaration: true)
+      s = expect(interface_template(header, false).cursor, "}")
+    } else if s.text == "type" and scanner.scan(s).kind == .Word {
+      s = declaration_end(type_alias(s, false).cursor)
+    } else if s.text in ["const", "let", "var"] {
+      let binding = if s.text == "const" { model.Const } else if s.text == "let" { model.Let } else { model.Var }
+      let site = expect(s, s.text)
+      let name = name_token(site)
+      if name.text != ":" {
+        let ended = declaration_end(name)
+        return if ended.diagnostics.is_empty() or name.text == "=" { reject(name, false) } else { ended }
+      }
+      let mark = name.deferred.len()
+      let annotation = signature_type(expect(name, ":"), 0)
+      return reject(annotation.cursor, false) when annotation.cursor.text == ","
+      s = declaration_end(unique_binding(annotation.cursor, mark, annotation.target, binding, site.start, site.end))
+    } else if s.text == "function" {
+      s = declaration_end(function_signature(name_token(expect(s, "function")), false).cursor)
+    } else {
+      s = reject(s, false)
+    }
+  }
+  s
 }
 
 pure module_candidate(state: scanner.Cursor) -> Bool {
@@ -3791,6 +3857,7 @@ export pure parse(source: model.Source) -> model.Parsed {
       var annotation = ""
       var value = ""
       var specifier = ""
+      var attributes = ""
       var terminator = ";"
       let exporting = s.text == "export"
       if exporting { s = expect(s, "export") }
@@ -3804,7 +3871,6 @@ export pure parse(source: model.Source) -> model.Parsed {
       if (s.text == "declare" and !scanner.scan(s).newline) or ambient_variable {
         if ! ambient_variable { s = expect(s, "declare") }
         if s.text in ["const", "let", "var"] {
-          if (exporting or s.text != "const") and ! source.name.ends_with(".d.ts") { s = reject(s, false) }
           var binding = model.Const
           if s.text == "let" { binding = .Let }
           if s.text == "var" { binding = .Var }
@@ -3818,23 +3884,37 @@ export pure parse(source: model.Source) -> model.Parsed {
             if initializer == null or initializer == .NullLiteral { s = reject(s, false); break }
             kind = .AmbientInitializer(exporting, initializer)
             s = scanner.scan(s)
+          } else if !source.name.ends_with(".d.ts") {
+            guard s.text == ":" else { s = reject(s, false); break }
+            let modeled = annotation_list(expect(s, ":"))
+            if binding == .Const and !exporting and modeled.cursor.diagnostics.is_empty() and (modeled.cursor.text == ";" or modeled.cursor.newline or modeled.cursor.kind == .End) {
+              kind = .Ambient(model.Variable(binding:, exported: false, targets: modeled.targets))
+              s = modeled.cursor
+            } else {
+              let mark = s.deferred.len()
+              let erased = signature_type(expect(s, ":"), 0)
+              kind = .AmbientVariable(binding, exporting)
+              s = unique_binding(erased.cursor, mark, erased.target, binding, name_start, name_end)
+              if s.text == "," { s = reject(s, false) }
+            }
           } else {
             s = expect(s, ":")
             let literal = literal_type(s)
-            if literal != null and source.name.ends_with(".d.ts") {
+            if literal != null {
               kind = .AmbientLiteral(binding, exporting, literal)
               s = scanner.scan(s)
-            } else if source.name.ends_with(".d.ts") {
+            } else {
               let mark = s.deferred.len()
               let target = signature_type(s, 0)
               kind = ambient_binding(binding, exporting, target.target)
               s = unique_binding(target.cursor, mark, target.target, binding, name_start, name_end)
-            } else {
-              let target = annotation_list(s)
-              kind = .Ambient(model.Variable(binding:, exported: exporting, targets: target.targets))
-              s = target.cursor
             }
           }
+        } else if s.text == "global" and scanner.scan(s).text == "{" and !source.name.ends_with(".d.ts") {
+          let block = global_block(expect(s, "global"))
+          kind = .AmbientGlobal
+          s = block
+          terminator = "}"
         } else if s.text == "namespace" and source.name.ends_with(".d.ts") {
           s = expect(s, "namespace")
           name = s.text
@@ -4220,6 +4300,11 @@ export pure parse(source: model.Source) -> model.Parsed {
           if s.kind == .Quoted and s.diagnostics.is_empty() {
             specifier = s.text.byte_slice(1, s.text.byte_len() - 2)
             if "\\" in specifier or "\"" in specifier { s = reject(s, false) } else { s = scanner.scan(s) }
+            if s.diagnostics.is_empty() {
+              let clause = import_attributes(s)
+              s = clause.cursor
+              attributes = clause.text
+            }
           } else {
             s = reject(s, false)
           }
@@ -4317,10 +4402,10 @@ export pure parse(source: model.Source) -> model.Parsed {
       if ! implicit { s = expect(s, terminator) }
       break unless s.diagnostics.is_empty()
       if bindings.is_empty() {
-        statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:)]
+        statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:)]
       } else {
         for binding in bindings {
-          statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:)]
+          statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:)]
         }
       }
     }

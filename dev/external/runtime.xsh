@@ -3,7 +3,7 @@ use src.emit.printer
 use src.parser.parser
 
 type Corruption = {file: Str, from: Str, to: Str}
-type Fixture = {name: Str, directory: Str, files: List[Str], digests: List[Str], probe: Str, expected: Str, control: Corruption? = null, portable: Bool = false}
+type Fixture = {name: Str, directory: Str, files: List[Str], digests: List[Str], probe: Str, expected: Str, control: Corruption? = null, portable: Bool = false, assets: List[Str] = []}
 type MapEntry = {name: Str, source: Str, code: Str, mappings: Str}
 
 guard args.len() in [1, 2] else {
@@ -204,6 +204,17 @@ let fixtures = [
     portable: true,
   ),
   Fixture(
+    name: "ambient",
+    directory: "dev/external/runtime/ambient",
+    files: ["main"],
+    digests: ["8d4267d739eaf5e67406fb2f36298f345e6b2310cb95b9b8023aa47ab948a78c"],
+    probe: "dev/external/runtime/ambient.js",
+    expected: "dev/external/runtime/ambient.expected",
+    control: Corruption(file: "main", from: "shouted: shout(config.name)", to: "shouted: shout(label)"),
+    portable: true,
+    assets: ["config.json", "names.json"],
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],
@@ -237,6 +248,11 @@ let maps: List[MapEntry] = collect {
       emitted.write(fp"{name}.js".require()?, output.code)
       yield MapEntry(name: f"{fixture.name}/{name}", source: text, ...output)
       id += 1
+    }
+    for asset in fixture.assets {
+      let text = fp"{fixture.directory}/{asset}".read_text()?
+      original.write(fp"{asset}".require()?, text)
+      emitted.write(fp"{asset}".require()?, text)
     }
     original.write(p"probe.js", probe.replace(".EXT", with: ".ts"))
     emitted.write(p"probe.js", probe.replace(".EXT", with: ".js"))
