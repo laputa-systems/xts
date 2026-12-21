@@ -398,20 +398,26 @@ pure union_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   ParsedType(s, .UnionType(types))
 }
 
-pure signature_type(state: scanner.Cursor, depth: Int) -> ParsedType {
-  if state.text == "(" and state.diagnostics.is_empty() and depth < 48 {
-    let inputs = parameter_list(state, depth + 1)
+pure signature_type(state: scanner.Cursor, depth: Int, conditional = true) -> ParsedType {
+  if state.text in ["(", "new"] and state.diagnostics.is_empty() and depth < 48 {
+    let construct = state.text == "new"
+    let start = if construct { expect(state, "new") } else { state }
+    let generic = parse_type_parameters(start, depth: depth + 1)
+    let inputs = parameter_list(generic.cursor, depth + 1)
     let arrow = expect(inputs.cursor, "=")
     if arrow.start != arrow.previous_end {
       return ParsedType(reject(arrow, false), .ObjectType([]))
     }
     let output = signature_type(expect(arrow, ">"), depth + 1)
+    if construct {
+      return ParsedType(output.cursor, .ConstructorType(generic.parameters, inputs.parameters, output.target))
+    }
     return ParsedType(output.cursor, .FunctionType(inputs.parameters, output.target))
   }
   let check = union_type(state, depth)
   let s = check.cursor
-  return check when s.text != "extends" or s.newline or ! s.diagnostics.is_empty()
-  let bound = union_type(expect(s, "extends"), depth + 1)
+  return check when !conditional or s.text != "extends" or s.newline or ! s.diagnostics.is_empty()
+  let bound = signature_type(expect(s, "extends"), depth + 1, conditional: false)
   let yes = signature_type(expect(bound.cursor, "?"), depth + 1)
   let no = signature_type(expect(yes.cursor, ":"), depth + 1)
   ParsedType(no.cursor, .ConditionalType(check.target, bound.target, yes.target, no.target))
@@ -808,7 +814,7 @@ export pure parse(source: model.Source) -> model.Parsed {
         s = name_token(s)
       }
       kind = .ImportEquals(model.ImportAlias(exported: exporting, path:))
-    } else if s.text == "type" and source.name.ends_with(".d.ts") and scanner.scan(s).kind == .Word {
+    } else if s.text == "type" and source.name.ends_with(".ts") and scanner.scan(s).kind == .Word {
       s = expect(s, "type")
       if s.newline { s = reject(s, false) }
       name = s.text

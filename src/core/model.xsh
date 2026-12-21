@@ -51,6 +51,7 @@ export type Parameter = {name: Str, kind: ParameterKind, target: SignatureType}
 export enum SignatureType {
   NamedType(List[Str], List[SignatureType]),
   FunctionType(List[Parameter], SignatureType),
+  ConstructorType(List[TypeParameter], List[Parameter], SignatureType),
   ObjectType(TypeMembers),
   InferType(Str),
   TypeOfImport(Str),

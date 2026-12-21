@@ -151,7 +151,7 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
     var file = current.sources[i]
     return Err(failed(file.diagnostics)) unless file.diagnostics.is_empty()
     if operation == .Bundle {
-      file.statements = [stmt for stmt in file.statements if ! (stmt.kind is .TypeOnly(_))]
+      file.statements = [stmt for stmt in file.statements if ! (stmt.kind is .TypeOnly(_) or stmt.kind is .TypeAlias(_))]
       graph.sources[i] = file
     }
     for stmt in file.statements {

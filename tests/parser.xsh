@@ -3,6 +3,8 @@ use src.emit.printer
 use src.parser.parser
 use src.project.program
 
+const alias_source = "export type Makers<T> = { [K in keyof T]: T[K] extends new (...args: any[]) => any ? K : never }[keyof T]"
+
 const nested = "export function sweep() { for (const x of rows) { for (var item of x) { item.default(); } x.done(); } }"
 const template_source = "export interface Pair<K extends Key = Text, V = Value> extends Map<K, V>, View<K> { key: K; value: V }"
 const class_text = "export declare class C<T, U> { private p; value: T\nother: NS.Box<U> }"
@@ -400,6 +402,31 @@ if let .TypeAlias(alias) = mapped.statements[0].kind {
   assert alias.target == .MappedType("K", .UnionType([.KeyOf(left), .KeyOf(right)]), .ConditionalType(key, .KeyOf(right), .IndexedAccess(right, key), other))
 } else { exit 1 }
 assert printer.emit(mapped, false) is Err(.Unsupported)
+let makers = parse(alias_source + "\nexport const count = 1;")
+assert makers.diagnostics.is_empty() and makers.statements.len() == 2
+assert makers.statements[0].name == "Makers" and makers.statements[0].span == model.Span(start: 0, end: alias_source.byte_len())
+if let .TypeAlias(alias) = makers.statements[0].kind {
+  assert alias.exported and alias.type_parameters == [model.TypeParameter(name: "T", constraint: null, fallback: null)]
+  let item = model.NamedType(["T"], [])
+  let result = model.NamedType(["any"], [])
+  let factory_type = model.ConstructorType([], [model.Parameter("args", .RestParameter, .ArrayType(result))], result)
+  let choice = model.ConditionalType(.IndexedAccess(item, key), factory_type, key, .NamedType(["never"], []))
+  assert alias.target == .IndexedAccess(.MappedType("K", .KeyOf(item), choice), .KeyOf(item))
+} else { exit 1 }
+assert printer.emit(makers, false)? == printer.Output(code: "export const count = 1;", mappings: "AACA")
+assert printer.emit(parse(alias_source), false)? == printer.Output(code: "", mappings: "")
+assert printer.emit(parse(alias_source + "\nexport {};"), false)? == printer.Output(code: "export {};", mappings: "AACA")
+let generic_constructor = parse("type Maker = new <A>(input: A) => Box<A>")
+if let .TypeAlias(alias) = generic_constructor.statements[0].kind {
+  let parameter = model.TypeParameter(name: "A", constraint: null, fallback: null)
+  assert alias.target == .ConstructorType([parameter], [model.Parameter("input", .RequiredParameter, left)], .NamedType(["Box"], [left]))
+} else { exit 1 }
+var nested_constructor = "R"
+for _ in range(55) { nested_constructor = "new () => " + nested_constructor }
+for bad in ["new () R", "new () = > R", "new (x: ) => R", "T extends new () => R ? A", "new () =>", nested_constructor] {
+  let rejected = parse("export const ok = 1; type Invalid = " + bad)
+  assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty() and printer.emit(rejected, false) is Err(.ParseErrors)
+}
 let generic_class = declaration_file("""
 export type Step<S, K extends string, V> = Box<Add<S, { [P in K]: V }>>
 export declare class Box<S = {}> {
