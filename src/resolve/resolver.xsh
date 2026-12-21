@@ -360,6 +360,20 @@ pure safe_importer(importer: Str) -> Bool {
   true
 }
 
+pure scope_manifests(importer: Str) -> List[Str] {
+  return [] unless safe_importer(importer)
+  let parts = importer.split("/")
+  return [] when parts[0] == "node_modules"
+  var depth = parts.len() - 1
+  collect {
+    while depth > 0 {
+      yield f"{parts[0..depth].join("/")}/package.json"
+      depth -= 1
+    }
+    yield "package.json"
+  }
+}
+
 ## One relative import in a project-wide resolution pass.
 export type Request = {importer: Str, specifier: Str}
 
@@ -470,9 +484,24 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot, mode
       var key = ""
       var prefix = ""
       if request.specifier.starts_with("#") {
-        candidate = "package.json"
         section = .Imports
         key = request.specifier
+        for scope in scope_manifests(request.importer) {
+          if scope not in seen {
+            seen = seen.add(scope)
+            yield scope
+            let relative = fp"{scope}".require(RelPath)?
+            if rooted.exists(relative, follow_symlinks: false) {
+              let contents = rooted.read_regular(relative, max_bytes: 16777216)?
+              files[scope] = contents.data as Str
+            }
+          }
+          if scope in files {
+            candidate = scope
+            prefix = scope.byte_slice(0, scope.byte_len() - 12)
+            break
+          }
+        }
       } else if ! request.specifier.starts_with(".") {
         let package = package_request(request.specifier)
         if package.prefix != "" {
@@ -606,8 +635,23 @@ export pure resolve(files: Map[Str], importer: Str, specifier: Str, mode: Resolu
     section = "exports"
     key = package.key
   }
-  let manifest = f"{prefix}package.json"
-  trace += [manifest]
+  var manifest = f"{prefix}package.json"
+  if section == "imports" {
+    let scopes = scope_manifests(importer)
+    return Resolution(name: "", trace:, status: Unsupported) when scopes.is_empty()
+    manifest = ""
+    for scope in scopes {
+      trace += [scope]
+      if scope in files {
+        manifest = scope
+        prefix = scope.byte_slice(0, scope.byte_len() - 12)
+        break
+      }
+    }
+    return Resolution(name: "", trace:, status: Missing) when manifest == ""
+  } else {
+    trace += [manifest]
+  }
   return Resolution(name: "", trace:, status: Missing) when manifest not in files
   let typed = mode == .TypesImport or mode == .TypesRequire
   let passes: List[ProbePass] = if section == "exports" and typed { [.Types, .JavaScript] } else { [.Combined] }
