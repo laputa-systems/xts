@@ -380,12 +380,46 @@ export pure parse(source: model.Source) -> model.Parsed {
       kind = .ExportInteger
       s = expect(s, "const")
       name = s.text
+      let escaped = s.end - s.start != name.byte_len()
       s = expect(name_token(s), "=")
-      value = s.text
-      if s.kind != .Integer or rx"^0[0-9]".matches(value) {
-        s = reject(s, false)
-      } else if s.diagnostics.is_empty() {
-        s = scanner.scan(s)
+      if s.kind == .Word and s.diagnostics.is_empty() {
+        if escaped or name in ["eval", "arguments"] or source.name.ends_with(".d.ts") or s.end - s.start != s.text.byte_len() {
+          s = reject(s, false)
+        }
+        var path = [s.text]
+        s = name_token(s)
+        while s.text == "." and s.diagnostics.is_empty() {
+          s = expect(s, ".")
+          if s.kind != .Word or s.end - s.start != s.text.byte_len() {
+            s = reject(s, false)
+            break
+          }
+          path += [s.text]
+          s = scanner.scan(s)
+        }
+        if path.len() < 2 { s = reject(s, false) }
+        s = expect(s, "(")
+        let literals = collect {
+          while s.text != ")" and s.diagnostics.is_empty() {
+            if s.kind != .Quoted or "\n" in s.text or "\r" in s.text {
+              s = reject(s, false)
+              break
+            }
+            yield s.text
+            s = scanner.scan(s)
+            break when s.text != ","
+            s = expect(s, ",")
+          }
+        }
+        s = expect(s, ")")
+        kind = .ExportMemberCall(path, literals)
+      } else {
+        value = s.text
+        if s.kind != .Integer or rx"^0[0-9]".matches(value) {
+          s = reject(s, false)
+        } else if s.diagnostics.is_empty() {
+          s = scanner.scan(s)
+        }
       }
     } else if s.text == "interface" {
       s = expect(s, "interface")

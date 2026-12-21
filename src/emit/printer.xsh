@@ -46,6 +46,9 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
     } else if stmt.kind == .ExportInteger {
       return Err(Unsupported) when linked
       code = f"export const {name} = {value};"
+    } else if let .ExportMemberCall(path, literals) = stmt.kind {
+      return Err(Unsupported) when linked
+      code = f"export const {name} = " + path.join(".") + "(" + literals.join(", ") + ");"
     } else if stmt.kind == .ModuleMarker {
       return Err(Unsupported) when linked
       code = "export {};"
