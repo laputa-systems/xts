@@ -121,6 +121,18 @@ xsh bench/edits.xsh -- .work/tmp/valid.ts reuse 16
 
 Reuse retains the entry arena for library edits and rebuilds changed interface members when declaration layout stays stable. Reuse must retain 63 of 64 assignment decisions per edit and match fresh diagnostics, including their locations. The hit count alone cannot establish a speedup.
 
+To test changes in the dependency graph, use the same valid input with
+16 or 64 groups. Each round redirects one edge into another cycle, changes
+the shared payload and restores the original graph. The probe compares
+each check to fresh diagnostics and verifies the restored snapshot. It
+reports elapsed nanoseconds excluding parsing. The fixed fresh-first order
+is for correctness comparisons and exploratory profiling.
+
+```sh
+xsh bench/rewire.xsh -- .work/tmp/valid.ts random 8
+xsh bench/rewire.xsh -- .work/tmp/valid.ts clustered 8
+```
+
 ### Recheck an in-memory project
 
 Call `program.recheck(files, program.empty_snapshot())` for the first check. Pass the returned update's `snapshot` to the next call with a complete filename-to-source map. Every call resolves imports again. It reuses a parsed file only if its path, file slot and contents match. An update includes semantic diagnostics and the number of reused assignment decisions. Loading or unsupported-input errors return no new snapshot. The caller can retain the last successful snapshot and retry.
