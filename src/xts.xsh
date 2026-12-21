@@ -53,7 +53,8 @@ if args.len() >= 4 and args[0] == "transpile" {
 
 if args.len() == 4 and args[0] == "bundle-library" {
   let root = fp"{args[1]}"
-  let outcome = library.bundle(source_files(root, [args[2]])?, args[2])
+  let _ = source_files(root, [args[2]])?
+  let outcome = library.bundle(library.reachable(root, args[2])?, args[2])
   report(outcome)
   let written = library.write_bundle(fp"{args[3]}", outcome)?
   print $written

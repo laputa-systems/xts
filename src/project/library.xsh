@@ -3,6 +3,7 @@ use src.core.model
 use src.emit.printer
 use src.parser.parser
 use src.project.exports
+use src.project.linking
 use src.resolve.resolver
 
 ## A transpiled source: its project-relative name without the extension, and its emit.
@@ -53,19 +54,36 @@ export pure transpile(files: Map[Str], names: List[Str]) -> Outcome {
   Outcome(diagnostics: [], units:)
 }
 
-pure relative(specifier: Str) -> Bool {
-  specifier == "." or specifier == ".." or specifier.starts_with("./") or specifier.starts_with("../")
-}
-
-## A library entry is bundled alone: it may import only packages, which stay external imports. Linking local modules is Unsupported.
+## A library entry that imports only packages is emitted alone, with its package imports kept. One that imports or re-exports local modules is linked with them into one module (see linking.link), and anything the linker cannot follow is Unsupported.
 export pure bundle(files: Map[Str], entry: Str) -> Outcome {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: entry, text: files.get(entry) ?? ""))
-  for stmt in parsed.statements {
-    if relative(stmt.specifier) {
-      return unsupported(parsed.source.id, "Linking local modules into a library bundle is unsupported")
+  let local = [stmt for stmt in parsed.statements if linking.relative(stmt.specifier)]
+  return transpile(files, [entry]) when local.is_empty()
+  return unsupported(parsed.source.id, "Expected a TypeScript source inside the project") when !contained(entry) or !entry.ends_with(".ts") or entry.ends_with(".d.ts")
+  let linked = linking.link(files, entry)
+  return failed(linked.diagnostics) unless linked.diagnostics.is_empty()
+  Outcome(diagnostics: [], units: [Emitted(name: entry.byte_slice(0, entry.byte_len() - 3), output: printer.Output(code: linked.code, mappings: ""))])
+}
+
+## The entry and every project source its relative specifiers name, read from root. A specifier that names no readable file is left out for the linker to report.
+export proc reachable(root: Path, entry: Str) [fs, error] -> Result[Map[Str], Error] {
+  var files: Map[Str] = {}
+  var pending = [entry]
+  var cursor = 0
+  while cursor < pending.len() {
+    let name = pending[cursor]
+    cursor += 1
+    continue when name in files or !contained(name)
+    let input = fp"{root}/{name}"
+    continue unless input.exists() and !input.is_symlink() and input.is_file()
+    let text = input.read_text()?
+    files[name] = text
+    for stmt in parser.parse(model.Source(id: model.FileId(0), name:, text:)).statements {
+      let target = exports.path_of(name, stmt.specifier)
+      pending += [target] unless target == ""
     }
   }
-  transpile(files, [entry])
+  Ok(files)
 }
 
 ## Write each emit to OUT/NAME.js and report how many files were written.

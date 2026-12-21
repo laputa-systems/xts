@@ -26,6 +26,11 @@ let alone = library.bundle(files, "src/index.ts")
 assert alone.diagnostics.is_empty() and alone.units[0].output.code == both.units[0].output.code
 let linked = library.bundle(files, "src/local.ts")
 assert linked.diagnostics[0].category == .Unsupported and linked.units == []
+let joined = library.bundle({"src/index.ts": "import { x } from './other';\nexport const y = x + 1;", "src/other.ts": "export const x = 1;"}, "src/index.ts")
+assert joined.diagnostics.is_empty() and joined.units.len() == 1
+assert joined.units[0].name == "src/index" and joined.units[0].output.code == "const x = 1;\nexport const y = x + 1;"
+let outside = library.bundle({"index.d.ts": "import { x } from './other';\nexport const y = x;", "other.ts": "export const x = 1;"}, "index.d.ts")
+assert outside.units == [] and outside.diagnostics[0].category == .Unsupported
 
 let broken = library.transpile(files, ["src/index.ts", "src/broken.ts"])
 assert broken.units == [] and broken.diagnostics[0].category == .Syntax

@@ -36,7 +36,8 @@ pure type_name(stmt: model.Statement, name: Str) -> Bool {
   stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .GenericInterface(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .TypeAlias(_)
 }
 
-pure resolved(project: Project, importer: Str, specifier: Str) -> Str {
+## The project-relative .ts name that a relative specifier written in importer names, or an empty name for a package specifier, a path above the project root or a declaration file.
+export pure path_of(importer: Str, specifier: Str) -> Str {
   return "" unless specifier.starts_with("./") or specifier.starts_with("../")
   let folders = importer.split("/")
   var parts = folders[..folders.len() - 1]
@@ -56,6 +57,11 @@ pure resolved(project: Project, importer: Str, specifier: Str) -> Str {
   } else if !path.ends_with(".ts") {
     path += ".ts"
   }
+  path
+}
+
+pure resolved(project: Project, importer: Str, specifier: Str) -> Str {
+  let path = path_of(importer, specifier)
   if path in project.sources { path } else { "" }
 }
 
@@ -80,13 +86,15 @@ pure local_meaning(project: Project, file: model.Parsed, local: Str, depth: Int)
   found
 }
 
-pure statement_meaning(project: Project, file: model.Parsed, stmt: model.Statement, name: Str, depth: Int) -> Meaning {
+## The meaning of name as exported by one statement of file.
+export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.Statement, name: Str, depth: Int) -> Meaning {
   let kind = stmt.kind
   if let .ClassDeclared(declaration) = kind {
     return .Absent unless declaration.exported
     return if name == "default" { .Value } else { .Absent } when declaration.default_export
     return if stmt.name == name { .Value } else { .Absent }
   }
+  return .Absent when kind is .Overload(_)
   if let .Implementation(implementation) = kind {
     return if name == "default" { .Value } else { .Absent } when implementation.default_export
     return if stmt.name == name { .Value } else { .Absent }

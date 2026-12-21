@@ -342,7 +342,7 @@ export type Diagnostic = {category: Category, code: Str, message: Str, file: Fil
 export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false}
 
 ## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve.
-export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_names: Bool = false}
+export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_names: Bool = false, module_await: Bool = false}
 
 ## Program-local symbol slot.
 export nominal type SymbolId = {generation: Int, index: Int}

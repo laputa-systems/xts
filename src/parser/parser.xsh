@@ -2346,6 +2346,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let operand = expression(expect(s, "await"), minimum: unary_precedence, depth: depth + 1)
       value = .AwaitValue(operand.value)
       s = operand.cursor
+      s.module_await = true when keyword.async_context == await_module
       if keyword.async_context == await_none {
         s = postpone_at(s, mark, keyword.start, keyword.end, "TS1308", "'await' expressions are only allowed within async functions and at the top levels of modules.")
       } else if keyword.async_context == await_parameters {
@@ -3191,6 +3192,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
     if s.async_context == await_none {
       s = postpone(s, s.start, s.end, "TS1103", "'for await' loops are only allowed within async functions and at the top levels of modules.")
     }
+    s.module_await = true when s.async_context == await_module
     s = expect(s, "await")
   }
   s = expect(s, "(")
@@ -4543,5 +4545,5 @@ export pure parse(source: model.Source) -> model.Parsed {
     diagnostics = [earliest]
   }
   if !diagnostics.is_empty() { statements = [] }
-  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks, escaped_names: s.escaped_names)
+  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks, escaped_names: s.escaped_names, module_await: s.module_await)
 }
