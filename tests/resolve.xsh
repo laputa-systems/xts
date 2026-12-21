@@ -547,4 +547,37 @@ deleted_fresh_files["tsconfig.json"] = config
 assert resolver.resolve(deleted_files, "main.ts", "pkg").status == .Missing
 assert resolver.resolve(deleted_files, "main.ts", "pkg") == resolver.resolve(deleted_fresh_files, "main.ts", "pkg")
 invalidate_fixture.close()
+var scoped_imports = files
+scoped_imports["app/package.json"] = """{"imports":{"#x":{"require":"./require.js","import":"./local.js"}}}"""
+scoped_imports["app/local.js"] = ""
+scoped_imports["app/require.js"] = ""
+scoped_imports["app/local.d.ts"] = ""
+scoped_imports["app/require.d.ts"] = ""
+let scoped_import = resolver.resolve(scoped_imports, "app/src/main.ts", "#x")
+assert scoped_import.name == "app/local.js" and scoped_import.trace == ["app/src/package.json", "app/package.json", "app/local.js"]
+assert resolver.resolve(scoped_imports, "app/src/main.ts", "#x", mode: .Require).name == "app/require.js"
+assert resolver.resolve(scoped_imports, "app/src/main.ts", "#x", mode: .TypesImport).name == "app/local.d.ts"
+assert resolver.resolve(scoped_imports, "app/src/main.ts", "#x", mode: .TypesRequire).name == "app/require.d.ts"
+scoped_imports["app/src/package.json"] = """{"imports":{"#other":"./local.js"}}"""
+assert resolver.resolve(scoped_imports, "app/src/main.ts", "#x").status == .Missing
+assert resolver.resolve(scoped_imports, "node_modules/pkg/main.ts", "#x").status == .Unsupported
+let scope_fixture = fs.tempdir()?
+scope_fixture.mkdir(p"app/src", parents: true)
+scope_fixture.write(p"app/package.json", """{"imports":{"#x":{"require":"./require.js","import":"./local.js"}}}""")
+scope_fixture.write(p"app/local.js", "local")
+scope_fixture.write(p"app/require.js", "require")
+let scope_requests = [resolver.Request(importer: "app/src/main.ts", specifier: "#x")]
+let blocked_scope = resolver.siblings(scope_fixture.host_path()?, [resolver.Request(importer: "node_modules/pkg/main.ts", specifier: "#x")])?
+assert blocked_scope.probes == []
+let scope_snapshot = resolver.siblings(scope_fixture.host_path()?, scope_requests)?
+assert scope_snapshot.probes == scoped_import.trace
+let scope_require = resolver.extend(scope_fixture.host_path()?, scope_requests, scope_snapshot, mode: .Require)?
+assert scope_require.probes == ["app/src/package.json", "app/package.json", "app/local.js", "app/require.js"]
+scope_fixture.write(p"app/src/package.json", """{"imports":{"#x":"./nested.js"}}""")
+scope_fixture.write(p"app/src/nested.js", "nested")
+let scope_changed = resolver.extend(scope_fixture.host_path()?, scope_requests, resolver.invalidate(scope_snapshot, ["app/src/package.json"]))?
+var scope_files = scope_changed.files
+scope_files["tsconfig.json"] = config
+assert resolver.resolve(scope_files, "app/src/main.ts", "#x").name == "app/src/nested.js"
+scope_fixture.close()
 print "resolve tests passed"
