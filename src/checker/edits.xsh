@@ -5,6 +5,9 @@ use src.core.model
 ## Completed top-level assignability decision.
 export type Decision = {source: Int, target: Int, accepted: Bool}
 
+## A covariant interface applied to one primitive argument.
+export type Instantiation = {declaration: Str, argument: Int}
+
 ## Entry declarations and annotation targets are independent of imported identities and ambient output.
 export type Arena = {
   entry: model.Parsed,
@@ -12,6 +15,7 @@ export type Arena = {
   labels: List[Str],
   ids: Map[Int],
   field_names: Map[List[Str]],
+  instances: Map[Instantiation],
   annotations: List[Int],
 }
 

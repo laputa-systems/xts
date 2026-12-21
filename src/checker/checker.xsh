@@ -56,12 +56,21 @@ pure missing_properties(source: Str, target: Str, missing: List[Str]) -> Explana
   Explanation(code: "TS2739", message: prefix + missing.join(", "))
 }
 
-pure detail(nodes: List[relations.Node], labels: List[Str], fields: Map[List[Str]], source: Int, target: Int) -> Explanation? {
+pure detail(arena: edits.Arena, source: Int, target: Int) -> Explanation? {
+  let {nodes, labels, field_names, instances, ..} = arena
   let message = mismatch(labels[source], labels[target])
+  if let Ok(actual) = instances.get(labels[source]) {
+    if let Ok(required) = instances.get(labels[target]) {
+      if actual.declaration == required.declaration {
+        let cause = mismatch(labels[actual.argument], labels[required.argument])
+        return Explanation(code: "TS2322", message: message + "\n  " + cause)
+      }
+    }
+  }
   if let .Union(parts) = nodes[source] {
     for part in parts {
       guard relations.assignable(nodes, part, target) else {
-        guard let cause = detail(nodes, labels, fields, part, target) else { return null }
+        guard let cause = detail(arena, part, target) else { return null }
         return Explanation(code: "TS2322", message: message + "\n  " + cause.message.replace("\n", with: "\n  "))
       }
     }
@@ -78,7 +87,7 @@ pure detail(nodes: List[relations.Node], labels: List[Str], fields: Map[List[Str
         let pair = f"{left}:{right}"
         return null when pair in seen
         seen += [pair]
-        guard let names = fields.get(labels[right]) else { return null }
+        guard let names = field_names.get(labels[right]) else { return null }
         let missing = [name for name in names if name not in actual]
         if ! missing.is_empty() {
           let cause = missing_properties(labels[left], labels[right], missing)
@@ -138,6 +147,7 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?) -> Result[edits.Arena
   var labels = ["number", "string", "boolean"]
   var ids: Map[Int] = {number: 0, string: 1, boolean: 2}
   var field_names: Map[List[Str]] = {}
+  var instances: Map[edits.Instantiation] = {}
   var annotations = []
   var interfaces = entry.statements
   let changed = if prior != null { edits.changed_interfaces(entry, prior) } else { null }
@@ -146,6 +156,7 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?) -> Result[edits.Arena
     labels = prior.labels
     ids = prior.ids
     field_names = prior.field_names
+    instances = prior.instances
     annotations = prior.annotations
     interfaces = changed
   } else {
@@ -156,12 +167,14 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?) -> Result[edits.Arena
           return Err(unsupported(file, stmt.span, "Duplicate interface")) when label in ids
           let index = nodes.len()
           var properties: Map[Int] = {}
-          properties[fields.payload] = primitive
-          properties[fields.recursive] = index
+          for member in fields.properties {
+            properties[member.name] = if member.target.argument == "" { primitive } else { index }
+          }
+          instances[label] = edits.Instantiation(stmt.name, primitive)
           nodes += [.Object(properties)]
           labels += [label]
           ids[label] = index
-          field_names[label] = [fields.payload, fields.recursive]
+          field_names[label] = [member.name for member in fields.properties]
         }
       } else if stmt.kind is .Interface(_) {
         return Err(unsupported(file, stmt.span, "Duplicate type")) when stmt.name in ids
@@ -216,7 +229,7 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?) -> Result[edits.Arena
     }
   }
 
-  Ok(edits.Arena(entry:, nodes:, labels:, ids:, field_names:, annotations:))
+  Ok(edits.Arena(entry:, nodes:, labels:, ids:, field_names:, instances:, annotations:))
 }
 
 pure output_parameter(kind: model.Kind) -> Str? {
@@ -279,7 +292,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
       }
     }
   }
-  let {nodes, labels, ids, field_names, annotations, ..} = current
+  let {nodes, labels, ids, annotations, ..} = current
   var decisions: Map[edits.Decision] = {}
   var hits = 0
   var diagnostics: List[model.Diagnostic] = []
@@ -365,7 +378,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
           decisions[key] = edits.Decision(source: inferred, target:, accepted:)
         }
         if ! accepted {
-          guard let explanation = detail(nodes, labels, field_names, inferred, target) else {
+          guard let explanation = detail(current, inferred, target) else {
             return unsupported(file, span, "Unsupported structural diagnostic")
           }
           diagnostics += [problem(file, call.site, explanation.code, explanation.message)]

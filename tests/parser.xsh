@@ -127,7 +127,12 @@ if let .Interface(local) = interfaces.statements[1].kind {
   assert ! local.exported
 } else { exit 1 }
 let generic = parse("export interface Cell<T> { data: T\r\nnext: Cell<T> }")
-assert generic.statements[0].kind == .Generic(model.Fields(payload: "data", recursive: "next", exported: true))
+assert generic.statements[0].kind == .Generic(model.Shape([
+  model.Property("data", model.TypeRef(name: "T", argument: "")),
+  model.Property("next", model.TypeRef(name: "Cell", argument: "T")),
+], true))
+assert ! parse("interface Bad<T> { a: T; a: T }").diagnostics.is_empty()
+assert ! parse("interface Bad<T> { next: Bad<T> }").diagnostics.is_empty()
 for bad in ["interface Bad { a: number b: string }", "interface Bad { a: number,, }", "export interface Bad<T> { value: T; next: Bad<string> }"] {
   assert ! parse(bad).diagnostics.is_empty()
 }

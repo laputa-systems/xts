@@ -329,15 +329,21 @@ export pure parse(source: model.Source) -> model.Parsed {
       if annotation == "" {
         if properties.is_empty() { s = reject(s, false) }
         kind = .Interface(model.Shape(properties, exporting))
-      } else if properties.len() == 2 {
-        let payload = properties[0].name
-        let recursive = properties[1].name
-        if properties[0].target != model.TypeRef(name: annotation, argument: "") or properties[1].target != model.TypeRef(name:, argument: annotation) or payload == recursive {
-          s = reject(s, false)
-        }
-        kind = .Generic(model.Fields(payload:, recursive:, exported: exporting))
       } else {
-        s = reject(s, false)
+        let parameter = model.TypeRef(name: annotation, argument: "")
+        let recursive = model.TypeRef(name:, argument: annotation)
+        var names = []
+        var uses_parameter = false
+        for member in properties {
+          if member.name in names or member.target not in [parameter, recursive] {
+            s = reject(s, false)
+            break
+          }
+          if member.target == parameter { uses_parameter = true }
+          names += [member.name]
+        }
+        if ! uses_parameter { s = reject(s, false) }
+        kind = .Generic(model.Shape(properties, exporting))
       }
 
       terminator = "}"

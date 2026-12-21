@@ -21,6 +21,13 @@ pure verify(text: Str, previous: edits.Snapshot, hits: Int, errors: Int) -> chec
 
 let source = p"tests/edits.ts".read_text()?
 let empty = edits.empty_snapshot()
+let generic = "interface Pair<X> { prior: Pair<X>; first: X; last: X } declare const p: Pair<string>; const q: Pair<number> = p;"
+let mismatch = verify(generic, empty, hits: 0, errors: 1)
+assert mismatch.diagnostics[0].message == "Type 'Pair<string>' is not assignable to type 'Pair<number>'.\n  Type 'string' is not assignable to type 'number'."
+let flat = generic.replace("prior: Pair<X>; ", with: "")
+let changed_shape = verify(flat, mismatch.snapshot, hits: 0, errors: 1)
+assert verify(flat, changed_shape.snapshot, hits: 1, errors: 1).diagnostics == changed_shape.diagnostics
+assert verify(flat.replace("Pair<number>", with: "Pair<string>"), changed_shape.snapshot, hits: 0, errors: 0).diagnostics.is_empty()
 let initial = verify(source, empty, hits: 0, errors: 1)
 let changed = source.replace("back: A; payload: number", with: "back: A; payload: string")
 let broken = verify(changed, initial.snapshot, hits: 2, errors: 4)
