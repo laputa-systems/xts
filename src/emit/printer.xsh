@@ -48,13 +48,16 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
   if let .Binary(left, _, right) = value { return expression_names(left) + expression_names(right) }
   if let .PropertyAccess(receiver, _) = value { return expression_names(receiver) }
   if let .ParenthesizedValue(inner) = value { return expression_names(inner) }
+  if let .Indexed(receiver, index) = value { return expression_names(receiver) + expression_names(index) }
+  if let .ObjectProperty(_, nested) = value { return expression_names(nested) }
+  if let .Deferred(nested) = value { return expression_names(nested) }
   if let .Write(write) = value { return [write.receiver] }
   collect {
     if let .Construct(name, arguments) = value {
       yield name
       for arg in arguments { yield @expression_names(arg) }
-    } else if let .CallMember(receiver, _, arguments) = value {
-      yield receiver
+    } else if let .Apply(callee, arguments) = value {
+      yield @expression_names(callee)
       for arg in arguments { yield @expression_names(arg) }
     }
   }
@@ -89,9 +92,9 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
         if let name = action.binding { locals += [name] }
       }
       for action in body.actions {
-        let call = action.call
-        if call.callee not in locals { references = references.add(call.callee) }
-        if call.argument not in locals { references = references.add(call.argument) }
+        for ref in expression_names(action.call) {
+          if ref not in locals { references = references.add(ref) }
+        }
       }
       if body.returned not in locals { references = references.add(body.returned) }
     } else if let .Implementation(parameters, _, body) = stmt.kind {
@@ -169,8 +172,11 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .Construct(name, arguments) = value {
     return Ok(f"new {name}(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
   }
-  if let .CallMember(receiver, member, arguments) = value {
-    return Ok(f"{receiver}.{member}(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
+  if let .Indexed(receiver, index) = value { return Ok(expression_code(receiver)? + "[" + expression_code(index)? + "]") }
+  if let .ObjectProperty(key, nested) = value { return Ok("{ " + f"{key}: " + expression_code(nested)? + " }") }
+  if let .Deferred(nested) = value { return Ok("() => " + expression_code(nested)?) }
+  if let .Apply(callee, arguments) = value {
+    return Ok(expression_code(callee)? + "(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
   }
   Err(Unsupported)
 }
@@ -193,7 +199,7 @@ pure block_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
   Ok(code + "}")
 }
 
-pure function_code(name: Str, signature: model.Signature, body: model.FunctionBody) -> Str {
+pure function_code(name: Str, signature: model.Signature, body: model.FunctionBody) -> Result[Str, Failure] {
   let parameters = collect {
     for parameter in signature.parameters {
       continue when parameter.kind == .ThisParameter
@@ -203,9 +209,9 @@ pure function_code(name: Str, signature: model.Signature, body: model.FunctionBo
   var code = f"export function {name}(" + parameters.join(", ") + ") { "
   for action in body.actions {
     if let local = action.binding { code += f"const {local} = " }
-    code += f"{action.call.callee}({action.call.argument}); "
+    code += expression_code(action.call)? + "; "
   }
-  code + f"return {body.returned}; " + "}"
+  Ok(code + f"return {body.returned}; " + "}")
 }
 
 ## Emit a setter after the caller has resolved its target and parameter names.
@@ -269,7 +275,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
     } else if let .Implementation(parameters, _, body) = stmt.kind {
       code = f"export function {name}(" + [p.name for p in parameters].join(", ") + ") " + block_code(body)?
     } else if let .ExportFunction(signature, body) = stmt.kind {
-      code = function_code(name, signature, body)
+      code = function_code(name, signature, body)?
     } else if let .ExportLet(number) = stmt.kind {
       return Err(Unsupported) when linked or name in ["eval", "arguments"]
       code = f"export let {name} = {number};"
