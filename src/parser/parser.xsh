@@ -1790,6 +1790,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       } else if s.kind == .Word {
         value = .OptionalAccess(value, s.text)
         s = scanner.scan(s)
+      } else if s.text == "#" and scanner.scan(s).kind == .Word {
+        s = fail_token(s, "TS18030", "An optional chain cannot contain private identifiers.")
       } else {
         s = fail_token(s, "TS1003", "Identifier expected.")
       }
@@ -1819,6 +1821,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
     if s.text == "." {
       if level >= 48 or state.kind == .Integer { s = reject(s, false); break }
       s = expect(s, ".")
+      if chain != chain_none and s.text == "#" and scanner.scan(s).kind == .Word {
+        s = fail_token(s, "TS18030", "An optional chain cannot contain private identifiers.")
+        break
+      }
       if s.kind != .Word { s = reject(s, false); break }
       value = .PropertyAccess(value, s.text)
       s = scanner.scan(s)
