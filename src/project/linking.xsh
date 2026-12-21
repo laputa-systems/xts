@@ -194,6 +194,7 @@ pure build(project: exports.Project, name: Str, free: Set[Str], tables: Map[Buil
         let meaning = exports.statement_meaning(project, file, stmt, owned_name, 0)
         return failed_module(f"{name} declares {owned_name} in a form the linker cannot follow") when meaning == .Unknown
         continue unless meaning == .Value
+        return failed_module(f"{name} exports {owned_name}, which it only declares") when stmt.kind is .AmbientVariable(_, _)
         return failed_module(f"{name} has a default export") when owned_name == "default"
         table[owned_name] = Target(module: name, local: owned_name, written: true)
         names += [owned_name]
@@ -245,6 +246,7 @@ export pure link(files: Map[Str], entry: Str, format: Format) -> Linked {
     let file = sources[name]
     return stopped(f"{name} has a top-level await, which the modules beside it do not wait for") when file.module_await and name != entry
     return stopped(f"{name} has a top-level await, which an iife cannot hold") when file.module_await and format == .Iife
+    return stopped(f"{name} reads this outside any function or class, which an iife would make the global object") when format == .Iife and "this" in frees[name]
     return stopped(f"{name} imports a package after an earlier module has run code, and the bundle imports packages first") when ran and imports_package(file, frees[name])
     ran = true when runs_code(file)
     for read in frees[name] {

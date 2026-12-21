@@ -11,6 +11,7 @@ for item in [
   Case(name: "alias-reexport", files: {"src/index.ts": "export { x } from './a';", "src/a.ts": "const inner = 1;\nexport { inner as x };"}, code: "const inner = 1;\nexport { inner as x };"),
   Case(name: "async-function", files: {"src/index.ts": "import { f } from './a';\nexport const z = f;", "src/a.ts": "export async function f() { await null; }\nexport const g = async () => { await null; };"}, code: "async function f() { await null; }\nconst g = async () => { await null; };\nexport const z = f;"),
   Case(name: "ambient", files: {"src/index.ts": "import { a } from './a';\ndeclare const self: Worker;\nexport const z = self.x + a;", "src/a.ts": "declare const self: Worker;\nexport const a = self.y;"}, code: "const a = self.y;\nexport const z = self.x + a;"),
+  Case(name: "this-module", files: {"src/index.ts": "import { a } from './a';\nexport const z = a;", "src/a.ts": "export const a = typeof this;"}, code: "const a = typeof this;\nexport const z = a;"),
   Case(name: "entry-await", files: {"src/index.ts": "import { a } from './a';\nawait null;\nexport const z = a;", "src/a.ts": "export const a = 1;"}, code: "const a = 1;\nawait null;\nexport const z = a;"),
   Case(name: "same-star", files: {"src/index.ts": "export * from './a';\nexport * from './b';", "src/a.ts": "export const v = 1;", "src/b.ts": "export { v } from './a';"}, code: "const v = 1;\nexport { v };"),
   Case(name: "type-only", files: {"src/index.ts": "import { T } from './t';\nimport type { U } from './missing';\nexport const z: T = 1;\nexport type { U };", "src/t.ts": "export type T = number;"}, code: "export const z = 1;"),
@@ -36,6 +37,7 @@ for item in [
   Refusal(name: "collision", files: {"src/index.ts": "import { a } from './a';\nconst helper = 1;\nexport const z = a + helper;", "src/a.ts": "const helper = 2;\nexport const a = helper;"}, message: "helper is declared by both src/a.ts and src/index.ts"),
   Refusal(name: "capture", files: {"src/index.ts": "import { a } from './a';\nexport const z = a + hidden;", "src/a.ts": "export const a = 1;\nexport const hidden = 2;"}, message: "src/index.ts reads hidden, which src/a.ts declares and src/index.ts does not import"),
   Refusal(name: "export-alias", files: {"src/index.ts": "import { x } from './a';\nexport const z = x;", "src/a.ts": "const inner = 1;\nexport { inner as x };"}, message: "src/index.ts reads x, which src/a.ts declares as inner"),
+  Refusal(name: "ambient-export", files: {"src/index.ts": "import { x } from './a';\nexport const z = x;", "src/a.ts": "export declare const x: number;"}, message: "src/a.ts exports x, which it only declares"),
   Refusal(name: "export-alias-chain", files: {"src/index.ts": "import { x } from './mid';\nexport const z = x;", "src/mid.ts": "export { x } from './a';", "src/a.ts": "const inner = 1;\nexport { inner as x };"}, message: "src/index.ts reads x, which src/a.ts declares as inner"),
   Refusal(name: "export-alias-in-function", files: {"src/index.ts": "import { x } from './a';\nexport function f() { return x; }", "src/a.ts": "const inner = 1;\nexport { inner as x };"}, message: "src/index.ts reads x, which src/a.ts declares as inner"),
   Refusal(name: "await", files: {"src/index.ts": "import { a } from './a';\nexport const z = a;", "src/a.ts": "console.log(1);\nawait null;\nexport const a = 1;"}, message: "src/a.ts has a top-level await, which the modules beside it do not wait for"),
@@ -65,7 +67,10 @@ for item in [
 for item in [
   Case(name: "iife-chain", files: {"src/index.ts": "import { a } from './a';\nconsole.log(a);", "src/a.ts": "export const a = 1;"}, code: "(() => {\nconst a = 1;\nconsole.log(a);\n})();"),
   Case(name: "iife-marker", files: {"src/index.ts": "import { a } from './a';\ndeclare const self: Worker;\nself.postMessage(a);\nexport {};", "src/a.ts": "export const a = 1;"}, code: "(() => {\nconst a = 1;\nself.postMessage(a);\n})();"),
-  Case(name: "iife-script", files: {"src/index.ts": "class C extends Base { run() { return 1; } }\nregister('c', C);"}, code: "(() => {\n\"use strict\";\nclass C extends Base { run() { return 1; } }\nregister('c', C);\n})();"),
+  Case(name: "iife-script", files: {"src/index.ts": "class C extends Base { run() { return this.x; } }\nregister('c', C);"}, code: "(() => {\nclass C extends Base { run() { return this.x; } }\nregister('c', C);\n})();"),
+  Case(name: "iife-script-sloppy", files: {"src/index.ts": "undeclared = 1;\nvar v = typeof arguments;"}, code: "(() => {\nundeclared = 1;\nvar v = typeof arguments;\n})();"),
+  Case(name: "iife-script-strict", files: {"src/index.ts": "'use strict';\nvar v = 1;"}, code: "(() => {\n'use strict';\nvar v = 1;\n})();"),
+  Case(name: "iife-this-inside", files: {"src/index.ts": "class C { x = this; m() { return this; } }\nfunction f(a = this) { return () => this; }\nconst o = { m() { return this; } };\nconsole.log(new C(), f, o);\nexport {};"}, code: "(() => {\nclass C { x = this; m() { return this; } }\nfunction f(a = this) { return () => this; }\nconst o = { m() { return this; } };\nconsole.log(new C(), f, o);\n})();"),
   Case(name: "iife-async", files: {"src/index.ts": "import { f } from './a';\nf();", "src/a.ts": "export async function f() { await null; }"}, code: "(() => {\nasync function f() { await null; }\nf();\n})();"),
 ] {
   let linked = linking.link(item.files, "src/index.ts", .Iife)
@@ -78,6 +83,9 @@ for item in [
   Refusal(name: "iife-reexport", files: {"src/index.ts": "import { a } from './a';\nexport { a };", "src/a.ts": "export const a = 1;"}, message: "src/index.ts exports a, which an iife cannot keep"),
   Refusal(name: "iife-package", files: {"src/index.ts": "import { y } from 'pkg';\nconsole.log(y);"}, message: "src/index.ts or a module it reaches imports a package, which an iife cannot hold"),
   Refusal(name: "iife-await", files: {"src/index.ts": "await null;\nexport {};"}, message: "src/index.ts has a top-level await, which an iife cannot hold"),
+  Refusal(name: "iife-this", files: {"src/index.ts": "import { a } from './a';\nconsole.log(typeof this, a);\nexport {};", "src/a.ts": "export const a = 1;"}, message: "src/index.ts reads this outside any function or class, which an iife would make the global object"),
+  Refusal(name: "iife-this-module", files: {"src/index.ts": "import { a } from './a';\nconsole.log(a);\nexport {};", "src/a.ts": "export const a = typeof (() => this)();"}, message: "src/a.ts reads this outside any function or class, which an iife would make the global object"),
+  Refusal(name: "iife-this-script", files: {"src/index.ts": "console.log(this);"}, message: "src/index.ts reads this outside any function or class, which an iife would make the global object"),
   Refusal(name: "iife-script-import", files: {"src/index.ts": "import './s';\nexport {};", "src/s.ts": "var a = 1;"}, message: "src/s.ts is a script, not a library module"),
 ] {
   let linked = linking.link(item.files, "src/index.ts", .Iife)

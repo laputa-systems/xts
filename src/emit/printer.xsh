@@ -119,6 +119,7 @@ pure pattern_references(pattern: model.Pattern) -> List[Str] {
 pure function_names(function: model.FunctionValue) -> List[Str] {
   let bound = collect {
     yield function.name when function.form == .ExpressionForm and function.name != ""
+    yield "this" when function.form != .ArrowForm
     for parameter in function.parameters { yield @model.pattern_names(parameter.target) }
     if let .ArrowBlock(suite) = function.body { yield @model.hoisted_vars(suite.statements) }
   }
@@ -141,7 +142,7 @@ pure class_names(declaration: model.ClassImplementation) -> List[Str] {
     for element in declaration.elements {
       if let .ComputedName(key) = element.name { yield @expression_names(key) }
       if let .InitializedField(initial) = element.kind {
-        if let value = initial { yield @expression_names(value) }
+        if let value = initial { yield @[name for name in expression_names(value) if name != "this"] }
       } else if let .InstanceMethod(function) = element.kind {
         yield @function_names(function)
       } else if let .GetAccessor(function) = element.kind {
@@ -1192,7 +1193,7 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
     let script = !has_module_syntax(file)
     return Err(Unsupported) when script and "await" in file.source.text
     let leads = leads_with_strict(file.statements)?
-    if script and !leads {
+    if script and !leads and hoist == .Whole {
       lines += ["\"use strict\";"]
       segments += ["AAAA"]
     }
