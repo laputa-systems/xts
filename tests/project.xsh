@@ -295,6 +295,23 @@ for {key, value} in captures { capture_dir.write(fp"{key}".require()?, value) }
 let capture_cycle = program.compile(captures, .Bundle)
 assert capture_cycle.bundle == "" and capture_cycle.diagnostics[0].category == .Unsupported
 assert program.directory(capture_path, .Bundle)? == capture_cycle
+var entry_exports: Map[Str] = {
+  "main.ts": "export { live as current, update } from './bridge'; export let value = 1; export function change() { value += 3; } print(value);",
+  "bridge.ts": "export { value as live, change as update } from './main'; print(2);",
+  "tsconfig.json": p"tests/project/tsconfig.json".read_text()?,
+}
+let export_dir = fs.tempdir_in(p".work/tmp")?
+for {key, value} in entry_exports { export_dir.write(fp"{key}".require()?, value) }
+let export_path = export_dir.host_path()?
+let exported_graph = program.compile(entry_exports, .Bundle)
+assert exported_graph.diagnostics.is_empty()
+assert program.directory(export_path, .Bundle)? == exported_graph
+assert exported_graph.bundle == "let m0_0 = 1;\nfunction m0_1() { m0_0 += 3; }\nprint(2);\nprint(m0_0);\nexport { m0_0 as current };\nexport { m0_1 as update };\nexport { m0_0 as value };\nexport { m0_1 as change };\n"
+entry_exports["bridge.ts"] = "import { value } from './main'; print(value); export { value as live, change as update } from './main';"
+export_dir.write(p"bridge.ts", entry_exports["bridge.ts"])
+let before_init = program.compile(entry_exports, .Bundle)
+assert before_init.bundle == "" and before_init.diagnostics[0].category == .Unsupported
+assert program.directory(export_path, .Bundle)? == before_init
 var hoisted: Map[Str] = {
   "main.ts": "print(0); bump(); print(live); import { live, bump } from './bridge'; import './state'; export {};",
   "bridge.ts": "print(2); export { value as live, increment as bump } from './state';",

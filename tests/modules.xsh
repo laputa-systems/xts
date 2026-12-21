@@ -104,7 +104,11 @@ if args == ["effects"] {
   print $diamond.code
   exit 0
 }
-assert modules.bundle([right, left], edges).status == .Unsupported
+assert modules.bundle([right, left], edges) == modules.LinkResult(.Linked, "const m0_0 = 42;\nconst m1_0 = 1;\nexport { m0_0 as same };\n")
+let root_namespace = parsed(0, "main.ts", "export * as ns from './left';")
+assert modules.bundle([root_namespace, left, right], edges) == modules.LinkResult(.Unsupported, "")
+let root_duplicate = parsed(0, "main.ts", "export const current = 1; export { same as current } from './left';")
+assert modules.bundle([root_duplicate, left, right], edges) == modules.LinkResult(.Invalid, "")
 let captured = parsed(0, "main.ts", "import { same as print } from \"./left\"; print(print);")
 assert modules.bundle([captured, left, right], edges).status == .Unsupported
 let large = parsed(2, "right.ts", "export const same = 99999999999999999999999999999;")
@@ -113,6 +117,8 @@ assert modules.edge_key("x:y", "z") != modules.edge_key("x", "y:z")
 let mutable_entry = parsed(0, "main.ts", "import { value as first } from './right'; import { current as second, set as update } from './left'; print(first); update(); print(second); print(first);")
 let bridge = parsed(1, "left.ts", "export { value as current, change as set } from './right';")
 let state = parsed(2, "right.ts", "export function change() { value = 9; } export let value = 4;")
+let public_entry = parsed(0, "main.ts", "export { current as count, set } from './left';")
+assert modules.bundle([public_entry, bridge, state], edges) == modules.LinkResult(.Linked, "function m2_0() { m2_1 = 9; }\nlet m2_1 = 4;\nexport { m2_1 as count };\nexport { m2_0 as set };\n")
 let live = modules.bundle([mutable_entry, bridge, state], edges)
 assert live == modules.LinkResult(.Linked, "function m2_0() { m2_1 = 9; }\nlet m2_1 = 4;\nprint(m2_1);\nm2_0();\nprint(m2_1);\nprint(m2_1);\n")
 if args == ["mutable"] {

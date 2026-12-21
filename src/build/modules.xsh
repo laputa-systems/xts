@@ -259,7 +259,12 @@ pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edg
   if !files.is_empty() {
     let result = effects(graph, files, edges, setters)
     return result unless result.status == .Linked
-    return LinkResult(Linked, code + result.code)
+    code += result.code
+    for item in graph[root].exports {
+      guard let symbol = binding(graph, root, item.local) else { return LinkResult(Invalid, "") }
+      code += "export { " + symbol + " as " + item.name + " };\n"
+    }
+    return LinkResult(Linked, code)
   }
   for name in graph[root].prints {
     guard let resolved = binding(graph, root, name) else { return LinkResult(Invalid, "") }
@@ -284,7 +289,7 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
     var module = GraphModule(name:, values: [], imports: [], exports: [], stars: [], prints: [], unsupported_effect: false)
     for stmt in file.statements {
       if stmt.kind is .ExportInteger(_) {
-        return LinkResult(Unsupported, "") when name == entry
+        return LinkResult(Unsupported, "") when stmt.name in ["eval", "arguments"]
         guard let number = stmt.value.parse_int() else { return LinkResult(Unsupported, "") }
         return LinkResult(Unsupported, "") when stmt.value != f"{number}"
         module.values += [Value(stmt.name, .Fixed(number))]
@@ -296,11 +301,11 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
           module.values += [Value(stmt.name, .ReadBinding(source))]
         } else { return LinkResult(Unsupported, "") }
       } else if let .ExportLet(number) = stmt.kind {
-        return LinkResult(Unsupported, "") when name == entry or stmt.name in ["eval", "arguments"]
+        return LinkResult(Unsupported, "") when stmt.name in ["eval", "arguments"]
         module.values += [Value(stmt.name, .Mutable(number))]
         module.exports += [Export(name: stmt.name, local: stmt.name)]
       } else if let .ExportSetter(setter) = stmt.kind {
-        return LinkResult(Unsupported, "") when name == entry or stmt.name in ["eval", "arguments"]
+        return LinkResult(Unsupported, "") when stmt.name in ["eval", "arguments"]
         module.values += [Value(stmt.name, .Setter(setter))]
         module.exports += [Export(name: stmt.name, local: stmt.name)]
       } else if stmt.kind == .ExportAll {
@@ -314,7 +319,6 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
         var original = stmt.value
         if original == "" { original = stmt.name }
         if stmt.kind == .Reexport {
-          return LinkResult(Unsupported, "") when name == entry
           local = f":{stmt.name}"
           module.exports += [Export(name: stmt.name, local:)]
         }
