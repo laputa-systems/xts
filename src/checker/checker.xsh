@@ -261,15 +261,19 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
     if declaration.name == "print" { print_type = parameter }
   }
 
-  var exports: Map[List[Str]] = {}
+  var diagnostics: List[model.Diagnostic] = []
+  var exports: Map[Map[model.Kind]] = {}
   for {key, value: library} in libraries {
-    var names = []
+    var names: Map[model.Kind] = {}
     for stmt in library.statements {
-      if stmt.kind != .Identity or stmt.name in names {
-        return unsupported(library.source.id, stmt.span, "Expected distinct identity exports")
+      let numeric = stmt.annotation == "number" and (stmt.kind == .ExportInteger or stmt.kind is .ExportString(_))
+      if (! numeric and stmt.kind != .Identity) or stmt.name in names {
+        return unsupported(library.source.id, stmt.span, "Expected distinct function or typed integer exports")
       }
-
-      names += [stmt.name]
+      if let .ExportString(site) = stmt.kind {
+        diagnostics += [problem(library.source.id, site, "TS2322", mismatch("string", "number"))]
+      }
+      names[stmt.name] = stmt.kind
     }
 
     exports[key] = names
@@ -295,7 +299,6 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   let {nodes, labels, ids, annotations, ..} = current
   var decisions: Map[edits.Decision] = {}
   var hits = 0
-  var diagnostics: List[model.Diagnostic] = []
   for i in range(entry.statements.len()) {
     let stmt = entry.statements[i]
     let {name, span, ..} = stmt
@@ -308,16 +311,19 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
     if target < 0 and (stmt.kind is .Ambient(_) or stmt.kind is .Constant(_)) {
       return unsupported(file, span, "Unknown type")
     }
-    if stmt.kind == .Import {
+    if let .Import(site) = stmt.kind {
       var exported = name
       if stmt.value != "" { exported = stmt.value }
-      if exported not in (exports.get(stmt.specifier) ?? []) {
+      let members = exports.get(stmt.specifier) ?? {}
+      if exported not in members {
         unresolved += [name]
         diagnostics += [
-          problem(file, span, "TS2305", f"Module '{stmt.specifier}' has no exported member '{exported}'."),
+          problem(file, site, "TS2305", f"Module '\"{stmt.specifier}\"' has no exported member '{exported}'."),
         ]
       } else if name in imports or name in locals {
         diagnostics += [problem(file, span, "TS2300", f"Duplicate identifier '{name}'.")]
+      } else if members[exported] != .Identity {
+        locals[name] = 0
       } else {
         imports += [name]
       }
@@ -338,6 +344,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
       if stmt.specifier == "" or stmt.specifier in imports {
         var argument = 0
         if ! call.path.is_empty() {
+          continue when call.path[0] in unresolved
           guard let root = locals.get(call.path[0]) else {
             return unsupported(file, span, "Unknown value")
           }

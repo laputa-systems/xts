@@ -109,8 +109,7 @@ exit 27 unless program.compile(cycle, .Bundle).diagnostics[0].category == .Unsup
 for name in diagnostic_output.cases {
   let root = fp"tests/oracles/{name}"
   let checked = program.directory(root, .Check)?
-  let path = fp"{root}/main.ts"
-  let actual = diagnostic_output.render(path, path.read_text()?, checked.diagnostics)
+  let actual = diagnostic_output.render_project(root, checked.diagnostics)?
   exit 28 unless actual == fp"{root}/expected".read_text()?
 }
 let text = fixture.read_text()?

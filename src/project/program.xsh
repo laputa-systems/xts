@@ -71,7 +71,7 @@ export proc directory(root: Path, operation: Operation) [fs, error] -> Result[Re
       for i in range(graph.cursor, graph.sources.len()) {
         let file = graph.sources[i]
         for stmt in file.statements {
-          if stmt.kind == .Import or stmt.kind == .Reexport or stmt.kind == .ExportAll {
+          if stmt.kind is .Import(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll {
             yield resolver.Request(importer: file.source.name, specifier: stmt.specifier)
           }
         }
@@ -118,7 +118,7 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
         return Err(problem(file.source.id, stmt.span, "unsupported", "Star export linking is unsupported"))
       }
       if stmt.kind == .ExportInteger or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll { graph.integers = true }
-      continue unless stmt.kind == .Import or stmt.kind == .Reexport or stmt.kind == .ExportAll
+      continue unless stmt.kind is .Import(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll
       let key = modules.edge_key(file.source.name, stmt.specifier)
       continue when key in graph.edges
       let resolution = resolver.resolve(files, file.source.name, stmt.specifier)
@@ -172,7 +172,7 @@ pure dependencies(graph: Graph) -> Result[Map[model.Parsed], ResultSet] {
   let entry = graph.sources[0]
   var libraries: Map[model.Parsed] = {}
   for stmt in entry.statements {
-    continue unless stmt.kind == .Import
+    continue unless stmt.kind is .Import(_)
     let key = modules.edge_key(entry.source.name, stmt.specifier)
     guard let name = graph.edges.get(key) else { return Err(problem(entry.source.id, stmt.span, "unsupported", "Unresolved import")) }
     guard let index = graph.indices.get(name) else { return Err(problem(entry.source.id, stmt.span, "unsupported", "Missing source")) }
@@ -221,7 +221,7 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation) -> ResultSet {
   let id = entry.source.id
   var libraries: Map[model.Parsed] = {}
   if operation != .Emit {
-    if operation in [Bundle, CheckedBundle] and (entry.statements.is_empty() or entry.statements[0].kind != .Import) {
+    if operation in [Bundle, CheckedBundle] and (entry.statements.is_empty() or ! (entry.statements[0].kind is .Import(_))) {
       return problem(id, start, "unsupported", "Expected an entry import")
     }
     if graph.integers and operation == .Bundle {

@@ -34,7 +34,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var previous_column = 0
   return Err(ParseErrors) when ! file.diagnostics.is_empty()
   for stmt in file.statements {
-    continue when stmt.kind is .Declare(_) or (linked and stmt.kind == .Import)
+    continue when stmt.kind is .Declare(_) or (linked and stmt.kind is .Import(_))
     continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_)
     continue when stmt.kind is .Ambient(_) or stmt.kind is .TypeOnly(_)
     let {name, value, specifier: spec, ..} = stmt
@@ -43,7 +43,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       var prefix = "export "
       if linked { prefix = "" }
       code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
-    } else if stmt.kind == .ExportInteger {
+    } else if stmt.kind == .ExportInteger or stmt.kind is .ExportString(_) {
       return Err(Unsupported) when linked
       code = f"export const {name} = {value};"
     } else if let .ExportMemberCall(path, literals) = stmt.kind {
@@ -55,9 +55,9 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
     } else if stmt.kind == .SideEffectImport {
       return Err(Unsupported) when linked
       code = f"import \"{spec}\";"
-    } else if stmt.kind in [model.Import, model.Reexport, model.ExportAll] {
+    } else if stmt.kind is .Import(_) or stmt.kind in [model.Reexport, model.ExportAll] {
       return Err(Unsupported) when linked
-      let keyword = if stmt.kind == .Import { "import" } else { "export" }
+      let keyword = if stmt.kind is .Import(_) { "import" } else { "export" }
       var binding = name
       if value != "" and value != name { binding = f"{value} as {name}" }
       var clause = "{ " + binding + " }"

@@ -76,7 +76,7 @@ XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS"
 XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS" --holdout2
 ```
 
-This compares thirteen small projects against the standalone Bun checker, Microsoft and both tsrs modes. The two-argument Apple silicon invocation uses interim Bun 1.5.0 and Microsoft. All thirteen inputs are now visible regression cases.
+The default invocation compares sixteen small projects against the standalone Bun checker, Microsoft and both tsrs modes. The two-argument Apple silicon invocation uses interim Bun 1.5.0 and Microsoft. These include typed number exports, aliased missing members and a library diagnostic. The separate `--holdout2` invocation retains all five cases and exits nonzero for three unsupported projects. Both suites are now visible regressions.
 
 ## Measure declaration syntax coverage
 

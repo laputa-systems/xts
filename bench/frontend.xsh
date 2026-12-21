@@ -32,7 +32,7 @@ for i in range(files.len()) {
     let parsed = parser.parse(source)
     exit 1 unless parsed.diagnostics == []
     for stmt in parsed.statements {
-      exit 1 unless stmt.kind == .Import and stmt.name != "" and stmt.specifier != ""
+      exit 1 unless stmt.kind is .Import(_) and stmt.name != "" and stmt.specifier != ""
       count += 1
     }
   }

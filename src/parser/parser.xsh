@@ -395,9 +395,16 @@ export pure parse(source: model.Source) -> model.Parsed {
       s = expect(s, "const")
       name = s.text
       let escaped = s.end - s.start != name.byte_len()
-      s = expect(name_token(s), "=")
+      let binding = model.Span(start: s.start, end: s.end)
+      s = name_token(s)
+      if s.text == ":" {
+        s = expect(s, ":")
+        annotation = s.text
+        s = expect(s, "number")
+      }
+      s = expect(s, "=")
       if s.kind == .Word and s.diagnostics.is_empty() {
-        if escaped or name in ["eval", "arguments"] or source.name.ends_with(".d.ts") or s.end - s.start != s.text.byte_len() {
+        if annotation != "" or escaped or name in ["eval", "arguments"] or source.name.ends_with(".d.ts") or s.end - s.start != s.text.byte_len() {
           s = reject(s, false)
         }
         var path = [s.text]
@@ -427,6 +434,10 @@ export pure parse(source: model.Source) -> model.Parsed {
         }
         s = expect(s, ")")
         kind = .ExportMemberCall(path, literals)
+      } else if s.kind == .Quoted and annotation == "number" {
+        kind = .ExportString(binding)
+        value = s.text
+        s = scanner.scan(s)
       } else {
         value = s.text
         if s.kind != .Integer or rx"^0[0-9]".matches(value) {
@@ -503,7 +514,6 @@ export pure parse(source: model.Source) -> model.Parsed {
     } else if exporting or s.text == "import" {
       kind = .Reexport
       if ! exporting {
-        kind = .Import
         s = expect(s, "import")
       }
 
@@ -539,6 +549,8 @@ export pure parse(source: model.Source) -> model.Parsed {
             if erased or modifier {
               binding_kind = .TypeOnly(.NamedImport)
               if exporting { binding_kind = .TypeOnly(.NamedExport) }
+            } else if ! exporting {
+              binding_kind = .Import(model.Span(start: s.start, end: s.end))
             }
             var local = s.text
             var original = ""

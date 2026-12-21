@@ -194,9 +194,9 @@ for malformed in ["export 'side';", "import './x' from './y';", "export {,};"] {
 let mixed = parse("import { type Node as N, type as alias, type as, type as as, type as as last } from './lib';")
 assert mixed.diagnostics.is_empty() and mixed.statements.len() == 5
 assert mixed.statements[0].kind == .TypeOnly(.NamedImport) and mixed.statements[0].name == "N" and mixed.statements[0].value == "Node"
-assert mixed.statements[1].kind == .Import and mixed.statements[1].value == "type" and mixed.statements[1].name == "alias"
+assert mixed.statements[1].kind is .Import(_) and mixed.statements[1].value == "type" and mixed.statements[1].name == "alias"
 assert mixed.statements[2].kind == .TypeOnly(.NamedImport) and mixed.statements[2].name == "as"
-assert mixed.statements[3].kind == .Import and mixed.statements[3].name == "as"
+assert mixed.statements[3].kind is .Import(_) and mixed.statements[3].name == "as"
 assert mixed.statements[4].kind == .TypeOnly(.NamedImport) and mixed.statements[4].value == "as" and mixed.statements[4].name == "last"
 let types = parse("export type { X as A, Y } from 'one'; export { type Z, type as t } from 'two'; export type * from 'three';")
 assert types.statements[0].kind == .TypeOnly(.NamedExport) and types.statements[0].name == "A"

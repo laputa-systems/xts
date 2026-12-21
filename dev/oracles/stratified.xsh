@@ -47,10 +47,10 @@ proc compare(argv: List[Str], expected: Str, status: Int, summary = false) -> Ou
 
 proc verify(name: Str, tools: List[Str]) -> Result[Outcome] {
   let root = fp"tests/oracles/{name}"
-  let project = name in ["development/project", "development/project_invalid", "heldout/malformed"]
+  let project = name.starts_with("imports/") or name in ["development/project", "development/project_invalid", "heldout/malformed"]
   let config = if project { f"{root}/oracle.json" } else { f"{root}/tsconfig.json" }
   let expected = fp"{root}/expected".read_text()?
-  let negative = name not in ["development/valid", "development/project", "holdout2/valid_shape", "holdout2/module_valid"]
+  let negative = name not in ["development/valid", "development/project", "holdout2/valid_shape", "holdout2/module_valid", "imports/alias_valid"]
   let status = if negative { 2 } else { 0 }
   let bun_status = if negative { 1 } else { 0 }
   let flags = ["--noEmit", "--pretty", "false", "--project", config]
@@ -75,8 +75,8 @@ proc verify(name: Str, tools: List[Str]) -> Result[Outcome] {
   let cli = compare(["xsh", "src/xts.xsh", "--", "check", f"{root}"], stdout, cli_status)
   if cli != Pass { print f"{name} XTS CLI"; return cli }
   return .Unsupported when unsupported
-  let source = fp"{root}/main.ts".read_text()?
-  if diagnostic_output.render(fp"{root}/main.ts", source, checked.diagnostics) != expected { return .Failed }
+  let rendered = diagnostic_output.render_project(root, checked.diagnostics)?
+  if rendered != expected { return .Failed }
   .Pass
 }
 

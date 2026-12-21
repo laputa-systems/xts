@@ -93,8 +93,8 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
     if next < statements.len() {
       stack[top].next += 1
       let stmt = statements[next]
-      continue unless stmt.kind in [model.Import, model.Reexport, model.ExportAll]
-      if stmt.kind == .Import and stmt.name not in graph[index].prints {
+      continue unless stmt.kind is .Import(_) or stmt.kind in [model.Reexport, model.ExportAll]
+      if stmt.kind is .Import(_) and stmt.name not in graph[index].prints {
         var called = false
         for use_site in statements {
           if use_site.kind == .Invoke and use_site.name == stmt.name { called = true; break }
@@ -259,9 +259,9 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
         return LinkResult(Unsupported, "") when name == entry or stmt.name != ""
         guard let target = edges.get(edge_key(name, stmt.specifier)) else { return LinkResult(Invalid, "") }
         module.stars += [target]
-      } else if stmt.kind == .Import or stmt.kind == .Reexport {
+      } else if stmt.kind is .Import(_) or stmt.kind == .Reexport {
         guard let target = edges.get(edge_key(name, stmt.specifier)) else { return LinkResult(Invalid, "") }
-        return LinkResult(Unsupported, "") when stmt.kind == .Import and stmt.name in ["eval", "arguments"]
+        return LinkResult(Unsupported, "") when stmt.kind is .Import(_) and stmt.name in ["eval", "arguments"]
         var local = stmt.name
         var original = stmt.value
         if original == "" { original = stmt.name }

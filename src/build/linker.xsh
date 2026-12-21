@@ -10,7 +10,7 @@ export pure link(entry: model.Parsed, libraries: Map[model.Parsed]) -> Str {
   var printed = false
   for stmt in entry.statements {
     let name = stmt.name
-    if stmt.kind == .Import {
+    if stmt.kind is .Import(_) {
       return "" when name in functions or name in values or name == "print"
       guard let library = libraries.get(stmt.specifier) else { return "" }
       var exported = name
