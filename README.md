@@ -76,9 +76,10 @@ On Linux arm64, set `BUN_SEMA_TS_LIB` to the Microsoft 7.1.2 declaration directo
 XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS"
 # The second suite exits nonzero while any case is unsupported.
 XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS" --holdout2
+XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS" --holdout3
 ```
 
-The default invocation compares sixteen small projects against the standalone Bun checker, Microsoft and both tsrs modes. The two-argument Apple silicon invocation uses interim Bun 1.5.0 and Microsoft. These include typed number exports, aliased missing members and a library diagnostic. The separate `--holdout2` invocation compares all five additional cases and exits nonzero on any unsupported input or mismatch. Both suites are now visible regressions.
+The default invocation compares sixteen small projects against the standalone Bun checker, Microsoft and both tsrs modes. The two-argument Apple silicon invocation uses interim Bun 1.5.0 and Microsoft. These include typed number exports, aliased missing members and a library diagnostic. Each of `--holdout2` and `--holdout3` compares five additional cases and exits nonzero on unsupported input or mismatch. All three suites are now visible regressions.
 
 ## Measure declaration syntax coverage
 
