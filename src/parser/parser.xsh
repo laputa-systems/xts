@@ -978,18 +978,13 @@ pure postpone(state: scanner.Cursor, start: Int, end: Int, code: Str, message: S
 }
 
 pure strict_name(token: scanner.Cursor) -> model.Diagnostic? {
-  let span = model.Span(start: token.start, end: token.end)
-  let file = token.source.id
-  if token.text in ["eval", "arguments"] {
-    return model.Diagnostic(category: .Semantic, code: "TS1215", message: f"Invalid use of '{token.text}'. Modules are automatically in strict mode.", file:, span:)
-  }
-  return null unless token.text in ["implements", "interface", "package", "private", "protected", "public", "static", "yield"]
+  return null unless token.text in ["eval", "arguments"]
   model.Diagnostic(
     category: .Semantic,
-    code: "TS1214",
-    message: f"Identifier expected. '{token.text}' is a reserved word in strict mode. Modules are automatically in strict mode.",
-    file:,
-    span:,
+    code: "TS1215",
+    message: f"Invalid use of '{token.text}'. Modules are automatically in strict mode.",
+    file: token.source.id,
+    span: model.Span(start: token.start, end: token.end),
   )
 }
 
@@ -1669,7 +1664,7 @@ pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
 
 type Block = {cursor: scanner.Cursor, statements: List[model.FunctionStatement]}
 
-pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [], catching: List[Str] = []) -> Block {
+pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [], catching: List[Str] = [], destructured = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = expect(state, "{")
   var lexical = []
@@ -1691,11 +1686,11 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
           lexical += [name]
         }
         for name in model.declared_functions(statement) {
-          if name in lexical or name in functions or name in vars or name in parameters { s = redeclaration(s, start, name) }
+          if name in lexical or name in functions or name in vars or name in parameters or (destructured and name in catching) { s = redeclaration(s, start, name) }
           functions += [name]
         }
         for name in model.hoisted_vars([statement]) {
-          if name in lexical or name in functions { s = redeclaration(s, start, name) }
+          if name in lexical or name in functions or (destructured and name in catching) { s = redeclaration(s, start, name) }
           vars += [name]
         }
       }
@@ -1793,10 +1788,12 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
       s = expect(s, "catch")
       var binding: model.Pattern? = null
       var caught = []
+      var destructured = false
       if s.text == "(" {
         let parameter = binding_pattern(expect(s, "("), depth + 1)
         binding = parameter.pattern
         caught = model.pattern_names(parameter.pattern)
+        destructured = !(parameter.pattern is .NamePattern(_))
         s = parameter.cursor
         if s.text == ":" {
           let annotation_start = expect(s, ":").start
@@ -1808,7 +1805,7 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
         }
         s = expect(s, ")")
       }
-      let block = function_block(s, depth + 1, [], caught)
+      let block = function_block(s, depth + 1, catching: caught, destructured:)
       handler = model.CatchClause(binding:, body: block.statements)
       s = expect(block.cursor, "}")
     }
