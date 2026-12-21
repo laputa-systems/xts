@@ -151,7 +151,7 @@ modified["right.ts"] = "export function other<T>(x: T): T { return x; }"
 let missing = compare(modified, original, 1, ["TS2305"])
 assert compare(project, missing, 1, []) == original
 modified["right.ts"] = "export function"
-assert compare(modified, original, -1, ["unsupported"]) == original
+assert compare(modified, original, -1, ["TS1003"]) == original
 modified["right.ts"] = "export const identity = 1;"
 assert compare(modified, original, -1, ["unsupported"]) == original
 modified = project

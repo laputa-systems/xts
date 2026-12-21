@@ -258,10 +258,38 @@ pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
   [name for name in referenced if name not in declared]
 }
 
+pure module_syntax(kind: model.Kind) -> Bool {
+  if kind is .Import(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .SideEffectImport or kind == .ModuleMarker { return true }
+  if kind == .Reexport or kind == .ExportAll or kind == .LocalExport or kind is .ExportDefault(_) or kind is .TypeOnly(_) { return true }
+  if kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) or kind is .ExportConstruction(_, _) or kind is .ExportMemberCall(_, _) { return true }
+  if kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind is .ExportFunction(_, _) or kind is .Implementation(_) or kind == .Identity { return true }
+  if let .ModuleStatement(exported, _) = kind { return exported }
+  if let .ArrowLet(arrow) = kind { return arrow.exported }
+  if let .ClassDeclared(declaration) = kind { return declaration.exported }
+  false
+}
+
+pure value_names(statements: List[model.Statement]) -> List[Str] {
+  collect {
+    for stmt in statements {
+      if let .ModuleStatement(_, statement) = stmt.kind {
+        yield @model.lexical_names(statement)
+        yield @model.declared_functions(statement)
+        yield @model.hoisted_vars([statement])
+      } else if stmt.kind is .Constant(_) or stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportMemberCall(_, _) or stmt.kind is .ExportConstruction(_, _) {
+        yield stmt.name
+      } else if stmt.kind is .ExportLet(_) or stmt.kind is .ArrowLet(_) or stmt.kind is .ClassDeclared(_) or stmt.kind is .Implementation(_) or stmt.kind is .ExportFunction(_, _) {
+        yield stmt.name
+      }
+    }
+  }
+}
+
 pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?, Failure] {
   var references: Set[Str] = set.empty()
   var found = false
   var mixed = false
+  var plain = false
   for stmt in statements {
     if let .ExportFunction(signature, body) = stmt.kind {
       found = true
@@ -301,14 +329,41 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
     } else if let .ExportConstruction(path, _) = stmt.kind {
       guard let root = path.get(0) else { return Err(Unsupported) }
       references = references.add(root)
+    } else if stmt.kind is .Import(_) or stmt.kind is .TypeAlias(_) or stmt.kind is .TypeOnly(_) {
+      continue
+    } else if let .ModuleStatement(exported, statement) = stmt.kind {
+      found = true
+      plain = plain or !exported
+      for ref in block_names([statement]) { references = references.add(ref) }
+    } else if let .ExportDefault(value) = stmt.kind {
+      found = true
+      for ref in expression_names(value) { references = references.add(ref) }
+    } else if stmt.kind == .LocalExport {
+      found = true
+      references = references.add(stmt.value)
+    } else if let .Constant(call) = stmt.kind {
+      if stmt.specifier != "" { references = references.add(stmt.specifier) }
+      if let .Access(root, _) = call.argument { references = references.add(root) }
+    } else if let .ExportMemberCall(path, _) = stmt.kind {
+      guard let root = path.get(0) else { return Err(Unsupported) }
+      references = references.add(root)
+    } else if stmt.kind == .Print or stmt.kind is .Invoke(_) or stmt.kind == .IdentifierExpression {
+      references = references.add(stmt.name)
     } else if stmt.kind is .AmbientInterface(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) {
       continue
     } else if ! (stmt.kind is .TypeAlias(_) or stmt.kind is .Overload(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
-      mixed = true
+      if !(stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind is .PrintInteger(_) or stmt.kind is .Declare(_) or stmt.kind is .Ambient(_)) {
+        if stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport {
+          found = true
+        } else if !(stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .ModuleMarker) {
+          mixed = true
+        }
+      }
     }
   }
   return Ok(null) unless found
   return Err(Unsupported) when mixed
+  return Err(Unsupported) when plain and [stmt for stmt in statements if module_syntax(stmt.kind)].is_empty()
   Ok(references)
 }
 
@@ -769,7 +824,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
     }
     if references != null {
       continue when stmt.kind is .TemplateInterface(_)
-      continue when stmt.kind is .Import(_) and stmt.name not in references
+      continue when stmt.name not in references and (stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport)
     }
     continue when stmt.kind is .Declare(_) or (linked and stmt.kind is .Import(_))
     continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_)
@@ -789,6 +844,14 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       code = prefix + f"function {name}(" + parameter_code(implementation.parameters) + ") " + block_code(implementation.body)?
     } else if let .ClassDeclared(declaration) = stmt.kind {
       code = class_code(name, declaration)?
+    } else if let .ModuleStatement(exported, statement) = stmt.kind {
+      return Err(Unsupported) when linked
+      let body = statements_code([statement])?
+      code = (if exported { "export " } else { "" }) + (if body.ends_with(" ") { body.byte_slice(0, body.byte_len() - 1) } else { body })
+    } else if let .ExportDefault(expression) = stmt.kind {
+      return Err(Unsupported) when linked
+      if let .ReadName(local) = expression { return Err(Unsupported) when local not in value_names(file.statements) }
+      code = "export default " + expression_code(expression)? + ";"
     } else if let .ExportFunction(signature, body) = stmt.kind {
       code = function_code(name, signature, body)?
     } else if let .ExportLet(number) = stmt.kind {
@@ -835,6 +898,14 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       code = f"print({number});"
     } else if stmt.kind == .Print {
       code = f"print({name});"
+    } else if stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport {
+      return Err(Unsupported) when linked
+      var target = spec
+      if spec.starts_with("./") and ! spec.ends_with(".js") { target += ".js" }
+      code = (if stmt.kind == .DefaultImport { f"import {name} from " } else { f"import * as {name} from " }) + "\"" + target + "\";"
+    } else if stmt.kind == .LocalExport {
+      return Err(Unsupported) when linked or value not in value_names(file.statements)
+      code = "export { " + (if value != name { f"{value} as {name}" } else { name }) + " };"
     } else {
       return Err(Unsupported)
     }

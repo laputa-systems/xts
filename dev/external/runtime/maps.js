@@ -61,7 +61,14 @@ function sourcePattern(code) {
   if ((match = /^export function (\w+)\(/.exec(code))) return new RegExp('^export\\s+function\\s+' + escape(match[1]) + '\\b');
   if (/^export default class (?:extends\b|\{)/.test(code)) return /^export\s+default\s+class\b/;
   if ((match = /^(export )?(default )?class (\w+)/.exec(code))) return new RegExp('^(?:export\\s+(?:default\\s+)?)?class\\s+' + escape(match[3]) + '\\b');
-  if ((match = /^(export )?(?:let|const) (\w+)/.exec(code))) return new RegExp('^(?:export\\s+)?(?:let|const)\\s+' + escape(match[2]) + '\\b');
+  if ((match = /^(export )?(?:let|const|var) (\w+)/.exec(code))) return new RegExp('^(?:export\\s+)?(?:let|const|var)\\s+' + escape(match[2]) + '\\b');
+  if (/^(?:export )?(?:let|const|var) /.test(code)) return /^(?:export\s+)?(?:let|const|var)\s*[{[]/;
+  if ((match = /^function (\w+)\(/.exec(code))) return new RegExp('^function\\s+' + escape(match[1]) + '\\b');
+  if ((match = /^import (\w+) from /.exec(code))) return new RegExp('^import\\s+(?:type\\s+)?' + escape(match[1]) + '\\b');
+  if ((match = /^import \* as (\w+) from /.exec(code))) return new RegExp('^import\\b[^{;]*\\*\\s*as\\s+' + escape(match[1]) + '\\b');
+  if (/^export \{ .* \};$/.test(code)) return /^export\s*(?:type\s*)?\{/;
+  if (/^export default /.test(code)) return /^export\s+default\b/;
+  if (/^(['"])use strict\1;$/.test(code)) return /^(['"])use strict\1/;
   return null;
 }
 
@@ -92,6 +99,8 @@ function inspect(entry, mappings) {
     previous = offset;
     const pattern = sourcePattern(code[index]);
     if (pattern === null) {
+      const head = /^[A-Za-z_$][\w$]*/.exec(code[index]);
+      if (head !== null && index > 0 && entry.source.startsWith(head[0], offset) && !/[\w$]/.test(entry.source[offset + head[0].length] ?? '')) continue;
       if (index === 0 || column !== 0) return 'line ' + index + ' has no source pattern and is not a continuation at a line start';
       const interpolation = code[index].indexOf('${');
       const stops = [interpolation, code[index].indexOf(' ')].filter((stop) => stop > 0);

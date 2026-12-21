@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 9
+Next: 10
 
 ### XTS-4 · P3 · Valid statements and expressions that the operator and loop parser rejects
 
@@ -32,8 +32,8 @@ Next: 9
 
 - **Area:** Parser, linker
 - **Where:** src/parser/parser.xsh parse (the exported function branch and setter_operation), tests/modules.xsh; verified on ee585c0
-- **Problem:** A body that starts with `name = ...`, `name += ...` or `name -= ...` is read as an ExportSetter. Any other shape is rejected as Unsupported instead of parsing as a function: `export function f(a: any) { a = 1 }`, a body of two parameters, a right side that is not a decimal integer, or more than one statement. Only the first statement matters; `g(); a = 1` parses.
-- **Recommendation:** Fall through to the general function block when the setter shape does not fit. The setter rows in tests/modules.xsh assert that these shapes fail to parse as the linker's fail-closed contract, so the change must come with a bundle test showing that a general function body which writes an exported binding links with the binding renamed, and with the rows rewritten as linker-level expectations. Not self-contained, so not done with spread.
+- **Problem:** A body that starts with `name = ...`, `name += ...` or `name -= ...` is read as an ExportSetter. Any other shape (`export function f(a: any) { a = 1 }`, a body of two parameters, a right side that is not a decimal integer, or more than one statement) now parses as a general module statement and emits, but the linker, the bundler and the checker report Unsupported for it.
+- **Recommendation:** Teach the linker to bundle a general function body that writes an exported binding, with the binding renamed, and link module-level statements in an entry or dependency. The rows in tests/modules.xsh and tests/toplevel.xsh assert the fail-closed contract and must become linker-level expectations with a bundle test.
 - **Fix with:** none
 - **Effort:** M
 
@@ -45,3 +45,12 @@ Next: 9
 - **Recommendation:** Give the object spread its own element variant before quoted keys land. Add holes as an omitted-item variant, keep trailing-comma presence in the literal node if token-identical emit matters, then widen the TS1109 and TS1005 reports once object accessors and computed keys parse.
 - **Fix with:** none
 - **Effort:** S
+
+### XTS-9 · P4 · Module-level forms the general statement path leaves Unsupported or different from tsc
+
+- **Area:** Parser, printer, linker
+- **Where:** src/parser/parser.xsh module_candidate, module_statement; src/emit/printer.xsh function_references; verified on the module-statements slice against tsc 7.1.2
+- **Problem:** (1) An empty statement at module level (`;`, `function f() {};`, `const a = 1;;`) is Unsupported where tsc keeps it. (2) Function overload signatures of a non-exported function (`function f(): void; function f(a?: number) {}`), `async` functions and arrows, and `namespace` blocks are Unsupported. (3) A script file (no import or export) that uses a general statement fails closed at emit because tsc prefixes `"use strict";`; the older fixture forms (`const a = 1;`, `print(1)`) in a script still emit without it. (4) `export { a, b }` and `import a, { b } from` emit one statement per binding where tsc keeps one statement; the meaning is the same. (5) Unused named imports are elided only when the file has a general statement or a default or namespace import, so a file of fixture forms keeps them where tsc drops them. (6) `export { T }` and `export default T` of an interface or type, and of an imported binding, fail closed at emit because tsc decides by type. (7) `typeof x` in a type, `import type` followed by a type query, and `import x = require()` stay Unsupported. (8) An identifier written with an escape (`\u0061`) is printed unescaped, as in function bodies, where tsc keeps the escape. (9) Parse errors in a general statement are reported as Unsupported at the failing token (as in function bodies) where tsc has a code (TS1109, TS1005, TS1134), and `let;` is TS1003 where tsc reports TS1212.
+- **Recommendation:** Add the statement variants one at a time with tsc rows: the empty statement first (it needs one source-map segment each), overload signatures, then script-file `"use strict"` once the older fixture forms are folded into the general path, and map the parse errors to tsc codes with the other syntax error work.
+- **Fix with:** none
+- **Effort:** M

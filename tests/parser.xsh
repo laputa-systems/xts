@@ -77,11 +77,13 @@ for invalid in [
   "f: = (x) => x", "f: F = (x:) => x", "f = (x, x: T) => x", "f = (arguments) => x",
   "f = (x): T\n=> x", "f = (x): => x", "f = (x) => x as", "f = (x) => x\nas T",
   "f = (x) => x as A()", "f = (x) => x as A ||", "f = (x) => x as T &&& x",
-  "f: F = (x) => { return (x as T }", "f = (x) => x as Box<T", "f: F = 1",
+  "f: F = (x) => { return (x as T }", "f = (x) => x as Box<T",
 ] {
   let failed = parse("let ok = () => true; export let " + invalid)
   assert !failed.diagnostics.is_empty() and failed.statements.is_empty(), invalid
 }
+let typed_number = parse("let ok = () => true; export let f: F = 1")
+assert typed_number.diagnostics.is_empty() and typed_number.statements[1].kind is .ModuleStatement(_, _)
 var deep_assertions = "x"
 for _ in range(60) { deep_assertions += " as T" }
 let too_many = parse("export let f = (x) => " + deep_assertions)
@@ -146,13 +148,19 @@ assert call.statements[0].name == "id"
 assert call.statements[0].kind == model.ExportMemberCall(["util", "keys", "for"], ["'a\\n'", "\"b\""])
 assert printer.emit(call, false)?.code == """export const id = util.keys.for('a\\n', "b");"""
 assert printer.emit(call, true) is Err(.Unsupported)
+assert parse("export const \\u0061 = api.make('id')").diagnostics.is_empty()
 assert printer.emit(parse("export const id = api.default()"), false)?.code == "export const id = api.default();"
-for binding in ["await", "arguments", "eval", "\\u0061"] {
+for binding in ["await", "arguments", "eval"] {
   assert !parse(f"export const {binding} = api.make('id')").diagnostics.is_empty()
 }
-for invalid in ["class.for('a')", "x('a')", "x.1('a')", "x.for(a)", "x.for(1)", "x.for('a' 'b')", "x.for('a',,)", "x.\\u0066or('a')", "x.for('\\1')"] {
+for invalid in ["class.for('a')", "x.1('a')", "x.for('a' 'b')", "x.for('a',,)", "x.for('\\1')"] {
   let bad = parse(f"export const id = {invalid};")
   assert bad.statements.is_empty() and !bad.diagnostics.is_empty()
+}
+for general in ["x('a')", "x.for(a)", "x.for(1)", "x.\\u0066or('a')"] {
+  let accepted = parse(f"export const id = {general};")
+  assert accepted.diagnostics.is_empty() and accepted.statements.len() == 1, general
+  assert accepted.statements[0].name == "id" and accepted.statements[0].kind is .ModuleStatement(_, _), general
 }
 let restore = parse(p"tests/external/tinyspy/src/restoreAll.ts".read_text()?)
 assert restore.diagnostics.is_empty() and restore.statements.len() == 2
@@ -184,11 +192,13 @@ assert printer.emit(construction, false)?.code == "export let table = new ns.Map
 assert printer.emit(construction, true) is Err(.Unsupported)
 assert printer.emit(parse("export let table = new Map()"), false)?.code == "export let table = new Map();"
 for invalid in [
-  "Set<>()", "Set<T()", "Set<T>(value)", "Set<T>", "Set?.()", "void()", "a..B()", "Set<T>().clear()",
+  "Set<>()", "Set<T()", "Set<T>", "Set?.()", "void()", "a..B()",
 ] {
   let failed = parse(f"export let items = new {invalid}")
   assert failed.statements.is_empty() and !failed.diagnostics.is_empty(), invalid
 }
+assert printer.emit(parse("export let items = new Set<T>(value)"), false)?.code == "export let items = new Set(value);"
+assert printer.emit(parse("export let items = new Set<T>().clear()"), false)?.code == "export let items = new Set().clear();"
 assert !declaration_file("export let items = new Set<number>()").diagnostics.is_empty()
 let constructors: Map[Str] = {
   "main.ts": "export let spies = new Set<SpyImpl>()\nexport let cache = new Map<string, SpyImpl>()",
@@ -337,9 +347,11 @@ for bad in ["export const missing: ;", "export let a = 1;", "declare const b = n
   assert ! rejected.diagnostics.is_empty() and rejected.statements.is_empty()
 }
 assert ! incomplete.diagnostics.is_empty() and incomplete.statements.is_empty()
-for invalid in ["export const x = 01;", "export { x };", "export { x as y, z as } from './lib';"] {
+for invalid in ["export const x = 01;", "export { x as y, z as } from './lib';"] {
   assert ! parse(invalid).diagnostics.is_empty()
 }
+let undeclared_export = parse("export { x };")
+assert undeclared_export.diagnostics.is_empty() and printer.emit(undeclared_export, false) is Err(.Unsupported)
 
 let stars = parse("export * from './data'; export * as ns from 'pkg';")
 assert stars.diagnostics.is_empty() and stars.statements.len() == 2
@@ -1012,10 +1024,10 @@ export function apply<T>(input: T): Other {
 """)
 assert printer.emit(scoped, false)?.code == "import \"./startup\";\nimport { fromArg } from \"./lib.js\";\nimport { run as invoke } from \"./lib.js\";\nimport { answer } from \"./lib.js\";\nexport function apply(input) { const result = invoke(input); invoke(fromArg); return answer; }"
 let mixed_module = parse(spy_source + "\nexport const version = 1;")
-assert mixed_module.diagnostics.is_empty() and printer.emit(mixed_module, false) is Err(.Unsupported)
+assert mixed_module.diagnostics.is_empty() and printer.emit(mixed_module, false)?.code == spy_output.code + "\nexport const version = 1;"
 spy_project["main.ts"] = mixed_module.source.text
 let mixed_output = program.compile(spy_project, .Emit)
-assert mixed_output.artifacts.is_empty() and mixed_output.diagnostics[0].category == .Unsupported
+assert mixed_output.diagnostics.is_empty() and mixed_output.artifacts[0].output.code == spy_output.code + "\nexport const version = 1;"
 let two_functions = parse("""
 import { keep, consume, erase } from './helpers'
 export function first<T>(keep: T): T { consume(keep); return keep; }

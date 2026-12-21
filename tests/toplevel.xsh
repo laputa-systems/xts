@@ -1,0 +1,168 @@
+use src.build.modules
+use src.core.model
+use src.emit.printer
+use src.parser.parser
+use src.project.program
+
+pure parse(text: Str) -> model.Parsed {
+  parser.parse(model.Source(id: model.FileId(0), name: "toplevel.ts", text:))
+}
+
+pure emitted(text: Str) -> Str {
+  let result = printer.emit(parse(text), false)
+  if let Ok(output) = result { output.code } else { "emit error" }
+}
+
+pure first_error(text: Str) -> model.Diagnostic {
+  let found = parse(text).diagnostics
+  let none = model.Diagnostic(category: .Internal, code: "none", message: "", file: model.FileId(0), span: model.Span(start: -1, end: -1))
+  return none when found.is_empty()
+  found[0]
+}
+
+pure general(parsed: model.Parsed) -> Bool {
+  parsed.diagnostics.is_empty() and !parsed.statements.is_empty() and parsed.statements[0].kind is .ModuleStatement(_, _)
+}
+
+## Emit matches Microsoft 7.1.2 for module-level statements: types are erased and the statement text is kept.
+type Row = {source: Str, code: Str}
+for row in [
+  Row(source: "function f() { return 1; }\nexport { f };", code: "function f() { return 1; }\nexport { f };"),
+  Row(source: "function f(a: number, b = 2, ...c: number[]): number { return a; }\nexport { f };", code: "function f(a, b = 2, ...c) { return a; }\nexport { f };"),
+  Row(source: "function f<T>(a: T): T { return a; }\nexport { f };", code: "function f(a) { return a; }\nexport { f };"),
+  Row(source: "const MAX = 5;\nfunction f() { return MAX; }\nexport { f };", code: "const MAX = 5;\nfunction f() { return MAX; }\nexport { f };"),
+  Row(source: "let a;\nlet b: number;\nvar c = [1, 2];\nexport { c };", code: "let a;\nlet b;\nvar c = [1, 2];\nexport { c };"),
+  Row(source: "const o = { a: 1, b: 2 };\nconst { a, b } = o;\nconst [x, y] = [1, 2];\nexport {};", code: "const o = { a: 1, b: 2 };\nconst { a, b } = o;\nconst [x, y] = [1, 2];\nexport {};"),
+  Row(source: "const g = () => 1;\nconst h = (a: number) => a;\nexport { g, h };", code: "const g = () => 1;\nconst h = (a) => a;\nexport { g };\nexport { h };"),
+  Row(source: "const s = new Set(['a']);\nexport { s };", code: "const s = new Set(['a']);\nexport { s };"),
+  Row(source: "export const a = { b: 1 };\nexport let x = [];\nexport var v = 1;", code: "export const a = { b: 1 };\nexport let x = [];\nexport var v = 1;"),
+  Row(source: "export const { a } = { a: 1 }, b = 2;", code: "export const { a } = { a: 1 }, b = 2;"),
+  Row(source: "const a = 1, b = 2, c = 3;\nexport { a, b as c, c as default };", code: "const a = 1, b = 2, c = 3;\nexport { a };\nexport { b as c };\nexport { c as default };"),
+  Row(source: "const a = 1;\nexport default a;", code: "const a = 1;\nexport default a;"),
+  Row(source: "function f() { return 1; }\nexport default f();", code: "function f() { return 1; }\nexport default f();"),
+  Row(source: "export default { a: 1 };", code: "export default { a: 1 };"),
+  Row(source: "export default 1 + 2", code: "export default 1 + 2;"),
+  Row(source: "const x = 1;\nexport {};", code: "const x = 1;\nexport {};"),
+  Row(source: "type T = 1;\nexport {};", code: "export {};"),
+  Row(source: "var a = 1;\nvar a = 2;\nexport { a };", code: "var a = 1;\nvar a = 2;\nexport { a };"),
+  Row(source: "throw new Error('x');\nexport {};", code: "throw new Error('x');\nexport {};"),
+  Row(source: "declare const o: any;\nif (o) { o.f(); }\nfor (const k of o) { k(); }\nexport {};", code: "if (o) { o.f(); }\nfor (const k of o) { k(); }\nexport {};"),
+  Row(source: "declare function f(): void;\ndeclare const o: any;\nf();\no.b = 1;\nvoid f();\n'use strict';\no.c++;\nexport {};", code: "f();\no.b = 1;\nvoid f();\n'use strict';\no.c++;\nexport {};"),
+  Row(source: "import a from './x';\nconsole.log(a);", code: "import a from \"./x.js\";\nconsole.log(a);"),
+  Row(source: "import a, { b } from './x';\nconsole.log(a, b);", code: "import a from \"./x.js\";\nimport { b } from \"./x.js\";\nconsole.log(a, b);"),
+  Row(source: "import * as ns from './x';\nconsole.log(ns);", code: "import * as ns from \"./x.js\";\nconsole.log(ns);"),
+  Row(source: "import a, * as ns from './x';\nconsole.log(a, ns);", code: "import a from \"./x.js\";\nimport * as ns from \"./x.js\";\nconsole.log(a, ns);"),
+  Row(source: "import a from './x'\nexport const b = a.f()", code: "import a from \"./x.js\";\nexport const b = a.f();"),
+  Row(source: "import a from './x';\nexport const b = 1;", code: "export const b = 1;"),
+  Row(source: "import * as ns from './x';\nexport { y } from './z';", code: "export { y } from \"./z.js\";"),
+  Row(source: "import { a } from './x';\nconst MAX = a.b;\nfunction f() { return MAX; }\nexport { f };", code: "import { a } from \"./x.js\";\nconst MAX = a.b;\nfunction f() { return MAX; }\nexport { f };"),
+  Row(source: "const x = 1;\nlet y = 2\nexport const z = x + y", code: "const x = 1;\nlet y = 2;\nexport const z = x + y;"),
+] {
+  assert emitted(row.source) == row.code, row.source
+}
+
+let mapped = printer.emit(parse("const a = 1;\nfunction f() { return a; }\n\nexport { f };"), false)?
+assert mapped.code == "const a = 1;\nfunction f() { return a; }\nexport { f };"
+assert mapped.mappings == "AAAA;AACA;AAEA"
+
+## A module-level statement is never read as a narrower fixture form: those keep their statements.
+for source in ["export const id = x('a');", "export const id = x.for(a);", "export const id = x.for(1);", "export let items = new Set<T>(value);"] {
+  assert general(parse(source)), source
+}
+for source in ["export const id = api.make('id');", "export let table = new ns.Map<string, T>();", "export let n = 1;"] {
+  assert !general(parse(source)), source
+}
+
+## The linker and the checker reject what they do not model, so no module with these statements is linked or checked.
+for source in [
+  "function f() { return 1; }\nexport { f };",
+  "const a = 1;\nexport default a;",
+  "import a from './x';\nconsole.log(a);",
+  "import * as ns from './x';\nconsole.log(ns);",
+  "export default 1;",
+  "const a = 1;\nexport { a };",
+  "a.b = 1;\nexport {};",
+] {
+  let parsed = parse(source)
+  assert parsed.diagnostics.is_empty(), source
+  assert printer.emit(parsed, true) is Err(.Unsupported), source
+  assert modules.bundle([parsed], {}) == modules.LinkResult(.Unsupported, ""), source
+}
+let project: Map[Str] = {"main.ts": "const a = 1;\nexport { a };", "tsconfig.json": p"tests/project/tsconfig.json".read_text()?, "ambient.d.ts": ""}
+assert program.compile(project, .Emit).artifacts[0].output.code == "const a = 1;\nexport { a };"
+for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+  let rejected = program.compile(project, operation)
+  assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
+}
+
+## A file with no import or export is a script that tsc prefixes with a directive, so its statements are not emitted.
+for source in ["const a = 1, b = 2;", "function f() {}", "a.b = 1;", "'use strict';\nfoo();", "declare const o: any;\no.f();"] {
+  assert parse(source).diagnostics.is_empty(), source
+  assert emitted(source) == "emit error", source
+}
+
+## An import or an export that names a type tsc erases, or a binding that crosses a module, is not emitted.
+for source in [
+  "interface I { a: number }\nexport { I };",
+  "interface I { a: number }\nexport default I;",
+  "type T = { a: number };\nexport { T };",
+  "type T = number;\nexport default T;",
+  "import { a } from './x';\nexport { a };",
+  "import a from './x';\nexport default a;",
+  "import a from './x';\nexport function f() {}",
+] {
+  assert parse(source).diagnostics.is_empty(), source
+  assert emitted(source) == "emit error", source
+}
+
+## These parse but have no emit: a repeated declaration tsc reports (TS2393, TS2451), a bare name, an overload, an empty statement and TypeScript-only forms.
+for source in [
+  "function f() {}\nfunction f() {}\nexport {};",
+  "let a = 1;\nlet a = 2;\nexport {};",
+  "const f = 1;\nf;\nexport {};",
+  "function f(): void;\nfunction f(a?: number) {}\nexport { f };",
+  "const a = 1;;\nexport {};",
+  "function f() {};\nexport {};",
+  "async function f() {}\nexport {};",
+  "export default async () => 1;",
+  "namespace N {}\nexport {};",
+  "import type a from './x';\nexport type U = typeof a;",
+  "export default 1;\nexport default 2;",
+  "export { default };",
+  "x\n++\ny\nexport {};",
+] {
+  let failure = first_error(source)
+  assert failure.category == .Unsupported or failure.category == .Semantic, source
+  assert emitted(source) == "emit error", source
+}
+
+## Diagnostics carry the Microsoft 7.1.2 code and the column tsc reports, or fail closed at the construct.
+type Rejection = {source: Str, code: Str, column: Int}
+for row in [
+  Rejection(source: "function () {}", code: "TS1003", column: 10),
+  Rejection(source: "const a;", code: "TS1155", column: 7),
+  Rejection(source: "const [a] ;", code: "TS1182", column: 7),
+  Rejection(source: "export const arguments = x();", code: "TS1215", column: 14),
+  Rejection(source: "let eval = 1;\nexport {};", code: "TS1215", column: 5),
+  Rejection(source: "function arguments() {}\nexport {};", code: "TS1215", column: 10),
+  Rejection(source: "const [eval] = x;\nexport {};", code: "TS1215", column: 8),
+  Rejection(source: "export function", code: "TS1003", column: 16),
+] {
+  let failure = first_error(row.source)
+  assert failure.code == row.code and failure.span.start == row.column - 1, row.source
+}
+for source in ["const = 1;", "let eval = 1;", "function arguments() {}"] {
+  assert !parse(source).diagnostics.is_empty() and parse(source).statements.is_empty(), source
+}
+for source in [
+  "function f( {}", "export default;", "import a, from './x';", "import * ns from './x';", "import * as from './x';",
+  "const a = ;", "let a b;", "foo(;", "'use strict' 1", "export { a b };", "export { 1 };", "export { a as };",
+  "import a, b from './x';", "import {a}, b from './x';", "export default const a = 1;", "const a = 1 const b = 2;",
+  "if (1) {", "a = 1 +;", "const a: = 1;",
+] {
+  let failure = first_error(source)
+  assert failure.category == .Unsupported, source
+  assert parse(source).statements.is_empty(), source
+}
+
+print "toplevel tests passed"
