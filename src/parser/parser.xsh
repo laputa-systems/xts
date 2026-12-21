@@ -1836,6 +1836,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
     if "\n" in s.text or "\r" in s.text { s = reject(s, false) }
     value = .Scalar(literal)
     s = scanner.scan(s)
+  } else if s.diagnostics.is_empty() and s.kind == .Numeric {
+    value = .Scalar(.NumberLiteral(s.text))
+    s = scanner.scan(s)
   } else {
     if s.text == "eval" { s = reject(s, false) }
     if s.text == "." { s = fail_token(s, "TS1109", "Expression expected.") }
