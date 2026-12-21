@@ -43,6 +43,23 @@ let renamed = source.replace("Copy", with: "Renamed")
 guard let renamed_arena = verify(renamed, initial.snapshot, hits: 4, errors: 1).snapshot.arena else { exit 1 }
 guard let original_arena = initial.snapshot.arena else { exit 1 }
 assert renamed_arena.labels != original_arena.labels
+guard let members = edits.changed_interfaces(parse(changed), original_arena) else { exit 1 }
+assert members.len() == 1 and members[0].name == "C"
+assert edits.changed_interfaces(parse(renamed), original_arena) == null
+assert edits.changed_interfaces(parse(narrowed), original_arena) == null
+let longer = changed.replace("payload: string", with: "payload: boolean")
+let double = longer.replace("back: X; payload: number", with: "back: X; payload: boolean")
+guard let pair = edits.changed_interfaces(parse(double), original_arena) else { exit 1 }
+assert [stmt.name for stmt in pair] == ["C", "Z"]
+let both_changed = verify(double, initial.snapshot, hits: 2, errors: 1)
+assert verify(source, both_changed.snapshot, hits: 2, errors: 1).snapshot == initial.snapshot
+let new_argument = source.replace("forward: X = a", with: "forward: X = stable")
+assert edits.changed_interfaces(parse(new_argument), original_arena) == []
+let rebound_call = verify(new_argument, initial.snapshot, hits: 4, errors: 2)
+assert rebound_call.diagnostics[0].code == "TS2322"
+let changed_type = source.replace("declare const a: A", with: "declare const a: Independent")
+assert edits.changed_interfaces(parse(changed_type), original_arena) == null
+assert verify(changed_type, initial.snapshot, hits: 3, errors: 3).diagnostics[0].code == "TS2322"
 let invalid = source.replace("back: A", with: "back: Unknown")
 let rejected = verify(invalid, initial.snapshot, hits: 0, errors: 1)
 assert rejected.snapshot == empty and rejected.diagnostics[0].category == .Unsupported
