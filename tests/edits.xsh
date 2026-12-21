@@ -38,6 +38,15 @@ assert shifted.diagnostics[0].span.start == broken.diagnostics[0].span.start + 2
 let restored = verify(source, broken.snapshot, hits: 2, errors: 1)
 assert restored.snapshot == initial.snapshot
 assert verify(source, initial.snapshot, hits: 5, errors: 1) == verify(source, restored.snapshot, hits: 5, errors: 1)
+let extended = source + "\ninterface Link { next: C }"
+let extra = verify(extended, initial.snapshot, hits: 4, errors: 1)
+let rewired = extended.replace("next: B", with: "next: Link")
+let connected = verify(rewired, extra.snapshot, hits: 2, errors: 1)
+let severed = rewired.replace("Link { next: C", with: "Link { next: Independent")
+let disconnected = verify(severed, connected.snapshot, hits: 2, errors: 4)
+assert verify(rewired, disconnected.snapshot, hits: 2, errors: 1).snapshot == connected.snapshot
+let isolated = extended.replace("Link { next: C", with: "Link { next: Independent")
+assert verify(isolated, extra.snapshot, hits: 5, errors: 1).diagnostics == initial.diagnostics
 let detached = changed.replace("next: B", with: "next: Y")
 let rerouted = verify(detached, broken.snapshot, hits: 2, errors: 1)
 let dead = detached.replace("back: A; payload: string", with: "back: A; payload: boolean")

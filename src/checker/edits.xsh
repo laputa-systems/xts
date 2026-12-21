@@ -20,11 +20,11 @@ export type Arena = {
 }
 
 ## The arena and its decisions travel together across edits.
-export type Snapshot = {arena: Arena?, decisions: Map[Decision]}
+export type Snapshot = {arena: Arena?, parents: Map[List[Int]], decisions: Map[Decision]}
 
 ## Start a new sequence of parsed checks.
 export pure empty_snapshot() -> Snapshot {
-  Snapshot(arena: null, decisions: {})
+  Snapshot(arena: null, parents: {}, decisions: {})
 }
 
 ## Preserve type slots only when all declaration names and annotation targets stay in place.
@@ -52,32 +52,58 @@ export pure changed_interfaces(entry: model.Parsed, prior: Arena) -> List[model.
   }
 }
 
-## Revalidate old identities against the new graph before transferring any decisions.
-export pure reusable(previous: Snapshot, nodes: List[relations.Node], labels: List[Str]) -> Map[Decision] {
-  guard let arena = previous.arena else { return {} }
-  var affected: Set[Int] = set.empty()
-  var queue = []
+pure reverse_edges(nodes: List[relations.Node]) -> Map[List[Int]] {
   var parents: Map[List[Int]] = {}
-  for index in range(arena.nodes.len()) {
-    let node = arena.nodes[index]
-    if index >= nodes.len() or arena.labels[index] != labels[index] or node != nodes[index] {
-      affected = affected.add(index)
-      queue += [index]
-      continue
-    }
+  for index in range(nodes.len()) {
     var edges = []
-    if let .Object(properties) = node { edges = properties.values() }
-    if let .Union(parts) = node { edges = parts }
+    if let .Object(properties) = nodes[index] { edges = properties.values() }
+    if let .Union(parts) = nodes[index] { edges = parts }
     for child in edges {
-      continue unless arena.nodes[child] is .Object(_) or arena.nodes[child] is .Union(_)
+      continue unless nodes[child] is .Object(_) or nodes[child] is .Union(_)
       let key = f"{child}"
       parents[key] = [@parents.get(key) ?? [], index]
+    }
+  }
+  parents
+}
+
+pure references(nodes: List[relations.Node], index: Int) -> List[Int] {
+  if let .Object(properties) = nodes[index] {
+    return [child for child in properties.values() if nodes[child] is .Object(_) or nodes[child] is .Union(_)]
+  }
+  []
+}
+
+## Revalidate old decisions against changed declarations and retain the complete graph for the next edit.
+export pure reusable(previous: Snapshot, current: Arena, changed: List[model.Statement]?) -> Snapshot {
+  guard let arena = previous.arena else {
+    return Snapshot(arena: current, parents: reverse_edges(current.nodes), decisions: {})
+  }
+  var affected: Set[Int] = set.empty()
+  var queue = []
+  var rebuild = changed == null
+  if changed != null {
+    for stmt in changed {
+      guard let index = current.ids.get(stmt.name) else {
+        return Snapshot(arena: current, parents: reverse_edges(current.nodes), decisions: {})
+      }
+      continue when arena.nodes[index] == current.nodes[index]
+      affected = affected.add(index)
+      queue += [index]
+      if ! rebuild and references(arena.nodes, index) != references(current.nodes, index) { rebuild = true }
+    }
+  } else {
+    for index in range(arena.nodes.len()) {
+      if index >= current.nodes.len() or arena.labels[index] != current.labels[index] or arena.nodes[index] != current.nodes[index] {
+        affected = affected.add(index)
+        queue += [index]
+      }
     }
   }
 
   var cursor = 0
   while cursor < queue.len() {
-    for parent in parents.get(f"{queue[cursor]}") ?? [] {
+    for parent in previous.parents.get(f"{queue[cursor]}") ?? [] {
       continue when parent in affected
       affected = affected.add(parent)
       queue += [parent]
@@ -85,9 +111,11 @@ export pure reusable(previous: Snapshot, nodes: List[relations.Node], labels: Li
     cursor += 1
   }
 
-  {
+  let parents = if rebuild { reverse_edges(current.nodes) } else { previous.parents }
+  let decisions = {
     key: value
     for {key, value} in previous.decisions
     if value.source not in affected and value.target not in affected
   }
+  Snapshot(arena: current, parents:, decisions:)
 }
