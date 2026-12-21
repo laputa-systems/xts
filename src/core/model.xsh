@@ -108,8 +108,11 @@ export type Variable = {binding: VariableKind, exported: Bool, targets: List[Typ
 ## Explicit type-only bindings carry no runtime module dependency.
 export enum TypeClause { NamedImport, NamedExport, StarExport }
 
+## The operator determines whether a setter reads the previous value.
+export enum AssignmentOperator { Assign, AddAssign, SubtractAssign }
+
 ## A zero-argument function assigning an integer to one local mutable export.
-export type Setter = {target: Str, value: Int}
+export type Setter = {target: Str, operation: AssignmentOperator, value: Int}
 
 ## An ambient namespace retains the ordered statements of its declaration block.
 export type Namespace = {exported: Bool, body: List[Statement]}
