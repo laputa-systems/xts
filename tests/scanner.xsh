@@ -110,9 +110,10 @@ assert literal.text == "/[a/β]\\/x/gi" and literal.diagnostics == []
 assert scanner.scan(literal).text == "+" and scanner.scan(slash).text == "["
 assert scanner.re_scan_slash_token(literal) == literal
 assert scanner.re_scan_slash_token(scan("/[[]/;")).text == "/[[]/"
-let broken = scanner.re_scan_slash_token(scan("/x\\\u{2028}next"))
+let broken = scanner.re_scan_slash_token(scan("/x\\\nnext"))
 assert broken.text == "/x\\" and broken.diagnostics[0].code == "TS1161"
 assert scanner.scan(broken).newline and scanner.scan(broken).text == "next"
+assert scanner.re_scan_slash_token(scan("/a\u{2028}b/")).diagnostics == []
 
 for decimal in ["0", "7", "123456789012345678901234567890"] {
   let token = scan(decimal + ")")

@@ -643,7 +643,7 @@ export pure re_scan_slash_token(state: Cursor) -> Cursor {
   var in_class = false
   while s.end < text.byte_len() {
     let ch = scalar(text, s.end)
-    break when line_break(ch)
+    break when ch in ["\n", "\r"]
     s.end += ch.byte_len()
     if escaped {
       escaped = false
