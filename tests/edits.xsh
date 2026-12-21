@@ -4,6 +4,8 @@ use src.core.model
 use src.parser.parser
 use src.project.program
 
+const named = "interface Box { x: number } declare const source: Box; const copy: Box = source;"
+
 const generic = "interface Pair<X> { prior: Pair<X>; first: X; last: X } declare const p: Pair<string>; const q: Pair<number> = p;"
 
 pure parse(text: Str) -> model.Parsed {
@@ -23,6 +25,12 @@ pure verify(text: Str, previous: edits.Snapshot, hits: Int, errors: Int) -> chec
 
 let source = p"tests/edits.ts".read_text()?
 let empty = edits.empty_snapshot()
+let original_box = verify(named, empty, hits: 0, errors: 0)
+let absent = named.replace("= source;", with: "= { /* vacant */ };")
+let vacant = verify(absent, original_box.snapshot, hits: 0, errors: 1)
+assert vacant.diagnostics[0].code == "TS2741"
+assert verify(absent, vacant.snapshot, hits: 1, errors: 1).diagnostics == vacant.diagnostics
+assert verify(named, vacant.snapshot, hits: 0, errors: 0).snapshot == original_box.snapshot
 let mismatch = verify(generic, empty, hits: 0, errors: 1)
 assert mismatch.diagnostics[0].message == "Type 'Pair<string>' is not assignable to type 'Pair<number>'.\n  Type 'string' is not assignable to type 'number'."
 let flat = generic.replace("prior: Pair<X>; ", with: "")

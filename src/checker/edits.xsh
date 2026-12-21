@@ -42,7 +42,8 @@ export pure changed_interfaces(entry: model.Parsed, prior: Arena) -> List[model.
         yield stmt
       } else if let .Constant(call) = stmt.kind {
         if let .Constant(previous) = before.kind {
-          continue when call.targets == previous.targets
+          let needs_object = call.argument == .EmptyObject
+          continue when call.targets == previous.targets and needs_object == (previous.argument == .EmptyObject)
         }
         return null
       } else {

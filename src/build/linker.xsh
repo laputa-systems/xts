@@ -38,7 +38,9 @@ export pure link(entry: model.Parsed, libraries: Map[model.Parsed]) -> Str {
       values += [name]
     } else if let .Constant(call) = stmt.kind {
       return "" when name in values or name in functions or name == "print" or stmt.specifier not in functions
-      return "" when ! call.path.is_empty() and call.path[0] not in values
+      if let .Access(root, _) = call.argument {
+        return "" when root not in values
+      }
       values += [name]
     } else if stmt.kind == .Print {
       return "" when name not in values

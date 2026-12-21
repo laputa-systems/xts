@@ -212,7 +212,15 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
       if let .Ambient(variable) = stmt.kind {
         targets = variable.targets
       }
-      if let .Constant(call) = stmt.kind { targets = call.targets }
+      if let .Constant(call) = stmt.kind {
+        targets = call.targets
+        if call.argument == .EmptyObject and "{}" not in ids {
+          ids["{}"] = nodes.len()
+          nodes += [.Object({})]
+          labels += ["{}"]
+          field_names["{}"] = []
+        }
+      }
       var target = -1
       if ! targets.is_empty() {
         let parts = union_parts(targets, ids)
@@ -343,13 +351,13 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
 
       if stmt.specifier == "" or stmt.specifier in imports {
         var argument = 0
-        if ! call.path.is_empty() {
-          continue when call.path[0] in unresolved
-          guard let root = locals.get(call.path[0]) else {
+        if let .Access(binding, members) = call.argument {
+          continue when binding in unresolved
+          guard let root = locals.get(binding) else {
             return unsupported(file, span, "Unknown value")
           }
           argument = root
-          for member in call.path[1..] {
+          for member in members {
             if let .Object(properties) = nodes[argument] {
               guard let index = properties.get(member) else {
                 return unsupported(file, span, "Unknown property")
@@ -359,8 +367,10 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
               return unsupported(file, span, "Expected object")
             }
           }
-        } else if stmt.value.starts_with("\"") or stmt.value.starts_with("'") {
+        } else if call.argument == .QuotedArgument {
           argument = 1
+        } else if call.argument == .EmptyObject {
+          argument = ids["{}"]
         }
 
         var inferred = argument

@@ -952,19 +952,27 @@ export pure parse(source: model.Source) -> model.Parsed {
         }
       }
 
-      var path = []
+      var argument = model.NumericArgument
       value = s.text
       if s.kind == .Word {
-        path += [s.text]
+        let root = s.text
         s = name_token(s)
-        while s.text == "." and s.diagnostics.is_empty() {
-          s = expect(s, ".")
-          path += [s.text]
-          s = name_token(s)
+        let segments = collect {
+          while s.text == "." and s.diagnostics.is_empty() {
+            s = expect(s, ".")
+            yield s.text
+            s = name_token(s)
+          }
         }
 
-        value = path.join(".")
+        argument = .Access(root, segments)
+        value = [root, @segments].join(".")
+      } else if s.text == "{" {
+        s = expect(expect(s, "{"), "}")
+        argument = .EmptyObject
+        value = "{}"
       } else if s.kind == .Quoted or (s.kind == .Integer and ! rx"^0[0-9]".matches(value)) {
+        if s.kind == .Quoted { argument = .QuotedArgument }
         if s.diagnostics.is_empty() { s = scanner.scan(s) }
       } else {
         s = reject(s, specifier != "" and (s.text == ";" or s.kind == .End))
@@ -972,7 +980,7 @@ export pure parse(source: model.Source) -> model.Parsed {
 
       if specifier != "" { s = expect(s, ")") }
 
-      kind = .Constant(model.Call(site:, targets:, path:))
+      kind = .Constant(model.Call(site:, targets:, argument:))
     } else if s.text == "print" {
       s = expect(expect(s, "print"), "(")
       if s.kind == .Integer and s.diagnostics.is_empty() {

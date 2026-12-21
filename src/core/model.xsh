@@ -14,8 +14,11 @@ export type Source = {id: FileId, name: Str, text: Str}
 ## A named type with at most one primitive type argument.
 export type TypeRef = {name: Str, argument: Str}
 
-## Binding site, annotation alternatives and optional member access argument.
-export type Call = {site: Span, targets: List[TypeRef], path: List[Str]}
+## Initializers retain their raw spelling in Statement.value for emission.
+export enum Argument { NumericArgument, QuotedArgument, EmptyObject, Access(Str, List[Str]) }
+
+## Binding site, annotation alternatives and initializer or identity argument.
+export type Call = {site: Span, targets: List[TypeRef], argument: Argument}
 
 ## A required named property with one type reference.
 export type Property = {name: Str, target: TypeRef}

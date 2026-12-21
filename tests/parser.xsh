@@ -94,7 +94,7 @@ assert parsed.statements[0] == model.Statement(
   specifier: "",
 )
 assert parsed.statements[1].name == "identity" and parsed.statements[1].specifier == "./lib"
-assert parsed.statements[2].name == "result" and parsed.statements[2].kind == model.Constant(model.Call(site: model.Span(start: 91, end: 97), targets: [model.TypeRef(name: "number", argument: "")], path: [])) and parsed.statements[2].value == "42" and parsed.statements[2].specifier == "identity"
+assert parsed.statements[2].name == "result" and parsed.statements[2].kind == model.Constant(model.Call(model.Span(start: 91, end: 97), [model.TypeRef(name: "number", argument: "")], .NumericArgument)) and parsed.statements[2].value == "42" and parsed.statements[2].specifier == "identity"
 assert parsed.statements[3].kind == .Print and parsed.statements[3].name == "result"
 let input = model.Parameter("x", false, .NamedType(["number"], []))
 assert parsed.statements[4].kind == .Declare(model.Signature(exported: false, type_parameters: [], parameters: [input], result: .NamedType(["void"], [])))
