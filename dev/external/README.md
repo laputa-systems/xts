@@ -37,7 +37,8 @@ On Apple silicon, the second command runs the five exports of `utils.ts`
 and the emitted JavaScript in separate directories under interim Bun 1.5.0.
 The third command checks each source against its recorded SHA-256, then runs a
 probe against all seven Tinyspy sources, the mitt source, the operator and
-loop fixtures and the multi-line template fixture (the same functions with LF and CRLF line endings), as
+loop fixtures, an import-elision fixture whose type-only imports are shadowed
+by hoisted vars (the emitted module must link) and the multi-line template fixture (the same functions with LF and CRLF line endings), as
 TypeScript and as XTS-emitted JavaScript, and requires identical output equal
 to the committed `runtime/*.expected` files. It also rejects a deliberately
 corrupted mitt emit and a corrupted operator-fixture emit, and decodes every source map, one segment per generated

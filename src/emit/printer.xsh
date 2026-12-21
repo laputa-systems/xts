@@ -104,6 +104,7 @@ pure function_names(function: model.FunctionValue) -> List[Str] {
   let bound = collect {
     yield function.name when function.form == .ExpressionForm and function.name != ""
     for parameter in function.parameters { yield @model.pattern_names(parameter.target) }
+    if let .ArrowBlock(statements) = function.body { yield @model.hoisted_vars(statements) }
   }
   let referenced = collect {
     for parameter in function.parameters {
@@ -237,7 +238,7 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
       if body.returned not in locals { references = references.add(body.returned) }
     } else if let .Implementation(implementation) = stmt.kind {
       found = true
-      let locals = [p.name for p in implementation.parameters if p.kind != .ThisParameter]
+      let locals = [p.name for p in implementation.parameters if p.kind != .ThisParameter] + model.hoisted_vars(implementation.body)
       for ref in block_names(implementation.body) {
         if ref not in locals { references = references.add(ref) }
       }
@@ -248,8 +249,12 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
         model.Concise(value) => expression_names(value)
         model.ArrowBlock(actions) => block_names(actions)
       }
+      let hoisted = match arrow.body {
+        model.Concise(_) => []
+        model.ArrowBlock(actions) => model.hoisted_vars(actions)
+      }
       for ref in names {
-        if ref not in locals { references = references.add(ref) }
+        if ref not in locals and ref not in hoisted { references = references.add(ref) }
       }
     } else if let .ExportConstruction(path, _) = stmt.kind {
       guard let root = path.get(0) else { return Err(Unsupported) }

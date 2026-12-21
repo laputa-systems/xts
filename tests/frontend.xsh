@@ -208,6 +208,54 @@ let scoped_import = emitted("import { a, b, c } from './lib'; export function ho
 assert scoped_import == "import { a } from \"./lib.js\";\nexport function host(o) { const { b } = o; let [c, d = a] = o; return b; }"
 let parameter_shadow = emitted("import { id } from './lib'; export function host(o: any) { return o.map(([id]) => id) }")
 assert parameter_shadow == "export function host(o) { return o.map(([id]) => id); }"
+
+## An import is kept exactly when some reference in the module resolves to it, as in Microsoft 7.1.2 emit.
+type Elision = {source: Str, kept: List[Str]}
+let elisions = [
+  Elision("import { a } from \"./x\"; export function f(c: any) { if (c) { var a = 1 } return a }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { if (c) { } else { var a = 1 } return a }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { try { var a = 1 } catch (e) { } return a }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { try { c() } catch (e) { var a = 1 } return a }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { try { c() } finally { var a = 1 } return a }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { for (var a = 0; c; ) { } return a }", []),
+  Elision("import { a } from \"./x\"; export function f(o: any) { for (var a of o) { } return a }", []),
+  Elision("import { a } from \"./x\"; export function f(o: any) { for (var a in o) { } return a }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { while (c) { var a = 1 } return a }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { do { var a = 1 } while (c); return a }", []),
+  Elision("import { a } from \"./x\"; export function f(o: any) { for (var i = 0; i < 1; i++) { for (var a in o) { } } return a }", []),
+  Elision("import { a } from \"./x\"; export function f(a: any) { return a }", []),
+  Elision("import { a } from \"./x\"; export function f() { return (a: any) => a }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { try { c() } catch (a) { return a } return 0 }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { try { c() } catch ({ a }) { return a } return 0 }", []),
+  Elision("import { a } from \"./x\"; export function f() { function a() { return 1 } return a }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { if (c) { function a() { return 1 } } return a }", ["a"]),
+  Elision("import { a } from \"./x\"; export function f(c: any) { if (c) { let a = 1 } return a }", ["a"]),
+  Elision("import { a } from \"./x\"; export function f() { function g() { var a = 1 } return a }", ["a"]),
+  Elision("import { a } from \"./x\"; export function f() { return (c: any) => { if (c) { var a = 1 } return a } }", []),
+  Elision("import { a } from \"./x\"; export function f() { return function (c: any) { if (c) { var a = 1 } return a } }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { for (let a = 0; c; ) { } return a }", ["a"]),
+  Elision("import { a } from \"./x\"; export function f(o: any) { for (const a of o) { } return a }", ["a"]),
+  Elision("import { a } from \"./x\"; export function f() { let a = 1; return a }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { if (c) { return a } var a = 1; return 0 }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { while (c) { var a = 1; c = a } return 0 }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { while (c) { c = (() => { var a = 2; return a })() } return 0 }", []),
+  Elision("import { a } from \"./x\"; export function f() { return a }", ["a"]),
+  Elision("import { a, b } from \"./x\"; export function f(c: any) { if (c) { var a = 1 } return a + b }", ["b"]),
+  Elision("import { a } from \"./x\"; export let g = (c: any) => { if (c) { var a = 1 } return a }", []),
+  Elision("import { a } from \"./x\"; export let g = (o: any) => { for (var a of o) { } return a }", []),
+  Elision("import { a } from \"./x\"; export let g = (c: any) => { if (c) { let a = 1 } return a }", ["a"]),
+  Elision("import { a } from \"./x\"; export function f(c: any) { function g() { var a = 1; return a } return a }", ["a"]),
+  Elision("import { a } from \"./x\"; export function f(c: any) { const g = () => a; if (c) { var a = 1 } return g }", []),
+  Elision("import { a } from \"./x\"; export function f(o: any) { function g() { return a } for (var a of o) { } return g }", []),
+  Elision("import { a } from \"./x\"; export function f() { return { m(c: any) { if (c) { var a = 1 } return a } } }", []),
+  Elision("import { a } from \"./x\"; export function f(c: any) { try { c() } catch (e) { var a = e } return a }", []),
+]
+for case in elisions {
+  let code = emitted(case.source)
+  let imports = [line for line in code.split("\n") if line.starts_with("import")]
+  let expected = [f"import {{ {name} }} from \"./x.js\";" for name in case.kept]
+  assert imports == expected, case.source
+}
 let pattern_error = parse(shell("const {a};"))
 assert pattern_error.statements.is_empty() and pattern_error.diagnostics.len() == 1
 assert first_error(shell("const {a};")).code == "TS1182" and first_error(shell("const {a};")).span == model.Span(start: 39, end: 42)
