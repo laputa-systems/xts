@@ -1,0 +1,2 @@
+tests/oracles/projectsuite/cross_import/main.ts(1,19): error TS2300: Duplicate identifier 'item'.
+tests/oracles/projectsuite/cross_import/main.ts(2,20): error TS2300: Duplicate identifier 'item'.
