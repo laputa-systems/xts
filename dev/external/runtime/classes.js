@@ -1,0 +1,10 @@
+import * as shapes from './shapes.EXT';
+const show = (value) => JSON.stringify(value);
+console.log('drive', show(shapes.drive(3)));
+console.log('drive-zero', show(shapes.drive(0)));
+console.log('inherit', show(shapes.inherit(5)));
+console.log('fail', show(shapes.fail(7)));
+console.log('read', show(shapes.read(new shapes.Counter(4))));
+const registry = shapes.default.of('x');
+console.log('registry', show([registry.add('y'), registry.items, registry instanceof shapes.default]));
+console.log('flags', show([Object.keys(new shapes.Counter(1)), shapes.Counter.name, Object.getOwnPropertyNames(shapes.Counter.prototype)]));

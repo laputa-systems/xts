@@ -910,7 +910,7 @@ let continuation = parse("export default function f(x: any) { x = get\n(x); retu
 assert printer.emit(continuation, false)?.code == "export default function f(x) { x = get(x); return x; }"
 assert printer.emit(parse("export function f(x: any): any; export default function f(x: any) { return x }"), false) is Err(.Unsupported)
 for invalid in [
-  "function () {}", "class X {}", "function *f() {}", "function f<T>(x: T): T;", "function f(x: T, x?: T) {}",
+  "function () {}", "function *f() {}", "function f<T>(x: T): T;", "function f(x: T, x?: T) {}",
   "function f<T extends>(x: T) {}", "function f() {} export default function g() {}",
   "function f() { type\nAlias = T }", "function f() { type X = }", "function f() { type T = X return x }",
   "function f() { type X = A | ; }", "function f() { x = }", "function f() { x = y = }",

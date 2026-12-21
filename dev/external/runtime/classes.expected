@@ -1,0 +1,7 @@
+drive ["b2,b4,b6","b6,b12,b18,b24,b30,b36","60","7","7","dyn7","q2","44","c","2","counter"]
+drive-zero ["","","0","7","7","dyn7","q2","44","c","4","counter"]
+inherit 10
+fail "Failure:boom:7:true"
+read 0
+registry [2,["x","y"],true]
+flags [["tag","count","step","log","note","handler"],"Counter",["42","constructor","bump","total","history","dyn1","quoted"]]

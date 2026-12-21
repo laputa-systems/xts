@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 5
+Next: 6
 
 ### XTS-4 · P3 · Valid statements and expressions that the operator and loop parser rejects
 
@@ -10,3 +10,11 @@ Next: 5
 - **Fix with:** none
 - **Effort:** M
 
+### XTS-5 · P3 · Class forms the class parser leaves Unsupported or unchecked
+
+- **Area:** Parser
+- **Where:** src/parser/parser.xsh class_declaration, class_heritage, binding_parameters; verified on the classes slice
+- **Problem:** Valid class forms are rejected as Unsupported syntax: parameter properties (`constructor(private x: number)`), private names (`#x` and `this.#x`), `async` and generator methods, `abstract` classes and members, `accessor` fields, static blocks, `declare` on a method, several base classes or an `extends` clause after `implements`, class expressions, and class declarations inside a function body. Tsc diagnostics that need a binder or a checker are not reported, so these classes parse and emit although tsc rejects them: TS2300 duplicate class and member names, TS2564 uninitialised properties, TS4113 an `override` the base class lacks, TS2749 and TS2304 unresolved heritage names, TS17011 and TS2376 `super` ordering rules beyond TS17009 and TS2377 (a `this` read inside the arguments of the first `super(...)` call is not flagged). The independent review of the class parser, checked against tsc 7.1.2, adds: a constructor overload without an implementation reports TS2391 where tsc reports TS2390 at the constructor; `m(): void; "m"() {}` raises a false TS2389 because the quoted name is not compared with the written one; an overload group that mixes optional and required signatures (`m(): void; m?() {}`) is not reported as TS2386; decorators (`@d m() {}`) get a false TS1068 where tsc accepts them, and index signatures (`[k: string]: number`) are Unsupported without a construct name; a quoted `'constructor'() {}` prints as written where tsc prints `constructor() {}`; a class mixed with top-level `let` or `const` declarations fails emit, which predates the class parser. Checker grammar diagnostics still missing: TS1039 (`declare x = 1`), TS1024 (`readonly m() {}`), TS1263 (`x!: number = 1`), TS1052 (`set x(v = 1)`), TS2466 (`super` in a computed key), TS2699 (`static prototype = 1`), TS2662 (`x = arguments`), and the flow-sensitive form of TS17009 (`this` after a `super()` that is only conditionally reached).
+- **Recommendation:** Add parameter properties first, as constructor assignments after `super(...)`, then private names with the tsc diagnostics that follow them, then async and generator methods when the function forms gain them, then abstract classes. Leave the checker diagnostics to the binder and checker lanes.
+- **Fix with:** none
+- **Effort:** L
