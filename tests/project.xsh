@@ -222,7 +222,7 @@ combined["right.ts"] = "export const same = 42; export const extra = 1;"
 let forwarded = program.compile(combined, .Bundle)
 exit 34 unless forwarded.diagnostics.is_empty() and forwarded.bundle == "const m2_0 = 42;\nconst m2_1 = 1;\nprint(m2_0);\nprint(m2_1);\n"
 let emitted = program.compile(combined, .Emit)
-exit 35 unless emitted.artifacts[0].output.code == "import { answer as m1_0 } from \"./left.js\";\nimport { same } from \"./left.js\";\nprint(m1_0);\nprint(same);"
+exit 35 unless emitted.artifacts[0].output.code == "import { answer as m1_0, same } from './left.js';\nprint(m1_0);\nprint(same);"
 cycle["right.ts"] = "export { same } from './absent';"
 let absent = program.compile(cycle, .Bundle)
 exit 26 unless absent.bundle == "" and absent.diagnostics[0].file == model.FileId(2) and absent.diagnostics[0].code == "TS2307"
@@ -249,7 +249,7 @@ exit 32 unless rejected == ordered and rejected.artifacts.is_empty()
 const barrel: Map[Str] = {"main.ts": "export * from './data'; export * as ns from 'pkg';"}
 let transpiled = program.compile(barrel, .Emit)
 assert transpiled.diagnostics.is_empty() and transpiled.artifacts.len() == 1
-assert transpiled.artifacts[0].output.code == "export * from \"./data.js\";\nexport * as ns from \"pkg\";"
+assert transpiled.artifacts[0].output.code == "export * from './data.js';\nexport * as ns from 'pkg';"
 for op in [program.Check, program.Bundle, program.CheckedBundle, program.CheckedEmit] {
   let star_error = program.compile(barrel, op)
   assert star_error.diagnostics.len() == 1 and star_error.diagnostics[0].category == .Unsupported
@@ -366,7 +366,7 @@ assert missing_bare.diagnostics[0].code == "TS2307" and missing_bare.bundle == "
 const effects: Map[Str] = {"main.ts": "import './first.js'; import 'second'; export {};"}
 let emitted_effects = program.compile(effects, .Emit)
 assert emitted_effects.diagnostics.is_empty()
-assert emitted_effects.artifacts[0].output.code == "import \"./first.js\";\nimport \"second\";"
+assert emitted_effects.artifacts[0].output.code == "import './first.js';\nimport 'second';"
 for op in [program.Bundle, program.CheckedEmit] {
   let blocked = program.compile(effects, op)
   assert blocked.diagnostics[0].category == .Unsupported and blocked.bundle == "" and blocked.artifacts.is_empty()
@@ -378,7 +378,7 @@ const erased: Map[Str] = {
 }
 let erased_js = program.compile(erased, .Emit)
 assert erased_js.diagnostics.is_empty()
-assert erased_js.artifacts[0].output.code == "import { type as answer } from \"./lib.js\";\nprint(answer);"
+assert erased_js.artifacts[0].output.code == "import { type as answer } from './lib.js';\nprint(answer);"
 assert erased_js.artifacts[0].output.mappings == "AAGA;AACA"
 assert erased_js.artifacts[1].output.code == "export const type = 42;"
 let erased_bundle = program.compile(erased, .Bundle)
@@ -391,7 +391,7 @@ let with_alias: Map[Str] = {
 }
 let alias_output = program.compile(with_alias, .Emit)
 assert alias_output.diagnostics.is_empty()
-assert alias_output.artifacts[0].output.code == "import { answer } from \"./lib.js\";\nprint(answer);"
+assert alias_output.artifacts[0].output.code == "import { answer } from './lib.js';\nprint(answer);"
 assert alias_output.artifacts[0].output.mappings == "AACA;AACA"
 assert alias_output.artifacts[1].output.code == "export const answer = 42;"
 assert program.compile(with_alias, .Bundle) == erased_bundle

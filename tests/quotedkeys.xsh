@@ -66,7 +66,7 @@ for row in [
   Printed(source: "f({ 'a': 1 });\nexport {};\n", code: "f({ 'a': 1 });\nexport {};"),
   Printed(source: "new Request(u, { headers: { 'a': b } });\nexport {};\n", code: "new Request(u, { headers: { 'a': b } });\nexport {};"),
   Printed(source: "return_({ [a]: 1 });\nexport {};\n", code: "return_({ [a]: 1 });\nexport {};"),
-  Printed(source: "const o = { 'a': 1,\n 'b': 2,\n };\nexport {};\n", code: "const o = { 'a': 1, 'b': 2 };\nexport {};"),
+  Printed(source: "const o = { 'a': 1,\n 'b': 2,\n };\nexport {};\n", code: "const o = { 'a': 1, 'b': 2, };\nexport {};"),
   Printed(source: "const o = { 'a'\n: 1 };\nexport {};\n", code: "const o = { 'a': 1 };\nexport {};"),
   Printed(source: "const o = {\n 'a': 1, // c\n /* d */ 'b': 2 };\nexport {};\n", code: "const o = { 'a': 1, 'b': 2 };\nexport {};"),
   Printed(source: "const o = { async: 1, async 'a'() {} };\nexport {};\n", code: "const o = { async: 1, async 'a'() { } };\nexport {};"),

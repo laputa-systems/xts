@@ -30,7 +30,7 @@ pure same(left: List[model.FunctionStatement], right: List[model.FunctionStateme
 pure body(text: Str) -> List[model.FunctionStatement] {
   let parsed = parse(shell(text))
   if parsed.diagnostics.is_empty() and parsed.statements.len() == 1 {
-    if let .Implementation(function) = parsed.statements[0].kind { return function.body }
+    if let .Implementation(function) = parsed.statements[0].kind { return function.body.statements }
   }
   []
 }
@@ -90,30 +90,26 @@ for source in [
   assert emitted(shell(source)) == shell(source), source
 }
 
-## Separators are removed and a decimal integer or bigint is printed in decimal.
+## A number keeps its separators and a bigint is printed in decimal, as for the esnext target.
 type Rewrite = {source: Str, code: Str}
 for row in [
-  Rewrite(source: "return 1_000;", code: "return 1000;"),
-  Rewrite(source: "return 1_0_0;", code: "return 100;"),
-  Rewrite(source: "return 999_999_999_999_999;", code: "return 999999999999999;"),
+  Rewrite(source: "return 1_000;", code: "return 1_000;"),
+  Rewrite(source: "return 1_0_0;", code: "return 1_0_0;"),
+  Rewrite(source: "return 999_999_999_999_999;", code: "return 999_999_999_999_999;"),
   Rewrite(source: "return 1_0n;", code: "return 10n;"),
   Rewrite(source: "return 1_000n;", code: "return 1000n;"),
   Rewrite(source: "return 9_007_199_254_740_993n;", code: "return 9007199254740993n;"),
-  Rewrite(source: "return [1_000, 0x2, 3e0, 1_0n];", code: "return [1000, 0x2, 3e0, 10n];"),
-  Rewrite(source: "return 1_000 + 0x10;", code: "return 1000 + 0x10;"),
-  Rewrite(source: "return -(1_0);", code: "return -(10);"),
-  Rewrite(source: r"return `x${0x10}y${1_000}`;", code: r"return `x${0x10}y${1000}`;"),
+  Rewrite(source: "return [1_000, 0x2, 3e0, 1_0n];", code: "return [1_000, 0x2, 3e0, 10n];"),
+  Rewrite(source: "return 0x1_F + 1_0.0_1 + 1_0e3;", code: "return 0x1_F + 1_0.0_1 + 1_0e3;"),
+  Rewrite(source: "return 9_007_199_254_740_993 + 1_000_000_000_000_000;", code: "return 9_007_199_254_740_993 + 1_000_000_000_000_000;"),
+  Rewrite(source: "return -(1_0);", code: "return -(1_0);"),
+  Rewrite(source: r"return `x${0x10}y${1_000}`;", code: r"return `x${0x10}y${1_000}`;"),
 ] {
   assert emitted(shell(row.source)) == shell(row.code), row.source
 }
 
-## tsc prints these as a decimal value that XTS does not compute, so emit fails closed.
+## tsc prints a prefixed bigint as a lowercase decimal value that XTS does not compute, so emit fails closed.
 for source in [
-  "return 0x1_F;",
-  "return 1_0.0_1;",
-  "return 1_0e3;",
-  "return 9_007_199_254_740_993;",
-  "return 1_000_000_000_000_000;",
   "return 0x1Fn;",
   "return 0b1n;",
   "return 0o7n;",

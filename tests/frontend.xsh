@@ -38,9 +38,9 @@ let mitt = parse(mitt_text)
 assert mitt.diagnostics.is_empty() and mitt.statements.len() == 8
 if let .Implementation(factory) = mitt.statements[7].kind {
   assert factory.default_export and factory.type_parameters.len() == 1
-  assert factory.body.len() == 3
-  assert factory.body[0] is .LocalType(_, _) and factory.body[1] is .Reassign(_, _)
-  if let .ReturnValue(.ObjectLiteral(members)) = factory.body[2] {
+  assert factory.body.statements.len() == 3
+  assert factory.body.statements[0] is .LocalType(_, _) and factory.body.statements[1] is .Reassign(_, _)
+  if let .ReturnValue(.ObjectLiteral(members, _)) = factory.body.statements[2] {
     assert [member.name for member in members] == ["all", "on", "off", "emit"]
     assert members[0].initializer == null
     for index in [1, 2, 3] {
@@ -58,7 +58,7 @@ if let .Implementation(factory) = mitt.statements[7].kind {
 let mitt_js = printer.emit(mitt, false)?
 assert mitt_js.mappings == "AA6CA"
 assert mitt_js.code.starts_with("export default function mitt(all) { all = all || new Map(); return { all, on(type, handler) { const handlers = all.get(type); ")
-assert mitt_js.code.ends_with("handlers = all.get('*'); if (handlers) { (handlers).slice().map((handler) => { handler(type, evt); }); } } }; }")
+assert mitt_js.code.ends_with("handlers = all.get('*'); if (handlers) { handlers.slice().map((handler) => { handler(type, evt); }); } } }; }")
 assert "!" not in mitt_js.code.replace("!==", with: "") and "<" not in mitt_js.code and "Events" not in mitt_js.code
 var mitt_project: Map[Str] = {"main.ts": mitt_text, "tsconfig.json": p"tests/project/tsconfig.json".read_text()?, "ambient.d.ts": ""}
 let mitt_emit = program.compile(mitt_project, .Emit)
@@ -72,8 +72,8 @@ pure method_names(statements: List[model.Statement]) -> List[Str] {
   collect {
     for statement in statements {
       if let .Implementation(factory) = statement.kind {
-        for body_statement in factory.body {
-          if let .ReturnValue(.ObjectLiteral(members)) = body_statement {
+        for body_statement in factory.body.statements {
+          if let .ReturnValue(.ObjectLiteral(members, _)) = body_statement {
             for member in members {
               if let method = method_value(member) { yield f"{method.name}:{method.parameters.len()}" }
             }
@@ -89,13 +89,13 @@ let methods = parse(shell("return { m<T extends object, U = T>(x: T, y?: U): U {
 assert methods.diagnostics.is_empty()
 assert method_names(methods.statements) == ["m:2", "n:0", "o:3"]
 if let .Implementation(host) = methods.statements[0].kind {
-  if let .ReturnValue(.ObjectLiteral(members)) = host.body[0] {
+  if let .ReturnValue(.ObjectLiteral(members, _)) = host.body.statements[0] {
     if let generic = method_value(members[0]) {
       assert [parameter.name for parameter in generic.type_parameters] == ["T", "U"]
       assert generic.type_parameters[0].constraint == .NamedType(["object"], [])
       assert generic.type_parameters[1].fallback == .NamedType(["T"], [])
       assert generic.result == .NamedType(["U"], [])
-      assert generic.body == .ArrowBlock([.ReturnValue(.ReadName("y"))])
+      assert generic.body == .ArrowBlock(model.inline([.ReturnValue(.ReadName("y"))]))
     } else { exit 1 }
     if let receiver = method_value(members[2]) {
       assert [parameter.kind for parameter in receiver.parameters] == [model.ThisParameter, model.RequiredParameter, model.RestParameter]
@@ -133,15 +133,15 @@ assert strict_eval.message == "Invalid use of 'eval'. Modules are automatically 
 let local = parse(shell("function pick<T>(a: T, b: T): T { return a } return pick(1, 2)"))
 assert local.diagnostics.is_empty()
 if let .Implementation(host) = local.statements[0].kind {
-  if let .LocalFunction(pick) = host.body[0] {
+  if let .LocalFunction(pick) = host.body.statements[0] {
     assert pick.form == .DeclarationForm and pick.name == "pick" and pick.type_parameters.len() == 1
     assert pick.parameters.len() == 2 and pick.result == .NamedType(["T"], [])
   } else { exit 1 }
-  assert host.body[1] == .ReturnValue(.Apply(.ReadName("pick"), [.Scalar(.NumberLiteral("1")), .Scalar(.NumberLiteral("2"))]))
+  assert host.body.statements[1] == .ReturnValue(.Apply(.ReadName("pick"), [.Scalar(.NumberLiteral("1")), .Scalar(.NumberLiteral("2"))]))
 } else { exit 1 }
 assert emitted(shell("function pick<T>(a: T, b: T): T { return a } return pick(1, 2)")) == "export default function host() { function pick(a, b) { return a; } return pick(1, 2); }"
 let shadowed = emitted("import { pick, other } from './lib'; export function host() { function pick() { return 1 } return other(pick()) }")
-assert shadowed == "import { other } from \"./lib.js\";\nexport function host() { function pick() { return 1; } return other(pick()); }"
+assert shadowed == "import { other } from './lib.js';\nexport function host() { function pick() { return 1; } return other(pick()); }"
 assert emitted(shell("function outer() { function inner() { return 1 } return inner } return outer")) == "export default function host() { function outer() { function inner() { return 1; } return inner; } return outer; }"
 assert emitted(shell("return twice(2); function twice(n: number) { return n }")) == "export default function host() { return twice(2); function twice(n) { return n; } }"
 for rejected in ["function* g() {}", "async function* g() {}", "function () {}", "function g()"] {
@@ -182,18 +182,18 @@ assert parse("export function f(x: any) { var x = 1; return x }").diagnostics.is
 let patterns = parse(shell("const [type, result] = next; let { value, ...desc } = original || {}; return value"))
 assert patterns.diagnostics.is_empty()
 if let .Implementation(host) = patterns.statements[0].kind {
-  if let .Declaration(binding, declarators) = host.body[0] {
+  if let .Declaration(binding, declarators) = host.body.statements[0] {
     assert binding == .Const and declarators.len() == 1 and declarators[0].initializer == .ReadName("next")
     assert declarators[0].target == .ArrayPattern([
       model.PatternElement(target: .NamePattern("type"), fallback: null),
       model.PatternElement(target: .NamePattern("result"), fallback: null),
     ], null)
   } else { exit 1 }
-  if let .Declaration(binding, declarators) = host.body[1] {
+  if let .Declaration(binding, declarators) = host.body.statements[1] {
     assert binding == .Let
     let properties = [model.PatternProperty("value", .NamePattern("value"), null)]
     assert declarators[0].target == .ObjectPattern(properties, .NamePattern("desc"))
-    assert declarators[0].initializer == .Binary(.ReadName("original"), .LogicalOr, .ObjectLiteral([]))
+    assert declarators[0].initializer == .Binary(.ReadName("original"), .LogicalOr, .ObjectLiteral([], model.flat))
   } else { exit 1 }
 } else { exit 1 }
 assert emitted(shell("const [type, result] = next; let { value, ...desc } = original || {}; return value")) == "export default function host() { const [type, result] = next; let { value, ...desc } = original || {}; return value; }"
@@ -205,7 +205,7 @@ assert emitted(shell("return (({ id, tags: [head] }: Row, ...others) => id)")) =
 assert emitted(shell("return { move({ x, y }: Point = origin, [a, b]: Pair) { return x } }")) == "export default function host() { return { move({ x, y } = origin, [a, b]) { return x; } }; }"
 assert first_error(shell("const { [key]: z } = o")).category == .Unsupported
 let scoped_import = emitted("import { a, b, c } from './lib'; export function host(o: any) { const { b } = o; let [c, d = a] = o; return b }")
-assert scoped_import == "import { a } from \"./lib.js\";\nexport function host(o) { const { b } = o; let [c, d = a] = o; return b; }"
+assert scoped_import == "import { a } from './lib.js';\nexport function host(o) { const { b } = o; let [c, d = a] = o; return b; }"
 let parameter_shadow = emitted("import { id } from './lib'; export function host(o: any) { return o.map(([id]) => id) }")
 assert parameter_shadow == "export function host(o) { return o.map(([id]) => id); }"
 
@@ -283,8 +283,8 @@ assert first_error(shell("return ([a, a]) => a")).message == "Unsupported syntax
 
 
 ## Statement and expression forms that the methods and local functions need.
-assert emitted(shell("if (a) b(); else if (c) d(); else e()")) == "export default function host() { if (a) { b(); } else { if (c) { d(); } else { e(); } } }"
-assert emitted(shell("if (a) return; if (b) { return } else c()")) == "export default function host() { if (a) { return; } if (b) { return; } else { c(); } }"
+assert emitted(shell("if (a) b(); else if (c) d(); else e()")) == "export default function host() { if (a) b(); else if (c) d(); else e(); }"
+assert emitted(shell("if (a) return; if (b) { return } else c()")) == "export default function host() { if (a) return; if (b) { return; } else c(); }"
 assert emitted(shell("try { a() } catch (err: any) { b(err) } finally { c() }")) == "export default function host() { try { a(); } catch (err) { b(err); } finally { c(); } }"
 assert emitted(shell("try { a() } catch ({ message }) { b(message) }")) == "export default function host() { try { a(); } catch ({ message }) { b(message); } }"
 assert emitted(shell("try { a() } finally { c() }")) == "export default function host() { try { a(); } finally { c(); } }"
@@ -296,7 +296,7 @@ assert emitted(shell("return new.target ? [1, 2] as const : a!.b!(c!)[d!]")) == 
 assert emitted(shell("return x >>> 0")) == "export default function host() { return x >>> 0; }"
 assert emitted(shell("let s = new Set<Item>(); return new Map<string, number>([])")) == "export default function host() { let s = new Set(); return new Map([]); }"
 assert emitted(shell("return (x: number): number => x")) == "export default function host() { return (x) => x; }"
-assert emitted(shell("return x => x")) == "export default function host() { return (x) => x; }"
+assert emitted(shell("return x => x")) == "export default function host() { return x => x; }"
 assert emitted(shell("return function named(a: number) { return named }")) == "export default function host() { return function named(a) { return named; }; }"
 assert emitted(shell("a.b = c; a.d = [1]; a.e = true")) == "export default function host() { a.b = c; a.d = [1]; a.e = true; }"
 assert emitted("export function exported<T extends object>(input: T, hint?: T): T[] { const out: T[] = []; out.push(input); return out }") == "export function exported(input, hint) { const out = []; out.push(input); return out; }"
@@ -377,11 +377,11 @@ for arrow in [
   let failure = parse(shell(arrow))
   assert failure.statements.is_empty() and !failure.diagnostics.is_empty(), arrow
 }
-assert emitted(shell("return (x => 1).y")) == "export default function host() { return ((x) => 1).y; }"
-assert emitted(shell("return a ? (x) : y => x")) == "export default function host() { return a ? (x) : (y) => x; }"
+assert emitted(shell("return (x => 1).y")) == "export default function host() { return (x => 1).y; }"
+assert emitted(shell("return a ? (x) : y => x")) == "export default function host() { return a ? (x) : y => x; }"
 assert emitted(shell("return a ? (x): y => x : z")) == "export default function host() { return a ? (x) => x : z; }"
-assert emitted(shell("return f(x => 1, (y) => 2, z => { return 3 })")) == "export default function host() { return f((x) => 1, (y) => 2, (z) => { return 3; }); }"
-assert emitted(shell("let f = x => x.y; return f")) == "export default function host() { let f = (x) => x.y; return f; }"
+assert emitted(shell("return f(x => 1, (y) => 2, z => { return 3 })")) == "export default function host() { return f(x => 1, (y) => 2, z => { return 3; }); }"
+assert emitted(shell("let f = x => x.y; return f")) == "export default function host() { let f = x => x.y; return f; }"
 let branch_let = first_error(shell("if (a) let x = 1"))
 assert branch_let.code == "TS1156" and branch_let.category == .Semantic and branch_let.message == "'let' declarations can only be declared inside a block."
 assert branch_let.span == model.Span(start: 40, end: 43)
@@ -390,7 +390,7 @@ for branch in ["if (a) function g() {}", "if (a) b(); else function g() {}"] {
   let failure = first_error(shell(branch))
   assert failure.category == .Unsupported and failure.message == "Unsupported syntax: function declaration as a branch statement", branch
 }
-assert emitted(shell("if (a) var x = 1")) == "export default function host() { if (a) { var x = 1; } }"
+assert emitted(shell("if (a) var x = 1")) == "export default function host() { if (a) var x = 1; }"
 let arrow_this = first_error(shell("return (this: any) => 1"))
 assert arrow_this.code == "TS2730" and arrow_this.category == .Semantic and arrow_this.span == model.Span(start: 41, end: 45)
 assert arrow_this.message == "An arrow function cannot have a 'this' parameter."

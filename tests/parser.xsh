@@ -28,7 +28,7 @@ if let .ArrowLet(arrow) = arrows.statements[3].kind {
   assert arrow.body == .Concise(.Apply(.PropertyAccess(.ReadName("Ops"), "read"), [.ReadName("obj"), .ReadName("k")]))
 } else { exit 1 }
 let arrow_js = printer.emit(arrows, false)?
-assert arrow_js.code == "import { Ops } from \"./ops.js\";\nlet reset = (s) => { s.ok = false; s.n = 0; s.list = []; };\nlet get = (obj, k) => Ops.read(obj, k);"
+assert arrow_js.code == "import { Ops } from './ops.js';\nlet reset = (s) => { s.ok = false; s.n = 0; s.list = []; };\nlet get = (obj, k) => Ops.read(obj, k);"
 assert arrow_js.mappings == "AAAA;AACA;AAEA"
 assert printer.emit(arrows, true) is Err(.Unsupported)
 let annotated = parse("""
@@ -48,13 +48,12 @@ if let .ArrowLet(arrow) = annotated.statements[6].kind {
     assert value == .AsExpression(.AsExpression(inner, .NamedType(["Fallback"], [])), item)
   } else { exit 1 }
 } else { exit 1 }
-assert printer.emit(annotated, false)?.code == """import { cache } from "./lib.js";
-import { build } from "./lib.js";
+assert printer.emit(annotated, false)?.code == """import { cache, build } from './lib.js';
 export let items = new cache.Store();
 export let get = (item, key) => (item[key] || build(item));"""
 assert printer.emit(annotated, true) is Err(.Unsupported)
 let asserted = parse("export let test = (x: any, y: any) => x as X || y as Y && (x as Value).ok")
-assert printer.emit(asserted, false)?.code == "export let test = (x, y) => x || y && (x).ok;"
+assert printer.emit(asserted, false)?.code == "export let test = (x, y) => x || y && x.ok;"
 let contextual: Map[Str] = {
   "main.ts": "export let read: (x: number) => number = (x) => x as number",
   "tsconfig.json": p"tests/project/tsconfig.json".read_text()?,
@@ -107,11 +106,10 @@ let precedence_example = parse("export function ready(a: any, b: any, c: any) { 
 assert precedence_example.diagnostics.is_empty()
 if let .Implementation(fn) = precedence_example.statements[0].kind {
   let test = model.Binary(.PropertyAccess(.ReadName("c"), "tag"), .StrictNotEqual, .Scalar(.NullLiteral))
-  assert fn.body == [model.ReturnValue(.Binary(.ReadName("a"), .LogicalOr, .Binary(.ReadName("b"), .LogicalAnd, test)))]
+  assert fn.body.statements == [model.ReturnValue(.Binary(.ReadName("a"), .LogicalOr, .Binary(.ReadName("b"), .LogicalAnd, test)))]
 } else { exit 1 }
 let grouped = parse("import { sink, Item, fallback } from './lib'; let call = (item: Item) => { if ((item || fallback) && !item.done) { sink.use(item.data.key) } }")
-assert printer.emit(grouped, false)?.code == """import { sink } from "./lib.js";
-import { fallback } from "./lib.js";
+assert printer.emit(grouped, false)?.code == """import { sink, fallback } from './lib.js';
 let call = (item) => { if ((item || fallback) && !item.done) { sink.use(item.data.key); } };"""
 for bad_test in ["a & & b", "a |/**/| b", "a ! = b", "a = == b", "a &&", "a || (b", "a.", "a?.", "!"] {
   let failure = parse("let check = (a: any, b: any) => { if (" + bad_test + ") { a.run(b) } }")
@@ -169,7 +167,7 @@ let iteration = model.Iteration(binding: .Let, name: "fn", iterable: "spies")
 assert restore.statements[1].name == "restoreAll"
 assert restore.statements[1].kind == model.ExportProcedure([.ForOf(iteration, [.MethodCall("fn", "restore")]), .MethodCall("spies", "clear")])
 let restored = printer.emit(restore, false)?
-assert restored.code == "import { spies } from \"./internal.js\";\nexport function restoreAll() { for (let fn of spies) { fn.restore(); } spies.clear(); }"
+assert restored.code == "import { spies } from './internal.js';\nexport function restoreAll() { for (let fn of spies) { fn.restore(); } spies.clear(); }"
 assert restored.mappings == "AAAA;AAEA"
 assert printer.emit(restore, true) is Err(.Unsupported)
 assert printer.emit(parse(nested), false)?.code == nested
@@ -307,8 +305,8 @@ assert keyword_exports.diagnostics.is_empty()
 assert [s.name for s in keyword_exports.statements] == ["default", "class", "item"]
 assert [s.value for s in keyword_exports.statements] == ["g", "h", "default"]
 assert printer.emit(parse("export { g as default } from './re3'"), false) is Err(.Unsupported)
-assert printer.emit(parse("export * as default from './re3'"), false)?.code == "export * as default from \"./re3.js\";"
-assert printer.emit(parse("import { default as item } from './lib'; print(item);"), false)?.code == "import { default as item } from \"./lib.js\";\nprint(item);"
+assert printer.emit(parse("export * as default from './re3'"), false)?.code == "export * as default from './re3.js';"
+assert printer.emit(parse("import { default as item } from './lib'; print(item);"), false)?.code == "import { default as item } from './lib.js';\nprint(item);"
 for bad_import in ["default", "a as class", "default as default"] {
   assert !parse("import { " + bad_import + " } from './lib';").diagnostics.is_empty()
 }
@@ -800,10 +798,7 @@ export function run(c: Config) {
 }
 """)
 assert calls.diagnostics.is_empty()
-assert printer.emit(calls, false)?.code == """import { lookup } from "./support.js";
-import { make } from "./support.js";
-import { token } from "./support.js";
-import { fallback } from "./support.js";
+assert printer.emit(calls, false)?.code == """import { lookup, make, token, fallback } from './support.js';
 export function run(c) { return lookup(c[token]).check(make(c.data), fallback(c)); }"""
 let generic_calls = parse("""
 export function use<T, K extends keyof T>(obj: T, key: K): T {
@@ -817,8 +812,8 @@ let internal = p"tests/external/tinyspy/src/internal.ts".read_text()?
 let state_prefix = parse(internal.split("type ReturnError")[0])
 assert state_prefix.diagnostics.is_empty()
 let state_output = printer.emit(state_prefix, false)?
-assert state_output.code == """import { define } from "./utils.js";
-import { S } from "./constants.js";
+assert state_output.code == """import { define } from './utils.js';
+import { S } from './constants.js';
 export let spies = new Set();
 let reset = (state) => { state.called = false; state.callCount = 0; state.calls = []; state.results = []; state.resolves = []; state.next = []; };
 let defineState = (spy) => { define(spy, S, { value: { reset: () => reset(spy[S]) } }); return spy[S]; };
@@ -861,14 +856,14 @@ if let .Implementation(fn) = factory.kind {
   let events = model.NamedType(["Events"], [])
   assert fn.parameters == [model.Parameter("all", .OptionalParameter, .NamedType(["EventHandlerMap"], [events]))]
   assert fn.result == .NamedType(["Emitter"], [events])
-  assert fn.body.len() == 3
-  if let .LocalType(name, alias) = fn.body[0] {
+  assert fn.body.statements.len() == 3
+  if let .LocalType(name, alias) = fn.body.statements[0] {
     assert name == "GenericEventHandler" and !alias.exported
     let event = model.IndexedAccess(events, .KeyOf(events))
     assert alias.target == .UnionType([.NamedType(["Handler"], [event]), .NamedType(["WildcardHandler"], [events])])
   } else { exit 1 }
-  assert fn.body[1] == .Reassign("all", .Binary(.ReadName("all"), .LogicalOr, .Construct(.ReadName("Map"), [])))
-  assert fn.body[2] == .ReturnValue(.ObjectLiteral([model.ObjectElement("all", null)]))
+  assert fn.body.statements[1] == .Reassign("all", .Binary(.ReadName("all"), .LogicalOr, .Construct(.ReadName("Map"), [])))
+  assert fn.body.statements[2] == .ReturnValue(.ObjectLiteral([model.ObjectElement("all", null)], model.flat))
 } else { exit 1 }
 let default_js = printer.emit(default_function, false)?
 assert default_js.code == "export default function mitt(all) { all = all || new Map(); return { all }; }"
@@ -879,9 +874,9 @@ export default function pair() {
 }
 """)
 let object_code = printer.emit(object_module, false)?.code
-assert "import { key }" in object_code and "import { source }" in object_code
+assert "import { key, source }" in object_code
 assert "import { empty }" not in object_code and "skipped" not in object_code
-assert "return { key, empty: {}, nested: { first: source, second: () => key } };" in object_code
+assert "return { key, empty: {}, nested: { first: source, second: () => key, }, };" in object_code
 for bad_object in ["{,}", "{a,,b}", "{x:}", "{x y}", "{__proto__: a, __proto__: b}", "{x: () => { y }}"] {
   let invalid = parse("export default function f() { return " + bad_object + " }")
   assert !invalid.diagnostics.is_empty() and invalid.statements.is_empty()
@@ -895,7 +890,7 @@ export default function choose<T extends Type>(value?: T) {
   return value
 }
 """)
-assert printer.emit(alias_imports, false)?.code == """import { Fallback } from "./values.js";
+assert printer.emit(alias_imports, false)?.code == """import { Fallback } from './values.js';
 export default function choose(value) { if (!value) { value = Fallback(); } return value; }"""
 let rest = parse("export default function values<T>(this: void, ...items: T[]): T[] { return items }")
 assert printer.emit(rest, false)?.code == "export default function values(...items) { return items; }"
@@ -945,7 +940,7 @@ let utilities = parse(p"tests/external/tinyspy/src/utils.ts".read_text()?)
 assert utilities.diagnostics.is_empty() and utilities.statements.len() == 9
 if let .Implementation(fn) = utilities.statements[0].kind {
   assert !fn.default_export and fn.parameters.len() == 2 and fn.result == model.Assertion("condition", null)
-  assert fn.body == [model.Conditional(.Negate(.ReadName("condition")), [.ThrowValue(.Construct(.ReadName("Error"), [model.ReadName("message")]))])]
+  assert fn.body.statements == [model.Conditional(.Negate(.ReadName("condition")), model.Suite(statements: [.ThrowValue(.Construct(.ReadName("Error"), [model.ReadName("message")]))], bare: false, multiline: true))]
 } else { exit 1 }
 if let .Overload(signature) = utilities.statements[2].kind {
   assert signature.parameters[0].target == .LiteralTypeNode(.StringLiteral("'function'"))
@@ -984,10 +979,7 @@ export function send(value: Shape): asserts value {
 export function test(obj: Shape) { return obj instanceof Kind }
 """)
 let scoped_js = printer.emit(scoped_implementation, false)?
-assert scoped_js.code == """import { Kind } from "./helpers.js";
-import { token } from "./helpers.js";
-import { ErrorCtor } from "./helpers.js";
-import { api } from "./helpers.js";
+assert scoped_js.code == """import { Kind, token, ErrorCtor, api } from './helpers.js';
 export function send(value) { if (!value) { throw new ErrorCtor(token); } api.use(value, { token }); }
 export function test(obj) { return obj instanceof Kind; }"""
 var utility_project = project
@@ -1014,8 +1006,8 @@ if let .ExportFunction(signature, body) = spy_file.statements[4].kind {
   assert body.returned == "spy" and body.assertion == model.NamedType(["any"], [])
 } else { exit 1 }
 let spy_output = printer.emit(spy_file, false)?
-assert spy_output.code == "import { createInternalSpy } from \"./internal.js\";\nimport { populateSpy } from \"./internal.js\";\nexport function spy(cb) { const spy = createInternalSpy(cb); populateSpy(spy); return spy; }"
-assert spy_output.mappings == "AAAA;AAAA;AAOA"
+assert spy_output.code == "import { createInternalSpy, populateSpy } from './internal.js';\nexport function spy(cb) { const spy = createInternalSpy(cb); populateSpy(spy); return spy; }"
+assert spy_output.mappings == "AAAA;AAOA"
 assert printer.emit(spy_file, true) is Err(.Unsupported)
 var spy_project = project
 spy_project["main.ts"] = spy_source
@@ -1030,7 +1022,7 @@ export function apply<T>(input: T): Other {
   return answer as Other
 }
 """)
-assert printer.emit(scoped, false)?.code == "import \"./startup\";\nimport { fromArg } from \"./lib.js\";\nimport { run as invoke } from \"./lib.js\";\nimport { answer } from \"./lib.js\";\nexport function apply(input) { const result = invoke(input); invoke(fromArg); return answer; }"
+assert printer.emit(scoped, false)?.code == "import './startup';\nimport { fromArg, run as invoke, answer } from './lib.js';\nexport function apply(input) { const result = invoke(input); invoke(fromArg); return answer; }"
 let mixed_module = parse(spy_source + "\nexport const version = 1;")
 assert mixed_module.diagnostics.is_empty() and printer.emit(mixed_module, false)?.code == spy_output.code + "\nexport const version = 1;"
 spy_project["main.ts"] = mixed_module.source.text
@@ -1042,7 +1034,7 @@ export function first<T>(keep: T): T { consume(keep); return keep; }
 export function second<T>(x: T): T { const y = keep(x); return y; }
 """)
 let shared_code = printer.emit(two_functions, false)?.code
-assert "import { keep }" in shared_code and "import { consume }" in shared_code and "erase" not in shared_code
+assert "import { keep, consume }" in shared_code and "erase" not in shared_code
 for invalid_body in ["const y = f(x); return\ny", "const y = f(x,, x); return y", "f(x); return x as", "eval(x); return x", "const x = f(x); return x"] {
   let invalid_fn = parse("export function f<T>(x: T): T { " + invalid_body + " }")
   assert invalid_fn.statements.is_empty() and !invalid_fn.diagnostics.is_empty()

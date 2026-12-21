@@ -211,6 +211,7 @@ export type FunctionValue = {
   parameters: List[ParameterBinding],
   result: SignatureType?,
   body: ArrowBody,
+  bare_parameter: Bool = false,
 }
 
 ## One binding of a let, const or var statement.
@@ -220,16 +221,16 @@ export type Declarator = {target: Pattern, annotation: SignatureType?, initializ
 export type TemplateValueSpan = {value: ValueExpression, literal: TemplateText}
 
 ## The binding is absent for a catch clause without a parameter.
-export type CatchClause = {binding: Pattern?, body: List[FunctionStatement]}
+export type CatchClause = {binding: Pattern?, body: Suite}
 
 ## Nested expressions retain evaluation order through type erasure.
 export enum ValueExpression {
   ReadName(Str), AsExpression(ValueExpression, SignatureType), Negate(ValueExpression), TypeOfValue(ValueExpression),
   Scalar(LiteralType), PropertyAccess(ValueExpression, Str), ParenthesizedValue(ValueExpression),
   Binary(ValueExpression, BinaryOperator, ValueExpression), Write(PropertyWrite),
-  ObjectLiteral(List[ObjectElement]),
+  ObjectLiteral(List[ObjectElement], Layout),
   Indexed(ValueExpression, ValueExpression), Construct(ValueExpression, List[ValueExpression]?), Apply(ValueExpression, List[ValueExpression]),
-  ArrayLiteral(List[ValueExpression]), NonNull(ValueExpression), FunctionExpression(FunctionValue),
+  ArrayLiteral(List[ValueExpression], Layout), NonNull(ValueExpression), FunctionExpression(FunctionValue),
   Assignment(ValueExpression, AssignmentOperator, ValueExpression), Update(ValueExpression, UpdateOperator), DeleteValue(ValueExpression),
   Ternary(ValueExpression, ValueExpression, ValueExpression), NewTarget, TemplateValue(TemplateText, List[TemplateValueSpan]),
   Unary(UnaryOperator, ValueExpression), PrefixUpdate(UpdateOperator, ValueExpression), Sequence(ValueExpression, ValueExpression),
@@ -252,19 +253,38 @@ export enum ForEachKind { IterateValues, IterateKeys, AwaitValues }
 ## The loop variable is declared by the head or assigned from an existing reference.
 export enum ForEachTarget { Declared(VariableKind, Pattern), Existing(ValueExpression) }
 
+## A statement list as the source spelled it. A bare body is one statement without braces. A braced body is multiline when a line break follows its opening brace.
+export type Suite = {statements: List[FunctionStatement], bare: Bool, multiline: Bool}
+
+## Source spelling of a bracketed list. It is multiline when a line break follows the opening bracket, and trailing when a comma precedes the closing one.
+export type Layout = {multiline: Bool, trailing: Bool}
+
 ## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start.
 export enum FunctionStatement {
-  Conditional(ValueExpression, List[FunctionStatement]), ReturnValue(ValueExpression),
+  Conditional(ValueExpression, Suite), ReturnValue(ValueExpression),
   ThrowValue(ValueExpression), Evaluate(ValueExpression),
   LocalType(Str, AliasDeclaration), LocalInterface(Str, InterfaceTemplate), Reassign(Str, ValueExpression),
-  IfElse(ValueExpression, List[FunctionStatement], List[FunctionStatement]), ReturnVoid,
+  IfElse(ValueExpression, Suite, Suite), ReturnVoid,
   Declaration(VariableKind, List[Declarator]), LocalFunction(FunctionValue),
-  Try(List[FunctionStatement], CatchClause?, List[FunctionStatement]?),
-  While(ValueExpression, List[FunctionStatement]), DoWhile(List[FunctionStatement], ValueExpression),
-  ForLoop(ForInit?, ValueExpression?, ValueExpression?, List[FunctionStatement]),
-  ForEach(ForEachKind, ForEachTarget, ValueExpression, List[FunctionStatement]),
-  Switch(ValueExpression, List[FunctionStatement]), Case(ValueExpression), DefaultCase, NestedBlock(List[FunctionStatement]),
+  Try(Suite, CatchClause?, Suite?),
+  While(ValueExpression, Suite), DoWhile(Suite, ValueExpression),
+  ForLoop(ForInit?, ValueExpression?, ValueExpression?, Suite),
+  ForEach(ForEachKind, ForEachTarget, ValueExpression, Suite),
+  Switch(ValueExpression, List[FunctionStatement]), Case(ValueExpression), DefaultCase, NestedBlock(Suite),
   Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]),
+}
+
+## A list written on one line without a trailing comma.
+export const flat = Layout(multiline: false, trailing: false)
+
+## Braces on one line around these statements.
+export pure inline(statements: List[FunctionStatement]) -> Suite {
+  Suite(statements:, bare: false, multiline: false)
+}
+
+## One statement written without braces.
+export pure bare(statements: List[FunctionStatement]) -> Suite {
+  Suite(statements:, bare: true, multiline: false)
 }
 
 ## A class element name is the member's written spelling (an identifier, a quoted string or a number) or a computed expression.
@@ -291,14 +311,14 @@ export type FunctionImplementation = {
   type_parameters: List[TypeParameter],
   parameters: List[Parameter],
   result: SignatureType?,
-  body: List[FunctionStatement],
+  body: Suite,
 }
 
 ## Parenthesized arrow parameters may obtain their type from the declaration context.
 export type ArrowParameter = {name: Str, target: SignatureType?}
 
 ## A concise expression returns its result implicitly.
-export enum ArrowBody { ArrowBlock(List[FunctionStatement]), Concise(ValueExpression) }
+export enum ArrowBody { ArrowBlock(Suite), Concise(ValueExpression) }
 
 ## Keep annotations distinct from the value for erasure and later checking.
 export type ArrowDeclaration = {
@@ -318,8 +338,8 @@ export enum Category { Syntax, Semantic, Unsupported, Internal }
 ## A diagnostic belongs to one source and a half-open byte range.
 export type Diagnostic = {category: Category, code: Str, message: Str, file: FileId, span: Span}
 
-## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one. An ambient variable and a global augmentation are erased and not modeled.
-export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = ""}
+## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one, the quote that delimits its specifier, and whether its named list ends with a comma. Statements of one declaration share a span. An ambient variable and a global augmentation are erased and not modeled.
+export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false}
 
 ## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending.
 export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = []}
@@ -384,20 +404,20 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
           for declarator in declarators { yield @pattern_names(declarator.target) }
         }
       } else if let .Conditional(_, body) = statement {
-        yield @hoisted_vars(body)
+        yield @hoisted_vars(body.statements)
       } else if let .IfElse(_, consequent, alternative) = statement {
-        yield @hoisted_vars(consequent)
-        yield @hoisted_vars(alternative)
+        yield @hoisted_vars(consequent.statements)
+        yield @hoisted_vars(alternative.statements)
       } else if let .Switch(_, body) = statement {
         yield @hoisted_vars(body)
       } else if let .NestedBlock(body) = statement {
-        yield @hoisted_vars(body)
+        yield @hoisted_vars(body.statements)
       } else if let .Labeled(_, body) = statement {
         yield @hoisted_vars(body)
       } else if let .While(_, body) = statement {
-        yield @hoisted_vars(body)
+        yield @hoisted_vars(body.statements)
       } else if let .DoWhile(body, _) = statement {
-        yield @hoisted_vars(body)
+        yield @hoisted_vars(body.statements)
       } else if let .ForLoop(init, _, _, body) = statement {
         if let clause = init {
           if let .InitDeclaration(binding, declarators) = clause {
@@ -406,16 +426,16 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
             }
           }
         }
-        yield @hoisted_vars(body)
+        yield @hoisted_vars(body.statements)
       } else if let .ForEach(_, target, _, body) = statement {
         if let .Declared(binding, pattern) = target {
           yield @pattern_names(pattern) when binding == .Var
         }
-        yield @hoisted_vars(body)
+        yield @hoisted_vars(body.statements)
       } else if let .Try(body, handler, cleanup) = statement {
-        yield @hoisted_vars(body)
-        if let clause = handler { yield @hoisted_vars(clause.body) }
-        if let tail = cleanup { yield @hoisted_vars(tail) }
+        yield @hoisted_vars(body.statements)
+        if let clause = handler { yield @hoisted_vars(clause.body.statements) }
+        if let tail = cleanup { yield @hoisted_vars(tail.statements) }
       }
     }
   }

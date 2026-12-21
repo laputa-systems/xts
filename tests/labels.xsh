@@ -27,7 +27,7 @@ pure first_error(text: Str) -> model.Diagnostic {
 pure body(text: Str) -> List[model.FunctionStatement] {
   let parsed = parse(shell(text))
   if parsed.diagnostics.is_empty() and parsed.statements.len() == 1 {
-    if let .Implementation(function) = parsed.statements[0].kind { return function.body }
+    if let .Implementation(function) = parsed.statements[0].kind { return function.body.statements }
   }
   []
 }
@@ -38,15 +38,15 @@ pure same(left: List[model.FunctionStatement], right: List[model.FunctionStateme
 
 ## A label wraps the one statement it names, and a jump keeps its target.
 assert same(body("x: while (a) { break x }"), [
-  .Labeled("x", [.While(.ReadName("a"), [.BreakTo("x")])]),
+  .Labeled("x", [.While(.ReadName("a"), model.inline([.BreakTo("x")]))]),
 ])
 assert same(body("a: b: for (;;) { continue a }"), [
-  .Labeled("a", [.Labeled("b", [.ForLoop(null, null, null, [.ContinueTo("a")])])]),
+  .Labeled("a", [.Labeled("b", [.ForLoop(null, null, null, model.inline([.ContinueTo("a")]))])]),
 ])
 assert same(body("x: ;"), [.Labeled("x", [])])
-assert same(body("while (a) { break }"), [.While(.ReadName("a"), [.Break])])
+assert same(body("while (a) { break }"), [.While(.ReadName("a"), model.inline([.Break]))])
 
-assert same(body("x: { break x }"), [.Labeled("x", [.NestedBlock([.BreakTo("x")])])])
+assert same(body("x: { break x }"), [.Labeled("x", [.NestedBlock(model.inline([.BreakTo("x")]))])])
 assert same(body("x: switch (a) { default: break x }"), [.Labeled("x", [.Switch(.ReadName("a"), [.DefaultCase, .BreakTo("x")])])])
 
 ## Labels print before their statement, and an empty labeled statement keeps its semicolon.
@@ -135,7 +135,7 @@ for row in [
 ] {
   let module = "import { a, b } from './x'; export function f(k: any) { " + row.source + " }"
   let lines = [line for line in emitted(module).split("\n") if line.starts_with("import")]
-  assert lines == [f"import {{ {kept} }} from \"./x.js\";" for kept in row.kept], row.source
+  assert lines == (if row.kept.is_empty() { [] } else { [f"import {{ {row.kept.join(", ")} }} from './x.js';"] }), row.source
 }
 
 print "label tests passed"
