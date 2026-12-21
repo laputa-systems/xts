@@ -41,8 +41,11 @@ export type TypeParameter = {name: Str, constraint: SignatureType?, fallback: Si
 ## Declaration-file type aliases keep the full right-hand type.
 export type AliasDeclaration = {exported: Bool, type_parameters: List[TypeParameter], target: SignatureType}
 
-## A parameter in an ambient function declaration.
-export type Parameter = {name: Str, optional: Bool, target: SignatureType}
+## Receiver and rest parameters cannot carry an optional marker.
+export enum ParameterKind { RequiredParameter, OptionalParameter, ThisParameter, RestParameter }
+
+## A parameter in a declaration or function type.
+export type Parameter = {name: Str, kind: ParameterKind, target: SignatureType}
 
 ## Declaration types retain operator nesting, union order and mapped bindings.
 export enum SignatureType {
@@ -53,6 +56,7 @@ export enum SignatureType {
   TypeOfImport(Str),
   KeyOf(SignatureType),
   IndexedAccess(SignatureType, SignatureType),
+  ArrayType(SignatureType),
   UnionType(List[SignatureType]),
   MappedType(Str, SignatureType, SignatureType),
   ConditionalType(SignatureType, SignatureType, SignatureType, SignatureType),
@@ -93,6 +97,8 @@ export enum InterfaceMember {
   LiteralProperty(Str, Bool, LiteralType),
   TypedProperty(Str, Bool, SignatureType),
   MethodSignature(Str, Signature),
+  CallSignature(Signature),
+  ConstructSignature(Signature),
   ComputedMethod(Str, Str, Signature),
 }
 

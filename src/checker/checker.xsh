@@ -244,7 +244,7 @@ pure output_parameter(kind: model.Kind) -> Str? {
     return null when signature.exported or ! signature.type_parameters.is_empty()
     return null unless signature.parameters.len() == 1 and signature.result == .NamedType(["void"], [])
     let input = signature.parameters[0]
-    return null when input.optional
+    return null unless input.kind == .RequiredParameter
     return "number" when input.target == .NamedType(["number"], [])
     return "string" when input.target == .NamedType(["string"], [])
   }
