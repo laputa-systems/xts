@@ -1,6 +1,7 @@
 use src.core.model
 use src.emit.printer
 use src.parser.parser
+use src.project.exports
 use src.scanner.scanner
 
 const expected_tokens: Map[Int] = {
@@ -97,6 +98,7 @@ var input_bytes = 0
 var accepted_bytes = 0
 var output_bytes = 0
 var mapping_bytes = 0
+var named: Map[model.Parsed] = {}
 for i in range(files.len()) {
   let file = files[i]
   let text = file.read_text()?
@@ -123,8 +125,14 @@ for i in range(files.len()) {
   accepted += 1
   accepted_bytes += text.byte_len()
   statements += parsed.statements.len()
+  named[source.name] = parsed
+}
+let project = exports.Project(named)
+for file in files {
+  continue unless f"{file}" in named
+  let parsed = named[f"{file}"]
   let ready = time.monotonic()?
-  let output = printer.emit(parsed, false)?
+  let output = printer.emit(parsed, false, exports.proven_bindings(project, parsed))?
   emit_ns += time.monotonic()? - ready
   guard output == expected.get(file.name())? else {
     print f"{file} emitted code or source map changed"

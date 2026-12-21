@@ -34,7 +34,6 @@ for row in [
   Printed(source: "import s from \"./a.TS\";\nexport const x = s;\n", code: "import s from \"./a.TS\";\nexport const x = s;"),
   Printed(source: "import s from \"./a.b.c\";\nexport const x = s;\n", code: "import s from \"./a.b.c\";\nexport const x = s;"),
   Printed(source: "import s from \"./data\" with { type: \"json\" };\nexport const x = s;\n", code: "import s from \"./data\" with { type: \"json\" };\nexport const x = s;"),
-  Printed(source: "export { a } from \"./a.css\" with { type: \"css\" };\n", code: "export { a } from \"./a.css\" with { type: \"css\" };"),
   Printed(source: "import s from \"./lib\";\nexport const x = s;\n", code: "import s from \"./lib.js\";\nexport const x = s;"),
   Printed(source: "declare const x: Foo<number>;\nexport {};\n", code: "export {};"),
   Printed(source: "declare var x: number;\nexport {};\n", code: "export {};"),
@@ -66,8 +65,6 @@ for row in [
   Printed(source: "import \"./a.css\" with { type: \"css\" };\nexport {};\n", code: "import \"./a.css\" with { type: \"css\" };"),
   Printed(source: "export * from \"./a.js\" with { type: \"json\" };\n", code: "export * from \"./a.js\" with { type: \"json\" };"),
   Printed(source: "export * as ns from \"./a.js\" with { type: \"json\" };\n", code: "export * as ns from \"./a.js\" with { type: \"json\" };"),
-  Printed(source: "export { a } from \"./a.js\" with { type: \"json\" };\n", code: "export { a } from \"./a.js\" with { type: \"json\" };"),
-  Printed(source: "export { default as d } from \"./a.json\" with { type: \"json\" };\n", code: "export { default as d } from \"./a.json\" with { type: \"json\" };"),
   Printed(source: "import data from \"./a.json\" with { \"type\": \"json\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { \"type\": \"json\" };\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\" with { type: \"json\", other: \"x\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\", other: \"x\" };\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\" with { type: \"json\", };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\" };\nexport const x = data;"),
@@ -86,11 +83,16 @@ for row in [
   Printed(source: "import * as e from \"./a.cjs\";\nexport const x = e;\n", code: "import * as e from \"./a.cjs\";\nexport const x = e;"),
   Printed(source: "import * as e from \"./a.tsx\";\nexport const x = e;\n", code: "import * as e from \"./a.tsx\";\nexport const x = e;"),
   Printed(source: "import { a } from \"./a.ts\";\nexport const x = a;\n", code: "import { a } from \"./a.ts\";\nexport const x = a;"),
-  Printed(source: "export { a } from \"./a.mts\";\n", code: "export { a } from \"./a.mts\";"),
   Printed(source: "export {};\ndeclare global { type T = number; interface J<A> {} interface I<A> extends J<A> { a: A } function g<T>(x: T): T; }\n", code: "export {};"),
 ] {
   assert emitted(row.source) == row.code, row.source
   assert parse(row.source).diagnostics.is_empty(), row.source
+}
+
+## A named re-export keeps its attribute clause only in a project that proves what it names, so a single file refuses it.
+for source in ["export { a } from \"./a.css\" with { type: \"css\" };\n", "export { a } from \"./a.mts\";\n", "export { a } from \"./a.js\" with { type: \"json\" };\n", "export { default as d } from \"./a.json\" with { type: \"json\" };\n"] {
+  assert parse(source).diagnostics.is_empty(), source
+  assert emitted(source) == "emit error", source
 }
 
 ## An import attribute list or a `declare global` body that tsc rejects with a syntax error reports the same code at the same offset.

@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 17
+Next: 18
 
 ### XTS-4 · P3 · Valid statements and expressions that the operator and loop parser rejects
 
@@ -117,3 +117,12 @@ Next: 17
 - **Recommendation:** Read the multi-declarator and destructured forms first, then the exported erased names once emit knows the module's symbols; the specifier rewrite wants an owner decision, as it changes every extensionless import.
 - **Fix with:** none
 - **Effort:** S
+
+### XTS-17 · P3 · Re-export and script forms that the script and re-export slice leaves Unsupported or different from tsc
+
+- **Area:** Emitter
+- **Where:** src/emit/printer.xsh `erased_export`, `function_references`, the script prologue in `emit`; src/project/exports.xsh; verified on the script and re-export slice against tsc 7.1.2
+- **Problem:** (1) The project reads only relative specifiers (`./`, `../`, a `.ts` or `.js` suffix, or none, taken as `.ts`) among the sources of the same compile, and decides a name syntactically: a class, function, variable or default expression is a value and an interface, type alias or type-only export is a type. An enum, a `declare namespace`, an ambient class, a name that an ambient declaration shares with a type, `export * as ns`, a namespace import, a cycle, a package or `paths` specifier, a directory index and a `.tsx` or `.d.ts` sibling are not decided, so `export { name }` and `export default name` of such an import, and `export { name } from "./m"` of such a module, stay Unsupported where tsc keeps or erases them. (2) `export { name } from` is Unsupported alone, and in a compile when the project cannot decide its module, including a JSON, CSS or `.mts` module with attributes. Only a value (kept) or a type (erased) is emitted; a barrel that re-exports from a subdirectory needs that source in the same compile, which `program.directory` does not load for emit. (3) A type declared in the file with the same name as an ambient declaration (`declare const Q: number; interface Q {}; export { Q }`) is Unsupported, as tsc keeps the export and the file does not model the ambient value. (4) A script whose text mentions `await` is Unsupported, which refuses a comment or an escaped identifier too: top-level await outside a module is TS1375 (TS1431 for `for await`), the parser reports neither, and tsc still emits the file. (5) A comment before a script's first statement is dropped (tsc keeps it after the prologue), as everywhere else. (6) `export function f() {}` beside an `export class` is Unsupported, and `import { a, b } from "./m"` prints one import per name where tsc keeps one statement.
+- **Recommendation:** Give the parser a module-ness result so a script with top-level await reports TS1375 and TS1431 and the `await` text check goes. Then move the export meanings into the checker's module symbols (enums, namespaces, `export =`, ambient merges, packages, `paths` and directory indexes) once the bulk checker is admitted, so a named re-export of a module outside the compile can be decided.
+- **Fix with:** none
+- **Effort:** M

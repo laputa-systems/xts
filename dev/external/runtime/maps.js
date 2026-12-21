@@ -100,6 +100,9 @@ function inspect(entry, mappings) {
     const advanced = offset > previous;
     previous = offset;
     if (code[index] === 'export {};' && index === segments.length - 1 && offset === entry.source.length) continue;
+    const hashbang = code[0].startsWith('#!') && entry.source.startsWith('#!');
+    if (index === 0 && hashbang && offset === 0 && code[0] === entry.source.split(/\r\n|[\n\r\u2028\u2029]/)[0]) continue;
+    if (code[index] === '"use strict";' && offset === 0 && index === (hashbang ? 1 : 0) && !entry.source.startsWith('"use strict"', 0)) continue;
     const pattern = sourcePattern(code[index]);
     if (pattern === null) {
       const head = /^[A-Za-z_$][\w$]*/.exec(code[index]);
@@ -116,6 +119,10 @@ function inspect(entry, mappings) {
   return '';
 }
 
+if (check({code: '"use strict";\nf(1);', source: 'f(1);'}, 'AAAA;AAAA') !== '') throw new Error('synthetic prologue rejected');
+if (check({code: '#!x\n"use strict";\nf(1);', source: '#!x\nf(1);'}, 'AAAA;AAAA;AACA') !== '') throw new Error('synthetic shebang rejected');
+if (check({code: 'f(1);\n"use strict";', source: 'f(1);\ng(2);'}, 'AAAA;AAAA') === '') throw new Error('late prologue accepted');
+if (check({code: '"use strict";\nf(1);', source: 'g();\nf(1);'}, 'AACA;AAAA') === '') throw new Error('moved prologue accepted');
 const repeated = 'const a = 1;\nf(1);\nf(2);\nexport {};';
 if (check({code: repeated, source: repeated}, 'AAAA;AACA;AAAA;AAEA') === '') throw new Error('repeated head accepted');
 if (check({code: 'f(1);\nexport {};', source: 'f(1);\n'}, 'AAAA;AACA') !== '') throw new Error('synthetic module marker rejected');

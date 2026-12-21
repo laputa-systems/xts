@@ -54,7 +54,6 @@ for row in [
   Row(source: "import a, * as ns from './x';\nconsole.log(a, ns);", code: "import a from \"./x.js\";\nimport * as ns from \"./x.js\";\nconsole.log(a, ns);"),
   Row(source: "import a from './x'\nexport const b = a.f()", code: "import a from \"./x.js\";\nexport const b = a.f();"),
   Row(source: "import a from './x';\nexport const b = 1;", code: "export const b = 1;"),
-  Row(source: "import * as ns from './x';\nexport { y } from './z';", code: "export { y } from \"./z.js\";"),
   Row(source: "import { a } from './x';\nconst MAX = a.b;\nfunction f() { return MAX; }\nexport { f };", code: "import { a } from \"./x.js\";\nconst MAX = a.b;\nfunction f() { return MAX; }\nexport { f };"),
   Row(source: "const x = 1;\nlet y = 2\nexport const z = x + y", code: "const x = 1;\nlet y = 2;\nexport const z = x + y;"),
   Row(source: "f()\n(g)()\nexport {};", code: "f()(g)();\nexport {};"),
@@ -77,6 +76,9 @@ for row in [
 ] {
   assert emitted(row.source) == row.code, row.source
 }
+
+## A re-export from another module is emitted only when a project proves what it names, so a single file refuses it.
+assert emitted("import * as ns from './x';\nexport { y } from './z';") == "emit error"
 
 let mapped = printer.emit(parse("const a = 1;\nfunction f() { return a; }\n\nexport { f };"), false)?
 assert mapped.code == "const a = 1;\nfunction f() { return a; }\nexport { f };"
@@ -112,18 +114,32 @@ for operation in [program.Check, program.CheckedEmit, program.Bundle, program.Ch
   assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
 }
 
-## A file with no import or export is a script that tsc prefixes with a directive, so its statements are not emitted.
-for source in ["const a = 1, b = 2;", "function f() {}", "a.b = 1;", "'use strict';\nfoo();", "declare const o: any;\no.f();"] {
-  assert parse(source).diagnostics.is_empty(), source
-  assert emitted(source) == "emit error", source
+## A file with no import or export is a script, which tsc prefixes with "use strict"; unless a "use strict" directive is its first statement.
+type Script = {source: Str, code: Str}
+for row in [
+  Script(source: "const a = 1, b = 2;", code: "\"use strict\";\nconst a = 1, b = 2;"),
+  Script(source: "function f() {}", code: "\"use strict\";\nfunction f() { }"),
+  Script(source: "a.b = 1;", code: "\"use strict\";\na.b = 1;"),
+  Script(source: "'use strict';\nfoo();", code: "'use strict';\nfoo();"),
+  Script(source: "declare const o: any;\no.f();", code: "\"use strict\";\no.f();"),
+] {
+  assert parse(row.source).diagnostics.is_empty(), row.source
+  assert emitted(row.source) == row.code, row.source
 }
 
-## An import or an export that names a type tsc erases, or a binding that crosses a module, is not emitted.
+## An export that names a type declared in the same module is erased, as tsc erases it.
 for source in [
   "interface I { a: number }\nexport { I };",
   "interface I { a: number }\nexport default I;",
   "type T = { a: number };\nexport { T };",
   "type T = number;\nexport default T;",
+] {
+  assert parse(source).diagnostics.is_empty(), source
+  assert emitted(source) == "export {};", source
+}
+
+## An export of an imported binding is not emitted without a project that decides whether the binding is a type.
+for source in [
   "import { a } from './x';\nexport { a };",
   "import a from './x';\nexport default a;",
   "import a from './x';\nexport function f() {}",

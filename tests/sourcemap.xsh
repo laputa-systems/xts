@@ -42,12 +42,12 @@ let statements = [
 ]
 let file = model.Parsed(source:, statements:, diagnostics: [])
 let segments = printer.emit(file, false)?.mappings.split(";")
-exit 1 unless segments.len() == 5
+exit 1 unless segments.len() == 6 and segments[0] == "AAAA"
 var line = 0
 var column = 0
 var i = 0
-while i < segments.len() {
-  let fields = decode(segments[i])
+while i + 1 < segments.len() {
+  let fields = decode(segments[i + 1])
   exit 2 unless fields.len() == 4 and fields[0] == 0 and fields[1] == 0
   line += fields[2]
   column += fields[3]
@@ -57,4 +57,4 @@ while i < segments.len() {
 let invalid = model.Statement(kind: .Print, span: model.Span(start: 1, end: 2), name: "x", annotation: "", value: "", specifier: "")
 exit 4 unless printer.emit(model.Parsed(source:, statements: [invalid], diagnostics: []), false) is Err(.InvalidSpan)
 let blank = printer.emit(model.Parsed(source:, statements: [], diagnostics: []), false)?
-exit 5 unless blank.code == "" and blank.mappings == ""
+exit 5 unless blank.code == "\"use strict\";" and blank.mappings == "AAAA"
