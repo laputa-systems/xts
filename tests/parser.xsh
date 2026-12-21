@@ -656,6 +656,9 @@ export function apply<T>(input: T): Other {
 assert printer.emit(scoped, false)?.code == "import \"./startup\";\nimport { fromArg } from \"./lib.js\";\nimport { run as invoke } from \"./lib.js\";\nimport { answer } from \"./lib.js\";\nexport function apply(input) { const result = invoke(input); invoke(fromArg); return answer; }"
 let mixed_module = parse(spy_source + "\nexport const version = 1;")
 assert mixed_module.diagnostics.is_empty() and printer.emit(mixed_module, false) is Err(.Unsupported)
+spy_project["main.ts"] = mixed_module.source.text
+let mixed_output = program.compile(spy_project, .Emit)
+assert mixed_output.artifacts.is_empty() and mixed_output.diagnostics[0].category == .Unsupported
 let two_functions = parse("""
 import { keep, consume, erase } from './helpers'
 export function first<T>(keep: T): T { consume(keep); return keep; }

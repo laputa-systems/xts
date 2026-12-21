@@ -124,7 +124,7 @@ export proc directory(root: Path, operation: Operation) [fs, error] -> Result[Re
         }
       }
     }
-    if ! requests.is_empty() { snapshot = resolver.extend(root, requests, snapshot)? }
+    if ! requests.is_empty() { snapshot = resolver.extend(root, requests, snapshot, mode: resolution_mode(operation))? }
     match advance(graph, snapshot.files, operation) {
       Ok(next) => graph = next
       Err(result) => return result
@@ -139,6 +139,10 @@ type Graph = {
   edges: Map[Str],
   cursor: Int,
   integers: Bool,
+}
+
+pure resolution_mode(operation: Operation) -> resolver.ResolutionMode {
+  if operation == .Check { .TypesImport } else { .Import }
 }
 
 pure begin(files: Map[Str], prior: List[model.Parsed] = []) -> Graph {
@@ -168,7 +172,7 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       continue unless stmt.kind is .Import(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll
       let key = modules.edge_key(file.source.name, stmt.specifier)
       continue when key in graph.edges
-      let resolution = resolver.resolve(files, file.source.name, stmt.specifier)
+      let resolution = resolver.resolve(files, file.source.name, stmt.specifier, mode: resolution_mode(operation))
       let name = resolution.name
       if resolution.status == .Missing {
         return Err(problem(file.source.id, stmt.span, "TS2307", f"Cannot find module '{stmt.specifier}' or its corresponding type declarations."))
@@ -325,7 +329,11 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation) -> ResultSet {
   let artifacts: List[Artifact] = collect {
     for file in sources {
       if file.source.name in files {
-        guard let output = printer.emit(file, false) else {
+        let result = printer.emit(file, false)
+        if result is Err(.Unsupported) {
+          return problem(file.source.id, start, "unsupported", "Unsupported emission")
+        }
+        guard let output = result else {
           return failed([model.Diagnostic(category: .Internal, code: "invalid-ast", message: "Cannot emit parsed source", file: file.source.id, span: start)])
         }
 

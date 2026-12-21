@@ -51,6 +51,17 @@ let disk = fs.tempdir_in(p".work/tmp")?
 for {key, value} in explicit { disk.write(fp"{key}".require()?, value) }
 let base = disk.host_path()?
 assert program.directory(base, .Check)?.diagnostics.is_empty()
+var declared_only = explicit
+declared_only["main.ts"] = explicit["main.ts"].replace("./values", with: "./declared.js")
+declared_only["declared.d.ts"] = "export declare const count: number;"
+disk.write(p"main.ts", declared_only["main.ts"])
+disk.write(p"declared.d.ts", declared_only["declared.d.ts"])
+for op in [program.Check, program.Bundle] {
+  let result = program.compile(declared_only, op)
+  assert program.directory(base, op)?.diagnostics == result.diagnostics
+  assert result.diagnostics[0].code == (if op == .Check { "unsupported" } else { "TS2307" })
+}
+disk.write(p"main.ts", explicit["main.ts"])
 disk.symlink(target: p"globals.d.ts", path: p"linked.d.ts")
 for invalid in ["linked.d.ts", "missing.d.ts", "../outside.d.ts", "nested/../globals.d.ts"] {
   disk.write(p"tsconfig.json", roots.replace("globals.d.ts", with: invalid))
