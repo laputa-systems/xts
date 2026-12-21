@@ -516,29 +516,69 @@ pure scan_number(state: Cursor) -> Cursor {
 export pure scan(state: Cursor) -> Cursor {
   var s = state
   s.previous_end = state.end
-  s.newline = false
-  s = trivia(s)
-  s.start = s.end
-  s.text = ""
-  let text = s.source.text
-  if s.end == text.byte_len() {
-    s.kind = .End
-    return s
-  }
-  let b = text.byte_at(s.end) ?? -1
-  return scan_string(s, text.byte_slice(s.end, 1)) when b == 39 or b == 34
-  return scan_template(s) when b == 96
-  if (b >= 48 and b <= 57) or (b == 46 and digit(text.byte_at(s.end + 1) ?? -1, 10)) {
-    s = scan_number(s)
-  } else {
-    if b >= 128 or b == 92 or b == 36 or b == 95 or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) {
-      s = scan_word(s)
-      return s when s.end > s.start
+  let text = state.source.text
+  var start = state.end
+  var newline = false
+  while start < text.byte_len() {
+    let space = text.byte_at(start) ?? -1
+    if space == 32 {
+      start += 1
+      continue
     }
-    s.kind = .Punctuation
-    s.end += if b < 128 { 1 } else { scalar(text, s.end).byte_len() }
+    break when space < 9 or space > 13
+    if space == 10 or space == 13 { newline = true }
+    start += 1
   }
-  s.text = text.byte_slice(s.start, s.end - s.start)
+  s.newline = newline
+  let leading = text.byte_at(start) ?? -1
+  if leading == 47 or leading >= 128 {
+    s.end = start
+    s = trivia(s)
+    start = s.end
+  }
+  s.start = start
+  let b = text.byte_at(start) ?? -1
+  var end = start + 1
+  if (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 36 or b == 95 {
+    while end < text.byte_len() {
+      let c = text.byte_at(end) ?? -1
+      if (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or c == 36 or c == 95 or (c >= 48 and c <= 57) {
+        end += 1
+        continue
+      }
+      if c >= 128 or c == 92 {
+        s.end = end
+        s.text = ""
+        return scan_word(s)
+      }
+      break
+    }
+    s.kind = .Word
+  } else if b < 0 {
+    s.kind = .End
+    end = start
+  } else if b >= 128 or b == 92 {
+    s.end = start
+    s.text = ""
+    s = scan_word(s)
+    return s when s.end > start
+    s.kind = .Punctuation
+    end = start + scalar(text, start).byte_len()
+  } else if b == 39 or b == 34 {
+    s.end = start
+    return scan_string(s, text.byte_slice(start, 1))
+  } else if b == 96 {
+    return scan_template(s)
+  } else if (b >= 48 and b <= 57) or (b == 46 and digit(text.byte_at(start + 1) ?? -1, 10)) {
+    s.end = start
+    s.text = ""
+    s = scan_number(s)
+    end = s.end
+  } else {
+    s.kind = .Punctuation
+  }
+  s.end = end
+  s.text = text.byte_slice(start, end - start)
   s
 }
 
