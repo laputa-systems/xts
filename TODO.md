@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 11
+Next: 12
 
 ### XTS-4 · P3 · Valid statements and expressions that the operator and loop parser rejects
 
@@ -63,3 +63,12 @@ Next: 11
 - **Recommendation:** Add generators as one slice with async generators (a shared star marker on FunctionValue), then default exports of functions, then widen the identifier cases with the other reserved-word reports. Teach the linker to wrap top-level await only when the bundle format supports it.
 - **Fix with:** none
 - **Effort:** M
+
+### XTS-11 · P4 · Call type argument forms that the call type argument slice leaves Unsupported or different from tsc
+
+- **Area:** Parser
+- **Where:** src/parser/parser.xsh type_arguments_expression, type_arguments_extent, the postfix loop; verified on the call type argument slice against tsc 7.1.2
+- **Problem:** (1) Type arguments that use a type form the type grammar does not read are Unsupported where tsc accepts them: `typeof a`, negative and bigint literal types (`f<-1>`, `f<1n>`), `unique symbol`, `import('m').T` and `asserts` predicates. (2) A tagged template after type arguments (`a<number>\`x\``), `new K<number>;` without an argument list, and an instantiation expression as a statement (`f<number>;`, `export default f<number>;`) are Unsupported. (3) When the speculative parse fails on a list that looks like type arguments, XTS reports Unsupported where tsc falls back to a comparison; the fallback is taken only where a structural scan finds no type-argument shape, and a scan that reaches its 4,000-token limit reports Unsupported, so an array or argument list of more than about 600 comparisons (`[a < b, c < d, ...]`) is Unsupported where it parsed before. (4) `(a as any) < b > (d)` prints `(a)(d)` where tsc drops the parentheses (the same paren elision as elsewhere). (5) `infer U` outside a conditional type's extends clause is accepted where tsc reports TS1338. (6) A call with type arguments is not decided by the checker: arity and untyped-call reports (TS2558, TS2347, TS2635) belong to the checker lane, and Check, link and bundle report Unsupported before they matter.
+- **Recommendation:** Extend the type grammar first (it serves annotations too), then add the tagged template and `new` forms, then the statement form once expression statements accept it. Leave (6) to the checker lane.
+- **Fix with:** none
+- **Effort:** S
