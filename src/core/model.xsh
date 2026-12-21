@@ -31,7 +31,14 @@ export enum SignatureType {
   ConditionalType(SignatureType, SignatureType, SignatureType, SignatureType),
   ThisType,
   LiteralTypeNode(LiteralType),
+  TemplateType(TemplateText, List[TemplateSpan]),
 }
+
+## Raw template segments include their delimiters. Cooked text excludes them.
+export type TemplateText = {raw: Str, cooked: Str}
+
+## A type substitution and the following template middle or tail.
+export type TemplateSpan = {target: SignatureType, literal: TemplateText}
 
 ## Type parameter bounds and defaults are independent.
 export type TypeParameter = {name: Str, constraint: SignatureType?, fallback: SignatureType?}

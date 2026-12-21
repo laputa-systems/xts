@@ -217,7 +217,38 @@ pure ambient_interface(state: scanner.Cursor, exported: Bool) -> ParsedInterface
 
 type ParsedType = {cursor: scanner.Cursor, target: model.SignatureType}
 
+pure template_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+  var s = state
+  var head = model.TemplateText(raw: "", cooked: "")
+  var target: model.SignatureType? = null
+  let spans = collect {
+    while s.diagnostics.is_empty() {
+      let cooked = scanner.cook_template(s, tagged: false)
+      let text = cooked.value
+      if text == null {
+        s.diagnostics += cooked.diagnostics
+        if s.diagnostics.is_empty() { s = reject(s, false) }
+        break
+      }
+      let literal = model.TemplateText(raw: s.text, cooked: text)
+      if target == null { head = literal } else { yield model.TemplateSpan(target, literal) }
+      if s.kind in [scanner.TemplateTail, scanner.NoSubstitutionTemplate] {
+        s = scanner.scan(s)
+        break
+      }
+      let part = signature_type(scanner.scan(s), depth + 1)
+      s = part.cursor
+      break unless s.diagnostics.is_empty()
+      if s.text != "}" { s = reject(s, false); break }
+      target = part.target
+      s = scanner.re_scan_template_token(s)
+    }
+  }
+  ParsedType(s, .TemplateType(head, spans))
+}
+
 pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+  return template_type(state, depth) when state.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]
   let literal = literal_type(state)
   return ParsedType(scanner.scan(state), .LiteralTypeNode(literal)) when literal != null
   if state.text == "{" {

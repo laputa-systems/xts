@@ -16,6 +16,21 @@ pure declaration_file(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(9), name: "legacy.d.ts", text:))
 }
 
+let template_alias = declaration_file(r"""type Key = `a\n${A | B}:${C}!`; type Fixed = `done`""")
+assert template_alias.diagnostics.is_empty() and template_alias.statements.len() == 2
+if let .TypeAlias(alias) = template_alias.statements[0].kind {
+  if let .TemplateType(head, spans) = alias.target {
+    assert head.raw == r"""`a\n${""" and head.cooked == "a\n"
+    assert spans.len() == 2 and spans[0].literal.cooked == ":" and spans[1].literal.cooked == "!"
+    assert spans[0].target == .UnionType([.NamedType(["A"], []), .NamedType(["B"], [])])
+    assert spans[1].target == .NamedType(["C"], [])
+  } else { exit 1 }
+} else { exit 1 }
+for text in [r"""`${}`""", r"""`${A""", r"""`${A}bad""", r"""`\xZZ`"""] {
+  let broken = declaration_file("type Good = true; type Bad = " + text)
+  assert ! broken.diagnostics.is_empty() and broken.statements.is_empty()
+}
+
 let literal_alias = declaration_file("type Flag = 'enabled' | 1 | false | null")
 assert literal_alias.diagnostics.is_empty()
 if let .TypeAlias(alias) = literal_alias.statements[0].kind {
