@@ -164,12 +164,15 @@ export type PropertyWrite = {receiver: Str, member: Str, value: AssignedLiteral}
 ## Binary operators admitted by the source expression parser.
 export enum BinaryOperator { LogicalOr, LogicalAnd, StrictEqual, NotEqual, StrictNotEqual, InstanceOf }
 
-## A shorthand property reads the binding with the same name.
+## A missing initializer denotes a shorthand property reading the same name.
+export type ObjectElement = {name: Str, initializer: ValueExpression?}
+
+## Nested expressions retain evaluation order through type erasure.
 export enum ValueExpression {
   ReadName(Str), AsExpression(ValueExpression, SignatureType), Negate(ValueExpression), TypeOfValue(ValueExpression),
   Scalar(LiteralType), PropertyAccess(ValueExpression, Str), ParenthesizedValue(ValueExpression),
   Binary(ValueExpression, BinaryOperator, ValueExpression), Write(PropertyWrite),
-  Shorthand(Str), ObjectProperty(Str, ValueExpression), Deferred(ValueExpression),
+  ObjectLiteral(List[ObjectElement]), Deferred(ValueExpression),
   Indexed(ValueExpression, ValueExpression), Construct(Str, List[ValueExpression]), Apply(ValueExpression, List[ValueExpression]),
 }
 

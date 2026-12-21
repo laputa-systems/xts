@@ -20,6 +20,10 @@ if (Bun.argv[3] === 'utilities') {
   console.log(String(module.value(17)));
 } else if (Bun.argv[3] === 'precedence') {
   console.log(JSON.stringify([module.differs(1, 1), module.differs(1, 2)]));
+} else if (Bun.argv[3] === 'objects') {
+  let calls = 0;
+  const result = module.default(42, () => ++calls);
+  console.log(JSON.stringify([Object.keys(result), result.value, result.first, result.nested.next, calls, result.later(), calls]));
 } else {
   throw new Error('unknown fixture');
 }

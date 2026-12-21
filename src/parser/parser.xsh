@@ -982,24 +982,37 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0) -> ParsedValue {
     s = inputs.cursor
   } else if s.text == "{" {
     s = expect(s, "{")
-    let key = s.text
-    s = name_token(s)
-    value = .Shorthand(key)
-    if s.text == ":" {
-      s = expect(s, ":")
-      let deferred = s.text == "(" and scanner.scan(s).text == ")"
-      if deferred {
-        s = expect(expect(s, "("), ")")
-        if s.newline { s = reject(s, false) }
-        s = expect(s, "=")
-        if s.start != s.previous_end { s = reject(s, false) }
-        s = expect(s, ">")
-        if s.text == "{" { s = reject(s, false) }
+    var prototype = false
+    let elements: List[model.ObjectElement] = collect {
+      while s.diagnostics.is_empty() and s.text != "}" {
+        let key = s.text
+        s = name_token(s)
+        if s.text == ":" {
+          if key == "__proto__" {
+            if prototype { s = reject(s, false); break }
+            prototype = true
+          }
+          s = expect(s, ":")
+          let deferred = s.text == "(" and scanner.scan(s).text == ")"
+          if deferred {
+            s = expect(expect(s, "("), ")")
+            if s.newline { s = reject(s, false) }
+            s = expect(s, "=")
+            if s.start != s.previous_end { s = reject(s, false) }
+            s = expect(s, ">")
+            if s.text == "{" { s = reject(s, false) }
+          }
+          let nested = expression(s, depth: depth + 1)
+          yield model.ObjectElement(key, if deferred { .Deferred(nested.value) } else { nested.value })
+          s = nested.cursor
+        } else {
+          yield model.ObjectElement(key, null)
+        }
+        break when s.text != ","
+        s = expect(s, ",")
       }
-      let nested = expression(s, depth: depth + 1)
-      value = .ObjectProperty(key, if deferred { .Deferred(nested.value) } else { nested.value })
-      s = nested.cursor
     }
+    value = .ObjectLiteral(elements)
     s = expect(s, "}")
   } else if s.text == "(" {
     let nested = expression(expect(s, "("), depth: depth + 1)

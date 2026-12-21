@@ -44,18 +44,21 @@ pure procedure_body(statements: List[model.BodyStatement]) -> Str {
 pure expression_names(value: model.ValueExpression) -> List[Str] {
   if let .ReadName(name) = value { return [name] }
   if let .AsExpression(inner, _) = value { return expression_names(inner) }
-  if let .Shorthand(name) = value { return [name] }
   if let .Negate(input) = value { return expression_names(input) }
   if let .TypeOfValue(input) = value { return expression_names(input) }
   if let .Binary(left, _, right) = value { return expression_names(left) + expression_names(right) }
   if let .PropertyAccess(receiver, _) = value { return expression_names(receiver) }
   if let .ParenthesizedValue(inner) = value { return expression_names(inner) }
   if let .Indexed(receiver, index) = value { return expression_names(receiver) + expression_names(index) }
-  if let .ObjectProperty(_, nested) = value { return expression_names(nested) }
   if let .Deferred(nested) = value { return expression_names(nested) }
   if let .Write(write) = value { return [write.receiver] }
   collect {
-    if let .Construct(name, arguments) = value {
+    if let .ObjectLiteral(elements) = value {
+      for element in elements {
+        let nested = element.initializer
+        if nested == null { yield element.name } else { yield @expression_names(nested) }
+      }
+    } else if let .Construct(name, arguments) = value {
       yield name
       for arg in arguments { yield @expression_names(arg) }
     } else if let .Apply(callee, arguments) = value {
@@ -180,12 +183,20 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
     }
     return Ok(expression_code(left)? + f" {token} " + expression_code(right)?)
   }
-  if let .Shorthand(name) = value { return Ok("{ " + name + " }") }
+  if let .ObjectLiteral(elements) = value {
+    return Ok("{}") when elements.is_empty()
+    let properties = collect {
+      for element in elements {
+        let nested = element.initializer
+        if nested == null { yield element.name } else { yield element.name + ": " + expression_code(nested)? }
+      }
+    }
+    return Ok("{ " + properties.join(", ") + " }")
+  }
   if let .Construct(name, arguments) = value {
     return Ok(f"new {name}(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
   }
   if let .Indexed(receiver, index) = value { return Ok(expression_code(receiver)? + "[" + expression_code(index)? + "]") }
-  if let .ObjectProperty(key, nested) = value { return Ok("{ " + f"{key}: " + expression_code(nested)? + " }") }
   if let .Deferred(nested) = value { return Ok("() => " + expression_code(nested)?) }
   if let .Apply(callee, arguments) = value {
     return Ok(expression_code(callee)? + "(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")

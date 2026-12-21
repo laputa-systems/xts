@@ -13,6 +13,7 @@ for item in [
   {name: "arrows", expected: "[{\"ok\":false,\"n\":0,\"list\":[]},41]\n", supported: true},
   {name: "asi", expected: "undefined\n", supported: false},
   {name: "precedence", expected: "[false,true]\n", supported: true},
+  {name: "objects", expected: "[[\"value\",\"first\",\"nested\",\"later\"],42,1,2,2,3,3]\n", supported: true},
 ] {
   let project = fp"tests/oracles/emit_runtime/{item.name}"
   let source = fp"{project}/main.ts"
@@ -33,4 +34,4 @@ for item in [
     print f"{item.name}: source verified; emit unsupported"
   }
 }
-print "emit runtime: 3 comparisons and 1 unsupported control"
+print "emit runtime: 4 comparisons and 1 unsupported control"

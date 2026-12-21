@@ -1,1 +1,1 @@
-{"diagnostics":[{"code":"unsupported","end":1743,"message":"Unsupported syntax","start":1742}],"file":"tests/external/mitt/src/index.ts","sha256":"1536a2dd71d64785d811076beee6d970583ca555dd34ce839face641a200054b","statements":0}
+{"diagnostics":[{"code":"unsupported","end":1994,"message":"Unsupported syntax","start":1993}],"file":"tests/external/mitt/src/index.ts","sha256":"1536a2dd71d64785d811076beee6d970583ca555dd34ce839face641a200054b","statements":0}

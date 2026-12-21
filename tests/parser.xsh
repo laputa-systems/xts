@@ -849,10 +849,24 @@ if let .Implementation(fn) = factory.kind {
     assert alias.target == .UnionType([.NamedType(["Handler"], [event]), .NamedType(["WildcardHandler"], [events])])
   } else { exit 1 }
   assert fn.body[1] == .Reassign("all", .Binary(.ReadName("all"), .LogicalOr, .Construct("Map", [])))
-  assert fn.body[2] == .ReturnValue(.Shorthand("all"))
+  assert fn.body[2] == .ReturnValue(.ObjectLiteral([model.ObjectElement("all", null)]))
 } else { exit 1 }
 let default_js = printer.emit(default_function, false)?
 assert default_js.code == "export default function mitt(all) { all = all || new Map(); return { all }; }"
+let object_module = parse("""
+import { key, source, empty, skipped } from './lib'
+export default function pair() {
+  return { key, empty: {}, nested: { first: source, second: () => key, }, }
+}
+""")
+let object_code = printer.emit(object_module, false)?.code
+assert "import { key }" in object_code and "import { source }" in object_code
+assert "import { empty }" not in object_code and "skipped" not in object_code
+assert "return { key, empty: {}, nested: { first: source, second: () => key } };" in object_code
+for bad_object in ["{,}", "{a,,b}", "{x:}", "{x y}", "{__proto__: a, __proto__: b}", "{x: () => { y }}"] {
+  let invalid = parse("export default function f() { return " + bad_object + " }")
+  assert !invalid.diagnostics.is_empty() and invalid.statements.is_empty()
+}
 assert printer.emit(default_function, true) is Err(.Unsupported)
 let alias_imports = parse("""
 import { Type, Fallback, unused } from './values'
