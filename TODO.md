@@ -72,3 +72,12 @@ Next: 12
 - **Recommendation:** Extend the type grammar first (it serves annotations too), then add the tagged template and `new` forms, then the statement form once expression statements accept it. Leave (6) to the checker lane.
 - **Fix with:** none
 - **Effort:** S
+
+### XTS-12 · P4 · Regular expression forms that the regular expression slice leaves Unsupported or different from tsc
+
+- **Area:** Parser
+- **Where:** src/parser/regexp.xsh validate, src/parser/parser.xsh primary expression; verified on the regular expression slice against tsc 7.1.2
+- **Problem:** (1) Patterns the validator does not decide are Unsupported where tsc accepts or diagnoses them: a character class under the `v` flag (nested classes, `--`, `&&`, `\q{}` strings, string properties), a group name written with an escape (`(?<\u0061>a)`) and a non-BMP character inside a class without the `u` flag (`/[😀-😁]/`). (2) The reports that depend on the compilation target (TS1501 for a flag newer than the target, and the named group and lookbehind target reports) are not made, because the parser knows no target; tsc's default target is esnext, so they matter only for a tsconfig with a lower target. (3) `/*/` is read as an unterminated comment and reports TS1010 where tsc reports TS1109 first, and `a / b / ;` is Unsupported where tsc reports TS1109 (both predate the slice). (4) Check, link and bundle report Unsupported for any file with a regular expression literal, because the checker lane does not type them. (5) Regular expressions inside the class and object forms XTS does not parse yet (an object `get` accessor, a tagged template) stay Unsupported at that form.
+- **Recommendation:** Port the `v`-mode set grammar (the tsrs `regexp.rs` class set parser) and the escaped group name next, then thread the compilation target to the validator when the project path owns a tsconfig target. Leave (4) to the checker lane.
+- **Fix with:** none
+- **Effort:** S
