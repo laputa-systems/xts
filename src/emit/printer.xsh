@@ -113,6 +113,23 @@ pure function_code(name: Str, signature: model.Signature, body: model.FunctionBo
   code + f"return {body.returned}; " + "}"
 }
 
+## Emit a setter after the caller has resolved its target and parameter names.
+export pure setter_code(name: Str, setter: model.Setter) -> Str {
+  let parameter = setter.parameter?.name ?? ""
+  let operator = match setter.operation {
+    model.Assign => "="
+    model.AddAssign => "+="
+    model.SubtractAssign => "-="
+  }
+  f"function {name}({parameter}) " + "{ " + f"{setter.target} {operator} {setter.value};" + " }"
+}
+
+## Emit a direct call with zero or one integer argument.
+export pure invocation(name: Str, argument: Int?) -> Str {
+  return f"{name}();" when argument == null
+  f"{name}({argument});"
+}
+
 ## Emit one line per statement. Linked modules omit their import/export syntax.
 export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var lines = []
@@ -145,6 +162,15 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       code = arrow_code(name, parameters, body)
     } else if let .ExportFunction(signature, body) = stmt.kind {
       code = function_code(name, signature, body)
+    } else if let .ExportLet(number) = stmt.kind {
+      return Err(Unsupported) when linked or name in ["eval", "arguments"]
+      code = f"export let {name} = {number};"
+    } else if let .ExportSetter(setter) = stmt.kind {
+      return Err(Unsupported) when linked
+      code = "export " + setter_code(name, setter)
+    } else if let .Invoke(argument) = stmt.kind {
+      return Err(Unsupported) when linked or file.source.name.ends_with(".d.ts")
+      code = invocation(name, argument)
     } else if let .ExportProcedure(statements) = stmt.kind {
       return Err(Unsupported) when linked
       code = f"export function {name}() " + procedure_body(statements)
