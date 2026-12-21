@@ -1,5 +1,6 @@
 ##! Contextual UTF-8 scanner for the declaration and call subset.
 use src.core.model
+use src.scanner.unicode
 
 const escapes: Map[Str] = {
   b: "\u{8}", t: "\t", n: "\n", v: "\u{b}", f: "\u{c}", r: "\r", "0": "\u{0}",
@@ -37,11 +38,9 @@ pure space_separator(c: Str) -> Bool {
 
 pure identifier_part(c: Str, initial: Bool) -> Bool {
   let n = c.ord() ?? -1
-  if ! initial and ((n >= 48 and n <= 57) or (n >= 768 and n <= 879) or n in [8204, 8205]) { return true }
+  return true when !initial and n >= 48 and n <= 57
   return n in [36, 95] or (n >= 65 and n <= 90) or (n >= 97 and n <= 122) when n < 128
-  (n >= 192 and n <= 687 and n not in [215, 247]) or
-    (n >= 913 and n <= 1013 and n != 930) or
-    (n >= 1040 and n <= 1103) or (n >= 19968 and n <= 40959)
+  unicode.identifier(n, initial)
 }
 
 pure line_break(c: Str) -> Bool {
@@ -359,14 +358,14 @@ pure identifier_escape(text: Str, i: Int) -> IdentifierEscape {
   }
   var hex = scan_hex_digits(text, start, width)
   if braced {
-    return invalid when text.byte_at(hex.end) != 125 or hex.digits == "" or hex.digits.byte_len() > 4
+    return invalid when text.byte_at(hex.end) != 125 or hex.digits == "" or hex.digits.byte_len() > 6
     hex.end += 1
   } else if hex.end != i + 6 {
     return invalid
   }
-  let padded = "0000".byte_slice(0, 4 - hex.digits.byte_len()) + hex.digits
-  guard let decoded = json.decode("\"\\u" + padded + "\"") else { return invalid }
-  IdentifierEscape(decoded.require(Str) ?? "", hex.end)
+  guard let point = ("0x" + hex.digits).parse_int() else { return invalid }
+  return invalid when point > 1114111
+  IdentifierEscape(decode_point(point) ?? "", hex.end)
 }
 
 pure scan_word(state: Cursor) -> Cursor {

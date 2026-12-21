@@ -60,6 +60,19 @@ assert scan("\"a\\\r\nb\"").diagnostics == []
 assert scan("😀").end == 4
 assert scan("\u{feff}变量").start == 3
 assert scan("x\u{301}").end == 3
+for name in ["𐐀x", "हिन्दी", "日本語", "العربية", "℘", "x·y", "a\u{200c}\u{200d}", "\u{2ebf0}", "\u{323af}"] {
+  let token = scan(name + ";")
+  assert token.kind == .Word and token.text == name and token.end == name.byte_len()
+}
+assert scan("\\u{10400}x\\u00B7").text == "𐐀x·"
+for part in ["·", "\u{200c}", "\u{301}", "\u{e01ef}"] {
+  assert scan(part).kind != .Word
+  assert scan("x" + part).text == "x" + part
+}
+for excluded in ["\u{378}", "\u{3f6}", "\u{323b0}", "\u{e01f0}", "😀"] {
+  assert scan(excluded).kind != .Word
+  assert scan("x" + excluded).text == "x"
+}
 assert scan("a\\u00E9").text == "aé"
 let mixed = scan(" \t\u{b}\u{c}$A0z_β\\u0031x9+")
 assert mixed.text == "$A0z_β1x9" and ! mixed.newline
