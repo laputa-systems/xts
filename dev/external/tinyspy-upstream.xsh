@@ -48,6 +48,7 @@ let tsc_emit = [
   Recorded(name: "test/mod/mod.test.js", sha256: "f96dfa6b00641d003401173fe3819820e2e5f2a762a7f79bea59531f16876b81"),
   Recorded(name: "test/mod/other.js", sha256: "90a29b0fab3de4b3596cec532d393434e75a66af4764b04c84ea08b34c42e9ea"),
 ]
+const behaviour_output = "pkg\nb\nindex 5 0\n1\n[[\"aliased\",7],[\"bump\",\"function\"],[\"count\",1]]\n"
 const sources = ["src/index.ts", "src/constants.ts", "src/internal.ts", "src/restoreAll.ts", "src/spy.ts", "src/spyOn.ts", "src/utils.ts", "test/class.test.ts", "test/index.test.ts", "test/mod/mod.test.ts", "test/mod/mod.ts", "test/mod/other.ts"]
 for file in upstream {
   guard hash.sha256(fp"tests/external/tinyspy/{file.name}")?.hex() == file.sha256 else {
@@ -164,6 +165,38 @@ for subject in subjects {
   }
   print f"tests: 40 upstream tests (class.test, index.test, mod.test; 1 todo) pass against the XTS {subject.label} under Node with vitest 1.6.1 and under Bun, which runs the vitest imports as bun:test"
 }
+
+for directory in ["linked/src", "linked/node_modules/pkg", "linked-bundle"] { fp"{root}/{directory}".mkdir() }
+workspace.write(p"linked/node_modules/pkg/package.json", "{\"type\": \"module\", \"main\": \"index.js\"}\n")
+workspace.write(p"linked/node_modules/pkg/index.js", "console.log('pkg');\nexport const w = 5;\n")
+workspace.write(p"linked/src/a.ts", "import { w } from 'pkg';\nexport function read() { return w; }\n")
+workspace.write(p"linked/src/b.ts", "export let count = 0;\nexport function bump() { count++; }\nconsole.log('b');\n")
+workspace.write(p"linked/src/index.ts", "import { read } from './a';\nimport { count, bump } from './b';\nconst inner = 7;\nconsole.log('index', read(), count);\nbump();\nconsole.log(count);\nexport { inner as aliased, count, bump };\n")
+workspace.write(p"linked/package.json", "{\"type\": \"module\"}\n")
+workspace.write(p"values.mjs", "import { pathToFileURL } from 'node:url';\nconst loaded = await import(pathToFileURL(process.argv[2]).href);\nconsole.log(JSON.stringify(Object.entries(loaded).map(([name, value]) => [name, typeof value === 'function' ? 'function' : value]).sort()));\n")
+let separate = run.capture --text xsh src/xts.xsh -- transpile fp"{root}/linked" fp"{root}/linked-out" src/index.ts src/a.ts src/b.ts
+let joined = run.capture --text xsh src/xts.xsh -- bundle-library fp"{root}/linked" src/index.ts fp"{root}/linked-bundle/index.mjs"
+workspace.write(p"linked-out/package.json", "{\"type\": \"module\"}\n")
+let separate_linked = run.capture --text ln -s fp"{root}/linked/node_modules" fp"{root}/linked-out/node_modules"
+let joined_linked = run.capture --text ln -s fp"{root}/linked/node_modules" fp"{root}/linked-bundle/node_modules"
+guard separate.status.ok and joined.status.ok and separate_linked.status.ok and joined_linked.status.ok else {
+  print "behaviour: the pkg, a, b and index fixture does not emit and bundle"
+  print $separate.stdout
+  print $joined.stdout
+  workspace.close()
+  exit 1
+}
+for path in [fp"{root}/linked-out/src/index.js", fp"{root}/linked-bundle/index.mjs"] {
+  let behaviour = run.capture --text --timeout=60s $node fp"{root}/values.mjs" $path
+  guard behaviour.status.ok and behaviour.stdout == behaviour_output else {
+    print f"behaviour: {path} does not print what the separate modules print"
+    print $behaviour.stdout
+    print $behaviour.stderr
+    workspace.close()
+    exit 1
+  }
+}
+print "behaviour: a bundle of three modules with a package import, a live binding, an aliased export and module side effects prints and exports what the separately emitted modules do under Node"
 
 let mutations = [
   Mutation(subject: "emit", file: "src/internal.js", from: "state.callCount++;", to: "state.callCount += 2;"),

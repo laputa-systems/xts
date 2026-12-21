@@ -30,6 +30,29 @@ pure clause_kind(kind: model.Kind) -> Bool {
   reference_kind(kind) or kind == .LocalExport or kind is .TypeOnly(_) or kind == .ModuleMarker
 }
 
+pure inert(kind: model.Kind) -> Bool {
+  return true when clause_kind(kind) or kind is .ExportFunction(_, _) or kind is .Implementation(_) or kind is .Overload(_) or kind is .TypeAlias(_) or kind is .Interface(_) or kind is .Generic(_) or kind is .AmbientInterface(_) or kind is .GenericInterface(_) or kind is .TemplateInterface(_)
+  if let .ModuleStatement(_, inner) = kind { return inner is .LocalFunction(_) or inner is .LocalType(_, _) or inner is .LocalInterface(_, _) or inner is .EmptyStatement }
+  false
+}
+
+pure runs_code(file: model.Parsed) -> Bool {
+  for stmt in file.statements { return true unless inert(stmt.kind) }
+  false
+}
+
+pure imports_package(file: model.Parsed, free: Set[Str]) -> Bool {
+  for stmt in file.statements {
+    continue unless reference_kind(stmt.kind) and !relative(stmt.specifier)
+    if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport {
+      return true when stmt.name in free
+    } else {
+      return true
+    }
+  }
+  false
+}
+
 pure discover(files: Map[Str], entry: Str) -> Map[model.Parsed] {
   var sources: Map[model.Parsed] = {}
   var pending = [entry]
@@ -214,12 +237,21 @@ export pure link(files: Map[Str], entry: Str) -> Linked {
       owners[declared] = name
     }
   }
+  var ran = false
   for name in walk.order {
+    let file = sources[name]
+    return stopped(f"{name} has a top-level await, which the modules beside it do not wait for") when file.module_await and name != entry
+    return stopped(f"{name} imports a package after an earlier module has run code, and the bundle imports packages first") when ran and imports_package(file, frees[name])
+    ran = true when runs_code(file)
     for read in frees[name] {
+      if read in modules[name].bound {
+        let target = modules[name].bound[read]
+        return stopped(f"{name} reads {read}, which {target.module} declares as {target.local}") unless target.local == read
+        continue
+      }
       let holder = owners.get(read) ?? name
       continue when holder == name
-      guard let target = modules[name].bound.get(read) else { return stopped(f"{name} reads {read}, which {holder} declares and {name} does not import") }
-      return stopped(f"{name} reads {read} through a binding the linker cannot follow") unless target.module == holder and target.local == read
+      return stopped(f"{name} reads {read}, which {holder} declares and {name} does not import")
     }
   }
   var imports = []
