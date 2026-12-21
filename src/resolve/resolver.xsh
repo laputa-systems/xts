@@ -337,6 +337,26 @@ pure relative_candidate(importer: Str, specifier: Str) -> Str {
   f"{prefix}{relative}.ts"
 }
 
+pure target_candidates(candidate: Str, mode: ResolutionMode) -> List[Str] {
+  return [candidate] unless mode == .TypesImport or mode == .TypesRequire
+  var suffixes = []
+  var extension = ""
+  if candidate.ends_with(".mjs") {
+    extension = ".mjs"
+    suffixes = [".mts", ".d.mts", ".mjs"]
+  } else if candidate.ends_with(".cjs") {
+    extension = ".cjs"
+    suffixes = [".cts", ".d.cts", ".cjs"]
+  } else if candidate.ends_with(".js") {
+    extension = ".js"
+    suffixes = [".ts", ".tsx", ".d.ts", ".js", ".jsx"]
+  } else {
+    return [candidate]
+  }
+  let stem = candidate.byte_slice(0, candidate.byte_len() - extension.byte_len())
+  collect { for suffix in suffixes { yield f"{stem}{suffix}" } }
+}
+
 ## File contents and ordered filesystem probes for a single project snapshot.
 export type Snapshot = {files: Map[Str], probes: List[Str]}
 
@@ -389,15 +409,17 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot, mode
         if selected.status == Found and selected.name.starts_with("./") {
           let name = selected.name[2..]
           if safe(name) and "%" not in name and "*" not in name {
-            candidate = f"{prefix}{name}"
-            if candidate not in seen {
-              seen = seen.add(candidate)
-              yield candidate
-              let relative = fp"{candidate}".require(RelPath)?
-              if rooted.exists(relative, follow_symlinks: false) {
-                let contents = rooted.read_regular(relative, max_bytes: 16777216)?
-                files[candidate] = contents.data as Str
+            for path in target_candidates(f"{prefix}{name}", mode) {
+              if path not in seen {
+                seen = seen.add(path)
+                yield path
+                let relative = fp"{path}".require(RelPath)?
+                if rooted.exists(relative, follow_symlinks: false) {
+                  let contents = rooted.read_regular(relative, max_bytes: 16777216)?
+                  files[path] = contents.data as Str
+                }
               }
+              break when path in files
             }
           }
         }
@@ -459,7 +481,10 @@ export pure resolve(files: Map[Str], importer: Str, specifier: Str, mode: Resolu
     candidate = f"{prefix}{relative}"
   }
 
-  trace += [candidate]
-  return Resolution(name: candidate, trace:, status: Found) when candidate in files
+  let candidates = if specifier.starts_with("./") { [candidate] } else { target_candidates(candidate, mode) }
+  for path in candidates {
+    trace += [path]
+    return Resolution(name: path, trace:, status: Found) when path in files
+  }
   Resolution(name: "", trace:, status: Missing)
 }
