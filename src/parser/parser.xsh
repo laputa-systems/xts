@@ -129,7 +129,9 @@ pure source_interface(state: scanner.Cursor, exported: Bool, name: Str, annotati
   let properties = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
       let field = s.text
-      let target = reference(expect(name_token(s), ":"))
+      s = name_token(s)
+      return ambient_interface(state, exported) when annotation == "" and s.text == "?"
+      let target = reference(expect(s, ":"))
       yield model.Property(field, target.ref)
       s = target.cursor
       if s.text in [";", ","] and s.diagnostics.is_empty() {

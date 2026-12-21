@@ -295,7 +295,9 @@ for invalid in ["extends {}", "extends A,,B {}", "{ x?: }", "{ [k: string: numbe
   let bad_env = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad " + invalid))
   assert bad_env.statements.is_empty() and bad_env.diagnostics[0].category == .Unsupported
 }
-assert ! parse("interface Env { optional?: string }").diagnostics.is_empty()
+let optional_source = parse("interface Env { optional?: string }")
+assert optional_source.diagnostics.is_empty() and optional_source.statements[0].kind is .AmbientInterface(_)
+assert ! parse("interface Env { optional?: }").diagnostics.is_empty()
 let globals_text = p"tests/globals.d.ts".read_text()?
 let globals = declaration_file(globals_text)
 assert globals.diagnostics.is_empty() and globals.statements.len() == 10

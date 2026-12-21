@@ -88,7 +88,7 @@ pure detail(arena: edits.Arena, source: Int, target: Int) -> Explanation? {
         return null when pair in seen
         seen += [pair]
         guard let names = field_names.get(labels[right]) else { return null }
-        let missing = [name for name in names if name not in actual]
+        let missing = [name for name in names if name not in actual and ! (nodes[required[name]] is .Optional(_))]
         if ! missing.is_empty() {
           let cause = missing_properties(labels[left], labels[right], missing)
           return cause when path.is_empty()
@@ -97,8 +97,9 @@ pure detail(arena: edits.Arena, source: Int, target: Int) -> Explanation? {
         }
         var changed = false
         for name in names {
-          guard let from = actual.get(name) else { return null }
-          guard let to = required.get(name) else { return null }
+          continue unless name in actual
+          let from = relations.read_type(nodes, actual[name])
+          let to = relations.read_type(nodes, required[name])
           continue when f"{from}:{to}" in seen or relations.assignable(nodes, from, to)
           path += [name]
           left = from
@@ -119,7 +120,13 @@ pure detail(arena: edits.Arena, source: Int, target: Int) -> Explanation? {
   let access = path.join(".")
   var context = f"Types of property '{access}' are incompatible."
   if path.len() > 1 { context = f"The types of '{access}' are incompatible between these types." }
-  if reason == "" { reason = mismatch(labels[left], labels[right]) }
+  if reason == "" {
+    reason = mismatch(labels[left], labels[right])
+    if nodes[left] is .Union(_) {
+      guard let cause = detail(arena, left, right) else { return null }
+      reason = cause.message.replace("\n", with: "\n    ")
+    }
+  }
   Explanation(code: "TS2322", message: message + "\n  " + context + "\n    " + reason)
 }
 
@@ -175,7 +182,7 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
           ids[label] = index
           field_names[label] = [member.name for member in fields.properties]
         }
-      } else if stmt.kind is .Interface(_) {
+      } else if stmt.kind is .Interface(_) or stmt.kind is .AmbientInterface(_) {
         return Err(unsupported(file, stmt.span, "Duplicate type")) when stmt.name in ids
         ids[stmt.name] = nodes.len()
         labels += [stmt.name]
@@ -184,7 +191,51 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
     }
   }
 
+  var undefined_index = -1
+  var optional_types: Map[Int] = {}
   for stmt in interfaces {
+    if let .AmbientInterface(shape) = stmt.kind {
+      var members: Map[Int] = {}
+      var required = false
+      let names = collect {
+        for element in shape.members {
+          var optional = false
+          let member = match element {
+            model.RequiredProperty(field) => { required = true; field }
+            model.OptionalProperty(field) => { optional = true; field }
+            else => { return Err(unsupported(file, stmt.span, "Unsupported interface member")) }
+          }
+          guard let index = ids.get(type_name(member.target)) else {
+            return Err(unsupported(file, stmt.span, "Unknown property type"))
+          }
+          return Err(unsupported(file, stmt.span, "Duplicate member")) when member.name in members
+          if optional {
+            return Err(unsupported(file, stmt.span, "Unsupported optional type")) when index > 2
+            if undefined_index < 0 {
+              undefined_index = nodes.len()
+              nodes += [.Undefined]
+              labels += ["undefined"]
+            }
+            if member.target.name not in optional_types {
+              let value = nodes.len()
+              optional_types[member.target.name] = value + 1
+              nodes += [.Union([index, undefined_index]), .Optional(value)]
+              let label = labels[index] + " | undefined"
+              labels += [label, label]
+            }
+            members[member.name] = optional_types[member.target.name]
+          } else {
+            members[member.name] = index
+          }
+          yield member.name
+        }
+      }
+      if ! required or ! shape.bases.is_empty() {
+        return Err(unsupported(file, stmt.span, "Unsupported weak or derived interface"))
+      }
+      field_names[stmt.name] = names
+      nodes[ids[stmt.name]] = .Object(members)
+    }
     if let .Interface(shape) = stmt.kind {
       var members: Map[Int] = {}
       let names = collect {
@@ -364,7 +415,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         return unsupported(file, span, "Unsupported function declaration")
       }
       imports += [name]
-    } else if stmt.kind is .Generic(_) or stmt.kind is .Interface(_) {
+    } else if stmt.kind is .Generic(_) or stmt.kind is .Interface(_) or stmt.kind is .AmbientInterface(_) {
       continue
     } else if stmt.kind is .Ambient(_) {
       if name in locals or name in imports { return unsupported(file, span, "Duplicate binding") }
@@ -391,7 +442,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
               guard let index = properties.get(member) else {
                 return unsupported(file, span, "Unknown property")
               }
-              argument = index
+              argument = relations.read_type(nodes, index)
             } else {
               return unsupported(file, span, "Expected object")
             }

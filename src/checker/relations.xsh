@@ -2,14 +2,22 @@
 ## Number of children per assignment page.
 export const fanout = 16
 
-## Interned primitive identities, required properties and normalized union constituents.
-export enum Node { Number, Text, Boolean, Object(Map[Int]), Union(List[Int]) }
+## Optional marks an omissible property and points to its read type including undefined.
+export enum Node { Number, Text, Boolean, Undefined, Object(Map[Int]), Union(List[Int]), Optional(Int) }
+
+## Compare the value read from a property independently of its presence.
+export pure read_type(nodes: List[Node], slot: Int) -> Int {
+  if let Optional(value) = nodes[slot] { return value }
+  slot
+}
 
 type Pair = {source: Int, target: Int}
 
 pure related(nodes: List[Node], source: Int, target: Int, active: List[Pair]) -> Bool {
   return false when source < 0 or target < 0 or source >= nodes.len() or target >= nodes.len()
   return true when source == target
+  if let Optional(value) = nodes[source] { return related(nodes, value, target, active) }
+  if let Optional(value) = nodes[target] { return related(nodes, source, value, active) }
   if let Union(parts) = nodes[source] {
     for part in parts {
       return false unless related(nodes, part, target, active)
@@ -30,7 +38,7 @@ pure related(nodes: List[Node], source: Int, target: Int, active: List[Pair]) ->
       for {key, value} in required {
         if let Ok(member) = properties.get(key) {
           return false unless related(nodes, member, value, stack)
-        } else { return false }
+        } else if value < 0 or value >= nodes.len() or ! (nodes[value] is Optional(_)) { return false }
       }
       return true
     }

@@ -59,8 +59,9 @@ pure reverse_edges(nodes: List[relations.Node]) -> Map[List[Int]] {
     var edges = []
     if let .Object(properties) = nodes[index] { edges = properties.values() }
     if let .Union(parts) = nodes[index] { edges = parts }
+    if let .Optional(read) = nodes[index] { edges = [read] }
     for child in edges {
-      continue unless nodes[child] is .Object(_) or nodes[child] is .Union(_)
+      continue unless nodes[child] is .Object(_) or nodes[child] is .Union(_) or nodes[child] is .Optional(_)
       let key = f"{child}"
       parents[key] = [@parents.get(key) ?? [], index]
     }

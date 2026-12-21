@@ -15,6 +15,24 @@ var explicit: Map[Str] = {
 }
 let clean = program.recheck(explicit, program.empty_snapshot())?
 assert clean.diagnostics.is_empty()
+var optional: Map[Str] = {"main.ts": """
+interface Short { id: number }
+interface Item { note?: string; id: number }
+declare const short: Short;
+const item: Item = short;
+const text: string = item.note;
+"""}
+let read = program.recheck(optional, program.empty_snapshot())?
+assert read.diagnostics.len() == 1 and read.diagnostics[0].code == "TS2322"
+assert read.diagnostics[0].message == "Type 'string | undefined' is not assignable to type 'string'.\n  Type 'undefined' is not assignable to type 'string'."
+assert program.compile(optional, .Emit).diagnostics.is_empty()
+var required = optional
+required["main.ts"] = optional["main.ts"].replace("note?", with: "note")
+let promoted = program.recheck(required, read.snapshot)?
+assert promoted.diagnostics == program.compile(required, .Check).diagnostics
+assert promoted.diagnostics.len() == 1 and promoted.diagnostics[0].code == "TS2741"
+assert program.recheck(optional, promoted.snapshot)?.diagnostics == read.diagnostics
+assert program.recheck(optional, read.snapshot)?.hits == 2
 var changed_export = explicit
 changed_export["values.ts"] = "export const count: string = 'one';"
 let rebound_export = program.recheck(changed_export, clean.snapshot)?
