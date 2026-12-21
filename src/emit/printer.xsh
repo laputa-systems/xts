@@ -393,6 +393,18 @@ pure assignment_token(operator: model.AssignmentOperator) -> Str {
   }
 }
 
+pure number_text(raw: Str) -> Result[Str, Failure] {
+  let bigint = raw.ends_with("n")
+  let prefixed = raw.byte_len() > 1 and raw.byte_at(0) == 48 and (raw.byte_at(1) ?? -1) in [66, 79, 88, 98, 111, 120]
+  return Err(Unsupported) when bigint and prefixed
+  return Ok(raw) unless "_" in raw
+  let digits = if bigint { raw.byte_slice(0, raw.byte_len() - 1) } else { raw }
+  return Err(Unsupported) unless rx"^[0-9_]+$".matches(digits)
+  let plain = digits.replace("_", with: "")
+  return Err(Unsupported) when !bigint and plain.byte_len() > 15
+  Ok(if bigint { plain + "n" } else { plain })
+}
+
 pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .ReadName(name) = value { return Ok(name) }
   if let .AsExpression(inner, _) = value { return expression_code(inner) }
@@ -416,7 +428,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .Scalar(literal) = value {
     let code = match literal {
       model.StringLiteral(raw) => raw
-      model.NumberLiteral(raw) => raw
+      model.NumberLiteral(raw) => number_text(raw)?
       model.BooleanLiteral(flag) => f"{flag}"
       model.NullLiteral => "null"
     }
