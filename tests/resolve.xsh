@@ -506,4 +506,45 @@ assert array_snapshot.probes == array_type.trace
 array_fixture.write(p"node_modules/pkg/missing.ts", "later")
 assert resolver.extend(array_fixture.host_path()?, array_requests, array_snapshot, mode: .TypesImport)? == array_snapshot
 array_fixture.close()
+let invalidate_fixture = fs.tempdir()?
+invalidate_fixture.mkdir(p"node_modules/pkg", parents: true)
+invalidate_fixture.write(p"node_modules/pkg/package.json", """{"exports":{".":"./first.ts"}}""")
+invalidate_fixture.write(p"node_modules/pkg/first.ts", "first")
+invalidate_fixture.write(p"keep.ts", "before")
+let invalidate_requests = [
+  resolver.Request(importer: "main.ts", specifier: "pkg"),
+  resolver.Request(importer: "main.ts", specifier: "./later"),
+  resolver.Request(importer: "main.ts", specifier: "./keep"),
+]
+let old_snapshot = resolver.siblings(invalidate_fixture.host_path()?, invalidate_requests)?
+invalidate_fixture.write(p"node_modules/pkg/package.json", """{"exports":{".":"./second.ts"}}""")
+invalidate_fixture.write(p"node_modules/pkg/second.ts", "second")
+invalidate_fixture.write(p"later.ts", "later")
+invalidate_fixture.write(p"keep.ts", "after")
+let invalidated = resolver.invalidate(old_snapshot, ["node_modules/pkg/package.json", "later.ts"])
+assert old_snapshot.files.get("node_modules/pkg/package.json")? == """{"exports":{".":"./first.ts"}}"""
+assert resolver.invalidate(old_snapshot, ["unseen", "unseen"]) == old_snapshot
+let refreshed = resolver.extend(invalidate_fixture.host_path()?, invalidate_requests, invalidated)?
+assert refreshed.files.get("keep.ts")? == "before"
+assert refreshed.files.get("later.ts")? == "later"
+assert refreshed.files.get("node_modules/pkg/second.ts")? == "second"
+let reloaded = resolver.siblings(invalidate_fixture.host_path()?, invalidate_requests)?
+var refreshed_files = refreshed.files
+var reloaded_files = reloaded.files
+refreshed_files["tsconfig.json"] = config
+reloaded_files["tsconfig.json"] = config
+assert resolver.resolve(refreshed_files, "main.ts", "pkg") == resolver.resolve(reloaded_files, "main.ts", "pkg")
+assert resolver.resolve(refreshed_files, "main.ts", "./later") == resolver.resolve(reloaded_files, "main.ts", "./later")
+let keep_refreshed = resolver.extend(invalidate_fixture.host_path()?, invalidate_requests, resolver.invalidate(refreshed, ["keep.ts"]))?
+assert keep_refreshed.files.get("keep.ts")? == "after"
+fp"{invalidate_fixture.host_path()?}/node_modules/pkg/second.ts".remove()
+let deleted = resolver.extend(invalidate_fixture.host_path()?, invalidate_requests, resolver.invalidate(keep_refreshed, ["node_modules/pkg/second.ts"]))?
+let deleted_fresh = resolver.siblings(invalidate_fixture.host_path()?, invalidate_requests)?
+var deleted_files = deleted.files
+var deleted_fresh_files = deleted_fresh.files
+deleted_files["tsconfig.json"] = config
+deleted_fresh_files["tsconfig.json"] = config
+assert resolver.resolve(deleted_files, "main.ts", "pkg").status == .Missing
+assert resolver.resolve(deleted_files, "main.ts", "pkg") == resolver.resolve(deleted_fresh_files, "main.ts", "pkg")
+invalidate_fixture.close()
 print "resolve tests passed"

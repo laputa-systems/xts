@@ -439,6 +439,18 @@ pure relative_candidates(candidate: Str, mode: ResolutionMode) -> List[Str] {
 ## File contents and ordered filesystem probes for a single project snapshot.
 export type Snapshot = {files: Map[Str], probes: List[Str]}
 
+## Forget exact changed paths before extending a snapshot with fresh filesystem reads.
+export pure invalidate(snapshot: Snapshot, paths: List[Str]) -> Snapshot {
+  var files = snapshot.files
+  var invalid: Set[Str] = set.empty()
+  for path in paths {
+    invalid = invalid.add(path)
+    files = files.remove(path)
+  }
+  let probes = [path for path in snapshot.probes if path not in invalid]
+  Snapshot(files:, probes:)
+}
+
 ## Probe each supported path at most once, including misses. Never reuse misses across snapshots.
 export proc siblings(root: Path, requests: List[Request], mode: ResolutionMode = .Import) [fs, error] -> Result[Snapshot, Error] {
   extend(root, requests, Snapshot({}, []), mode:)?
