@@ -519,6 +519,12 @@ export pure scan(state: Cursor) -> Cursor {
   let text = state.source.text
   var start = state.end
   var newline = false
+  if start == 0 and text.byte_at(0) == 35 and text.byte_at(1) == 33 {
+    start = 2
+    while start < text.byte_len() and ! line_break(scalar(text, start)) {
+      start += scalar(text, start).byte_len()
+    }
+  }
   while start < text.byte_len() {
     let space = text.byte_at(start) ?? -1
     if space == 32 {
@@ -557,6 +563,11 @@ export pure scan(state: Cursor) -> Cursor {
   } else if b < 0 {
     s.kind = .End
     end = start
+  } else if b == 35 and text.byte_at(start + 1) == 33 {
+    s.kind = .Punctuation
+    s.end = start + 2
+    s.text = "#!"
+    return problem(s, "TS18026", "'#!' can only be used at the start of a file.")
   } else if b >= 128 or b == 92 {
     s.end = start
     s.text = ""
