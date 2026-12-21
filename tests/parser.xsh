@@ -75,6 +75,36 @@ for body in [
   let invalid = parse("export function run() { " + body + " }")
   assert invalid.statements.is_empty() and !invalid.diagnostics.is_empty(), body
 }
+let construction = parse("export let table = new ns.Map<string, Set<api.Item[]>>()")
+assert construction.diagnostics.is_empty() and construction.statements.len() == 1
+let item_type = model.NamedType(["api", "Item"], [])
+assert construction.statements[0].kind == model.ExportConstruction(["ns", "Map"], [
+  .NamedType(["string"], []), .NamedType(["Set"], [.ArrayType(item_type)]),
+])
+assert construction.statements[0].span == model.Span(start: 0, end: construction.source.text.byte_len())
+assert printer.emit(construction, false)?.code == "export let table = new ns.Map();"
+assert printer.emit(construction, true) is Err(.Unsupported)
+assert printer.emit(parse("export let table = new Map()"), false)?.code == "export let table = new Map();"
+for invalid in [
+  "Set<>()", "Set<T()", "Set<T>(value)", "Set<T>", "Set?.()", "void()", "a..B()", "Set<T>().clear()",
+] {
+  let failed = parse(f"export let items = new {invalid}")
+  assert failed.statements.is_empty() and !failed.diagnostics.is_empty(), invalid
+}
+assert !declaration_file("export let items = new Set<number>()").diagnostics.is_empty()
+let constructors: Map[Str] = {
+  "main.ts": "export let spies = new Set<SpyImpl>()\nexport let cache = new Map<string, SpyImpl>()",
+  "tsconfig.json": p"tests/project/tsconfig.json".read_text()?,
+  "ambient.d.ts": p"tests/project/ambient.d.ts".read_text()?,
+}
+let erased = program.compile(constructors, .Emit)
+assert erased.diagnostics.is_empty() and erased.artifacts.len() == 1
+assert erased.artifacts[0].output.code == "export let spies = new Set();\nexport let cache = new Map();"
+assert erased.artifacts[0].output.mappings == "AAAA;AACA"
+for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+  let rejected = program.compile(constructors, operation)
+  assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
+}
 let tiny = p"tests/external/tinyspy/src/constants.ts".read_text()?
 let project: Map[Str] = {"main.ts": tiny, "tsconfig.json": p"tests/project/tsconfig.json".read_text()?, "ambient.d.ts": ""}
 assert program.compile(project, .Emit).artifacts[0].output.code == "export const S = Symbol.for('tinyspy:spy');"
