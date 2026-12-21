@@ -228,7 +228,7 @@ export enum ValueExpression {
   Ternary(ValueExpression, ValueExpression, ValueExpression), NewTarget, TemplateValue(TemplateText, List[TemplateValueSpan]),
   Unary(UnaryOperator, ValueExpression), PrefixUpdate(UpdateOperator, ValueExpression), Sequence(ValueExpression, ValueExpression),
   OptionalAccess(ValueExpression, Str), OptionalIndex(ValueExpression, ValueExpression), OptionalCall(ValueExpression, List[ValueExpression]),
-  SpreadValue(ValueExpression), AwaitValue(ValueExpression),
+  SpreadValue(ValueExpression), AwaitValue(ValueExpression), RegularExpression(Str),
 }
 
 ## Function bodies preserve evaluation order through the final return.
