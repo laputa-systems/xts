@@ -2,6 +2,9 @@
 ## Resolution outcome.
 export enum ResolutionStatus { Found, Missing, Unsupported }
 
+## Active import or require conditions, optionally including TypeScript types.
+export enum ResolutionMode { Import, Require, TypesImport, TypesRequire }
+
 ## Resolved path and ordered candidate probes.
 export type Resolution = {name: Str, trace: List[Str], status: ResolutionStatus}
 
@@ -176,7 +179,7 @@ pure config_ok(text: Str) -> Bool {
   fields.len() == 1 and options.len() == 2 and config.compilerOptions.moduleResolution == "bundler" and config.compilerOptions.noLib
 }
 
-pure target(text: Str, section: Str, key: Str) -> Target {
+pure target(text: Str, section: Str, key: Str, mode: ResolutionMode) -> Target {
   if section == "imports" {
     return Target("", Unsupported) when key == "#" or key.starts_with("#/") or "*" in key or "%" in key or ! safe(key)
   }
@@ -189,7 +192,7 @@ pure target(text: Str, section: Str, key: Str) -> Target {
   return Target("", Unsupported) when section_span.end == 0
   if section == "exports" and char(normalized, section_span.start) == "\"" {
     return Target("", Missing) unless key == "."
-    return select_target(normalized, section_span)
+    return select_target(normalized, section_span, mode)
   }
   guard let entries = (fields.get(section) ?? null).require(Map[Any]) else { return Target("", Unsupported) }
   if section == "exports" {
@@ -201,14 +204,14 @@ pure target(text: Str, section: Str, key: Str) -> Target {
     return Target("", Unsupported) when conditions and subpaths
     if conditions {
       return Target("", Missing) unless key == "."
-      return select_target(normalized, section_span)
+      return select_target(normalized, section_span, mode)
     }
   }
-  return pattern_target(normalized, section_span, entries, key) when key not in entries
-  select_target(normalized, field(normalized, section_span, key))
+  return pattern_target(normalized, section_span, entries, key, mode) when key not in entries
+  select_target(normalized, field(normalized, section_span, key), mode)
 }
 
-pure pattern_target(text: Str, section: Span, entries: Map[Any], key: Str) -> Target {
+pure pattern_target(text: Str, section: Span, entries: Map[Any], key: Str, mode: ResolutionMode) -> Target {
   return Target("", Unsupported) unless unique_fields(text, section)
   var best = ""
   var best_prefix = 0
@@ -227,12 +230,12 @@ pure pattern_target(text: Str, section: Span, entries: Map[Any], key: Str) -> Ta
     }
   }
   return Target("", Missing) when best == ""
-  let result = select_target(text, field(text, section, best))
+  let result = select_target(text, field(text, section, best), mode)
   return result unless result.status == Found
   Target(result.name.replace("*", with: matched), Found)
 }
 
-pure select_target(normalized: Str, entry_span: Span) -> Target {
+pure select_target(normalized: Str, entry_span: Span, mode: ResolutionMode) -> Target {
   return Target("", Unsupported) when entry_span.end == 0
   if char(normalized, entry_span.start) == "\"" {
     guard let value = json.decode(normalized.byte_slice(entry_span.start, entry_span.end - entry_span.start)) else {
@@ -251,8 +254,10 @@ pure select_target(normalized: Str, entry_span: Span) -> Target {
     let end_value = value_end(normalized, start)
     guard let key_value = json.decode(raw_key) else { return Target("", Unsupported) }
     guard let condition = key_value.require(Str) else { return Target("", Unsupported) }
-    if condition in ["import", "default"] {
-      let result = select_target(normalized, Span(start:, end: end_value))
+    let import_mode = mode == .Import or mode == .TypesImport
+    let types_mode = mode == .TypesImport or mode == .TypesRequire
+    if condition == "default" or (condition == "import" and import_mode) or (condition == "require" and ! import_mode) or (condition == "types" and types_mode) {
+      let result = select_target(normalized, Span(start:, end: end_value), mode)
       return result unless result.status == Missing
     }
 
@@ -336,12 +341,12 @@ pure relative_candidate(importer: Str, specifier: Str) -> Str {
 export type Snapshot = {files: Map[Str], probes: List[Str]}
 
 ## Probe each supported path at most once, including misses. Never reuse misses across snapshots.
-export proc siblings(root: Path, requests: List[Request]) [fs, error] -> Result[Snapshot, Error] {
-  extend(root, requests, Snapshot({}, []))?
+export proc siblings(root: Path, requests: List[Request], mode: ResolutionMode = .Import) [fs, error] -> Result[Snapshot, Error] {
+  extend(root, requests, Snapshot({}, []), mode:)?
 }
 
 ## Extend a snapshot without re-reading previously probed paths.
-export proc extend(root: Path, requests: List[Request], snapshot: Snapshot) [fs, error] -> Result[Snapshot, Error] {
+export proc extend(root: Path, requests: List[Request], snapshot: Snapshot, mode: ResolutionMode = .Import) [fs, error] -> Result[Snapshot, Error] {
   var files = snapshot.files
   var seen: Set[Str] = set.empty()
   for probe in snapshot.probes { seen = seen.add(probe) }
@@ -380,7 +385,7 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot) [fs,
 
       if section != .None and candidate in files {
         let section_name = if section == .Imports { "imports" } else { "exports" }
-        let selected = target(files.get(candidate) ?? "", section_name, key)
+        let selected = target(files.get(candidate) ?? "", section_name, key, mode)
         if selected.status == Found and selected.name.starts_with("./") {
           let name = selected.name[2..]
           if safe(name) and "%" not in name and "*" not in name {
@@ -420,7 +425,7 @@ export pure resolve_relatives(files: Map[Str], requests: List[Request]) -> List[
 }
 
 ## Resolve the supported bundler subset; empty name indicates failure.
-export pure resolve(files: Map[Str], importer: Str, specifier: Str) -> Resolution {
+export pure resolve(files: Map[Str], importer: Str, specifier: Str, mode: ResolutionMode = .Import) -> Resolution {
   var trace = []
   if ! config_ok(files.get("tsconfig.json") ?? "") { return Resolution(name: "", trace:, status: Unsupported) }
   var candidate = ""
@@ -431,7 +436,7 @@ export pure resolve(files: Map[Str], importer: Str, specifier: Str) -> Resolutio
     let manifest = "package.json"
     trace += [manifest]
     return Resolution(name: "", trace:, status: Missing) when manifest not in files
-    let selected_target = target(files.get(manifest) ?? "", "imports", specifier)
+    let selected_target = target(files.get(manifest) ?? "", "imports", specifier, mode)
     if selected_target.status != Found { return Resolution(name: "", trace:, status: selected_target.status) }
     let selected = selected_target.name
     if ! selected.starts_with("./") { return Resolution(name: "", trace:, status: Unsupported) }
@@ -445,7 +450,7 @@ export pure resolve(files: Map[Str], importer: Str, specifier: Str) -> Resolutio
     let manifest = f"{prefix}package.json"
     trace += [manifest]
     return Resolution(name: "", trace:, status: Missing) when manifest not in files
-    let selected_target = target(files.get(manifest) ?? "", "exports", package.key)
+    let selected_target = target(files.get(manifest) ?? "", "exports", package.key, mode)
     if selected_target.status != Found { return Resolution(name: "", trace:, status: selected_target.status) }
     let selected = selected_target.name
     if ! selected.starts_with("./") { return Resolution(name: "", trace:, status: Unsupported) }

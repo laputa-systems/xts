@@ -288,4 +288,41 @@ internal_fixture.write(p"js/deep/x.ts", "selected")
 let internal_snapshot = resolver.siblings(internal_fixture.host_path()?, [resolver.Request(importer: "main.ts", specifier: "#foo/deep/x.js")])?
 assert internal_snapshot.probes == mapped.trace and internal_snapshot.files.get(mapped.name)? == "selected"
 internal_fixture.close()
+var modes = files
+modes[manifest] = """{"exports":{".":{"require":{"types":"./require.d.ts","default":"./require.js"},"import":{"types":"./import.d.ts","default":"./import.js"},"default":"./fallback.js"}}}"""
+modes["node_modules/pkg/require.d.ts"] = ""
+modes["node_modules/pkg/require.js"] = ""
+modes["node_modules/pkg/import.d.ts"] = ""
+modes["node_modules/pkg/import.js"] = ""
+exit 80 unless resolver.resolve(modes, "main.ts", "pkg").name == "node_modules/pkg/import.js"
+exit 81 unless resolver.resolve(modes, "main.ts", "pkg", mode: .Require).name == "node_modules/pkg/require.js"
+exit 82 unless resolver.resolve(modes, "main.ts", "pkg", mode: .TypesImport).name == "node_modules/pkg/import.d.ts"
+exit 83 unless resolver.resolve(modes, "main.ts", "pkg", mode: .TypesRequire).name == "node_modules/pkg/require.d.ts"
+modes["package.json"] = """{"imports":{"#mode":{"require":"./require.js","import":"./import.js"}}}"""
+modes["require.js"] = ""
+modes["import.js"] = ""
+exit 84 unless resolver.resolve(modes, "main.ts", "#mode", mode: .Require).name == "require.js"
+modes["package.json"] = """{"imports":{"#mode":{"types":"./import.d.ts","default":"./import.js"}}}"""
+modes["import.d.ts"] = ""
+exit 87 unless resolver.resolve(modes, "main.ts", "#mode", mode: .TypesRequire).name == "import.d.ts"
+modes[manifest] = """{"exports":{".":{"default":"./import.js","types":"./import.d.ts"}}}"""
+exit 88 unless resolver.resolve(modes, "main.ts", "pkg", mode: .TypesImport).name == "node_modules/pkg/import.js"
+modes[manifest] = """{"exports":{".":{"require":{"types":"./require.d.ts","default":"./require.js"},"import":{"types":"./import.d.ts","default":"./import.js"}}}}"""
+let mode_fixture = fs.tempdir()?
+mode_fixture.mkdir(p"node_modules/pkg", parents: true)
+mode_fixture.write(p"node_modules/pkg/package.json", modes.get(manifest) ?? "")
+mode_fixture.write(p"node_modules/pkg/import.js", "import")
+mode_fixture.write(p"node_modules/pkg/require.js", "require")
+mode_fixture.write(p"node_modules/pkg/import.d.ts", "types")
+let mode_requests = [resolver.Request(importer: "main.ts", specifier: "pkg")]
+let import_snapshot = resolver.siblings(mode_fixture.host_path()?, mode_requests)?
+let require_snapshot = resolver.extend(mode_fixture.host_path()?, mode_requests, import_snapshot, mode: .Require)?
+exit 85 unless import_snapshot.probes == [manifest, "node_modules/pkg/import.js"]
+exit 86 unless require_snapshot.probes == [manifest, "node_modules/pkg/import.js", "node_modules/pkg/require.js"]
+let types_snapshot = resolver.extend(mode_fixture.host_path()?, mode_requests, require_snapshot, mode: .TypesImport)?
+exit 89 unless types_snapshot.probes == [manifest, "node_modules/pkg/import.js", "node_modules/pkg/require.js", "node_modules/pkg/import.d.ts"]
+var mode_files = types_snapshot.files
+mode_files["tsconfig.json"] = config
+exit 90 unless resolver.resolve(mode_files, "main.ts", "pkg", mode: .TypesImport).trace == [manifest, "node_modules/pkg/import.d.ts"]
+mode_fixture.close()
 print "resolve tests passed"
