@@ -1,4 +1,6 @@
 const premature = p"tests/evaluation/premature_read"
+const entry = p"tests/evaluation/entry_exports"
+const entry_expected = "2\n1\n1\n1\n4\n4\n7\n7\n"
 
 guard args.len() == 1 else {
   print "usage: xsh dev/oracles/evaluation.xsh -- BUN"
@@ -53,4 +55,21 @@ exit 1 unless early.status.exited_with(1) and early.stdout == "" and "ReferenceE
 let rejected = run.capture --text --timeout=10s xsh src/xts.xsh -- bundle $premature
 exit 1 unless rejected.status.exited_with(2) and rejected.stdout == "unsupported\n" and rejected.stderr == ""
 print "premature_read: source throws before initialization; bundling unsupported"
-print "evaluation: 12 supported comparisons, 2 unsupported controls"
+let original_consumer = run.capture --text --timeout=10s $bun --no-install --preload $host fp"{entry}/consumer.ts"
+exit 1 unless original_consumer.status.ok and original_consumer.stdout == entry_expected and original_consumer.stderr == ""
+let linked = run.capture --text --timeout=10s xsh src/xts.xsh -- bundle $entry
+exit 1 unless linked.status.ok and linked.stderr == ""
+let module = fp"{root}/entry-bundle.js"
+module.write_atomic(linked.stdout)
+let consumer = fp"{root}/entry-consumer.ts"
+let consumer_text = fp"{entry}/consumer.ts".read_text()?
+consumer.write_atomic(consumer_text.replace("./main.ts", with: "./entry-bundle.js"))
+let bundle_consumer = run.capture --text --timeout=10s $bun --no-install --preload $host $consumer
+exit 1 unless bundle_consumer.status.ok and bundle_consumer.stdout == entry_expected and bundle_consumer.stderr == ""
+let altered = linked.stdout.replace(" += 3", with: " += 1")
+exit 1 when altered == linked.stdout
+module.write_atomic(altered)
+let corrupt = run.capture --text --timeout=10s $bun --no-install --preload $host $consumer
+exit 1 unless corrupt.status.ok and corrupt.stderr == "" and corrupt.stdout == "2\n1\n1\n1\n2\n2\n3\n3\n" and corrupt.stdout != entry_expected
+print "entry_exports: consumer observes live source and bundle exports; mutation control rejected"
+print "evaluation: 13 supported comparisons, 2 unsupported controls"
