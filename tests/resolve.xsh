@@ -560,15 +560,13 @@ assert resolver.resolve(scoped_imports, "app/src/main.ts", "#x", mode: .TypesImp
 assert resolver.resolve(scoped_imports, "app/src/main.ts", "#x", mode: .TypesRequire).name == "app/require.d.ts"
 scoped_imports["app/src/package.json"] = """{"imports":{"#other":"./local.js"}}"""
 assert resolver.resolve(scoped_imports, "app/src/main.ts", "#x").status == .Missing
-assert resolver.resolve(scoped_imports, "node_modules/pkg/main.ts", "#x").status == .Unsupported
+assert resolver.resolve(scoped_imports, "node_modules/pkg/main.ts", "#x").status == .Missing
 let scope_fixture = fs.tempdir()?
 scope_fixture.mkdir(p"app/src", parents: true)
 scope_fixture.write(p"app/package.json", """{"imports":{"#x":{"require":"./require.js","import":"./local.js"}}}""")
 scope_fixture.write(p"app/local.js", "local")
 scope_fixture.write(p"app/require.js", "require")
 let scope_requests = [resolver.Request(importer: "app/src/main.ts", specifier: "#x")]
-let blocked_scope = resolver.siblings(scope_fixture.host_path()?, [resolver.Request(importer: "node_modules/pkg/main.ts", specifier: "#x")])?
-assert blocked_scope.probes == []
 let scope_snapshot = resolver.siblings(scope_fixture.host_path()?, scope_requests)?
 assert scope_snapshot.probes == scoped_import.trace
 let scope_require = resolver.extend(scope_fixture.host_path()?, scope_requests, scope_snapshot, mode: .Require)?
@@ -580,4 +578,64 @@ var scope_files = scope_changed.files
 scope_files["tsconfig.json"] = config
 assert resolver.resolve(scope_files, "app/src/main.ts", "#x").name == "app/src/nested.js"
 scope_fixture.close()
+var dependency_scope = files
+dependency_scope["node_modules/pkg/package.json"] = """{"imports":{"#x":{"require":"./r.js","import":"./i.js"}}}"""
+dependency_scope["node_modules/pkg/i.js"] = ""
+dependency_scope["node_modules/pkg/r.js"] = ""
+dependency_scope["node_modules/pkg/i.d.ts"] = ""
+dependency_scope["node_modules/pkg/r.d.ts"] = ""
+const dependency_importer = "node_modules/pkg/src/main.ts"
+let dependency_import = resolver.resolve(dependency_scope, dependency_importer, "#x")
+assert dependency_import.name == "node_modules/pkg/i.js" and dependency_import.trace == [
+  "node_modules/pkg/src/package.json", "node_modules/pkg/package.json", "node_modules/pkg/i.js",
+]
+assert resolver.resolve(dependency_scope, dependency_importer, "#x", mode: .Require).name == "node_modules/pkg/r.js"
+assert resolver.resolve(dependency_scope, dependency_importer, "#x", mode: .TypesImport).name == "node_modules/pkg/i.d.ts"
+assert resolver.resolve(dependency_scope, dependency_importer, "#x", mode: .TypesRequire).name == "node_modules/pkg/r.d.ts"
+assert resolver.resolve(dependency_scope, "node_modules/pkg/../main.ts", "#x").status == .Unsupported
+let ancestor_scope = dependency_scope.remove("node_modules/pkg/package.json")
+let ancestor_import = resolver.resolve(ancestor_scope, dependency_importer, "#x")
+assert ancestor_import.name == "ambient.d.ts" and ancestor_import.trace == [
+  "node_modules/pkg/src/package.json", "node_modules/pkg/package.json", "node_modules/package.json",
+  "package.json", "ambient.d.ts",
+]
+dependency_scope["node_modules/@demo/pkg/package.json"] = """{"imports":{"#x":"./i.js"}}"""
+dependency_scope["node_modules/@demo/pkg/i.js"] = ""
+assert resolver.resolve(dependency_scope, "node_modules/@demo/pkg/src/main.ts", "#x").name == "node_modules/@demo/pkg/i.js"
+let dependency_fixture = fs.tempdir()?
+dependency_fixture.mkdir(p"node_modules/pkg/src", parents: true)
+dependency_fixture.write(p"node_modules/pkg/package.json", dependency_scope.get("node_modules/pkg/package.json") ?? "")
+dependency_fixture.write(p"node_modules/pkg/i.js", "import")
+dependency_fixture.write(p"node_modules/pkg/r.js", "require")
+dependency_fixture.mkdir(p"node_modules/@demo/pkg/src", parents: true)
+dependency_fixture.write(p"node_modules/@demo/pkg/package.json", dependency_scope.get("node_modules/@demo/pkg/package.json") ?? "")
+dependency_fixture.write(p"node_modules/@demo/pkg/i.js", "scoped")
+let scoped_dependency = resolver.siblings(dependency_fixture.host_path()?, [
+  resolver.Request(importer: "node_modules/@demo/pkg/src/main.ts", specifier: "#x"),
+])?
+assert scoped_dependency.probes == [
+  "node_modules/@demo/pkg/src/package.json", "node_modules/@demo/pkg/package.json", "node_modules/@demo/pkg/i.js",
+]
+let dependency_requests = [resolver.Request(importer: dependency_importer, specifier: "#x")]
+let dependency_snapshot = resolver.siblings(dependency_fixture.host_path()?, dependency_requests)?
+assert dependency_snapshot.probes == dependency_import.trace
+let require_dependency = resolver.extend(dependency_fixture.host_path()?, dependency_requests, dependency_snapshot, mode: .Require)?
+assert require_dependency.probes == [
+  "node_modules/pkg/src/package.json", "node_modules/pkg/package.json", "node_modules/pkg/i.js", "node_modules/pkg/r.js",
+]
+dependency_fixture.write(p"node_modules/pkg/src/package.json", """{"imports":{"#x":"./nested.js"}}""")
+dependency_fixture.write(p"node_modules/pkg/src/nested.js", "nested")
+let nested_dependency = resolver.extend(dependency_fixture.host_path()?, dependency_requests, resolver.invalidate(dependency_snapshot, ["node_modules/pkg/src/package.json"]))?
+var dependency_files = nested_dependency.files
+dependency_files["tsconfig.json"] = config
+assert resolver.resolve(dependency_files, dependency_importer, "#x").name == "node_modules/pkg/src/nested.js"
+fp"{dependency_fixture.host_path()?}/node_modules/pkg/src/package.json".remove()
+fp"{dependency_fixture.host_path()?}/node_modules/pkg/package.json".remove()
+dependency_fixture.write(p"package.json", """{"imports":{"#x":"./root.js"}}""")
+dependency_fixture.write(p"root.js", "root")
+let ancestor_snapshot = resolver.extend(dependency_fixture.host_path()?, dependency_requests, resolver.invalidate(dependency_snapshot, ["node_modules/pkg/package.json"]))?
+var ancestor_files = ancestor_snapshot.files
+ancestor_files["tsconfig.json"] = config
+assert resolver.resolve(ancestor_files, dependency_importer, "#x").name == "root.js"
+dependency_fixture.close()
 print "resolve tests passed"
