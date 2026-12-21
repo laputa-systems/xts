@@ -393,4 +393,44 @@ for invalid in ["A |", "{ [K in ]: T }", "{ [K in A]: }", "A[K", "A extends B ? 
 for invalid in ["type\nX = A", "type X<K extends> = K", "type X<K => = K"] {
   assert !declaration_file(invalid).diagnostics.is_empty()
 }
+let variance_file = declaration_file("""
+export interface B<out T> { f: (x: T) => void }
+export interface D<T> extends B<T> { d: number }
+interface Consumer<in T> { take: (x?: T) => T | undefined }
+interface Both<in out T> { project: () => (x: T) => T }
+""")
+assert variance_file.diagnostics.is_empty() and variance_file.statements.len() == 4
+let type_t = model.NamedType(["T"], [])
+if let .GenericInterface(base) = variance_file.statements[0].kind {
+  assert base.exported and base.variance == .Out and base.base == null
+  assert variance_file.statements[0].annotation == "T"
+  assert base.properties == [model.TypedProperty("f", .FunctionType([model.Parameter("x", false, type_t)], .NamedType(["void"], [])))]
+} else { exit 1 }
+if let .GenericInterface(derived_type) = variance_file.statements[1].kind {
+  assert derived_type.variance == .Unspecified and derived_type.base == model.TypeRef(name: "B", argument: "T")
+  assert derived_type.properties == [model.TypedProperty("d", .NamedType(["number"], []))]
+} else { exit 1 }
+if let .GenericInterface(consumer) = variance_file.statements[2].kind {
+  assert consumer.variance == .In and !consumer.exported
+  assert consumer.properties[0].target == .FunctionType([model.Parameter("x", true, type_t)], .UnionType([type_t, .NamedType(["undefined"], [])]))
+} else { exit 1 }
+if let .GenericInterface(both) = variance_file.statements[3].kind {
+  assert both.variance == .InOut
+  assert both.properties[0].target == .FunctionType([], .FunctionType([model.Parameter("x", false, type_t)], type_t))
+} else { exit 1 }
+assert printer.emit(variance_file, false) is Err(.Unsupported)
+var variance_project = project
+variance_project["main.ts"] = ""
+variance_project["ambient.d.ts"] = "interface B<out T> { f: (x: T) => void }"
+let variance_check = program.compile(variance_project, .CheckedEmit)
+assert variance_check.artifacts.is_empty() and variance_check.diagnostics[0].category == .Unsupported
+assert declaration_file("interface Box<out> { value: out }").statements[0].kind is .Generic(_)
+var nested_arrow = "T"
+for _ in range(60) { nested_arrow = "() => " + nested_arrow }
+for bad_function in ["(x:) => T", "(x: T) = > T", "(x: T) =>", "(x: T): T", nested_arrow] {
+  let invalid_function = declaration_file("interface Valid { x: T } interface Bad<out T> { f: " + bad_function + " }")
+  assert invalid_function.statements.is_empty() and invalid_function.diagnostics[0].category == .Unsupported
+}
+assert !declaration_file("interface Bad<out T> extends {}").diagnostics.is_empty()
+assert !declaration_file("interface Bad<out in T> { f: T }").diagnostics.is_empty()
 print "parser tests passed"
