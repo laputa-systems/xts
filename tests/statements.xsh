@@ -1,0 +1,88 @@
+use src.core.model
+use src.emit.printer
+use src.parser.parser
+
+pure parse(text: Str) -> model.Parsed {
+  parser.parse(model.Source(id: model.FileId(0), name: "statements.ts", text:))
+}
+
+pure emitted(text: Str) -> Str {
+  let result = printer.emit(parse(text), false)
+  if let Ok(output) = result { output.code } else { "emit error" }
+}
+
+type Row = {source: Str, code: Str}
+
+## Any expression is a statement, as in Microsoft 7.1.2: property reads (the chai assertion style `expect(x).to.be.ok;`), operators, literals and parenthesised forms keep their text, and types are erased.
+for row in [
+  Row(source: "a;", code: "\"use strict\";\na;"),
+  Row(source: "a.b;", code: "\"use strict\";\na.b;"),
+  Row(source: "a[0];", code: "\"use strict\";\na[0];"),
+  Row(source: "a?.b;", code: "\"use strict\";\na?.b;"),
+  Row(source: "a + b;", code: "\"use strict\";\na + b;"),
+  Row(source: "a ? b : c;", code: "\"use strict\";\na ? b : c;"),
+  Row(source: "(a, b);", code: "\"use strict\";\n(a, b);"),
+  Row(source: "this;", code: "\"use strict\";\nthis;"),
+  Row(source: "1;", code: "\"use strict\";\n1;"),
+  Row(source: "null;", code: "\"use strict\";\nnull;"),
+  Row(source: "-a;", code: "\"use strict\";\n-a;"),
+  Row(source: "typeof a;", code: "\"use strict\";\ntypeof a;"),
+  Row(source: "a!;", code: "\"use strict\";\na;"),
+  Row(source: "a as any;", code: "\"use strict\";\na;"),
+  Row(source: "`t`;", code: "\"use strict\";\n`t`;"),
+  Row(source: "/re/;", code: "\"use strict\";\n/re/;"),
+  Row(source: "[a];", code: "\"use strict\";\n[a];"),
+  Row(source: "({});", code: "\"use strict\";\n({});"),
+  Row(source: "new a < b;", code: "\"use strict\";\nnew a < b;"),
+  Row(source: "f<number>;", code: "\"use strict\";\nf;"),
+  Row(source: "declare let x: number;\nx;", code: "\"use strict\";\nx;"),
+  Row(source: "const f = 1;\nf;", code: "\"use strict\";\nconst f = 1;\nf;"),
+  Row(source: "function g() { f<number>; a.b; a; }", code: "\"use strict\";\nfunction g() { f; a.b; a; }"),
+  Row(source: "if (a) b.c; else d.e;", code: "\"use strict\";\nif (a) b.c; else d.e;"),
+  Row(source: "a.b!.c;", code: "\"use strict\";\na.b.c;"),
+  Row(source: "void 0;", code: "\"use strict\";\nvoid 0;"),
+  Row(source: "!a;", code: "\"use strict\";\n!a;"),
+  Row(source: "a && b;", code: "\"use strict\";\na && b;"),
+  Row(source: "a ?? b;", code: "\"use strict\";\na ?? b;"),
+  Row(source: "a ** b;", code: "\"use strict\";\na ** b;"),
+  Row(source: "(a as any).b;", code: "\"use strict\";\na.b;"),
+  Row(source: "a?.[0];", code: "\"use strict\";\na?.[0];"),
+  Row(source: "class C { m() { this.x; } }", code: "\"use strict\";\nclass C { m() { this.x; } }"),
+  Row(source: "for (const a of b) a.c;", code: "\"use strict\";\nfor (const a of b) a.c;"),
+  Row(source: "while (a) b;", code: "\"use strict\";\nwhile (a) b;"),
+  Row(source: "label: a.b;", code: "\"use strict\";\nlabel: a.b;"),
+  Row(source: "'a';\n'b';\nc.d;", code: "\"use strict\";\n'a';\n'b';\nc.d;"),
+  Row(source: "expect(x).to.have.been.calledOnce;", code: "\"use strict\";\nexpect(x).to.have.been.calledOnce;"),
+  Row(source: "expect(() => f()).not.to.throw;", code: "\"use strict\";\nexpect(() => f()).not.to.throw;"),
+  Row(source: "x\n++\ny\nexport {};", code: "x;\n++y;\nexport {};"),
+  Row(source: "(new a.b);\nexport {};\n", code: "(new a.b);\nexport {};"),
+  Row(source: "new a.b(1)[0];\nexport {};\n", code: "new a.b(1)[0];\nexport {};"),
+  Row(source: "new a\n+ b;\nexport {};\n", code: "new a + b;\nexport {};"),
+  Row(source: "new a.b ?? c;\nexport {};\n", code: "new a.b ?? c;\nexport {};"),
+  Row(source: "new a.b || c;\nexport {};\n", code: "new a.b || c;\nexport {};"),
+  Row(source: "new a.b instanceof c;\nexport {};\n", code: "new a.b instanceof c;\nexport {};"),
+  Row(source: "!new a.b;\nexport {};\n", code: "!new a.b;\nexport {};"),
+  Row(source: "typeof new a.b;\nexport {};\n", code: "typeof new a.b;\nexport {};"),
+  Row(source: "-new a.b();\nexport {};\n", code: "-new a.b();\nexport {};"),
+  Row(source: "new a.b() ? 1 : 2;\nexport {};\n", code: "new a.b() ? 1 : 2;\nexport {};"),
+  Row(source: "new a.b() as T;\nexport {};\n", code: "new a.b();\nexport {};"),
+  Row(source: "(new a.b)!;\nexport {};\n", code: "(new a.b);\nexport {};"),
+  Row(source: "export function f<T>(x: T): T { return\nx; }", code: "export function f(x) { return; x; }"),
+] {
+  assert parse(row.source).diagnostics.is_empty(), row.source
+  assert emitted(row.source) == row.code, row.source
+}
+
+## Forms the statement parser still rejects stay rejected: a statement-level comma, `satisfies`, `import.meta`, `import()` and an unparenthesised single-parameter arrow.
+for source in ["a, b;", "a satisfies T;", "import.meta;", "x => x;", "import('m');"] {
+  assert parse(source).diagnostics.is_empty() == false or emitted(source) == "emit error", source
+}
+## Parentheses tsc removes around an assertion differently, and an identifier escape tsc keeps, fail closed at emit.
+for source in ["(function () {} as any) || a;\nexport {};\n", "(function () {} as any)();\nexport {};\n", "x = (function () {} as any).x;\nexport {};\n", "(function () {} as any) + 1;\nexport {};\n", "\\u0061;\nexport {};\n", "var \\u0061 = 1;\nexport {};\n", "x.\\u0061;\nexport {};\n"] {
+  assert emitted(source) == "emit error", source
+}
+assert emitted("importer();\nthis.y = 1;") == "\"use strict\";\nimporter();\nthis.y = 1;"
+assert emitted("importX.y;\nthis.y = 1;") == "\"use strict\";\nimportX.y;\nthis.y = 1;"
+assert emitted("functionName();\nexport {};\n") == "functionName();\nexport {};"
+assert emitted("const s = '\\u0061'; const r = /\\u0061/; s; r;\nexport {};\n") == "const s = '\\u0061';\nconst r = /\\u0061/;\ns;\nr;\nexport {};"
+print "expression statements pass"

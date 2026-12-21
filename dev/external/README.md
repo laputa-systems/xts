@@ -77,3 +77,16 @@ This control catches a parser that stops before the end; it does not prove
 every syntax node is represented correctly. Unsupported files are counted,
 and the result measures syntax acceptance only, not semantic or oracle
 correctness.
+
+# mitt upstream tests
+
+[mitt 3.0.1](https://github.com/developit/mitt/tree/b240473b5707857ba2c6a8e6d707c28d1e39da49) is the first library taken through checking, transpile, bundle and test execution. [tests/external/mitt](../../tests/external/mitt) holds its `src/index.ts`, `test/index_test.ts`, `test/test-types-compilation.ts`, `package.json`, `tsconfig.json` and LICENSE byte for byte; the harness checks each SHA-256.
+
+```sh
+mkdir -p .work/tmp/mitt-deps
+cp dev/external/mitt-upstream/package.json dev/external/mitt-upstream/bun.lock .work/tmp/mitt-deps/
+(cd .work/tmp/mitt-deps && "$BUN" install --frozen-lockfile)
+(ulimit -t 120 && xsh dev/external/mitt-upstream.xsh -- "$BUN" "$NODE" .work/tmp/mitt-deps)
+```
+
+The harness runs `xts config` on the unmodified tsconfig.json and requires tsc 7.1.2's one diagnostic ([tsconfig.expected](mitt-upstream/tsconfig.expected)). It then bundles `src/index.ts` to `dist/mitt.mjs` with `xts bundle-library`, transpiles `test/index_test.ts` with `xts transpile`, requires that their tokens (layout and comments aside) equal tsc 7.1.2's emit of the same files, recorded under [tsc-emit](mitt-upstream/tsc-emit) with its digests, and runs the 19 mocha tests of the emitted test under Node (mocha 11.7.5, through [hook.mjs](mitt-upstream/hook.mjs)) and Bun (`bun test`). Three corrupted bundles (`handlers.push` to `handlers.unshift`, the wildcard lookup emptied, and the first handler not stored) must each fail them on both. The Opus reviewer could not run the Bun half; Bun 1.5.0 ran only in the XTS worker's tools. Checking the project and `test-types-compilation.ts` is blocked on the bulk checker ([XTS-18](../../TODO.md)): in a derived project (bundler resolution, strict, `--types mocha`, the declaration file tsc writes for `src` as the root `index.d.ts`) tsc 7.1.2 reports no diagnostics, and 10 when the `@ts-expect-error` lines are removed.

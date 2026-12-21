@@ -5,6 +5,11 @@ export enum ResolutionStatus { Found, Missing, Unsupported }
 ## Active import or require conditions, optionally including TypeScript types.
 export enum ResolutionMode { Import, Require, TypesImport, TypesRequire }
 
+const boolean_options = ["strict", "noEmit", "skipLibCheck", "declaration", "noUncheckedIndexedAccess", "noImplicitAny", "esModuleInterop", "allowSyntheticDefaultImports", "alwaysStrict", "downlevelIteration"]
+const config_targets = ["es5", "es6", "es2015", "es2016", "es2017", "es2018", "es2019", "es2020", "es2021", "es2022", "es2023", "es2024", "es2025", "es2026", "esnext"]
+const config_modules = ["commonjs", "es6", "es2015", "es2020", "es2022", "esnext", "node16", "nodenext", "preserve"]
+const config_resolutions = ["bundler", "node", "node10", "node16", "nodenext"]
+
 ## Resolved path and ordered candidate probes.
 export type Resolution = {name: Str, trace: List[Str], status: ResolutionStatus}
 
@@ -28,6 +33,13 @@ pure char(text: Str, at: Int) -> Str {
 
 pure whitespace(c: Str) -> Bool { c in [" ", "\t", "\r", "\n"] }
 
+pure blank(count: Int) -> Str {
+  var gap = ""
+  for _ in range(count) { gap += " " }
+  gap
+}
+
+# Comments and trailing commas become spaces, so offsets in the result are offsets in the text.
 pure jsonc(text: Str) -> Str {
   var out = ""
   var i = 0
@@ -45,10 +57,12 @@ pure jsonc(text: Str) -> Str {
       out += c
       i += 1
     } else if c == "/" and next == "/" {
+      let start = i
       i += 2
       while i < text.byte_len() and char(text, i) not in ["\r", "\n"] { i += char(text, i).byte_len() }
-      out += " "
+      out += blank(i - start)
     } else if c == "/" and next == "*" {
+      let start = i
       i += 2
       while i < text.byte_len() and ! (char(text, i) == "*" and char(text, i + 1) == "/") {
         i += char(text, i).byte_len()
@@ -56,7 +70,7 @@ pure jsonc(text: Str) -> Str {
 
       return "" when i >= text.byte_len()
       i += 2
-      out += " "
+      out += blank(i - start)
     } else {
       out += c
       i += c.byte_len()
@@ -72,10 +86,11 @@ pure jsonc(text: Str) -> Str {
       normalized += out.byte_slice(i, end - i)
       i = end
     } else if c == "," and char(out, skip_space(out, i + 1)) in ["}", "]"] {
-      i += c.byte_len()
+      normalized += " "
+      i += 1
     } else {
       normalized += c
-      i += 1
+      i += c.byte_len()
     }
   }
 
@@ -201,6 +216,141 @@ pure project_config(text: Str) -> ProjectConfig? {
     roots = files
   }
   ProjectConfig(mode:, roots:)
+}
+
+## A configuration option TypeScript 7 has removed, with the byte range its diagnostic marks.
+export type OptionDiagnostic = {code: Str, message: Str, start: Int, end: Int}
+
+type Entry = {name: Str, key: Span, value: Span}
+
+pure members(text: Str, object: Span) -> List[Entry] {
+  var found: List[Entry] = []
+  return found unless char(text, object.start) == "{"
+  var i = skip_space(text, object.start + 1)
+  while i < object.end and char(text, i) == "\"" {
+    let end = string_end(text, i)
+    let colon = skip_space(text, end)
+    let start = skip_space(text, colon + 1)
+    let value_end_at = value_end(text, start)
+    if let Ok(decoded) = json.decode(text.byte_slice(i, end - i)) {
+      if let Ok(name) = decoded.require(Str) { found += [Entry(name:, key: Span(start: i, end:), value: Span(start:, end: value_end_at))] }
+    }
+
+    i = skip_space(text, value_end_at)
+    break unless char(text, i) == ","
+    i = skip_space(text, i + 1)
+  }
+
+  found
+}
+
+pure removed_message(option: Str, value: Str) -> Str {
+  return f"Option '{option}' has been removed. Please remove it from your configuration." when value == ""
+  f"Option '{option}={value}' has been removed. Please remove it from your configuration."
+}
+
+# The value a removed setting is reported with, an empty string when the option is removed whatever its value, and null when the setting remains valid.
+pure removed_setting(option: Str, value: Any) -> Str? {
+  return "" when option in ["downlevelIteration", "outFile"]
+  if option in ["alwaysStrict", "esModuleInterop", "allowSyntheticDefaultImports"] {
+    guard let flag = value.require(Bool) else { return null }
+    return if flag { null } else { "false" }
+  }
+  guard let choice = value.require(Str) else { return null }
+  let lowered = choice.lower()
+  return "ES5" when option == "target" and lowered == "es5"
+  return "node10" when option == "moduleResolution" and lowered in ["node", "node10"]
+  null
+}
+
+pure known_value(option: Str, value: Any) -> Bool {
+  return value.require(Bool) is Ok(_) when option in boolean_options
+  return value.require(Str) is Ok(_) when option == "outFile"
+  guard let choice = value.require(Str) else { return false }
+  let lowered = choice.lower()
+  return lowered in config_targets when option == "target"
+  return lowered in config_modules when option == "module"
+  option == "moduleResolution" and lowered in config_resolutions
+}
+
+pure chosen(options: Map[Any], option: Str) -> Str {
+  guard let value = (options.get(option) ?? null).require(Str) else { return "" }
+  value.lower()
+}
+
+# tsc adds TS5095, TS5109 or TS5110 where a Node16 or NodeNext resolution and its module disagree. Those are not reproduced.
+pure consistent(options: Map[Any]) -> Bool {
+  let module = chosen(options, "module")
+  let resolution = chosen(options, "moduleResolution")
+  return module in ["node16", "nodenext"] when resolution in ["node16", "nodenext"]
+  !(module in ["node16", "nodenext"] and resolution == "bundler")
+}
+
+## The removed options TypeScript 7.1 reports at the configuration, in source order. Null when the text is not a configuration this reads in full: an option or top-level field outside the table below, a value outside what the table lists for an option, an `extends`, duplicate option names, module and resolution settings that disagree, and the removed module kinds and classic resolution, where tsc adds TS5095. The table is the boolean options strict, noEmit, skipLibCheck, declaration, noUncheckedIndexedAccess, noImplicitAny, the removed boolean options, outFile, and target, module and moduleResolution within the values tsc 7.1.2 accepts; the top-level compileOnSave, files, include and exclude. File lists are not evaluated.
+export pure removed_options(text: Str) -> List[OptionDiagnostic]? {
+  let normalized = jsonc(text)
+  guard let value = json.decode(normalized) else { return null }
+  guard let fields = value.require(Map[Any]) else { return null }
+  let root = Span(start: skip_space(normalized, 0), end: normalized.byte_len())
+  return null unless unique_fields(normalized, root)
+  for name in fields.keys() {
+    return null when name not in ["compilerOptions", "compileOnSave", "files", "include", "exclude"]
+  }
+  if "compileOnSave" in fields {
+    return null unless (fields.get("compileOnSave") ?? null).require(Bool) is Ok(_)
+  }
+  for list in ["files", "include", "exclude"] {
+    continue unless list in fields
+    guard let names = (fields.get(list) ?? null).require(List[Str]) else { return null }
+    return null when list == "files" and names.is_empty()
+  }
+  var found: List[OptionDiagnostic] = []
+  let section = fields.get("compilerOptions") ?? null
+  return found when section == null
+  guard let options = section.require(Map[Any]) else { return null }
+  let option_span = field(normalized, root, "compilerOptions")
+  return null unless unique_fields(normalized, option_span)
+  return null unless consistent(options)
+  for entry in members(normalized, option_span) {
+    return null unless entry.name in boolean_options or entry.name in ["outFile", "target", "module", "moduleResolution"]
+    let given = options.get(entry.name) ?? null
+    return null unless known_value(entry.name, given)
+    guard let setting = removed_setting(entry.name, given) else { continue }
+    let range = if setting == "" { entry.key } else { entry.value }
+    found += [OptionDiagnostic(code: if setting == "" { "TS5102" } else { "TS5108" }, message: removed_message(entry.name, setting), ...range)]
+  }
+
+  found
+}
+
+## The file lists a configuration spells. A list is null when the configuration omits it.
+export type FileLists = {files: List[Str]?, include: List[Str]?, exclude: List[Str]?}
+
+## The file lists of a configuration, all absent when it is not valid JSON with comments.
+export pure file_lists(text: Str) -> FileLists {
+  guard let value = json.decode(jsonc(text)) else { return FileLists(files: null, include: null, exclude: null) }
+  guard let fields = value.require(Map[Any]) else { return FileLists(files: null, include: null, exclude: null) }
+  FileLists(files: listed(fields, "files"), include: listed(fields, "include"), exclude: listed(fields, "exclude"))
+}
+
+pure listed(fields: Map[Any], key: Str) -> List[Str]? {
+  guard let names = (fields.get(key) ?? null).require(List[Str]) else { return null }
+  names
+}
+
+## Whether an include or exclude pattern uses only plain segments, `*` inside a segment and whole `**` segments, within the project.
+export pure evaluable_pattern(pattern: Str) -> Bool {
+  return false when pattern == "" or pattern.starts_with("/") or !rx"^[A-Za-z0-9_.*/-]+$".matches(pattern)
+  for segment in pattern.split("/") {
+    return false when segment in ["", ".", ".."] or ("**" in segment and segment != "**")
+  }
+  true
+}
+
+## The glob that a pattern expands to: a last segment with no wildcard and no dot names a directory and takes every file below it.
+export pure expanded_pattern(pattern: Str) -> Str {
+  let last = pattern.split("/")[-1]
+  if "*" in last or "." in last { pattern } else { pattern + "/**/*" }
 }
 
 ## Return explicit root names for a supported noLib configuration.

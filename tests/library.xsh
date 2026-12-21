@@ -1,0 +1,85 @@
+use src.core.model
+use src.project.library
+use src.resolve.resolver
+
+const files: Map[Str] = {
+  "src/index.ts": "export default function mitt(all?: Map<string, number>): void { all = all || new Map(); }",
+  "test/index_test.ts": "import mitt from '..';\nimport { spy } from 'sinon';\nconst a = spy();\nmitt(new Map());\na.calledOnce;",
+  "src/broken.ts": "const = ;",
+  "src/local.ts": "import { x } from './other';\nexport const y = x + 1;",
+  "src/script.ts": "this.y = 2;\nvar x = 1;",
+  "src/importer.ts": "importer();\nthis.y = 1;",
+  "src/imported.ts": "importX.y;\nthis.y = 1;",
+  "../escape.ts": "export const z = 1;",
+}
+
+let both = library.transpile(files, ["src/index.ts", "test/index_test.ts"])
+assert both.diagnostics.is_empty()
+assert [item.name for item in both.units] == ["src/index", "test/index_test"]
+assert both.units[0].output.code == "export default function mitt(all) { all = all || new Map(); }"
+assert both.units[1].output.code == "import mitt from '..';\nimport { spy } from 'sinon';\nconst a = spy();\nmitt(new Map());\na.calledOnce;"
+
+let bundled = library.bundle(files, "test/index_test.ts")
+assert bundled.diagnostics.is_empty() == false
+assert bundled.diagnostics[0].category == .Unsupported
+let alone = library.bundle(files, "src/index.ts")
+assert alone.diagnostics.is_empty() and alone.units[0].output.code == both.units[0].output.code
+let linked = library.bundle(files, "src/local.ts")
+assert linked.diagnostics[0].category == .Unsupported and linked.units == []
+
+let broken = library.transpile(files, ["src/index.ts", "src/broken.ts"])
+assert broken.units == [] and broken.diagnostics[0].category == .Syntax
+let script = library.bundle(files, "src/script.ts")
+assert script.units == [] and script.diagnostics[0].category == .Unsupported
+assert library.transpile(files, ["src/script.ts"]).diagnostics[0].category == .Unsupported
+for name in ["src/importer.ts", "src/imported.ts"] {
+  assert library.transpile(files, [name]).units == [] and library.transpile(files, [name]).diagnostics[0].category == .Unsupported, name
+  assert library.bundle(files, name).units == [] and library.bundle(files, name).diagnostics[0].category == .Unsupported, name
+}
+for name in ["../escape.ts", "/etc/x.ts", "src/../src/index.ts", "./src/index.ts", "src\\index.ts", ""] {
+  assert library.contained(name) == false, name
+}
+assert library.contained("src/index.ts") and library.contained("a..b/c.ts")
+let escaping = library.transpile(files, ["../escape.ts"])
+assert escaping.units == [] and escaping.diagnostics[0].category == .Unsupported
+for names in [["src/index.d.ts"], ["src/index.js"], ["missing.ts"]] {
+  let rejected = library.transpile(files, names)
+  assert rejected.units == [] and rejected.diagnostics[0].category == .Unsupported, names[0]
+}
+
+let workspace = fs.tempdir_in(p".work/tmp")?
+let out = workspace.host_path()?
+let written = library.write_units(out, both.units)?
+assert written == 2
+assert fp"{out}/src/index.js".read_text()? == both.units[0].output.code
+assert fp"{out}/test/index_test.js".read_text()? == both.units[1].output.code
+let target = fp"{out}/dist/mitt.mjs"
+assert library.write_bundle(target, alone)? == 1
+assert target.read_text()? == both.units[0].output.code
+workspace.close()
+
+let tree = fs.tempdir_in(p".work/tmp")?
+let tree_root = tree.host_path()?
+for name in ["src/a.ts", "src/sub/b.ts", "test/c.ts", "node_modules/x/d.ts", ".hidden/f.ts", "lib/g.d.ts", "src/e.js", "docs/readme.md"] {
+  fp"{tree_root}/{name}".parent().mkdir()
+  fp"{tree_root}/{name}".write("export {};\n")
+}
+fp"{tree_root}/empty".mkdir()
+
+## A row is a configuration, the exit status of Microsoft 7.1.2 for it over this tree and whether XTS finds a root file. XTS finds one only where tsc does.
+var rows = 0
+for line in fp"tests/config-inputs.tsv".lines()? {
+  continue when line == ""
+  let cells = line.split("\t")
+  let found = library.inputs_found(tree_root, resolver.file_lists(cells[0]))?
+  assert found == (cells[2] == "1"), cells[0]
+  assert !found or cells[1] == "0", cells[0]
+  rows += 1
+}
+assert rows > 150
+assert library.inputs_found(tree_root, resolver.file_lists("{\"include\": [\"src/../src\"]}"))? == false
+assert library.inputs_found(tree_root, resolver.file_lists("{\"include\": [\"/src\"]}"))? == false
+assert library.inputs_found(tree_root, resolver.file_lists("{\"include\": [\"s?c\"]}"))? == false
+assert library.inputs_found(tree_root, resolver.file_lists("{\"files\": [\"../x.ts\"]}"))? == false
+tree.close()
+print "library tests pass"

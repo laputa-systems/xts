@@ -153,7 +153,6 @@ for source in [
 for source in [
   "function f() {}\nfunction f() {}\nexport {};",
   "let a = 1;\nlet a = 2;\nexport {};",
-  "const f = 1;\nf;\nexport {};",
   "function f(): void;\nfunction f(a?: number) {}\nexport { f };",
   "const a = 1;;\nexport {};",
   "function f() {};\nexport {};",
@@ -162,7 +161,6 @@ for source in [
   "namespace N {}\nexport {};",
   "export default 1;\nexport default 2;",
   "export { default };",
-  "x\n++\ny\nexport {};",
   "export const a = 1\n[1].forEach(f)",
   "export let n = 1\n[n].forEach(f)",
   "f(1)\n`t`.x()\nexport {};",

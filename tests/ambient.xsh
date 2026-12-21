@@ -185,7 +185,6 @@ for source in [
   "export declare var x: number;\nexport var x = 1;\n",
   "export var x = 1;\nexport var x = 2;\n",
   "import { x } from \"./a.js\";\ndeclare let x: number;\nexport {};\n",
-  "declare let x: number;\nx;\n",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source

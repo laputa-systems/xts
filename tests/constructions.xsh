@@ -197,29 +197,16 @@ for row in [
   assert emitted(row.source) == "emit error", row.source
 }
 
-## Forms this slice cannot decide stay Unsupported: tagged templates, class expressions and private names as callees, and expression statements that begin with `new` and go on past the call.
+## Forms this slice cannot decide stay Unsupported: tagged templates, and class expressions and private names as callees.
 for source in [
   "new a`x`;\nexport {};\n",
-  "new a < b;\nexport {};\n",
   "new .a;\nexport {};\n",
   "new (;\nexport {};\n",
   "new a(;\nexport {};\n",
-  "(new a.b);\nexport {};\n",
-  "new a.b(1)[0];\nexport {};\n",
   "new a.#p();\nexport {};\n",
   "new this.#x();\nexport {};\n",
   "new (class {})();\nexport {};\n",
-  "new a\n+ b;\nexport {};\n",
-  "new a.b ?? c;\nexport {};\n",
-  "new a.b || c;\nexport {};\n",
-  "new a.b instanceof c;\nexport {};\n",
-  "!new a.b;\nexport {};\n",
-  "typeof new a.b;\nexport {};\n",
-  "-new a.b();\nexport {};\n",
-  "new a.b() ? 1 : 2;\nexport {};\n",
-  "new a.b() as T;\nexport {};\n",
   "new a.b satisfies T;\nexport {};\n",
-  "(new a.b)!;\nexport {};\n",
   "x = new a.b satisfies T;\nexport {};\n",
   "x = new (class {})();\nexport {};\n",
   "x = new a<T>...b;\nexport {};\n",

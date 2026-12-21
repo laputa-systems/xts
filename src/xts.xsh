@@ -1,5 +1,64 @@
+use src.core.locations
 use src.core.model
+use src.project.library
 use src.project.program
+use src.resolve.resolver
+
+proc source_files(root: Path, names: List[Str]) [fs, error, process] -> Result[Map[Str], Error] {
+  var files: Map[Str] = {}
+  for name in names {
+    exit 2 unless library.contained(name)
+    let input = fp"{root}/{name}"
+    exit 2 unless input.exists() and ! input.is_symlink() and input.is_file()
+    files[name] = input.read_text()?
+  }
+  Ok(files)
+}
+
+proc report(outcome: library.Outcome) [process] {
+  return when outcome.diagnostics.is_empty()
+  for item in outcome.diagnostics { print $item.code }
+  exit 2 when outcome.diagnostics[0].category == .Unsupported
+  exit 1
+}
+
+if args.len() == 2 and args[0] == "config" {
+  let path = fp"{args[1]}"
+  let text = path.read_text()?
+  guard let removed = resolver.removed_options(text) else {
+    print "unsupported"
+    exit 2
+  }
+  var previous = locations.origin
+  for item in removed {
+    guard let point = locations.locate(text, model.Span(start: item.start, end: item.end), previous) else { exit 3 }
+    print f"{path}({point.line + 1},{point.column + 1}): error {item.code}: {item.message}"
+    previous = point
+  }
+  exit 2 unless library.inputs_found(path.parent(), resolver.file_lists(text))
+  exit 2 unless removed.is_empty()
+  exit 0
+}
+
+if args.len() >= 4 and args[0] == "transpile" {
+  let root = fp"{args[1]}"
+  let out = fp"{args[2]}"
+  let names = args[3..]
+  let outcome = library.transpile(source_files(root, names)?, names)
+  report(outcome)
+  let written = library.write_units(out, outcome.units)?
+  print $written
+  exit 0
+}
+
+if args.len() == 4 and args[0] == "bundle-library" {
+  let root = fp"{args[1]}"
+  let outcome = library.bundle(source_files(root, [args[2]])?, args[2])
+  report(outcome)
+  let written = library.write_bundle(fp"{args[3]}", outcome)?
+  print $written
+  exit 0
+}
 
 if args.len() < 2 or args.len() > 3 or args[0] not in ["check", "emit", "bundle"] {
   print "usage: xts (check|emit|bundle) [--check] PROJECT"

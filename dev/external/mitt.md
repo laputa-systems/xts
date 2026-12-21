@@ -1,11 +1,12 @@
 # mitt syntax coverage
 
-This fixture contains the single `src/index.ts` and MIT `LICENSE` from
+This fixture contains `src/index.ts` and the MIT `LICENSE` from
 [mitt 3.0.1](https://github.com/developit/mitt/tree/b240473b5707857ba2c6a8e6d707c28d1e39da49),
 commit `b240473b5707857ba2c6a8e6d707c28d1e39da49`. The codeload archive
 has SHA-256 `5bfb7ae1c8674759d31684141a37e64914ac024b441dccda76775fc236039ced`.
-Source and license are byte-for-byte copies; tests, tooling and packaging are
-excluded. Nothing in the fixture is executed.
+Source, license, package.json, tsconfig.json and the two upstream test files are
+byte-for-byte copies; tooling and packaging are excluded. The fixture is
+executed only by the [upstream tests harness](README.md#mitt-upstream-tests).
 
 Run `XSH_MODULE_PATH=. xsh dev/external/mitt.xsh -- TSC` with a pinned
 Microsoft 7.1.2 compiler and network denied. The project retains upstream
