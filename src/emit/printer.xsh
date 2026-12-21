@@ -45,8 +45,10 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
   if let .Shorthand(name) = value { return [name] }
   if let .Negate(input) = value { return expression_names(input) }
   if let .TypeOfValue(input) = value { return expression_names(input) }
-  if let .StrictEqual(left, right) = value { return expression_names(left) + expression_names(right) }
-  if let .InstanceOf(left, right) = value { return expression_names(left) + expression_names(right) }
+  if let .Binary(left, _, right) = value { return expression_names(left) + expression_names(right) }
+  if let .PropertyAccess(receiver, _) = value { return expression_names(receiver) }
+  if let .ParenthesizedValue(inner) = value { return expression_names(inner) }
+  if let .Write(write) = value { return [write.receiver] }
   collect {
     if let .Construct(name, arguments) = value {
       yield name
@@ -105,12 +107,12 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
         for ref in [receiver, @arguments] {
           if ref not in locals { references = references.add(ref) }
         }
-      } else if let .Writes(writes) = body {
-        for write in writes {
-          if write.receiver not in locals { references = references.add(write.receiver) }
+      } else if let .ArrowBlock(actions) = body {
+        for ref in block_names(actions) {
+          if ref not in locals { references = references.add(ref) }
         }
       }
-    } else if ! (stmt.kind is .Overload(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
+    } else if ! (stmt.kind is .TypeAlias(_) or stmt.kind is .Overload(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
       mixed = true
     }
   }
@@ -119,32 +121,50 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
   Ok(references)
 }
 
-pure arrow_code(name: Str, parameters: List[model.Parameter], body: model.ArrowBody) -> Str {
+pure arrow_code(name: Str, parameters: List[model.Parameter], body: model.ArrowBody) -> Result[Str, Failure] {
   let inputs = [p.name for p in parameters]
-  var code = f"let {name} = (" + inputs.join(", ") + ") => "
+  let code = f"let {name} = (" + inputs.join(", ") + ") => "
   if let .MemberCall(receiver, member, arguments) = body {
-    return code + f"{receiver}.{member}(" + arguments.join(", ") + ");"
+    return Ok(code + f"{receiver}.{member}(" + arguments.join(", ") + ");")
   }
-  code += "{ "
-  if let .Writes(writes) = body {
-    for write in writes {
-      let value = match write.value {
-        model.EmptyArray => "[]"
-        model.Boolean(flag) => f"{flag}"
-        model.Integer(number) => f"{number}"
-      }
-      code += f"{write.receiver}.{write.member} = {value}; "
-    }
-  }
-  code + "};"
+  if let .ArrowBlock(statements) = body { return Ok(code + block_code(statements)? + ";") }
+  Err(Unsupported)
 }
 
 pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .ReadName(name) = value { return Ok(name) }
   if let .Negate(input) = value { return Ok("!" + expression_code(input)?) }
   if let .TypeOfValue(input) = value { return Ok("typeof " + expression_code(input)?) }
-  if let .StrictEqual(left, right) = value { return Ok(expression_code(left)? + " === " + expression_code(right)?) }
-  if let .InstanceOf(left, right) = value { return Ok(expression_code(left)? + " instanceof " + expression_code(right)?) }
+  if let .Scalar(literal) = value {
+    let code = match literal {
+      model.StringLiteral(raw) => raw
+      model.NumberLiteral(raw) => raw
+      model.BooleanLiteral(flag) => f"{flag}"
+      model.NullLiteral => "null"
+    }
+    return Ok(code)
+  }
+  if let .Write(write) = value {
+    let assigned = match write.value {
+      model.EmptyArray => "[]"
+      model.Boolean(flag) => f"{flag}"
+      model.Integer(number) => f"{number}"
+    }
+    return Ok(f"{write.receiver}.{write.member} = {assigned}")
+  }
+  if let .PropertyAccess(receiver, member) = value { return Ok(expression_code(receiver)? + "." + member) }
+  if let .ParenthesizedValue(inner) = value { return Ok("(" + expression_code(inner)? + ")") }
+  if let .Binary(left, operator, right) = value {
+    let token = match operator {
+      model.LogicalOr => "||"
+      model.LogicalAnd => "&&"
+      model.StrictEqual => "==="
+      model.NotEqual => "!="
+      model.StrictNotEqual => "!=="
+      model.InstanceOf => "instanceof"
+    }
+    return Ok(expression_code(left)? + f" {token} " + expression_code(right)?)
+  }
   if let .Shorthand(name) = value { return Ok("{ " + name + " }") }
   if let .Construct(name, arguments) = value {
     return Ok(f"new {name}(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
@@ -245,7 +265,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       if linked { prefix = "" }
       code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
     } else if let .LocalArrow(parameters, body) = stmt.kind {
-      code = arrow_code(name, parameters, body)
+      code = arrow_code(name, parameters, body)?
     } else if let .Implementation(parameters, _, body) = stmt.kind {
       code = f"export function {name}(" + [p.name for p in parameters].join(", ") + ") " + block_code(body)?
     } else if let .ExportFunction(signature, body) = stmt.kind {

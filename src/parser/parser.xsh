@@ -804,29 +804,8 @@ pure arrow_body(state: scanner.Cursor) -> LocalArrow {
     }
     return LocalArrow(expect(s, ")"), .MemberCall(receiver, member, arguments))
   }
-  s = expect(s, "{")
-  let writes = collect {
-    while s.diagnostics.is_empty() and s.text != "}" {
-      let receiver = s.text
-      s = expect(name_token(s), ".")
-      let member = s.text
-      s = expect(name_token(s), "=")
-      var value = model.EmptyArray
-      if s.text == "[" {
-        s = expect(expect(s, "["), "]")
-      } else if s.text in ["true", "false"] {
-        value = .Boolean(s.text == "true")
-        s = expect(s, s.text)
-      } else {
-        guard let number = decimal(s) else { s = reject(s, false); break }
-        value = .Integer(number)
-        s = scanner.scan(s)
-      }
-      if s.text == ";" or (!s.newline and s.text != "}") { s = expect(s, ";") }
-      yield model.PropertyWrite(receiver:, member:, value:)
-    }
-  }
-  LocalArrow(expect(s, "}"), .Writes(writes))
+  let body = function_block(s, 0)
+  LocalArrow(expect(body.cursor, "}"), .ArrowBlock(body.statements))
 }
 
 pure return_type(state: scanner.Cursor) -> ParsedType {
@@ -847,29 +826,81 @@ pure return_type(state: scanner.Cursor) -> ParsedType {
 
 type ParsedValue = {cursor: scanner.Cursor, value: model.ValueExpression}
 
-pure comparison(state: scanner.Cursor) -> ParsedValue {
+pure precedence(operator: model.BinaryOperator) -> Int {
+  match operator {
+    model.LogicalOr => 1
+    model.LogicalAnd => 2
+    model.InstanceOf => 4
+    model.StrictEqual => 3
+    model.NotEqual => 3
+    model.StrictNotEqual => 3
+  }
+}
+
+pure binary_operator(s: scanner.Cursor) -> model.BinaryOperator? {
+  return .InstanceOf when s.text == "instanceof"
+  return .LogicalAnd when s.text == "&"
+  return .LogicalOr when s.text == "|"
+  return .StrictEqual when s.text == "="
+  if s.text == "!" {
+    return .StrictNotEqual when s.source.text.byte_at(s.end + 1) == 61
+    return .NotEqual
+  }
+  null
+}
+
+pure expression(state: scanner.Cursor, minimum = 0, depth = 0) -> ParsedValue {
+  return ParsedValue(reject(state, false), .ReadName(state.text)) when depth >= 48 or !state.diagnostics.is_empty()
   var s = state
-  let operator = s.text
-  if operator in ["!", "typeof"] { s = expect(s, operator) }
   var value = model.ReadName(s.text)
-  s = name_token(s)
-  if operator == "!" { value = .Negate(value) }
-  if operator == "typeof" { value = .TypeOfValue(value) }
-  if s.text == "instanceof" {
-    s = expect(s, "instanceof")
-    value = .InstanceOf(value, .ReadName(s.text))
+  if s.text in ["!", "typeof"] {
+    let operand = expression(expect(s, s.text), minimum: 4, depth: depth + 1)
+    value = if s.text == "!" { .Negate(operand.value) } else { .TypeOfValue(operand.value) }
+    s = operand.cursor
+  } else if s.text == "(" {
+    let nested = expression(expect(s, "("), depth: depth + 1)
+    value = .ParenthesizedValue(nested.value)
+    s = expect(nested.cursor, ")")
+  } else if let literal = literal_type(s) {
+    if "\n" in s.text or "\r" in s.text { s = reject(s, false) }
+    value = .Scalar(literal)
+    s = scanner.scan(s)
+  } else {
     s = name_token(s)
-  } else if s.text == "=" {
-    let start = s.start
-    s = expect(expect(expect(s, "="), "="), "=")
-    if s.previous_end != start + 3 { s = reject(s, false) }
-    value = .StrictEqual(value, .ReadName(s.text))
-    s = name_token(s)
+  }
+  var level = depth
+  while s.diagnostics.is_empty() {
+    if s.text == "." {
+      if level >= 48 or state.kind == .Integer { s = reject(s, false); break }
+      s = expect(s, ".")
+      if s.kind != .Word { s = reject(s, false); break }
+      value = .PropertyAccess(value, s.text)
+      s = scanner.scan(s)
+      level += 1
+      continue
+    }
+    guard let operator = binary_operator(s) else { break }
+    let priority = precedence(operator)
+    break when priority <= minimum
+    let {start, text: first, ..} = s
+    s = expect(s, first)
+    if operator != .InstanceOf {
+      let second = if operator in [model.LogicalOr, model.LogicalAnd] { first } else { "=" }
+      s = expect(s, second)
+      let triple = operator in [model.StrictEqual, model.StrictNotEqual]
+      if triple { s = expect(s, "=") }
+      let width = if triple { 3 } else { 2 }
+      if s.previous_end != start + width { s = reject(s, false); break }
+    }
+    level += 1
+    let right = expression(s, minimum: priority, depth: level)
+    value = .Binary(value, operator, right.value)
+    s = right.cursor
   }
   ParsedValue(s, value)
 }
 
-pure invocation(state: scanner.Cursor) -> ParsedValue {
+pure call_or_write(state: scanner.Cursor) -> ParsedValue {
   let construct = state.text == "new"
   var s = if construct { expect(state, "new") } else { state }
   let receiver = s.text
@@ -879,6 +910,21 @@ pure invocation(state: scanner.Cursor) -> ParsedValue {
     s = expect(s, ".")
     member = s.text
     s = name_token(s)
+    if s.text == "=" {
+      s = expect(s, "=")
+      var value = model.EmptyArray
+      if s.text == "[" {
+        s = expect(expect(s, "["), "]")
+      } else if s.text in ["true", "false"] {
+        value = .Boolean(s.text == "true")
+        s = expect(s, s.text)
+      } else {
+        guard let number = decimal(s) else { return ParsedValue(reject(s, false), .ReadName(receiver)) }
+        value = .Integer(number)
+        s = scanner.scan(s)
+      }
+      return ParsedValue(s, .Write(model.PropertyWrite(receiver:, member:, value:)))
+    }
   }
   s = expect(s, "(")
   let arguments: List[model.ValueExpression] = collect {
@@ -888,8 +934,9 @@ pure invocation(state: scanner.Cursor) -> ParsedValue {
         yield .Shorthand(s.text)
         s = expect(name_token(s), "}")
       } else {
-        yield .ReadName(s.text)
-        s = name_token(s)
+        let argument = expression(s)
+        yield argument.value
+        s = argument.cursor
       }
       break when s.text != ","
       s = expect(s, ",")
@@ -909,7 +956,7 @@ pure function_block(state: scanner.Cursor, depth: Int) -> Block {
   let statements: List[model.FunctionStatement] = collect {
     while s.text != "}" and s.diagnostics.is_empty() {
       if s.text == "if" {
-        let condition = comparison(expect(expect(s, "if"), "("))
+        let condition = expression(expect(expect(s, "if"), "("))
         let body = function_block(expect(condition.cursor, ")"), depth + 1)
         s = expect(body.cursor, "}")
         yield .Conditional(condition.value, body.statements)
@@ -919,11 +966,11 @@ pure function_block(state: scanner.Cursor, depth: Int) -> Block {
         let keyword = s.text
         s = expect(s, keyword)
         if s.newline { s = reject(s, false); break }
-        let result = if s.text == "new" { invocation(s) } else { comparison(s) }
+        let result = if s.text == "new" { call_or_write(s) } else { expression(s) }
         s = result.cursor
         if keyword == "throw" { yield .ThrowValue(result.value) } else { yield .ReturnValue(result.value) }
       } else {
-        let call = invocation(s)
+        let call = call_or_write(s)
         s = call.cursor
         yield .Evaluate(call.value)
       }
