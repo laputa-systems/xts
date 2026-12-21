@@ -1,5 +1,7 @@
 use src.core.model
+use src.emit.printer
 use src.parser.parser
+use src.project.program
 
 const class_text = "export declare class C<T, U> { private p; value: T\nother: NS.Box<U> }"
 const source = "export function identity<T>(x: T): T { return x; }\nimport { identity } from \"./lib\";\nconst result: number = identity(42);\nprint(result);\ndeclare function print(x: number): void;"
@@ -7,6 +9,28 @@ const signature_text = "import type { App } from 'kit'; export declare function 
 
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text:))
+}
+
+let call = parse("""export const id = util.keys.for('a\\n', "b",);""")
+assert call.diagnostics.is_empty() and call.statements.len() == 1
+assert call.statements[0].name == "id"
+assert call.statements[0].kind == model.ExportMemberCall(["util", "keys", "for"], ["'a\\n'", "\"b\""])
+assert printer.emit(call, false)?.code == """export const id = util.keys.for('a\\n', "b");"""
+assert printer.emit(call, true) is Err(.Unsupported)
+assert printer.emit(parse("export const id = api.default()"), false)?.code == "export const id = api.default();"
+for binding in ["await", "arguments", "eval", "\\u0061"] {
+  assert !parse(f"export const {binding} = api.make('id')").diagnostics.is_empty()
+}
+for invalid in ["class.for('a')", "x('a')", "x.1('a')", "x.for(a)", "x.for(1)", "x.for('a' 'b')", "x.for('a',,)", "x.\\u0066or('a')", "x.for('\\1')"] {
+  let bad = parse(f"export const id = {invalid};")
+  assert bad.statements.is_empty() and !bad.diagnostics.is_empty()
+}
+let tiny = p"tests/external/tinyspy/src/constants.ts".read_text()?
+let project: Map[Str] = {"main.ts": tiny, "tsconfig.json": p"tests/project/tsconfig.json".read_text()?, "ambient.d.ts": ""}
+assert program.compile(project, .Emit).artifacts[0].output.code == "export const S = Symbol.for('tinyspy:spy');"
+for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+  let rejected = program.compile(project, operation)
+  assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
 }
 
 let parsed = parse(source)
