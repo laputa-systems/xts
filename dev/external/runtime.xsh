@@ -65,6 +65,15 @@ let fixtures = [
     expected: "dev/external/runtime/elision.expected",
   ),
   Fixture(
+    name: "typeonly",
+    directory: "dev/external/runtime/typeonly",
+    files: ["types", "shapes", "main"],
+    digests: ["07cba2c544974fea185118adf12cafdb36b11190c60f28752abbadc74a67edc2", "b378276b7a877da1aabb991ad8f9a4b72bcff1b97dd07556f87f00531d0a6595", "946fed1b711afb1a6ebc2d7cb054b58d969077eaf3673e925505303888562002"],
+    probe: "dev/external/runtime/typeonly.js",
+    expected: "dev/external/runtime/typeonly.expected",
+    control: Corruption(file: "main", from: "this.meters * by", to: "this.meters + by"),
+  ),
+  Fixture(
     name: "switching",
     directory: "dev/external/runtime/switching",
     files: ["classify", "chain"],

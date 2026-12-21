@@ -167,9 +167,7 @@ for source in [
   "export interface A { [a]?(): void }",
   "export interface A { readonly [a]: number }",
   "export interface A { m?(): void; m(): void }",
-  "export interface A { a: number; a: string }",
   "export interface A { a(): void; a(): number }",
-  "export interface A { get a(): number; get a(): number }",
   "export interface A { get a(): number; set a(v: number) }",
   "export interface A extends B.C.D<E> {}",
   "export interface A extends string {}",
@@ -214,9 +212,7 @@ for source in [
   "export interface A<out T extends U = V> { a: T }",
   "export interface A<out T, in U> { a: T; b: U }",
   "export type A<out T,> = T;",
-  "export interface A { get x(): number; get x(): number }",
   "export interface A { [k]: number }",
-  "export interface A { [k: string]: number, [j: string]: string }",
   "export interface string { }",
   "export interface any { }",
   "export\ninterface A { a: number }",
@@ -412,6 +408,19 @@ for row in [
   Rejection(source: "export function f(x: unique symbol): void {}", code: "TS1335", column: 22),
   Rejection(source: "export let a: unique symbol[];", code: "TS1005", column: 22),
   Rejection(source: "export const a: { b: unique symbol } = null as any;", code: "TS1330", column: 19),
+  Rejection(source: "export interface A { [k: 'a']: number }", code: "TS1337", column: 23),
+  Rejection(source: "export interface A { [k: 1]: number }", code: "TS1337", column: 23),
+  Rejection(source: "export interface A { [k: this]: number }", code: "TS1337", column: 23),
+  Rejection(source: "export type T = { [k: 'a']: number };", code: "TS1337", column: 20),
+  Rejection(source: "export interface A { [k: string[]]: number }", code: "TS1268", column: 23),
+  Rejection(source: "export interface A { [k: string | boolean]: number }", code: "TS1268", column: 23),
+  Rejection(source: "export interface A { [k: true]: number }", code: "TS1268", column: 23),
+  Rejection(source: "export interface A { [k: null]: number }", code: "TS1268", column: 23),
+  Rejection(source: "export interface A { [k: [string]]: number }", code: "TS1268", column: 23),
+  Rejection(source: "export interface A { [k: () => void]: number }", code: "TS1268", column: 23),
+  Rejection(source: "export interface A { [k: {a: 1}]: number }", code: "TS1268", column: 23),
+  Rejection(source: "export interface A { [k: readonly string[]]: number }", code: "TS1268", column: 23),
+  Rejection(source: "export type T = { [k: number[]]: number };", code: "TS1268", column: 20),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -495,6 +504,64 @@ for source in [
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source
+}
+
+## Duplicate members are checker errors that this slice does not report, so the parse fails closed.
+for source in [
+  "export interface A { a: number; a: string }",
+  "export interface A { a: number; a: number }",
+  "export interface A { get x(): number; get x(): number }",
+  "export interface A { set x(v: number); set x(v: number) }",
+  "export interface A { get x(): number; x: number }",
+  "export interface A { m(): void; m: number }",
+  "export interface A { [k: string]: number; [k: string]: string }",
+  "export interface A { [k: string]: number; [j: string]: number }",
+  "export interface A { readonly a: number; a: number }",
+  "export interface A { a?: number; a: number }",
+  "export interface A { 'a': number; a: string }",
+  "export interface A { 1: number; '1': string }",
+  "export type T = { a: number; a: string };",
+  "export type T = { get x(): number; get x(): number };",
+] {
+  assert first_error(source).category == .Unsupported, source
+  assert emitted(source) == "emit error", source
+}
+for source in [
+  "export interface A { get x(): number; set x(v: number) }",
+  "export interface A { m(): void; m(): void }",
+  "export interface A { [k: string]: number; [k: number]: number }",
+  "export interface A { [k: string | 'a']: number }",
+  "export interface A { [k: string | number]: number }",
+] {
+  assert emitted(source) == "export {};", source
+}
+
+## Imports that only type positions use are elided, as tsc elides them, and a file left without a value statement keeps `export {};`.
+type Printed = {source: Str, code: Str}
+for row in [
+  Printed(source: "import { X } from \"./dep\";\nexport interface A { m(): X }", code: "export {};"),
+  Printed(source: "import { x } from \"./dep\";\nexport interface A { a: typeof x }", code: "export {};"),
+  Printed(source: "import { x } from \"./dep\";\nexport type T = typeof x;", code: "export {};"),
+  Printed(source: "import { X } from \"./dep\";\nexport interface A extends X {}", code: "export {};"),
+  Printed(source: "import { X } from \"./dep\";\nexport default interface A { a: X }", code: "export {};"),
+  Printed(source: "import d from \"./dep\";\nexport interface A { a: typeof d }", code: "export {};"),
+  Printed(source: "import * as d from \"./dep\";\nexport interface A { a: typeof d.x }", code: "export {};"),
+  Printed(source: "import { x } from \"./dep\";\nexport interface A { a: typeof x }\nexport const n = 1;", code: "export const n = 1;"),
+  Printed(source: "import { X } from \"./dep\";\nexport const n = 1;", code: "export const n = 1;"),
+  Printed(source: "import { x, y } from \"./dep\";\nexport interface A { a: typeof x }\nexport const z = y;", code: "import { y } from \"./dep.js\";\nexport const z = y;"),
+  Printed(source: "import { x } from \"./dep\";\nexport interface A { a: typeof x }\nexport function f() { return x; }", code: "import { x } from \"./dep.js\";\nexport function f() { return x; }"),
+  Printed(source: "import \"./dep\";\nexport interface A { a: number }", code: "import \"./dep\";"),
+] {
+  assert emitted(row.source) == row.code, row.source
+}
+
+## `declare` before a line break is an identifier, so the declaration after it is not erased.
+for source in [
+  "let declare = 1;\ndeclare\ninterface X {}\nexport { declare };",
+  "let declare = 1;\ndeclare\nconst x = 1;\nexport { declare };",
+  "declare\nfunction f() {}\nexport {};",
+] {
+  assert first_error(source).category == .Unsupported, source
 }
 
 ## Interfaces with thousands of members parse in linear time.
