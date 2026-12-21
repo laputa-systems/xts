@@ -63,7 +63,7 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
   }
   if let .TemplateValue(_, spans) = value { return collect { for span in spans { yield @expression_names(span.value) } } }
   if let .FunctionExpression(function) = value { return function_names(function) }
-  if let .ClassExpression(_, declaration) = value { return class_names(declaration) }
+  if let .ClassExpression(name, declaration) = value { return [used for used in class_names(declaration) if used != name] }
   if let .Write(write) = value { return [write.receiver] }
   collect {
     if let .ArrayLiteral(items, _) = value {
@@ -820,7 +820,7 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
   if let .InstanceMethod(function) = element.kind { return Ok(prefix + (if function.asynchronous { "async " } else { "" }) + label + method_tail(function)? + " ") }
   if let .GetAccessor(function) = element.kind { return Ok(prefix + "get " + label + method_tail(function)? + " ") }
   if let .SetAccessor(function) = element.kind { return Ok(prefix + "set " + label + method_tail(function)? + " ") }
-  if let .ConstructorBody(function) = element.kind { return Ok(label + method_tail(function)? + " ") }
+  if let .ConstructorBody(function) = element.kind { return Ok("constructor" + method_tail(function)? + " ") }
   Err(Unsupported)
 }
 

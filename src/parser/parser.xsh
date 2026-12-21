@@ -94,6 +94,8 @@ const statement_words = ["return", "if", "else", "for", "while", "do", "switch",
 
 const type_prefix_words = ["keyof", "typeof", "readonly", "unique", "infer", "new", "abstract", "asserts", "is"]
 
+const strict_reserved = ["implements", "interface", "let", "package", "private", "protected", "public", "static", "yield"]
+const object_modifiers = ["public", "private", "protected", "static", "readonly", "abstract", "declare", "override", "accessor"]
 const type_modifiers = ["public", "private", "protected", "static", "readonly", "abstract", "async", "declare", "override", "accessor", "in", "out", "export", "default", "const"]
 
 const misplaced_modifiers = ["public", "private", "protected", "static", "abstract", "async", "declare", "override"]
@@ -316,6 +318,12 @@ pure accessor_ahead(s: scanner.Cursor) -> Bool {
   return false unless exact_word(s) and s.text in ["get", "set"] and s.diagnostics.is_empty()
   let next = scanner.scan(s)
   next.text in ["[", "{", "*"] or ellipsis_ahead(next) or property_name_start(next)
+}
+
+pure object_modifier_ahead(s: scanner.Cursor) -> Bool {
+  return false unless exact_word(s) and s.text in object_modifiers and s.diagnostics.is_empty()
+  let next = scanner.scan(s)
+  !next.newline and (next.text in ["[", "*"] or property_name_start(next))
 }
 
 pure object_accessor_ahead(s: scanner.Cursor) -> Bool {
@@ -2439,11 +2447,16 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = expect(s, ",")
           continue
         }
+        while object_modifier_ahead(s) {
+          let modifier = s
+          s = postpone(expect(s, s.text), modifier.start, modifier.end, "TS1042", f"'{modifier.text}' modifier cannot be used here.")
+        }
         let asynchronous = async_method_follows(s)
         let async_token = s
         if asynchronous { s = expect(s, "async") }
         var accessor_form = model.MethodForm
-        if !asynchronous and object_accessor_ahead(s) {
+        if object_accessor_ahead(s) {
+          if asynchronous { s = postpone(s, async_token.start, async_token.end, "TS1042", "'async' modifier cannot be used here.") }
           accessor_form = if s.text == "get" { .GetterForm } else { .SetterForm }
           s = expect(s, s.text)
         }
@@ -2474,7 +2487,6 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           key = ""
         } else if s.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric] {
           literal = true
-          if s.kind != .Quoted and s.text.ends_with("n") { s = postpone(s, s.start, s.end, "TS1539", "A property name cannot be a bigint literal.") }
           s = scanner.scan(s)
         } else if s.kind == .Word and !identifier(s.text) {
           s = scanner.scan(s)
@@ -2511,14 +2523,19 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
             if known.name in plain_keys or known.name in method_keys or f"{word}={known.name}" in accessor_keys { s = reject(s, false); break }
             accessor_keys += [f"{word}={known.name}"]
           }
+          let first_parameter = scanner.scan(s)
           let accessor = function_value(s, .MethodForm, key, depth + 1, super_kind: super_object_member)
           let shaped = accessor.value
           s = accessor.cursor
-          if accessor_form == .GetterForm and !shaped.parameters.is_empty() {
+          let typed_this = !shaped.parameters.is_empty() and shaped.parameters[0].kind == .ThisParameter
+          let counted = if typed_this { shaped.parameters.len() - 1 } else { shaped.parameters.len() }
+          if accessor_form == .GetterForm and counted != 0 {
             s = postpone(s, key_token.start, key_token.end, "TS1054", "A 'get' accessor cannot have parameters.")
-          } else if accessor_form == .SetterForm and shaped.parameters.len() != 1 {
+          } else if accessor_form == .SetterForm and !typed_this and counted != 1 {
             s = postpone(s, key_token.start, key_token.end, "TS1049", "A 'set' accessor must have exactly one parameter.")
-          } else if !accessor_shaped(accessor_form, shaped) {
+          } else if typed_this and accessor_form == .GetterForm {
+            s = postpone(s, first_parameter.start, first_parameter.end, "TS2784", "'get' and 'set' accessors cannot declare 'this' parameters.")
+          } else if typed_this or !accessor_shaped(accessor_form, shaped) {
             s = reject(s, false)
             break
           }
@@ -2542,6 +2559,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           if known.name == "=__proto__" and computed == null {
             if prototype { s = reject(s, false); break }
             prototype = true
+          }
+          if literal and key_token.kind != .Quoted and key_token.text.ends_with("n") {
+            s = postpone(s, key_token.start, key_token.end, "TS1539", "A property name cannot be a bigint literal.")
           }
           s = expect(s, ":")
           let nested = expression(s, depth: depth + 1)
@@ -3466,9 +3486,15 @@ type ParsedClass = {cursor: scanner.Cursor, name: Str, declaration: model.ClassI
 pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, default_export: Bool, depth: Int) -> ParsedClass {
   var s = expect(state, "class")
   var name = ""
-  if s.kind == .Word and s.text not in ["extends", "implements"] {
+  let heritage_first = s.text == "extends" or (s.text == "implements" and property_name_start(scanner.scan(s)))
+  if s.kind == .Word and !heritage_first and s.text not in ["{", "<"] {
     name = s.text
-    s = name_token(s)
+    let named = s
+    if name in strict_reserved {
+      s = postpone(scanner.scan(s), named.start, named.end, "TS1213", f"Identifier expected. '{name}' is a reserved word in strict mode. Class definitions are automatically in strict mode.")
+    } else {
+      s = name_token(s)
+    }
   }
   if name == "" and !default_export {
     s = postpone(s, start, start + (if exported { 6 } else { 5 }), "TS1211", "A class declaration without the 'default' modifier must have a name.")
@@ -3570,6 +3596,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       }
       if s.text == "(" or s.text == "<" {
         let named_constructor = written in ["constructor", "'constructor'", "\"constructor\""]
+        if is_static and named_constructor { s = unsupported_construct(at, "static constructor") }
         let building = !is_static and accessor == 0 and named_constructor
         if erased { s = unsupported_construct(at, "declare modifier on a method") }
         if accessor != 0 and named_constructor {
@@ -3588,10 +3615,14 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         if building and constructor_kind == super_derived_constructor and !method.bodiless and !method.calls_super {
           s = postpone_at(s, mark, at.start, at.end, "TS2377", "Constructors for derived classes must contain a 'super' call.")
         }
-        if accessor == 1 and !method.value.parameters.is_empty() {
+        let method_this = !method.value.parameters.is_empty() and method.value.parameters[0].kind == .ThisParameter
+        let method_counted = if method_this { method.value.parameters.len() - 1 } else { method.value.parameters.len() }
+        if accessor == 1 and method_counted != 0 {
           s = postpone(s, at.start, at.end, "TS1054", "A 'get' accessor cannot have parameters.")
-        } else if accessor == 2 and method.value.parameters.len() != 1 {
+        } else if accessor == 2 and method_counted != 1 {
           s = postpone(s, at.start, at.end, "TS1049", "A 'set' accessor must have exactly one parameter.")
+        } else if accessor != 0 and method_this {
+          s = unsupported_construct(at, "accessor this parameter")
         }
         let tracked = written != "" and accessor == 0
         let overload = method.bodiless

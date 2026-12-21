@@ -1,6 +1,7 @@
 use src.core.model
 use src.emit.printer
 use src.parser.parser
+use src.project.library
 
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "accessors.ts", text:))
@@ -9,6 +10,11 @@ pure parse(text: Str) -> model.Parsed {
 pure emitted(text: Str) -> Str {
   let result = printer.emit(parse(text), false)
   if let Ok(output) = result { output.code } else { "emit error" }
+}
+
+pure transpiled(text: Str) -> Str {
+  let outcome = library.transpile({"main.ts": text, "b.ts": "export const B = 1;\nexport const k = \"k\";\n"}, ["main.ts"])
+  if outcome.units.is_empty() { "unsupported" } else { outcome.units[0].output.code }
 }
 
 pure first_code(text: Str) -> Str {
@@ -47,9 +53,32 @@ for row in [
   Row(source: "(async function () {});\nexport {};\n", code: "(async function() { });\nexport {};"),
   Row(source: "function f() { (async function () {}); async function h() {} }\nexport {};\n", code: "function f() { (async function() { }); async function h() { } }\nexport {};"),
   Row(source: "const o = { get async() { return 1; } };\nexport {};\n", code: "const o = { get async() { return 1; } };\nexport {};"),
+  Row(source: "class C { \"constructor\"() {} }\nexport {};\n", code: "class C { constructor() { } }\nexport {};"),
+  Row(source: "class C { 'constructor'() { this.x = 1; } }\nexport {};\n", code: "class C { constructor() { this.x = 1; } }\nexport {};"),
+  Row(source: "const o = { get 1n() { return 1; } };\nexport {};\n", code: "const o = { get 1n() { return 1; } };\nexport {};"),
+  Row(source: "const o = { 1n() { return 1; } };\nexport {};\n", code: "const o = { 1n() { return 1; } };\nexport {};"),
+  Row(source: "const o = { set 1n(v) {} };\nexport {};\n", code: "const o = { set 1n(v) { } };\nexport {};"),
 ] {
   assert parse(row.source).diagnostics.is_empty(), row.source
   assert emitted(row.source) == row.code, row.source
+}
+
+## A named class expression binds its own name for its heritage, computed keys, field and method bodies, so an import of the same name is unused and elided, as in tsc; another name does not shadow the import and keeps it.
+for row in [
+  Row(source: "import { B } from \"./b\";\nconst C = class B { m() { return B; } };\n", code: "const C = class B { m() { return B; } };\nexport {};"),
+  Row(source: "import { B } from \"./b\";\nconst C = class B { static x = B; };\n", code: "const C = class B { static x = B; };\nexport {};"),
+  Row(source: "import { B } from \"./b\";\nconst C = class B { [B.k]() {} };\n", code: "const C = class B { [B.k]() { } };\nexport {};"),
+  Row(source: "import { B } from \"./b\";\nconst C = class B extends B {};\n", code: "const C = class B extends B { };\nexport {};"),
+  Row(source: "import { B } from \"./b\";\nconst C = class extends B {};\n", code: "import { B } from \"./b.js\";\nconst C = class extends B { };"),
+  Row(source: "import { B } from \"./b\";\nconst C = class D { m() { return B; } };\n", code: "import { B } from \"./b.js\";\nconst C = class D { m() { return B; } };"),
+  Row(source: "import { B } from \"./b\";\nclass B2 { static x = B; }\nconst C = B2;\n", code: "import { B } from \"./b.js\";\nclass B2 { static x = B; }\nconst C = B2;"),
+  Row(source: "import { B } from \"./b\";\nconst C = class B { constructor(x = B) {} };\n", code: "const C = class B { constructor(x = B) { } };\nexport {};"),
+  Row(source: "import { B } from \"./b\";\nfunction f() { const C = class B { m() { return B; } }; return C; }\n", code: "function f() { const C = class B { m() { return B; } }; return C; }\nexport {};"),
+  Row(source: "import { B } from \"./b\";\nfunction f() { class B { m() { return B; } } return B; }\n", code: "function f() { class B { m() { return B; } } return B; }\nexport {};"),
+  Row(source: "import { B } from \"./b\";\nconst C = class D extends B { static x = D; };\n", code: "import { B } from \"./b.js\";\nconst C = class D extends B { static x = D; };"),
+  Row(source: "import { B } from \"./b\";\nconst C = class B { [B]() {} };\n", code: "const C = class B { [B]() { } };\nexport {};"),
+] {
+  assert transpiled(row.source) == row.code, row.source
 }
 
 ## Accessor shapes, repeated or colliding keys, class forms and generator or asserted function expressions that tsc accepts or reports under other codes fail closed rather than emit.
@@ -64,6 +93,11 @@ for source in [
   "const o = { set a(v): void {} };\nexport {};\n",
   "const o = { get a<T>() { return 1; } };\nexport {};\n",
   "function f() { class C {} class C {} }\nexport {};\n",
+  "const o = { set a(this: any, v) {} };\nexport {};\n",
+  "const o = { set a(this: any) {} };\nexport {};\n",
+  "class C { get a(this: C) { return 1; } }\nexport {};\n",
+  "class C { static \"constructor\"() {} }\nexport {};\n",
+  "class C { static constructor() {} }\nexport {};\n",
   "function f() { class C { #p = 1; } }\nexport {};\n",
   "function f() { class C { static { } } }\nexport {};\n",
   "function f() { abstract class C {} }\nexport {};\n",
@@ -86,6 +120,16 @@ for row in [
   Row(source: "a: class A {}\nexport {};\n", code: "TS1344"),
   Row(source: "if (1) class {}\nexport {};\n", code: "TS1156"),
   Row(source: "if (1) class extends B {}\nexport {};\n", code: "TS1156"),
+  Row(source: "const o = { get a(this: any) { return 1; } };\nexport {};\n", code: "TS2784"),
+  Row(source: "const o = { get a(this: any, x) { return 1; } };\nexport {};\n", code: "TS1054"),
+  Row(source: "const o = { static get a() { return 1; } };\nexport {};\n", code: "TS1042"),
+  Row(source: "const o = { public get a() { return 1; } };\nexport {};\n", code: "TS1042"),
+  Row(source: "const o = { async get a() { return 1; } };\nexport {};\n", code: "TS1042"),
+  Row(source: "const o = { 1n: 1 };\nexport {};\n", code: "TS1539"),
+  Row(source: "class implements {}\nexport {};\n", code: "TS1213"),
+  Row(source: "const C = class implements {};\nexport {};\n", code: "TS1213"),
+  Row(source: "class let {}\nexport {};\n", code: "TS1213"),
+  Row(source: "class implements I {}\nexport {};\n", code: "TS1211"),
 ] {
   assert first_code(row.source) == row.code, row.source
 }
