@@ -404,3 +404,46 @@ assert program.directory(copy, .Bundle)? == major_output
 assert archives.update(copy, both, "@demo/tools", "2 || 1", frozen_lockfile: scoped_lock)? == .Installed
 assert current_lock.read_bytes()? == saved and program.directory(copy, .Bundle)? == linked
 print "stable disjunction selection and frozen rollback tests passed"
+
+let canonical = json.encode([
+  {name: "@demo/helper", version: "4.0.0", sha256: scoped_packages[1].sha256},
+  {name: "@demo/tools", version: "1.0.0", sha256: scoped_packages[0].sha256},
+])?
+assert current_lock.read_text()? == canonical
+let reverse_lock = fp"{fixture_root}/reverse-lock.json"
+reverse_lock.write(json.encode([
+  {name: "@demo/tools", version: "1.0.0", sha256: scoped_packages[0].sha256},
+  {name: "@demo/helper", version: "4.0.0", sha256: scoped_packages[1].sha256},
+])?)
+let stable_id = fs.stat(modules)?.ino
+assert archives.update(copy, both, "@demo/tools", "1.0.0", frozen_lockfile: reverse_lock)? == .Installed
+assert fs.stat(modules)?.ino == stable_id and current_lock.read_text()? == canonical
+assert program.directory(copy, .Bundle)? == linked
+
+let extra = fp"{fixture_root}/extra/package"
+extra.mkdir()
+fp"{extra}/package.json".write("""{"name":"unused","version":"1.0.0"}""")
+fp"{extra}/index.js".write("unused")
+let extra_tar = fp"{fixture_root}/unused.tar"
+archive.create(extra_tar, fp"{fixture_root}/extra", [p"package"], .Tar)
+let extra_pin = archives.Package(name: "unused", version: "1.0.0", archive: extra_tar, sha256: hash.sha256(extra_tar)?.hex())
+let excess_lock = fp"{fixture_root}/excess-lock.json"
+excess_lock.write(json.encode([
+  {name: "@demo/helper", version: "4.0.0", sha256: scoped_packages[1].sha256},
+  {name: "@demo/tools", version: "1.0.0", sha256: scoped_packages[0].sha256},
+  {name: "unused", version: "1.0.0", sha256: extra_pin.sha256},
+])?)
+assert archives.update(copy, [@both, extra_pin], "@demo/tools", "1.0.0", frozen_lockfile: excess_lock)? == .Invalid
+assert fs.stat(modules)?.ino == stable_id and current_lock.read_text()? == canonical
+assert !fp"{modules}/unused".exists()?
+assert program.directory(copy, .Bundle)? == linked
+
+let stray = fp"{modules}/@demo/helper/local.txt"
+stray.write("preserve")
+assert archives.update(copy, both, "@demo/tools", "1.0.0", frozen_lockfile: scoped_lock)? == .Integrity
+assert fs.stat(modules)?.ino == stable_id and current_lock.read_text()? == canonical
+assert stray.read_text()? == "preserve" and program.directory(copy, .Bundle)? == linked
+stray.remove()
+assert archives.update(copy, both, "@demo/tools", "1.0.0", frozen_lockfile: reverse_lock)? == .Installed
+assert fs.stat(modules)?.ino == stable_id and current_lock.read_text()? == canonical
+print "canonical locks, unreachable pins and transitive edit preservation passed"
