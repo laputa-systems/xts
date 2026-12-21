@@ -80,9 +80,10 @@ The default invocation compares sixteen small projects against the standalone Bu
 
 ## Measure declaration syntax coverage
 
-Set `TSRS_SRC` to a clean checkout of tsrs at `6afe14935b68a2d61e71cbeb7307605a4590d003`. Include hidden files and checked-in package fixtures to preserve the 69-file denominator.
+Set `TSRS_SRC` to a clean checkout of tsrs at `6afe14935b68a2d61e71cbeb7307605a4590d003`. Use the [frozen inventory](dev/external/README.md#tsrs-declaration-syntax-inventory) to verify all 69 paths and hashes and test rejection of trailing invalid syntax. The second command reports statement counts and first diagnostic offsets.
 
 ```sh
+xsh dev/external/tsrs-declarations.xsh -- "$TSRS_SRC"
 rg --files --hidden --no-ignore "$TSRS_SRC/testdata" -g '*.d.ts' -0 |
   xargs -0 xsh bench/declarations.xsh --
 ```
