@@ -76,8 +76,7 @@ proc verify(name: Str, tools: List[Str]) -> Result[Outcome] {
   if cli != Pass { print f"{name} XTS CLI"; return cli }
   return .Unsupported when unsupported
   let rendered = diagnostic_output.render_project(root, checked.diagnostics)?
-  if rendered != expected { return .Failed }
-  .Pass
+  if rendered == expected { Pass } else { Failed }
 }
 
 var passed = 0
