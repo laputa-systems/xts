@@ -3,14 +3,16 @@ use src.emit.printer
 use src.parser.parser
 
 type Corruption = {file: Str, from: Str, to: Str}
-type Fixture = {name: Str, directory: Str, files: List[Str], digests: List[Str], probe: Str, expected: Str, control: Corruption? = null}
+type Fixture = {name: Str, directory: Str, files: List[Str], digests: List[Str], probe: Str, expected: Str, control: Corruption? = null, portable: Bool = false}
 type MapEntry = {name: Str, source: Str, code: Str, mappings: Str}
 
-guard args.len() == 1 else {
-  print "usage: xsh dev/external/runtime.xsh -- BUN"
+guard args.len() in [1, 2] else {
+  print "usage: xsh dev/external/runtime.xsh -- BUN [NODE]"
   exit 2
 }
 let bun = fp"{args[0]}"
+let node = fp"{args[-1]}"
+let with_node = args.len() == 2
 let digest = hash.sha256(bun)?.hex()
 guard digest in [
   "1a41a4c12c8d5ea97ae760da50fdd914a8c912214ac12581026530f75f3a3a00",
@@ -53,6 +55,16 @@ let fixtures = [
     probe: "dev/external/runtime/operators.js",
     expected: "dev/external/runtime/operators.expected",
     control: Corruption(file: "flow", from: "i <= n", to: "i < n"),
+  ),
+  Fixture(
+    name: "switching",
+    directory: "dev/external/runtime/switching",
+    files: ["classify", "chain"],
+    digests: ["2bc8f8ade3142bd35e7c6c8339ccaf5b9fee402590433e33a22426e42d0aaf35", "8ed43774aa13fd0e76fbc352ed56a2bd98d3ce7f6ffc67218c332141ef775710"],
+    probe: "dev/external/runtime/switching.js",
+    expected: "dev/external/runtime/switching.expected",
+    control: Corruption(file: "classify", from: "out.push(\"two\"); break;", to: "out.push(\"two\");"),
+    portable: true,
   ),
   Fixture(
     name: "templates",
@@ -105,6 +117,23 @@ let maps: List[MapEntry] = collect {
       print $emitted_run.stdout
       print $emitted_run.stderr
       exit 1
+    }
+    if with_node and fixture.portable {
+      let node_source = run.capture --text --timeout=20s $node fp"{original_root}/probe.js"
+      guard node_source.status.ok and node_source.stdout == expected and node_source.stderr == "" else {
+        print f"{fixture.name}: Node run of the TypeScript source differs from {fixture.expected}"
+        print $node_source.stdout
+        print $node_source.stderr
+        exit 1
+      }
+      let node_emitted = run.capture --text --timeout=20s $node fp"{emitted_root}/probe.js"
+      guard node_emitted.status.ok and node_emitted.stdout == expected and node_emitted.stderr == "" else {
+        print f"{fixture.name}: Node run of the emitted JavaScript differs from {fixture.expected}"
+        print $node_emitted.stdout
+        print $node_emitted.stderr
+        exit 1
+      }
+      print f"{fixture.name}: Node source and emitted runs match as well"
     }
     if let corruption = fixture.control {
       let intact = emitted.read_text(fp"{corruption.file}.js".require()?)?
