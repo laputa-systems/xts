@@ -62,8 +62,14 @@ export enum TypeClause { NamedImport, NamedExport, StarExport }
 ## A zero-argument function assigning an integer to one local mutable export.
 export type Setter = {target: Str, value: Int}
 
+## A for-of loop binds one identifier from a named iterable.
+export type Iteration = {binding: VariableKind, name: Str, iterable: Str}
+
+## Ordered statements in a zero-parameter procedure.
+export enum BodyStatement { MethodCall(Str, Str), ForOf(Iteration, List[BodyStatement]) }
+
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, ExportString(Span), ExportLet(Int), ExportSetter(Setter), Invoke, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration) }
+export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, ExportString(Span), ExportLet(Int), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }

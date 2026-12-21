@@ -3,6 +3,7 @@ use src.emit.printer
 use src.parser.parser
 use src.project.program
 
+const nested = "export function sweep() { for (const x of rows) { for (var item of x) { item.default(); } x.done(); } }"
 const class_text = "export declare class C<T, U> { private p; value: T\nother: NS.Box<U> }"
 const source = "export function identity<T>(x: T): T { return x; }\nimport { identity } from \"./lib\";\nconst result: number = identity(42);\nprint(result);\ndeclare function print(x: number): void;"
 const signature_text = "import type { App } from 'kit'; export declare function plugin<T, U>(x: T, options?: U): Legacy.App<{ docs: T }, U>; export declare function make(): Legacy.Options;"
@@ -24,6 +25,24 @@ for binding in ["await", "arguments", "eval", "\\u0061"] {
 for invalid in ["class.for('a')", "x('a')", "x.1('a')", "x.for(a)", "x.for(1)", "x.for('a' 'b')", "x.for('a',,)", "x.\\u0066or('a')", "x.for('\\1')"] {
   let bad = parse(f"export const id = {invalid};")
   assert bad.statements.is_empty() and !bad.diagnostics.is_empty()
+}
+let restore = parse(p"tests/external/tinyspy/src/restoreAll.ts".read_text()?)
+assert restore.diagnostics.is_empty() and restore.statements.len() == 2
+let iteration = model.Iteration(binding: .Let, name: "fn", iterable: "spies")
+assert restore.statements[1].name == "restoreAll"
+assert restore.statements[1].kind == model.ExportProcedure([.ForOf(iteration, [.MethodCall("fn", "restore")]), .MethodCall("spies", "clear")])
+let restored = printer.emit(restore, false)?
+assert restored.code == "import { spies } from \"./internal.js\";\nexport function restoreAll() { for (let fn of spies) { fn.restore(); } spies.clear(); }"
+assert restored.mappings == "AAAA;AAEA"
+assert printer.emit(restore, true) is Err(.Unsupported)
+assert printer.emit(parse(nested), false)?.code == nested
+for body in [
+  "for (let x in xs) { x.f() }", "for (x of xs) { x.f() }", "for (let eval of xs) {}",
+  "for (let x of xs) x.f()", "for (let x of xs) { x.f(1) }", "for (let x of xs) { x.f()",
+  "x.f() y.g()", "x.f().g()", "x.f", "x.f(); value = 1;",
+] {
+  let invalid = parse("export function run() { " + body + " }")
+  assert invalid.statements.is_empty() and !invalid.diagnostics.is_empty(), body
 }
 let tiny = p"tests/external/tinyspy/src/constants.ts".read_text()?
 let project: Map[Str] = {"main.ts": tiny, "tsconfig.json": p"tests/project/tsconfig.json".read_text()?, "ambient.d.ts": ""}
