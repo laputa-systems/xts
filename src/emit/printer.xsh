@@ -65,6 +65,8 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
     } else if stmt.kind is .Constant(_) {
       let expression = if spec == "" { value } else { f"{spec}({value})" }
       code = f"const {name} = {expression};"
+    } else if let .PrintInteger(number) = stmt.kind {
+      code = f"print({number});"
     } else if stmt.kind == .Print {
       code = f"print({name});"
     } else {
