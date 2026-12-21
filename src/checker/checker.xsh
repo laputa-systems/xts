@@ -141,7 +141,7 @@ export pure recheck(entry: model.Parsed, libraries: Map[model.Parsed], ambient: 
   evaluate(entry, libraries, ambient, previous)
 }
 
-pure build_arena(entry: model.Parsed, prior: edits.Arena?) -> Result[edits.Arena, Checked] {
+pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.Statement]?) -> Result[edits.Arena, Checked] {
   let file = entry.source.id
   var nodes: List[relations.Node] = [.Number, .Text, .Boolean]
   var labels = ["number", "string", "boolean"]
@@ -150,7 +150,6 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?) -> Result[edits.Arena
   var instances: Map[edits.Instantiation] = {}
   var annotations = []
   var interfaces = entry.statements
-  let changed = if prior != null { edits.changed_interfaces(entry, prior) } else { null }
   if changed != null and prior != null {
     nodes = prior.nodes
     labels = prior.labels
@@ -279,15 +278,16 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   var imports = []
   var locals: Map[Int] = {}
   let prior = previous?.arena
-  var retained: Map[edits.Decision] = {}
+  var retained = edits.empty_snapshot()
   let current = if prior != null and prior.entry.source == entry.source {
-    if previous != null { retained = previous.decisions }
+    if previous != null { retained = previous }
     prior
   } else {
-    match build_arena(entry, prior) {
+    let changed = if prior != null { edits.changed_interfaces(entry, prior) } else { null }
+    match build_arena(entry, prior, changed) {
       Err(failure) => { return failure }
       Ok(built) => {
-        if previous != null { retained = edits.reusable(previous, built.nodes, built.labels) }
+        if previous != null { retained = edits.reusable(previous, built, changed) }
         built
       }
     }
@@ -369,7 +369,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
           accepted = relations.assignable(nodes, inferred, target)
         } else {
           let key = f"{inferred}:{target}"
-          if let Ok(decision) = retained.get(key) {
+          if let Ok(decision) = retained.decisions.get(key) {
             accepted = decision.accepted
             hits += 1
           } else {
@@ -410,5 +410,6 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
     }
   }
 
-  Checked(diagnostics, edits.Snapshot(arena: current, decisions:), hits)
+  retained.decisions = decisions
+  Checked(diagnostics, retained, hits)
 }
