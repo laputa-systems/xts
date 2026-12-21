@@ -57,6 +57,18 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
         if call.argument not in locals { references = references.add(call.argument) }
       }
       if body.returned not in locals { references = references.add(body.returned) }
+    } else if let .LocalArrow(parameters, body) = stmt.kind {
+      found = true
+      let locals = [p.name for p in parameters]
+      if let .MemberCall(receiver, _, arguments) = body {
+        for ref in [receiver, @arguments] {
+          if ref not in locals { references = references.add(ref) }
+        }
+      } else if let .Writes(writes) = body {
+        for write in writes {
+          if write.receiver not in locals { references = references.add(write.receiver) }
+        }
+      }
     } else if ! (stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
       mixed = true
     }
@@ -64,6 +76,26 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
   return Ok(null) unless found
   return Err(Unsupported) when mixed
   Ok(references)
+}
+
+pure arrow_code(name: Str, parameters: List[model.Parameter], body: model.ArrowBody) -> Str {
+  let inputs = [p.name for p in parameters]
+  var code = f"let {name} = (" + inputs.join(", ") + ") => "
+  if let .MemberCall(receiver, member, arguments) = body {
+    return code + f"{receiver}.{member}(" + arguments.join(", ") + ");"
+  }
+  code += "{ "
+  if let .Writes(writes) = body {
+    for write in writes {
+      let value = match write.value {
+        model.EmptyArray => "[]"
+        model.Boolean(flag) => f"{flag}"
+        model.Integer(number) => f"{number}"
+      }
+      code += f"{write.receiver}.{write.member} = {value}; "
+    }
+  }
+  code + "};"
 }
 
 pure function_code(name: Str, signature: model.Signature, body: model.FunctionBody) -> Str {
@@ -108,6 +140,8 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       var prefix = "export "
       if linked { prefix = "" }
       code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
+    } else if let .LocalArrow(parameters, body) = stmt.kind {
+      code = arrow_code(name, parameters, body)
     } else if let .ExportFunction(signature, body) = stmt.kind {
       code = function_code(name, signature, body)
     } else if let .ExportProcedure(statements) = stmt.kind {

@@ -778,6 +778,52 @@ pure function_body(state: scanner.Cursor, signature: model.Signature) -> ParsedF
   ParsedFunction(cursor: s, body: model.FunctionBody(actions:, returned:, assertion:))
 }
 
+type LocalArrow = {cursor: scanner.Cursor, body: model.ArrowBody}
+
+pure arrow_body(state: scanner.Cursor) -> LocalArrow {
+  var s = expect(state, "=")
+  if state.newline or s.start != s.previous_end { s = reject(s, false) }
+  s = expect(s, ">")
+  if s.text != "{" {
+    let receiver = s.text
+    s = expect(name_token(s), ".")
+    let member = s.text
+    s = expect(name_token(s), "(")
+    let arguments = collect {
+      while s.diagnostics.is_empty() and s.text != ")" {
+        yield s.text
+        s = name_token(s)
+        break when s.text != ","
+        s = expect(s, ",")
+      }
+    }
+    return LocalArrow(expect(s, ")"), .MemberCall(receiver, member, arguments))
+  }
+  s = expect(s, "{")
+  let writes = collect {
+    while s.diagnostics.is_empty() and s.text != "}" {
+      let receiver = s.text
+      s = expect(name_token(s), ".")
+      let member = s.text
+      s = expect(name_token(s), "=")
+      var value = model.EmptyArray
+      if s.text == "[" {
+        s = expect(expect(s, "["), "]")
+      } else if s.text in ["true", "false"] {
+        value = .Boolean(s.text == "true")
+        s = expect(s, s.text)
+      } else {
+        guard let number = decimal(s) else { s = reject(s, false); break }
+        value = .Integer(number)
+        s = scanner.scan(s)
+      }
+      if s.text == ";" or (!s.newline and s.text != "}") { s = expect(s, ";") }
+      yield model.PropertyWrite(receiver:, member:, value:)
+    }
+  }
+  LocalArrow(expect(s, "}"), .Writes(writes))
+}
+
 ## Parse complete statements atomically. Named imports share their statement span.
 export pure parse(source: model.Source) -> model.Parsed {
   var statements: List[model.Statement] = []
@@ -875,6 +921,23 @@ export pure parse(source: model.Source) -> model.Parsed {
       let target = signature_type(expect(generic.cursor, "="), 0)
       kind = .TypeAlias(model.AliasDeclaration(exporting, generic.parameters, target.target))
       s = target.cursor
+    } else if !exporting and s.text == "let" and !source.name.ends_with(".d.ts") {
+      s = expect(s, "let")
+      name = s.text
+      if name in ["eval", "arguments"] { s = reject(s, false); break }
+      let inputs = parameter_list(expect(name_token(s), "="), 0)
+      s = inputs.cursor
+      var names = []
+      for parameter in inputs.parameters {
+        if parameter.kind != .RequiredParameter or parameter.name in ["eval", "arguments"] or parameter.name in names {
+          s = reject(s, false)
+          break
+        }
+        names += [parameter.name]
+      }
+      let arrow = arrow_body(s)
+      kind = .LocalArrow(inputs.parameters, arrow.body)
+      s = arrow.cursor
     } else if exporting and s.text == "let" {
       s = expect(s, "let")
       name = s.text
