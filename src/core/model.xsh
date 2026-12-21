@@ -53,6 +53,12 @@ export enum ParameterKind { RequiredParameter, OptionalParameter, ThisParameter,
 ## A parameter in a declaration or function type.
 export type Parameter = {name: Str, kind: ParameterKind, target: SignatureType}
 
+## A tuple element can be named independently of its optional or rest marker.
+export enum TupleMarker { FixedElement, OptionalElement, RestElement }
+
+## Tuple elements preserve label, modifier and type in source order.
+export type TupleElement = {label: Str?, marker: TupleMarker, target: SignatureType}
+
 ## Declaration types retain operator nesting, union order and mapped bindings.
 export enum SignatureType {
   TypePredicate(Str, SignatureType),
@@ -67,6 +73,8 @@ export enum SignatureType {
   KeyOf(SignatureType),
   IndexedAccess(SignatureType, SignatureType),
   ArrayType(SignatureType),
+  TupleType(List[TupleElement]),
+  ReadonlyType(SignatureType),
   UnionType(List[SignatureType]),
   IntersectionType(List[SignatureType]),
   MappedType(Str, SignatureType, SignatureType),

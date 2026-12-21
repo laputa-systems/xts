@@ -321,7 +321,52 @@ pure template_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   ParsedType(s, .TemplateType(head, spans))
 }
 
+pure ellipsis(state: scanner.Cursor) -> scanner.Cursor {
+  let end = expect(expect(expect(state, "."), "."), ".")
+  return reject(end, false) unless end.previous_end == state.start + 3
+  end
+}
+
+pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+  var s = expect(state, "[")
+  let elements = collect {
+    while s.diagnostics.is_empty() and s.text != "]" {
+      var marker = model.FixedElement
+      if s.text == "." {
+        marker = .RestElement
+        s = ellipsis(s)
+      }
+      var label: Str? = null
+      if s.kind == .Word {
+        let after = scanner.scan(s)
+        let optional = after.text == "?" and scanner.scan(after).text == ":"
+        if optional or after.text == ":" {
+          label = s.text
+          s = after
+          if optional {
+            if marker == .RestElement { s = reject(s, false); break }
+            marker = .OptionalElement
+            s = expect(s, "?")
+          }
+          s = expect(s, ":")
+        }
+      }
+      let part = signature_type(s, depth + 1)
+      s = part.cursor
+      if s.text == "?" and label == null and marker == .FixedElement {
+        marker = .OptionalElement
+        s = expect(s, "?")
+      }
+      yield model.TupleElement(label:, marker:, target: part.target)
+      break when s.text != ","
+      s = expect(s, ",")
+    }
+  }
+  ParsedType(expect(s, "]"), .TupleType(elements))
+}
+
 pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+  return tuple_type(state, depth) when state.text == "["
   if state.text == "(" {
     let nested = signature_type(expect(state, "("), depth + 1)
     return ParsedType(expect(nested.cursor, ")"), .ParenthesizedType(nested.target))
@@ -383,8 +428,9 @@ pure operator_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   if depth >= 48 or ! state.diagnostics.is_empty() {
     return ParsedType(reject(state, false), .ObjectType([]))
   }
-  if state.text == "keyof" and scanner.scan(state).text != "." {
-    let operand = operator_type(expect(state, "keyof"), depth + 1)
+  if state.text in ["keyof", "readonly"] and scanner.scan(state).text != "." {
+    let operand = operator_type(expect(state, state.text), depth + 1)
+    return ParsedType(operand.cursor, .ReadonlyType(operand.target)) when state.text == "readonly"
     return ParsedType(operand.cursor, .KeyOf(operand.target))
   }
   var parsed = primary_type(state, depth)
@@ -545,9 +591,7 @@ pure parameter_list(state: scanner.Cursor, depth: Int) -> ParameterList {
       var kind = model.RequiredParameter
       if s.text == "." {
         kind = .RestParameter
-        let start = s.start
-        s = expect(expect(expect(s, "."), "."), ".")
-        if s.previous_end != start + 3 { s = reject(s, false) }
+        s = ellipsis(s)
       }
       let name = s.text
       if first and name == "this" and kind == .RequiredParameter {

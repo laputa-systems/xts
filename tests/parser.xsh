@@ -576,6 +576,28 @@ if let .AmbientClass(box) = generic_class.statements[1].kind {
     assert method.result == .ThisType and method.parameters[0].target == .UnionType([left, .NamedType(["Promise"], [right])])
   } else { exit 1 }
 } else { exit 1 }
+let tuples = declaration_file("type T = readonly [first: A, next?: B, ...rest: K[]]; type U = [A, B?, ...K[],]; type V = [];")
+assert tuples.diagnostics.is_empty()
+if let .TypeAlias(alias) = tuples.statements[0].kind {
+  assert alias.target == .ReadonlyType(.TupleType([
+    model.TupleElement(label: "first", marker: .FixedElement, target: left),
+    model.TupleElement(label: "next", marker: .OptionalElement, target: right),
+    model.TupleElement(label: "rest", marker: .RestElement, target: .ArrayType(key)),
+  ]))
+} else { exit 1 }
+if let .TypeAlias(alias) = tuples.statements[1].kind {
+  assert alias.target == .TupleType([
+    model.TupleElement(label: null, marker: .FixedElement, target: left),
+    model.TupleElement(label: null, marker: .OptionalElement, target: right),
+    model.TupleElement(label: null, marker: .RestElement, target: .ArrayType(key)),
+  ])
+} else { exit 1 }
+if let .TypeAlias(alias) = tuples.statements[2].kind {
+  assert alias.target == .TupleType([])
+} else { exit 1 }
+for malformed in ["[A,,B]", "[...x?: A]", "[. . .B]", "[A", "[foo:]", "[...A?]"] {
+  assert !declaration_file(f"type X = {malformed}").diagnostics.is_empty()
+}
 let combination = declaration_file("type X = | A & B | K & keyof A; type Y = & B")
 assert combination.diagnostics.is_empty()
 if let .TypeAlias(alias) = combination.statements[0].kind {
