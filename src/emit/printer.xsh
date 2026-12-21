@@ -5,6 +5,10 @@ use src.core.model
 ## JavaScript and a source map v3 mappings field for one input.
 export type Output = {code: Str, mappings: Str}
 
+type Lines = {lines: List[Str], segments: List[Str]}
+
+enum Hoist { Whole, Member, Entry }
+
 ## Input errors never return a partial script or map.
 export enum Failure { ParseErrors, InvalidSpan, Unsupported }
 
@@ -328,6 +332,19 @@ pure value_names(statements: List[model.Statement]) -> List[Str] {
 
 type Uses = {names: Set[Str], decided: Bool, complete: Bool}
 
+pure procedure_names(statements: List[model.BodyStatement], bound: List[Str]) -> List[Str] {
+  collect {
+    for statement in statements {
+      if let .MethodCall(receiver, _) = statement {
+        yield receiver unless receiver in bound
+      } else if let .ForOf(iteration, body) = statement {
+        yield iteration.iterable unless iteration.iterable in bound
+        yield @procedure_names(body, [@bound, iteration.name])
+      }
+    }
+  }
+}
+
 pure function_references(statements: List[model.Statement], linked: Bool) -> Result[Uses, Failure] {
   var references: Set[Str] = set.empty()
   var found = false
@@ -370,6 +387,9 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
       for ref in names {
         if ref not in locals and ref not in hoisted { references = references.add(ref) }
       }
+    } else if let .ExportProcedure(procedure) = stmt.kind {
+      found = true
+      for ref in procedure_names(procedure, []) { references = references.add(ref) }
     } else if let .ExportConstruction(path, _) = stmt.kind {
       guard let root = path.get(0) else { return Err(Unsupported) }
       references = references.add(root)
@@ -415,6 +435,18 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
     return Err(Unsupported) when linked and plain and [stmt for stmt in statements if module_syntax(stmt.kind)].is_empty()
   }
   Ok(Uses(names: references, decided:, complete: !mixed))
+}
+
+## The value names a module declares at its top level.
+export pure declared_names(file: model.Parsed) -> List[Str] {
+  value_names(file.statements) + [stmt.name for stmt in file.statements if stmt.kind is .ExportProcedure(_) or stmt.kind is .ExportSetter(_) or stmt.kind == .Identity]
+}
+
+## The names a module's statements read that no function or block inside it binds, or Unsupported when the references are not decided.
+export pure free_names(file: model.Parsed) -> Result[Set[Str], Failure] {
+  let uses = function_references(file.statements, false)?
+  return Err(Unsupported) unless uses.complete
+  Ok(uses.names)
 }
 
 pure concise_code(value: model.ValueExpression) -> Result[Str, Failure] {
@@ -1073,12 +1105,24 @@ pure group_end(statements: List[model.Statement], start: Int) -> Int {
   next
 }
 
-pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, locals: List[Str], types: List[Str], imports: Map[Bool]) -> Result[Str, Failure] {
+pure local_specifier(specifier: Str) -> Bool {
+  specifier.starts_with("./") or specifier.starts_with("../")
+}
+
+pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, locals: List[Str], types: List[Str], imports: Map[Bool], hoist: Hoist) -> Result[Str, Failure] {
   let real = [stmt for stmt in members if !(stmt.kind is .TypeOnly(_))]
   return Ok("") when real.is_empty()
   let head = real[0]
   let quote = if head.single_quoted { "'" } else { "\"" }
   let target = " from " + quote + emitted_specifier(head.specifier, head.attributes) + quote + head.attributes + ";"
+  if hoist != .Whole {
+    return Ok("") when head.kind == .LocalExport
+    if local_specifier(head.specifier) {
+      return Err(Unsupported) when head.attributes != ""
+      return Ok("")
+    }
+    return Err(Unsupported) when hoist == .Member and (head.kind == .ExportAll or head.kind == .Reexport)
+  }
   if head.kind == .ExportAll {
     return Err(Unsupported) when linked
     return Ok("export " + (if head.name == "" { "*" } else { f"* as {head.name}" }) + target)
@@ -1113,6 +1157,16 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
 
 ## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax. The imports map holds what the project proves about an imported name or, as "export " and the exported name, a re-export from another module: a value (true) is kept and a type (false) is dropped with its import. A name without a proof still fails a re-export of an import closed.
 export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}) -> Result[Output, Failure] {
+  let emitted = emit_lines(file, linked, imports, .Whole)?
+  Ok(Output(code: emitted.lines.join("\n"), mappings: emitted.segments.join(";")))
+}
+
+## The statements of a module for a bundle, in source order: an import of a package stays a line of its own, and an export of the entry stays as written.
+export pure emit_hoisted(file: model.Parsed, imports: Map[Bool], entry: Bool) -> Result[List[Str], Failure] {
+  Ok(emit_lines(file, false, imports, if entry { .Entry } else { .Member })?.lines)
+}
+
+pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoist) -> Result[Lines, Failure] {
   var lines = []
   var segments = []
   var previous = locations.origin
@@ -1129,6 +1183,7 @@ export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}) -> R
   let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports)]
   let uses = function_references(live, linked)?
   return Err(Unsupported) when linked and uses.decided
+  return Err(Unsupported) when hoist != .Whole and file.source.text.starts_with("#!")
   if !linked and !file.source.name.ends_with(".d.ts") {
     if file.source.text.starts_with("#!") {
       lines += [file.source.text.split("\n")[0].replace("\r", with: "")]
@@ -1170,7 +1225,7 @@ export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}) -> R
     let {name, value, specifier: spec, ..} = stmt
     var code = ""
     if clause_kind(stmt.kind) {
-      code = clause_code(members, linked, uses, locals, types, imports)?
+      code = clause_code(members, linked, uses, locals, types, imports, hoist)?
       continue when code == ""
     } else if stmt.kind == .Identity {
       var prefix = "export "
@@ -1219,6 +1274,10 @@ export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}) -> R
       continue
     } else if stmt.kind == .SideEffectImport {
       return Err(Unsupported) when linked
+      if hoist != .Whole and local_specifier(spec) {
+        return Err(Unsupported) when stmt.attributes != ""
+        continue
+      }
       let quote = if stmt.single_quoted { "'" } else { "\"" }
       code = "import " + quote + spec + quote + stmt.attributes + ";"
     } else if stmt.kind is .Constant(_) {
@@ -1232,6 +1291,10 @@ export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}) -> R
       return Err(Unsupported)
     }
 
+    if hoist == .Member and !clause_kind(stmt.kind) {
+      return Err(Unsupported) when code.starts_with("export default ")
+      if code.starts_with("export ") { code = code.byte_slice(7, code.byte_len() - 7) }
+    }
     guard let point = locations.locate(file.source.text, stmt.span, previous) else { return Err(InvalidSpan) }
     lines += [code]
     if code.starts_with("import ") or code.starts_with("export ") { module_seen = true }
@@ -1254,11 +1317,11 @@ export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}) -> R
   }
 
   return Err(Unsupported) when overload != null
-  if !linked and !file.source.name.ends_with(".d.ts") and !module_seen and has_module_syntax(file) {
+  if hoist == .Whole and !linked and !file.source.name.ends_with(".d.ts") and !module_seen and has_module_syntax(file) {
     let text = file.source.text
     guard let point = locations.locate(text, model.Span(start: text.byte_len(), end: text.byte_len()), previous) else { return Err(InvalidSpan) }
     lines += ["export {};"]
     segments += ["AA" + vlq(point.line - mapped_line) + vlq(point.column - mapped_column)]
   }
-  Ok(Output(code: lines.join("\n"), mappings: segments.join(";")))
+  Ok(Lines(lines:, segments:))
 }

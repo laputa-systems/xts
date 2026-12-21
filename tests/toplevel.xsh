@@ -142,11 +142,16 @@ for source in [
 for source in [
   "import { a } from './x';\nexport { a };",
   "import a from './x';\nexport default a;",
-  "import a from './x';\nexport function f() {}",
 ] {
   assert parse(source).diagnostics.is_empty(), source
   assert emitted(source) == "emit error", source
 }
+
+## An import that a procedure body does not read is elided, and one it reads is kept.
+assert emitted("import a from './x';\nexport function f() {}") == "export function f() { }"
+assert emitted("import { a } from './x';\nexport function f() { a.run(); }") == "import { a } from './x.js';\nexport function f() { a.run(); }"
+assert emitted("import { a } from './x';\nexport function f() { for (const b of a) { b.run(); } }") == "import { a } from './x.js';\nexport function f() { for (const b of a) { b.run(); } }"
+assert emitted("import { b } from './x';\nexport function f(a: any) { for (const b of a) { b.run(); } }") == "export function f(a) { for (const b of a) { b.run(); } }"
 
 ## tsc 7.1.2 reports no diagnostic for a binding named eval or arguments in an import, but a module is strict, so the emitted JavaScript would be a SyntaxError; XTS fails closed.
 ## These parse but have no emit: a repeated declaration tsc reports (TS2393, TS2451), a bare name, an overload, an empty statement and TypeScript-only forms.
