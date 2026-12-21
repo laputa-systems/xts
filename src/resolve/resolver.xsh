@@ -8,9 +8,9 @@ export enum ResolutionMode { Import, Require, TypesImport, TypesRequire }
 ## Resolved path and ordered candidate probes.
 export type Resolution = {name: Str, trace: List[Str], status: ResolutionStatus}
 
-type Config = {compilerOptions: Options}
+enum ConfigMode { Bundler, Implicit }
 
-type Options = {moduleResolution: Str, noLib: Bool}
+type ProjectConfig = {mode: ConfigMode, roots: List[Str]}
 
 type Target = {name: Str, status: ResolutionStatus}
 
@@ -171,12 +171,41 @@ pure unique_fields(text: Str, object: Span) -> Bool {
   true
 }
 
-pure config_ok(text: Str) -> Bool {
-  guard let value = json.decode(jsonc(text)) else { return false }
-  guard let config = value.require(Config) else { return false }
-  guard let fields = value.require(Map[Any]) else { return false }
-  guard let options = (fields.get("compilerOptions") ?? null).require(Map[Any]) else { return false }
-  fields.len() == 1 and options.len() == 2 and config.compilerOptions.moduleResolution == "bundler" and config.compilerOptions.noLib
+pure project_config(text: Str) -> ProjectConfig? {
+  let normalized = jsonc(text)
+  guard let value = json.decode(normalized) else { return null }
+  guard let fields = value.require(Map[Any]) else { return null }
+  let root = Span(start: skip_space(normalized, 0), end: normalized.byte_len())
+  return null unless unique_fields(normalized, root)
+  for key in fields.keys() {
+    return null unless key in ["compilerOptions", "files"]
+  }
+  guard let options = (fields.get("compilerOptions") ?? null).require(Map[Any]) else { return null }
+  let option_span = field(normalized, root, "compilerOptions")
+  return null unless unique_fields(normalized, option_span)
+  for key in options.keys() {
+    return null unless key in ["moduleResolution", "noLib"]
+  }
+  guard let no_lib = (options.get("noLib") ?? null).require(Bool) else { return null }
+  return null unless no_lib
+  var mode: ConfigMode = .Implicit
+  if "moduleResolution" in options {
+    guard let resolution = (options.get("moduleResolution") ?? null).require(Str) else { return null }
+    return null unless resolution == "bundler"
+    mode = .Bundler
+  }
+  var roots = []
+  if "files" in fields {
+    guard let files = (fields.get("files") ?? null).require(List[Str]) else { return null }
+    roots = files
+  }
+  ProjectConfig(mode:, roots:)
+}
+
+## Return explicit root names for a supported noLib configuration.
+export pure project_roots(text: Str) -> List[Str]? {
+  guard let config = project_config(text) else { return null }
+  config.roots
 }
 
 pure target(text: Str, section: Str, key: Str, mode: ResolutionMode, skipped: Set[Str]) -> Target {
@@ -470,7 +499,7 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot, mode
 
 ## Probe all relative imports while keeping the full file map in one call.
 export pure resolve_relatives(files: Map[Str], requests: List[Request]) -> List[Resolution] {
-  let configured = config_ok(files.get("tsconfig.json") ?? "")
+  let configured = project_config(files.get("tsconfig.json") ?? "") != null
   collect {
     for request in requests {
       let candidate = relative_candidate(request.importer, request.specifier)
@@ -488,7 +517,9 @@ export pure resolve_relatives(files: Map[Str], requests: List[Request]) -> List[
 ## Resolve the supported bundler subset; empty name indicates failure.
 export pure resolve(files: Map[Str], importer: Str, specifier: Str, mode: ResolutionMode = .Import) -> Resolution {
   var trace = []
-  if ! config_ok(files.get("tsconfig.json") ?? "") { return Resolution(name: "", trace:, status: Unsupported) }
+  guard let config = project_config(files.get("tsconfig.json") ?? "") else {
+    return Resolution(name: "", trace:, status: Unsupported)
+  }
   if specifier.starts_with("./") {
     let candidate = relative_candidate(importer, specifier)
     return Resolution(name: "", trace:, status: Unsupported) when candidate == ""
@@ -496,6 +527,7 @@ export pure resolve(files: Map[Str], importer: Str, specifier: Str, mode: Resolu
     return Resolution(name: candidate, trace:, status: Found) when candidate in files
     return Resolution(name: "", trace:, status: Missing)
   }
+  return Resolution(name: "", trace:, status: Unsupported) when config.mode != .Bundler
   var section = "imports"
   var key = specifier
   var prefix = ""

@@ -1,6 +1,22 @@
 use src.resolve.resolver
 
 const config = """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}"""
+const implicit_config = """{"compilerOptions":{"noLib":true},"files":["main.ts","nested/other.ts"]}"""
+assert resolver.project_roots(config) == []
+assert resolver.project_roots(implicit_config) == ["main.ts", "nested/other.ts"]
+assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"files":[]}""") == []
+assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"files":[42]}""") == null
+assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"files":null}""") == null
+assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"files":[],"files":[]}""") == null
+assert resolver.project_roots("""{"compilerOptions":{"noLib":true,"noLib":true}}""") == null
+assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"extends":"./base.json"}""") == null
+assert resolver.project_roots("""{"compilerOptions":{"noLib":false}}""") == null
+assert resolver.project_roots("""{"compilerOptions":{"moduleResolution":"node","noLib":true}}""") == null
+assert resolver.project_roots("""{"compilerOptions":{"noLib":true,"strict":true}}""") == null
+assert resolver.project_roots("""{"compilerOptions":{"noLib":true,"moduleResolution":null}}""") == null
+assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"compilerOptions":{"noLib":true}}""") == null
+assert resolver.project_roots("""{/*x*/"compilerOptions":{"noLib":true,},"files":["main.ts",],}""") == ["main.ts"]
+assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"files":["main.ts"]""") == null
 let files: Map[Str] = {
   "tsconfig.json": config,
   "main.ts": "",
@@ -12,6 +28,12 @@ let files: Map[Str] = {
 }
 let relative = resolver.resolve(files, "main.ts", "./lib")
 exit 1 unless relative.status == .Found and relative.name == "lib.ts" and relative.trace == ["lib.ts"]
+var implicit_files = files
+implicit_files["tsconfig.json"] = implicit_config
+assert resolver.resolve(implicit_files, "main.ts", "./lib") == relative
+assert resolver.resolve(implicit_files, "main.ts", "pkg").status == .Unsupported
+assert resolver.resolve(implicit_files, "main.ts", "#x").status == .Unsupported
+assert resolver.resolve_relatives(implicit_files, [resolver.Request(importer: "main.ts", specifier: "./lib")]) == [relative]
 let missing = resolver.resolve(files, "main.ts", "./missing")
 exit 2 unless missing.status == .Missing and missing.name == "" and missing.trace == ["missing.ts"]
 let internal = resolver.resolve(files, "main.ts", "#x")
@@ -24,6 +46,9 @@ exit 4 unless package.status == .Found and package.name == "node_modules/pkg/ind
   "node_modules/pkg/package.json",
   "node_modules/pkg/index.ts",
 ]
+var explicit_roots = files
+explicit_roots["tsconfig.json"] = """{"compilerOptions":{"moduleResolution":"bundler","noLib":true},"files":["main.ts"]}"""
+assert resolver.resolve(explicit_roots, "main.ts", "pkg") == package
 var unsupported = files
 unsupported["node_modules/pkg/package.json"] = """{"exports":{".":{"default":"./default.ts","import":"./index.ts"}}}"""
 unsupported["node_modules/pkg/default.ts"] = ""
