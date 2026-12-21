@@ -78,6 +78,14 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
     } else if let .Apply(callee, arguments) = value {
       yield @expression_names(callee)
       for arg in arguments { yield @expression_names(arg) }
+    } else if let .OptionalCall(callee, arguments) = value {
+      yield @expression_names(callee)
+      for arg in arguments { yield @expression_names(arg) }
+    } else if let .OptionalAccess(receiver, _) = value {
+      yield @expression_names(receiver)
+    } else if let .OptionalIndex(receiver, index) = value {
+      yield @expression_names(receiver)
+      yield @expression_names(index)
     }
   }
 }
@@ -212,6 +220,13 @@ pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
         yield @expression_names(value)
       } else if let .Evaluate(value) = statement {
         yield @expression_names(value)
+      } else if let .Switch(subject, contents) = statement {
+        yield @expression_names(subject)
+        yield @block_names(contents)
+      } else if let .Case(test) = statement {
+        yield @expression_names(test)
+      } else if let .NestedBlock(contents) = statement {
+        yield @block_names(contents)
       }
     }
   }
@@ -430,6 +445,11 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .Apply(callee, arguments) = value {
     return Ok(expression_code(callee)? + "(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
   }
+  if let .OptionalAccess(receiver, member) = value { return Ok(expression_code(receiver)? + "?." + member) }
+  if let .OptionalIndex(receiver, index) = value { return Ok(expression_code(receiver)? + "?.[" + expression_code(index)? + "]") }
+  if let .OptionalCall(callee, arguments) = value {
+    return Ok(expression_code(callee)? + "?.(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
+  }
   Err(Unsupported)
 }
 
@@ -579,6 +599,14 @@ pure block_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
       code += "throw " + expression_code(value)? + "; "
     } else if let .Evaluate(value) = statement {
       code += expression_code(value)? + "; "
+    } else if let .Switch(subject, contents) = statement {
+      code += "switch (" + expression_code(subject)? + ") " + block_code(contents)? + " "
+    } else if let .Case(test) = statement {
+      code += "case " + expression_code(test)? + ": "
+    } else if statement == .DefaultCase {
+      code += "default: "
+    } else if let .NestedBlock(contents) = statement {
+      code += block_code(contents)? + " "
     } else {
       return Err(Unsupported)
     }

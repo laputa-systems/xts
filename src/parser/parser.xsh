@@ -55,6 +55,12 @@ const unary_precedence = 12
 
 const operator_leads = ["+", "-", "*", "/", "%", "<", ">", "&", "|", "^", "=", "!", "~", "?", "+=", "-="]
 
+const chain_none = 0
+
+const chain_open = 1
+
+const chain_asserted = 2
+
 const predefined_types = ["any", "unknown", "never", "void", "null", "undefined", "number", "string", "boolean", "symbol", "bigint", "object"]
 
 pure identifier(name: Str) -> Bool {
@@ -88,6 +94,12 @@ pure reject(state: scanner.Cursor, syntax: Bool) -> scanner.Cursor {
 pure expect(state: scanner.Cursor, expected: Str) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
   if state.text != expected or state.end - state.start != expected.byte_len() { return reject(state, false) }
+  scanner.scan(state)
+}
+
+pure expect_token(state: scanner.Cursor, expected: Str) -> scanner.Cursor {
+  return state unless state.diagnostics.is_empty()
+  return fail_token(state, "TS1005", f"'{expected}' expected.") when state.text != expected
   scanner.scan(state)
 }
 
@@ -1214,6 +1226,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   if form in [model.ExpressionForm, model.DeclarationForm] { entry.function_depth += 1 }
   if form == .MethodForm { entry.function_depth = 0 }
   entry.loop_depth = 0
+  entry.switch_depth = 0
   let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm)
   var s = inputs.cursor
   var result: model.SignatureType? = null
@@ -1237,6 +1250,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   }
   s.function_depth = state.function_depth
   s.loop_depth = state.loop_depth
+  s.switch_depth = state.switch_depth
   ParsedFunctionValue(cursor: s, value: model.FunctionValue(form:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:))
 }
 
@@ -1353,7 +1367,26 @@ pure unwrapped(text: Str, first: Int, last: Int) -> model.Span {
 
 pure property_reference(value: model.ValueExpression) -> Bool {
   if let .ParenthesizedValue(inner) = value { return property_reference(inner) }
-  value is .PropertyAccess(_, _) or value is .Indexed(_, _)
+  value is .PropertyAccess(_, _) or value is .Indexed(_, _) or value is .OptionalAccess(_, _) or value is .OptionalIndex(_, _)
+}
+
+pure optional_chain(value: model.ValueExpression) -> Bool {
+  return true when value is .OptionalAccess(_, _) or value is .OptionalIndex(_, _) or value is .OptionalCall(_, _)
+  if let .PropertyAccess(inner, _) = value { return optional_chain(inner) }
+  if let .Indexed(inner, _) = value { return optional_chain(inner) }
+  if let .Apply(inner, _) = value { return optional_chain(inner) }
+  if let .NonNull(inner) = value { return optional_chain(inner) }
+  false
+}
+
+pure optional_reference(value: model.ValueExpression) -> Bool {
+  return true when value is .OptionalAccess(_, _) or value is .OptionalIndex(_, _)
+  if let .ParenthesizedValue(inner) = value { return optional_reference(inner) }
+  if let .AsExpression(inner, _) = value { return optional_reference(inner) }
+  if let .NonNull(inner) = value { return optional_reference(inner) }
+  if let .PropertyAccess(inner, _) = value { return optional_chain(inner) }
+  if let .Indexed(inner, _) = value { return optional_chain(inner) }
+  false
 }
 
 pure operand_reference(value: model.ValueExpression) -> Bool {
@@ -1542,6 +1575,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       postfix.start = s.previous_end - 2
       postfix.end = s.previous_end
       s = reject(postfix, false)
+    } else if optional_reference(operand.value) {
+      s = postpone(s, after.start, s.previous_end, "TS2777", "The operand of an increment or decrement operator may not be an optional property access.")
     } else if !operand_reference(operand.value) {
       s = postpone(s, after.start, s.previous_end, "TS2357", "The operand of an increment or decrement operator must be a variable or a property access.")
     }
@@ -1587,6 +1622,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       }
       s = expect(s, ">")
     }
+    if operator_text(s) == "?." { s = fail_span(s, s.start, s.start + 2, "TS1209", f"Invalid optional chain from new expression. Did you mean to call '{constructor}()'?") }
     let inputs = argument_list(s, depth + 1)
     value = .Construct(constructor, inputs.items)
     s = inputs.cursor
@@ -1690,6 +1726,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
   var level = depth
   var ceiling = unary_precedence
   var unary_end = -1
+  var chain = chain_none
   while s.diagnostics.is_empty() and !arrow_done {
     if s.text == "as" and !s.newline {
       # tsrs parse_binary_expression_rest gives as the same precedence as instanceof.
@@ -1701,17 +1738,22 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       if keyword.text == "const" {
         value = .AsExpression(value, .NamedType(["const"], []))
         s = expect(keyword, "const")
+        chain = chain_none
         continue
       }
       let assertion = signature_type(keyword, level)
       value = .AsExpression(value, assertion.target)
       s = assertion.cursor
+      chain = chain_none
       continue
     }
-    let text = operator_text(s)
+    var text = operator_text(s)
+    if text == "?." and (s.source.text.byte_at(s.end + 1) ?? -1) in [48, 49, 50, 51, 52, 53, 54, 55, 56, 57] { text = "?" }
     if minimum == 0 {
       if let operator = assignment_operator(text) {
-        if !(value is .ReadName(_) or value is .PropertyAccess(_, _) or value is .Indexed(_, _)) or (value is .ReadName(_) and state.text in ["this", "eval", "arguments"]) {
+        if optional_reference(value) {
+          s = postpone(s, state.start, s.previous_end, "TS2779", "The left-hand side of an assignment expression may not be an optional property access.")
+        } else if !(value is .ReadName(_) or value is .PropertyAccess(_, _) or value is .Indexed(_, _)) or (value is .ReadName(_) and state.text in ["this", "eval", "arguments"]) {
           s = reject(s, false)
           break
         }
@@ -1729,14 +1771,42 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
         break
       }
     }
-    if text == "?." and (s.source.text.byte_at(s.end + 1) ?? -1) not in [48, 49, 50, 51, 52, 53, 54, 55, 56, 57] {
-      s = unsupported_construct(s, "optional chaining")
+    if text == "?." {
+      if level >= 48 { s = reject(s, false); break }
+      level += 1
+      s = skip(s, 2)
+      if s.text == "(" {
+        let inputs = argument_list(s, level)
+        value = .OptionalCall(value, inputs.items)
+        s = inputs.cursor
+      } else if s.text == "[" {
+        let index = expression(expect(s, "["), depth: level)
+        value = .OptionalIndex(value, index.value)
+        s = expect(index.cursor, "]")
+      } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
+        s = fail_token(s, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
+      } else if s.text == "<" {
+        s = unsupported_construct(s, "type arguments in a call")
+      } else if s.kind == .Word {
+        value = .OptionalAccess(value, s.text)
+        s = scanner.scan(s)
+      } else {
+        s = fail_token(s, "TS1003", "Identifier expected.")
+      }
+      chain = chain_open
+      continue
+    }
+    if chain == chain_asserted and s.text in [".", "(", "["] { chain = chain_open }
+    if chain == chain_open and s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
+      s = fail_token(s, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
       break
     }
     if (text == "++" or text == "--") and !s.newline {
       if updated { s = reject(s, false); break }
       let operator = if s.text == "+" { model.Increment } else { model.Decrement }
-      if !operand_reference(value) {
+      if optional_reference(value) {
+        s = postpone(s, state.start, s.previous_end, "TS2777", "The operand of an increment or decrement operator may not be an optional property access.")
+      } else if !operand_reference(value) {
         s = postpone(s, state.start, s.previous_end, "TS2357", "The operand of an increment or decrement operator must be a variable or a property access.")
       }
       value = .Update(value, operator)
@@ -1772,6 +1842,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
     if s.text == "!" and s.source.text.byte_at(s.end) != 61 and ! s.newline {
       value = .NonNull(value)
       s = scanner.scan(s)
+      if chain == chain_open { chain = chain_asserted }
       continue
     }
     guard let operator = binary_operator(s, text) else { break }
@@ -1799,6 +1870,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       break
     }
     value = .Binary(value, operator, right.value)
+    chain = chain_none
   }
   ParsedValue(s, value)
 }
@@ -1840,7 +1912,7 @@ pure call_or_write(state: scanner.Cursor) -> ParsedValue {
     }
   }
   let parsed = expression(state)
-  return parsed when parsed.value is .Apply(_, _) or parsed.value is .Construct(_, _) or parsed.value is .Assignment(_, _, _)
+  return parsed when parsed.value is .Apply(_, _) or parsed.value is .OptionalCall(_, _) or parsed.value is .Construct(_, _) or parsed.value is .Assignment(_, _, _)
   return parsed when parsed.value is .Update(_, _) or parsed.value is .DeleteValue(_) or parsed.value is .PrefixUpdate(_, _)
   ParsedValue(reject(parsed.cursor, false), parsed.value)
 }
@@ -1858,14 +1930,45 @@ pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
 
 type Block = {cursor: scanner.Cursor, statements: List[model.FunctionStatement]}
 
-pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [], catching: List[Str] = [], destructured = false) -> Block {
+pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [], catching: List[Str] = [], destructured = false, switching = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = expect(state, "{")
   var lexical = []
   var functions = []
   var vars = []
+  var labelled = false
+  var defaulted = false
   let statements: List[model.FunctionStatement] = collect {
     while s.text != "}" and s.diagnostics.is_empty() {
+      if switching {
+        if s.kind == .Word and s.text == "case" {
+          labelled = true
+          let head = expect(s, "case")
+          if head.text == ":" {
+            s = fail_token(head, "TS1109", "Expression expected.")
+            continue
+          }
+          let test = expression(head, depth: depth + 1, annotated: false)
+          s = test.cursor
+          if s.text == "," { s = reject(s, false) }
+          s = expect_token(s, ":")
+          yield .Case(test.value)
+          continue
+        }
+        if s.kind == .Word and s.text == "default" {
+          labelled = true
+          let keyword = s
+          s = expect_token(expect(s, "default"), ":")
+          if defaulted { s = postpone(s, keyword.start, keyword.end, "TS1113", "A 'default' clause cannot appear more than once in a 'switch' statement.") }
+          defaulted = true
+          yield .DefaultCase
+          continue
+        }
+        if !labelled {
+          s = fail_token(s, "TS1130", "'case' or 'default' expected.")
+          continue
+        }
+      }
       if s.text == ";" {
         s = expect(s, ";")
         continue
@@ -1915,6 +2018,20 @@ pure if_statement(state: scanner.Cursor, depth: Int) -> Block {
   return Block(consequent.cursor, [.Conditional(condition.value, consequent.statements)]) unless consequent.cursor.text == "else"
   let alternative = branch(expect(consequent.cursor, "else"), depth)
   Block(alternative.cursor, [.IfElse(condition.value, consequent.statements, alternative.statements)])
+}
+
+pure switch_statement(state: scanner.Cursor, depth: Int) -> Block {
+  let subject = expression(expect_token(expect(state, "switch"), "("), depth: depth + 1)
+  var s = subject.cursor
+  if s.text == "," { s = reject(s, false) }
+  s = expect_token(s, ")")
+  if s.text != "{" { s = fail_token(s, "TS1005", "'{' expected.") }
+  var entry = s
+  entry.switch_depth += 1
+  let body = function_block(entry, depth + 1, switching: true)
+  s = expect_token(body.cursor, "}")
+  s.switch_depth = state.switch_depth
+  Block(s, [.Switch(subject.value, body.statements)])
 }
 
 pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
@@ -1978,7 +2095,7 @@ pure jump_statement(state: scanner.Cursor) -> Block {
   let keyword = state.text
   var s = expect(state, keyword)
   if s.kind == .Word and !s.newline { s = unsupported_construct(s, "labeled jump") }
-  if state.loop_depth == 0 { s = postpone(s, state.start, s.previous_end, "TS1107", "Jump target cannot cross function boundary.") }
+  if state.loop_depth == 0 and (keyword == "continue" or state.switch_depth == 0) { s = postpone(s, state.start, s.previous_end, "TS1107", "Jump target cannot cross function boundary.") }
   if s.text == ";" { s = expect(s, ";") }
   Block(s, [if keyword == "break" { .Break } else { .Continue }])
 }
@@ -2017,9 +2134,14 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
       s = pattern.cursor
       target = .Declared(binding, pattern.pattern)
     } else {
+      let head_start = s.start
       let assigned = expression(s, minimum: precedence(.InOperator), depth: depth + 1)
       s = assigned.cursor
-      if !operand_reference(assigned.value) { s = unsupported_construct(s, "for head target") }
+      if optional_reference(assigned.value) {
+        s = postpone(s, head_start, s.previous_end, if kind == "of" { "TS2781" } else { "TS2780" }, f"The left-hand side of a 'for...{kind}' statement may not be an optional property access.")
+      } else if !operand_reference(assigned.value) {
+        s = unsupported_construct(s, "for head target")
+      }
       target = .Existing(assigned.value)
     }
     let each = if kind == "of" { model.IterateValues } else { model.IterateKeys }
@@ -2085,8 +2207,14 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
     return do_statement(s, depth) when s.text == "do"
     return for_statement(s, depth) when s.text == "for"
     return jump_statement(s) when s.text in ["break", "continue"]
+    return switch_statement(s, depth) when s.text == "switch"
+    return Block(fail_token(s, "TS1128", "Declaration or statement expected."), []) when s.text == "case" or s.text == "default"
   }
-  if s.kind == .Word and s.text in ["switch", "class", "debugger", "with"] {
+  if s.text == "{" {
+    let nested = function_block(s, depth + 1)
+    return Block(expect(nested.cursor, "}"), [.NestedBlock(nested.statements)])
+  }
+  if s.kind == .Word and s.text in ["class", "debugger", "with"] {
     return Block(unsupported_construct(s, f"{s.text} statement"), [])
   }
   var statement = model.ReturnVoid
