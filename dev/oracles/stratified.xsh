@@ -2,11 +2,11 @@ use src.project.program
 
 use tests.diagnostic_output
 
-let suite = if args.len() >= 3 and args[-1] in ["--holdout2", "--holdout3", "--oracle4", "--diagmore"] { args[-1] } else { "" }
+let suite = if args.len() >= 3 and args[-1] in ["--holdout2", "--holdout3", "--oracle4", "--diagmore", "--projectsuite"] { args[-1] } else { "" }
 let inputs = if suite != "" { args[0..args.len() - 1] } else { args }
 let linux = inputs.len() == 3
 guard inputs.len() == 2 or linux else {
-  print "usage: xsh dev/oracles/stratified.xsh -- BUN TSC [TSRS] [--holdout2|--holdout3|--oracle4|--diagmore]"
+  print "usage: xsh dev/oracles/stratified.xsh -- BUN TSC [TSRS] [--holdout2|--holdout3|--oracle4|--diagmore|--projectsuite]"
   exit 2
 }
 let bun = fp"{inputs[0]}"
@@ -92,6 +92,8 @@ let cases = if suite == "--holdout2" {
   ["oracle4/optional_mismatch", "oracle4/weak_type", "oracle4/nested_read", "oracle4/optional_read", "oracle4/nested_missing", "oracle4/union_property"]
 } else if suite == "--diagmore" {
   ["diagmore/sibling_cycle", "diagmore/union_width", "diagmore/assignment_order", "diagmore/generic_chain", "diagmore/mutual_cycle"]
+} else if suite == "--projectsuite" {
+  ["projectsuite/duplicate_const", "projectsuite/local_collision", "projectsuite/same_import", "projectsuite/cross_import", "projectsuite/type_collision"]
 } else { diagnostic_output.cases }
 for name in cases {
   let outcome = verify(name, inputs) ?? Blocked

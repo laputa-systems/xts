@@ -1,0 +1,2 @@
+tests/oracles/projectsuite/duplicate_const/main.ts(1,14): error TS2451: Cannot redeclare block-scoped variable 'count'.
+tests/oracles/projectsuite/duplicate_const/main.ts(2,14): error TS2451: Cannot redeclare block-scoped variable 'count'.
