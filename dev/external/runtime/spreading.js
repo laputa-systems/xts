@@ -1,0 +1,12 @@
+import * as combine from './combine.EXT';
+const show = (value) => JSON.stringify(value);
+console.log('join', show(combine.join([1, 2], [3])), show(combine.join([], [])));
+console.log('merge', show(combine.merge({ value: 4, tag: 0, keep: true }, { value: 5 })));
+console.log('largest', show([combine.largest([3, 9, 4]), combine.largest([]), combine.largest([-5])]));
+console.log('build', show(combine.build([1, 2, 3]).items), show(combine.build([7]).items));
+console.log('apply', show(combine.apply((...all) => all.length, [1, 2])), show(combine.apply(undefined, [1])));
+const log = [];
+console.log('trace', show(combine.trace(log, ['x', 'y', 'z'])), show(log));
+console.log('characters', show(combine.characters('abca')));
+console.log('nested', show(combine.nested([2, 1])));
+console.log('instances', show([combine.build([1]) instanceof combine.Pair, new combine.Pair(...[4, 5]).items]));

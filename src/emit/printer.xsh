@@ -86,6 +86,8 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
     } else if let .OptionalIndex(receiver, index) = value {
       yield @expression_names(receiver)
       yield @expression_names(index)
+    } else if let .SpreadValue(inner) = value {
+      yield @expression_names(inner)
     }
   }
 }
@@ -458,6 +460,8 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
         let nested = element.initializer
         if nested == null {
           yield element.name
+        } else if element.name == "" {
+          yield expression_code(nested)?
         } else {
           var method = false
           if let .FunctionExpression(function) = nested { method = function.form == .MethodForm }
@@ -480,6 +484,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .OptionalCall(callee, arguments) = value {
     return Ok(expression_code(callee)? + "?.(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
   }
+  if let .SpreadValue(inner) = value { return Ok("..." + expression_code(inner)?) }
   Err(Unsupported)
 }
 

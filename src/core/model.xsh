@@ -178,7 +178,7 @@ export enum BinaryOperator {
   LooseEqual, ShiftLeft, ShiftRight, BitwiseAnd, BitwiseOr, BitwiseXor,
 }
 
-## A missing initializer denotes a shorthand property reading the same name.
+## A missing initializer denotes a shorthand property reading the same name. An empty name marks a spread element whose operand is the initializer.
 export type ObjectElement = {name: Str, initializer: ValueExpression?}
 
 ## A shorthand property binds the key itself; a rename binds the pattern after the colon.
@@ -227,6 +227,7 @@ export enum ValueExpression {
   Ternary(ValueExpression, ValueExpression, ValueExpression), NewTarget, TemplateValue(TemplateText, List[TemplateValueSpan]),
   Unary(UnaryOperator, ValueExpression), PrefixUpdate(UpdateOperator, ValueExpression), Sequence(ValueExpression, ValueExpression),
   OptionalAccess(ValueExpression, Str), OptionalIndex(ValueExpression, ValueExpression), OptionalCall(ValueExpression, List[ValueExpression]),
+  SpreadValue(ValueExpression),
 }
 
 ## Function bodies preserve evaluation order through the final return.
