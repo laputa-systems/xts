@@ -318,6 +318,23 @@ pure accessor_ahead(s: scanner.Cursor) -> Bool {
   next.text in ["[", "{", "*"] or ellipsis_ahead(next) or property_name_start(next)
 }
 
+pure object_accessor_ahead(s: scanner.Cursor) -> Bool {
+  return false unless exact_word(s) and s.text in ["get", "set"] and s.diagnostics.is_empty()
+  let next = scanner.scan(s)
+  next.text == "[" or property_name_start(next)
+}
+
+pure accessor_named(keys: List[Str], name: Str) -> Bool {
+  f"get={name}" in keys or f"set={name}" in keys
+}
+
+pure accessor_shaped(form: model.FunctionForm, function: model.FunctionValue) -> Bool {
+  return false unless function.type_parameters.is_empty()
+  return true unless form == .SetterForm
+  let parameter = function.parameters[0]
+  function.result == null and parameter.kind == .RequiredParameter and parameter.fallback == null
+}
+
 pure index_ahead(state: scanner.Cursor) -> Bool {
   var s = scanner.scan(state)
   return true when s.text == "]" or ellipsis_ahead(s)
@@ -2405,6 +2422,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     var spread_last = false
     var plain_keys = []
     var method_keys = []
+    var accessor_keys = []
     var opaque_key = false
     let elements: List[model.ObjectElement] = collect {
       while s.diagnostics.is_empty() and s.text != "}" {
@@ -2424,6 +2442,12 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         let asynchronous = async_method_follows(s)
         let async_token = s
         if asynchronous { s = expect(s, "async") }
+        var accessor_form = model.MethodForm
+        if !asynchronous and object_accessor_ahead(s) {
+          accessor_form = if s.text == "get" { .GetterForm } else { .SetterForm }
+          s = expect(s, s.text)
+        }
+        let accessing = accessor_form != .MethodForm
         let key_token = s
         var key = s.text
         var computed: model.ValueExpression? = null
@@ -2461,7 +2485,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         break unless s.diagnostics.is_empty()
         let known = object_key_name(key_token, computed != null)
         if known.opaque {
-          if opaque_key or !(plain_keys.is_empty() and method_keys.is_empty()) { s = reject(s, false); break }
+          if opaque_key or !(plain_keys.is_empty() and method_keys.is_empty() and accessor_keys.is_empty()) { s = reject(s, false); break }
           opaque_key = true
         } else if opaque_key and known.name != "" {
           s = reject(s, false)
@@ -2480,9 +2504,28 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         if asynchronous and s.text not in ["(", "<"] {
           s = postpone(s, async_token.start, async_token.end, "TS1042", "'async' modifier cannot be used here.")
         }
-        if s.text in ["(", "<"] {
+        if accessing {
+          guard s.text == "(" else { s = reject(s, false); break }
+          let word = if accessor_form == .GetterForm { "get" } else { "set" }
           if known.name != "" {
-            if known.name in plain_keys or known.name in method_keys { s = reject(s, false); break }
+            if known.name in plain_keys or known.name in method_keys or f"{word}={known.name}" in accessor_keys { s = reject(s, false); break }
+            accessor_keys += [f"{word}={known.name}"]
+          }
+          let accessor = function_value(s, .MethodForm, key, depth + 1, super_kind: super_object_member)
+          let shaped = accessor.value
+          s = accessor.cursor
+          if accessor_form == .GetterForm and !shaped.parameters.is_empty() {
+            s = postpone(s, key_token.start, key_token.end, "TS1054", "A 'get' accessor cannot have parameters.")
+          } else if accessor_form == .SetterForm and shaped.parameters.len() != 1 {
+            s = postpone(s, key_token.start, key_token.end, "TS1049", "A 'set' accessor must have exactly one parameter.")
+          } else if !accessor_shaped(accessor_form, shaped) {
+            s = reject(s, false)
+            break
+          }
+          yield model.ObjectElement(name: key, initializer: .FunctionExpression(model.FunctionValue(form: accessor_form, asynchronous: false, name: shaped.name, type_parameters: shaped.type_parameters, parameters: shaped.parameters, result: shaped.result, body: shaped.body)), computed:)
+        } else if s.text in ["(", "<"] {
+          if known.name != "" {
+            if known.name in plain_keys or known.name in method_keys or accessor_named(accessor_keys, known.name) { s = reject(s, false); break }
             method_keys += [known.name]
           }
           let method = function_value(s, .MethodForm, key, depth + 1, super_kind: super_object_member, asynchronous:)
@@ -2490,7 +2533,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = method.cursor
         } else if s.text == ":" {
           if known.name != "" {
-            if known.name in method_keys { s = reject(s, false); break }
+            if known.name in method_keys or accessor_named(accessor_keys, known.name) { s = reject(s, false); break }
             if known.name in plain_keys {
               s = postpone(s, key_token.start, key_token.end, "TS1117", "An object literal cannot have multiple properties with the same name.")
             }
@@ -2509,6 +2552,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
             s = fail_token(s, "TS1005", "':' expected.")
             break
           }
+          if accessor_named(accessor_keys, known.name) { s = reject(s, false); break }
           if known.name in plain_keys or known.name in method_keys {
             s = postpone(s, key_token.start, key_token.end, "TS1117", "An object literal cannot have multiple properties with the same name.")
           }
@@ -2537,6 +2581,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
     value = .ArrayLiteral(items, model.Layout(multiline:, trailing: trailing_comma(s)))
     s = list_end(s, "]", spread_last)
+  } else if s.kind == .Word and s.text == "class" {
+    let expressed = class_declaration(s, s.start, false, true, depth + 1)
+    value = .ClassExpression(expressed.name, model.ClassImplementation(exported: false, default_export: false, type_parameters: expressed.declaration.type_parameters, base: expressed.declaration.base, elements: expressed.declaration.elements))
+    s = expect(expressed.cursor, "}")
   } else if s.text == "function" or async_function_follows(s) {
     let asynchronous = s.text == "async"
     if asynchronous { s = expect(s, "async") }
@@ -2950,6 +2998,12 @@ pure branch(state: scanner.Cursor, depth: Int) -> Block {
   }
   return Block(unsupported_construct(state, "function declaration as a branch statement"), []) when state.text == "function"
   var entry = state
+  if state.text == "class" and state.kind == .Word {
+    let named = scanner.scan(state)
+    var anchor = state
+    if named.kind == .Word and named.text not in ["extends", "implements"] { anchor = named }
+    entry = postpone(state, anchor.start, anchor.end, "TS1156", "'class' declarations can only be declared inside a block.")
+  }
   if state.text in ["let", "const"] and state.kind == .Word {
     entry = postpone(state, state.start, state.end, "TS1156", f"'{state.text}' declarations can only be declared inside a block.")
   }
@@ -3068,7 +3122,7 @@ pure labeled_statement(state: scanner.Cursor, depth: Int) -> Block {
   let name = state.text
   var s = skip(state, 2)
   if name in state.labels { s = postpone(s, state.start, state.end, "TS1114", f"Duplicate label '{name}'.") }
-  if s.kind == .Word and (s.text in ["let", "const", "var", "function"] or (s.text == "type" and scanner.scan(s).kind == .Word)) {
+  if s.kind == .Word and (s.text in ["let", "const", "var", "function", "class"] or (s.text == "type" and scanner.scan(s).kind == .Word)) {
     s = postpone(s, state.start, state.end, "TS1344", "A label is not allowed here.")
   }
   var entry = s
@@ -3209,8 +3263,12 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
     let nested = function_block(s, depth + 1)
     return Block(expect(nested.cursor, "}"), [.NestedBlock(suite(nested))])
   }
-  if s.kind == .Word and s.text in ["class", "debugger", "with"] {
+  if s.kind == .Word and s.text in ["debugger", "with"] {
     return Block(unsupported_construct(s, f"{s.text} statement"), [])
+  }
+  if s.kind == .Word and s.text == "class" {
+    let local = class_declaration(s, s.start, false, false, depth + 1)
+    return Block(expect(local.cursor, "}"), [.LocalClass(local.name, local.declaration)])
   }
   var statement = model.ReturnVoid
   if s.text in ["const", "let", "var"] and s.kind == .Word {

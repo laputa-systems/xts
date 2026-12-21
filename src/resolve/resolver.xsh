@@ -251,7 +251,7 @@ pure removed_message(option: Str, value: Str) -> Str {
 
 # The value a removed setting is reported with, an empty string when the option is removed whatever its value, and null when the setting remains valid.
 pure removed_setting(option: Str, value: Any) -> Str? {
-  return "" when option in ["downlevelIteration", "outFile"]
+  return "" when option in ["downlevelIteration", "outFile", "baseUrl"]
   if option in ["alwaysStrict", "esModuleInterop", "allowSyntheticDefaultImports"] {
     guard let flag = value.require(Bool) else { return null }
     return if flag { null } else { "false" }
@@ -263,9 +263,23 @@ pure removed_setting(option: Str, value: Any) -> Str? {
   null
 }
 
+# The paths entry tsc 7.1.2 suggests for a removed baseUrl: its directory below the configuration, one segment at a time. Absolute directories, parent segments, repeated or empty segments, backslashes and any other spelling are not reproduced.
+pure paths_suggestion(directory: Str) -> Str? {
+  var trimmed = directory
+  trimmed = trimmed.byte_slice(2, trimmed.byte_len() - 2) when trimmed.starts_with("./")
+  trimmed = trimmed.byte_slice(0, trimmed.byte_len() - 1) when trimmed.ends_with("/") and trimmed != "/"
+  return "./*" when trimmed in ["", "."]
+  return null unless rx"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$".matches(trimmed)
+  f"./{trimmed}/*"
+}
+
 pure known_value(option: Str, value: Any) -> Bool {
   return value.require(Bool) is Ok(_) when option in boolean_options
   return value.require(Str) is Ok(_) when option == "outFile"
+  if option == "baseUrl" {
+    guard let directory = value.require(Str) else { return false }
+    return paths_suggestion(directory) != null
+  }
   guard let choice = value.require(Str) else { return false }
   let lowered = choice.lower()
   return lowered in config_targets when option == "target"
@@ -286,7 +300,7 @@ pure consistent(options: Map[Any]) -> Bool {
   !(module in ["node16", "nodenext"] and resolution == "bundler")
 }
 
-## The removed options TypeScript 7.1 reports at the configuration, in source order. Null when the text is not a configuration this reads in full: an option or top-level field outside the table below, a value outside what the table lists for an option, an `extends`, duplicate option names, module and resolution settings that disagree, and the removed module kinds and classic resolution, where tsc adds TS5095. The table is the boolean options strict, noEmit, skipLibCheck, declaration, noUncheckedIndexedAccess, noImplicitAny, the removed boolean options, outFile, and target, module and moduleResolution within the values tsc 7.1.2 accepts; the top-level compileOnSave, files, include and exclude. File lists are not evaluated.
+## The removed options TypeScript 7.1 reports at the configuration, in source order. Null when the text is not a configuration this reads in full: an option or top-level field outside the table below, a value outside what the table lists for an option, a `baseUrl` that is not `.` or a plain relative directory, an `extends`, duplicate option names, module and resolution settings that disagree, and the removed module kinds and classic resolution, where tsc adds TS5095. The table is the boolean options strict, noEmit, skipLibCheck, declaration, noUncheckedIndexedAccess, noImplicitAny, the removed boolean options, outFile, and target, module and moduleResolution within the values tsc 7.1.2 accepts; the top-level compileOnSave, files, include and exclude. File lists are not evaluated.
 export pure removed_options(text: Str) -> List[OptionDiagnostic]? {
   let normalized = jsonc(text)
   guard let value = json.decode(normalized) else { return null }
@@ -312,12 +326,17 @@ export pure removed_options(text: Str) -> List[OptionDiagnostic]? {
   return null unless unique_fields(normalized, option_span)
   return null unless consistent(options)
   for entry in members(normalized, option_span) {
-    return null unless entry.name in boolean_options or entry.name in ["outFile", "target", "module", "moduleResolution"]
+    return null unless entry.name in boolean_options or entry.name in ["outFile", "baseUrl", "target", "module", "moduleResolution"]
     let given = options.get(entry.name) ?? null
     return null unless known_value(entry.name, given)
     guard let setting = removed_setting(entry.name, given) else { continue }
     let range = if setting == "" { entry.key } else { entry.value }
-    found += [OptionDiagnostic(code: if setting == "" { "TS5102" } else { "TS5108" }, message: removed_message(entry.name, setting), ...range)]
+    var message = removed_message(entry.name, setting)
+    if entry.name == "baseUrl" {
+      let directory = given.require(Str) ?? ""
+      message += f"\n  Use '\"paths\": {{\"*\": [\"{paths_suggestion(directory) ?? ""}\"]}}' instead."
+    }
+    found += [OptionDiagnostic(code: if setting == "" { "TS5102" } else { "TS5108" }, message:, ...range)]
   }
 
   found

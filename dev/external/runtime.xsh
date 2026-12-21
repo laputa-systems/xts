@@ -195,6 +195,16 @@ let fixtures = [
     portable: true,
   ),
   Fixture(
+    name: "accessors",
+    directory: "dev/external/runtime/accessors",
+    files: ["main"],
+    digests: ["a2f41a39e33c9230014a4be74ebd88a9c0b0558ac7c2e3b16dcb55c26f9a435a"],
+    probe: "dev/external/runtime/accessors.js",
+    expected: "dev/external/runtime/accessors.expected",
+    control: Corruption(file: "main", from: "return this.count * 2;", to: "return this.count * 3;"),
+    portable: true,
+  ),
+  Fixture(
     name: "constructions",
     directory: "dev/external/runtime/constructions",
     files: ["main"],
