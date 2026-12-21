@@ -51,7 +51,6 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
   if let .PropertyAccess(receiver, _) = value { return expression_names(receiver) }
   if let .ParenthesizedValue(inner) = value { return expression_names(inner) }
   if let .Indexed(receiver, index) = value { return expression_names(receiver) + expression_names(index) }
-  if let .Deferred(nested) = value { return expression_names(nested) }
   if let .NonNull(inner) = value { return expression_names(inner) }
   if let .DeleteValue(inner) = value { return expression_names(inner) }
   if let .Update(inner, _) = value { return expression_names(inner) }
@@ -74,9 +73,9 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
         if let key = element.computed { yield @expression_names(key) }
         if nested == null { yield element.name } else { yield @expression_names(nested) }
       }
-    } else if let .Construct(name, arguments) = value {
-      yield name
-      for arg in arguments { yield @expression_names(arg) }
+    } else if let .Construct(callee, arguments) = value {
+      yield @expression_names(callee)
+      for arg in arguments ?? [] { yield @expression_names(arg) }
     } else if let .Apply(callee, arguments) = value {
       yield @expression_names(callee)
       for arg in arguments { yield @expression_names(arg) }
@@ -553,11 +552,13 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
     }
     return Ok("{ " + properties.join(", ") + " }")
   }
-  if let .Construct(name, arguments) = value {
-    return Ok(f"new {name}(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
+  if let .Construct(callee, arguments) = value {
+    var target = expression_code(callee)?
+    if let .Construct(_, inner) = callee { if inner == null { target = "(" + target + ")" } }
+    guard let list = arguments else { return Ok("new " + target) }
+    return Ok("new " + target + "(" + [expression_code(arg)? for arg in list].join(", ") + ")")
   }
   if let .Indexed(receiver, index) = value { return Ok(expression_code(receiver)? + "[" + expression_code(index)? + "]") }
-  if let .Deferred(nested) = value { return Ok("() => " + expression_code(nested)?) }
   if let .Apply(callee, arguments) = value {
     return Ok(expression_code(callee)? + "(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
   }

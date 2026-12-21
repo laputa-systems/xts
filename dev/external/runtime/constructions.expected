@@ -1,0 +1,14 @@
+direct 2
+deep 11
+typed 6
+called 101
+made 1
+indexed 8
+dynamic 10
+bare "plain"
+chained 4
+viaMaker 5
+viaNew 7
+events ["open","close:done","open","close:nested","later"]
+counter 1
+names ["results"]
