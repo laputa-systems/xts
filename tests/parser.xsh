@@ -96,14 +96,14 @@ assert parsed.statements[0] == model.Statement(
 assert parsed.statements[1].name == "identity" and parsed.statements[1].specifier == "./lib"
 assert parsed.statements[2].name == "result" and parsed.statements[2].kind == model.Constant(model.Call(model.Span(start: 91, end: 97), [model.TypeRef(name: "number", argument: "")], .NumericArgument)) and parsed.statements[2].value == "42" and parsed.statements[2].specifier == "identity"
 assert parsed.statements[3].kind == .Print and parsed.statements[3].name == "result"
-let input = model.Parameter("x", false, .NamedType(["number"], []))
+let input = model.Parameter("x", .RequiredParameter, .NamedType(["number"], []))
 assert parsed.statements[4].kind == .Declare(model.Signature(exported: false, type_parameters: [], parameters: [input], result: .NamedType(["void"], [])))
 
 let signatures = parser.parse(model.Source(id: model.FileId(5), name: "index.d.ts", text: signature_text))
 assert signatures.diagnostics.is_empty() and signatures.statements.len() == 3
 if let .Declare(plugin) = signatures.statements[1].kind {
   assert plugin.exported and plugin.type_parameters == [model.TypeParameter(name:, constraint: null, fallback: null) for name in ["T", "U"]]
-  assert plugin.parameters == [model.Parameter("x", false, .NamedType(["T"], [])), model.Parameter("options", true, .NamedType(["U"], []))]
+  assert plugin.parameters == [model.Parameter("x", .RequiredParameter, .NamedType(["T"], [])), model.Parameter("options", .OptionalParameter, .NamedType(["U"], []))]
   let shape = model.ObjectType([.RequiredProperty(model.Property("docs", model.TypeRef(name: "T", argument: "")))])
   assert plugin.result == .NamedType(["Legacy", "App"], [shape, .NamedType(["U"], [])])
 } else { exit 1 }
@@ -331,7 +331,7 @@ let hierarchy = parser.parse(model.Source(
 assert hierarchy.diagnostics.is_empty() and hierarchy.statements.len() == 2
 if let .AmbientClass(parent) = hierarchy.statements[0].kind {
   assert parent.members[0].private and parent.members[0].name == "brand"
-  let parameter = model.Parameter("x", false, .NamedType(["unknown"], []))
+  let parameter = model.Parameter("x", .RequiredParameter, .NamedType(["unknown"], []))
   let method = model.Signature(exported: false, type_parameters: [], parameters: [parameter], result: .NamedType(["unknown"], []))
   assert parent.members[1] == model.ClassMember(name: "parse", private: false, static: false, kind: .Method(method))
 } else { exit 1 }
@@ -430,7 +430,7 @@ let type_t = model.NamedType(["T"], [])
 if let .GenericInterface(base) = variance_file.statements[0].kind {
   assert base.exported and base.variance == .Out and base.base == null
   assert variance_file.statements[0].annotation == "T"
-  assert base.properties == [model.TypedProperty("f", false, .FunctionType([model.Parameter("x", false, type_t)], .NamedType(["void"], [])))]
+  assert base.properties == [model.TypedProperty("f", false, .FunctionType([model.Parameter("x", .RequiredParameter, type_t)], .NamedType(["void"], [])))]
 } else { exit 1 }
 if let .GenericInterface(derived_type) = variance_file.statements[1].kind {
   assert derived_type.variance == .Unspecified and derived_type.base == model.TypeRef(name: "B", argument: "T")
@@ -438,11 +438,11 @@ if let .GenericInterface(derived_type) = variance_file.statements[1].kind {
 } else { exit 1 }
 if let .GenericInterface(consumer) = variance_file.statements[2].kind {
   assert consumer.variance == .In and !consumer.exported
-  assert consumer.properties[0] == .TypedProperty("take", false, .FunctionType([model.Parameter("x", true, type_t)], .UnionType([type_t, .NamedType(["undefined"], [])])))
+  assert consumer.properties[0] == .TypedProperty("take", false, .FunctionType([model.Parameter("x", .OptionalParameter, type_t)], .UnionType([type_t, .NamedType(["undefined"], [])])))
 } else { exit 1 }
 if let .GenericInterface(both) = variance_file.statements[3].kind {
   assert both.variance == .InOut
-  assert both.properties[0] == .TypedProperty("project", false, .FunctionType([], .FunctionType([model.Parameter("x", false, type_t)], type_t)))
+  assert both.properties[0] == .TypedProperty("project", false, .FunctionType([], .FunctionType([model.Parameter("x", .RequiredParameter, type_t)], type_t)))
 } else { exit 1 }
 assert printer.emit(variance_file, false) is Err(.Unsupported)
 var variance_project = project
@@ -480,7 +480,7 @@ if let .TypeAlias(unwrapped) = objects.statements[2].kind {
 } else { exit 1 }
 if let .AmbientInterface(api) = objects.statements[3].kind {
   let input_type = model.ObjectType([.RequiredProperty(model.Property("path", string_ref))])
-  let read = model.Signature(exported: false, type_parameters: [], parameters: [model.Parameter("input", false, input_type)], result: .ThisType)
+  let read = model.Signature(exported: false, type_parameters: [], parameters: [model.Parameter("input", .RequiredParameter, input_type)], result: .ThisType)
   let iterator = model.Signature(exported: false, type_parameters: [], parameters: [], result: .NamedType(["Iterator"], [.NamedType(["number"], [])]))
   assert api.members == [
     model.MethodSignature("read", read),
@@ -496,5 +496,55 @@ for _ in range(55) { nested_method = "{ get(): " + nested_method + " }" }
 for bad in ["{ x: infer }", "{ f(x: ): void }", "{ mod: typeof import(other) }", "{ [Symbol.](): A }", "Box<{ x: A y: B }>", nested_method] {
   let rejected = declaration_file(f"declare const ok: string; declare const bad: {bad};")
   assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty(), bad
+}
+let callable = declaration_file("""
+interface Factory {
+  <A extends any[], R>(spy: Impl<A, R>): State<A, R>
+  new (...args: A): R extends void ? any : R
+  (this: Context, ...args: A): R
+  (values: A[K][]): A[][K]
+}
+""")
+assert callable.diagnostics.is_empty() and callable.statements.len() == 1
+if let .AmbientInterface(factory) = callable.statements[0].kind {
+  let a = model.NamedType(["A"], [])
+  let r = model.NamedType(["R"], [])
+  let any_type = model.NamedType(["any"], [])
+  let rest = model.Parameter("args", .RestParameter, a)
+  assert factory.members.len() == 4
+  if let .CallSignature(overload) = factory.members[0] {
+    assert overload.type_parameters == [
+      model.TypeParameter(name: "A", constraint: .ArrayType(any_type), fallback: null),
+      model.TypeParameter(name: "R", constraint: null, fallback: null),
+    ]
+    assert overload.parameters == [model.Parameter("spy", .RequiredParameter, .NamedType(["Impl"], [a, r]))]
+    assert overload.result == .NamedType(["State"], [a, r])
+  } else { exit 1 }
+  if let .ConstructSignature(construct) = factory.members[1] {
+    assert construct.parameters == [rest]
+    assert construct.result == .ConditionalType(r, .NamedType(["void"], []), any_type, r)
+  } else { exit 1 }
+  if let .CallSignature(receiver) = factory.members[2] {
+    assert receiver.parameters == [model.Parameter("this", .ThisParameter, .NamedType(["Context"], [])), rest]
+    assert receiver.result == r
+  } else { exit 1 }
+  if let .CallSignature(indexed) = factory.members[3] {
+    assert indexed.parameters[0].target == .ArrayType(.IndexedAccess(a, key))
+    assert indexed.result == .IndexedAccess(.ArrayType(a), key)
+  } else { exit 1 }
+} else { exit 1 }
+assert printer.emit(callable, false) is Err(.Unsupported)
+var repeated = "T"
+for _ in range(55) { repeated += "[]" }
+for bad in ["new (x: A) R", "(...x?: A): R", "(...x: A, y: B): R", "(...x: A,): R", "(. ..args: A): R", "(x: T, this: A): R", "(this?: A): R", "(): " + repeated] {
+  let rejected = declaration_file("interface Invalid { " + bad + " }")
+  assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty(), bad
+}
+for input_form in ["this: number", "...values: number", "value?: number"] {
+  var unsupported_signature = project
+  unsupported_signature["main.ts"] = "print(1);"
+  unsupported_signature["ambient.d.ts"] = f"declare function print({input_form}): void;"
+  let rejected = program.compile(unsupported_signature, .CheckedEmit)
+  assert rejected.artifacts.is_empty() and rejected.diagnostics[0].category == .Unsupported
 }
 print "parser tests passed"

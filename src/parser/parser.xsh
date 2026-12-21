@@ -209,7 +209,15 @@ pure object_members(state: scanner.Cursor, depth: Int) -> ObjectMembers {
   var s = expect(state, "{")
   let elements: List[model.InterfaceMember] = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
-      if s.text == "[" {
+      if s.text in ["(", "<"] {
+        let call = function_signature(s, false, depth: depth + 1)
+        yield .CallSignature(call.signature)
+        s = call.cursor
+      } else if s.text == "new" and scanner.scan(s).text in ["(", "<"] {
+        let construct = function_signature(expect(s, "new"), false, depth: depth + 1)
+        yield .ConstructSignature(construct.signature)
+        s = construct.cursor
+      } else if s.text == "[" {
         s = expect(s, "[")
         let name = s.text
         s = name_token(s)
@@ -359,8 +367,14 @@ pure operator_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   var level = depth
   while parsed.cursor.text == "[" and ! parsed.cursor.newline and parsed.cursor.diagnostics.is_empty() {
     level += 1
-    let index = signature_type(expect(parsed.cursor, "["), level)
-    parsed = ParsedType(expect(index.cursor, "]"), .IndexedAccess(parsed.target, index.target))
+    return ParsedType(reject(parsed.cursor, false), parsed.target) when level >= 48
+    let inside = expect(parsed.cursor, "[")
+    if inside.text == "]" {
+      parsed = ParsedType(expect(inside, "]"), .ArrayType(parsed.target))
+    } else {
+      let index = signature_type(inside, level)
+      parsed = ParsedType(expect(index.cursor, "]"), .IndexedAccess(parsed.target, index.target))
+    }
   }
   parsed
 }
@@ -482,16 +496,32 @@ type ParameterList = {cursor: scanner.Cursor, parameters: List[model.Parameter]}
 
 pure parameter_list(state: scanner.Cursor, depth: Int) -> ParameterList {
   var s = expect(state, "(")
+  var first = true
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
+      var kind = model.RequiredParameter
+      if s.text == "." {
+        kind = .RestParameter
+        let start = s.start
+        s = expect(expect(expect(s, "."), "."), ".")
+        if s.previous_end != start + 3 { s = reject(s, false) }
+      }
       let name = s.text
-      s = name_token(s)
-      let optional = s.text == "?"
-      if optional { s = expect(s, "?") }
+      if first and name == "this" and kind == .RequiredParameter {
+        kind = .ThisParameter
+        s = expect(s, "this")
+      } else {
+        s = name_token(s)
+      }
+      if s.text == "?" and kind == .RequiredParameter {
+        kind = .OptionalParameter
+        s = expect(s, "?")
+      }
       let input = signature_type(expect(s, ":"), depth)
-      yield model.Parameter(name, optional, input.target)
+      yield model.Parameter(name, kind, input.target)
       s = input.cursor
-      break when s.text != ","
+      break when s.text != "," or kind == .RestParameter
+      first = false
       s = expect(s, ",")
     }
   }
