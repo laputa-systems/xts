@@ -140,6 +140,9 @@ export enum TypeClause { NamedImport, NamedExport, StarExport }
 ## The operator determines whether a setter reads the previous value.
 export enum AssignmentOperator { Assign, AddAssign, SubtractAssign }
 
+## A postfix increment or decrement.
+export enum UpdateOperator { Increment, Decrement }
+
 ## A setter writes an integer to its number parameter or a module binding.
 export type Setter = {parameter: Parameter?, target: Str, operation: AssignmentOperator, value: Int}
 
@@ -162,10 +165,44 @@ export enum AssignedLiteral { EmptyArray, Boolean(Bool), Integer(Int) }
 export type PropertyWrite = {receiver: Str, member: Str, value: AssignedLiteral}
 
 ## Binary operators admitted by the source expression parser.
-export enum BinaryOperator { LogicalOr, LogicalAnd, StrictEqual, NotEqual, StrictNotEqual, InstanceOf }
+export enum BinaryOperator { LogicalOr, LogicalAnd, StrictEqual, NotEqual, StrictNotEqual, InstanceOf, UnsignedShiftRight, InOperator }
 
 ## A missing initializer denotes a shorthand property reading the same name.
 export type ObjectElement = {name: Str, initializer: ValueExpression?}
+
+## A shorthand property binds the key itself; a rename binds the pattern after the colon.
+export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpression?}
+
+## An elision has no target. A default applies when the source element is undefined.
+export type PatternElement = {target: Pattern?, fallback: ValueExpression?}
+
+## Binding patterns keep names, renames, defaults and rest targets in source order.
+export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?), ArrayPattern(List[PatternElement], Pattern?) }
+
+## Parameters bind a pattern. The receiver parameter binds the name this and is erased.
+export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?}
+
+## Methods, function expressions, arrows and local declarations share one body representation.
+export enum FunctionForm { MethodForm, ExpressionForm, ArrowForm, DeclarationForm }
+
+## The name is empty for anonymous forms. Type parameters and annotations are erased in JavaScript.
+export type FunctionValue = {
+  form: FunctionForm,
+  name: Str,
+  type_parameters: List[TypeParameter],
+  parameters: List[ParameterBinding],
+  result: SignatureType?,
+  body: ArrowBody,
+}
+
+## One binding of a let, const or var statement.
+export type Declarator = {target: Pattern, annotation: SignatureType?, initializer: ValueExpression?}
+
+## A substitution and the template text that follows it.
+export type TemplateValueSpan = {value: ValueExpression, literal: TemplateText}
+
+## The binding is absent for a catch clause without a parameter.
+export type CatchClause = {binding: Pattern?, body: List[FunctionStatement]}
 
 ## Nested expressions retain evaluation order through type erasure.
 export enum ValueExpression {
@@ -174,6 +211,9 @@ export enum ValueExpression {
   Binary(ValueExpression, BinaryOperator, ValueExpression), Write(PropertyWrite),
   ObjectLiteral(List[ObjectElement]), Deferred(ValueExpression),
   Indexed(ValueExpression, ValueExpression), Construct(Str, List[ValueExpression]), Apply(ValueExpression, List[ValueExpression]),
+  ArrayLiteral(List[ValueExpression]), NonNull(ValueExpression), FunctionExpression(FunctionValue),
+  Assignment(ValueExpression, AssignmentOperator, ValueExpression), Update(ValueExpression, UpdateOperator), DeleteValue(ValueExpression),
+  Ternary(ValueExpression, ValueExpression, ValueExpression), NewTarget, TemplateValue(TemplateText, List[TemplateValueSpan]),
 }
 
 ## Function bodies preserve evaluation order through the final return.
@@ -187,6 +227,9 @@ export enum FunctionStatement {
   Conditional(ValueExpression, List[FunctionStatement]), ReturnValue(ValueExpression),
   ThrowValue(ValueExpression), Evaluate(ValueExpression),
   LocalType(Str, AliasDeclaration), Reassign(Str, ValueExpression),
+  IfElse(ValueExpression, List[FunctionStatement], List[FunctionStatement]), ReturnVoid,
+  Declaration(VariableKind, List[Declarator]), LocalFunction(FunctionValue),
+  Try(List[FunctionStatement], CatchClause?, List[FunctionStatement]?),
 }
 
 ## A named function with a block body may be the module's default export.
@@ -225,8 +268,8 @@ export type Diagnostic = {category: Category, code: Str, message: Str, file: Fil
 ## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path.
 export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str}
 
-## Diagnostics are in discovery order.
-export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic]}
+## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending.
+export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = []}
 
 ## Program-local symbol slot.
 export nominal type SymbolId = {generation: Int, index: Int}
@@ -254,4 +297,59 @@ export pure bind_node(graph: Graph, binding: Binding) -> Graph {
   return graph when binding.symbol.index >= graph.symbol_count or binding.target.index >= graph.type_count
   next.bindings += [binding]
   next
+}
+
+## Names a statement binds with let or const, in source order.
+export pure lexical_names(statement: FunctionStatement) -> List[Str] {
+  collect {
+    if let .Declaration(binding, declarators) = statement {
+      if binding != .Var {
+        for declarator in declarators { yield @pattern_names(declarator.target) }
+      }
+    }
+  }
+}
+
+## The name a statement declares as a local function, or none.
+export pure declared_functions(statement: FunctionStatement) -> List[Str] {
+  if let .LocalFunction(function) = statement { return [function.name] }
+  []
+}
+
+## Names bound by var declarations in these statements and their nested blocks, excluding nested functions.
+export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
+  collect {
+    for statement in statements {
+      if let .Declaration(binding, declarators) = statement {
+        if binding == .Var {
+          for declarator in declarators { yield @pattern_names(declarator.target) }
+        }
+      } else if let .Conditional(_, body) = statement {
+        yield @hoisted_vars(body)
+      } else if let .IfElse(_, consequent, alternative) = statement {
+        yield @hoisted_vars(consequent)
+        yield @hoisted_vars(alternative)
+      } else if let .Try(body, handler, cleanup) = statement {
+        yield @hoisted_vars(body)
+        if let clause = handler { yield @hoisted_vars(clause.body) }
+        if let tail = cleanup { yield @hoisted_vars(tail) }
+      }
+    }
+  }
+}
+
+## Names bound by a pattern in source order, including rest targets.
+export pure pattern_names(pattern: Pattern) -> List[Str] {
+  if let .NamePattern(name) = pattern { return [name] }
+  collect {
+    if let .ObjectPattern(properties, rest) = pattern {
+      for property in properties { yield @pattern_names(property.target) }
+      if let tail = rest { yield @pattern_names(tail) }
+    } else if let .ArrayPattern(elements, rest) = pattern {
+      for element in elements {
+        if let target = element.target { yield @pattern_names(target) }
+      }
+      if let tail = rest { yield @pattern_names(tail) }
+    }
+  }
 }

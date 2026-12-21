@@ -184,17 +184,19 @@ for invalid in [
   "export function change() { value *= 2; }", "export function change() { value /= 2; }",
   "export function change() { value + = 2; }", "export function change() { value -/**/= 2; }",
   "export function change() { value += other; }", "export function change() { value -= 0.5; }",
-  "export function change() { value++; }", "export function change() { value += 1; value -= 1; }",
+  "export function change() { value += 1; value -= 1; }",
   "export let value = 1.5;", "export let value = 9223372036854775808;",
   "export function change(n) { value = 9; }", "export function change() { value = other; }",
   "export function change() { value = 9; value = 8; }", "change(1, 2);", "change(other);", "change(-1);",
   "export function change(n: number, m: number) { n = 1; }", "export function change(n?: number) { n = 1; }",
   "export function change(n: string) { n = 1; }", "export function change(...n: number) { n = 1; }",
-  "export function change(n: number) { n.clear(); }", "export function change(eval: number) { eval = 1; }",
+  "export function change(eval: number) { eval = 1; }",
 ] {
   let failed = parser.parse(model.Source(id: model.FileId(0), name: "bad.ts", text: invalid))
   assert failed.statements.is_empty() and !failed.diagnostics.is_empty()
 }
+let incremented = parsed(1, "right.ts", "export let value = 1; export function change() { value++; } change();")
+assert modules.bundle([integer_call, incremented], edges) == modules.LinkResult(.Unsupported, "")
 let bare_entry = parsed(0, "main.ts", "import './left'; import './right'; import './left'; print(3);")
 let bare_left = parsed(1, "left.ts", "print(1);")
 let bare_right = parsed(2, "right.ts", "print(2);")

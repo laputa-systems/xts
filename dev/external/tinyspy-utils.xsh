@@ -4,7 +4,7 @@ use src.parser.parser
 
 exit 2 unless args.len() == 1
 let bun = fp"{args[0]}"
-exit 1 unless hash.sha256(bun)?.hex() == "1a41a4c12c8d5ea97ae760da50fdd914a8c912214ac12581026530f75f3a3a00"
+exit 1 unless hash.sha256(bun)?.hex() in ["1a41a4c12c8d5ea97ae760da50fdd914a8c912214ac12581026530f75f3a3a00", "f3566d9efae4ec00f41bf7d827fb062b160d25ae25200d47ecd5ec0beaabb916"]
 const source = p"tests/external/tinyspy/src/utils.ts"
 exit 1 unless hash.sha256(source)?.hex() == "5bb79ea92c648ff8800257368a0ad51028517c5123635412acd119159e4b07f9"
 let text = source.read_text()?

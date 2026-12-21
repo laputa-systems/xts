@@ -17,3 +17,9 @@ requires exactly one source file, records parser diagnostics and compares them
 to the baseline. An unchanged unsupported result is a passing baseline, not
 semantic, bundling or runtime parity. Microsoft checking may be omitted and
 is reported as skipped when the compiler argument is absent.
+
+XTS parses and emits the whole file: eight statements, no diagnostics, and a
+611-byte emit with one statement-level mapping segment per line. The default
+export's object methods `on`, `off` and `emit` carry their own type
+parameters. `dev/external/runtime.xsh` runs the original and the emit under
+Bun and requires identical output.

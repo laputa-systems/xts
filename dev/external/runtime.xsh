@@ -1,0 +1,123 @@
+use src.core.model
+use src.emit.printer
+use src.parser.parser
+
+type Fixture = {name: Str, directory: Str, files: List[Str], digests: List[Str], probe: Str, expected: Str}
+type MapEntry = {name: Str, source: Str, code: Str, mappings: Str}
+
+guard args.len() == 1 else {
+  print "usage: xsh dev/external/runtime.xsh -- BUN"
+  exit 2
+}
+let bun = fp"{args[0]}"
+let digest = hash.sha256(bun)?.hex()
+guard digest in [
+  "1a41a4c12c8d5ea97ae760da50fdd914a8c912214ac12581026530f75f3a3a00",
+  "f3566d9efae4ec00f41bf7d827fb062b160d25ae25200d47ecd5ec0beaabb916",
+] else {
+  print f"Unexpected Bun digest {digest}"
+  exit 1
+}
+let fixtures = [
+  Fixture(
+    name: "tinyspy",
+    directory: "tests/external/tinyspy/src",
+    files: ["constants", "index", "internal", "restoreAll", "spy", "spyOn", "utils"],
+    digests: [
+      "d24320e4ac82f34c133112e31da7545a87e0d87d6a60feb33dd7702bdc8464d6",
+      "e9d763bea244d0470195fe0990fdd3a4af92906c5dd0123794affb6c77e8004c",
+      "c92dfcd694609392be820b0a0ad065bcf51c60450adc02434551ce690085801e",
+      "66545000ae7907657f282e75c00e9bc197189c138a91ed97a9fbd1a6a8f72715",
+      "5270ba24c1ed7426743d6e309926c26014cf73e30bf2b954b4b62be77dae9eb7",
+      "69854800be0de8d4c3049ba473644414f430b85bf3c0f238aaa792827bb42e9f",
+      "5bb79ea92c648ff8800257368a0ad51028517c5123635412acd119159e4b07f9",
+    ],
+    probe: "dev/external/runtime/tinyspy.js",
+    expected: "dev/external/runtime/tinyspy.expected",
+  ),
+  Fixture(
+    name: "mitt",
+    directory: "tests/external/mitt/src",
+    files: ["index"],
+    digests: ["1536a2dd71d64785d811076beee6d970583ca555dd34ce839face641a200054b"],
+    probe: "dev/external/runtime/mitt.js",
+    expected: "dev/external/runtime/mitt.expected",
+  ),
+  Fixture(
+    name: "templates",
+    directory: "dev/external/runtime/templates",
+    files: ["lf", "crlf"],
+    digests: ["8c619ce58ef95e11efba4f24061aeee2be47ea12a7bdbd966a708bbd14d5cf35", "01690bc1be12a7891b38f86b441bb7c2b7d5ad3b5559cc1f350a8984d98fc54d"],
+    probe: "dev/external/runtime/templates.js",
+    expected: "dev/external/runtime/templates.expected",
+  ),
+]
+let workspace = fs.tempdir_in(p".work/tmp")?
+let root = workspace.host_path()?
+let maps: List[MapEntry] = collect {
+  for fixture in fixtures {
+    let original = fs.tempdir_in(p".work/tmp")?
+    let emitted = fs.tempdir_in(p".work/tmp")?
+    let original_root = original.host_path()?
+    let emitted_root = emitted.host_path()?
+    let probe = fp"{fixture.probe}".read_text()?
+    var id = 0
+    for index in range(fixture.files.len()) {
+      let name = fixture.files[index]
+      let source = fp"{fixture.directory}/{name}.ts"
+      guard hash.sha256(source)?.hex() == fixture.digests[index] else {
+        print f"{fixture.name}/{name}: source digest differs from the recorded fixture"
+        exit 1
+      }
+      let text = source.read_text()?
+      let parsed = parser.parse(model.Source(id: model.FileId(id), name: f"{name}.ts", text:))
+      exit 1 unless parsed.diagnostics.is_empty()
+      let output = printer.emit(parsed, false)?
+      original.write(fp"{name}.ts".require()?, text)
+      emitted.write(fp"{name}.js".require()?, output.code)
+      yield MapEntry(name: f"{fixture.name}/{name}", source: text, ...output)
+      id += 1
+    }
+    original.write(p"probe.js", probe.replace(".EXT", with: ".ts"))
+    emitted.write(p"probe.js", probe.replace(".EXT", with: ".js"))
+    let expected = fp"{fixture.expected}".read_text()?
+    let source_run = run.capture --text --timeout=20s $bun --no-install fp"{original_root}/probe.js"
+    guard source_run.status.ok and source_run.stdout == expected and source_run.stderr == "" else {
+      print f"{fixture.name}: TypeScript source run differs from {fixture.expected}"
+      print $source_run.stdout
+      print $source_run.stderr
+      exit 1
+    }
+    let emitted_run = run.capture --text --timeout=20s $bun --no-install fp"{emitted_root}/probe.js"
+    guard emitted_run.status.ok and emitted_run.stdout == expected and emitted_run.stderr == "" else {
+      print f"{fixture.name}: emitted JavaScript run differs from the TypeScript run"
+      print $emitted_run.stdout
+      print $emitted_run.stderr
+      exit 1
+    }
+    if fixture.name == "mitt" {
+      let broken = emitted.read_text(p"index.js")?.replace("handlers.push(handler)", with: "handlers.unshift(handler)")
+      exit 1 if broken == emitted.read_text(p"index.js")?
+      emitted.write(p"index.js", broken)
+      let control = run.capture --text --timeout=20s $bun --no-install fp"{emitted_root}/probe.js"
+      guard control.status.ok and control.stdout != expected else {
+        print "negative control: a corrupted emit matched the expected output"
+        exit 1
+      }
+      print "mitt: corrupted emit control rejected"
+    }
+    original.close()
+    emitted.close()
+    print f"{fixture.name}: {fixture.files.len()} files, source and emitted runtime outputs match"
+  }
+}
+workspace.write(p"maps.json", json.encode(maps)?)
+let checked = run.capture --text --timeout=20s $bun --no-install dev/external/runtime/maps.js fp"{root}/maps.json"
+guard checked.status.ok and checked.stderr == "" else {
+  print "source map check failed"
+  print $checked.stdout
+  print $checked.stderr
+  exit 1
+}
+print $checked.stdout
+workspace.close()

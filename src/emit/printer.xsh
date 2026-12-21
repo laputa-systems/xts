@@ -51,9 +51,20 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
   if let .ParenthesizedValue(inner) = value { return expression_names(inner) }
   if let .Indexed(receiver, index) = value { return expression_names(receiver) + expression_names(index) }
   if let .Deferred(nested) = value { return expression_names(nested) }
+  if let .NonNull(inner) = value { return expression_names(inner) }
+  if let .DeleteValue(inner) = value { return expression_names(inner) }
+  if let .Update(inner, _) = value { return expression_names(inner) }
+  if let .Assignment(target, _, right) = value { return expression_names(target) + expression_names(right) }
+  if let .Ternary(test, consequent, alternate) = value {
+    return [@expression_names(test), @expression_names(consequent), @expression_names(alternate)]
+  }
+  if let .TemplateValue(_, spans) = value { return collect { for span in spans { yield @expression_names(span.value) } } }
+  if let .FunctionExpression(function) = value { return function_names(function) }
   if let .Write(write) = value { return [write.receiver] }
   collect {
-    if let .ObjectLiteral(elements) = value {
+    if let .ArrayLiteral(items) = value {
+      for item in items { yield @expression_names(item) }
+    } else if let .ObjectLiteral(elements) = value {
       for element in elements {
         let nested = element.initializer
         if nested == null { yield element.name } else { yield @expression_names(nested) }
@@ -68,8 +79,53 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
   }
 }
 
-pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
+pure pattern_references(pattern: model.Pattern) -> List[Str] {
   collect {
+    if let .ObjectPattern(properties, rest) = pattern {
+      for property in properties {
+        yield @pattern_references(property.target)
+        if let fallback = property.fallback { yield @expression_names(fallback) }
+      }
+      if let tail = rest { yield @pattern_references(tail) }
+    } else if let .ArrayPattern(elements, rest) = pattern {
+      for element in elements {
+        if let target = element.target { yield @pattern_references(target) }
+        if let fallback = element.fallback { yield @expression_names(fallback) }
+      }
+      if let tail = rest { yield @pattern_references(tail) }
+    }
+  }
+}
+
+pure function_names(function: model.FunctionValue) -> List[Str] {
+  let bound = collect {
+    yield function.name when function.form == .ExpressionForm and function.name != ""
+    for parameter in function.parameters { yield @model.pattern_names(parameter.target) }
+  }
+  let referenced = collect {
+    for parameter in function.parameters {
+      yield @pattern_references(parameter.target)
+      if let fallback = parameter.fallback { yield @expression_names(fallback) }
+    }
+    yield @match function.body {
+      model.Concise(value) => expression_names(value)
+      model.ArrowBlock(statements) => block_names(statements)
+    }
+  }
+  [name for name in referenced if name not in bound]
+}
+
+pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
+  let declared = collect {
+    for statement in body {
+      if let .Declaration(_, declarators) = statement {
+        for declarator in declarators { yield @model.pattern_names(declarator.target) }
+      } else if let .LocalFunction(function) = statement {
+        yield function.name
+      }
+    }
+  }
+  let referenced = collect {
     for statement in body {
       if let .Reassign(target, right) = statement {
         yield target
@@ -79,6 +135,28 @@ pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
       if let .Conditional(condition, nested) = statement {
         yield @expression_names(condition)
         yield @block_names(nested)
+      } else if let .IfElse(condition, consequent, alternative) = statement {
+        yield @expression_names(condition)
+        yield @block_names(consequent)
+        yield @block_names(alternative)
+      } else if let .Declaration(_, declarators) = statement {
+        for declarator in declarators {
+          yield @pattern_references(declarator.target)
+          if let initializer = declarator.initializer { yield @expression_names(initializer) }
+        }
+      } else if let .LocalFunction(function) = statement {
+        yield @function_names(function)
+      } else if let .Try(attempt, handler, cleanup) = statement {
+        yield @block_names(attempt)
+        if let clause = handler {
+          var bound = []
+          if let binding = clause.binding {
+            bound = model.pattern_names(binding)
+            yield @pattern_references(binding)
+          }
+          yield @[name for name in block_names(clause.body) if name not in bound]
+        }
+        if let final = cleanup { yield @block_names(final) }
       } else if let .ReturnValue(value) = statement {
         yield @expression_names(value)
       } else if let .ThrowValue(value) = statement {
@@ -88,6 +166,7 @@ pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
       }
     }
   }
+  [name for name in referenced if name not in declared]
 }
 
 pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?, Failure] {
@@ -180,15 +259,46 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
       model.NotEqual => "!="
       model.StrictNotEqual => "!=="
       model.InstanceOf => "instanceof"
+      model.UnsignedShiftRight => ">>>"
+      model.InOperator => "in"
     }
     return Ok(expression_code(left)? + f" {token} " + expression_code(right)?)
   }
+  if let .NonNull(inner) = value { return expression_code(inner) }
+  if let .DeleteValue(inner) = value { return Ok("delete " + expression_code(inner)?) }
+  if let .Update(inner, operator) = value { return Ok(expression_code(inner)? + (if operator == .Increment { "++" } else { "--" })) }
+  return Ok("new.target") when value == .NewTarget
+  if let .Assignment(target, operator, right) = value {
+    let token = match operator {
+      model.Assign => "="
+      model.AddAssign => "+="
+      model.SubtractAssign => "-="
+    }
+    return Ok(expression_code(target)? + f" {token} " + expression_code(right)?)
+  }
+  if let .Ternary(test, consequent, alternate) = value {
+    return Ok(expression_code(test)? + " ? " + expression_code(consequent)? + " : " + expression_code(alternate)?)
+  }
+  if let .TemplateValue(head, spans) = value {
+    let parts = collect {
+      for span in spans { yield expression_code(span.value)? + line_feeds(span.literal.raw) }
+    }
+    return Ok(line_feeds(head.raw) + parts.join(""))
+  }
+  if let .ArrayLiteral(items) = value { return Ok("[" + [expression_code(item)? for item in items].join(", ") + "]") }
+  if let .FunctionExpression(function) = value { return function_code_value(function) }
   if let .ObjectLiteral(elements) = value {
     return Ok("{}") when elements.is_empty()
     let properties = collect {
       for element in elements {
         let nested = element.initializer
-        if nested == null { yield element.name } else { yield element.name + ": " + expression_code(nested)? }
+        if nested == null {
+          yield element.name
+        } else {
+          var method = false
+          if let .FunctionExpression(function) = nested { method = function.form == .MethodForm }
+          yield if method { expression_code(nested)? } else { element.name + ": " + expression_code(nested)? }
+        }
       }
     }
     return Ok("{ " + properties.join(", ") + " }")
@@ -204,10 +314,109 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   Err(Unsupported)
 }
 
+pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
+  if let .NamePattern(name) = pattern { return Ok(name) }
+  if let .ObjectPattern(properties, rest) = pattern {
+    let parts = collect {
+      for property in properties {
+        var text = property.key
+        if property.target != .NamePattern(property.key) { text += ": " + pattern_code(property.target)? }
+        if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
+        yield text
+      }
+      if let tail = rest { yield "..." + pattern_code(tail)? }
+    }
+    return Ok("{}") when parts.is_empty()
+    return Ok("{ " + parts.join(", ") + " }")
+  }
+  if let .ArrayPattern(elements, rest) = pattern {
+    let parts = collect {
+      for element in elements {
+        var text = ""
+        if let target = element.target { text = pattern_code(target)? }
+        if let fallback = element.fallback { text += " = " + expression_code(fallback)? }
+        yield text
+      }
+      if let tail = rest { yield "..." + pattern_code(tail)? }
+    }
+    let trailing = if rest == null and !elements.is_empty() and elements[-1].target == null { "," } else { "" }
+    return Ok("[" + parts.join(", ") + trailing + "]")
+  }
+  Err(Unsupported)
+}
+
+pure binding_parameter_code(inputs: List[model.ParameterBinding]) -> Result[Str, Failure] {
+  let parameters = collect {
+    for input in inputs {
+      continue when input.kind == .ThisParameter
+      var text = pattern_code(input.target)?
+      if input.kind == .RestParameter { text = "..." + text }
+      if let fallback = input.fallback { text += " = " + expression_code(fallback)? }
+      yield text
+    }
+  }
+  Ok(parameters.join(", "))
+}
+
+pure function_code_value(function: model.FunctionValue) -> Result[Str, Failure] {
+  let parameters = binding_parameter_code(function.parameters)?
+  if function.form == .ArrowForm {
+    let body = match function.body {
+      model.Concise(value) => expression_code(value)?
+      model.ArrowBlock(statements) => block_code(statements)?
+    }
+    return Ok(f"({parameters}) => " + body)
+  }
+  if let .ArrowBlock(statements) = function.body {
+    let block = block_code(statements)?
+    return Ok(f"{function.name}({parameters}) " + block) when function.form == .MethodForm
+    let head = if function.name == "" { "function" } else { f"function {function.name}" }
+    return Ok(head + f"({parameters}) " + block)
+  }
+  Err(Unsupported)
+}
+
 pure block_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
   var code = "{ "
   for statement in body {
     continue when statement is .LocalType(_, _)
+    if let .Declaration(binding, declarators) = statement {
+      let keyword = match binding {
+        model.Var => "var"
+        model.Let => "let"
+        model.Const => "const"
+      }
+      let parts = collect {
+        for declarator in declarators {
+          var text = pattern_code(declarator.target)?
+          if let initializer = declarator.initializer { text += " = " + expression_code(initializer)? }
+          yield text
+        }
+      }
+      code += f"{keyword} " + parts.join(", ") + "; "
+      continue
+    }
+    if let .LocalFunction(function) = statement {
+      code += function_code_value(function)? + " "
+      continue
+    }
+    if let .IfElse(condition, consequent, alternative) = statement {
+      code += "if (" + expression_code(condition)? + ") " + block_code(consequent)? + " else " + block_code(alternative)? + " "
+      continue
+    }
+    if let .Try(attempt, handler, cleanup) = statement {
+      code += "try " + block_code(attempt)? + " "
+      if let clause = handler {
+        if let binding = clause.binding { code += "catch (" + pattern_code(binding)? + ") " } else { code += "catch " }
+        code += block_code(clause.body)? + " "
+      }
+      if let final = cleanup { code += "finally " + block_code(final)? + " " }
+      continue
+    }
+    if statement == .ReturnVoid {
+      code += "return; "
+      continue
+    }
     if let .Reassign(target, right) = statement {
       code += f"{target} = " + expression_code(right)? + "; "
       continue
@@ -263,11 +472,21 @@ export pure invocation(name: Str, argument: Int?) -> Str {
   f"{name}({argument});"
 }
 
-## Emit one line per statement. Linked modules omit their import/export syntax.
+pure line_feeds(raw: Str) -> Str {
+  raw.replace("\r\n", with: "\n").replace("\r", with: "\n")
+}
+
+pure line_breaks(code: Str) -> Int {
+  code.split("\n").len() + code.split("\u{2028}").len() + code.split("\u{2029}").len() - 3
+}
+
+## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax.
 export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var lines = []
   var segments = []
   var previous = locations.origin
+  var mapped_line = 0
+  var mapped_column = 0
   return Err(ParseErrors) when ! file.diagnostics.is_empty()
   var overload = null
   let references = function_references(file.statements)?
@@ -356,8 +575,22 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
 
     guard let point = locations.locate(file.source.text, stmt.span, previous) else { return Err(InvalidSpan) }
     lines += [code]
-    segments += ["AA" + vlq(point.line - previous.line) + vlq(point.column - previous.column)]
+    segments += ["AA" + vlq(point.line - mapped_line) + vlq(point.column - mapped_column)]
     previous = point
+    mapped_line = point.line
+    mapped_column = point.column
+    let starts = [offset for offset in file.template_breaks if offset > stmt.span.start and offset < stmt.span.end]
+    for index in range(line_breaks(code)) {
+      var next_line = mapped_line + 1
+      if index < starts.len() {
+        guard let inside = locations.locate(file.source.text, model.Span(start: starts[index], end: starts[index]), previous) else { return Err(InvalidSpan) }
+        previous = inside
+        next_line = inside.line
+      }
+      segments += ["AA" + vlq(next_line - mapped_line) + vlq(-mapped_column)]
+      mapped_line = next_line
+      mapped_column = 0
+    }
   }
 
   return Err(Unsupported) when overload != null

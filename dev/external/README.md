@@ -27,18 +27,35 @@ The [baseline](../../tests/external/baseline.jsonl) records observed XTS
 coverage, including source hashes and half-open UTF-8 byte spans. A change
 requires inspecting the rows and rechecking Microsoft before updating them.
 An unchanged baseline passes even with unsupported files. Parsing stops at
-the first unsupported construct per file. This probe cannot qualify native
-checking or bundling.
+the first unsupported construct per file. All seven files now parse with no
+diagnostics. This probe cannot qualify native checking or bundling.
 
 The phase probe times scanning, parsing including scanning, and printing.
 It checks token counts for all seven sources, the parser baseline and
-the exact JavaScript and mappings for the five complete sources.
+the exact JavaScript and mappings for all seven sources.
 On Apple silicon, the second command runs the five exports of `utils.ts`
 and the emitted JavaScript in separate directories under interim Bun 1.5.0.
+The third command checks each source against its recorded SHA-256, then runs a
+probe against all seven Tinyspy sources, the mitt source and the multi-line
+template fixture (the same functions with LF and CRLF line endings), as
+TypeScript and as XTS-emitted JavaScript, and requires identical output equal
+to the committed `runtime/*.expected` files. It also rejects a deliberately
+corrupted mitt emit and decodes every source map, one segment per generated
+line, with an independent checker that has negative controls. Run it with a CPU
+limit and, where available, a network-denying sandbox. It accepts the pinned
+darwin-arm64 Bun or Bun 1.5.0 linux-x64-musl (zip SHA-256
+`f8fbc2b0bdb495733e70306a627e4ea86d82ae6d4193b7f0a1c941a7c33f7d71`, listed in
+the release `SHASUMS256.txt` beside the pinned darwin zip; executable SHA-256
+`f3566d9efae4ec00f41bf7d827fb062b160d25ae25200d47ecd5ec0beaabb916`).
+`bench/external.xsh` prints per-file scan, parse and emit times as JSON for
+any list of files.
 
 ```sh
 xsh bench/tinyspy.xsh
 (ulimit -t 15 && sandbox-exec -p '(version 1)(allow default)(deny network*)' xsh dev/external/tinyspy-utils.xsh -- .work/tmp/bun-darwin-aarch64/bun)
+(ulimit -t 60 && sandbox-exec -p '(version 1)(allow default)(deny network*)' xsh dev/external/runtime.xsh -- .work/tmp/bun-darwin-aarch64/bun)
+(ulimit -t 60 && xsh dev/external/runtime.xsh -- "$BUN")
+xsh bench/external.xsh -- tests/external/mitt/src/index.ts
 ```
 
 # tsrs declaration syntax inventory

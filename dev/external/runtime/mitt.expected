@@ -1,0 +1,10 @@
+"emitted" [["first",1],["second",1],["all","a",1],["first",{"n":2}],["all","b",{"n":2}],["all","c",null]]
+"registered" ["a","b","*"] 2 1
+"off one" [["second",3],["all","a",3]]
+"off all" [["all","a",4]] []
+"off wildcard" [["first",5]]
+"off missing" ["a","b","*"]
+"symbol" ["symbol payload"]
+"map shared" true true
+"after shared" ["symbol payload","shared"]
+"snapshot" ["one","three"] 2
