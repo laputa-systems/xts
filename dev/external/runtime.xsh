@@ -145,6 +145,16 @@ let fixtures = [
     portable: true,
   ),
   Fixture(
+    name: "regexes",
+    directory: "dev/external/runtime/regexes",
+    files: ["main"],
+    digests: ["feee6576bedaa34a70f761ec463cf14b961434899ba8808a0f644712998b9e5f"],
+    probe: "dev/external/runtime/regexes.js",
+    expected: "dev/external/runtime/regexes.expected",
+    control: Corruption(file: "main", from: "/no/", to: "/nu/"),
+    portable: true,
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],
