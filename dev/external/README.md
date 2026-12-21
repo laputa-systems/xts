@@ -30,6 +30,17 @@ An unchanged baseline passes even with unsupported files. Parsing stops at
 the first unsupported construct per file. This probe cannot qualify native
 checking or bundling.
 
+The phase probe times scanning, parsing including scanning, and printing.
+It checks token counts for all seven sources, the parser baseline and
+the exact JavaScript and mappings for the five complete sources.
+On Apple silicon, the second command runs the five exports of `utils.ts`
+and the emitted JavaScript in separate directories under interim Bun 1.5.0.
+
+```sh
+xsh bench/tinyspy.xsh
+(ulimit -t 15 && sandbox-exec -p '(version 1)(allow default)(deny network*)' xsh dev/external/tinyspy-utils.xsh -- .work/tmp/bun-darwin-aarch64/bun)
+```
+
 # tsrs declaration syntax inventory
 
 `tsrs-declarations.tsv` freezes all 69 `.d.ts` files under `testdata` in

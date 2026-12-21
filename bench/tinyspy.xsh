@@ -21,6 +21,14 @@ const expected: Map[printer.Output] = {
     code: "import { createInternalSpy } from \"./internal.js\";\nimport { populateSpy } from \"./internal.js\";\nexport function spy(cb) { const spy = createInternalSpy(cb); populateSpy(spy); return spy; }",
     mappings: "AAAA;AAAA;AAOA",
   ),
+  "utils.ts": printer.Output(
+    code: """export function assert(condition, message) { if (!condition) { throw new Error(message); } }
+export function isType(type, value) { return typeof value === type; }
+export function isPromise(value) { return value instanceof Promise; }
+export function define(obj, key, descriptor) { Object.defineProperty(obj, key, descriptor); }
+export function defineValue(obj, key, value) { Object.defineProperty(obj, key, { value }); }""",
+    mappings: "AAAA;AAUA;AAIA;AAIA;AAQA",
+  ),
 }
 
 pure token_count(source: model.Source) -> Int {
