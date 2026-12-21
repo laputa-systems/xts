@@ -104,7 +104,7 @@ assert signatures.diagnostics.is_empty() and signatures.statements.len() == 3
 if let .Declare(plugin) = signatures.statements[1].kind {
   assert plugin.exported and plugin.type_parameters == [model.TypeParameter(name:, constraint: null, fallback: null) for name in ["T", "U"]]
   assert plugin.parameters == [model.Parameter("x", false, .NamedType(["T"], [])), model.Parameter("options", true, .NamedType(["U"], []))]
-  let shape = model.ObjectType([model.Property("docs", model.TypeRef(name: "T", argument: ""))])
+  let shape = model.ObjectType([.RequiredProperty(model.Property("docs", model.TypeRef(name: "T", argument: "")))])
   assert plugin.result == .NamedType(["Legacy", "App"], [shape, .NamedType(["U"], [])])
 } else { exit 1 }
 if let .Declare(make) = signatures.statements[2].kind {
@@ -404,19 +404,19 @@ let type_t = model.NamedType(["T"], [])
 if let .GenericInterface(base) = variance_file.statements[0].kind {
   assert base.exported and base.variance == .Out and base.base == null
   assert variance_file.statements[0].annotation == "T"
-  assert base.properties == [model.TypedProperty("f", .FunctionType([model.Parameter("x", false, type_t)], .NamedType(["void"], [])))]
+  assert base.properties == [model.TypedProperty("f", false, .FunctionType([model.Parameter("x", false, type_t)], .NamedType(["void"], [])))]
 } else { exit 1 }
 if let .GenericInterface(derived_type) = variance_file.statements[1].kind {
   assert derived_type.variance == .Unspecified and derived_type.base == model.TypeRef(name: "B", argument: "T")
-  assert derived_type.properties == [model.TypedProperty("d", .NamedType(["number"], []))]
+  assert derived_type.properties == [model.RequiredProperty(model.Property("d", model.TypeRef(name: "number", argument: "")))]
 } else { exit 1 }
 if let .GenericInterface(consumer) = variance_file.statements[2].kind {
   assert consumer.variance == .In and !consumer.exported
-  assert consumer.properties[0].target == .FunctionType([model.Parameter("x", true, type_t)], .UnionType([type_t, .NamedType(["undefined"], [])]))
+  assert consumer.properties[0] == .TypedProperty("take", false, .FunctionType([model.Parameter("x", true, type_t)], .UnionType([type_t, .NamedType(["undefined"], [])])))
 } else { exit 1 }
 if let .GenericInterface(both) = variance_file.statements[3].kind {
   assert both.variance == .InOut
-  assert both.properties[0].target == .FunctionType([], .FunctionType([model.Parameter("x", false, type_t)], type_t))
+  assert both.properties[0] == .TypedProperty("project", false, .FunctionType([], .FunctionType([model.Parameter("x", false, type_t)], type_t)))
 } else { exit 1 }
 assert printer.emit(variance_file, false) is Err(.Unsupported)
 var variance_project = project
@@ -433,4 +433,42 @@ for bad_function in ["(x:) => T", "(x: T) = > T", "(x: T) =>", "(x: T): T", nest
 }
 assert !declaration_file("interface Bad<out T> extends {}").diagnostics.is_empty()
 assert !declaration_file("interface Bad<out in T> { f: T }").diagnostics.is_empty()
+let objects = declaration_file("""
+export declare const nested: Box<{ outer: Box<{ value: null }> }, string>
+declare let plain: Box<A> | B
+type Unwrap<T> = T extends { value: infer U } ? U : never
+export interface API {
+  read(input: { path: string }): this
+  mod?: typeof import('./other')
+  [Symbol.iterator](): Iterator<number>
+}
+""")
+assert objects.diagnostics.is_empty() and objects.statements.len() == 4
+let inner = model.NamedType(["Box"], [.ObjectType([.LiteralProperty("value", false, .NullLiteral)])])
+let outer = model.ObjectType([.TypedProperty("outer", false, inner)])
+assert objects.statements[0].kind == .AmbientTyped(.Const, true, .NamedType(["Box"], [outer, .NamedType(["string"], [])]))
+assert objects.statements[1].kind == .Ambient(model.Variable(.Let, false, [model.TypeRef(name: "Box", argument: "A"), model.TypeRef(name: "B", argument: "")]))
+if let .TypeAlias(unwrapped) = objects.statements[2].kind {
+  let infer = model.ObjectType([.TypedProperty("value", false, .InferType("U"))])
+  assert unwrapped.target == .ConditionalType(.NamedType(["T"], []), infer, .NamedType(["U"], []), .NamedType(["never"], []))
+} else { exit 1 }
+if let .AmbientInterface(api) = objects.statements[3].kind {
+  let input_type = model.ObjectType([.RequiredProperty(model.Property("path", string_ref))])
+  let read = model.Signature(exported: false, type_parameters: [], parameters: [model.Parameter("input", false, input_type)], result: .ThisType)
+  let iterator = model.Signature(exported: false, type_parameters: [], parameters: [], result: .NamedType(["Iterator"], [.NamedType(["number"], [])]))
+  assert api.members == [
+    model.MethodSignature("read", read),
+    model.TypedProperty("mod", true, .TypeOfImport("'./other'")),
+    model.ComputedMethod("Symbol", "iterator", iterator),
+  ]
+} else { exit 1 }
+assert printer.emit(objects, false) is Err(.Unsupported)
+let computed = declaration_file("type Iterable = { [Symbol.iterator](): this }")
+assert computed.diagnostics.is_empty() and computed.statements.len() == 1
+var nested_method = "string"
+for _ in range(55) { nested_method = "{ get(): " + nested_method + " }" }
+for bad in ["{ x: infer }", "{ f(x: ): void }", "{ mod: typeof import(other) }", "{ [Symbol.](): A }", "Box<{ x: A y: B }>", nested_method] {
+  let rejected = declaration_file(f"declare const ok: string; declare const bad: {bad};")
+  assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty(), bad
+}
 print "parser tests passed"

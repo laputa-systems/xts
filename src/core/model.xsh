@@ -29,6 +29,9 @@ export type TemplateText = {raw: Str, cooked: Str}
 ## A type substitution and the following template middle or tail.
 export type TemplateSpan = {target: SignatureType, literal: TemplateText}
 
+## Object types and interfaces preserve member order.
+export type TypeMembers = List[InterfaceMember]
+
 ## Type parameter bounds and defaults are independent.
 export type TypeParameter = {name: Str, constraint: SignatureType?, fallback: SignatureType?}
 
@@ -42,7 +45,9 @@ export type Parameter = {name: Str, optional: Bool, target: SignatureType}
 export enum SignatureType {
   NamedType(List[Str], List[SignatureType]),
   FunctionType(List[Parameter], SignatureType),
-  ObjectType(List[Property]),
+  ObjectType(TypeMembers),
+  InferType(Str),
+  TypeOfImport(Str),
   KeyOf(SignatureType),
   IndexedAccess(SignatureType, SignatureType),
   UnionType(List[SignatureType]),
@@ -68,11 +73,8 @@ export type ClassDeclaration = {exported: Bool, type_parameters: List[TypeParame
 ## Source variance modifiers on a single interface type parameter.
 export enum Variance { Unspecified, In, Out, InOut }
 
-## Generic declaration properties retain their syntax without assuming assignability.
-export type TypedProperty = {name: Str, target: SignatureType}
-
 ## The statement annotation holds the parameter name as for Generic.
-export type GenericDeclaration = {exported: Bool, variance: Variance, base: TypeRef?, properties: List[TypedProperty]}
+export type GenericDeclaration = {exported: Bool, variance: Variance, base: TypeRef?, properties: TypeMembers}
 
 ## Interface members in declaration order and the visibility of their containing type.
 export type Shape = {properties: List[Property], exported: Bool}
@@ -81,10 +83,18 @@ export type Shape = {properties: List[Property], exported: Bool}
 export type IndexSignature = {name: Str, key: TypeRef, targets: List[TypeRef]}
 
 ## Required, optional and indexed members remain distinct in source order.
-export enum InterfaceMember { RequiredProperty(Property), OptionalProperty(Property), IndexMember(IndexSignature), LiteralProperty(Str, Bool, LiteralType) }
+export enum InterfaceMember {
+  RequiredProperty(Property),
+  OptionalProperty(Property),
+  IndexMember(IndexSignature),
+  LiteralProperty(Str, Bool, LiteralType),
+  TypedProperty(Str, Bool, SignatureType),
+  MethodSignature(Str, Signature),
+  ComputedMethod(Str, Str, Signature),
+}
 
 ## Declaration-file interfaces with heritage or non-required members are syntax only.
-export type InterfaceDeclaration = {exported: Bool, bases: List[TypeRef], members: List[InterfaceMember]}
+export type InterfaceDeclaration = {exported: Bool, bases: List[TypeRef], members: TypeMembers}
 
 ## The declaration keyword determines the variable binding.
 export enum VariableKind { Var, Let, Const }
@@ -111,7 +121,7 @@ export type Iteration = {binding: VariableKind, name: Str, iterable: Str}
 export enum BodyStatement { MethodCall(Str, Str), ForOf(Iteration, List[BodyStatement]) }
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, ExportString(Span), ExportLet(Int), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke, IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration) }
+export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, ExportString(Span), ExportLet(Int), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke, IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }
