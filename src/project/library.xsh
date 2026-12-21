@@ -3,6 +3,7 @@ use src.core.model
 use src.emit.printer
 use src.parser.parser
 use src.project.exports
+use src.resolve.resolver
 
 ## A transpiled source: its project-relative name without the extension, and its emit.
 export type Emitted = {name: Str, output: printer.Output}
@@ -81,4 +82,49 @@ export proc write_bundle(target: Path, outcome: Outcome) [fs, error] -> Result[I
   target.parent().mkdir()
   target.write(outcome.units[0].output.code)
   Ok(1)
+}
+
+proc matched(directory: Path, pattern: Str) [fs, error] -> Result[List[Str], Error] {
+  let found = directory.glob(resolver.expanded_pattern(pattern))?
+  let names: List[Str] = collect {
+    for item in found {
+      let text = f"{item}"
+      continue unless item.is_file()
+      continue unless text.ends_with(".ts") or text.ends_with(".tsx") or text.ends_with(".mts") or text.ends_with(".cts")
+      yield text
+    }
+  }
+  Ok(names)
+}
+
+## Whether tsc finds a root file for a configuration: its files list names existing .ts files, or its include patterns match some file that its exclude patterns and the default package directories leave. A pattern outside the plain wildcard forms counts as not found.
+export proc inputs_found(directory: Path, lists: resolver.FileLists) [fs, error] -> Result[Bool, Error] {
+  if let files = lists.files {
+    for name in files {
+      return Ok(false) unless name.ends_with(".ts") and contained(name)
+      let listed = fp"{directory}/{name}"
+      return Ok(false) unless listed.exists() and listed.is_file()
+    }
+    return Ok(!files.is_empty())
+  }
+  let includes = lists.include ?? ["**/*"]
+  let excludes = lists.exclude ?? []
+  for pattern in includes + excludes {
+    return Ok(false) unless resolver.evaluable_pattern(pattern)
+  }
+  let package_directories = ["node_modules", "bower_components", "jspm_packages"]
+  var excluded: Set[Str] = set.empty()
+  for pattern in excludes {
+    for name in matched(directory, pattern)? { excluded = excluded.add(name) }
+  }
+  for pattern in includes {
+    for name in matched(directory, pattern)? {
+      let base = f"{directory}"
+      let below = name.byte_slice(base.byte_len() + 1, name.byte_len() - base.byte_len() - 1)
+      var inside_package = false
+      for segment in below.split("/") { inside_package = true when segment in package_directories or segment.starts_with(".") }
+      return Ok(true) unless name in excluded or inside_package
+    }
+  }
+  Ok(false)
 }

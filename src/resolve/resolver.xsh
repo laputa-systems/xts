@@ -323,11 +323,34 @@ export pure removed_options(text: Str) -> List[OptionDiagnostic]? {
   found
 }
 
-## The root files a configuration lists, empty when it lists none.
-export pure listed_files(text: Str) -> List[Str] {
-  guard let value = json.decode(jsonc(text)) else { return [] }
-  guard let fields = value.require(Map[Any]) else { return [] }
-  (fields.get("files") ?? null).require(List[Str]) ?? []
+## The file lists a configuration spells. A list is null when the configuration omits it.
+export type FileLists = {files: List[Str]?, include: List[Str]?, exclude: List[Str]?}
+
+## The file lists of a configuration, all absent when it is not valid JSON with comments.
+export pure file_lists(text: Str) -> FileLists {
+  guard let value = json.decode(jsonc(text)) else { return FileLists(files: null, include: null, exclude: null) }
+  guard let fields = value.require(Map[Any]) else { return FileLists(files: null, include: null, exclude: null) }
+  FileLists(files: listed(fields, "files"), include: listed(fields, "include"), exclude: listed(fields, "exclude"))
+}
+
+pure listed(fields: Map[Any], key: Str) -> List[Str]? {
+  guard let names = (fields.get(key) ?? null).require(List[Str]) else { return null }
+  names
+}
+
+## Whether an include or exclude pattern uses only plain segments, `*` inside a segment and whole `**` segments, within the project.
+export pure evaluable_pattern(pattern: Str) -> Bool {
+  return false when pattern == "" or pattern.starts_with("/") or !rx"^[A-Za-z0-9_.*/-]+$".matches(pattern)
+  for segment in pattern.split("/") {
+    return false when segment in ["", ".", ".."] or ("**" in segment and segment != "**")
+  }
+  true
+}
+
+## The glob that a pattern expands to: a last segment with no wildcard and no dot names a directory and takes every file below it.
+export pure expanded_pattern(pattern: Str) -> Str {
+  let last = pattern.split("/")[-1]
+  if "*" in last or "." in last { pattern } else { pattern + "/**/*" }
 }
 
 ## Return explicit root names for a supported noLib configuration.

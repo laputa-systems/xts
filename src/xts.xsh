@@ -35,10 +35,7 @@ if args.len() == 2 and args[0] == "config" {
     print f"{path}({point.line + 1},{point.column + 1}): error {item.code}: {item.message}"
     previous = point
   }
-  for name in resolver.listed_files(text) {
-    let listed = fp"{path.parent()}/{name}"
-    exit 2 unless listed.exists() and listed.is_file()
-  }
+  exit 2 unless library.inputs_found(path.parent(), resolver.file_lists(text))
   exit 2 unless removed.is_empty()
   exit 0
 }

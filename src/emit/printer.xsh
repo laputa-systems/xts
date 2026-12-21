@@ -913,7 +913,7 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       code += "throw " + expression_code(value)? + "; "
     } else if let .Evaluate(value) = statement {
       let text = expression_code(value)?
-      code += (if text.starts_with("{") or text.starts_with("function") or text.starts_with("class ") { "(" + text + ")" } else { text }) + "; "
+      code += (if text.starts_with("{") or text.starts_with("function(") or text.starts_with("function ") or text.starts_with("class ") { "(" + text + ")" } else { text }) + "; "
     } else if let .Switch(subject, contents) = statement {
       code += "switch (" + expression_code(subject)? + ") " + block_code(model.inline(contents))? + " "
     } else if let .Case(test) = statement {
@@ -989,7 +989,7 @@ export pure has_module_syntax(file: model.Parsed) -> Bool {
   for stmt in file.statements {
     let next = text.byte_at(stmt.span.start + 6) ?? -1
     return true when word_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116]) and !identifier_byte(next)
-    return true when word_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116]) and next not in [40, 46]
+    return true when word_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116]) and next not in [40, 46] and !identifier_byte(next)
   }
   false
 }
@@ -1010,7 +1010,7 @@ pure leads_with_strict(statements: List[model.Statement]) -> Result[Bool, Failur
 }
 
 pure identifier_byte(byte: Int) -> Bool {
-  (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte in [36, 95]
+  byte >= 128 or (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte in [36, 95]
 }
 
 pure type_names(statements: List[model.Statement]) -> List[Str] {

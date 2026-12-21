@@ -81,5 +81,8 @@ for source in ["a, b;", "a satisfies T;", "import.meta;", "x => x;", "import('m'
 for source in ["(function () {} as any) || a;\nexport {};\n", "(function () {} as any)();\nexport {};\n", "x = (function () {} as any).x;\nexport {};\n", "(function () {} as any) + 1;\nexport {};\n", "\\u0061;\nexport {};\n", "var \\u0061 = 1;\nexport {};\n", "x.\\u0061;\nexport {};\n"] {
   assert emitted(source) == "emit error", source
 }
+assert emitted("importer();\nthis.y = 1;") == "\"use strict\";\nimporter();\nthis.y = 1;"
+assert emitted("importX.y;\nthis.y = 1;") == "\"use strict\";\nimportX.y;\nthis.y = 1;"
+assert emitted("functionName();\nexport {};\n") == "functionName();\nexport {};"
 assert emitted("const s = '\\u0061'; const r = /\\u0061/; s; r;\nexport {};\n") == "const s = '\\u0061';\nconst r = /\\u0061/;\ns;\nr;\nexport {};"
 print "expression statements pass"
