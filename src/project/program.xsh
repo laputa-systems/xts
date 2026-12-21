@@ -164,7 +164,7 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       if stmt.kind == .ExportAll and (operation != .Bundle or file.source.name == "main.ts" or stmt.name != "") {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Star export linking is unsupported"))
       }
-      if stmt.kind == .ExportInteger or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll { graph.integers = true }
+      if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll { graph.integers = true }
       continue unless stmt.kind is .Import(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll
       let key = modules.edge_key(file.source.name, stmt.specifier)
       continue when key in graph.edges

@@ -15,6 +15,20 @@ var explicit: Map[Str] = {
 }
 let clean = program.recheck(explicit, program.empty_snapshot())?
 assert clean.diagnostics.is_empty()
+var changed_export = explicit
+changed_export["values.ts"] = "export const count: string = 'one';"
+let rebound_export = program.recheck(changed_export, clean.snapshot)?
+assert rebound_export.hits == 0 and rebound_export.diagnostics == program.compile(changed_export, .Check).diagnostics
+assert rebound_export.diagnostics[0].code == "TS2322" and rebound_export.diagnostics[0].file == model.FileId(0)
+changed_export["values.ts"] = "export const count: string = 1;"
+let mismatched = program.compile(changed_export, .CheckedEmit)
+assert mismatched.artifacts.is_empty() and mismatched.diagnostics.len() == 2
+assert mismatched.diagnostics[0].file == model.FileId(0) and mismatched.diagnostics[0].span == model.Span(start: 45, end: 50)
+assert mismatched.diagnostics[1].file == model.FileId(1) and mismatched.diagnostics[1].span == model.Span(start: 13, end: 18)
+for declaration in ["<T>(x: T): number", "<T>(x?: T): T", "<T extends number>(x: T): T"] {
+  let text = f"declare function id{declaration}; const result: string = id(1);"
+  assert program.compile({"main.ts": text}, .Check).diagnostics[0].category == .Unsupported
+}
 for invalid in [
   globals_text.replace("interface RegExp {}", with: ""),
   globals_text.replace("Array<T>", with: "Array"),

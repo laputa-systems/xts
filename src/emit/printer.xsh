@@ -63,7 +63,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
     } else if let .ExportProcedure(statements) = stmt.kind {
       return Err(Unsupported) when linked
       code = f"export function {name}() " + procedure_body(statements)
-    } else if stmt.kind == .ExportInteger or stmt.kind is .ExportString(_) {
+    } else if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) {
       return Err(Unsupported) when linked
       code = f"export const {name} = {value};"
     } else if let .ExportMemberCall(path, literals) = stmt.kind {

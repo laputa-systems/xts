@@ -160,7 +160,7 @@ assert parse("const \\u0078: number = f(1);").statements[0].name == "x"
 
 let exports = parse("export const answer = 42; export { answer as result } from './data'; export { x, y } from './more';")
 assert exports.diagnostics == [] and exports.statements.len() == 4
-assert exports.statements[0].kind == .ExportInteger and exports.statements[0].value == "42"
+assert exports.statements[0].kind is .ExportInteger(_) and exports.statements[0].value == "42"
 assert exports.statements[1].kind == .Reexport and exports.statements[1].value == "answer" and exports.statements[1].name == "result"
 assert exports.statements[2].value == "x" and exports.statements[3].value == "y"
 let aliases = parse("export { x as y, z } from './lib'; import { alpha as ca, Gamma as cg } from './cancelled-a';")

@@ -251,6 +251,17 @@ pure output_parameter(kind: model.Kind) -> Str? {
   null
 }
 
+enum ExportBinding { IdentityFunction, PrimitiveValue(Int) }
+
+pure identity_signature(signature: model.Signature) -> Bool {
+  return false when signature.exported or signature.type_parameters.len() != 1 or signature.parameters.len() != 1
+  let parameter = signature.type_parameters[0]
+  return false when parameter.constraint != null or parameter.fallback != null
+  let input = signature.parameters[0]
+  let variable = model.NamedType([parameter.name], [])
+  input.kind == .RequiredParameter and input.target == variable and signature.result == variable
+}
+
 pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.Parsed, previous: edits.Snapshot?) -> Checked {
   let file = entry.source.id
   let start = model.Span(start: 0, end: 0)
@@ -268,24 +279,37 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
     if declaration.name == "print" { print_type = parameter }
   }
 
-  var diagnostics: List[model.Diagnostic] = []
-  var exports: Map[Map[model.Kind]] = {}
+  var by_file: Map[List[model.Diagnostic]] = {}
+  var exports: Map[Map[ExportBinding]] = {}
   for {key, value: library} in libraries {
-    var names: Map[model.Kind] = {}
-    for stmt in library.statements {
-      let numeric = stmt.annotation == "number" and (stmt.kind == .ExportInteger or stmt.kind is .ExportString(_))
-      if (! numeric and stmt.kind != .Identity) or stmt.name in names {
-        return unsupported(library.source.id, stmt.span, "Expected distinct function or typed integer exports")
+    var names: Map[ExportBinding] = {}
+    let errors = collect {
+      for stmt in library.statements {
+        return unsupported(library.source.id, stmt.span, "Duplicate export") when stmt.name in names
+        if stmt.kind == .Identity {
+          names[stmt.name] = .IdentityFunction
+          continue
+        }
+        let expected = stmt.annotation
+        if expected not in ["number", "string"] {
+          return unsupported(library.source.id, stmt.span, "Expected an annotated primitive export")
+        }
+        if let .ExportString(site) = stmt.kind {
+          if expected != "string" { yield problem(library.source.id, site, "TS2322", mismatch("string", expected)) }
+        } else if let .ExportInteger(site) = stmt.kind {
+          if expected != "number" { yield problem(library.source.id, site, "TS2322", mismatch("number", expected)) }
+        } else {
+          return unsupported(library.source.id, stmt.span, "Expected a primitive initializer")
+        }
+        names[stmt.name] = .PrimitiveValue(if expected == "number" { 0 } else { 1 })
       }
-      if let .ExportString(site) = stmt.kind {
-        diagnostics += [problem(library.source.id, site, "TS2322", mismatch("string", "number"))]
-      }
-      names[stmt.name] = stmt.kind
     }
 
     exports[key] = names
+    if ! errors.is_empty() { by_file[library.source.name] = errors }
   }
 
+  var diagnostics: List[model.Diagnostic] = []
   var unresolved = []
   var imports = []
   var locals: Map[Int] = {}
@@ -330,11 +354,16 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         ]
       } else if name in imports or name in locals {
         diagnostics += [problem(file, span, "TS2300", f"Duplicate identifier '{name}'.")]
-      } else if members[exported] != .Identity {
-        locals[name] = 0
+      } else if let .PrimitiveValue(index) = members[exported] {
+        locals[name] = index
       } else {
         imports += [name]
       }
+    } else if let .Declare(signature) = stmt.kind {
+      if ! identity_signature(signature) or name in imports or name in locals {
+        return unsupported(file, span, "Unsupported function declaration")
+      }
+      imports += [name]
     } else if stmt.kind is .Generic(_) or stmt.kind is .Interface(_) {
       continue
     } else if stmt.kind is .Ambient(_) {
@@ -428,5 +457,9 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   }
 
   retained.decisions = decisions
+  if ! by_file.is_empty() {
+    by_file[entry.source.name] = diagnostics
+    diagnostics = [item for path in by_file.keys() |> sort for item in by_file[path]]
+  }
   Checked(diagnostics, retained, hits)
 }

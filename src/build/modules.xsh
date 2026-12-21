@@ -112,7 +112,7 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
     stack = stack[0..top]
     var slot = 0
     for stmt in statements {
-      if stmt.kind == .ExportInteger or stmt.kind is .ExportLet(_) {
+      if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportLet(_) {
         initialized = initialized.add(f"m{index}_{slot}")
         slot += 1
       } else if stmt.kind is .ExportSetter(_) {
@@ -246,7 +246,7 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
     let name = file.source.name
     var module = GraphModule(name:, values: [], imports: [], exports: [], stars: [], prints: [], unsupported_effect: false)
     for stmt in file.statements {
-      if stmt.kind == .ExportInteger {
+      if stmt.kind is .ExportInteger(_) {
         return LinkResult(Unsupported, "") when name == entry
         guard let number = stmt.value.parse_int() else { return LinkResult(Unsupported, "") }
         return LinkResult(Unsupported, "") when stmt.value != f"{number}"

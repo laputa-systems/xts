@@ -824,7 +824,6 @@ export pure parse(source: model.Source) -> model.Parsed {
       kind = .ExportLet(number)
       s = scanner.scan(s)
     } else if exporting and s.text == "const" {
-      kind = .ExportInteger
       s = expect(s, "const")
       name = s.text
       let escaped = s.end - s.start != name.byte_len()
@@ -833,7 +832,8 @@ export pure parse(source: model.Source) -> model.Parsed {
       if s.text == ":" {
         s = expect(s, ":")
         annotation = s.text
-        s = expect(s, "number")
+        if annotation not in ["number", "string"] { s = reject(s, false) }
+        s = expect(s, annotation)
       }
       s = expect(s, "=")
       if s.kind == .Word and s.diagnostics.is_empty() {
@@ -867,12 +867,13 @@ export pure parse(source: model.Source) -> model.Parsed {
         }
         s = expect(s, ")")
         kind = .ExportMemberCall(path, literals)
-      } else if s.kind == .Quoted and annotation == "number" {
+      } else if s.kind == .Quoted and annotation != "" {
         kind = .ExportString(binding)
         value = s.text
         s = scanner.scan(s)
       } else {
         value = s.text
+        kind = .ExportInteger(binding)
         if s.kind != .Integer or rx"^0[0-9]".matches(value) {
           s = reject(s, false)
         } else if s.diagnostics.is_empty() {
