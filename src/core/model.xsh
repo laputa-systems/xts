@@ -138,10 +138,17 @@ export type Variable = {binding: VariableKind, exported: Bool, targets: List[Typ
 export enum TypeClause { NamedImport, NamedExport, StarExport }
 
 ## The operator determines whether a setter reads the previous value.
-export enum AssignmentOperator { Assign, AddAssign, SubtractAssign }
+export enum AssignmentOperator {
+  Assign, AddAssign, SubtractAssign, MultiplyAssign, DivideAssign, RemainderAssign, ExponentAssign,
+  ShiftLeftAssign, ShiftRightAssign, UnsignedShiftRightAssign, BitwiseAndAssign, BitwiseOrAssign, BitwiseXorAssign,
+  LogicalAndAssign, LogicalOrAssign, NullishAssign,
+}
 
-## A postfix increment or decrement.
+## An increment or decrement, prefix or postfix.
 export enum UpdateOperator { Increment, Decrement }
+
+## Unary operators other than logical negation, typeof and delete.
+export enum UnaryOperator { Plus, Minus, BitwiseNot, VoidOperator }
 
 ## A setter writes an integer to its number parameter or a module binding.
 export type Setter = {parameter: Parameter?, target: Str, operation: AssignmentOperator, value: Int}
@@ -165,7 +172,11 @@ export enum AssignedLiteral { EmptyArray, Boolean(Bool), Integer(Int) }
 export type PropertyWrite = {receiver: Str, member: Str, value: AssignedLiteral}
 
 ## Binary operators admitted by the source expression parser.
-export enum BinaryOperator { LogicalOr, LogicalAnd, StrictEqual, NotEqual, StrictNotEqual, InstanceOf, UnsignedShiftRight, InOperator }
+export enum BinaryOperator {
+  LogicalOr, LogicalAnd, StrictEqual, NotEqual, StrictNotEqual, InstanceOf, UnsignedShiftRight, InOperator,
+  NullishCoalescing, Add, Subtract, Multiply, Divide, Remainder, Exponent, Less, Greater, LessEqual, GreaterEqual,
+  LooseEqual, ShiftLeft, ShiftRight, BitwiseAnd, BitwiseOr, BitwiseXor,
+}
 
 ## A missing initializer denotes a shorthand property reading the same name.
 export type ObjectElement = {name: Str, initializer: ValueExpression?}
@@ -214,6 +225,7 @@ export enum ValueExpression {
   ArrayLiteral(List[ValueExpression]), NonNull(ValueExpression), FunctionExpression(FunctionValue),
   Assignment(ValueExpression, AssignmentOperator, ValueExpression), Update(ValueExpression, UpdateOperator), DeleteValue(ValueExpression),
   Ternary(ValueExpression, ValueExpression, ValueExpression), NewTarget, TemplateValue(TemplateText, List[TemplateValueSpan]),
+  Unary(UnaryOperator, ValueExpression), PrefixUpdate(UpdateOperator, ValueExpression), Sequence(ValueExpression, ValueExpression),
 }
 
 ## Function bodies preserve evaluation order through the final return.
@@ -221,6 +233,15 @@ export type FunctionAction = {binding: Str?, call: ValueExpression}
 
 ## The assertion belongs to the returned identifier and is erased for JavaScript.
 export type FunctionBody = {actions: List[FunctionAction], returned: Str, assertion: SignatureType?}
+
+## The first clause of a for statement.
+export enum ForInit { InitDeclaration(VariableKind, List[Declarator]), InitExpression(ValueExpression) }
+
+## A for-of or for-in loop iterates values or keys.
+export enum ForEachKind { IterateValues, IterateKeys }
+
+## The loop variable is declared by the head or assigned from an existing reference.
+export enum ForEachTarget { Declared(VariableKind, Pattern), Existing(ValueExpression) }
 
 ## Block statements in a source function preserve execution order.
 export enum FunctionStatement {
@@ -230,6 +251,10 @@ export enum FunctionStatement {
   IfElse(ValueExpression, List[FunctionStatement], List[FunctionStatement]), ReturnVoid,
   Declaration(VariableKind, List[Declarator]), LocalFunction(FunctionValue),
   Try(List[FunctionStatement], CatchClause?, List[FunctionStatement]?),
+  While(ValueExpression, List[FunctionStatement]), DoWhile(List[FunctionStatement], ValueExpression),
+  ForLoop(ForInit?, ValueExpression?, ValueExpression?, List[FunctionStatement]),
+  ForEach(ForEachKind, ForEachTarget, ValueExpression, List[FunctionStatement]),
+  Break, Continue,
 }
 
 ## A named function with a block body may be the module's default export.
@@ -329,6 +354,24 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
       } else if let .IfElse(_, consequent, alternative) = statement {
         yield @hoisted_vars(consequent)
         yield @hoisted_vars(alternative)
+      } else if let .While(_, body) = statement {
+        yield @hoisted_vars(body)
+      } else if let .DoWhile(body, _) = statement {
+        yield @hoisted_vars(body)
+      } else if let .ForLoop(init, _, _, body) = statement {
+        if let clause = init {
+          if let .InitDeclaration(binding, declarators) = clause {
+            if binding == .Var {
+              for declarator in declarators { yield @pattern_names(declarator.target) }
+            }
+          }
+        }
+        yield @hoisted_vars(body)
+      } else if let .ForEach(_, target, _, body) = statement {
+        if let .Declared(binding, pattern) = target {
+          yield @pattern_names(pattern) when binding == .Var
+        }
+        yield @hoisted_vars(body)
       } else if let .Try(body, handler, cleanup) = statement {
         yield @hoisted_vars(body)
         if let clause = handler { yield @hoisted_vars(clause.body) }

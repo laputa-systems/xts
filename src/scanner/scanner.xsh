@@ -11,7 +11,7 @@ export enum Kind { Word, Integer, Numeric, Quoted, TemplateHead, TemplateMiddle,
 
 ## Saving this value marks the cursor. Restoring it rewinds diagnostics, directives and deferred
 ## diagnostics too. Deferred diagnostics are checker grammar errors that surface only when the
-## parse finds no syntax error. The function depth counts enclosing non-arrow function bodies.
+## parse finds no syntax error. The function depth counts enclosing non-arrow function bodies and the loop depth the enclosing loops in the current function.
 ## Template breaks collect the offsets that start a line inside value templates.
 export type Cursor = {
   source: model.Source,
@@ -25,6 +25,7 @@ export type Cursor = {
   directives: List[model.Span],
   deferred: List[model.Diagnostic],
   function_depth: Int,
+  loop_depth: Int,
   template_breaks: List[Int],
 }
 
@@ -608,7 +609,7 @@ export pure drain(state: Cursor) -> Cursor {
 
 ## Return the first significant token or EOF.
 export pure first(source: model.Source) -> Cursor {
-  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, template_breaks: []))
+  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, loop_depth: 0, template_breaks: []))
 }
 
 ## In expression context a single type closer may begin a shift or comparison.

@@ -164,13 +164,12 @@ assert restored.code == "import { spies } from \"./internal.js\";\nexport functi
 assert restored.mappings == "AAAA;AAEA"
 assert printer.emit(restore, true) is Err(.Unsupported)
 assert printer.emit(parse(nested), false)?.code == nested
-for body in [
-  "for (let x in xs) { x.f() }", "for (x of xs) { x.f() }", "for (let eval of xs) {}",
-  "for (let x of xs) x.f()", "for (let x of xs) { x.f(1) }", "for (let x of xs) { x.f()",
-  "x.f() y.g()", "x.f",
-] {
+for body in ["for (let eval of xs) {}", "for (let x of xs) { x.f()", "x.f() y.g()", "x.f"] {
   let invalid = parse("export function run() { " + body + " }")
   assert invalid.statements.is_empty() and !invalid.diagnostics.is_empty(), body
+}
+for body in ["for (let x in xs) { x.f() }", "for (x of xs) { x.f() }", "for (let x of xs) x.f()", "for (let x of xs) { x.f(1) }"] {
+  assert parse("export function run() { " + body + " }").diagnostics.is_empty(), body
 }
 assert parse("export function run() { x.f().g() }").diagnostics.is_empty()
 assert parse("export function run() { x.f(); value = 1; }").diagnostics.is_empty()
@@ -947,8 +946,7 @@ if let .Implementation(fn) = guard_function.statements[0].kind {
 } else { exit 1 }
 for source_text in [
   "export function f(x: any): x is ;", "export function f(x: any): asserts x is {} { throw\nnew Error() }",
-  "export function f(x: any) { return\nx }", "export function f(x: any) { return typeof x == x }",
-  "export function f(x: any) { return x = = = x }", "export function f(x: any) { if (!x) }",
+  "export function f(x: any) { return\nx }", "export function f(x: any) { return x = = = x }", "export function f(x: any) { if (!x) }",
   "export function f(x: any) { a.b(x, {x: }) }", "export function f(x: any, x: any) { return x }",
 ] {
   let failure = parse(source_text)
