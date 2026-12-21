@@ -363,7 +363,6 @@ pure safe_importer(importer: Str) -> Bool {
 pure scope_manifests(importer: Str) -> List[Str] {
   return [] unless safe_importer(importer)
   let parts = importer.split("/")
-  return [] when parts[0] == "node_modules"
   var depth = parts.len() - 1
   collect {
     while depth > 0 {
