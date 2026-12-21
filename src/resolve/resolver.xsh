@@ -350,7 +350,7 @@ pure safe_importer(importer: Str) -> Bool {
 ## One relative import in a project-wide resolution pass.
 export type Request = {importer: Str, specifier: Str}
 
-pure relative_candidate(importer: Str, specifier: Str) -> Str {
+pure relative_candidate(importer: Str, specifier: Str, mode: ResolutionMode) -> Str {
   return "" unless safe_importer(importer)
   return "" unless specifier.starts_with("./")
   let parts = importer.split("/")
@@ -362,6 +362,13 @@ pure relative_candidate(importer: Str, specifier: Str) -> Str {
   }
 
   var relative = specifier[2..]
+  return "" unless safe(relative)
+  if mode == .TypesImport or mode == .TypesRequire {
+    let components = relative.split("/")
+    let base = components[-1]
+    return "" when "." in base and ! (base.ends_with(".js") or base.ends_with(".mjs") or base.ends_with(".cjs"))
+    return f"{prefix}{relative}"
+  }
   if relative.ends_with(".js") { relative = relative.byte_slice(0, relative.byte_len() - 3) }
   return "" unless safe(relative)
   f"{prefix}{relative}.ts"
@@ -407,6 +414,15 @@ pure target_candidates(candidate: Str, mode: ResolutionMode, pass: ProbePass) ->
   collect { for suffix in suffixes { yield f"{stem}{suffix}" } }
 }
 
+pure relative_candidates(candidate: Str, mode: ResolutionMode) -> List[Str] {
+  return [candidate] unless mode == .TypesImport or mode == .TypesRequire
+  let parts = candidate.split("/")
+  let base = parts[-1]
+  let explicit = "." in base
+  let path = if explicit { candidate } else { f"{candidate}.js" }
+  target_candidates(path, mode, .Combined)
+}
+
 ## File contents and ordered filesystem probes for a single project snapshot.
 export type Snapshot = {files: Map[Str], probes: List[Str]}
 
@@ -424,7 +440,7 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot, mode
   defer rooted.close()
   let probes = collect {
     for request in requests {
-      var candidate = relative_candidate(request.importer, request.specifier)
+      var candidate = relative_candidate(request.importer, request.specifier, mode)
       var section: ManifestSection = .None
       var key = ""
       var prefix = ""
@@ -443,6 +459,21 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot, mode
       }
 
       continue when candidate == "" or (section == .None and candidate.ends_with(".d.ts"))
+      if section == .None {
+        for path in relative_candidates(candidate, mode) {
+          if path not in seen {
+            seen = seen.add(path)
+            yield path
+            let relative = fp"{path}".require(RelPath)?
+            if rooted.exists(relative, follow_symlinks: false) {
+              let contents = rooted.read_regular(relative, max_bytes: 16777216)?
+              files[path] = contents.data as Str
+            }
+          }
+          break when path in files
+        }
+        continue
+      }
       if candidate not in seen {
         seen = seen.add(candidate)
         yield candidate
@@ -499,17 +530,26 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot, mode
 }
 
 ## Probe all relative imports while keeping the full file map in one call.
-export pure resolve_relatives(files: Map[Str], requests: List[Request]) -> List[Resolution] {
+export pure resolve_relatives(files: Map[Str], requests: List[Request], mode: ResolutionMode = .Import) -> List[Resolution] {
   let configured = project_config(files.get("tsconfig.json") ?? "") != null
   collect {
     for request in requests {
-      let candidate = relative_candidate(request.importer, request.specifier)
+      let candidate = relative_candidate(request.importer, request.specifier, mode)
       if ! configured or candidate == "" {
         yield Resolution("", [], Unsupported)
-      } else if candidate in files {
-        yield Resolution(candidate, [candidate], Found)
       } else {
-        yield Resolution("", [candidate], Missing)
+        var name = ""
+        let trace = collect {
+          for path in relative_candidates(candidate, mode) {
+            yield path
+            if path in files {
+              name = path
+              break
+            }
+          }
+        }
+        let status: ResolutionStatus = if name == "" { .Missing } else { .Found }
+        yield Resolution(name:, trace:, status:)
       }
     }
   }
@@ -522,10 +562,12 @@ export pure resolve(files: Map[Str], importer: Str, specifier: Str, mode: Resolu
     return Resolution(name: "", trace:, status: Unsupported)
   }
   if specifier.starts_with("./") {
-    let candidate = relative_candidate(importer, specifier)
+    let candidate = relative_candidate(importer, specifier, mode)
     return Resolution(name: "", trace:, status: Unsupported) when candidate == ""
-    trace += [candidate]
-    return Resolution(name: candidate, trace:, status: Found) when candidate in files
+    for path in relative_candidates(candidate, mode) {
+      trace += [path]
+      return Resolution(name: path, trace:, status: Found) when path in files
+    }
     return Resolution(name: "", trace:, status: Missing)
   }
   return Resolution(name: "", trace:, status: Unsupported) when config.mode != .Bundler
