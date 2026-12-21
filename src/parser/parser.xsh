@@ -1810,6 +1810,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
           continue
         }
         let asynchronous = async_method_follows(s)
+        let async_token = s
         if asynchronous { s = expect(s, "async") }
         let key = s.text
         if key == "*" {
@@ -1817,6 +1818,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
           break
         }
         s = name_token(s)
+        if asynchronous and s.text not in ["(", "<"] {
+          s = postpone(s, async_token.start, async_token.end, "TS1042", "'async' modifier cannot be used here.")
+        }
         if s.text in ["(", "<"] {
           let method = function_value(s, .MethodForm, key, depth + 1, super_kind: super_object_member, asynchronous:)
           yield model.ObjectElement(key, .FunctionExpression(method.value))
@@ -2710,7 +2714,6 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         continue
       }
       s.super_kind = member_kind
-      s.async_context = await_none
       var is_static = false
       var erased = false
       var accessor = 0
@@ -2865,9 +2868,12 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         }
         var initial: model.ValueExpression? = null
         if s.text == "=" {
-          let value = expression(expect(s, "="), depth: depth + 1)
+          var entry = expect(s, "=")
+          entry.async_context = await_none
+          let value = expression(entry, depth: depth + 1)
           initial = value.value
           s = value.cursor
+          s.async_context = state.async_context
         }
         if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() {
           if initial != null {
@@ -3291,10 +3297,14 @@ export pure parse(source: model.Source) -> model.Parsed {
           has_default = true
           s = expect(s, "default")
         }
-        let parsed = class_declaration(s, start, exporting, default_export, 0)
+        let outer = s.async_context
+        var inside = s
+        inside.async_context = await_module
+        let parsed = class_declaration(inside, start, exporting, default_export, 0)
         name = parsed.name
         kind = .ClassDeclared(parsed.declaration)
         s = parsed.cursor
+        s.async_context = outer
         terminator = "}"
       } else if exporting and s.text not in ["{", "*", "type"] {
         let default_export = s.text == "default"

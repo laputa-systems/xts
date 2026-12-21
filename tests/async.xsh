@@ -64,6 +64,7 @@ for row in [
   Row(source: "if (a) { await g(); }\nexport {};", code: "if (a) { await g(); }\nexport {};"),
   Row(source: "export default await g();", code: "export default await g();"),
   Row(source: "async function f() { await a.b.c(); }\nexport { f };", code: "async function f() { await a.b.c(); }\nexport { f };"),
+  Row(source: "export class C { [await g()]() {} }", code: "export class C { [await g()]() { } }"),
   Row(source: "export default async () => 1;", code: "export default async () => 1;"),
   Row(source: "export async function f() { await -1; }", code: "export async function f() { await -1; }"),
   Row(source: "async function f() { await\n g(); }\nexport { f };", code: "async function f() { await g(); }\nexport { f };"),
@@ -92,6 +93,12 @@ for row in [
   Rejection(source: "async function f() { await g() ** 2; }\nexport { f };", code: "TS17006", column: 22),
   Rejection(source: "async function f() { function k() { await g(); } }\nexport { f };", code: "TS1308", column: 37),
   Rejection(source: "export function f() { await 1; }", code: "TS1308", column: 23),
+  Rejection(source: "export const o = { async m: 1 };", code: "TS1042", column: 20),
+  Rejection(source: "export const o = { async m };", code: "TS1042", column: 20),
+  Rejection(source: "export const o = { async m, n: 1 };", code: "TS1042", column: 20),
+  Rejection(source: "export const o = { async m: function () {} };", code: "TS1042", column: 20),
+  Rejection(source: "export const o = { async m: async () => 1 };", code: "TS1042", column: 20),
+  Rejection(source: "export const o = { async async: 1 };", code: "TS1042", column: 20),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
