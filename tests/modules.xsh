@@ -154,4 +154,14 @@ for invalid in [
   let failed = parser.parse(model.Source(id: model.FileId(0), name: "bad.ts", text: invalid))
   assert failed.statements.is_empty() and !failed.diagnostics.is_empty()
 }
+let bare_entry = parsed(0, "main.ts", "import './left'; import './right'; import './left'; print(3);")
+let bare_left = parsed(1, "left.ts", "print(1);")
+let bare_right = parsed(2, "right.ts", "print(2);")
+assert modules.bundle([bare_entry, bare_left, bare_right], edges) == modules.LinkResult(.Linked, "print(1);\nprint(2);\nprint(3);\n")
+assert modules.bundle([bare_entry, bare_left], edges) == modules.LinkResult(.Invalid, "")
+let bare_bridge = parsed(1, "left.ts", "import './right';")
+assert modules.bundle([mutable_entry, bare_bridge, state], edges) == modules.LinkResult(.Invalid, "")
+let early_call = parsed(2, "right.ts", "import { change } from './left'; change();")
+let delayed = parsed(1, "left.ts", "import './right'; export let value = 1; export function change() { value += 1; }")
+assert modules.bundle([bare_entry, delayed, early_call], edges) == modules.LinkResult(.Unsupported, "")
 print "module graph tests passed"

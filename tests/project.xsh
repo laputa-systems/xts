@@ -229,6 +229,20 @@ stars["barrel.ts"] = "export * from './barrel';"
 assert program.compile(stars, .Bundle) == ambiguous
 stars["barrel.ts"] = "export * as answer from './origin';"
 assert program.compile(stars, .Bundle).diagnostics[0].category == .Unsupported
+var bare_files: Map[Str] = {
+  "main.ts": "import './setup'; print(2);",
+  "setup.ts": "print(1);",
+  "tsconfig.json": p"tests/project/tsconfig.json".read_text()?,
+}
+let bare_bundle = program.compile(bare_files, .Bundle)
+assert bare_bundle.diagnostics.is_empty() and bare_bundle.bundle == "print(1);\nprint(2);\n"
+for op in [program.Check, program.CheckedEmit, program.CheckedBundle] {
+  let checked_bare = program.compile(bare_files, op)
+  assert checked_bare.diagnostics[0].category == .Unsupported and checked_bare.artifacts.is_empty() and checked_bare.bundle == ""
+}
+bare_files["main.ts"] = "import './missing';"
+let missing_bare = program.compile(bare_files, .Bundle)
+assert missing_bare.diagnostics[0].code == "TS2307" and missing_bare.bundle == ""
 const effects: Map[Str] = {"main.ts": "import './first.js'; import 'second'; export {};"}
 let emitted_effects = program.compile(effects, .Emit)
 assert emitted_effects.diagnostics.is_empty()
