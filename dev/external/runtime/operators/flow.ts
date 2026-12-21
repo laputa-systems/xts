@@ -107,6 +107,29 @@ export function logical(a: number | null, b: number) {
   return [c, d, e];
 }
 
+export function asi(n: number) {
+  let a = n
+  let b = 0
+  let c = 0
+  const log: number[] = []
+  b = a
+  ++b
+  log.push(b)
+  b = a
+  --b
+  log.push(b)
+  while (c < 3) c++
+  ++a
+  log.push(a, c)
+  const s = a
+    + b
+  log.push(s);
+  (b as any)++
+  ++(a as any)
+  log.push(a, b)
+  return log
+}
+
 export function prefix() {
   let i = 0;
   const j = ++i + i++;

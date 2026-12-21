@@ -49,7 +49,7 @@ let fixtures = [
     name: "operators",
     directory: "dev/external/runtime/operators",
     files: ["table", "flow"],
-    digests: ["d9da569375644a599f6fd57ba7d61f9c2c6100d890e25c6c7e9bbffc341d219c", "d74fc2f5dc8ddbf5ebf5a461d116620b9e342da3b88d75e3a21e902afcd5b1fd"],
+    digests: ["a1882b829d22ecc7e091fbf92149eb27ff40d79580545c2f461989b248238590", "127da14370db7036b847a036a4c9a04b53c21e73dd33aff9bda39e53a664e967"],
     probe: "dev/external/runtime/operators.js",
     expected: "dev/external/runtime/operators.expected",
     control: Corruption(file: "flow", from: "i <= n", to: "i < n"),

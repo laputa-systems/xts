@@ -1,6 +1,6 @@
 import * as table from './table.EXT';
 import * as flow from './flow.EXT';
-const show = (value) => JSON.stringify(value, (key, item) => (typeof item === 'number' ? (Object.is(item, -0) ? '-0' : String(item)) : item));
+const show = (value) => JSON.stringify(value, (key, item) => (typeof item === 'number' ? (Object.is(item, -0) ? '-0' : Number.isInteger(item) && Math.abs(item) < 1e21 ? String(item) : item.toPrecision(12)) : item));
 const grid = [-3, -1, 0, 1, 2, 5, 7];
 const rows = [];
 for (const a of grid) for (const b of grid) for (const c of [-2, 0, 3]) rows.push(table.table(a, b, c));
@@ -15,4 +15,5 @@ console.log('grid', show([0, 1, 4, 6].map(flow.grid)));
 console.log('closures', show(flow.closures(4)));
 console.log('compound', show([-5, 0, 1, 9].map(flow.compound)));
 console.log('logical', show([flow.logical(null, 4), flow.logical(0, 4), flow.logical(2, 4)]));
+console.log('asi', show([0, 3, -2].map(flow.asi)));
 console.log('prefix', show(flow.prefix()));

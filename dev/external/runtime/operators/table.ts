@@ -64,5 +64,11 @@ export function table(a: number, b: number, c: number) {
     (a + b) / (c - a) % 7,
     a % 3 === 0 || b % 3 === 0 && c % 3 === 0,
     a ** 2 + b ** 2 === c ** 2,
+    (-a as number) ** 2,
+    -a as number,
+    a + b as number + c,
+    a * b as number + c,
+    a + b as number < c,
+    a as number ** 2,
   ];
 }
