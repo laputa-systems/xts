@@ -27,7 +27,7 @@ function decode(segment) {
 function position(source, marker) {
   const offset = source.indexOf(marker);
   if (offset < 0 || source.indexOf(marker, offset + 1) >= 0) throw new Error('ambiguous marker');
-  const prefix = source.slice(0, offset).split(/\r\n|\r|\n/);
+  const prefix = source.slice(0, offset).split(/\r\n|[\r\n\u2028\u2029]/);
   return [prefix.length - 1, prefix[prefix.length - 1].length];
 }
 
@@ -54,6 +54,12 @@ function matches(map, code, source, expectedCode, markers) {
 }
 
 const cases = [
+  {
+    name: 'unicode-breaks',
+    source: '/* 😀 */\u2028const left: number = 4;\u2029 /* 🚀 */ print(left);',
+    markers: ['const left', 'print(left)'],
+    code: ['const left = 4;', 'print(left);'],
+  },
   {
     name: 'crlf-astral',
     source: '/* 😀 */ const first: number = 1;  const second: number = 2;\r\n\r\nprint(second);\r\n',

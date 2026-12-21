@@ -15,6 +15,10 @@ var explicit: Map[Str] = {
 }
 let clean = program.recheck(explicit, program.empty_snapshot())?
 assert clean.diagnostics.is_empty()
+const line_breaks = "/*😀*/\r\n\r\u{2028}/*🚀*/ const one: string = 1;\u{2029} const two: string = 2;"
+let positions: Map[Str] = {"main.ts": line_breaks}
+let position_errors = program.compile(positions, .Check).diagnostics
+assert diagnostic_output.render(p"main.ts", line_breaks, position_errors) == "main.ts(4,14): error TS2322: Type 'number' is not assignable to type 'string'.\nmain.ts(5,8): error TS2322: Type 'number' is not assignable to type 'string'.\n"
 var optional: Map[Str] = {"main.ts": """
 interface Short { id: number }
 interface Item { note?: string; id: number }

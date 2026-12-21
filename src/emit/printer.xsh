@@ -1,4 +1,5 @@
 ##! Erase identity signatures and emit statement-level source mappings.
+use src.core.locations
 use src.core.model
 
 ## JavaScript and a source map v3 mappings field for one input.
@@ -229,11 +230,7 @@ export pure invocation(name: Str, argument: Int?) -> Str {
 export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var lines = []
   var segments = []
-  var offset = 0
-  var line = 0
-  var column = 0
-  var previous_line = 0
-  var previous_column = 0
+  var previous = locations.origin
   return Err(ParseErrors) when ! file.diagnostics.is_empty()
   var overload = null
   let references = function_references(file.statements)?
@@ -318,33 +315,10 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       return Err(Unsupported)
     }
 
-    if stmt.span.start < offset or stmt.span.end < stmt.span.start or stmt.span.end > file.source.text.byte_len() {
-      return Err(InvalidSpan)
-    }
-
-    let first = file.source.text.byte_at(stmt.span.start) ?? -1
-    return Err(InvalidSpan) when first >= 128 and first < 192
-    while offset < stmt.span.start {
-      let b = file.source.text.byte_at(offset) ?? -1
-      if b == 13 {
-        line += 1
-        column = 0
-      } else if b == 10 {
-        if offset == 0 or file.source.text.byte_at(offset - 1) != 13 { line += 1 }
-        column = 0
-      } else if b >= 240 {
-        column += 2
-      } else if b < 128 or b >= 192 {
-        column += 1
-      }
-
-      offset += 1
-    }
-
+    guard let point = locations.locate(file.source.text, stmt.span, previous) else { return Err(InvalidSpan) }
     lines += [code]
-    segments += ["AA" + vlq(line - previous_line) + vlq(column - previous_column)]
-    previous_line = line
-    previous_column = column
+    segments += ["AA" + vlq(point.line - previous.line) + vlq(point.column - previous.column)]
+    previous = point
   }
 
   return Err(Unsupported) when overload != null

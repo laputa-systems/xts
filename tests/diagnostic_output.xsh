@@ -1,4 +1,5 @@
 ##! Compare ordered diagnostics against the frozen plain-text oracle files.
+use src.core.locations
 use src.core.model
 
 ## Development regressions and independently frozen projects.
@@ -15,20 +16,16 @@ export proc render_project(root: Path, diagnostics: List[model.Diagnostic]) -> R
   rendered
 }
 
-## Render the known single-source LF fixtures using UTF-16 columns.
+## Render one-based UTF-16 diagnostic positions in source order.
 export pure render(filename: Path, source: Str, diagnostics: List[model.Diagnostic], file: model.FileId = model.FileId(0)) -> Str {
   var text = ""
+  var previous = locations.origin
   for item in diagnostics {
     return "invalid diagnostic" unless item.file == file and item.category in [model.Syntax, model.Semantic]
-    return "invalid diagnostic" unless item.span.start >= 0 and item.span.end >= item.span.start and item.span.end <= source.byte_len()
-    let before = source.byte_slice(0, item.span.start)
-    let lines = before.split("\n")
-    var column = 1
-    for index in range(lines[-1].byte_len()) {
-      let b = lines[-1].byte_at(index) ?? -1
-      if b >= 240 { column += 2 } else if b < 128 or b >= 192 { column += 1 }
-    }
-    text += f"{filename}({lines.len()},{column}): error {item.code}: {item.message}\n"
+    if item.span.start < previous.offset { previous = locations.origin }
+    guard let point = locations.locate(source, item.span, previous) else { return "invalid diagnostic" }
+    text += f"{filename}({point.line + 1},{point.column + 1}): error {item.code}: {item.message}\n"
+    previous = point
   }
   text
 }
