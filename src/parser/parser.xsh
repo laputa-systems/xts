@@ -1214,6 +1214,8 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   if form in [model.ExpressionForm, model.DeclarationForm] { entry.function_depth += 1 }
   if form == .MethodForm { entry.function_depth = 0 }
   entry.loop_depth = 0
+  entry.labels = []
+  entry.loop_labels = []
   let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm)
   var s = inputs.cursor
   var result: model.SignatureType? = null
@@ -1237,6 +1239,8 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   }
   s.function_depth = state.function_depth
   s.loop_depth = state.loop_depth
+  s.labels = state.labels
+  s.loop_labels = state.loop_labels
   ParsedFunctionValue(cursor: s, value: model.FunctionValue(form:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:))
 }
 
@@ -1977,10 +1981,50 @@ pure do_statement(state: scanner.Cursor, depth: Int) -> Block {
 pure jump_statement(state: scanner.Cursor) -> Block {
   let keyword = state.text
   var s = expect(state, keyword)
-  if s.kind == .Word and !s.newline { s = unsupported_construct(s, "labeled jump") }
-  if state.loop_depth == 0 { s = postpone(s, state.start, s.previous_end, "TS1107", "Jump target cannot cross function boundary.") }
+  var target = ""
+  if s.kind == .Word and !s.newline {
+    target = s.text
+    s = name_token(s)
+  }
+  if target == "" {
+    if state.loop_depth == 0 { s = postpone(s, state.start, s.previous_end, "TS1107", "Jump target cannot cross function boundary.") }
+  } else if target not in state.labels {
+    s = postpone(s, state.start, s.previous_end, "TS1107", "Jump target cannot cross function boundary.")
+  } else if keyword == "continue" and target not in state.loop_labels {
+    s = postpone(s, state.start, s.previous_end, "TS1115", "A 'continue' statement can only jump to a label of an enclosing iteration statement.")
+  }
   if s.text == ";" { s = expect(s, ";") }
-  Block(s, [if keyword == "break" { .Break } else { .Continue }])
+  return Block(s, [if keyword == "break" { .Break } else { .Continue }]) when target == ""
+  Block(s, [if keyword == "break" { .BreakTo(target) } else { .ContinueTo(target) }])
+}
+
+pure labels_loop(state: scanner.Cursor) -> Bool {
+  var s = state
+  while s.kind == .Word and identifier(s.text) and scanner.scan(s).text == ":" { s = skip(s, 2) }
+  s.kind == .Word and s.text in ["while", "do", "for"]
+}
+
+pure labeled_statement(state: scanner.Cursor, depth: Int) -> Block {
+  let name = state.text
+  var s = skip(state, 2)
+  if name in state.labels { s = postpone(s, state.start, state.end, "TS1114", f"Duplicate label '{name}'.") }
+  if s.text == "{" or s.text == "switch" { return Block(unsupported_construct(s, "labeled block"), []) }
+  if s.kind == .Word and (s.text in ["let", "const", "var", "function"] or (s.text == "type" and scanner.scan(s).kind == .Word)) {
+    s = postpone(s, state.start, state.end, "TS1344", "A label is not allowed here.")
+  }
+  var entry = s
+  entry.labels += [name]
+  if labels_loop(state) { entry.loop_labels += [name] }
+  var body = Block(entry, [])
+  if s.text == ";" {
+    body = Block(expect(entry, ";"), [])
+  } else {
+    body = function_statement(entry, depth + 1)
+  }
+  var after = body.cursor
+  after.labels = state.labels
+  after.loop_labels = state.loop_labels
+  Block(after, [.Labeled(name, body.statements)])
 }
 
 pure head_kind(state: scanner.Cursor) -> Str {
@@ -2077,9 +2121,7 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = state
   return if_statement(s, depth) when s.text == "if"
-  if s.kind == .Word and identifier(s.text) and scanner.scan(s).text == ":" {
-    return Block(unsupported_construct(s, "labeled statement"), [])
-  }
+  if s.kind == .Word and identifier(s.text) and scanner.scan(s).text == ":" { return labeled_statement(s, depth) }
   if s.kind == .Word {
     return while_statement(s, depth) when s.text == "while"
     return do_statement(s, depth) when s.text == "do"

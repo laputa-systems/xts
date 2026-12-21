@@ -254,7 +254,7 @@ export enum FunctionStatement {
   While(ValueExpression, List[FunctionStatement]), DoWhile(List[FunctionStatement], ValueExpression),
   ForLoop(ForInit?, ValueExpression?, ValueExpression?, List[FunctionStatement]),
   ForEach(ForEachKind, ForEachTarget, ValueExpression, List[FunctionStatement]),
-  Break, Continue,
+  Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]),
 }
 
 ## A named function with a block body may be the module's default export.
@@ -354,6 +354,8 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
       } else if let .IfElse(_, consequent, alternative) = statement {
         yield @hoisted_vars(consequent)
         yield @hoisted_vars(alternative)
+      } else if let .Labeled(_, body) = statement {
+        yield @hoisted_vars(body)
       } else if let .While(_, body) = statement {
         yield @hoisted_vars(body)
       } else if let .DoWhile(body, _) = statement {

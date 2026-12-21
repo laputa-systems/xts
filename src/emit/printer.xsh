@@ -213,6 +213,8 @@ pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
         yield @expression_names(value)
       } else if let .Evaluate(value) = statement {
         yield @expression_names(value)
+      } else if let .Labeled(_, labeled) = statement {
+        yield @block_names(labeled)
       }
     }
   }
@@ -501,7 +503,11 @@ pure function_code_value(function: model.FunctionValue) -> Result[Str, Failure] 
 }
 
 pure block_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
-  var code = "{ "
+  Ok("{ " + statements_code(body)? + "}")
+}
+
+pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
+  var code = ""
   for statement in body {
     continue when statement is .LocalType(_, _)
     if let .Declaration(binding, declarators) = statement {
@@ -584,11 +590,17 @@ pure block_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
       code += "throw " + expression_code(value)? + "; "
     } else if let .Evaluate(value) = statement {
       code += expression_code(value)? + "; "
+    } else if let .BreakTo(label) = statement {
+      code += f"break {label}; "
+    } else if let .ContinueTo(label) = statement {
+      code += f"continue {label}; "
+    } else if let .Labeled(label, labeled) = statement {
+      code += f"{label}: " + (if labeled.is_empty() { "; " } else { statements_code(labeled)? })
     } else {
       return Err(Unsupported)
     }
   }
-  Ok(code + "}")
+  Ok(code)
 }
 
 pure parameter_code(inputs: List[model.Parameter]) -> Str {
