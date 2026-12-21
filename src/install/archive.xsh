@@ -45,10 +45,15 @@ pure less(a: Version, b: Version) -> Bool {
   a.patch < b.patch
 }
 
-pure accepts(bounds: Interval, version: Version) -> Bool {
-  return false when less(version, bounds.lower)
-  if let upper = bounds.upper { return less(version, upper) }
-  true
+pure accepts(alternatives: List[Interval], version: Version) -> Bool {
+  for bounds in alternatives {
+    continue when less(version, bounds.lower)
+    if let upper = bounds.upper {
+      continue unless less(version, upper)
+    }
+    return true
+  }
+  false
 }
 
 enum Expansion { Plain, Caret, Tilde }
@@ -106,6 +111,7 @@ pure safe(text: Str) -> Bool {
 
 ## Verify a script-free graph with stable triples, partial or trailing x-ranges,
 ## caret, tilde, hyphen ranges and single or paired lower/upper comparators.
+## Every alternative separated by || must be nonempty and supported.
 export proc install(
   root: Path,
   packages: List[Package],
@@ -235,11 +241,16 @@ proc install_graph(
     let request = queue[cursor]
     cursor += 1
     return .Invalid unless safe(request.name)
-    guard let interval = parse_interval(request.version) else { return .Unsupported }
+    let alternatives = collect {
+      for branch in request.version.split("||") {
+        guard let interval = parse_interval(branch.trim()) else { return .Unsupported }
+        yield interval
+      }
+    }
     if request.name in installed {
       let previous = (installed.get(request.name)?).version
       guard let parsed = parse_version(previous) else { return .Invalid }
-      return .Unsupported unless accepts(interval, parsed)
+      return .Unsupported unless accepts(alternatives, parsed)
 
       continue
     }
@@ -252,7 +263,7 @@ proc install_graph(
       guard let candidate = parse_version(package.version) else { return .Unsupported }
       return .Invalid when package.version in seen_versions
       seen_versions = seen_versions.add(package.version)
-      continue unless accepts(interval, candidate)
+      continue unless accepts(alternatives, candidate)
       if let current = selected_version {
         continue when less(candidate, current)
       }

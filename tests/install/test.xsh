@@ -155,8 +155,10 @@ exit 59 unless fp"{pinned}/node_modules/helper/index.js".read_text()? == "module
 let unsupported_target = fp"{fixture_root}/unsupported"
 unsupported_target.mkdir()
 for invalid in [
-  "", "^", "~", "^4.0.0-beta", "~4.0.0+build", "^04.0.0", "^4.0.0 || ^5.0.0", "4.x.2", "4..x",
+  "", "^", "~", "^4.0.0-beta", "~4.0.0+build", "^04.0.0", "4.x.2", "4..x",
   "4.", "4.x.x.x", "4.xtra", "latest", ">=4 <", ">=4 <4", "4 -", ">4 <5 >=6", "1000000000.x",
+  "4 || ", "|| 4", "4 || || 5", "4 | 5", "4|||5", "4 || latest", "4 || 5.x.2", "4 || >=5 <5",
+  "4.0.0-beta || 4", "4 || 18446744073709551616.0.0", "18446744073709551616.0.0 || 4",
 ] {
   exit 50 unless archives.install(unsupported_target, choices, "helper", invalid)? == .Unsupported
 }
@@ -205,6 +207,14 @@ for pair in [
   ["4 - 4.0.9", "4.0.9"],
   ["<4.0.9", "module.exports = 42;\n"],
   [">=5", "5.0.0"],
+  ["^4.0.0 || ^5.0.0", "5.0.0"],
+  ["5||4", "5.0.0"],
+  ["4.0.x || 0.2.x", "4.0.9"],
+  ["^0.2 || >=4 <4.10 || 6", "4.0.9"],
+  ["4 || 4.0.*", "new"],
+  ["4.0.0 - 4.0.9 || ^0.0.1", "4.0.9"],
+  ["4.0.0||4.10.0", "new"],
+  ["  4  ||  0  ", "new"],
 ] {
   exit 65 unless archives.install(selected, versions, "helper", pair[0])? == .Installed
   exit 66 unless fp"{selected}/node_modules/helper/index.js".read_text()? == pair[1]
@@ -213,6 +223,12 @@ for pair in [
 exit 67 unless archives.install(selected, versions, "helper", "^0.2.9")? == .Invalid
 assert archives.install(selected, versions, "helper", ">5.x")? == .Invalid
 assert archives.install(selected, versions, "helper", "4.1.x")? == .Invalid
+assert archives.install(selected, versions, "helper", "4.1.x || 8")? == .Invalid
+assert archives.replay(selected, versions, pins, "helper", "4 || latest")? == .Unsupported
+assert archives.replay(selected, versions, pins, "helper", "0.x || 4.10.x")? == .Invalid
+assert archives.replay(selected, versions, pins, "helper", "5.x || 4.0.0")? == .Installed
+assert fp"{selected}/node_modules/.xts-lock.json".read_bytes()? == pins.read_bytes()?
+fp"{selected}/node_modules".remove()
 assert archives.replay(selected, versions, pins, "helper", "4.10.x")? == .Invalid
 assert archives.replay(selected, versions, pins, "helper", "4.x")? == .Installed
 assert fp"{selected}/node_modules/.xts-lock.json".read_bytes()? == pins.read_bytes()?
@@ -315,7 +331,7 @@ for invalid in ["@/tool", "@scope/", "@scope", "@scope/../tool", "@scope/@tool",
   exit 60 unless archives.install(scoped, [forbidden], invalid, "1.0.0")? == .Invalid
 }
 exit 61 when fp"{scoped}/node_modules".exists()
-fp"{a}/package.json".write("""{"name":"@demo/tools","version":"1.0.0","exports":{"./answer":"./index.ts"},"dependencies":{"@demo/helper":"4.0.x"}}""")
+fp"{a}/package.json".write("""{"name":"@demo/tools","version":"1.0.0","exports":{"./answer":"./index.ts"},"dependencies":{"@demo/helper":"4.0.x || 5.x"}}""")
 fp"{a}/index.ts".write("export { answer as result } from '@demo/helper';")
 fp"{b}/package.json".write("""{"name":"@demo/helper","version":"4.0.0","exports":{".":"./index.ts"}}""")
 let tool_tar = fp"{fixture_root}/tools.tar"
@@ -370,3 +386,21 @@ let rolled_back = fs.stat(modules)?.ino
 assert archives.update(copy, available, "@demo/tools", "1.0.0", frozen_lockfile: scoped_lock)? == .Installed
 assert fs.stat(modules)?.ino == rolled_back and current_lock.read_bytes()? == saved
 print "frozen transitive rollback and retry tests passed"
+
+fp"{b}/package.json".write("""{"name":"@demo/helper","version":"5.0.0","exports":{".":"./index.ts"}}""")
+fp"{b}/index.ts".write("export const answer = 105;")
+let major_tar = fp"{fixture_root}/scoped-major.tar"
+archive.create(major_tar, fp"{fixture_root}/b", [p"package"], .Tar)
+let major = archives.Package(name: "@demo/helper", version: "5.0.0", archive: major_tar, sha256: hash.sha256(major_tar)?.hex())
+let both = [major, @available]
+assert archives.update(copy, both, "@demo/tools", "1 || 2")? == .Installed
+let major_output = program.directory(copy, .Bundle)?
+assert major_output.diagnostics.is_empty() and major_output.bundle == "const m2_0 = 105;\nprint(m2_0);\n"
+let major_lock = current_lock.read_bytes()?
+let major_id = fs.stat(modules)?.ino
+assert archives.update(copy, both, "@demo/tools", "1 || latest", frozen_lockfile: scoped_lock)? == .Unsupported
+assert fs.stat(modules)?.ino == major_id and current_lock.read_bytes()? == major_lock
+assert program.directory(copy, .Bundle)? == major_output
+assert archives.update(copy, both, "@demo/tools", "2 || 1", frozen_lockfile: scoped_lock)? == .Installed
+assert current_lock.read_bytes()? == saved and program.directory(copy, .Bundle)? == linked
+print "stable disjunction selection and frozen rollback tests passed"
