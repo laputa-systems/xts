@@ -424,8 +424,9 @@ export pure parse(source: model.Source) -> model.Parsed {
       s = reject(s, false)
     }
 
-    let span = model.Span(start:, end: s.end)
-    s = expect(s, terminator)
+    let implicit = terminator == ";" and s.text != ";" and (s.kind == .End or s.newline or s.text == "}")
+    let span = model.Span(start:, end: if implicit { s.previous_end } else { s.end })
+    if ! implicit { s = expect(s, terminator) }
     break unless s.diagnostics.is_empty()
     if bindings.is_empty() {
       statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:)]

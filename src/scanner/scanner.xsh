@@ -11,6 +11,7 @@ export enum Kind { Word, Integer, Numeric, Quoted, TemplateHead, TemplateMiddle,
 ## Saving this value marks the cursor. Restoring it rewinds diagnostics and directives too.
 export type Cursor = {
   source: model.Source,
+  previous_end: Int,
   start: Int,
   end: Int,
   kind: Kind,
@@ -514,6 +515,7 @@ pure scan_number(state: Cursor) -> Cursor {
 ## Scan one token, accumulating diagnostics until drained by the consumer.
 export pure scan(state: Cursor) -> Cursor {
   var s = state
+  s.previous_end = state.end
   s.newline = false
   s = trivia(s)
   s.start = s.end
@@ -549,7 +551,7 @@ export pure drain(state: Cursor) -> Cursor {
 
 ## Return the first significant token or EOF.
 export pure first(source: model.Source) -> Cursor {
-  scan(Cursor(source:, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: []))
+  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: []))
 }
 
 ## In expression context a single type closer may begin a shift or comparison.

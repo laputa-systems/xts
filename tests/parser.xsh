@@ -153,4 +153,12 @@ assert types.statements[4].kind == .TypeOnly(.StarExport)
 for invalid_clause in ["import type 'bad';", "import type { type T } from 'bad';", "export { type X as } from 'bad';"] {
   assert ! parse(invalid_clause).diagnostics.is_empty()
 }
+let inserted = parse("export * from './a' /*\r\n*/ export * from './b' // tail")
+assert inserted.diagnostics.is_empty() and inserted.statements.len() == 2
+assert inserted.statements[0].span == model.Span(start: 0, end: 19)
+assert inserted.statements[1].span == model.Span(start: 27, end: 46)
+assert ! parse("export * from './a' export * from './b'").diagnostics.is_empty()
+assert ! parse("export * from './a' /* inline */ export * from './b'").diagnostics.is_empty()
+assert parse("export * from './a'\u{2028}export * from './b'").statements.len() == 2
+assert ! parse("interface I { x: number").diagnostics.is_empty()
 print "parser tests passed"

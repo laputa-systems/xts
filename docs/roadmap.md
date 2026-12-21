@@ -6,6 +6,10 @@ Tier 2, TypeScript 7.1 only. F0 admission and the bounded F1 implementation pass
 
 The [three-module project](../tests/multiple) exercises two aliased imports with same-named exports, ambient declarations, a required recursive generic member and a checked property access. XTS, Microsoft 7.1.2, tsrs 6afe1493 default/fast and interim Bun 1.5.0 accept it. Bun executes both the original and the unchecked XTS bundle with the supplied cyclic host input and prints 42. The original type-invalid project still emits and bundles without checking. Checked failures publish nothing.
 
+The first [external project, Tinyspy 3.0.2](../dev/external/README.md), passes Microsoft checking. With semicolon insertion XTS parses the entry file. The remaining six files first need member calls, call signatures, parameter lists, constrained generics and type declarations.
+
+On Apple silicon with local XSH 5fa483a7, scanning dominated a fresh 64-group check at a887a92 (120 ms inclusive of 216 ms profiled). Arena construction took 11 ms and 2,176 calls to `type_name` took 1.36 ms exclusive. Preserve incremental arena reuse and prioritize scanner work for fresh checks.
+
 | Slice | Current boundary and next gate |
 | --- | --- |
 | N0 / N3 | Independent operations include checked standalone emission. Statements have UTF-16 maps and selected recursive diagnostics have ordered message chains. Verify full spans and map composition next. |
