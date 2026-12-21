@@ -981,6 +981,10 @@ pure postpone_at(state: scanner.Cursor, index: Int, start: Int, end: Int, code: 
 }
 
 pure redeclaration(state: scanner.Cursor, start: Int, name: Str) -> scanner.Cursor {
+  redeclaration_at(state, model.Span(start:, end: state.previous_end), name)
+}
+
+pure redeclaration_at(state: scanner.Cursor, span: model.Span, name: Str) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
   var s = state
   s.diagnostics += [
@@ -989,7 +993,7 @@ pure redeclaration(state: scanner.Cursor, start: Int, name: Str) -> scanner.Curs
       code: "unsupported",
       message: f"Unsupported syntax: redeclaration of '{name}'",
       file: s.source.id,
-      span: model.Span(start:, end: s.previous_end),
+      span:,
     ),
   ]
   s
@@ -1238,8 +1242,12 @@ pure arrow_body(state: scanner.Cursor, depth: Int, parameters: List[Str] = []) -
   if s.start != s.previous_end { s = reject(s, false) }
   s = expect(s, ">")
   if s.text == "{" {
-    let block = function_block(s, depth + 1, parameters)
-    return ParsedArrowBody(expect(block.cursor, "}"), .ArrowBlock(block.statements))
+    var inside = s
+    inside.module_level = false
+    let block = function_block(inside, depth + 1, parameters)
+    var after = expect(block.cursor, "}")
+    after.module_level = s.module_level
+    return ParsedArrowBody(after, .ArrowBlock(block.statements))
   }
   let concise = expression(s, depth: depth + 1)
   ParsedArrowBody(concise.cursor, .Concise(concise.value))
@@ -1253,6 +1261,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   var entry = generic.cursor
   if form in [model.ExpressionForm, model.DeclarationForm] { entry.function_depth += 1 }
   if form == .MethodForm { entry.function_depth = 0 }
+  entry.module_level = false
   entry.loop_depth = 0
   entry.labels = []
   entry.loop_labels = []
@@ -1294,6 +1303,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
     s = expect(block.cursor, "}")
   }
   s.function_depth = state.function_depth
+  s.module_level = state.module_level
   s.loop_depth = state.loop_depth
   s.labels = state.labels
   s.loop_labels = state.loop_labels
@@ -1937,6 +1947,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       updated = true
       continue
     }
+    if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
+      s = unsupported_construct(s, "tagged template")
+      break
+    }
     if value is .AsExpression(_, _) and s.text in [".", "(", "["] { s = reject(s, false); break }
     if updated and (s.text in [".", "(", "["] or (s.text == "!" and s.source.text.byte_at(s.end) != 61)) { s = reject(s, false); break }
     if s.text == "." {
@@ -2049,6 +2063,7 @@ pure call_or_write(state: scanner.Cursor) -> ParsedValue {
   let parsed = expression(state)
   return parsed when parsed.value is .Apply(_, _) or parsed.value is .OptionalCall(_, _) or parsed.value is .Construct(_, _) or parsed.value is .Assignment(_, _, _)
   return parsed when parsed.value is .Update(_, _) or parsed.value is .DeleteValue(_) or parsed.value is .PrefixUpdate(_, _)
+  return parsed when parsed.value is .Scalar(.StringLiteral(_)) or parsed.value is .Unary(.VoidOperator, _)
   ParsedValue(reject(parsed.cursor, false), parsed.value)
 }
 
@@ -2393,7 +2408,7 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
   if s.text in ["const", "let", "var"] and s.kind == .Word {
     let declaration = variable_statement(s, depth)
     s = declaration.cursor
-    return Block(s, declaration.statements) when s.text == ";" or s.newline or s.text == "}"
+    return Block(s, declaration.statements) when s.text == ";" or s.newline or s.text == "}" or (s.kind == .End and s.function_depth == 0)
     return Block(expect(s, ";"), declaration.statements)
   }
   if s.text == "function" {
@@ -2448,6 +2463,7 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
     statement = .LocalType(alias.name, alias.declaration)
   } else if s.text in ["throw", "return"] {
     let keyword = s.text
+    if keyword == "return" and s.module_level { s = postpone(s, s.start, s.end, "TS1108", "A 'return' statement can only be used within a function body.") }
     s = expect(s, keyword)
     if keyword == "return" and (s.newline or s.text in [";", "}"]) {
       statement = .ReturnVoid
@@ -2468,7 +2484,7 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
     s = call.cursor
     statement = .Evaluate(call.value)
   }
-  if s.text == ";" or (!s.newline and s.text != "}") { s = expect(s, ";") }
+  if s.text == ";" or (!s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) { s = expect(s, ";") }
   Block(s, [statement])
 }
 
@@ -2772,509 +2788,701 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   ParsedClass(cursor: s, name:, declaration: model.ClassImplementation(exported:, default_export:, type_parameters: generic.parameters, base: heritage.base, elements:))
 }
 
-## Parse complete statements atomically. Named imports share their statement span.
+type ModuleParsed = {cursor: scanner.Cursor, statements: List[model.Statement], has_default: Bool}
+
+type Conflict = {span: model.Span, name: Str}
+
+enum Role { Import, TypeImport, Lexical, Function, Var }
+
+type Declared = {name: Str, role: Role, exported: Bool}
+
+pure statement_names(inner: model.FunctionStatement, exported: Bool) -> List[Declared] {
+  let lexical: List[Declared] = [Declared(name, .Lexical, exported) for name in model.lexical_names(inner)]
+  let functions: List[Declared] = [Declared(name, .Function, exported) for name in model.declared_functions(inner)]
+  let vars: List[Declared] = [Declared(name, .Var, exported) for name in model.hoisted_vars([inner])]
+  lexical + functions + vars
+}
+
+pure declared_names(stmt: model.Statement) -> List[Declared] {
+  let kind = stmt.kind
+  if let .ModuleStatement(exported, inner) = kind { return statement_names(inner, exported) }
+  return [] when stmt.name == ""
+  let name = stmt.name
+  if kind is .Import(_) or kind == .DefaultImport or kind == .NamespaceImport { return [Declared(name, .Import, false)] }
+  return [Declared(name, .TypeImport, false)] when kind == .TypeOnly(.NamedImport)
+  if kind is .Constant(_) or kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportMemberCall(_, _) or kind is .ExportConstruction(_, _) {
+    return [Declared(name, .Lexical, true)]
+  }
+  if kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ClassDeclared(_) { return [Declared(name, .Lexical, true)] }
+  if kind is .Implementation(_) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind == .Identity {
+    return [Declared(name, .Function, true)]
+  }
+  []
+}
+
+pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
+  var imports: Set[Str] = set.empty()
+  var values: Set[Str] = set.empty()
+  var lexical: Set[Str] = set.empty()
+  var functions: Set[Str] = set.empty()
+  var vars: Set[Str] = set.empty()
+  var exported_vars: Set[Str] = set.empty()
+  var local_vars: Set[Str] = set.empty()
+  var watched: Set[Str] = set.empty()
+  for stmt in statements {
+    let kind = stmt.kind
+    let watching = kind is .ModuleStatement(_, _) or kind == .DefaultImport or kind == .NamespaceImport or kind == .TypeOnly(.NamedImport)
+    for declared in declared_names(stmt) {
+      let {name, role, ..} = declared
+      let local = name in lexical or name in functions or name in vars
+      var clash = name in values or local
+      if role == .TypeImport {
+        clash = name in imports
+      } else if role == .Import {
+        clash = name in imports or local
+      } else if role == .Var {
+        clash = name in values or name in lexical or name in functions or name in (if declared.exported { local_vars } else { exported_vars })
+      }
+      return Conflict(span: stmt.span, name:) when clash and (watching or name in watched)
+      watched = if watching { watched.add(name) } else { watched }
+      if role == .TypeImport {
+        imports = imports.add(name)
+      } else if role == .Import {
+        imports = imports.add(name)
+        values = values.add(name)
+      } else if role == .Lexical {
+        lexical = lexical.add(name)
+      } else if role == .Function {
+        functions = functions.add(name)
+      } else {
+        vars = vars.add(name)
+        if declared.exported { exported_vars = exported_vars.add(name) } else { local_vars = local_vars.add(name) }
+      }
+    }
+  }
+  null
+}
+
+pure expression_kind(kind: model.Kind) -> Bool {
+  kind is .Constant(_) or kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ExportConstruction(_, _) or kind is .ExportMemberCall(_, _) or kind is .Invoke(_) or kind == .IdentifierExpression or kind == .Print or kind is .PrintInteger(_)
+}
+
+pure module_candidate(state: scanner.Cursor) -> Bool {
+  return false when state.source.name.ends_with(".d.ts")
+  var s = state
+  if s.text == "export" { s = scanner.scan(s) }
+  let after = scanner.scan(s)
+  if s.start != state.start {
+    return after.text not in ["function", "class", "abstract", "interface", "async"] when s.text == "default"
+    return s.kind == .Word and s.text in ["const", "let", "var", "function"]
+  }
+  return false when s.text in ["import", "class", "interface", "declare", "abstract", "enum"]
+  return false when s.text in ["namespace", "module"] and after.kind in [scanner.Word, scanner.Quoted] and !after.newline
+  return false when s.text == "type" and after.kind == .Word
+  s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--"]
+}
+
+pure module_statement(state: scanner.Cursor, has_default: Bool) -> ModuleParsed {
+  let start = state.start
+  var s = state
+  var kept = has_default
+  let exporting = s.text == "export"
+  if exporting { s = expect(s, "export") }
+  let upcoming = scanner.scan(s)
+  if s.text == "let" and s.kind == .Word and upcoming.kind != .Word and upcoming.text not in ["[", "{"] {
+    return ModuleParsed(cursor: unsupported_construct(s, "'let' as an identifier"), statements: [], has_default: kept)
+  }
+  if s.text == "async" and !upcoming.newline and (upcoming.kind == .Word or upcoming.text == "(") {
+    return ModuleParsed(cursor: unsupported_construct(s, "async function"), statements: [], has_default: kept)
+  }
+  if exporting and s.text == "default" {
+    if kept { return ModuleParsed(cursor: reject(s, false), statements: [], has_default: kept) }
+    kept = true
+    let value = expression(expect(s, "default"), depth: 0)
+    s = value.cursor
+    if s.diagnostics.is_empty() and s.text != ";" and !(s.kind == .End or s.newline or s.text == "}") { s = expect(s, ";") }
+    if s.text == ";" and s.diagnostics.is_empty() { s = expect(s, ";") }
+    let item = model.Statement(kind: .ExportDefault(value.value), span: model.Span(start:, end: s.previous_end), name: "default", annotation: "", value: "", specifier: "")
+    return ModuleParsed(cursor: s, statements: [item], has_default: kept)
+  }
+  let head = s
+  var top = s
+  top.module_level = true
+  let parsed = function_statement(top, 0)
+  s = parsed.cursor
+  s.module_level = false
+  if !s.diagnostics.is_empty() { return ModuleParsed(cursor: s, statements: [], has_default: kept) }
+  if s.text == ";" and parsed.statements.len() == 1 and parsed.statements[0] is .Declaration(_, _) { s = expect(s, ";") }
+  if parsed.statements.len() != 1 { return ModuleParsed(cursor: reject(head, false), statements: [], has_default: kept) }
+  let statement = parsed.statements[0]
+  if exporting and !(statement is .Declaration(_, _) or statement is .LocalFunction(_)) {
+    return ModuleParsed(cursor: reject(head, false), statements: [], has_default: kept)
+  }
+  let names = statement_names(statement, exporting)
+  let first = if names.is_empty() { "" } else { names[0].name }
+  let item = model.Statement(kind: .ModuleStatement(exporting, statement), span: model.Span(start:, end: s.previous_end), name: first, annotation: "", value: "", specifier: "")
+  ModuleParsed(cursor: s, statements: [item], has_default: kept)
+}
+
+## Parse complete statements atomically. Imports share their statement span.
 export pure parse(source: model.Source) -> model.Parsed {
   var statements: List[model.Statement] = []
   var s = scanner.first(source)
   var has_default = false
-  while s.kind != .End and s.diagnostics.is_empty() {
-    let start = s.start
-    var kind = model.Identity
-    var name = s.text
-    var bindings: List[Specifier] = []
-    var annotation = ""
-    var value = ""
-    var specifier = ""
-    var terminator = ";"
-    let exporting = s.text == "export"
-    if exporting { s = expect(s, "export") }
-    let ambient_variable = exporting and source.name.ends_with(".d.ts") and s.text in ["const", "let", "var"]
-    if s.text == "declare" or ambient_variable {
-      if ! ambient_variable { s = expect(s, "declare") }
-      if s.text in ["const", "let", "var"] {
-        if (exporting or s.text != "const") and ! source.name.ends_with(".d.ts") { s = reject(s, false) }
-        var binding = model.Const
-        if s.text == "let" { binding = .Let }
-        if s.text == "var" { binding = .Var }
-        s = expect(s, s.text)
-        name = s.text
-        s = name_token(s)
-        if s.text == "=" and binding == .Const and source.name.ends_with(".d.ts") {
-          s = expect(s, "=")
-          let initializer = literal_type(s)
-          if initializer == null or initializer == .NullLiteral { s = reject(s, false); break }
-          kind = .AmbientInitializer(exporting, initializer)
-          s = scanner.scan(s)
-        } else {
-          s = expect(s, ":")
-          let literal = literal_type(s)
-          if literal != null and source.name.ends_with(".d.ts") {
-            kind = .AmbientLiteral(binding, exporting, literal)
+  var general_at = -1
+  var fallback: List[model.Diagnostic] = []
+  while true {
+    var origin = s
+    var origin_default = has_default
+    while s.kind != .End and s.diagnostics.is_empty() {
+      origin = s
+      origin_default = has_default
+      let start = s.start
+      if start == general_at {
+        let general = module_statement(s, has_default)
+        s = general.cursor
+        break unless s.diagnostics.is_empty()
+        statements += general.statements
+        has_default = general.has_default
+        continue
+      }
+      var kind = model.Identity
+      var name = s.text
+      var bindings: List[Specifier] = []
+      var annotation = ""
+      var value = ""
+      var specifier = ""
+      var terminator = ";"
+      let exporting = s.text == "export"
+      if exporting { s = expect(s, "export") }
+      let ambient_variable = exporting and source.name.ends_with(".d.ts") and s.text in ["const", "let", "var"]
+      if s.text == "declare" or ambient_variable {
+        if ! ambient_variable { s = expect(s, "declare") }
+        if s.text in ["const", "let", "var"] {
+          if (exporting or s.text != "const") and ! source.name.ends_with(".d.ts") { s = reject(s, false) }
+          var binding = model.Const
+          if s.text == "let" { binding = .Let }
+          if s.text == "var" { binding = .Var }
+          s = expect(s, s.text)
+          name = s.text
+          s = name_token(s)
+          if s.text == "=" and binding == .Const and source.name.ends_with(".d.ts") {
+            s = expect(s, "=")
+            let initializer = literal_type(s)
+            if initializer == null or initializer == .NullLiteral { s = reject(s, false); break }
+            kind = .AmbientInitializer(exporting, initializer)
             s = scanner.scan(s)
-          } else if source.name.ends_with(".d.ts") {
-            let target = signature_type(s, 0)
-            kind = ambient_binding(binding, exporting, target.target)
-            s = target.cursor
           } else {
-            let target = annotation_list(s)
-            kind = .Ambient(model.Variable(binding:, exported: exporting, targets: target.targets))
-            s = target.cursor
+            s = expect(s, ":")
+            let literal = literal_type(s)
+            if literal != null and source.name.ends_with(".d.ts") {
+              kind = .AmbientLiteral(binding, exporting, literal)
+              s = scanner.scan(s)
+            } else if source.name.ends_with(".d.ts") {
+              let target = signature_type(s, 0)
+              kind = ambient_binding(binding, exporting, target.target)
+              s = target.cursor
+            } else {
+              let target = annotation_list(s)
+              kind = .Ambient(model.Variable(binding:, exported: exporting, targets: target.targets))
+              s = target.cursor
+            }
           }
-        }
-      } else if s.text == "namespace" and source.name.ends_with(".d.ts") {
-        s = expect(s, "namespace")
-        name = s.text
-        let block = namespace_block(name_token(s))
-        kind = .AmbientNamespace(model.Namespace(exported: exporting, body: block.body))
-        s = block.cursor
-        terminator = "}"
-      } else if s.text == "class" and source.name.ends_with(".d.ts") {
-        s = expect(s, "class")
-        name = s.text
-        let generic = parse_type_parameters(name_token(s))
-        let body = class_body(generic.cursor)
-        kind = .AmbientClass(model.ClassDeclaration(exported: exporting, type_parameters: generic.parameters, base: body.base, members: body.members))
-        s = body.cursor
-        terminator = "}"
-      } else if s.text == "function" {
-        s = expect(s, "function")
-        name = s.text
-        let parsed = function_signature(name_token(s), exporting)
-        kind = .Declare(parsed.signature)
-        s = parsed.cursor
-      } else {
-        s = reject(s, false)
-      }
-    } else if exporting and s.text == "=" and source.name.ends_with(".d.ts") {
-      s = expect(s, "=")
-      name = s.text
-      kind = .ExportEquals
-      s = name_token(s)
-    } else if s.text == "import" and source.name.ends_with(".d.ts") and is_import_alias(s) {
-      s = expect(s, "import")
-      name = s.text
-      s = expect(name_token(s), "=")
-      var path = [s.text]
-      s = name_token(s)
-      while s.text == "." and s.diagnostics.is_empty() {
-        s = expect(s, ".")
-        path += [s.text]
-        s = name_token(s)
-      }
-      kind = .ImportEquals(model.ImportAlias(exported: exporting, path:))
-    } else if s.text == "type" and source.name.ends_with(".ts") and scanner.scan(s).kind == .Word {
-      let alias = type_alias(s, exporting)
-      name = alias.name
-      kind = .TypeAlias(alias.declaration)
-      s = alias.cursor
-    } else if s.text == "let" and !source.name.ends_with(".d.ts") {
-      s = expect(s, "let")
-      name = s.text
-      let escaped = s.end - s.start != name.byte_len()
-      s = name_token(s)
-      var target: model.SignatureType? = null
-      if s.text == ":" {
-        let annotation_type = signature_type(expect(s, ":"), 0)
-        target = annotation_type.target
-        s = annotation_type.cursor
-      }
-      s = expect(s, "=")
-      if s.text == "(" {
-        if name in ["eval", "arguments"] { s = reject(s, false); break }
-        let arrow = arrow_initializer(s, exporting, target)
-        kind = .ArrowLet(arrow.declaration)
-        s = arrow.cursor
-      } else if !exporting or target != null {
-        s = reject(s, false)
-      } else if s.text == "new" {
-        if escaped or name in ["arguments", "eval"] { s = reject(s, false); break }
-        s = expect(s, "new")
-        if s.kind != .Word or !identifier(s.text) or s.end - s.start != s.text.byte_len() { s = reject(s, false); break }
-        let constructor = primary_type(s, 0)
-        if let .NamedType(path, arguments) = constructor.target {
-          kind = .ExportConstruction(path, arguments)
-          s = expect(expect(constructor.cursor, "("), ")")
+        } else if s.text == "namespace" and source.name.ends_with(".d.ts") {
+          s = expect(s, "namespace")
+          name = s.text
+          let block = namespace_block(name_token(s))
+          kind = .AmbientNamespace(model.Namespace(exported: exporting, body: block.body))
+          s = block.cursor
+          terminator = "}"
+        } else if s.text == "class" and source.name.ends_with(".d.ts") {
+          s = expect(s, "class")
+          name = s.text
+          let generic = parse_type_parameters(name_token(s))
+          let body = class_body(generic.cursor)
+          kind = .AmbientClass(model.ClassDeclaration(exported: exporting, type_parameters: generic.parameters, base: body.base, members: body.members))
+          s = body.cursor
+          terminator = "}"
+        } else if s.text == "function" {
+          s = expect(s, "function")
+          name = s.text
+          let parsed = function_signature(name_token(s), exporting)
+          kind = .Declare(parsed.signature)
+          s = parsed.cursor
         } else {
           s = reject(s, false)
         }
-      } else {
-        guard let number = decimal(s) else { s = reject(s, false); break }
-        kind = .ExportLet(number)
-        s = scanner.scan(s)
-      }
-    } else if exporting and s.text == "const" {
-      s = expect(s, "const")
-      name = s.text
-      let escaped = s.end - s.start != name.byte_len()
-      let binding = model.Span(start: s.start, end: s.end)
-      s = name_token(s)
-      if s.text == ":" {
-        s = expect(s, ":")
-        annotation = s.text
-        if annotation not in ["number", "string"] { s = reject(s, false) }
-        s = expect(s, annotation)
-      }
-      s = expect(s, "=")
-      if s.kind == .Word and s.diagnostics.is_empty() {
-        if annotation != "" or escaped or name in ["eval", "arguments"] or source.name.ends_with(".d.ts") or s.end - s.start != s.text.byte_len() {
-          s = reject(s, false)
-        }
+      } else if exporting and s.text == "=" and source.name.ends_with(".d.ts") {
+        s = expect(s, "=")
+        name = s.text
+        kind = .ExportEquals
+        s = name_token(s)
+      } else if s.text == "import" and source.name.ends_with(".d.ts") and is_import_alias(s) {
+        s = expect(s, "import")
+        name = s.text
+        s = expect(name_token(s), "=")
         var path = [s.text]
         s = name_token(s)
         while s.text == "." and s.diagnostics.is_empty() {
           s = expect(s, ".")
-          if s.kind != .Word or s.end - s.start != s.text.byte_len() {
-            s = reject(s, false)
-            break
-          }
           path += [s.text]
+          s = name_token(s)
+        }
+        kind = .ImportEquals(model.ImportAlias(exported: exporting, path:))
+      } else if s.text == "type" and source.name.ends_with(".ts") and scanner.scan(s).kind == .Word {
+        let alias = type_alias(s, exporting)
+        name = alias.name
+        kind = .TypeAlias(alias.declaration)
+        s = alias.cursor
+      } else if s.text == "let" and !source.name.ends_with(".d.ts") {
+        s = expect(s, "let")
+        name = s.text
+        let escaped = s.end - s.start != name.byte_len()
+        s = name_token(s)
+        var target: model.SignatureType? = null
+        if s.text == ":" {
+          let annotation_type = signature_type(expect(s, ":"), 0)
+          target = annotation_type.target
+          s = annotation_type.cursor
+        }
+        s = expect(s, "=")
+        if s.text == "(" {
+          if name in ["eval", "arguments"] { s = reject(s, false); break }
+          let arrow = arrow_initializer(s, exporting, target)
+          kind = .ArrowLet(arrow.declaration)
+          s = arrow.cursor
+        } else if !exporting or target != null {
+          s = reject(s, false)
+        } else if s.text == "new" {
+          if escaped or name in ["arguments", "eval"] { s = reject(s, false); break }
+          s = expect(s, "new")
+          if s.kind != .Word or !identifier(s.text) or s.end - s.start != s.text.byte_len() { s = reject(s, false); break }
+          let constructor = primary_type(s, 0)
+          if let .NamedType(path, arguments) = constructor.target {
+            kind = .ExportConstruction(path, arguments)
+            s = expect(expect(constructor.cursor, "("), ")")
+          } else {
+            s = reject(s, false)
+          }
+        } else {
+          guard let number = decimal(s) else { s = reject(s, false); break }
+          kind = .ExportLet(number)
           s = scanner.scan(s)
         }
-        if path.len() < 2 { s = reject(s, false) }
-        s = expect(s, "(")
-        let literals = collect {
-          while s.text != ")" and s.diagnostics.is_empty() {
-            if s.kind != .Quoted or "\n" in s.text or "\r" in s.text {
+      } else if exporting and s.text == "const" {
+        s = expect(s, "const")
+        name = s.text
+        let escaped = s.end - s.start != name.byte_len()
+        let binding = model.Span(start: s.start, end: s.end)
+        s = name_token(s)
+        if s.text == ":" {
+          s = expect(s, ":")
+          annotation = s.text
+          if annotation not in ["number", "string"] { s = reject(s, false) }
+          s = expect(s, annotation)
+        }
+        s = expect(s, "=")
+        if s.kind == .Word and s.diagnostics.is_empty() {
+          if annotation != "" or escaped or name in ["eval", "arguments"] or source.name.ends_with(".d.ts") or s.end - s.start != s.text.byte_len() {
+            s = reject(s, false)
+          }
+          var path = [s.text]
+          s = name_token(s)
+          while s.text == "." and s.diagnostics.is_empty() {
+            s = expect(s, ".")
+            if s.kind != .Word or s.end - s.start != s.text.byte_len() {
               s = reject(s, false)
               break
             }
-            yield s.text
+            path += [s.text]
             s = scanner.scan(s)
-            break when s.text != ","
-            s = expect(s, ",")
+          }
+          if path.len() < 2 { s = reject(s, false) }
+          s = expect(s, "(")
+          let literals = collect {
+            while s.text != ")" and s.diagnostics.is_empty() {
+              if s.kind != .Quoted or "\n" in s.text or "\r" in s.text {
+                s = reject(s, false)
+                break
+              }
+              yield s.text
+              s = scanner.scan(s)
+              break when s.text != ","
+              s = expect(s, ",")
+            }
+          }
+          s = expect(s, ")")
+          kind = .ExportMemberCall(path, literals)
+        } else if s.kind == .Quoted and annotation != "" {
+          kind = .ExportString(binding)
+          value = s.text
+          s = scanner.scan(s)
+        } else {
+          value = s.text
+          kind = .ExportInteger(binding)
+          if s.kind != .Integer or rx"^0[0-9]".matches(value) {
+            s = reject(s, false)
+          } else if s.diagnostics.is_empty() {
+            s = scanner.scan(s)
           }
         }
-        s = expect(s, ")")
-        kind = .ExportMemberCall(path, literals)
-      } else if s.kind == .Quoted and annotation != "" {
-        kind = .ExportString(binding)
-        value = s.text
-        s = scanner.scan(s)
-      } else {
-        value = s.text
-        kind = .ExportInteger(binding)
-        if s.kind != .Integer or rx"^0[0-9]".matches(value) {
-          s = reject(s, false)
-        } else if s.diagnostics.is_empty() {
-          s = scanner.scan(s)
-        }
-      }
-    } else if s.text == "interface" {
-      s = expect(s, "interface")
-      name = s.text
-      s = name_token(s)
-      if s.text == "<" and source.name.ends_with(".d.ts") {
-        var variance = model.Unspecified
-        s = expect(s, "<")
-        if s.text == "in" {
-          variance = .In
-          s = expect(s, "in")
-        }
-        if s.text == "out" and scanner.scan(s).kind == .Word {
-          variance = if variance == .In { model.InOut } else { model.Out }
-          s = expect(s, "out")
-        }
-        annotation = s.text
-        s = expect(name_token(s), ">")
-        let parsed = generic_interface(s, exporting, variance, name, annotation)
-        kind = parsed.kind
-        s = parsed.cursor
-      } else if s.text == "<" {
-        let header = parse_type_parameters(s)
-        let parameters = header.parameters
-        let simple = parameters.len() == 1 and parameters[0].constraint == null and parameters[0].fallback == null and header.cursor.text != "extends"
-        if simple { annotation = parameters[0].name }
-        let parsed = if simple {
-          source_interface(header.cursor, exporting, name, annotation)
+      } else if s.text == "interface" {
+        s = expect(s, "interface")
+        name = s.text
+        s = name_token(s)
+        if s.text == "<" and source.name.ends_with(".d.ts") {
+          var variance = model.Unspecified
+          s = expect(s, "<")
+          if s.text == "in" {
+            variance = .In
+            s = expect(s, "in")
+          }
+          if s.text == "out" and scanner.scan(s).kind == .Word {
+            variance = if variance == .In { model.InOut } else { model.Out }
+            s = expect(s, "out")
+          }
+          annotation = s.text
+          s = expect(name_token(s), ">")
+          let parsed = generic_interface(s, exporting, variance, name, annotation)
+          kind = parsed.kind
+          s = parsed.cursor
+        } else if s.text == "<" {
+          let header = parse_type_parameters(s)
+          let parameters = header.parameters
+          let simple = parameters.len() == 1 and parameters[0].constraint == null and parameters[0].fallback == null and header.cursor.text != "extends"
+          if simple { annotation = parameters[0].name }
+          let parsed = if simple {
+            source_interface(header.cursor, exporting, name, annotation)
+          } else {
+            interface_template(header, exporting)
+          }
+          kind = parsed.kind
+          s = parsed.cursor
+        } else if source.name.ends_with(".d.ts") {
+          let parsed = ambient_interface(s, exporting)
+          kind = parsed.kind
+          s = parsed.cursor
         } else {
-          interface_template(header, exporting)
+          let parsed = source_interface(s, exporting, name, annotation)
+          kind = parsed.kind
+          s = parsed.cursor
         }
-        kind = parsed.kind
-        s = parsed.cursor
-      } else if source.name.ends_with(".d.ts") {
-        let parsed = ambient_interface(s, exporting)
-        kind = parsed.kind
-        s = parsed.cursor
-      } else {
-        let parsed = source_interface(s, exporting, name, annotation)
-        kind = parsed.kind
-        s = parsed.cursor
-      }
 
-      terminator = "}"
-    } else if !source.name.ends_with(".d.ts") and (s.text == "class" or (exporting and s.text == "default" and scanner.scan(s).text == "class")) {
-      let default_export = s.text == "default"
-      if default_export {
-        if has_default { s = reject(s, false); break }
-        has_default = true
-        s = expect(s, "default")
-      }
-      let parsed = class_declaration(s, start, exporting, default_export, 0)
-      name = parsed.name
-      kind = .ClassDeclared(parsed.declaration)
-      s = parsed.cursor
-      terminator = "}"
-    } else if exporting and s.text not in ["{", "*", "type"] {
-      let default_export = s.text == "default"
-      if default_export {
-        if has_default { s = reject(s, false); break }
-        has_default = true
-        s = expect(s, "default")
-      }
-      s = expect(s, "function")
-      name = s.text
-      s = name_token(s)
-      let generic_candidate = !default_export and s.text == "<" and name not in ["eval", "arguments"] and !source.name.ends_with(".d.ts")
-      var candidate = LegacyFunction(cursor: s, kind: .Identity, annotation: "", value: "")
-      if generic_candidate { candidate = legacy_function(s) }
-      let fallback = generic_candidate and !candidate.cursor.diagnostics.is_empty()
-      if default_export or s.text == "(" or fallback {
-        if name in ["eval", "arguments"] or source.name.ends_with(".d.ts") { s = reject(s, false); break }
-        let generic = parse_type_parameters(s)
-        let inputs = parameter_list(generic.cursor, 0)
-        var seen = []
-        for input in inputs.parameters {
-          if input.name in ["eval", "arguments"] or input.name in seen or (!default_export and !fallback and input.kind != .RequiredParameter) {
+        terminator = "}"
+      } else if !source.name.ends_with(".d.ts") and (s.text == "class" or (exporting and s.text == "default" and scanner.scan(s).text == "class")) {
+        let default_export = s.text == "default"
+        if default_export {
+          if has_default { s = reject(s, false); break }
+          has_default = true
+          s = expect(s, "default")
+        }
+        let parsed = class_declaration(s, start, exporting, default_export, 0)
+        name = parsed.name
+        kind = .ClassDeclared(parsed.declaration)
+        s = parsed.cursor
+        terminator = "}"
+      } else if exporting and s.text not in ["{", "*", "type"] {
+        let default_export = s.text == "default"
+        if default_export {
+          if has_default { s = reject(s, false); break }
+          has_default = true
+          s = expect(s, "default")
+        }
+        s = expect(s, "function")
+        name = s.text
+        s = name_token(s)
+        let generic_candidate = !default_export and s.text == "<" and name not in ["eval", "arguments"] and !source.name.ends_with(".d.ts")
+        var candidate = LegacyFunction(cursor: s, kind: .Identity, annotation: "", value: "")
+        if generic_candidate { candidate = legacy_function(s) }
+        let generic_failed = generic_candidate and !candidate.cursor.diagnostics.is_empty()
+        if default_export or s.text == "(" or generic_failed {
+          if name in ["eval", "arguments"] or source.name.ends_with(".d.ts") { s = reject(s, false); break }
+          let generic = parse_type_parameters(s)
+          let inputs = parameter_list(generic.cursor, 0)
+          var seen = []
+          for input in inputs.parameters {
+            if input.name in ["eval", "arguments"] or input.name in seen or (!default_export and !generic_failed and input.kind != .RequiredParameter) {
+              s = reject(s, false)
+              break
+            }
+            seen += [input.name]
+          }
+          break unless s.diagnostics.is_empty()
+          s = inputs.cursor
+          var result: model.SignatureType? = null
+          if s.text == ":" {
+            let parsed = return_type(expect(s, ":"))
+            result = parsed.target
+            s = parsed.cursor
+          }
+          if s.text != "{" {
+            if default_export { s = reject(s, false); break }
+            guard let target = result else { s = reject(s, false); break }
+            kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: target))
+          } else {
+            terminator = "}"
+            let first = expect(s, "{")
+            let setter = if default_export { null } else { setter_operation(first) }
+            let procedure_applies = !default_export and inputs.parameters.is_empty() and result == null
+            let procedure = if procedure_applies and setter == null { procedure_body(first, 0) } else { Body(first, []) }
+            if let operation = setter {
+              var parameter: model.Parameter? = null
+              if !inputs.parameters.is_empty() {
+                let input = inputs.parameters[0]
+                if inputs.parameters.len() != 1 or input.target != .NamedType(["number"], []) { s = reject(first, false); break }
+                parameter = input
+              }
+              if result != null { s = reject(first, false); break }
+              let target = first.text
+              if target in ["eval", "arguments"] { s = reject(first, false); break }
+              s = scanner.scan(name_token(first))
+              guard let number = decimal(s) else { s = reject(s, false); break }
+              kind = .ExportSetter(model.Setter(parameter:, target:, operation:, value: number))
+              s = scanner.scan(s)
+              if s.text == ";" { s = expect(s, ";") }
+            } else if procedure.cursor.diagnostics.is_empty() and procedure_applies {
+              kind = .ExportProcedure(procedure.statements)
+              s = procedure.cursor
+            } else {
+              var inside = s
+              inside.function_depth += 1
+              let body = function_block(inside, 0, [input.name for input in inputs.parameters])
+              kind = .Implementation(model.FunctionImplementation(
+                default_export:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body: body.statements,
+              ))
+              s = body.cursor
+              s.function_depth -= 1
+            }
+          }
+        } else {
+          guard generic_candidate else { s = reject(s, false); break }
+          terminator = "}"
+          kind = candidate.kind
+          annotation = candidate.annotation
+          value = candidate.value
+          s = candidate.cursor
+        }
+      } else if exporting or s.text == "import" {
+        kind = .Reexport
+        if ! exporting {
+          s = expect(s, "import")
+        }
+
+        let erased = s.text == "type"
+        if erased { s = expect(s, "type") }
+        if ! exporting and ! erased and s.kind == .Quoted {
+          kind = .SideEffectImport
+          name = ""
+        } else if exporting and s.text == "*" {
+          kind = .ExportAll
+          if erased { kind = .TypeOnly(.StarExport) }
+          name = ""
+          s = expect(s, "*")
+          if s.text == "as" {
+            s = expect(s, "as")
+            name = s.text
+            s = module_export_name(s)
+          }
+        } else {
+          var more = true
+          if !exporting and s.text != "{" and s.text != "*" {
+            let local = s.text
+            s = name_token(s)
+            bindings += [Specifier(name: local, original: "default", kind: if erased { .TypeOnly(.NamedImport) } else { .DefaultImport })]
+            if s.text == "," { s = expect(s, ",") } else { more = false }
+          }
+          if more and !exporting and s.text == "*" {
+            s = expect(expect(s, "*"), "as")
+            let local = s.text
+            s = name_token(s)
+            bindings += [Specifier(name: local, original: "*", kind: if erased { .TypeOnly(.NamedImport) } else { .NamespaceImport })]
+            more = false
+          }
+          if more { s = expect(s, "{") }
+          if more and exporting and ! erased and s.text == "}" {
+            kind = .ModuleMarker
+            name = ""
+          }
+          let named: List[Specifier] = collect {
+            while more and s.diagnostics.is_empty() and kind != .ModuleMarker {
+              var binding_kind = kind
+              let modifier = type_modifier(s)
+              if modifier {
+                if erased { s = reject(s, false) }
+                s = expect(s, "type")
+              }
+              if erased or modifier {
+                binding_kind = .TypeOnly(.NamedImport)
+                if exporting { binding_kind = .TypeOnly(.NamedExport) }
+              }
+              let member = model.Span(start: s.start, end: s.end)
+              var local_site = member
+              var local = s.text
+              var original = ""
+              s = module_export_name(s)
+              if s.text == "as" {
+                original = local
+                s = expect(s, "as")
+                local = s.text
+                local_site = model.Span(start: s.start, end: s.end)
+                s = if exporting { module_export_name(s) } else { name_token(s) }
+              } else if !exporting and !identifier(local) {
+                s = reject(s, false)
+              }
+
+              if ! exporting and ! erased and ! modifier {
+                binding_kind = .Import(model.ImportSite(member:, local: local_site))
+              }
+              if exporting and original == "" { original = local }
+              yield Specifier(name: local, original:, kind: binding_kind)
+              break when s.text != "," or ! s.diagnostics.is_empty()
+              s = scanner.scan(s)
+              break when s.text == "}"
+            }
+          }
+          bindings += named
+          if more { s = expect(s, "}") }
+        }
+        var local_export = false
+        if exporting and kind != .ModuleMarker and kind != .ExportAll and s.text != "from" {
+          local_export = true
+          for item in bindings {
+            if !identifier(item.original) or item.original in reserved_words { s = reject(s, false) }
+          }
+          bindings = [Specifier(name: item.name, original: item.original, kind: if item.kind == .Reexport { model.LocalExport } else { item.kind }) for item in bindings]
+        }
+        if exporting {
+          let defaults = [item for item in bindings if (item.kind == .Reexport or item.kind == .LocalExport) and item.name == "default"]
+          if !defaults.is_empty() or (kind == .ExportAll and name == "default") {
+            if has_default or defaults.len() > 1 { s = reject(s, false); break }
+            has_default = true
+          }
+        }
+        if kind != .ModuleMarker and !local_export {
+          if kind != .SideEffectImport { s = expect(s, "from") }
+          if s.kind == .Quoted and s.diagnostics.is_empty() {
+            specifier = s.text.byte_slice(1, s.text.byte_len() - 2)
+            if "\\" in specifier or "\"" in specifier { s = reject(s, false) } else { s = scanner.scan(s) }
+          } else {
+            s = reject(s, false)
+          }
+        }
+      } else if s.text == "const" {
+        s = expect(s, "const")
+        let site = model.Span(start: s.start, end: s.end)
+        name = s.text
+        s = name_token(s)
+        var targets: List[model.TypeRef] = []
+        if s.text == ":" {
+          let types = annotation_list(expect(s, ":"))
+          targets = types.targets
+          s = types.cursor
+        }
+        s = expect(s, "=")
+        if targets.is_empty() and s.kind != .Integer { s = reject(s, false) }
+        if s.kind == .Word and s.diagnostics.is_empty() {
+          let after = name_token(s)
+          if after.text == "(" {
+            specifier = s.text
+            s = expect(after, "(")
+          }
+        }
+
+        var argument = model.NumericArgument
+        value = s.text
+        if s.kind == .Word {
+          let {text: root, start: root_start, ..} = s
+          s = name_token(s)
+          let segments = collect {
+            while s.text == "." and s.diagnostics.is_empty() {
+              let receiver = model.Span(start: root_start, end: s.previous_end)
+              s = expect(s, ".")
+              yield model.AccessSegment(s.text, receiver)
+              s = name_token(s)
+            }
+          }
+
+          argument = .Access(root, segments)
+          value = [root, @[segment.name for segment in segments]].join(".")
+        } else if s.text == "{" {
+          s = expect(expect(s, "{"), "}")
+          argument = .EmptyObject
+          value = "{}"
+        } else if s.kind == .Quoted or (s.kind == .Integer and ! rx"^0[0-9]".matches(value)) {
+          if s.kind == .Quoted { argument = .QuotedArgument }
+          if s.diagnostics.is_empty() { s = scanner.scan(s) }
+        } else {
+          s = reject(s, specifier != "" and (s.text == ";" or s.kind == .End))
+        }
+
+        if specifier != "" { s = expect(s, ")") }
+
+        kind = .Constant(model.Call(site:, targets:, argument:))
+      } else if s.text == "print" {
+        s = expect(expect(s, "print"), "(")
+        if s.kind == .Integer and s.diagnostics.is_empty() {
+          guard let number = s.text.parse_int() else {
             s = reject(s, false)
             break
           }
-          seen += [input.name]
-        }
-        break unless s.diagnostics.is_empty()
-        s = inputs.cursor
-        var result: model.SignatureType? = null
-        if s.text == ":" {
-          let parsed = return_type(expect(s, ":"))
-          result = parsed.target
-          s = parsed.cursor
-        }
-        if s.text != "{" {
-          if default_export { s = reject(s, false); break }
-          guard let target = result else { s = reject(s, false); break }
-          kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: target))
-        } else {
-          terminator = "}"
-          let first = expect(s, "{")
-          let setter = if default_export { null } else { setter_operation(first) }
-          let procedure_applies = !default_export and inputs.parameters.is_empty() and result == null
-          let procedure = if procedure_applies and setter == null { procedure_body(first, 0) } else { Body(first, []) }
-          if let operation = setter {
-            var parameter: model.Parameter? = null
-            if !inputs.parameters.is_empty() {
-              let input = inputs.parameters[0]
-              if inputs.parameters.len() != 1 or input.target != .NamedType(["number"], []) { s = reject(first, false); break }
-              parameter = input
-            }
-            if result != null { s = reject(first, false); break }
-            let target = first.text
-            if target in ["eval", "arguments"] { s = reject(first, false); break }
-            s = scanner.scan(name_token(first))
-            guard let number = decimal(s) else { s = reject(s, false); break }
-            kind = .ExportSetter(model.Setter(parameter:, target:, operation:, value: number))
-            s = scanner.scan(s)
-            if s.text == ";" { s = expect(s, ";") }
-          } else if procedure.cursor.diagnostics.is_empty() and procedure_applies {
-            kind = .ExportProcedure(procedure.statements)
-            s = procedure.cursor
-          } else {
-            var inside = s
-            inside.function_depth += 1
-            let body = function_block(inside, 0, [input.name for input in inputs.parameters])
-            kind = .Implementation(model.FunctionImplementation(
-              default_export:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body: body.statements,
-            ))
-            s = body.cursor
-            s.function_depth -= 1
-          }
-        }
-      } else {
-        guard generic_candidate else { s = reject(s, false); break }
-        terminator = "}"
-        kind = candidate.kind
-        annotation = candidate.annotation
-        value = candidate.value
-        s = candidate.cursor
-      }
-    } else if exporting or s.text == "import" {
-      kind = .Reexport
-      if ! exporting {
-        s = expect(s, "import")
-      }
-
-      let erased = s.text == "type"
-      if erased { s = expect(s, "type") }
-      if ! exporting and ! erased and s.kind == .Quoted {
-        kind = .SideEffectImport
-        name = ""
-      } else if exporting and s.text == "*" {
-        kind = .ExportAll
-        if erased { kind = .TypeOnly(.StarExport) }
-        name = ""
-        s = expect(s, "*")
-        if s.text == "as" {
-          s = expect(s, "as")
-          name = s.text
-          s = module_export_name(s)
-        }
-      } else {
-        s = expect(s, "{")
-        if exporting and ! erased and s.text == "}" {
-          kind = .ModuleMarker
-          name = ""
-        }
-        bindings = collect {
-          while s.diagnostics.is_empty() and kind != .ModuleMarker {
-            var binding_kind = kind
-            let modifier = type_modifier(s)
-            if modifier {
-              if erased { s = reject(s, false) }
-              s = expect(s, "type")
-            }
-            if erased or modifier {
-              binding_kind = .TypeOnly(.NamedImport)
-              if exporting { binding_kind = .TypeOnly(.NamedExport) }
-            }
-            let member = model.Span(start: s.start, end: s.end)
-            var local_site = member
-            var local = s.text
-            var original = ""
-            s = module_export_name(s)
-            if s.text == "as" {
-              original = local
-              s = expect(s, "as")
-              local = s.text
-              local_site = model.Span(start: s.start, end: s.end)
-              s = if exporting { module_export_name(s) } else { name_token(s) }
-            } else if !exporting and !identifier(local) {
-              s = reject(s, false)
-            }
-
-            if ! exporting and ! erased and ! modifier {
-              binding_kind = .Import(model.ImportSite(member:, local: local_site))
-            }
-            if exporting and original == "" { original = local }
-            yield Specifier(name: local, original:, kind: binding_kind)
-            break when s.text != "," or ! s.diagnostics.is_empty()
-            s = scanner.scan(s)
-            break when s.text == "}"
-          }
-        }
-        s = expect(s, "}")
-      }
-      if exporting {
-        let defaults = [item for item in bindings if item.kind == .Reexport and item.name == "default"]
-        if !defaults.is_empty() or (kind == .ExportAll and name == "default") {
-          if has_default or defaults.len() > 1 { s = reject(s, false); break }
-          has_default = true
-        }
-      }
-      if kind != .ModuleMarker {
-        if kind != .SideEffectImport { s = expect(s, "from") }
-        if s.kind == .Quoted and s.diagnostics.is_empty() {
-          specifier = s.text.byte_slice(1, s.text.byte_len() - 2)
-          if "\\" in specifier or "\"" in specifier { s = reject(s, false) } else { s = scanner.scan(s) }
-        } else {
-          s = reject(s, false)
-        }
-      }
-    } else if s.text == "const" {
-      s = expect(s, "const")
-      let site = model.Span(start: s.start, end: s.end)
-      name = s.text
-      s = name_token(s)
-      var targets: List[model.TypeRef] = []
-      if s.text == ":" {
-        let types = annotation_list(expect(s, ":"))
-        targets = types.targets
-        s = types.cursor
-      }
-      s = expect(s, "=")
-      if targets.is_empty() and s.kind != .Integer { s = reject(s, false) }
-      if s.kind == .Word and s.diagnostics.is_empty() {
-        let after = name_token(s)
-        if after.text == "(" {
-          specifier = s.text
-          s = expect(after, "(")
-        }
-      }
-
-      var argument = model.NumericArgument
-      value = s.text
-      if s.kind == .Word {
-        let {text: root, start: root_start, ..} = s
-        s = name_token(s)
-        let segments = collect {
-          while s.text == "." and s.diagnostics.is_empty() {
-            let receiver = model.Span(start: root_start, end: s.previous_end)
-            s = expect(s, ".")
-            yield model.AccessSegment(s.text, receiver)
-            s = name_token(s)
-          }
-        }
-
-        argument = .Access(root, segments)
-        value = [root, @[segment.name for segment in segments]].join(".")
-      } else if s.text == "{" {
-        s = expect(expect(s, "{"), "}")
-        argument = .EmptyObject
-        value = "{}"
-      } else if s.kind == .Quoted or (s.kind == .Integer and ! rx"^0[0-9]".matches(value)) {
-        if s.kind == .Quoted { argument = .QuotedArgument }
-        if s.diagnostics.is_empty() { s = scanner.scan(s) }
-      } else {
-        s = reject(s, specifier != "" and (s.text == ";" or s.kind == .End))
-      }
-
-      if specifier != "" { s = expect(s, ")") }
-
-      kind = .Constant(model.Call(site:, targets:, argument:))
-    } else if s.text == "print" {
-      s = expect(expect(s, "print"), "(")
-      if s.kind == .Integer and s.diagnostics.is_empty() {
-        guard let number = s.text.parse_int() else {
-          s = reject(s, false)
-          break
-        }
-        if s.text != f"{number}" { s = reject(s, false); break }
-        kind = .PrintInteger(number)
-        s = scanner.scan(s)
-      } else {
-        kind = .Print
-        name = s.text
-        s = name_token(s)
-      }
-      s = expect(s, ")")
-    } else if s.kind == .Word and identifier(s.text) and (source.name.ends_with(".d.ts") or scanner.scan(s).text == "(") {
-      s = name_token(s)
-      if s.text == "(" {
-        s = expect(s, "(")
-        let argument = decimal(s)
-        if argument != null {
-          if source.name.ends_with(".d.ts") or name == "eval" { s = reject(s, false); break }
+          if s.text != f"{number}" { s = reject(s, false); break }
+          kind = .PrintInteger(number)
           s = scanner.scan(s)
+        } else {
+          kind = .Print
+          name = s.text
+          s = name_token(s)
         }
-        kind = .Invoke(argument)
         s = expect(s, ")")
+      } else if s.kind == .Word and identifier(s.text) and (source.name.ends_with(".d.ts") or scanner.scan(s).text == "(") {
+        s = name_token(s)
+        if s.text == "(" {
+          s = expect(s, "(")
+          let argument = decimal(s)
+          if argument != null {
+            if source.name.ends_with(".d.ts") or name == "eval" { s = reject(s, false); break }
+            s = scanner.scan(s)
+          }
+          kind = .Invoke(argument)
+          s = expect(s, ")")
+        } else {
+          kind = .IdentifierExpression
+        }
       } else {
-        kind = .IdentifierExpression
+        s = reject(s, false)
       }
-    } else {
-      s = reject(s, false)
+
+      let implicit = terminator == ";" and s.text != ";" and (s.kind == .End or s.newline or s.text == "}")
+      if implicit and s.newline and s.kind != .End and expression_kind(kind) and (s.text in ["(", "["] or s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]) {
+        s = reject(s, false)
+      }
+      let span = model.Span(start:, end: if implicit { s.previous_end } else { s.end })
+      if ! implicit { s = expect(s, terminator) }
+      break unless s.diagnostics.is_empty()
+      if bindings.is_empty() {
+        statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:)]
+      } else {
+        for binding in bindings {
+          statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:)]
+        }
+      }
     }
 
-    let implicit = terminator == ";" and s.text != ";" and (s.kind == .End or s.newline or s.text == "}")
-    let span = model.Span(start:, end: if implicit { s.previous_end } else { s.end })
-    if ! implicit { s = expect(s, terminator) }
-    break unless s.diagnostics.is_empty()
-    if bindings.is_empty() {
-      statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:)]
-    } else {
-      for binding in bindings {
-        statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:)]
-      }
+    if !s.diagnostics.is_empty() and origin.start == general_at and !fallback.is_empty() {
+      let narrow = fallback[0]
+      let general = s.diagnostics[0]
+      if narrow.category == .Syntax and general.category == .Unsupported and general.span.start == narrow.span.start { s.diagnostics = fallback }
     }
+    break when s.diagnostics.is_empty() or origin.start == general_at or !module_candidate(origin)
+    fallback = s.diagnostics
+    general_at = origin.start
+    s = origin
+    has_default = origin_default
   }
 
+  if s.diagnostics.is_empty() {
+    if let conflict = scope_conflict(statements) { s = redeclaration_at(s, conflict.span, conflict.name) }
+  }
   var diagnostics = s.diagnostics
   if diagnostics.is_empty() and !s.deferred.is_empty() { diagnostics = [s.deferred[0]] }
   if !diagnostics.is_empty() { statements = [] }

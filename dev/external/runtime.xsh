@@ -115,6 +115,16 @@ let fixtures = [
     portable: true,
   ),
   Fixture(
+    name: "toplevel",
+    directory: "dev/external/runtime/toplevel",
+    files: ["main"],
+    digests: ["565b1fd0d0971348e27f4826867970da4551d3a3baffd9b91250be2d13503deb"],
+    probe: "dev/external/runtime/toplevel.js",
+    expected: "dev/external/runtime/toplevel.expected",
+    control: Corruption(file: "main", from: "counter += by;", to: "counter = by;"),
+    portable: true,
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],

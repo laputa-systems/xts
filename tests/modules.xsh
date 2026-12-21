@@ -61,16 +61,13 @@ assert printed.code == literal_left.source.text and printed.mappings == "AAAA;AA
 assert modules.bundle([literal_main, literal_left], edges) == modules.LinkResult(.Linked, "const m1_0 = 32;\nprint(31);\nprint(m1_0);\nprint(0);\nprint(m1_0);\n")
 let hidden = parsed(1, "left.ts", "print(31); export const print = 1; export const same = 32;")
 assert modules.bundle([literal_main, hidden], edges) == modules.LinkResult(.Unsupported, "")
-for spelling in ["01", "-1", "1.0", "0x1", "1_0", "9223372036854775808"] {
-  let rejected = parser.parse(model.Source(id: model.FileId(0), name: "main.ts", text: f"print({spelling});"))
-  assert rejected.statements.is_empty() and rejected.diagnostics.len() == 1
-  let reason = rejected.diagnostics[0]
-  assert reason.span.start == 6
-  if spelling == "01" {
-    assert reason.category == .Syntax and reason.code == "TS1121"
-  } else {
-    assert reason.category == .Unsupported and reason.code == "unsupported"
-  }
+let octal = parser.parse(model.Source(id: model.FileId(0), name: "main.ts", text: "print(01);"))
+assert octal.statements.is_empty() and octal.diagnostics.len() == 1
+assert octal.diagnostics[0].span.start == 6 and octal.diagnostics[0].category == .Syntax and octal.diagnostics[0].code == "TS1121"
+for spelling in ["-1", "1.0", "0x1", "1_0", "9223372036854775808"] {
+  let general = parsed(0, "main.ts", f"print({spelling});")
+  assert general.statements.len() == 1 and general.statements[0].kind is .ModuleStatement(false, _), spelling
+  assert modules.bundle([general], {}) == modules.LinkResult(.Unsupported, ""), spelling
 }
 assert linked.status == .Linked
 assert linked.code == "const m1_0 = 1;\nconst m2_0 = 42;\nprint(m2_0);\nprint(m1_0);\n"
@@ -182,6 +179,12 @@ let outer_first = parsed(1, "right.ts", "export function change(other: number) {
 assert modules.bundle([integer_call, outer_first], edges) == modules.LinkResult(.Unsupported, "")
 for invalid in [
   "export function change() { value + = 2; }", "export function change() { value -/**/= 2; }",
+  "export function change(eval: number) { eval = 1; }",
+] {
+  let failed = parser.parse(model.Source(id: model.FileId(0), name: "bad.ts", text: invalid))
+  assert failed.statements.is_empty() and !failed.diagnostics.is_empty()
+}
+for general in [
   "export function change() { value += other; }", "export function change() { value -= 0.5; }",
   "export function change() { value += 1; value -= 1; }",
   "export let value = 1.5;", "export let value = 9223372036854775808;",
@@ -189,10 +192,11 @@ for invalid in [
   "export function change() { value = 9; value = 8; }", "change(1, 2);", "change(other);", "change(-1);",
   "export function change(n: number, m: number) { n = 1; }", "export function change(n?: number) { n = 1; }",
   "export function change(n: string) { n = 1; }", "export function change(...n: number) { n = 1; }",
-  "export function change(eval: number) { eval = 1; }",
 ] {
-  let failed = parser.parse(model.Source(id: model.FileId(0), name: "bad.ts", text: invalid))
-  assert failed.statements.is_empty() and !failed.diagnostics.is_empty()
+  let accepted = parser.parse(model.Source(id: model.FileId(0), name: "main.ts", text: general))
+  assert accepted.diagnostics.is_empty() and accepted.statements.len() == 1, general
+  assert accepted.statements[0].kind is .ModuleStatement(_, _), general
+  assert modules.bundle([accepted], {}) == modules.LinkResult(.Unsupported, ""), general
 }
 let incremented = parsed(1, "right.ts", "export let value = 1; export function change() { value++; } change();")
 assert modules.bundle([integer_call, incremented], edges) == modules.LinkResult(.Unsupported, "")

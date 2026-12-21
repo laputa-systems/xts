@@ -126,7 +126,8 @@ for literal_text in [
   assert token.kind == .Numeric and token.text == literal_text and token.diagnostics == [], literal_text
   assert scanner.scan(token).text == ")"
   let parsed = parser.parse(model.Source(id: model.FileId(7), name: "test.ts", text: "const x: number = f(" + literal_text + ");"))
-  assert parsed.statements == [] and parsed.diagnostics[0].category == .Unsupported, literal_text
+  assert parsed.diagnostics == [] and parsed.statements.len() == 1, literal_text
+  assert parsed.statements[0].kind is .ModuleStatement(_, _), literal_text
 }
 for {key: spelling, value: code} in malformed {
   let token = scan(spelling + ";")
@@ -162,8 +163,8 @@ assert unterminated.diagnostics[0].span == model.Span(start: 4, end: 4)
 let broken_tail = scanner.re_scan_template_token(scan("}abc"))
 assert broken_tail.kind == .TemplateTail and broken_tail.diagnostics[0].code == "TS1160"
 assert broken_tail.diagnostics[0].span == model.Span(start: 4, end: 4)
-let unsupported_template = parser.parse(model.Source(id: model.FileId(7), name: "test.ts", text: "const x: string = `abc`;"))
-assert unsupported_template.statements == [] and unsupported_template.diagnostics[0].category == .Unsupported
+let general_template = parser.parse(model.Source(id: model.FileId(7), name: "test.ts", text: "const x: string = `abc`;"))
+assert general_template.diagnostics == [] and general_template.statements[0].kind is .ModuleStatement(false, _)
 assert scanner.cook_template(template, tagged: false).value == "a"
 assert scanner.cook_template(middle, tagged: true).value == "b"
 assert scanner.cook_template(tail, tagged: false).value == "c"
