@@ -17,6 +17,9 @@ export type TypeRef = {name: Str, argument: Str}
 ## The receiver ends before trivia preceding the access dot.
 export type AccessSegment = {name: Str, receiver: Span}
 
+## Name of an imported member and its local binding, including aliases.
+export type ImportSite = {member: Span, local: Span}
+
 ## Initializers retain their spelling in Statement.value for emission.
 export enum Argument { NumericArgument, QuotedArgument, EmptyObject, Access(Str, List[AccessSegment]) }
 
@@ -177,7 +180,7 @@ export enum FunctionStatement {
 export enum ArrowBody { ArrowBlock(List[FunctionStatement]), MemberCall(Str, Str, List[Str]) }
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger(Span), ExportString(Span), ExportLet(Int), LocalArrow(List[Parameter], ArrowBody), ExportConstruction(List[Str], List[SignatureType]), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke(Int?), IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration), TemplateInterface(InterfaceTemplate), ExportFunction(Signature, FunctionBody), Overload(Signature), Implementation(List[Parameter], SignatureType?, List[FunctionStatement]) }
+export enum Kind { Identity, Import(ImportSite), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger(Span), ExportString(Span), ExportLet(Int), LocalArrow(List[Parameter], ArrowBody), ExportConstruction(List[Str], List[SignatureType]), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke(Int?), IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration), TemplateInterface(InterfaceTemplate), ExportFunction(Signature, FunctionBody), Overload(Signature), Implementation(List[Parameter], SignatureType?, List[FunctionStatement]) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }

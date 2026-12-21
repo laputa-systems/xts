@@ -350,7 +350,39 @@ pure output_parameter(kind: model.Kind) -> Str? {
   null
 }
 
-enum ExportBinding { IdentityFunction, PrimitiveValue(Int) }
+enum ExportBinding { IdentityFunction, PrimitiveValue(Int), InterfaceType }
+
+type PrimitiveExport = {site: model.Span, target: Int, error: model.Diagnostic?}
+
+pure primitive_export(file: model.FileId, stmt: model.Statement) -> PrimitiveExport? {
+  let site = match stmt.kind {
+    model.ExportInteger(binding) => binding
+    model.ExportString(binding) => binding
+    else => { return null }
+  }
+  let actual = if stmt.kind is .ExportInteger(_) { "number" } else { "string" }
+  let expected = if stmt.annotation == "" { actual } else { stmt.annotation }
+  return null unless expected in ["number", "string"]
+  let error = if actual == expected { null } else { problem(file, site, "TS2322", mismatch(actual, expected)) }
+  PrimitiveExport(site:, target: if expected == "number" { 0 } else { 1 }, error:)
+}
+
+type Scope = {aliases: Map[Int], constants: Map[Int]}
+
+pure bind(entry: model.Parsed, annotations: List[edits.Annotation]) -> Scope {
+  var aliases: Map[Int] = {}
+  var constants: Map[Int] = {}
+  for item in annotations {
+    let stmt = entry.statements[item.statement]
+    let name = stmt.name
+    if stmt.kind is .Import(_) {
+      aliases[name] = (aliases.get(name) ?? 0) + 1
+    } else if stmt.kind is .Constant(_) or stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) {
+      constants[name] = (constants.get(name) ?? 0) + 1
+    }
+  }
+  Scope(aliases:, constants:)
+}
 
 pure identity_signature(signature: model.Signature) -> Bool {
   return false when signature.exported or signature.type_parameters.len() != 1 or signature.parameters.len() != 1
@@ -389,18 +421,23 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
           names[stmt.name] = .IdentityFunction
           continue
         }
-        let expected = stmt.annotation
-        if expected not in ["number", "string"] {
-          return unsupported(library.source.id, stmt.span, "Expected an annotated primitive export")
+        if let .Interface(shape) = stmt.kind {
+          return unsupported(library.source.id, stmt.span, "Expected exported interface") unless shape.exported
+          var fields = []
+          for field in shape.properties {
+            if field.name in fields or field.target.argument != "" or field.target.name not in ["number", "string", "boolean"] {
+              return unsupported(library.source.id, stmt.span, "Unsupported exported interface")
+            }
+            fields += [field.name]
+          }
+          names[stmt.name] = .InterfaceType
+          continue
         }
-        if let .ExportString(site) = stmt.kind {
-          if expected != "string" { yield problem(library.source.id, site, "TS2322", mismatch("string", expected)) }
-        } else if let .ExportInteger(site) = stmt.kind {
-          if expected != "number" { yield problem(library.source.id, site, "TS2322", mismatch("number", expected)) }
-        } else {
+        guard let primitive = primitive_export(library.source.id, stmt) else {
           return unsupported(library.source.id, stmt.span, "Expected a primitive initializer")
         }
-        names[stmt.name] = .PrimitiveValue(if expected == "number" { 0 } else { 1 })
+        yield primitive.error when primitive.error != null
+        names[stmt.name] = .PrimitiveValue(primitive.target)
       }
     }
 
@@ -428,12 +465,17 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
     }
   }
   let {nodes, labels, ids, annotations, ..} = current
+  let scope = bind(entry, annotations)
   var decisions: Map[edits.Decision] = {}
   var hits = 0
   for annotation in annotations {
-    let {statement: i, target} = annotation
+    let i = annotation.statement
+    var target = annotation.target
     let stmt = entry.statements[i]
     let {name, span, ..} = stmt
+    if let .Constant(call) = stmt.kind {
+      if call.targets.is_empty() and call.argument == .NumericArgument { target = 0 }
+    }
     if let .Ambient(variable) = stmt.kind {
       if variable.exported or variable.binding != .Const {
         return unsupported(file, span, "Unsupported ambient variable binding")
@@ -443,16 +485,29 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
       return unsupported(file, span, "Unknown type")
     }
     if let .Import(site) = stmt.kind {
+      if scope.aliases[name] > 1 {
+        diagnostics += [problem(file, site.local, "TS2300", f"Duplicate identifier '{name}'.")]
+      }
       var exported = name
       if stmt.value != "" { exported = stmt.value }
       let members = exports.get(stmt.specifier) ?? {}
       if exported not in members {
         unresolved += [name]
         diagnostics += [
-          problem(file, site, "TS2305", f"Module '\"{stmt.specifier}\"' has no exported member '{exported}'."),
+          problem(file, site.member, "TS2305", f"Module '\"{stmt.specifier}\"' has no exported member '{exported}'."),
         ]
+        continue
+      }
+      let type_only = members[exported] == .InterfaceType
+      let conflict = if type_only { name in current.field_names } else { name in scope.constants }
+      if conflict {
+        let specifier = model.Span(start: site.member.start, end: site.local.end)
+        diagnostics += [problem(file, specifier, "TS2440", f"Import declaration conflicts with local declaration of '{name}'.")]
+      } else if type_only {
+        continue
       } else if name in imports or name in locals {
-        diagnostics += [problem(file, span, "TS2300", f"Duplicate identifier '{name}'.")]
+        return unsupported(file, span, "Duplicate binding") unless scope.aliases[name] > 1
+        continue
       } else if let .PrimitiveValue(index) = members[exported] {
         locals[name] = index
       } else {
@@ -467,12 +522,8 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
       if name in locals or name in imports { return unsupported(file, span, "Duplicate binding") }
       locals[name] = target
     } else if let .Constant(call) = stmt.kind {
-      if name in imports {
-        diagnostics += [
-          problem(file, span, "TS2440", f"Import declaration conflicts with local declaration of '{name}'."),
-        ]
-      } else if name in locals {
-        diagnostics += [problem(file, span, "TS2451", f"Cannot redeclare block-scoped variable '{name}'.")]
+      if scope.constants[name] > 1 {
+        diagnostics += [problem(file, call.site, "TS2451", f"Cannot redeclare block-scoped variable '{name}'.")]
       }
 
       if stmt.specifier == "" or stmt.specifier in imports {
@@ -542,11 +593,19 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
           diagnostics += [problem(file, call.site, explanation.code, explanation.message)]
         }
         diagnostics += access_errors
+      } else if stmt.specifier in locals {
+        return unsupported(file, span, "Expected a callable binding")
       } else if stmt.specifier not in unresolved {
         diagnostics += [problem(file, span, "TS2304", f"Cannot find name '{stmt.specifier}'.")]
       }
 
-      locals[name] = target
+      if name not in locals { locals[name] = target }
+    } else if let primitive = primitive_export(file, stmt) {
+      if scope.constants[name] > 1 {
+        diagnostics += [problem(file, primitive.site, "TS2451", f"Cannot redeclare block-scoped variable '{name}'.")]
+      }
+      if primitive.error != null { diagnostics += [primitive.error] }
+      if name not in locals { locals[name] = primitive.target }
     } else if stmt.kind == .Print {
       if print_type == "" {
         diagnostics += [problem(file, span, "TS2304", "Cannot find name 'print'.")]

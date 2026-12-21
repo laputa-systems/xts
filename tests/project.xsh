@@ -15,6 +15,22 @@ var explicit: Map[Str] = {
 }
 let clean = program.recheck(explicit, program.empty_snapshot())?
 assert clean.diagnostics.is_empty()
+var names = explicit
+names["values.ts"] = "export const value = 1; export const other = 2;"
+names["main.ts"] = "import { value as x, other as y } from './values'; const n: number = x;"
+let distinct = program.recheck(names, program.empty_snapshot())?
+assert distinct.diagnostics.is_empty()
+names["main.ts"] = names["main.ts"].replace("as y", with: "as x")
+let collided = program.recheck(names, distinct.snapshot)?
+assert collided.diagnostics == program.compile(names, .Check).diagnostics
+assert [item.code for item in collided.diagnostics] == ["TS2300", "TS2300"]
+assert [item.span for item in collided.diagnostics] == [model.Span(start: 18, end: 19), model.Span(start: 30, end: 31)]
+names["main.ts"] = "const x = 2; import { value as x } from './values';"
+let shadowed = program.recheck(names, collided.snapshot)?
+assert shadowed.diagnostics.len() == 1 and shadowed.diagnostics[0].code == "TS2440"
+assert shadowed.diagnostics[0].span == model.Span(start: 22, end: 32)
+names["main.ts"] = "import { value as x } from './values'; interface x { value: number }"
+assert program.recheck(names, shadowed.snapshot)?.diagnostics.is_empty()
 const line_breaks = "/*😀*/\r\n\r\u{2028}/*🚀*/ const one: string = 1;\u{2029} const two: string = 2;"
 let positions: Map[Str] = {"main.ts": line_breaks}
 let position_errors = program.compile(positions, .Check).diagnostics

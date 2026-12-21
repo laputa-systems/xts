@@ -1387,9 +1387,9 @@ export pure parse(source: model.Source) -> model.Parsed {
             if erased or modifier {
               binding_kind = .TypeOnly(.NamedImport)
               if exporting { binding_kind = .TypeOnly(.NamedExport) }
-            } else if ! exporting {
-              binding_kind = .Import(model.Span(start: s.start, end: s.end))
             }
+            let member = model.Span(start: s.start, end: s.end)
+            var local_site = member
             var local = s.text
             var original = ""
             s = name_token(s)
@@ -1397,9 +1397,13 @@ export pure parse(source: model.Source) -> model.Parsed {
               original = local
               s = expect(s, "as")
               local = s.text
+              local_site = model.Span(start: s.start, end: s.end)
               s = name_token(s)
             }
 
+            if ! exporting and ! erased and ! modifier {
+              binding_kind = .Import(model.ImportSite(member:, local: local_site))
+            }
             if exporting and original == "" { original = local }
             yield Specifier(name: local, original:, kind: binding_kind)
             break when s.text != "," or ! s.diagnostics.is_empty()
@@ -1422,10 +1426,15 @@ export pure parse(source: model.Source) -> model.Parsed {
       s = expect(s, "const")
       let site = model.Span(start: s.start, end: s.end)
       name = s.text
-      s = expect(name_token(s), ":")
-      let types = annotation_list(s)
-      let targets = types.targets
-      s = expect(types.cursor, "=")
+      s = name_token(s)
+      var targets: List[model.TypeRef] = []
+      if s.text == ":" {
+        let types = annotation_list(expect(s, ":"))
+        targets = types.targets
+        s = types.cursor
+      }
+      s = expect(s, "=")
+      if targets.is_empty() and s.kind != .Integer { s = reject(s, false) }
       if s.kind == .Word and s.diagnostics.is_empty() {
         let after = name_token(s)
         if after.text == "(" {

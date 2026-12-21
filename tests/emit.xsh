@@ -9,7 +9,7 @@ let library = model.Parsed(source:, statements: [stmt], diagnostics: [])
 let js = printer.emit(library, false)?
 exit 1 unless js.code == "export function id(n) { return n; }" and js.mappings == "AAAA"
 let import_span = model.Span(start: 0, end: 4)
-let imported = model.Statement(kind: .Import(import_span), span: import_span, name: "id", annotation: "", value: "", specifier: "./lib")
+let imported = model.Statement(kind: .Import(model.ImportSite(member: import_span, local: import_span)), span: import_span, name: "id", annotation: "", value: "", specifier: "./lib")
 let local = model.Statement(
   kind: .Constant(model.Call(span, [model.TypeRef(name: "number", argument: "")], .NumericArgument)),
   span: model.Span(start: 5, end: 6),
