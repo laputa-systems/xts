@@ -1,5 +1,6 @@
 use src.core.model
 use src.project.library
+use src.project.linking
 use src.resolve.resolver
 
 const files: Map[Str] = {
@@ -19,27 +20,31 @@ assert [item.name for item in both.units] == ["src/index", "test/index_test"]
 assert both.units[0].output.code == "export default function mitt(all) { all = all || new Map(); }"
 assert both.units[1].output.code == "import mitt from '..';\nimport { spy } from 'sinon';\nconst a = spy();\nmitt(new Map());\na.calledOnce;"
 
-let bundled = library.bundle(files, "test/index_test.ts")
+let bundled = library.bundle(files, "test/index_test.ts", .Esm)
 assert bundled.diagnostics.is_empty() == false
 assert bundled.diagnostics[0].category == .Unsupported
-let alone = library.bundle(files, "src/index.ts")
+let alone = library.bundle(files, "src/index.ts", .Esm)
 assert alone.diagnostics.is_empty() and alone.units[0].output.code == both.units[0].output.code
-let linked = library.bundle(files, "src/local.ts")
+let linked = library.bundle(files, "src/local.ts", .Esm)
 assert linked.diagnostics[0].category == .Unsupported and linked.units == []
-let joined = library.bundle({"src/index.ts": "import { x } from './other';\nexport const y = x + 1;", "src/other.ts": "export const x = 1;"}, "src/index.ts")
+let joined = library.bundle({"src/index.ts": "import { x } from './other';\nexport const y = x + 1;", "src/other.ts": "export const x = 1;"}, "src/index.ts", .Esm)
 assert joined.diagnostics.is_empty() and joined.units.len() == 1
 assert joined.units[0].name == "src/index" and joined.units[0].output.code == "const x = 1;\nexport const y = x + 1;"
-let outside = library.bundle({"index.d.ts": "import { x } from './other';\nexport const y = x;", "other.ts": "export const x = 1;"}, "index.d.ts")
+let wrapped = library.bundle({"src/index.ts": "console.log(1);\nexport {};"}, "src/index.ts", .Iife)
+assert wrapped.diagnostics.is_empty() and wrapped.units[0].name == "src/index" and wrapped.units[0].output.code == "(() => {\nconsole.log(1);\n})();"
+let outside = library.bundle({"index.d.ts": "import { x } from './other';\nexport const y = x;", "other.ts": "export const x = 1;"}, "index.d.ts", .Esm)
 assert outside.units == [] and outside.diagnostics[0].category == .Unsupported
 
 let broken = library.transpile(files, ["src/index.ts", "src/broken.ts"])
 assert broken.units == [] and broken.diagnostics[0].category == .Syntax
-let script = library.bundle(files, "src/script.ts")
+let script = library.bundle(files, "src/script.ts", .Esm)
 assert script.units == [] and script.diagnostics[0].category == .Unsupported
 assert library.transpile(files, ["src/script.ts"]).diagnostics[0].category == .Unsupported
 for name in ["src/importer.ts", "src/imported.ts"] {
   assert library.transpile(files, [name]).units == [] and library.transpile(files, [name]).diagnostics[0].category == .Unsupported, name
-  assert library.bundle(files, name).units == [] and library.bundle(files, name).diagnostics[0].category == .Unsupported, name
+}
+for name in ["src/importer.ts", "src/imported.ts"] {
+  assert library.bundle(files, name, .Esm).units == [] and library.bundle(files, name, .Esm).diagnostics[0].category == .Unsupported, name
 }
 for name in ["../escape.ts", "/etc/x.ts", "src/../src/index.ts", "./src/index.ts", "src\\index.ts", ""] {
   assert library.contained(name) == false, name

@@ -1,6 +1,7 @@
 use src.core.locations
 use src.core.model
 use src.project.library
+use src.project.linking
 use src.project.program
 use src.resolve.resolver
 
@@ -51,12 +52,14 @@ if args.len() >= 4 and args[0] == "transpile" {
   exit 0
 }
 
-if args.len() == 4 and args[0] == "bundle-library" {
-  let root = fp"{args[1]}"
-  let _ = source_files(root, [args[2]])?
-  let outcome = library.bundle(library.reachable(root, args[2])?, args[2])
+if (args.len() == 4 or (args.len() == 5 and args[1] == "--iife")) and args[0] == "bundle-library" {
+  let shift = args.len() - 4
+  let root = fp"{args[1 + shift]}"
+  let _ = source_files(root, [args[2 + shift]])?
+  let format: linking.Format = if shift == 1 { .Iife } else { .Esm }
+  let outcome = library.bundle(library.reachable(root, args[2 + shift])?, args[2 + shift], format)
   report(outcome)
-  let written = library.write_bundle(fp"{args[3]}", outcome)?
+  let written = library.write_bundle(fp"{args[3 + shift]}", outcome)?
   print $written
   exit 0
 }
