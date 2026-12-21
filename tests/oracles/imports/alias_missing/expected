@@ -1,0 +1,2 @@
+tests/oracles/imports/alias_missing/main.ts(1,10): error TS2305: Module '"./lib"' has no exported member 'missing'.
+tests/oracles/imports/alias_missing/main.ts(1,45): error TS2305: Module '"./lib"' has no exported member 'absent'.
