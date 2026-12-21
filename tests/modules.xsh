@@ -3,6 +3,8 @@ use src.core.model
 use src.emit.printer
 use src.parser.parser
 
+const shadow_code = "let m1_0 = 1;\nfunction m1_1(arg) { arg = 7; }\nm1_1(4);\nprint(m1_0);\n"
+
 pure parsed(index: Int, name: Str, text: Str) -> model.Parsed {
   let file = parser.parse(model.Source(id: model.FileId(index), name:, text:))
   assert file.diagnostics.is_empty()
@@ -120,8 +122,8 @@ if args == ["mutable"] {
 let compound_main = parsed(0, "main.ts", "import { n as first, add } from './left'; import { current as second, reduce } from './right'; print(first); add(); print(second); reduce(); reduce(); print(first);")
 let compound_left = parsed(1, "left.ts", "import { marker } from './right'; print(marker); export let n = 3; export function add() { n += 2; } export function sub() { n-=4 }")
 let compound_right = parsed(2, "right.ts", "export { n as current, sub as reduce } from './left'; export const marker = 11;")
-assert compound_left.statements[3].kind == model.ExportSetter(model.Setter("n", .AddAssign, 2))
-assert compound_left.statements[4].kind == model.ExportSetter(model.Setter("n", .SubtractAssign, 4))
+assert compound_left.statements[3].kind == model.ExportSetter(model.Setter(null, "n", .AddAssign, 2))
+assert compound_left.statements[4].kind == model.ExportSetter(model.Setter(null, "n", .SubtractAssign, 4))
 let compound = modules.bundle([compound_main, compound_left, compound_right], edges)
 assert compound == modules.LinkResult(.Linked, "let m1_0 = 3;\nfunction m1_1() { m1_0 += 2; }\nfunction m1_2() { m1_0 -= 4; }\nconst m2_0 = 11;\nprint(m2_0);\nprint(m1_0);\nm1_1();\nprint(m1_0);\nm1_2();\nm1_2();\nprint(m1_0);\n")
 if args == ["compound"] {
@@ -142,6 +144,24 @@ let wrong_call = parsed(0, "main.ts", "import { value } from './right'; value();
 assert modules.bundle([wrong_call, state], edges) == modules.LinkResult(.Unsupported, "")
 let setter_only = parsed(0, "main.ts", "import { change } from './right'; change();")
 assert modules.bundle([setter_only, state], edges).code.ends_with("m1_0();\n")
+let integer_call = parsed(0, "main.ts", "import { change as update, value } from './right'; update(4); print(value);")
+assert integer_call.statements[2].kind == .Invoke(4)
+assert printer.emit(integer_call, false)?.code.ends_with("update(4);\nprint(value);")
+let shadow_setter = parsed(1, "right.ts", "export let value = 1; export function change(value: number) { value = 7; }")
+if let .ExportSetter(setter) = shadow_setter.statements[1].kind {
+  assert setter.parameter == model.Parameter("value", .RequiredParameter, .NamedType(["number"], []))
+  assert setter.target == "value" and setter.operation == .Assign and setter.value == 7
+} else { exit 1 }
+assert printer.emit(shadow_setter, false)?.code == "export let value = 1;\nexport function change(value) { value = 7; }"
+assert modules.bundle([integer_call, shadow_setter], edges) == modules.LinkResult(.Linked, shadow_code)
+let collision_setter = parsed(1, "right.ts", "export let value = 1; export function change(m1_0: number) { value += 7; }")
+assert modules.bundle([integer_call, collision_setter], edges).code == shadow_code.replace("arg = 7", with: "m1_0 += 7")
+assert modules.bundle([setter_only, shadow_setter], edges) == modules.LinkResult(.Unsupported, "")
+assert modules.bundle([integer_call, state], edges) == modules.LinkResult(.Unsupported, "")
+let local_first = parsed(1, "right.ts", "export function change(value: number) { value -= 1; } change(2); export let value = 1;")
+assert modules.bundle([integer_call, local_first], edges).status == .Linked
+let outer_first = parsed(1, "right.ts", "export function change(other: number) { value -= 1; } change(2); export let value = 1;")
+assert modules.bundle([integer_call, outer_first], edges) == modules.LinkResult(.Unsupported, "")
 for invalid in [
   "export function change() { value *= 2; }", "export function change() { value /= 2; }",
   "export function change() { value + = 2; }", "export function change() { value -/**/= 2; }",
@@ -149,7 +169,10 @@ for invalid in [
   "export function change() { value++; }", "export function change() { value += 1; value -= 1; }",
   "export let value = 1.5;", "export let value = 9223372036854775808;",
   "export function change(n) { value = 9; }", "export function change() { value = other; }",
-  "export function change() { value = 9; value = 8; }", "change(1);",
+  "export function change() { value = 9; value = 8; }", "change(1, 2);", "change(other);", "change(-1);",
+  "export function change(n: number, m: number) { n = 1; }", "export function change(n?: number) { n = 1; }",
+  "export function change(n: string) { n = 1; }", "export function change(...n: number) { n = 1; }",
+  "export function change(n: number) { n.clear(); }", "export function change(eval: number) { eval = 1; }",
 ] {
   let failed = parser.parse(model.Source(id: model.FileId(0), name: "bad.ts", text: invalid))
   assert failed.statements.is_empty() and !failed.diagnostics.is_empty()

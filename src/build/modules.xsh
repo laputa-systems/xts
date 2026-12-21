@@ -1,5 +1,6 @@
 ##! Link a bounded typed module graph.
 use src.core.model
+use src.emit.printer
 
 ## Runtime declarations retained by the integer module linker.
 export enum Initializer { Fixed(Int), Mutable(Int), Setter(model.Setter) }
@@ -79,7 +80,9 @@ pure binding(graph: List[GraphModule], start: Int, name: Str) -> Str? {
 
 type Frame = {index: Int, next: Int}
 
-pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str], setters: Map[Str]) -> LinkResult {
+enum BoundSetter { ParameterWrite, ModuleWrite(Str, Bool) }
+
+pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str], setters: Map[BoundSetter]) -> LinkResult {
   var stack = [Frame(index: 0, next: 0)]
   var seen: Set[Int] = set.empty()
   seen = seen.add(0)
@@ -97,7 +100,7 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
       if stmt.kind is .Import(_) and stmt.name not in graph[index].prints {
         var called = false
         for use_site in statements {
-          if use_site.kind == .Invoke and use_site.name == stmt.name { called = true; break }
+          if use_site.kind is .Invoke(_) and use_site.name == stmt.name { called = true; break }
         }
         continue unless called
       }
@@ -117,11 +120,15 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
         slot += 1
       } else if stmt.kind is .ExportSetter(_) {
         slot += 1
-      } else if stmt.kind == .Invoke {
+      } else if let .Invoke(argument) = stmt.kind {
         guard let symbol = binding(graph, index, stmt.name) else { return LinkResult(Invalid, "") }
-        guard let target = setters.get(symbol) else { return LinkResult(Unsupported, "") }
-        return LinkResult(Unsupported, "") when target not in initialized
-        code += f"{symbol}();\n"
+        guard let setter = setters.get(symbol) else { return LinkResult(Unsupported, "") }
+        if let .ModuleWrite(target, takes_argument) = setter {
+          return LinkResult(Unsupported, "") when target not in initialized or takes_argument != (argument != null)
+        } else if argument == null {
+          return LinkResult(Unsupported, "")
+        }
+        code += printer.invocation(symbol, argument) + "\n"
       } else if let .PrintInteger(number) = stmt.kind {
         code += f"print({number});\n"
       } else if stmt.kind == .Print {
@@ -190,7 +197,7 @@ pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edg
       return LinkResult(Invalid, "") when binding(graph, index, imported.local) == null
     }
   }
-  var setters: Map[Str] = {}
+  var setters: Map[BoundSetter] = {}
   var code = ""
   var i = 0
   while i < graph.len() {
@@ -205,20 +212,28 @@ pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edg
           code += f"let {symbol} = {number};\n"
         } else if let .Setter(setter) = initializer {
           return LinkResult(Unsupported, "") when files.is_empty()
-          for k in range(graph[i].values.len()) {
-            let local = graph[i].values[k]
-            if local.name == setter.target and local.initializer is .Mutable(_) {
-              setters[symbol] = f"m{i}_{k}"
-              break
+          var bound = setter
+          if let parameter = setter.parameter {
+            var renamed = parameter
+            renamed.name = "arg"
+            bound.parameter = renamed
+            if parameter.name == setter.target {
+              bound.target = renamed.name
+              setters[symbol] = .ParameterWrite
             }
           }
-          guard let target = setters.get(symbol) else { return LinkResult(Unsupported, "") }
-          let operator = match setter.operation {
-            model.Assign => "="
-            model.AddAssign => "+="
-            model.SubtractAssign => "-="
+          if symbol not in setters {
+            for k in range(graph[i].values.len()) {
+              let local = graph[i].values[k]
+              if local.name == setter.target and local.initializer is .Mutable(_) {
+                bound.target = f"m{i}_{k}"
+                setters[symbol] = .ModuleWrite(bound.target, setter.parameter != null)
+                break
+              }
+            }
+            return LinkResult(Unsupported, "") when symbol not in setters
           }
-          code += f"function {symbol}() " + "{ " + f"{target} {operator} {setter.value};" + " }\n"
+          code += printer.setter_code(symbol, bound) + "\n"
         }
         j += 1
       }
@@ -282,7 +297,7 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
           module.exports += [Export(name: stmt.name, local:)]
         }
         module.imports += [Import(local:, module: target, name: original)]
-      } else if stmt.kind is .PrintInteger(_) or stmt.kind == .Invoke or stmt.kind == .SideEffectImport {
+      } else if stmt.kind is .PrintInteger(_) or stmt.kind is .Invoke(_) or stmt.kind == .SideEffectImport {
         continue
       } else if stmt.kind == .Print {
         module.prints += [stmt.name]

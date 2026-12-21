@@ -15,7 +15,9 @@ for item in [
   {name: "mutable", expected: "1\n2\n", supported: true},
   {name: "mutable_alias", expected: "1\n10\n1\n20\n20\n2\n", supported: true},
   {name: "mutable_cycle", expected: "2\n1\n7\n", supported: true},
-  {name: "shadowed_setter", expected: "1\n1\n", supported: false},
+  {name: "shadowed_setter", expected: "1\n1\n", supported: true},
+  {name: "setter_collision", expected: "1\n8\n", supported: true},
+  {name: "named_argument", expected: "1\n7\n", supported: false},
   {name: "compound", expected: "3\n7\n", supported: true},
   {name: "side_effects", expected: "1\n3\n3\n", supported: true},
 ] {
@@ -36,4 +38,4 @@ for item in [
     print f"{name}: original verified; bundling unsupported"
   }
 }
-print "evaluation: 8 supported comparisons, 1 unsupported control"
+print "evaluation: 10 supported comparisons, 1 unsupported control"

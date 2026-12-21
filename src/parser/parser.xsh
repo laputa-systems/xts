@@ -1066,16 +1066,28 @@ export pure parse(source: model.Source) -> model.Parsed {
       name = s.text
       s = name_token(s)
       if s.text == "(" {
-        s = expect(expect(expect(s, "("), ")"), "{")
+        if name in ["eval", "arguments"] or source.name.ends_with(".d.ts") { s = reject(s, false); break }
+        let inputs = parameter_list(s, 0)
+        var parameter: model.Parameter? = null
+        if ! inputs.parameters.is_empty() {
+          let input = inputs.parameters[0]
+          if inputs.parameters.len() != 1 or input.kind != .RequiredParameter or input.name in ["eval", "arguments"] or input.target != .NamedType(["number"], []) {
+            s = reject(scanner.scan(s), false)
+            break
+          }
+          parameter = input
+        }
+        s = expect(inputs.cursor, "{")
         if let operation = setter_operation(s) {
           let target = s.text
+          if target in ["eval", "arguments"] { s = reject(s, false); break }
           s = scanner.scan(name_token(s))
           guard let number = decimal(s) else { s = reject(s, false); break }
-          kind = .ExportSetter(model.Setter(target:, operation:, value: number))
+          kind = .ExportSetter(model.Setter(parameter:, target:, operation:, value: number))
           s = scanner.scan(s)
           if s.text == ";" { s = expect(s, ";") }
         } else {
-          if name in ["eval", "arguments"] or source.name.ends_with(".d.ts") { s = reject(s, false) }
+          if parameter != null { s = reject(s, false) }
           let body = procedure_body(s, 0)
           kind = .ExportProcedure(body.statements)
           s = body.cursor
@@ -1238,8 +1250,14 @@ export pure parse(source: model.Source) -> model.Parsed {
     } else if s.kind == .Word and identifier(s.text) and (source.name.ends_with(".d.ts") or scanner.scan(s).text == "(") {
       s = name_token(s)
       if s.text == "(" {
-        kind = .Invoke
-        s = expect(expect(s, "("), ")")
+        s = expect(s, "(")
+        let argument = decimal(s)
+        if argument != null {
+          if source.name.ends_with(".d.ts") or name == "eval" { s = reject(s, false); break }
+          s = scanner.scan(s)
+        }
+        kind = .Invoke(argument)
+        s = expect(s, ")")
       } else {
         kind = .IdentifierExpression
       }
