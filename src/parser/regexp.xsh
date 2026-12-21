@@ -20,8 +20,8 @@ type Pattern = {
   sets: Bool,
   named: Bool,
   groups: Int,
-  specifiers: List[Str],
-  scopes: List[List[Str]],
+  specifiers: Str,
+  scopes: List[Str],
   references: List[Reference],
   backreferences: List[Backreference],
   problems: List[Problem],
@@ -127,14 +127,18 @@ pure low_surrogate(point: Int) -> Bool {
 }
 
 pure hex_value(digits: Str) -> Int {
-  return 1114112 when digits.byte_len() > 6
   var total = 0
   for i in range(digits.byte_len()) {
     let b = digits.byte_at(i) ?? 48
     let nibble = if digit(b) { b - 48 } else if b >= 97 { b - 87 } else { b - 55 }
     total = total * 16 + nibble
+    return 1114112 when total > 1114111
   }
   total
+}
+
+pure has_name(names: Str, name: Str) -> Bool {
+  f",{name}," in names
 }
 
 pure two_hex(number: Int) -> Str {
@@ -486,19 +490,19 @@ pure group_name(state: Pattern, reference: Bool) -> Pattern {
   return fail(r, "TS1514", r.pos, 0) when r.pos == start
   let name = r.text.byte_slice(start, r.pos - start)
   if reference {
-    r.references += [Reference(name:, start:, end: r.pos)]
+    if !has_name(r.specifiers, name) { r.references += [Reference(name:, start:, end: r.pos)] }
     return r
   }
   var taken = false
   for scope in r.scopes {
-    if name in scope { taken = true }
+    if has_name(scope, name) { taken = true }
   }
   return fail(r, "TS1515", start, r.pos - start) when taken
   if !r.scopes.is_empty() {
     let last = r.scopes.len() - 1
-    r.scopes[last] = [@r.scopes[last], name]
+    r.scopes[last] += f"{name},"
   }
-  if name not in r.specifiers { r.specifiers += [name] }
+  if !has_name(r.specifiers, name) { r.specifiers += f"{name}," }
   r
 }
 
@@ -725,7 +729,8 @@ pure atom_escape(state: Pattern) -> Pattern {
   if ch >= 49 and ch <= 57 {
     let start = r.pos
     r = digits_run(r)
-    r.backreferences += [Backreference(value: r.digits.parse_int() ?? 1000000000, start:, end: r.pos)]
+    let value = r.digits.parse_int() ?? 1000000000
+    if value > r.groups { r.backreferences += [Backreference(value:, start:, end: r.pos)] }
     return r
   }
   character_escape(r, true)
@@ -733,13 +738,13 @@ pure atom_escape(state: Pattern) -> Pattern {
 
 pure disjunction(state: Pattern, in_group: Bool) -> Pattern {
   var r = state
-  var collected = []
+  var collected = ","
   loop {
-    r.scopes += [[]]
+    r.scopes += [","]
     r = alternative(r, in_group)
     let last = r.scopes.len() - 1
-    for name in r.scopes[last] {
-      if name not in collected { collected += [name] }
+    for name in r.scopes[last].split(",") {
+      if name != "" and !has_name(collected, name) { collected += f"{name}," }
     }
     r.scopes = r.scopes[0..last]
     break when cur(r) != 124 or r.unknown
@@ -748,10 +753,10 @@ pure disjunction(state: Pattern, in_group: Bool) -> Pattern {
   if in_group and !r.scopes.is_empty() {
     let last = r.scopes.len() - 1
     var parent = r.scopes[last]
-    for name in collected {
-      if name not in parent { parent += [name] }
+    for name in collected.split(",") {
+      if name != "" and !has_name(parent, name) { parent += f"{name}," }
     }
-    r.scopes = [@r.scopes[0..last], parent]
+    r.scopes[last] = parent
   }
   r
 }
@@ -759,7 +764,7 @@ pure disjunction(state: Pattern, in_group: Bool) -> Pattern {
 pure body_problems(state: Pattern) -> Pattern {
   var r = disjunction(state, false)
   for reference in r.references {
-    if reference.name not in r.specifiers {
+    if !has_name(r.specifiers, reference.name) {
       r = fail(r, "TS1532", reference.start, reference.end - reference.start, reference.name)
     }
   }
@@ -803,7 +808,7 @@ export pure validate(source: Str, start: Int, end: Int) -> Verdict {
   body_end -= 1
   var r = Pattern(
     text: source, pos: start + 1, end: body_end, unicode: false, sets: false, named: names_groups(source, start + 1, body_end),
-    groups: 0, specifiers: [], scopes: [], references: [], backreferences: [], problems: [], unknown: false,
+    groups: 0, specifiers: ",", scopes: [], references: [], backreferences: [], problems: [], unknown: false,
     digits: "", value: 0, matched: false, modifiers: "",
   )
   var seen = ""

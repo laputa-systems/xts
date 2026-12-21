@@ -104,6 +104,14 @@ for row in [
 ## Regular expressions found in the stuff, voxl and xts sources print unchanged and draw no diagnostic from Microsoft 7.1.2.
 for literal in [
   "/^#/",
+  "/a b/",
+  "/[a ]/",
+  "/\\u{0000041}/u",
+  "/\\u{0010FFFF}/u",
+  "/[\\u{00000041}]/u",
+  "/\\u{0000000000000000041}/u",
+  "/[\\u{0000000000000000000000000000041}-\\u{5a}]/u",
+  "/\\u{10FFFF}/u",
   "/^([\\w.]+Exception|[\\w.]+Error):\\s*(.+)/",
   "/--ui-line:/u",
   "/\\/choose-many\\?projects=alpha&projects=gamma$/u",
@@ -159,6 +167,8 @@ for row in [
   Rejection(source: "export const r = /\\x/u;", code: "TS1125", column: 21),
   Rejection(source: "export const r = /\\u{41/u;", code: "TS1126", column: 24),
   Rejection(source: "export const r = /\\u{110000}/u;", code: "TS1198", column: 22),
+  Rejection(source: "export const r = /\\u{00110000}/u;", code: "TS1198", column: 22),
+  Rejection(source: "export const r = /\\u{FFFFFFFFFFFFFFFFFFFF}/u;", code: "TS1198", column: 22),
   Rejection(source: "export const r = /\\00/;", code: "TS1487", column: 19),
   Rejection(source: "export const r = /\\00/u;", code: "TS1487", column: 19),
   Rejection(source: "export const r = /(?x:a)/;", code: "TS1499", column: 21),
@@ -253,5 +263,14 @@ for text in ["export const r = /a/g", "declare const s: string\nexport const x =
     assert result.diagnostics[0].category == .Unsupported, text
   }
 }
+
+## Patterns with thousands of named groups and references parse in linear time.
+var groups = ""
+var references = ""
+for index in range(1500) {
+  groups += f"(?<n{index}>a)"
+  references += f"\\k<n{index}>"
+}
+assert emitted(f"export const r = /{groups}{references}/;") == f"export const r = /{groups}{references}/;"
 
 print "regex tests passed"
