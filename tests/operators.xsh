@@ -278,10 +278,19 @@ for form in [
   ["return (a || b as any).x", "return (a || b).x;"], ["return a || (b && c as any)", "return a || (b && c);"], ["return (a ?? b as any) || c", "return (a ?? b) || c;"],
   ["return !(a as any)", "return !a;"], ["return !(a || b as any)", "return !(a || b);"], ["return 3 * (a * 2 as number)", "return 3 * a * 2;"],
   ["return (a + b as any) + c", "return a + b + c;"], ["return (a = b as any)", "return (a = b);"], ["return (a ? b : c as any).d", "return (a ? b : c).d;"],
-  ["return ((a + b as any) as any) * 2", "return (a + b) * 2;"], ["return ({} as any).x", "return {}.x;"], ["return -(-a as number)", "return - -a;"], ["return +(+a as number)", "return + +a;"], ["return -(--a as number)", "return - --a;"], ["return () => ({} as any)", "return () => ({});"], ["return (a! as any).b", "return a.b;"], ["return (a!).b", "return (a).b;"],
+  ["return ((a + b as any) as any) * 2", "return (a + b) * 2;"], ["return ({} as any).x", "return {}.x;"], ["return -(+a as number)", "return -+a;"], ["return - -a", "return - -a;"],
+  ["return (a?.b as any).c", "return (a?.b).c;"], ["return (a?.b as any)()", "return (a?.b)();"], ["return (a?.b as any)[c]", "return (a?.b)[c];"], ["return (a?.() as any).c", "return (a?.()).c;"],
+  ["return (a?.[b] as any).c", "return (a?.[b]).c;"], ["return (a?.b as any)?.c", "return a?.b?.c;"], ["return new (a?.b as any)()", "return new (a?.b)();"], ["return (a.b?.c() as any).d", "return (a.b?.c()).d;"],
+  ["return new (a.b() as any).c()", "return new (a.b().c)();"], ["return new (a() as any).c()", "return new (a().c)();"], ["return new (a.b as any).c()", "return new a.b.c();"],
+  ["return 1_0 .toString()", "return 1_0..toString();"], ["return (1 as any).toString()", "return 1..toString();"], ["return 1_5.5.toString()", "return 1_5.5.toString();"],
+  ["const { x, y, } = a; return x", "const { x, y, } = a; return x;"], ["const [x, y,] = a; return x", "const [x, y,] = a; return x;"], ["const [x, , y,] = a; return x", "const [x, , y,] = a; return x;"], ["const { x, y } = a; return x", "const { x, y } = a; return x;"], ["return () => ({} as any)", "return () => ({});"], ["return (a! as any).b", "return a.b;"], ["return (a!).b", "return (a).b;"],
 ] {
   assert parse(shell(form[0])).diagnostics.is_empty(), form[0]
   assert emitted(shell(form[0])) == "export default function host() { " + form[1] + " }", form[0]
+}
+for source in ["return -(-a as number)", "return +(+a as number)", "return -(--a as number)", "return +(++a as number)"] {
+  assert parse(shell(source)).diagnostics.is_empty(), source
+  assert emitted(shell(source)) == "emit error", source
 }
 for form in [
   Unsupported(source: "return a + b as number * 2", construct: "", start: 56, end: 57),

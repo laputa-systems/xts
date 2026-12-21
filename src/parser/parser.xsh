@@ -1566,7 +1566,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         s = expect(s, ",")
       }
     }
-    return ParsedPattern(expect(s, "}"), .ObjectPattern(properties, rest))
+    return ParsedPattern(expect(s, "}"), .ObjectPattern(properties, rest, trailing_comma(s)))
   }
   if state.text == "[" {
     s = expect(s, "[")
@@ -1603,7 +1603,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         s = expect(s, ",")
       }
     }
-    return ParsedPattern(expect(s, "]"), .ArrayPattern(elements, rest))
+    return ParsedPattern(expect(s, "]"), .ArrayPattern(elements, rest, trailing_comma(s)))
   }
   ParsedPattern(binding_name(state), .NamePattern(state.text))
 }

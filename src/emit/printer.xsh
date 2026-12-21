@@ -95,13 +95,13 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
 
 pure pattern_references(pattern: model.Pattern) -> List[Str] {
   collect {
-    if let .ObjectPattern(properties, rest) = pattern {
+    if let .ObjectPattern(properties, rest, _) = pattern {
       for property in properties {
         yield @pattern_references(property.target)
         if let fallback = property.fallback { yield @expression_names(fallback) }
       }
       if let tail = rest { yield @pattern_references(tail) }
-    } else if let .ArrayPattern(elements, rest) = pattern {
+    } else if let .ArrayPattern(elements, rest, _) = pattern {
       for element in elements {
         if let target = element.target { yield @pattern_references(target) }
         if let fallback = element.fallback { yield @expression_names(fallback) }
@@ -259,7 +259,26 @@ pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
   [name for name in referenced if name not in declared]
 }
 
+pure optional_chain(value: model.ValueExpression) -> Bool {
+  return true when value is .OptionalAccess(_, _) or value is .OptionalIndex(_, _) or value is .OptionalCall(_, _)
+  if let .PropertyAccess(receiver, _) = value { return optional_chain(receiver) }
+  if let .Indexed(receiver, _) = value { return optional_chain(receiver) }
+  if let .Apply(callee, _) = value { return optional_chain(callee) }
+  if let .NonNull(inner) = value { return optional_chain(inner) }
+  false
+}
+
+pure decimal_integer(code: Str) -> Bool {
+  return false when code == ""
+  for index in range(code.byte_len()) {
+    let byte = code.byte_at(index) ?? 0
+    return false unless (byte >= 48 and byte <= 57) or byte == 95
+  }
+  true
+}
+
 pure new_needs_parentheses(value: model.ValueExpression) -> Bool {
+  if let core = assertion_inner(value) { return new_needs_parentheses(core) }
   return true when value is .Apply(_, _)
   if let .Construct(_, arguments) = value { return arguments == null }
   if let .PropertyAccess(receiver, _) = value { return new_needs_parentheses(receiver) }
@@ -561,12 +580,11 @@ pure kept_parentheses(core: model.ValueExpression) -> Bool {
   false
 }
 
-pure child_code(value: model.ValueExpression, need: Int) -> Result[Str, Failure] {
-  if let .NonNull(inner) = value { return child_code(inner, need) }
+pure child_code(value: model.ValueExpression, need: Int, chain: Bool = false) -> Result[Str, Failure] {
+  if let .NonNull(inner) = value { return child_code(inner, need, chain) }
   if let core = assertion_inner(value) {
-    return Err(Unsupported) when need >= 18 and core is .Scalar(_)
     let code = expression_code(core)?
-    return Ok(if kept_parentheses(core) or value_level(core) < need { "(" + code + ")" } else { code })
+    return Ok(if kept_parentheses(core) or value_level(core) < need or (need >= 18 and !chain and optional_chain(core)) { "(" + code + ")" } else { code })
   }
   expression_code(value)
 }
@@ -605,6 +623,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
       model.VoidOperator => "void "
     }
     let operand = child_code(input, 15)?
+    return Err(Unsupported) when operand.starts_with(token) and token in ["+", "-"] and assertion_inner(input) != null
     return Ok(token + (if operand.starts_with(token) and token in ["+", "-"] { " " } else { "" }) + operand)
   }
   if let .Sequence(left, right) = value { return Ok(expression_code(left)? + ", " + expression_code(right)?) }
@@ -629,7 +648,10 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
     }
     return Ok(f"{write.receiver}.{write.member} = {assigned}")
   }
-  if let .PropertyAccess(receiver, member) = value { return Ok(child_code(receiver, 18)? + "." + member) }
+  if let .PropertyAccess(receiver, member) = value {
+    let target = child_code(receiver, 18)?
+    return Ok((if decimal_integer(target) { target + "." } else { target }) + "." + member)
+  }
   if let .ParenthesizedValue(inner) = value {
     return child_code(value, 0) when assertion_inner(value) != null
     return Ok("(" + expression_code(inner)? + ")")
@@ -684,7 +706,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
     if let core = assertion_inner(callee) {
       return Err(Unsupported) when core is .Scalar(_)
       target = expression_code(core)?
-      if new_needs_parentheses(core) or kept_parentheses(core) or value_level(core) < 18 { target = "(" + target + ")" }
+      if new_needs_parentheses(core) or kept_parentheses(core) or optional_chain(core) or value_level(core) < 18 { target = "(" + target + ")" }
     } else if new_needs_parentheses(callee) { target = "(" + target + ")" }
     guard let list = arguments else { return Ok("new " + target) }
     return Ok("new " + target + "(" + [expression_code(arg)? for arg in list].join(", ") + ")")
@@ -693,10 +715,10 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .Apply(callee, arguments) = value {
     return Ok(child_code(callee, 18)? + "(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
   }
-  if let .OptionalAccess(receiver, member) = value { return Ok(child_code(receiver, 18)? + "?." + member) }
-  if let .OptionalIndex(receiver, index) = value { return Ok(child_code(receiver, 18)? + "?.[" + expression_code(index)? + "]") }
+  if let .OptionalAccess(receiver, member) = value { return Ok(child_code(receiver, 18, chain: true)? + "?." + member) }
+  if let .OptionalIndex(receiver, index) = value { return Ok(child_code(receiver, 18, chain: true)? + "?.[" + expression_code(index)? + "]") }
   if let .OptionalCall(callee, arguments) = value {
-    return Ok(child_code(callee, 18)? + "?.(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
+    return Ok(child_code(callee, 18, chain: true)? + "?.(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
   }
   if let .SpreadValue(inner) = value { return Ok("..." + expression_code(inner)?) }
   Err(Unsupported)
@@ -704,7 +726,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
 
 pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
   if let .NamePattern(name) = pattern { return Ok(name) }
-  if let .ObjectPattern(properties, rest) = pattern {
+  if let .ObjectPattern(properties, rest, trailing) = pattern {
     let parts = collect {
       for property in properties {
         var text = property.key
@@ -715,9 +737,9 @@ pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
       if let tail = rest { yield "..." + pattern_code(tail)? }
     }
     return Ok("{}") when parts.is_empty()
-    return Ok("{ " + parts.join(", ") + " }")
+    return Ok("{ " + parts.join(", ") + (if trailing { "," } else { "" }) + " }")
   }
-  if let .ArrayPattern(elements, rest) = pattern {
+  if let .ArrayPattern(elements, rest, trailing) = pattern {
     let parts = collect {
       for element in elements {
         var text = ""
@@ -727,8 +749,7 @@ pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
       }
       if let tail = rest { yield "..." + pattern_code(tail)? }
     }
-    let trailing = if rest == null and !elements.is_empty() and elements[-1].target == null { "," } else { "" }
-    return Ok("[" + parts.join(", ") + trailing + "]")
+    return Ok("[" + parts.join(", ") + (if trailing { "," } else { "" }) + "]")
   }
   Err(Unsupported)
 }

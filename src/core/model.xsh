@@ -194,7 +194,7 @@ export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpress
 export type PatternElement = {target: Pattern?, fallback: ValueExpression?}
 
 ## Binding patterns keep names, renames, defaults and rest targets in source order.
-export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?), ArrayPattern(List[PatternElement], Pattern?) }
+export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?, Bool), ArrayPattern(List[PatternElement], Pattern?, Bool) }
 
 ## Parameters bind a pattern. The receiver parameter binds the name this and is erased.
 export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?}
@@ -445,10 +445,10 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
 export pure pattern_names(pattern: Pattern) -> List[Str] {
   if let .NamePattern(name) = pattern { return [name] }
   collect {
-    if let .ObjectPattern(properties, rest) = pattern {
+    if let .ObjectPattern(properties, rest, _) = pattern {
       for property in properties { yield @pattern_names(property.target) }
       if let tail = rest { yield @pattern_names(tail) }
-    } else if let .ArrayPattern(elements, rest) = pattern {
+    } else if let .ArrayPattern(elements, rest, _) = pattern {
       for element in elements {
         if let target = element.target { yield @pattern_names(target) }
       }
