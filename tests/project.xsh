@@ -3,6 +3,50 @@ use src.project.program
 use tests.diagnostic_output
 
 const fixture = p"tests/oracles/relations.ts"
+const roots = """{"compilerOptions":{"noLib":true},"files":["globals.d.ts","main.ts"]}"""
+
+let globals_text = p"tests/globals.d.ts".read_text()?
+var explicit: Map[Str] = {
+  "main.ts": "import { count as n } from './values'; const total: number = n;",
+  "values.ts": "export const count: number = 42;",
+  "tsconfig.json": roots,
+  "globals.d.ts": globals_text,
+  "ambient.d.ts": "this unlisted file must not be checked",
+}
+let clean = program.recheck(explicit, program.empty_snapshot())?
+assert clean.diagnostics.is_empty()
+for invalid in [
+  globals_text.replace("interface RegExp {}", with: ""),
+  globals_text.replace("Array<T>", with: "Array"),
+  globals_text.replace("extends Function", with: "extends Absent"),
+  globals_text.replace("extends Function", with: "extends CallableFunction"),
+  globals_text + "interface Number { item: number } interface Number { item: string }",
+] {
+  var broken = explicit
+  broken["globals.d.ts"] = invalid
+  assert program.compile(broken, .Check).diagnostics[0].category == .Unsupported
+  assert program.recheck(broken, clean.snapshot) is Err(_)
+}
+for invalid in ["[]", "null", "42"] {
+  var broken = explicit
+  broken["tsconfig.json"] = roots.replace("""["globals.d.ts","main.ts"]""", with: invalid)
+  assert program.compile(broken, .Check).diagnostics[0].category == .Unsupported
+}
+p".work/tmp".mkdir()
+let disk = fs.tempdir_in(p".work/tmp")?
+for {key, value} in explicit { disk.write(fp"{key}".require()?, value) }
+let base = disk.host_path()?
+assert program.directory(base, .Check)?.diagnostics.is_empty()
+disk.symlink(target: p"globals.d.ts", path: p"linked.d.ts")
+for invalid in ["linked.d.ts", "missing.d.ts", "../outside.d.ts", "nested/../globals.d.ts"] {
+  disk.write(p"tsconfig.json", roots.replace("globals.d.ts", with: invalid))
+  assert program.directory(base, .Check)?.diagnostics[0].category == .Unsupported
+}
+disk.write(p"tsconfig.json", roots.replace("main.ts", with: "other.ts"))
+disk.write(p"other.ts", "const v: number = 'wrong';")
+assert program.directory(base, .Check)?.diagnostics[0].category == .Unsupported
+disk.write(p"tsconfig.json", roots.replace("\"main.ts\"", with: "\"main.ts\",\"other.ts\""))
+assert program.directory(base, .Check)?.diagnostics[0].category == .Unsupported
 
 var files: Map[Str] = {
   name: fp"tests/project/{name}".read_text()?

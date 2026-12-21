@@ -4,7 +4,7 @@ const config = """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}
 const implicit_config = """{"compilerOptions":{"noLib":true},"files":["main.ts","nested/other.ts"]}"""
 assert resolver.project_roots(config) == []
 assert resolver.project_roots(implicit_config) == ["main.ts", "nested/other.ts"]
-assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"files":[]}""") == []
+assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"files":[]}""") == null
 assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"files":[42]}""") == null
 assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"files":null}""") == null
 assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"files":[],"files":[]}""") == null

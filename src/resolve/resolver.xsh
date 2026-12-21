@@ -197,6 +197,7 @@ pure project_config(text: Str) -> ProjectConfig? {
   var roots = []
   if "files" in fields {
     guard let files = (fields.get("files") ?? null).require(List[Str]) else { return null }
+    return null when files.is_empty()
     roots = files
   }
   ProjectConfig(mode:, roots:)

@@ -3,6 +3,7 @@ use src.build.linker
 use src.build.modules
 use src.checker.checker
 use src.checker.edits
+use src.checker.globals
 use src.core.model
 use src.emit.printer
 use src.parser.parser
@@ -44,6 +45,34 @@ export pure checks(operation: Operation) -> Bool {
   operation in [Check, CheckedEmit, CheckedBundle]
 }
 
+# Ancestor declarations must remain beneath the caller's working directory.
+# Absolute project roots support local declarations only.
+proc root_declaration(root: Path, name: Str) -> Path? {
+  let pieces = name.split("/")
+  let leaf = pieces[-1]
+  return null unless rx"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.d\.ts$".matches(leaf)
+  let levels = pieces.len() - 1
+  for part in pieces[..levels] {
+    return null unless part == ".."
+  }
+  var folder = f"{root}"
+  if levels > 0 {
+    return null when folder.starts_with("/")
+    let segments = folder.split("/")
+    return null when levels > segments.len()
+    var prefix = "."
+    for part in segments {
+      return null when part in ["", ".", ".."]
+      prefix += "/" + part
+      return null when fp"{prefix}".is_symlink()
+    }
+    folder = [".", @segments[..segments.len() - levels]].join("/")
+  }
+  let path = fp"{folder}/{leaf}"
+  return null when ! path.exists() or path.is_symlink() or ! path.is_file()
+  path
+}
+
 ## Read reachable siblings for checked and linked operations. Standalone emit covers the directory.
 export proc directory(root: Path, operation: Operation) [fs, error] -> Result[ResultSet, Error] {
   var files: Map[Str] = {}
@@ -58,12 +87,30 @@ export proc directory(root: Path, operation: Operation) [fs, error] -> Result[Re
     }
     return compile(files, operation)
   }
-  for name in ["main.ts", "ambient.d.ts", "tsconfig.json"] {
-    continue when name == "ambient.d.ts" and ! checks(operation)
+  for name in ["main.ts", "tsconfig.json"] {
     let input = fp"{root}/{name}"
     if input.exists() and ! input.is_symlink() and input.is_file() { files[name] = input.read_text()? }
   }
   return compile(files, operation) unless "main.ts" in files
+  if checks(operation) {
+    let start = model.Span(start: 0, end: 0)
+    let roots = if "tsconfig.json" in files { resolver.project_roots(files["tsconfig.json"]) } else { [] }
+    if roots == null {
+      return problem(model.FileId(0), start, "unsupported", "Unsupported project configuration")
+    }
+    if roots.is_empty() {
+      let ambient = root_declaration(root, "ambient.d.ts")
+      if ambient != null { files["ambient.d.ts"] = ambient.read_text()? }
+    }
+    for name in roots {
+      continue when name == "main.ts"
+      let path = root_declaration(root, name)
+      if path == null {
+        return problem(model.FileId(0), start, "unsupported", "Expected a regular declaration root")
+      }
+      files[name] = path.read_text()?
+    }
+  }
   var snapshot = resolver.Snapshot(files, files.keys())
   var graph = begin(files)
   while graph.cursor < graph.sources.len() {
@@ -181,7 +228,30 @@ pure dependencies(graph: Graph) -> Result[Map[model.Parsed], ResultSet] {
   Ok(libraries)
 }
 
-pure declarations(files: Map[Str], index: Int, required: Bool, prior: List[model.Parsed]) -> Result[model.Parsed, ResultSet] {
+pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[model.Parsed]) -> Result[model.Parsed, ResultSet] {
+  let index = graph.sources.len()
+  let start = model.Span(start: 0, end: 0)
+  if "tsconfig.json" in files {
+    let roots = resolver.project_roots(files["tsconfig.json"])
+    if roots == null { return Err(problem(model.FileId(0), start, "unsupported", "Unsupported project configuration")) }
+    if ! roots.is_empty() {
+      return Err(problem(model.FileId(0), start, "unsupported", "Expected main.ts in project roots")) unless "main.ts" in roots
+      var environment: List[model.Parsed] = []
+      for name in roots {
+        continue when name == "main.ts"
+        if ! name.ends_with(".d.ts") or name not in files {
+          return Err(problem(model.FileId(0), start, "unsupported", "Unsupported or absent declaration root"))
+        }
+        let item = parse(files, index + environment.len() + 1, name)
+        return Err(failed(item.diagnostics)) unless item.diagnostics.is_empty()
+        environment += [item]
+      }
+      if ! globals.supported(environment, graph.sources[0]) {
+        return Err(problem(model.FileId(0), start, "unsupported", "Unsupported global interface environment"))
+      }
+      return Ok(parse({}, index, "ambient.d.ts"))
+    }
+  }
   if "ambient.d.ts" not in files and required {
     return Err(problem(model.FileId(index:), model.Span(start: 0, end: 0), "TS6053", "File 'ambient.d.ts' not found."))
   }
@@ -205,7 +275,7 @@ export type Update = {snapshot: Snapshot, diagnostics: List[model.Diagnostic], h
 export pure recheck(files: Map[Str], previous: Snapshot) -> Result[Update, ResultSet] {
   let graph = load(files, .Check, previous.sources)?
   let libraries = dependencies(graph)?
-  let ambient = declarations(files, graph.sources.len(), ! libraries.is_empty(), previous.sources)?
+  let ambient = declarations(files, graph, ! libraries.is_empty(), previous.sources)?
   let checked = checker.recheck(graph.sources[0], libraries, ambient, previous.relations)
   for item in checked.diagnostics {
     return Err(failed(checked.diagnostics)) when item.category == .Unsupported
@@ -235,7 +305,7 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation) -> ResultSet {
     }
   }
   if checks(operation) {
-    match declarations(files, sources.len(), ! libraries.is_empty(), []) {
+    match declarations(files, graph, ! libraries.is_empty(), []) {
       Err(result) => return result
       Ok(ambient) => {
         let diagnostics = checker.check(entry, libraries, ambient)
