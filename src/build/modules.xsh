@@ -32,8 +32,8 @@ pure module_index(graph: List[GraphModule], name: Str) -> Int {
 
 type Lookup = {index: Int, name: Str, exported: Bool}
 
-pure binding(graph: List[GraphModule], start: Int, name: Str) -> Str? {
-  var pending = [Lookup(index: start, name:, exported: false)]
+pure binding(graph: List[GraphModule], start: Int, name: Str, exported = false) -> Str? {
+  var pending = [Lookup(index: start, name:, exported:)]
   var cursor = 0
   var seen: Set[Str] = set.empty()
   var resolved = null
@@ -76,6 +76,37 @@ pure binding(graph: List[GraphModule], start: Int, name: Str) -> Str? {
     }
   }
   resolved
+}
+
+# Enumerate only star edges. Resolve each candidate from the entry so explicit
+# bindings shadow stars at every level and diamonds compare binding identity.
+pure entry_exports(graph: List[GraphModule], root: Int) -> LinkResult {
+  var pending = [root]
+  var cursor = 0
+  var names: Set[Str] = set.empty()
+  var code = ""
+  while cursor < pending.len() {
+    let index = pending[cursor]
+    cursor += 1
+    for item in graph[index].exports {
+      continue when item.name in names or (index != root and item.name == "default")
+      names = names.add(item.name)
+      guard let symbol = binding(graph, root, item.name, exported: true) else {
+        # Imports and explicit re-exports have already been validated. Only
+        # ambiguous star candidates can be omitted from the namespace.
+        return LinkResult(Invalid, "") when index == root
+        continue
+      }
+      code += "export { " + symbol + " as " + item.name + " };\n"
+    }
+    for star in graph[index].stars {
+      let target = module_index(graph, star)
+      return LinkResult(Invalid, "") when target < 0
+      if target not in pending { pending += [target] }
+    }
+  }
+  if code == "" and !graph[root].stars.is_empty() { code = "export {};\n" }
+  LinkResult(Linked, code)
 }
 
 type Frame = {index: Int, next: Int}
@@ -259,12 +290,9 @@ pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edg
   if !files.is_empty() {
     let result = effects(graph, files, edges, setters)
     return result unless result.status == .Linked
-    code += result.code
-    for item in graph[root].exports {
-      guard let symbol = binding(graph, root, item.local) else { return LinkResult(Invalid, "") }
-      code += "export { " + symbol + " as " + item.name + " };\n"
-    }
-    return LinkResult(Linked, code)
+    let exports = entry_exports(graph, root)
+    return exports unless exports.status == .Linked
+    return LinkResult(Linked, code + result.code + exports.code)
   }
   for name in graph[root].prints {
     guard let resolved = binding(graph, root, name) else { return LinkResult(Invalid, "") }
@@ -309,7 +337,7 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
         module.values += [Value(stmt.name, .Setter(setter))]
         module.exports += [Export(name: stmt.name, local: stmt.name)]
       } else if stmt.kind == .ExportAll {
-        return LinkResult(Unsupported, "") when name == entry or stmt.name != ""
+        return LinkResult(Unsupported, "") when stmt.name != ""
         guard let target = edges.get(edge_key(name, stmt.specifier)) else { return LinkResult(Invalid, "") }
         module.stars += [target]
       } else if stmt.kind is .Import(_) or stmt.kind == .Reexport {

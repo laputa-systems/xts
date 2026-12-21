@@ -166,7 +166,7 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       if operation != .Bundle and (stmt.kind == .ModuleMarker or stmt.kind == .SideEffectImport) {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Unsupported module evaluation"))
       }
-      if stmt.kind == .ExportAll and (operation != .Bundle or file.source.name == "main.ts" or stmt.name != "") {
+      if stmt.kind == .ExportAll and (operation != .Bundle or stmt.name != "") {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Star export linking is unsupported"))
       }
       if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .SideEffectImport { graph.integers = true }

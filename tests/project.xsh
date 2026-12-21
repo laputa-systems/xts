@@ -276,6 +276,24 @@ stars["barrel.ts"] = "export * from './barrel';"
 assert program.compile(stars, .Bundle) == ambiguous
 stars["barrel.ts"] = "export * as answer from './origin';"
 assert program.compile(stars, .Bundle).diagnostics[0].category == .Unsupported
+var public_stars: Map[Str] = {
+  "main.ts": "export * from './left'; export * from './right'; print(3);",
+  "left.ts": "export * from './main'; export * from './shared'; export const clash = 10; print(1);",
+  "right.ts": "export * from './shared'; export const clash = 20; print(2);",
+  "shared.ts": "export let value = 1; export function update() { value += 2; } print(value);",
+  "tsconfig.json": p"tests/project/tsconfig.json".read_text()?,
+}
+let star_dir = fs.tempdir_in(p".work/tmp")?
+for {key, value} in public_stars { star_dir.write(fp"{key}".require()?, value) }
+let star_bundle = program.compile(public_stars, .Bundle)
+assert star_bundle.diagnostics.is_empty()
+assert program.directory(star_dir.host_path()?, .Bundle)? == star_bundle
+assert star_bundle.bundle == "const m1_0 = 10;\nconst m2_0 = 20;\nlet m3_0 = 1;\nfunction m3_1() { m3_0 += 2; }\nprint(m3_0);\nprint(1);\nprint(2);\nprint(3);\nexport { m3_0 as value };\nexport { m3_1 as update };\n"
+assert program.compile(public_stars, .CheckedBundle).diagnostics[0].category == .Unsupported
+public_stars["main.ts"] += "export const clash = 30;"
+let explicit_entry = program.compile(public_stars, .Bundle)
+assert explicit_entry.diagnostics.is_empty()
+assert explicit_entry.bundle.ends_with("export { m0_0 as clash };\nexport { m3_0 as value };\nexport { m3_1 as update };\n")
 var captures: Map[Str] = {
   "main.ts": "import { live } from './bridge'; import { increment } from './state'; const before: number = live; increment(); const after: number = live; print(before); print(after);",
   "bridge.ts": "export { value as live } from './state'; print(2);",
