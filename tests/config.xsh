@@ -4,7 +4,7 @@ use src.resolve.resolver
 
 type Row = {text: Str, expected: Str}
 
-# TypeScript 7.1.2 adds TS5095, or reports an unknown option, where these read.
+# TypeScript 7.1.2 adds TS5095, reports an unknown option or reads another file, or accepts options this table does not list.
 const unreproduced = [
   "{\"compilerOptions\":{\"module\":\"AMD\",\"alwaysStrict\":false,\"esModuleInterop\":false,\"allowSyntheticDefaultImports\":false,\"moduleResolution\":\"classic\"}}",
   "{\"compilerOptions\":{\"module\":\"System\"}}",
@@ -13,7 +13,18 @@ const unreproduced = [
   "{\"compilerOptions\":{\"baseUrl\":\".\"}}",
   "{\"compilerOptions\":{\"target\":\"es5\",\"target\":\"es2020\"}}",
   "{\"compilerOptions\":",
+  "{\"extends\":\"./base.json\",\"files\":[\"a.ts\"]}",
+  "{\"compilerOptions\":{\"lib\":[\"es2020\"]},\"files\":[\"a.ts\"]}",
+  "{\"compilerOptions\":{\"types\":[]},\"files\":[\"a.ts\"]}",
+  "{\"references\":[],\"files\":[\"a.ts\"]}",
+  "{\"files\":[\"a.ts\"],\"bogus\":1}",
+  "{\"compilerOptions\":{\"strict\":1}}",
+  "{\"compilerOptions\":[]}",
+  "{\"compilerOptions\":{\"module\":\"node18\"}}",
+  "{\"compilerOptions\":{\"outFile\":false}}",
 ]
+
+const unreproduced_text = ["TS5095", "TS5109", "TS5110", "TS6046", "TS5024", "TS5023", "TS5025", "TS5069", "TS18002", "TS5083", "TS6053", "=AMD", "=Classic"]
 
 pure render(text: Str) -> Str? {
   guard let removed = resolver.removed_options(text) else { return null }
@@ -46,6 +57,29 @@ for row in rows {
 for text in unreproduced {
   assert render(text) == null
 }
+
+# Each row is a tsconfig.json and Microsoft 7.1.2's output for it. A row with a diagnostic other than TS5102 or TS5108, or one the matrix leaves unreproduced, reads as null.
+pure reproduced(expected: Str) -> Bool {
+  for marker in unreproduced_text {
+    return false when marker in expected
+  }
+  true
+}
+
+var matrix = 0
+for line in fp"tests/config-matrix.tsv".lines()? {
+  continue when line == ""
+  let cells = line.split("\t")
+  let expected = cells[1].replace("\\n", with: "\n")
+  if reproduced(expected) {
+    assert render(cells[0]) == expected
+  } else {
+    assert render(cells[0]) == null
+  }
+  matrix += 1
+}
+
+assert matrix > 800
 
 # An absent compilerOptions section reports nothing.
 assert render("{}") == ""

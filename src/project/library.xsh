@@ -18,16 +18,26 @@ pure unsupported(file: model.FileId, message: Str) -> Outcome {
   failed([model.Diagnostic(category: .Unsupported, code: "unsupported", message:, file:, span: model.Span(start: 0, end: 0))])
 }
 
-## Each name is a project-relative .ts path. Declaration files and other extensions are Unsupported.
+## A project-relative path stays inside its root: it is not absolute and has no . or .. segment.
+export pure contained(name: Str) -> Bool {
+  return false when name == "" or name.starts_with("/") or "\\" in name
+  for segment in name.split("/") {
+    return false when segment in [".", ".."]
+  }
+  true
+}
+
+## Each name is a project-relative .ts path that is a module. Declaration files, scripts and other extensions are Unsupported.
 export pure transpile(files: Map[Str], names: List[Str]) -> Outcome {
   var named: Map[model.Parsed] = {}
   for index in range(names.len()) {
     let name = names[index]
-    return unsupported(model.FileId(index:), "Expected a TypeScript source") when !name.ends_with(".ts") or name.ends_with(".d.ts") or name not in files
+    return unsupported(model.FileId(index:), "Expected a TypeScript source inside the project") when !contained(name) or !name.ends_with(".ts") or name.ends_with(".d.ts") or name not in files
     named[name] = parser.parse(model.Source(id: model.FileId(index:), name:, text: files.get(name) ?? ""))
   }
   for name in names {
     return failed(named[name].diagnostics) unless named[name].diagnostics.is_empty()
+    return unsupported(named[name].source.id, "A script is not a library module") unless printer.has_module_syntax(named[name])
   }
   let project = exports.Project(sources: named)
   let units: List[Emitted] = collect {

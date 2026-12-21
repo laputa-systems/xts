@@ -7,6 +7,7 @@ use src.resolve.resolver
 proc source_files(root: Path, names: List[Str]) [fs, error, process] -> Result[Map[Str], Error] {
   var files: Map[Str] = {}
   for name in names {
+    exit 2 unless library.contained(name)
     let input = fp"{root}/{name}"
     exit 2 unless input.exists() and ! input.is_symlink() and input.is_file()
     files[name] = input.read_text()?
@@ -33,6 +34,10 @@ if args.len() == 2 and args[0] == "config" {
     guard let point = locations.locate(text, model.Span(start: item.start, end: item.end), previous) else { exit 3 }
     print f"{path}({point.line + 1},{point.column + 1}): error {item.code}: {item.message}"
     previous = point
+  }
+  for name in resolver.listed_files(text) {
+    let listed = fp"{path.parent()}/{name}"
+    exit 2 unless listed.exists() and listed.is_file()
   }
   exit 2 unless removed.is_empty()
   exit 0

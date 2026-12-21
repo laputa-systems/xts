@@ -4443,5 +4443,5 @@ export pure parse(source: model.Source) -> model.Parsed {
     diagnostics = [earliest]
   }
   if !diagnostics.is_empty() { statements = [] }
-  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks)
+  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks, escaped_names: s.escaped_names)
 }

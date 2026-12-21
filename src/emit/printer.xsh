@@ -583,6 +583,7 @@ pure kept_parentheses(core: model.ValueExpression) -> Bool {
 pure child_code(value: model.ValueExpression, need: Int, chain: Bool = false) -> Result[Str, Failure] {
   if let .NonNull(inner) = value { return child_code(inner, need, chain) }
   if let core = assertion_inner(value) {
+    return Err(Unsupported) when core is .FunctionExpression(_)
     let code = expression_code(core)?
     return Ok(if kept_parentheses(core) or value_level(core) < need or (need >= 18 and !chain and optional_chain(core)) { "(" + code + ")" } else { code })
   }
@@ -592,6 +593,7 @@ pure child_code(value: model.ValueExpression, need: Int, chain: Bool = false) ->
 pure operand_code(value: model.ValueExpression, operator: model.BinaryOperator, left_side: Bool) -> Result[Str, Failure] {
   if let .NonNull(inner) = value { return operand_code(inner, operator, left_side) }
   if let core = assertion_inner(value) {
+    return Err(Unsupported) when core is .FunctionExpression(_)
     let code = expression_code(core)?
     return Ok("(" + code + ")") when kept_parentheses(core)
     let own = binary_level(operator)
@@ -981,7 +983,8 @@ pure word_at(text: Str, at: Int, word: List[Int]) -> Bool {
   true
 }
 
-pure has_module_syntax(file: model.Parsed) -> Bool {
+## A file is a module when it has an import or an export statement, and otherwise a script.
+export pure has_module_syntax(file: model.Parsed) -> Bool {
   let text = file.source.text
   for stmt in file.statements {
     let next = text.byte_at(stmt.span.start + 6) ?? -1
@@ -1097,6 +1100,7 @@ export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}) -> R
   var mapped_line = 0
   var mapped_column = 0
   return Err(ParseErrors) when ! file.diagnostics.is_empty()
+  return Err(Unsupported) when file.escaped_names and !file.source.name.ends_with(".d.ts")
   return Err(Unsupported) when [stmt for stmt in file.statements if stmt.kind == .AmbientGlobal] != [] and !has_module_syntax(file)
   var overload = null
   var module_seen = false

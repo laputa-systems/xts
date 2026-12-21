@@ -5,6 +5,11 @@ export enum ResolutionStatus { Found, Missing, Unsupported }
 ## Active import or require conditions, optionally including TypeScript types.
 export enum ResolutionMode { Import, Require, TypesImport, TypesRequire }
 
+const boolean_options = ["strict", "noEmit", "skipLibCheck", "declaration", "noUncheckedIndexedAccess", "noImplicitAny", "esModuleInterop", "allowSyntheticDefaultImports", "alwaysStrict", "downlevelIteration"]
+const config_targets = ["es5", "es6", "es2015", "es2016", "es2017", "es2018", "es2019", "es2020", "es2021", "es2022", "es2023", "es2024", "es2025", "es2026", "esnext"]
+const config_modules = ["commonjs", "es6", "es2015", "es2020", "es2022", "esnext", "node16", "nodenext", "preserve"]
+const config_resolutions = ["bundler", "node", "node10", "node16", "nodenext"]
+
 ## Resolved path and ordered candidate probes.
 export type Resolution = {name: Str, trace: List[Str], status: ResolutionStatus}
 
@@ -239,75 +244,90 @@ pure members(text: Str, object: Span) -> List[Entry] {
   found
 }
 
-pure canonical_name(option: Str) -> Str {
-  match option {
-    "downleveliteration" => "downlevelIteration"
-    "outfile" => "outFile"
-    "alwaysstrict" => "alwaysStrict"
-    "esmoduleinterop" => "esModuleInterop"
-    "allowsyntheticdefaultimports" => "allowSyntheticDefaultImports"
-    "moduleresolution" => "moduleResolution"
-    "baseurl" => "baseUrl"
-    "target" => "target"
-    "module" => "module"
-    else => option
-  }
-}
-
 pure removed_message(option: Str, value: Str) -> Str {
-  let name = canonical_name(option)
-  return f"Option '{name}' has been removed. Please remove it from your configuration." when value == ""
-  f"Option '{name}={value}' has been removed. Please remove it from your configuration."
+  return f"Option '{option}' has been removed. Please remove it from your configuration." when value == ""
+  f"Option '{option}={value}' has been removed. Please remove it from your configuration."
 }
 
 # The value a removed setting is reported with, an empty string when the option is removed whatever its value, and null when the setting remains valid.
 pure removed_setting(option: Str, value: Any) -> Str? {
-  return "" when option == "downleveliteration"
-  if option == "outfile" {
-    guard let path = value.require(Str) else { return null }
-    return if path == "" { null } else { "" }
-  }
-  if option in ["alwaysstrict", "esmoduleinterop", "allowsyntheticdefaultimports"] {
+  return "" when option in ["downlevelIteration", "outFile"]
+  if option in ["alwaysStrict", "esModuleInterop", "allowSyntheticDefaultImports"] {
     guard let flag = value.require(Bool) else { return null }
     return if flag { null } else { "false" }
   }
   guard let choice = value.require(Str) else { return null }
   let lowered = choice.lower()
   return "ES5" when option == "target" and lowered == "es5"
-  return "node10" when option == "moduleresolution" and lowered in ["node", "node10"]
+  return "node10" when option == "moduleResolution" and lowered in ["node", "node10"]
   null
 }
 
-# tsc adds TS5095 to the removed module kinds and the removed classic resolution, and reports an option name written in another case as unknown. Neither is reproduced.
-pure unreproduced(name: Str, value: Any) -> Bool {
-  let option = name.lower()
-  return true when option == "baseurl"
-  return true when option in ["target", "module", "moduleresolution", "downleveliteration", "outfile", "alwaysstrict", "esmoduleinterop", "allowsyntheticdefaultimports"] and name != canonical_name(option)
+pure known_value(option: Str, value: Any) -> Bool {
+  return value.require(Bool) is Ok(_) when option in boolean_options
+  return value.require(Str) is Ok(_) when option == "outFile"
   guard let choice = value.require(Str) else { return false }
   let lowered = choice.lower()
-  (option == "module" and lowered in ["amd", "system", "umd"]) or (option == "moduleresolution" and lowered == "classic")
+  return lowered in config_targets when option == "target"
+  return lowered in config_modules when option == "module"
+  option == "moduleResolution" and lowered in config_resolutions
 }
 
-## The removed options TypeScript 7.1 reports at the configuration, in source order. Null when the text is not a configuration this reads: duplicate option names, the removed baseUrl (its diagnostic carries a suggestion), removed option names in another case, and the removed module kinds and classic resolution, where tsc adds TS5095. Unknown option names (TS5023, TS5025) are not reported.
+pure chosen(options: Map[Any], option: Str) -> Str {
+  guard let value = (options.get(option) ?? null).require(Str) else { return "" }
+  value.lower()
+}
+
+# tsc adds TS5095, TS5109 or TS5110 where a Node16 or NodeNext resolution and its module disagree. Those are not reproduced.
+pure consistent(options: Map[Any]) -> Bool {
+  let module = chosen(options, "module")
+  let resolution = chosen(options, "moduleResolution")
+  return module in ["node16", "nodenext"] when resolution in ["node16", "nodenext"]
+  !(module in ["node16", "nodenext"] and resolution == "bundler")
+}
+
+## The removed options TypeScript 7.1 reports at the configuration, in source order. Null when the text is not a configuration this reads in full: an option or top-level field outside the table below, a value outside what the table lists for an option, an `extends`, duplicate option names, module and resolution settings that disagree, and the removed module kinds and classic resolution, where tsc adds TS5095. The table is the boolean options strict, noEmit, skipLibCheck, declaration, noUncheckedIndexedAccess, noImplicitAny, the removed boolean options, outFile, and target, module and moduleResolution within the values tsc 7.1.2 accepts; the top-level compileOnSave, files, include and exclude. File lists are not evaluated.
 export pure removed_options(text: Str) -> List[OptionDiagnostic]? {
   let normalized = jsonc(text)
   guard let value = json.decode(normalized) else { return null }
   guard let fields = value.require(Map[Any]) else { return null }
   let root = Span(start: skip_space(normalized, 0), end: normalized.byte_len())
   return null unless unique_fields(normalized, root)
+  for name in fields.keys() {
+    return null when name not in ["compilerOptions", "compileOnSave", "files", "include", "exclude"]
+  }
+  if "compileOnSave" in fields {
+    return null unless (fields.get("compileOnSave") ?? null).require(Bool) is Ok(_)
+  }
+  for list in ["files", "include", "exclude"] {
+    continue unless list in fields
+    guard let names = (fields.get(list) ?? null).require(List[Str]) else { return null }
+    return null when list == "files" and names.is_empty()
+  }
   var found: List[OptionDiagnostic] = []
-  guard let options = (fields.get("compilerOptions") ?? null).require(Map[Any]) else { return found }
+  let section = fields.get("compilerOptions") ?? null
+  return found when section == null
+  guard let options = section.require(Map[Any]) else { return null }
   let option_span = field(normalized, root, "compilerOptions")
   return null unless unique_fields(normalized, option_span)
+  return null unless consistent(options)
   for entry in members(normalized, option_span) {
-    let option = entry.name.lower()
-    return null when unreproduced(entry.name, options.get(entry.name) ?? null)
-    guard let setting = removed_setting(option, options.get(entry.name) ?? null) else { continue }
+    return null unless entry.name in boolean_options or entry.name in ["outFile", "target", "module", "moduleResolution"]
+    let given = options.get(entry.name) ?? null
+    return null unless known_value(entry.name, given)
+    guard let setting = removed_setting(entry.name, given) else { continue }
     let range = if setting == "" { entry.key } else { entry.value }
-    found += [OptionDiagnostic(code: if setting == "" { "TS5102" } else { "TS5108" }, message: removed_message(option, setting), ...range)]
+    found += [OptionDiagnostic(code: if setting == "" { "TS5102" } else { "TS5108" }, message: removed_message(entry.name, setting), ...range)]
   }
 
   found
+}
+
+## The root files a configuration lists, empty when it lists none.
+export pure listed_files(text: Str) -> List[Str] {
+  guard let value = json.decode(jsonc(text)) else { return [] }
+  guard let fields = value.require(Map[Any]) else { return [] }
+  (fields.get("files") ?? null).require(List[Str]) ?? []
 }
 
 ## Return explicit root names for a supported noLib configuration.

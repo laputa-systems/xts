@@ -22,9 +22,20 @@ let upstream = [
   Recorded(name: "test/index_test.ts", sha256: "cc25b9f1d50cf07d0ae99141e592bfe0d1ca7e8a48332bf1870b31ba8e62c43b"),
   Recorded(name: "test/test-types-compilation.ts", sha256: "ea625d6ba9a8bd1b44ab24715bd84745db2a38efec69d3441c1774bd89c67bc8"),
 ]
+let tsc_emit = [
+  Recorded(name: "index.js", sha256: "001281e7e3462f22be374e417f6664bf928ce19b39af18344059371aca6fba26"),
+  Recorded(name: "index_test.js", sha256: "8552ee94dea2da7b9d5013390bee87344a04a40edeb4895e4d2f8996716d766d"),
+  Recorded(name: "test-types-compilation.js", sha256: "64e21725f1e94c8e9ed7d04e4511761bfba558494457af257236477f2f9afbf8"),
+]
 for file in upstream {
   guard hash.sha256(fp"tests/external/mitt/{file.name}")?.hex() == file.sha256 else {
     print f"{file.name}: differs from the recorded mitt 3.0.1 file"
+    exit 1
+  }
+}
+for file in tsc_emit {
+  guard hash.sha256(fp"dev/external/mitt-upstream/tsc-emit/{file.name}")?.hex() == file.sha256 else {
+    print f"{file.name}: differs from the recorded tsc 7.1.2 emit"
     exit 1
   }
 }
@@ -56,11 +67,20 @@ guard bundle.status.ok and built.status.ok and rest.status.ok else {
   print $rest.stdout
   exit 1
 }
-guard fp"{package}/dist/mitt.mjs".read_text()? == fp"{transpiled}/src/index.js".read_text()? and fp"{package}/test/index_test.js".read_text()? == fp"{transpiled}/test/index_test.js".read_text()? else {
-  print "the bundled library or the test emit differs from the independent transpile"
-  exit 1
+let emitted_pairs = [
+  [fp"{package}/dist/mitt.mjs", p"dev/external/mitt-upstream/tsc-emit/index.js"],
+  [fp"{package}/test/index_test.js", p"dev/external/mitt-upstream/tsc-emit/index_test.js"],
+  [fp"{transpiled}/src/index.js", p"dev/external/mitt-upstream/tsc-emit/index.js"],
+  [fp"{transpiled}/test/index_test.js", p"dev/external/mitt-upstream/tsc-emit/index_test.js"],
+  [fp"{transpiled}/test/test-types-compilation.js", p"dev/external/mitt-upstream/tsc-emit/test-types-compilation.js"],
+]
+for pair in emitted_pairs {
+  guard tokens(pair[0].read_text()?) == tokens(pair[1].read_text()?) else {
+    print f"{pair[0]} differs from the recorded tsc 7.1.2 emit {pair[1]} in its tokens"
+    exit 1
+  }
 }
-print "transpile: src/index.ts, test/index_test.ts and test/test-types-compilation.ts emitted; the library bundle is the transpile of its single module"
+print "transpile: src/index.ts, test/index_test.ts and test/test-types-compilation.ts emitted with the tokens of tsc 7.1.2's emit (layout and comments are not compared)"
 
 workspace.write(p"package/package.json", fp"tests/external/mitt/package.json".read_text()?)
 workspace.write(p"package/test/package.json", "{\"type\": \"module\"}\n")
@@ -74,6 +94,12 @@ let hook = fp"{e"PWD"?}/dev/external/mitt-upstream/hook.mjs"
 let mocha = fp"node_modules/mocha/bin/mocha.js"
 let node_run = run.capture --text --timeout=60s sh -c "cd \"$1\" && shift && exec \"$@\"" sh $package $node --import=$hook $mocha --no-config --no-package test/index_test.js
 let bun_run = run.capture --text --timeout=60s sh -c "cd \"$1\" && shift && exec \"$@\"" sh $package $bun test ./test/index_test.js
+
+pure tokens(text: Str) -> Str {
+  let without_blocks = rx"/\*[\s\S]*?\*/".replace(text, with: "")
+  let without_lines = rx"//[^\n]*".replace(without_blocks, with: "")
+  rx"\s+".replace(without_lines, with: "")
+}
 
 pure passed(runtime: Str, report: Str) -> Bool {
   if runtime == "node" { "19 passing" in report and "failing" not in report } else { " 19 pass" in report and " 0 fail" in report }
@@ -93,16 +119,26 @@ guard bun_run.status.ok and passed("bun", bun_run.stderr + bun_run.stdout) else 
 }
 print "tests: 19 upstream mocha tests pass against the XTS emit under Node and Bun"
 
+type Mutation = {from: Str, to: Str}
+
 let library = fp"{package}/dist/mitt.mjs"
 let intact = library.read_text()?
-let corrupted = intact.replace("handlers.push(handler)", with: "handlers.unshift(handler)")
-exit 1 if corrupted == intact
-library.write(corrupted)
-let node_control = run.capture --text --timeout=60s sh -c "cd \"$1\" && shift && exec \"$@\"" sh $package $node --import=$hook $mocha --no-config --no-package test/index_test.js
-let bun_control = run.capture --text --timeout=60s sh -c "cd \"$1\" && shift && exec \"$@\"" sh $package $bun test ./test/index_test.js
-guard !node_control.status.ok and "failing" in node_control.stdout and !bun_control.status.ok and " 0 fail" not in bun_control.stderr + bun_control.stdout else {
-  print "negative control: a corrupted bundle still passed the upstream tests"
-  exit 1
+let mutations = [
+  Mutation(from: "handlers.push(handler)", to: "handlers.unshift(handler)"),
+  Mutation(from: "handlers = all.get('*')", to: "handlers = all.get('')"),
+  Mutation(from: "all.set(type, [handler])", to: "all.set(type, [])"),
+]
+for mutation in mutations {
+  let corrupted = intact.replace(mutation.from, with: mutation.to)
+  exit 1 when corrupted == intact
+  library.write(corrupted)
+  let node_control = run.capture --text --timeout=60s sh -c "cd \"$1\" && shift && exec \"$@\"" sh $package $node --import=$hook $mocha --no-config --no-package test/index_test.js
+  let bun_control = run.capture --text --timeout=60s sh -c "cd \"$1\" && shift && exec \"$@\"" sh $package $bun test ./test/index_test.js
+  guard !node_control.status.ok and "failing" in node_control.stdout and !bun_control.status.ok and " 0 fail" not in bun_control.stderr + bun_control.stdout else {
+    print f"negative control: the bundle with {mutation.from} replaced by {mutation.to} still passed the upstream tests"
+    exit 1
+  }
 }
-print "tests: a corrupted bundle fails the upstream tests under Node and Bun"
+library.write(intact)
+print "tests: three corrupted bundles each fail the upstream tests under Node and Bun"
 workspace.close()
