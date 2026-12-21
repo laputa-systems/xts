@@ -151,6 +151,14 @@ for row in [
   Printed(source: "const f = <T>(x: T): new () => T => null as any;\nexport {};\n", code: "const f = (x) => null;\nexport {};"),
   Printed(source: "function f(x?: number, y = 1) {}\nexport {};\n", code: "function f(x, y = 1) { }\nexport {};"),
   Printed(source: "function f(x?: number, ...y: number[]) {}\nexport {};\n", code: "function f(x, ...y) { }\nexport {};"),
+  Printed(source: "interface I<> {}\nexport {};\n", code: "export {};"),
+  Printed(source: "export interface I<> {}", code: "export {};"),
+  Printed(source: "type A<> = 1;\nexport {};\n", code: "export {};"),
+  Printed(source: "export type A<> = 1;", code: "export {};"),
+  Printed(source: "declare interface I<> {}\nexport {};\n", code: "export {};"),
+  Printed(source: "export declare interface I<> {}", code: "export {};"),
+  Printed(source: "export default interface I<> {}", code: "export {};"),
+  Printed(source: "function g() { interface I<> {} type A<> = 1; return 1; }\nexport {};\n", code: "function g() { return 1; }\nexport {};"),
 ] {
   assert emitted(row.source) == row.code, row.source
 }
@@ -171,6 +179,12 @@ for row in [
   Rejection(source: "function f<const in T>() {}\nexport {};\n", code: "TS1274", column: 18),
   Rejection(source: "type A<const in T> = T;\nexport {};\n", code: "TS1277", column: 8),
   Rejection(source: "function f<>() {}\nexport {};\n", code: "TS1098", column: 11),
+  Rejection(source: "class K { m(a?: number, b: number): void }\nexport {};\n", code: "TS2391", column: 11),
+  Rejection(source: "interface I { <>(): void }\nexport {};\n", code: "TS1098", column: 15),
+  Rejection(source: "interface I { new <>(): I }\nexport {};\n", code: "TS1098", column: 19),
+  Rejection(source: "declare function g<>(): void;\nexport {};\n", code: "TS1098", column: 19),
+  Rejection(source: "class C<> {}\nexport {};\n", code: "TS1098", column: 8),
+  Rejection(source: "class C { m<>() {} }\nexport {};\n", code: "TS1098", column: 12),
   Rejection(source: "class C<out in T> {}\nexport {};\n", code: "TS1029", column: 13),
   Rejection(source: "interface I { m<in T>(): void }\nexport {};\n", code: "TS1274", column: 17),
   Rejection(source: "const o = { m<in T>() {} };\nexport {};\n", code: "TS1274", column: 15),
@@ -259,5 +273,17 @@ for text in [
     assert result.diagnostics[0].category == .Unsupported, text
   }
 }
+
+## An ambient class takes variance modifiers as a class does.
+for text in [
+  "declare class K<in T> {}",
+  "declare class K<out T> { m<const U>(x: U): void }",
+  "export declare class K<in out T> {}",
+] {
+  let ambient = parser.parse(model.Source(id: model.FileId(0), name: "ambient.d.ts", text:))
+  assert ambient.diagnostics.is_empty(), text
+}
+let misordered = parser.parse(model.Source(id: model.FileId(0), name: "ambient.d.ts", text: "declare class K<out in T> {}"))
+assert misordered.diagnostics[0].code == "TS1029", "misordered"
 
 print "generic arrow tests passed"

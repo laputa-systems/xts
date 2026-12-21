@@ -958,13 +958,13 @@ pure signature_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pa
 
 type TypeParameters = {cursor: scanner.Cursor, parameters: List[model.TypeParameter]}
 
-pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, constant = true) -> TypeParameters {
+pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, constant = true, declaration = false) -> TypeParameters {
   var s = state
   let type_parameters = collect {
     if s.text == "<" {
       let opening = s
       s = expect(s, "<")
-      if s.text == ">" { s = postpone(s, opening.start, s.end, "TS1098", "Type parameter list cannot be empty.") }
+      if s.text == ">" and !declaration { s = postpone(s, opening.start, s.end, "TS1098", "Type parameter list cannot be empty.") }
       while s.diagnostics.is_empty() and s.text != ">" {
         var modifiers = []
         while s.kind == .Word and s.text in ["in", "out", "const"] and scanner.scan(s).kind == .Word and ! scanner.scan(s).newline and s.diagnostics.is_empty() {
@@ -2765,7 +2765,7 @@ type ParsedAlias = {cursor: scanner.Cursor, name: Str, declaration: model.AliasD
 pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
   var s = expect(state, "type")
   if s.newline { s = reject(s, false) }
-  let generic = parse_type_parameters(name_token(s), variance: true, constant: false)
+  let generic = parse_type_parameters(name_token(s), variance: true, constant: false, declaration: true)
   let target = signature_type(expect(generic.cursor, "="), 0)
   let declaration = model.AliasDeclaration(exported, generic.parameters, target.target)
   ParsedAlias(cursor: target.cursor, name: s.text, declaration:)
@@ -3171,7 +3171,7 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
     statement = .LocalType(alias.name, alias.declaration)
   } else if s.text == "interface" and scanner.scan(s).kind == .Word and ! scanner.scan(s).newline {
     let name = scanner.scan(s).text
-    let header = parse_type_parameters(name_token(scanner.scan(s)), variance: true, constant: false)
+    let header = parse_type_parameters(name_token(scanner.scan(s)), variance: true, constant: false, declaration: true)
     let parsed = interface_template(header, false)
     s = expect(parsed.cursor, "}")
     if let .TemplateInterface(template) = parsed.kind { statement = .LocalInterface(name, template) }
@@ -3750,7 +3750,7 @@ export pure parse(source: model.Source) -> model.Parsed {
         } else if s.text == "class" and source.name.ends_with(".d.ts") {
           s = expect(s, "class")
           name = s.text
-          let generic = parse_type_parameters(name_token(s))
+          let generic = parse_type_parameters(name_token(s), variance: true)
           let body = class_body(generic.cursor)
           kind = .AmbientClass(model.ClassDeclaration(exported: exporting, type_parameters: generic.parameters, base: body.base, members: body.members))
           s = body.cursor
@@ -3900,7 +3900,7 @@ export pure parse(source: model.Source) -> model.Parsed {
           kind = parsed.kind
           s = parsed.cursor
         } else if s.text == "<" {
-          let header = parse_type_parameters(s, variance: true, constant: false)
+          let header = parse_type_parameters(s, variance: true, constant: false, declaration: true)
           let parameters = header.parameters
           let simple = parameters.len() == 1 and parameters[0].constraint == null and parameters[0].fallback == null and parameters[0].modifiers.is_empty() and header.cursor.text != "extends"
           if simple { annotation = parameters[0].name }
@@ -4246,7 +4246,11 @@ export pure parse(source: model.Source) -> model.Parsed {
     if let conflict = scope_conflict(statements) { s = redeclaration_at(s, conflict.span, conflict.name) }
   }
   var diagnostics = s.diagnostics
-  if diagnostics.is_empty() and !s.deferred.is_empty() { diagnostics = [s.deferred[0]] }
+  if diagnostics.is_empty() and !s.deferred.is_empty() {
+    var earliest = s.deferred[0]
+    for item in s.deferred { if item.span.start < earliest.span.start { earliest = item } }
+    diagnostics = [earliest]
+  }
   if !diagnostics.is_empty() { statements = [] }
   model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks)
 }
