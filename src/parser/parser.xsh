@@ -3458,6 +3458,11 @@ export pure parse(source: model.Source) -> model.Parsed {
           bindings += named
           if more { s = expect(s, "}") }
         }
+        if !exporting {
+          for item in bindings {
+            if item.name in ["eval", "arguments"] { s = reject(s, false) }
+          }
+        }
         var local_export = false
         if exporting and kind != .ModuleMarker and kind != .ExportAll and s.text != "from" {
           local_export = true
