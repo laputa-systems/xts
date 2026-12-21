@@ -38,6 +38,21 @@ pure union_parts(targets: List[model.TypeRef], ids: Map[Int]) -> List[Int] {
   [i for i in [1, 0, 2] if i in parts] + [i for i in parts if i > 2]
 }
 
+pure primitive_union(target: model.SignatureType, ids: Map[Int]) -> List[Int] {
+  if let .UnionType(types) = target {
+    let refs = collect {
+      for t in types {
+        if let .NamedType(path, parameters) = t {
+          return [] unless path.len() == 1 and parameters.is_empty() and path[0] in ["string", "number", "boolean"]
+          yield model.TypeRef(name: path[0], argument: "")
+        } else { return [] }
+      }
+    }
+    return union_parts(refs, ids)
+  }
+  []
+}
+
 pure mismatch(source: Str, target: Str) -> Str {
   f"Type '{source}' is not assignable to type '{target}'."
 }
@@ -70,7 +85,13 @@ pure detail(arena: edits.Arena, source: Int, target: Int) -> Explanation? {
   if let .Union(parts) = nodes[source] {
     for part in parts {
       guard relations.assignable(nodes, part, target) else {
-        guard let cause = detail(arena, part, target) else { return null }
+      var destination = target
+      if let .Union(options) = nodes[target] {
+        if options.len() == 2 and nodes[options[1]] == .Undefined and nodes[part] != .Undefined {
+          destination = options[0]
+        }
+      }
+      guard let cause = detail(arena, part, destination) else { return null }
         return Explanation(code: "TS2322", message: message + "\n  " + cause.message.replace("\n", with: "\n  "))
       }
     }
@@ -108,7 +129,13 @@ pure detail(arena: edits.Arena, source: Int, target: Int) -> Explanation? {
           break
         }
 
-        return null unless changed
+        if ! changed {
+          for name in names { return null when name in actual }
+          let cause = f"Type '{labels[left]}' has no properties in common with type '{labels[right]}'."
+          return Explanation(code: "TS2559", message: cause) when path.is_empty()
+          reason = cause
+          break
+        }
         continue
       }
     }
@@ -196,20 +223,31 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
   for stmt in interfaces {
     if let .AmbientInterface(shape) = stmt.kind {
       var members: Map[Int] = {}
-      var required = false
       let names = collect {
         for element in shape.members {
-          var optional = false
+          if let .TypedProperty(name, optional, target) = element {
+            let parts = primitive_union(target, ids)
+            if optional or parts.is_empty() or name in members {
+              return Err(unsupported(file, stmt.span, "Unsupported member type"))
+            }
+            if parts.len() > 1 {
+              members[name] = nodes.len()
+              nodes += [.Union(parts)]
+              labels += [[labels[i] for i in parts].join(" | ")]
+            } else { members[name] = parts[0] }
+            yield name
+            continue
+          }
           let member = match element {
-            model.RequiredProperty(field) => { required = true; field }
-            model.OptionalProperty(field) => { optional = true; field }
+            model.RequiredProperty(field) => field
+            model.OptionalProperty(field) => field
             else => { return Err(unsupported(file, stmt.span, "Unsupported interface member")) }
           }
           guard let index = ids.get(type_name(member.target)) else {
             return Err(unsupported(file, stmt.span, "Unknown property type"))
           }
           return Err(unsupported(file, stmt.span, "Duplicate member")) when member.name in members
-          if optional {
+          if element is .OptionalProperty(_) {
             return Err(unsupported(file, stmt.span, "Unsupported optional type")) when index > 2
             if undefined_index < 0 {
               undefined_index = nodes.len()
@@ -230,8 +268,8 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
           yield member.name
         }
       }
-      if ! required or ! shape.bases.is_empty() {
-        return Err(unsupported(file, stmt.span, "Unsupported weak or derived interface"))
+      if names.is_empty() or ! shape.bases.is_empty() {
+        return Err(unsupported(file, stmt.span, "Unsupported empty or derived interface"))
       }
       field_names[stmt.name] = names
       nodes[ids[stmt.name]] = .Object(members)

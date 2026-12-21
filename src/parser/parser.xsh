@@ -134,6 +134,7 @@ pure source_interface(state: scanner.Cursor, exported: Bool, name: Str, annotati
       s = name_token(s)
       return ambient_interface(state, exported) when annotation == "" and s.text == "?"
       let target = reference(expect(s, ":"))
+      return ambient_interface(state, exported) when annotation == "" and target.cursor.text == "|"
       yield model.Property(field, target.ref)
       s = target.cursor
       if s.text in [";", ","] and s.diagnostics.is_empty() {

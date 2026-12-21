@@ -35,12 +35,14 @@ pure related(nodes: List[Node], source: Int, target: Int, active: List[Pair]) ->
       let pair = Pair(source:, target:)
       return true when pair in active
       let stack = [@active, pair]
+      var common = false
       for {key, value} in required {
         if let Ok(member) = properties.get(key) {
+          common = true
           return false unless related(nodes, member, value, stack)
         } else if value < 0 or value >= nodes.len() or ! (nodes[value] is Optional(_)) { return false }
       }
-      return true
+      return common or properties.is_empty() or required.is_empty()
     }
   }
   false
