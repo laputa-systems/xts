@@ -42,7 +42,7 @@ export type TemplateSpan = {target: SignatureType, literal: TemplateText}
 export type TypeMembers = List[InterfaceMember]
 
 ## Type parameter bounds and defaults are independent.
-export type TypeParameter = {name: Str, constraint: SignatureType?, fallback: SignatureType?}
+export type TypeParameter = {name: Str, constraint: SignatureType?, fallback: SignatureType?, modifiers: List[Str]}
 
 ## Declaration-file type aliases keep the full right-hand type.
 export type AliasDeclaration = {exported: Bool, type_parameters: List[TypeParameter], target: SignatureType}
@@ -70,6 +70,8 @@ export enum SignatureType {
   ObjectType(TypeMembers),
   InferType(Str),
   TypeOfImport(Str),
+  TypeQuery(List[Str], List[SignatureType]),
+  UniqueSymbol,
   KeyOf(SignatureType),
   IndexedAccess(SignatureType, SignatureType),
   ArrayType(SignatureType),
@@ -123,6 +125,10 @@ export enum InterfaceMember {
   ConstructSignature(Signature),
   ComputedMethod(List[Str], Bool, Signature),
   ComputedProperty(List[Str], Bool, SignatureType),
+  OptionalMethod(Str, Signature),
+  Accessor(Str, Bool, Signature),
+  TypedIndex(Str, SignatureType, SignatureType),
+  ReadonlyMember(InterfaceMember),
 }
 
 ## Declaration-file interfaces with heritage or non-required members are syntax only.
@@ -250,7 +256,7 @@ export enum ForEachTarget { Declared(VariableKind, Pattern), Existing(ValueExpre
 export enum FunctionStatement {
   Conditional(ValueExpression, List[FunctionStatement]), ReturnValue(ValueExpression),
   ThrowValue(ValueExpression), Evaluate(ValueExpression),
-  LocalType(Str, AliasDeclaration), Reassign(Str, ValueExpression),
+  LocalType(Str, AliasDeclaration), LocalInterface(Str, InterfaceTemplate), Reassign(Str, ValueExpression),
   IfElse(ValueExpression, List[FunctionStatement], List[FunctionStatement]), ReturnVoid,
   Declaration(VariableKind, List[Declarator]), LocalFunction(FunctionValue),
   Try(List[FunctionStatement], CatchClause?, List[FunctionStatement]?),

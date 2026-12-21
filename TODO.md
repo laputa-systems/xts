@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 12
+Next: 14
 
 ### XTS-4 · P3 · Valid statements and expressions that the operator and loop parser rejects
 
@@ -81,3 +81,12 @@ Next: 12
 - **Recommendation:** Port the `v`-mode set grammar (the tsrs `regexp.rs` class set parser) and the escaped group name next, then thread the compilation target to the validator when the project path owns a tsconfig target. Leave (4) to the checker lane.
 - **Fix with:** none
 - **Effort:** S
+
+### XTS-13 · P4 · Interface and type member forms that the type members slice leaves Unsupported or different from tsc
+
+- **Area:** Parser
+- **Where:** src/parser/parser.xsh type_member, object_members, interface_template, parameter_list, parse_type_parameters; verified on the type members slice against tsc 7.1.2
+- **Problem:** (1) Rejected sources report a different code or position from tsc: `extends B[]` (TS1011), `extends B extends C` (TS1172), `implements` in an interface (TS1176), `<T extends>` (TS1110 where tsc reports TS1109), `a??` as a member (TS1131), `a: string?` (TS17019 where XTS reports TS1005), `set x(v)` (TS7032 at the member name where XTS reports TS7006 at the parameter), `typeof a.#x` (tsc reports its checker error first) and an end of file after trailing spaces (the position). (2) Forms tsc rejects that are Unsupported here: an untyped rest or `this` parameter, a member initializer (TS1246), the accessor shape errors (TS1049, TS1051, TS1054, TS1094, TS1095, TS1096, TS1098) and `export declare` followed by a line break (TS1128). (3) Forms tsc accepts that XTS reports Unsupported: numeric member names with an escape, hexadecimal, exponent, separator or leading-dot spelling (`0x1`, `1e3`, `1_0`, `.5`), computed names that are literals or expressions (`['a']`, `` [`a`] ``, `[1]`, `[-1]`, `[a?.b]`, `get [k](): number`), a property whose type is a generic function type (`m: <T>(x: T) => T`), a bigint name (TS1539 in tsc), `abstract new` types, mapped type modifiers (`+readonly`, `-?`), `typeof import('x').a`, `<in T>` on a class, `<const T>` on an interface (TS1277) and `declare const x: unique symbol` in a `.ts` file. (4) An index signature key that names a type (`[k: Foo]`, `[k: A[0]]`) is accepted although tsc reports TS1268 when the name does not resolve to `string`, `number`, `symbol` or a template literal type; XTS decides only the syntactic forms (literals TS1337, arrays, tuples, functions, objects and keywords TS1268). Duplicate properties, methods, accessors and index signatures (TS2300, TS2374) are checker errors that XTS does not report; they fail closed as Unsupported. (5) Every interface that the checker does not model fails closed in Check, link and bundle, so type members parse and erase but are not yet checked.
+- **Recommendation:** Add the tsc codes in (1) and (2) by their positions, then the spellings in (3), which tsc's scanner already reads, resolve the key names in (4) and report the duplicates with the checker lane, and leave (5) to the checker lane, starting with optional and readonly properties.
+- **Fix with:** none
+- **Effort:** M
