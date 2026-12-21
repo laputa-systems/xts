@@ -339,6 +339,49 @@ pure decimal(s: scanner.Cursor) -> Int? {
   number
 }
 
+type NamespaceBlock = {cursor: scanner.Cursor, body: List[model.Statement]}
+
+pure namespace_block(state: scanner.Cursor) -> NamespaceBlock {
+  var s = expect(state, "{")
+  let body = collect {
+    while s.diagnostics.is_empty() and s.text != "}" {
+      let start = s.start
+      let exported = s.text == "export"
+      if exported { s = expect(s, "export") }
+      let keyword = s.text
+      if keyword not in ["interface", "const"] {
+        s = reject(s, false)
+        break
+      }
+      s = expect(s, keyword)
+      let name = s.text
+      s = name_token(s)
+      let kind: model.Kind = if keyword == "interface" {
+        let parsed = ambient_interface(s, exported)
+        s = expect(parsed.cursor, "}")
+        parsed.kind
+      } else {
+        let annotation = annotation_list(expect(s, ":"))
+        s = annotation.cursor
+        if s.text == ";" {
+          s = expect(s, ";")
+        } else if ! s.newline and s.text != "}" {
+          s = reject(s, false)
+        }
+        .Ambient(model.Variable(binding: .Const, exported:, targets: annotation.targets))
+      }
+      let span = model.Span(start:, end: s.previous_end)
+      yield model.Statement(kind:, span:, name:, annotation: "", value: "", specifier: "")
+    }
+  }
+  NamespaceBlock(s, body)
+}
+
+pure is_import_alias(state: scanner.Cursor) -> Bool {
+  let alias = scanner.scan(state)
+  alias.kind == .Word and scanner.scan(alias).text == "="
+}
+
 ## Parse complete statements atomically. Named imports share their statement span.
 export pure parse(source: model.Source) -> model.Parsed {
   var statements: List[model.Statement] = []
@@ -366,6 +409,13 @@ export pure parse(source: model.Source) -> model.Parsed {
         let target = annotation_list(expect(name_token(s), ":"))
         kind = .Ambient(model.Variable(binding:, exported: exporting, targets: target.targets))
         s = target.cursor
+      } else if s.text == "namespace" and source.name.ends_with(".d.ts") {
+        s = expect(s, "namespace")
+        name = s.text
+        let block = namespace_block(name_token(s))
+        kind = .AmbientNamespace(model.Namespace(exported: exporting, body: block.body))
+        s = block.cursor
+        terminator = "}"
       } else if s.text == "class" and source.name.ends_with(".d.ts") {
         s = expect(s, "class")
         name = s.text
@@ -383,6 +433,23 @@ export pure parse(source: model.Source) -> model.Parsed {
       } else {
         s = reject(s, false)
       }
+    } else if exporting and s.text == "=" and source.name.ends_with(".d.ts") {
+      s = expect(s, "=")
+      name = s.text
+      kind = .ExportEquals
+      s = name_token(s)
+    } else if s.text == "import" and source.name.ends_with(".d.ts") and is_import_alias(s) {
+      s = expect(s, "import")
+      name = s.text
+      s = expect(name_token(s), "=")
+      var path = [s.text]
+      s = name_token(s)
+      while s.text == "." and s.diagnostics.is_empty() {
+        s = expect(s, ".")
+        path += [s.text]
+        s = name_token(s)
+      }
+      kind = .ImportEquals(model.ImportAlias(exported: exporting, path:))
     } else if exporting and s.text == "let" {
       s = expect(s, "let")
       name = s.text
