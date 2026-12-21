@@ -29,3 +29,21 @@ requires inspecting the rows and rechecking Microsoft before updating them.
 An unchanged baseline passes even with unsupported files. Parsing stops at
 the first unsupported construct per file. This probe cannot qualify native
 checking or bundling.
+
+# tsrs declaration syntax inventory
+
+`tsrs-declarations.tsv` freezes all 69 `.d.ts` files under `testdata` in
+tsrs commit `6afe14935b68a2d61e71cbeb7307605a4590d003`, including hidden
+and package fixture paths. Paths are relative to the tsrs root and each row
+contains a SHA-256 digest. The codeload source archive used to freeze the
+inventory has SHA-256
+`bd53fe20dea37ca0b59ece6348de33921c17b8d05d4801b18f77ee9de62e197c`.
+
+Run `XSH_MODULE_PATH=. xsh dev/external/tsrs-declarations.xsh -- "$TSRS_SRC"`
+with that source tree. The probe validates the pinned inventory and every
+file before reporting the full denominator. For accepted files it appends
+an invalid trailing token and requires a diagnostic and no partial output.
+This control catches a parser that stops before the end; it does not prove
+every syntax node is represented correctly. Unsupported files are counted,
+and the result measures syntax acceptance only, not semantic or oracle
+correctness.
