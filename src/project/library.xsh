@@ -54,18 +54,18 @@ export pure transpile(files: Map[Str], names: List[Str]) -> Outcome {
   Outcome(diagnostics: [], units:)
 }
 
-## A library entry that imports only packages is emitted alone as a module, with its package imports kept. One that imports or re-exports local modules, or any entry bundled as an iife, is linked with them into one bundle (see linking.link), and anything the linker cannot follow is Unsupported.
-export pure bundle(files: Map[Str], entry: Str, format: linking.Format) -> Outcome {
+## base is the path from the directory the bundle is written to up to the project root, such as ./ or ../../, and is empty where the bundle is not written below the root: an import of a file outside the sources is written as base and the file's path from the root. A library entry that imports only packages is emitted alone as a module, with its package imports kept. One that imports or re-exports local modules, or any entry bundled as an iife, is linked with them into one bundle (see linking.link), and anything the linker cannot follow is Unsupported.
+export pure bundle(files: Map[Str], entry: Str, format: linking.Format, base: Str = "./") -> Outcome {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: entry, text: files.get(entry) ?? ""))
   let local = [stmt for stmt in parsed.statements if linking.relative(stmt.specifier)]
   return transpile(files, [entry]) when local.is_empty() and format == .Esm
   return unsupported(parsed.source.id, "Expected a TypeScript source inside the project") when !contained(entry) or !entry.ends_with(".ts") or entry.ends_with(".d.ts")
-  let linked = linking.link(files, entry, format)
+  let linked = linking.link(files, entry, format, base)
   return failed(linked.diagnostics) unless linked.diagnostics.is_empty()
   Outcome(diagnostics: [], units: [Emitted(name: entry.byte_slice(0, entry.byte_len() - 3), output: printer.Output(code: linked.code, mappings: ""))])
 }
 
-## The entry and every project source its relative specifiers name, read from root. A relative specifier that names an existing file other than a .ts source, such as a generated module, is listed with empty text as a file outside the sources. A specifier that names no readable file is left out for the linker to report.
+## The entry and every project source its relative specifiers name, read from root. A relative specifier that names an existing .js or .wasm file, such as a generated module, is listed with empty text as a file outside the sources. A specifier that names no readable file is left out for the linker to report.
 export proc reachable(root: Path, entry: Str) [fs, error] -> Result[Map[Str], Error] {
   var files: Map[Str] = {}
   var pending = [entry]
@@ -82,7 +82,7 @@ export proc reachable(root: Path, entry: Str) [fs, error] -> Result[Map[Str], Er
       let target = exports.path_of(name, stmt.specifier)
       pending += [target] unless target == ""
       let literal = exports.literal_of(name, stmt.specifier)
-      continue when literal == "" or literal.ends_with(".ts") or literal in files or !contained(literal)
+      continue when literal == "" or !(literal.ends_with(".js") or literal.ends_with(".wasm")) or literal in files or !contained(literal)
       continue when target != "" and fp"{root}/{target}".exists()
       let beside = fp"{root}/{literal}"
       files[literal] = "" when beside.exists() and !beside.is_symlink() and beside.is_file()

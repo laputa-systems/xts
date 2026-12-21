@@ -12,7 +12,7 @@ mkdirSync(join(stage, 'vendor/stats-producer'), { recursive: true });
 for (const name of ['stuff_worker.js', 'stuff_worker_bg.wasm']) copyFileSync(join(worker, 'build/wasm', name), join(stage, 'build/wasm', name));
 writeFileSync(join(stage, 'build/wasm/stuff_worker_bg.wasm.mjs'), "import { readFileSync } from 'node:fs';\nexport default new WebAssembly.Module(readFileSync(new URL('./stuff_worker_bg.wasm', import.meta.url)));\n");
 for (const name of readdirSync(join(worker, 'vendor/stats-producer'))) if (name.endsWith('.js')) copyFileSync(join(worker, 'vendor/stats-producer', name), join(stage, 'vendor/stats-producer', name));
-let text = readFileSync(bundle, 'utf8');
+let text = readFileSync(bundle, 'utf8').replace(/(["'])\.\.\/(build|vendor)\//g, '$1./$2/');
 const specifier = /(["'])\.\/build\/wasm\/stuff_worker_bg\.wasm\1/g;
 if ((text.match(specifier) ?? []).length !== 1) throw new Error('the bundle does not import the wasm module once');
 text = text.replace(specifier, (_, quote) => quote + './build/wasm/stuff_worker_bg.wasm.mjs' + quote);

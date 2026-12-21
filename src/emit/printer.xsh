@@ -1261,7 +1261,7 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
       return Err(Unsupported) when linked
       if let .ReadName(local) = expression { return Err(Unsupported) when local not in locals and !(imports.get(local) ?? false) }
       if hoist == .Member {
-        continue when expression is .ReadName(_)
+        continue when expression is .ReadName(_) and slots.default_name == ""
         return Err(Unsupported) when slots.default_name == "" or anonymous_definition(expression)
         code = f"const {slots.default_name} = " + expression_code(expression)? + ";"
       } else {

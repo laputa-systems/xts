@@ -76,12 +76,16 @@ fp"{generated_root}/src/sib.ts".write("export const s = 1;\n")
 fp"{generated_root}/src/sib.js".write("export const s = 2;\n")
 fp"{generated_root}/src/build/glue.js".write("export const w = 1;\n")
 fp"{generated_root}/src/build/m.wasm".write("\n")
+fp"{generated_root}/src/build/d.json".write("{}\n")
 let reached = library.reachable(generated_root, "src/index.ts")?
 assert "src/build/glue.js" in reached and "src/build/m.wasm" in reached and "src/sib.ts" in reached
 assert "src/sib.js" not in reached
 let kept = library.bundle(reached, "src/index.ts", .Esm)
 assert kept.diagnostics.is_empty()
 assert kept.units[0].output.code == "import { w } from './src/build/glue.js';\nimport m from './src/build/m.wasm';\nconst s = 1;\nexport const z = [w, m, s];"
+fp"{generated_root}/src/refused.ts".write("import d from './build/d.json';\nexport const z = d;\n")
+let refused = library.bundle(library.reachable(generated_root, "src/refused.ts")?, "src/refused.ts", .Esm)
+assert refused.units == [] and refused.diagnostics[0].message == "src/refused.ts imports ./build/d.json, which is not a module of the project"
 generated.close()
 
 let tree = fs.tempdir_in(p".work/tmp")?

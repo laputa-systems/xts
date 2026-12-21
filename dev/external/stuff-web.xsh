@@ -1,6 +1,7 @@
 type Edit = {name: Str, from: Str, to: Str}
 type Kind = {name: Str, entry: Str, run: Str, marker: Str}
 type Project = {name: Str, files: Map[Str], swapped: Str}
+type Behaviour = {name: Str, files: Map[Str], links: Bool}
 
 const stub = "import wasmModule from \"./build/wasm/stuff_worker_bg.wasm\";\nvoid wasmModule;\n"
 const digests = [
@@ -27,6 +28,14 @@ const failover_edits = [
 const projects = [
   Project(name: "default imports", files: {"src/index.ts": "import cfg from './cfg';\nimport Klass from './klass';\nimport fn from './fn';\nimport again from './again';\nimport { alias as renamed } from './named';\nconsole.log(cfg.a, new Klass().v, fn(2), again.a, renamed);", "src/cfg.ts": "console.log('cfg');\nexport default { a: 1 };", "src/klass.ts": "console.log('klass');\nexport default class K { v = 3; }", "src/fn.ts": "console.log('fn');\nexport default function f(x: number) { return x * 2; }", "src/again.ts": "import base from './cfg';\nexport default base;", "src/named.ts": "console.log('named');\nconst inner = 5;\nexport { inner as alias };"}, swapped: "console.log(renamed, again.a, fn(2), new Klass().v, cfg.a);"),
   Project(name: "names shared by two modules", files: {"src/index.ts": "import { a } from './a';\nimport { b } from './b';\nconsole.log(a, b);", "src/a.ts": "const helper = (x: number) => x + 1;\nconsole.log('a', helper(1));\nexport const a = helper(10);", "src/b.ts": "const helper = (x: number) => x * 3;\nconsole.log('b', helper(2));\nexport const b = helper(20);"}, swapped: "console.log(b, a);"),
+]
+const behaviours = [
+  Behaviour(name: "an alias beside a local of the same name", files: {"src/index.ts": "import { out } from './mid';\nconsole.log(out);\nexport {};", "src/mid.ts": "import { a as b } from './m';\nfunction a() { return 'mid'; }\nexport const out = b() + ':' + a();", "src/m.ts": "export function a() { return 'm'; }"}, links: false),
+  Behaviour(name: "a default of a binding changed later", files: {"src/index.ts": "import v from './m';\nconsole.log(v);\nexport {};", "src/m.ts": "let x = 1;\nexport default x;\nx = 2;"}, links: true),
+  Behaviour(name: "a re-exported default of a binding changed later", files: {"src/index.ts": "import v from './mid';\nconsole.log(v);\nexport {};", "src/mid.ts": "export { default } from './m';", "src/m.ts": "let x = 1;\nexport default x;\nx = 2;"}, links: true),
+  Behaviour(name: "a function assigned after an alias", files: {"src/index.ts": "import { f as g, patch } from './m';\npatch();\nconsole.log(g());\nexport {};", "src/m.ts": "export function f() { return 1; }\nexport function patch() { f = () => 2; }"}, links: false),
+  Behaviour(name: "a function assigned in a module that shares names", files: {"src/index.ts": "import { a } from './a';\nimport { f, patch } from './m';\npatch();\nconsole.log(a, f());\nexport {};", "src/a.ts": "const h = 1;\nexport const a = h;", "src/m.ts": "const h = 2;\nexport function f() { return h; }\nexport function patch() { f = () => 3; }"}, links: false),
+  Behaviour(name: "a function never assigned", files: {"src/index.ts": "import { f as g } from './m';\nconsole.log(g());\nexport {};", "src/m.ts": "export function f() { return 1; }"}, links: true),
 ]
 const pairs = [
   Edit(name: "a box shown and a box hidden", from: "document.querySelector('[data-package-search-box]').hidden = false;", to: "document.querySelector('[data-package-search-box]').hidden = true;"),
@@ -65,6 +74,13 @@ let workspace = fs.tempdir_in(p".work/tmp")?
 let root = workspace.host_path()?
 fp"{root}/xts".mkdir()
 fp"{root}/bun".mkdir()
+fp"{root}/mirror/out".mkdir()
+let copied = run.capture --text sh -c "mkdir -p \"\$2/build/wasm\" \"\$2/vendor\" && cp -R \"\$1\"/*.ts \"\$1/src\" \"\$2\"/ && cp -R \"\$1/vendor/.\" \"\$2/vendor/\" && : > \"\$2/build/wasm/stuff_worker.js\" && : > \"\$2/build/wasm/stuff_worker_bg.wasm\"" sh $worker fp"{root}/mirror"
+guard copied.status.ok else {
+  print "the Worker sources could not be copied"
+  workspace.close()
+  exit 1
+}
 
 proc bundle_with_xts(flag: Str, source: Path, entry: Str, out: Path) -> Bool {
   let made = if flag == "" { run.capture --text xsh src/xts.xsh -- bundle-library $source $entry $out } else { run.capture --text xsh src/xts.xsh -- bundle-library $flag $source $entry $out }
@@ -141,9 +157,9 @@ for pair in pairs {
 print f"controls: the page states tell apart {pairs.len()} pairs of programs that differ in meaning"
 
 for kind in [Kind(name: "entry", entry: "entry.ts", run: "entry", marker: "exports PublicationCoordinator"), Kind(name: "failover", entry: "cloudflare.ts", run: "failover", marker: "x-stuff-served-by")] {
-  let xts_bundle = fp"{root}/xts/{kind.name}.mjs"
+  let xts_bundle = fp"{root}/mirror/out/{kind.name}.mjs"
   let bun_bundle = fp"{root}/bun/{kind.name}.mjs"
-  guard bundle_with_xts("", worker, kind.entry, xts_bundle) and bundle_with_bun(bun, worker, kind.entry, "esm", bun_bundle) else {
+  guard bundle_with_xts("", fp"{root}/mirror", kind.entry, xts_bundle) and bundle_with_bun(bun, worker, kind.entry, "esm", bun_bundle) else {
   workspace.close()
   exit 1
 }
@@ -242,4 +258,47 @@ for project in projects {
   }
   print f"{project.name}: the XTS iife bundle and the Bun iife bundle leave the same trace"
 }
+for row in behaviours {
+  let source = fp"{root}/behaviour/{row.name.replace(" ", with: "-")}"
+  for name in row.files.keys() {
+    fp"{source}/{name}".parent().mkdir()
+    fp"{source}/{name}".write(row.files[name])
+  }
+  let modules = fp"{source}/modules"
+  modules.mkdir()
+  fp"{modules}/package.json".write("{\"type\": \"module\"}")
+  let names = [name for name in row.files.keys()]
+  let emitted = run.capture --text xsh src/xts.xsh -- transpile $source $modules $names
+  let bun_out = fp"{source}/bun.mjs"
+  let xts_out = fp"{source}/xts.mjs"
+  guard emitted.status.ok and bundle_with_bun(bun, fp"{source}/src", "index.ts", "esm", bun_out) else {
+    print f"{row.name}: the project is not emitted by modules and by Bun"
+    workspace.close()
+    exit 1
+  }
+  let by_modules = run.capture --text --timeout=60s $node fp"{modules}/src/index.js"
+  let by_bun = run.capture --text --timeout=60s $node $bun_out
+  guard by_modules.status.ok and by_modules.stdout == by_bun.stdout and by_modules.stdout != "" else {
+    print f"{row.name}: modules evaluated one by one and the Bun bundle do not print the same"
+    workspace.close()
+    exit 1
+  }
+  let made = run.capture --text xsh src/xts.xsh -- bundle-library $source/src index.ts $xts_out
+  if row.links {
+    let by_xts = run.capture --text --timeout=60s $node $xts_out
+    guard made.status.ok and by_xts.stdout == by_modules.stdout else {
+      print f"{row.name}: the XTS bundle does not print what the modules and the Bun bundle print"
+      print $made.stdout
+      workspace.close()
+      exit 1
+    }
+  } else {
+    guard !made.status.ok and !(xts_out.exists() ?? false) else {
+      print f"{row.name}: the XTS bundle links where modules and Bun disagree with the bundle's reading"
+      workspace.close()
+      exit 1
+    }
+  }
+}
+print f"behaviour: {behaviours.len()} projects print the same from modules one by one, from Bun and from the XTS bundle, or are refused"
 workspace.close()
