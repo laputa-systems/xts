@@ -256,6 +256,25 @@ stars["barrel.ts"] = "export * from './barrel';"
 assert program.compile(stars, .Bundle) == ambiguous
 stars["barrel.ts"] = "export * as answer from './origin';"
 assert program.compile(stars, .Bundle).diagnostics[0].category == .Unsupported
+var hoisted: Map[Str] = {
+  "main.ts": "print(0); bump(); print(live); import { live, bump } from './bridge'; import './state'; export {};",
+  "bridge.ts": "print(2); export { value as live, increment as bump } from './state';",
+  "state.ts": "export let value = 1; export function increment() { value += 3; } print(value);",
+  "tsconfig.json": p"tests/project/tsconfig.json".read_text()?,
+}
+let before_import = program.compile(hoisted, .Bundle)
+assert before_import.diagnostics.is_empty()
+assert before_import.bundle == "let m2_0 = 1;\nfunction m2_1() { m2_0 += 3; }\nprint(m2_0);\nprint(2);\nprint(0);\nm2_1();\nprint(m2_0);\n"
+hoisted["main.ts"] = "import { live, bump } from './bridge'; import './state'; print(0); bump(); print(live);"
+assert program.compile(hoisted, .Bundle) == before_import
+hoisted["main.ts"] = "print(0); import './bridge';"
+hoisted["bridge.ts"] = "import './state'; export let value = 1;"
+hoisted["state.ts"] = "print(value); import { value } from './bridge';"
+let early_read = program.compile(hoisted, .Bundle)
+assert early_read.bundle == "" and early_read.artifacts.is_empty() and early_read.diagnostics[0].category == .Unsupported
+hoisted["main.ts"] = "print(0); import './absent';"
+let missing_late = program.compile(hoisted, .Bundle)
+assert missing_late.bundle == "" and missing_late.diagnostics[0].code == "TS2307"
 var bare_files: Map[Str] = {
   "main.ts": "import './setup'; print(2);",
   "setup.ts": "print(1);",
