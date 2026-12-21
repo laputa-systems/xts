@@ -85,6 +85,16 @@ let fixtures = [
     portable: true,
   ),
   Fixture(
+    name: "classes",
+    directory: "dev/external/runtime/classes",
+    files: ["shapes"],
+    digests: ["c408b969097cf4320c01e2f1102b951eac3143e241bffe3580df04f26dc9740a"],
+    probe: "dev/external/runtime/classes.js",
+    expected: "dev/external/runtime/classes.expected",
+    control: Corruption(file: "shapes", from: "this.count += this.step;", to: "this.count = this.step;"),
+    portable: true,
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],
