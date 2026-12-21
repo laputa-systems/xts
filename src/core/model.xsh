@@ -41,6 +41,15 @@ export type ClassDeclaration = {exported: Bool, type_parameters: List[Str], base
 ## Interface members in declaration order and the visibility of their containing type.
 export type Shape = {properties: List[Property], exported: Bool}
 
+## Index signatures retain the key binding and the ordered union of result types.
+export type IndexSignature = {name: Str, key: TypeRef, targets: List[TypeRef]}
+
+## Required, optional and indexed members remain distinct in source order.
+export enum InterfaceMember { RequiredProperty(Property), OptionalProperty(Property), IndexMember(IndexSignature) }
+
+## Declaration-file interfaces with heritage or non-required members are syntax only.
+export type InterfaceDeclaration = {exported: Bool, bases: List[TypeRef], members: List[InterfaceMember]}
+
 ## The declaration keyword determines the variable binding.
 export enum VariableKind { Var, Let, Const }
 
@@ -51,7 +60,7 @@ export type Variable = {binding: VariableKind, exported: Bool, targets: List[Typ
 export enum TypeClause { NamedImport, NamedExport, StarExport }
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import, SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape) }
+export enum Kind { Identity, Import, SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }

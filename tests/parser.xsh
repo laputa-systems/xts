@@ -126,6 +126,29 @@ if let .Interface(point) = interfaces.statements[0].kind {
 if let .Interface(local) = interfaces.statements[1].kind {
   assert ! local.exported
 } else { exit 1 }
+let environments = parser.parse(model.Source(
+  id: model.FileId(8), name: "env.d.ts",
+  text: "export interface ProcessEnv { [key: string]: string | undefined; TZ?: string\n HOME: string }\ninterface Env extends ProcessEnv, RequiredEnv {}",
+))
+assert environments.diagnostics.is_empty() and environments.statements.len() == 2
+let string_ref = model.TypeRef(name: "string", argument: "")
+if let .AmbientInterface(process_env) = environments.statements[0].kind {
+  assert process_env.exported and process_env.bases.is_empty()
+  assert process_env.members == [
+    model.IndexMember(model.IndexSignature("key", string_ref, [string_ref, model.TypeRef(name: "undefined", argument: "")])),
+    model.OptionalProperty(model.Property("TZ", string_ref)),
+    model.RequiredProperty(model.Property("HOME", string_ref)),
+  ]
+} else { exit 1 }
+if let .AmbientInterface(derived) = environments.statements[1].kind {
+  assert ! derived.exported and derived.members.is_empty()
+  assert derived.bases == [model.TypeRef(name: "ProcessEnv", argument: ""), model.TypeRef(name: "RequiredEnv", argument: "")]
+} else { exit 1 }
+for invalid in ["extends {}", "extends A,,B {}", "{ x?: }", "{ [k: string: number }", "{ [k: string]: number | }", "{ [k]: number }"] {
+  let bad_env = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad " + invalid))
+  assert bad_env.statements.is_empty() and bad_env.diagnostics[0].category == .Unsupported
+}
+assert ! parse("interface Env { optional?: string }").diagnostics.is_empty()
 let generic = parse("export interface Cell<T> { data: T\r\nnext: Cell<T> }")
 assert generic.statements[0].kind == .Generic(model.Shape([
   model.Property("data", model.TypeRef(name: "T", argument: "")),
