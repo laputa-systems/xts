@@ -35,6 +35,10 @@ pure verify(text: Str, previous: edits.Snapshot, hits: Int, errors: Int) -> chec
 
 let source = p"tests/edits.ts".read_text()?
 let empty = edits.empty_snapshot()
+let presence = verify("interface A { key?: undefined } interface B { key: undefined } declare const a: A; const b: B = a;", empty, hits: 0, errors: 1)
+assert presence.diagnostics[0].message == "Type 'A' is not assignable to type 'B'.\n  Property 'key' is optional in type 'A' but required in type 'B'."
+let nullable = verify("declare const x: null | undefined | number | string; const a: number = x;", empty, hits: 0, errors: 1)
+assert nullable.diagnostics[0].message == "Type 'string | number | null | undefined' is not assignable to type 'number'.\n  Type 'undefined' is not assignable to type 'number'."
 let cycle_errors = verify(shared_cycle, empty, hits: 0, errors: 2)
 assert cycle_errors.diagnostics[0].message == "Type 'A' is not assignable to type 'B'.\n  Types of property 'value' are incompatible.\n    Type 'number' is not assignable to type 'string'."
 assert cycle_errors.diagnostics[1].message == "Type 'A' is not assignable to type 'C'.\n  The types of 'next.value' are incompatible between these types.\n    Type 'number' is not assignable to type 'string'."

@@ -111,9 +111,14 @@ pure annotation_list(state: scanner.Cursor) -> Annotation {
   var s = state
   let targets = collect {
     while s.diagnostics.is_empty() {
-      let target = reference(s)
-      yield target.ref
-      s = target.cursor
+      if s.text == "null" {
+        yield model.TypeRef(name: "null", argument: "")
+        s = expect(s, "null")
+      } else {
+        let target = reference(s)
+        yield target.ref
+        s = target.cursor
+      }
       break when s.text != "|"
       s = expect(s, "|")
     }
@@ -181,6 +186,10 @@ pure ambient_binding(binding: model.VariableKind, exported: Bool, target: model.
   if let .UnionType(types) = target { alternatives = types }
   let targets = collect {
     for alternative in alternatives {
+      if alternative == .LiteralTypeNode(.NullLiteral) {
+        yield model.TypeRef(name: "null", argument: "")
+        continue
+      }
       guard let ref = simple_reference(alternative) else { return .AmbientTyped(binding, exported, target) }
       yield ref
     }

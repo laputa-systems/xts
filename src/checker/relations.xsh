@@ -3,7 +3,7 @@
 export const fanout = 16
 
 ## Optional marks an omissible property and points to its read type including undefined.
-export enum Node { Number, Text, Boolean, Undefined, Object(Map[Int]), Union(List[Int]), Optional(Int) }
+export enum Node { Number, Text, Boolean, Undefined, NullValue, Object(Map[Int]), Union(List[Int]), Optional(Int) }
 
 ## Compare the value read from a property independently of its presence.
 export pure read_type(nodes: List[Node], slot: Int) -> Int {
@@ -42,6 +42,7 @@ export pure related(nodes: List[Node], source: Int, target: Int, active: List[Pa
         if let Ok(member) = properties.get(key) {
           common = true
           return false unless related(nodes, member, value, stack)
+          return false when nodes[member] is Optional(_) and ! (nodes[value] is Optional(_))
         } else if value < 0 or value >= nodes.len() or ! (nodes[value] is Optional(_)) { return false }
       }
       return common or properties.is_empty() or required.is_empty()

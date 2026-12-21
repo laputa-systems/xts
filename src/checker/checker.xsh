@@ -35,7 +35,8 @@ pure union_parts(targets: List[model.TypeRef], ids: Map[Int]) -> List[Int] {
     if index not in parts { parts += [index] }
   }
 
-  [i for i in [1, 0, 2] if i in parts] + [i for i in parts if i > 2]
+  let ordinary = [i for i in [1, 0, 2] if i in parts] + [i for i in parts if i > 4]
+  ordinary + [i for i in [4, 3] if i in parts]
 }
 
 pure primitive_union(target: model.SignatureType, ids: Map[Int]) -> List[Int] {
@@ -83,11 +84,12 @@ pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[relati
     }
   }
   if let .Union(parts) = nodes[source] {
-    for part in parts {
+    let ordered = [i for i in [3, 4] if i in parts] + [i for i in parts if i != 3 and i != 4]
+    for part in ordered {
       continue when relations.related(nodes, part, target, ancestors)
       var destination = target
       if let .Union(options) = nodes[target] {
-        if options.len() == 2 and nodes[options[1]] == .Undefined and nodes[part] != .Undefined {
+        if options.len() == 2 and nodes[options[1]] == .Undefined and nodes[part] != .NullValue {
           destination = options[0]
         }
       }
@@ -120,7 +122,14 @@ pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[relati
           continue unless name in actual
           let from = relations.read_type(nodes, actual[name])
           let to = relations.read_type(nodes, required[name])
-          continue when relations.related(nodes, from, to, seen)
+          if relations.related(nodes, from, to, seen) {
+            if nodes[actual[name]] is .Optional(_) and ! (nodes[required[name]] is .Optional(_)) {
+              reason = f"Property '{name}' is optional in type '{labels[left]}' but required in type '{labels[right]}'."
+              return Explanation(code: "TS2322", message: message + "\n  " + reason) when path.is_empty()
+              break
+            }
+            continue
+          }
           path += [name]
           left = from
           right = to
@@ -128,6 +137,7 @@ pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[relati
           break
         }
 
+        break when reason != ""
         if ! changed {
           for name in names { return null when name in actual }
           let cause = f"Type '{labels[left]}' has no properties in common with type '{labels[right]}'."
@@ -176,9 +186,9 @@ export pure recheck(entry: model.Parsed, libraries: Map[model.Parsed], ambient: 
 
 pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.Statement]?) -> Result[edits.Arena, Checked] {
   let file = entry.source.id
-  var nodes: List[relations.Node] = [.Number, .Text, .Boolean]
-  var labels = ["number", "string", "boolean"]
-  var ids: Map[Int] = {number: 0, string: 1, boolean: 2}
+  var nodes: List[relations.Node] = [.Number, .Text, .Boolean, .Undefined, .NullValue]
+  var labels = ["number", "string", "boolean", "undefined", "null"]
+  var ids: Map[Int] = {number: 0, string: 1, boolean: 2, undefined: 3, null: 4}
   var field_names: Map[List[Str]] = {}
   var instances: Map[edits.Instantiation] = {}
   var annotations = []
@@ -217,7 +227,6 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
     }
   }
 
-  var undefined_index = -1
   var optional_types: Map[Int] = {}
   for stmt in interfaces {
     if let .AmbientInterface(shape) = stmt.kind {
@@ -248,17 +257,17 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
           return Err(unsupported(file, stmt.span, "Duplicate member")) when member.name in members
           if element is .OptionalProperty(_) {
             let key = type_name(member.target)
-            if undefined_index < 0 {
-              undefined_index = nodes.len()
-              nodes += [.Undefined]
-              labels += ["undefined"]
-            }
+            let undefined_index = ids["undefined"]
             if key not in optional_types {
-              let value = nodes.len()
-              optional_types[key] = value + 1
-              nodes += [.Union([index, undefined_index]), .Optional(value)]
-              let label = labels[index] + " | undefined"
-              labels += [label, label]
+              var value = index
+              if index != undefined_index {
+                value = nodes.len()
+                nodes += [.Union([index, undefined_index])]
+                labels += [labels[index] + " | undefined"]
+              }
+              optional_types[key] = nodes.len()
+              nodes += [.Optional(value)]
+              labels += [labels[value]]
             }
             members[member.name] = optional_types[key]
           } else {
