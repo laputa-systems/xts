@@ -412,6 +412,8 @@ for row in [
   Rejection(source: "export interface A { [k: 1]: number }", code: "TS1337", column: 23),
   Rejection(source: "export interface A { [k: this]: number }", code: "TS1337", column: 23),
   Rejection(source: "export type T = { [k: 'a']: number };", code: "TS1337", column: 20),
+  Rejection(source: "export interface A<const T> {}", code: "TS1277", column: 20),
+  Rejection(source: "export type T<const U> = U;", code: "TS1277", column: 15),
   Rejection(source: "export interface A { [k: string[]]: number }", code: "TS1268", column: 23),
   Rejection(source: "export interface A { [k: string | boolean]: number }", code: "TS1268", column: 23),
   Rejection(source: "export interface A { [k: true]: number }", code: "TS1268", column: 23),
@@ -500,7 +502,6 @@ for source in [
   "export type T = { -readonly [K in keyof B]: B[K] };",
   "export type T = { a: abstract new () => A };",
   "export interface A extends {} {}",
-  "export interface A<const T> {}",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source

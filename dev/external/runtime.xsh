@@ -174,6 +174,16 @@ let fixtures = [
     portable: true,
   ),
   Fixture(
+    name: "genericarrows",
+    directory: "dev/external/runtime/genericarrows",
+    files: ["main"],
+    digests: ["f47962432425531f6a6d97c897c95fc83852f723225e01bd7f01cd0a87d07164"],
+    probe: "dev/external/runtime/genericarrows.js",
+    expected: "dev/external/runtime/genericarrows.expected",
+    control: Corruption(file: "main", from: "out.push(f(item))", to: "out.push(item)"),
+    portable: true,
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],

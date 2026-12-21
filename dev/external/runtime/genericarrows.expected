@@ -1,0 +1,7 @@
+identity 3
+pair [["a","a"],[1,"b"]]
+head 7
+composed "n=5"
+mapped [2,4,6]
+waited 5
+names ["head","identity","mapAll","pair","results","wait"]
