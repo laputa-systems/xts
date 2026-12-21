@@ -3,6 +3,8 @@ use src.emit.printer
 use src.parser.parser
 use src.project.program
 
+const dollar = "$"
+
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "frontend.ts", text:))
 }
@@ -117,9 +119,11 @@ assert first_error(shell("return { *g() {} }")).span == model.Span(start: 42, en
 assert first_error(shell("return { 'quoted'() {} }")).span == model.Span(start: 42, end: 50)
 assert first_error(shell("return { [key]() {} }")).span == model.Span(start: 42, end: 43)
 let duplicate = first_error(shell("return { m(x, x) {} }"))
-assert duplicate.category == .Semantic and duplicate.code == "TS2300" and duplicate.message == "Duplicate identifier 'x'."
+assert duplicate.category == .Unsupported and duplicate.code == "unsupported" and duplicate.message == "Unsupported syntax: redeclaration of 'x'"
 assert duplicate.span == model.Span(start: 47, end: 48)
-assert first_error(shell("return { m(eval) {} }")).code == "TS1100"
+let strict_eval = first_error(shell("return { m(eval) {} }"))
+assert strict_eval.category == .Semantic and strict_eval.code == "TS1215" and strict_eval.span == model.Span(start: 44, end: 48)
+assert strict_eval.message == "Invalid use of 'eval'. Modules are automatically in strict mode."
 
 ## Local function declarations bind in their block, take type parameters and shadow imports.
 let local = parse(shell("function pick<T>(a: T, b: T): T { return a } return pick(1, 2)"))
@@ -136,16 +140,35 @@ let shadowed = emitted("import { pick, other } from './lib'; export function hos
 assert shadowed == "import { other } from \"./lib.js\";\nexport function host() { function pick() { return 1; } return other(pick()); }"
 assert emitted(shell("function outer() { function inner() { return 1 } return inner } return outer")) == "export default function host() { function outer() { function inner() { return 1; } return inner; } return outer; }"
 assert emitted(shell("return twice(2); function twice(n: number) { return n }")) == "export default function host() { return twice(2); function twice(n) { return n; } }"
-assert emitted(shell("function g() {} function g() {} return g")) == "export default function host() { function g() { } function g() { } return g; }"
 for rejected in ["function* g() {}", "async function g() {}", "function () {}", "function g()"] {
   let failure = parse(shell(rejected))
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, rejected
 }
-assert first_error(shell("function* g() {}")).span == model.Span(start: 41, end: 42)
+let generator = first_error(shell("function* g() {}"))
+assert generator.category == .Unsupported and generator.message == "Unsupported syntax: generator function" and generator.span == model.Span(start: 41, end: 42)
+for generated in ["return function* () {}", "return function* named() {}", "function* g() {} return g"] {
+  let failure = first_error(shell(generated))
+  assert failure.category == .Unsupported and failure.message == "Unsupported syntax: generator function", generated
+}
 let redeclared = first_error(shell("let g = 1; function g() {}"))
-assert redeclared.code == "TS2451" and redeclared.category == .Semantic and redeclared.message == "Cannot redeclare block-scoped variable 'g'."
+assert redeclared.category == .Unsupported and redeclared.code == "unsupported" and redeclared.message == "Unsupported syntax: redeclaration of 'g'"
 assert redeclared.span == model.Span(start: 44, end: 59)
 assert first_error(shell("function g() {} let g = 1")).span == model.Span(start: 49, end: 58)
+for collision in [
+  "var z = 1; let z = 2", "let z = 1; var z = 2", "let z = 1; if (a) { var z = 2 }", "var z; function z() {}", "let x = 1; let x = 2", "const x = 1; const x = 2",
+  "try { a() } catch (e) { let e = 1 }", "try { a() } catch (e) { const e = 1 }", "function g() {} function g() {}",
+] {
+  let failure = first_error(shell(collision))
+  assert failure.category == .Unsupported and failure.message.starts_with("Unsupported syntax: redeclaration of"), collision
+}
+assert first_error(shell("try { a() } catch (e) { let e = 1 }")).span == model.Span(start: 57, end: 66)
+for allowed in ["var z = 1; var z = 2; return z", "try { a() } catch (e) { var e = 1 }", "try { a() } catch (e) { function e() {} }", "try { a() } catch (e) { b(e) } let e = 1"] {
+  assert parse(shell(allowed)).diagnostics.is_empty(), allowed
+}
+assert first_error("export function f(x: any) { let x = 1 }").message == "Unsupported syntax: redeclaration of 'x'"
+assert first_error("export function f(x: any) { function x() {} }").message == "Unsupported syntax: redeclaration of 'x'"
+assert first_error("export let g = (x: any) => { let x = 1; return x }").message == "Unsupported syntax: redeclaration of 'x'"
+assert parse("export function f(x: any) { var x = 1; return x }").diagnostics.is_empty()
 
 
 ## Destructuring in the forms Tinyspy uses: array and object declarations, rest, defaults, elisions and parameters.
@@ -181,19 +204,27 @@ assert parameter_shadow == "export function host(o) { return o.map(([id]) => id)
 let pattern_error = parse(shell("const {a};"))
 assert pattern_error.statements.is_empty() and pattern_error.diagnostics.len() == 1
 assert first_error(shell("const {a};")).code == "TS1182" and first_error(shell("const {a};")).span == model.Span(start: 39, end: 42)
-assert first_error(shell("const {a};")).message == "A destructuring declaration must have an initializer." and first_error(shell("const {a};")).category == .Syntax
+assert first_error(shell("const {a};")).message == "A destructuring declaration must have an initializer." and first_error(shell("const {a};")).category == .Semantic
 assert first_error(shell("let [a];")).code == "TS1182" and first_error(shell("let [a];")).span == model.Span(start: 37, end: 40)
 assert first_error(shell("const x;")).code == "TS1155" and first_error(shell("const x;")).span == model.Span(start: 39, end: 40)
-assert first_error(shell("const [...a, b] = o")).code == "TS2462" and first_error(shell("const [...a, b] = o")).span == model.Span(start: 44, end: 45)
-assert first_error(shell("const {a, ...b, c} = o")).code == "TS2462" and first_error(shell("const {a, ...b, c} = o")).span == model.Span(start: 47, end: 48)
+assert first_error(shell("const [...a, b] = o")).code == "TS2462" and first_error(shell("const [...a, b] = o")).span == model.Span(start: 43, end: 44)
+assert first_error(shell("const {a, ...b, c} = o")).code == "TS2462" and first_error(shell("const {a, ...b, c} = o")).span == model.Span(start: 46, end: 47)
+assert first_error(shell("const [...[a, b], c] = o")).span == model.Span(start: 43, end: 49)
+for trailing in ["const [...a,] = o", "const {...a,} = o"] {
+  let failure = first_error(shell(trailing))
+  assert failure.code == "TS1013" and failure.message == "A rest parameter or binding pattern may not have a trailing comma." and failure.span == model.Span(start: 44, end: 45), trailing
+}
 assert first_error(shell("const [a b] = o")).code == "TS1005" and first_error(shell("const [a b] = o")).message == "',' expected."
 assert first_error(shell("const [a b] = o")).span == model.Span(start: 42, end: 43)
 assert first_error(shell("const {a: } = o")).code == "TS1003" and first_error(shell("const {a: } = o")).span == model.Span(start: 43, end: 44)
-assert first_error(shell("const {eval} = o")).code == "TS1100" and first_error(shell("const {eval} = o")).span == model.Span(start: 40, end: 44)
-assert first_error(shell("const eval = 1")).span == model.Span(start: 39, end: 43)
+assert first_error(shell("const {eval} = o")).code == "TS1215" and first_error(shell("const {eval} = o")).span == model.Span(start: 40, end: 44)
+assert first_error(shell("const eval = 1")).code == "TS1215" and first_error(shell("const eval = 1")).span == model.Span(start: 39, end: 43)
+assert first_error(shell("let arguments = 1")).message == "Invalid use of 'arguments'. Modules are automatically in strict mode."
+assert first_error(shell("return (eval: any) => 1")).code == "TS1215"
+assert first_error(shell("function g(eval: any) {}")).code == "TS1215"
 let twice = first_error(shell("const {a, a} = o"))
-assert twice.code == "TS2451" and twice.category == .Semantic and twice.span == model.Span(start: 33, end: 49)
-assert first_error(shell("return ([a, a]) => a")).code == "TS2300"
+assert twice.category == .Unsupported and twice.message == "Unsupported syntax: redeclaration of 'a'" and twice.span == model.Span(start: 33, end: 49)
+assert first_error(shell("return ([a, a]) => a")).message == "Unsupported syntax: redeclaration of 'a'"
 
 
 ## Statement and expression forms that the methods and local functions need.
@@ -242,7 +273,8 @@ for form in unsupported_forms {
   assert failure.diagnostics[0].span == model.Span(start: form.start, end: form.end), form.source
 }
 assert first_error(shell("try { a() }")).code == "TS1472" and first_error(shell("try { a() }")).message == "'catch' or 'finally' expected."
-assert first_error(shell("try { a() }")).span == model.Span(start: 33, end: 44)
+assert first_error(shell("try { a() }")).span == model.Span(start: 45, end: 46)
+assert first_error(shell("try { a() } return 1")).span == model.Span(start: 45, end: 51)
 
 ## The earliest problem in the text wins, so diagnostics stay stable when later constructs are also unsupported.
 let scanner_first = parse(shell("return 'a\n'; for (;;) {}"))
@@ -255,5 +287,105 @@ assert method_first.diagnostics.len() == 1 and method_first.diagnostics[0].span 
 for repeated in [shell("return { get x() {} }"), shell("const {a};"), shell("function* g() {}")] {
   assert parse(repeated).diagnostics == parse(repeated).diagnostics
 }
+
+## Operands, arrows and scoped declarations that the grammar or checker would reject never print as JavaScript.
+for operand in ["return 1++", "this++", "o.g()++", "return `a`++"] {
+  let failure = first_error(shell(operand))
+  assert failure.code == "TS2357" and failure.category == .Semantic, operand
+  assert failure.message == "The operand of an increment or decrement operator must be a variable or a property access.", operand
+}
+assert first_error(shell("return 1++")).span == model.Span(start: 40, end: 41)
+assert first_error(shell("this++")).span == model.Span(start: 33, end: 37)
+assert first_error(shell("o.g()++")).span == model.Span(start: 33, end: 38)
+for chained in ["let x = 1; x++ ++", "let x = 1; x++ --", "let x = 1; return x++.y", "let x = 1; return x++(1)", "let x = 1; return x++[0]", "let x = 1; return x++!"] {
+  let failure = parse(shell(chained))
+  assert failure.statements.is_empty() and failure.diagnostics.len() == 1 and failure.diagnostics[0].category == .Unsupported, chained
+}
+assert emitted(shell("(x)++; x!++; o.p++; o[k]--; ((o.q))--")) == "export default function host() { (x)++; x++; o.p++; o[k]--; ((o.q))--; }"
+assert emitted(shell("let i = 0; return i++ !== j")) == "export default function host() { let i = 0; return i++ !== j; }"
+let bare_delete = first_error(shell("delete x"))
+assert bare_delete.code == "TS1102" and bare_delete.category == .Semantic and bare_delete.span == model.Span(start: 40, end: 41)
+assert bare_delete.message == "'delete' cannot be called on an identifier in strict mode."
+for operand in ["delete 1", "delete (x)", "delete f()", "return delete `a`"] {
+  let failure = first_error(shell(operand))
+  assert failure.code == "TS2703" and failure.message == "The operand of a 'delete' operator must be a property reference.", operand
+}
+assert first_error(shell("delete (x)")).span == model.Span(start: 41, end: 42)
+assert first_error(shell("delete 1")).span == model.Span(start: 40, end: 41)
+assert emitted(shell("delete o.x; delete o[k]; delete (o.y)")) == "export default function host() { delete o.x; delete o[k]; delete (o.y); }"
+let top_target = first_error("export let g = () => new.target;")
+assert top_target.code == "TS17013" and top_target.category == .Semantic and top_target.span == model.Span(start: 21, end: 31)
+assert top_target.message == "Meta-property 'new.target' is only allowed in the body of a function declaration, function expression, or constructor."
+assert first_error("export let g = () => { return () => new.target };").code == "TS17013"
+assert first_error(shell("return { m() { return new.target } }")).code == "TS17013"
+assert parse(shell("return { m: () => new.target }")).diagnostics.is_empty()
+assert emitted(shell("return function () { return new.target }")) == "export default function host() { return function() { return new.target; }; }"
+assert emitted(shell("function g() { return () => new.target } return g")) == "export default function host() { function g() { return () => new.target; } return g; }"
+assert parse("export function f() { return new.target }").diagnostics.is_empty()
+for arrow in [
+  "return a || x => x", "return !x => 1", "return typeof x => 1", "return typeof (x) => 1", "return a && (x) => 1", "return a === x => 1",
+  "return x => {}(1)", "return x => {}.y", "return (x) => {}[0]", "return (x) => {} || a", "return (x) => {} as any", "return x => 1 ? 2",
+] {
+  let failure = parse(shell(arrow))
+  assert failure.statements.is_empty() and !failure.diagnostics.is_empty(), arrow
+}
+assert emitted(shell("return (x => 1).y")) == "export default function host() { return ((x) => 1).y; }"
+assert emitted(shell("return a ? (x) : y => x")) == "export default function host() { return a ? (x) : (y) => x; }"
+assert emitted(shell("return a ? (x): y => x : z")) == "export default function host() { return a ? (x) => x : z; }"
+assert emitted(shell("return f(x => 1, (y) => 2, z => { return 3 })")) == "export default function host() { return f((x) => 1, (y) => 2, (z) => { return 3; }); }"
+assert emitted(shell("let f = x => x.y; return f")) == "export default function host() { let f = (x) => x.y; return f; }"
+let branch_let = first_error(shell("if (a) let x = 1"))
+assert branch_let.code == "TS1156" and branch_let.category == .Semantic and branch_let.message == "'let' declarations can only be declared inside a block."
+assert branch_let.span == model.Span(start: 40, end: 43)
+assert first_error(shell("if (a) const x = 1")).message == "'const' declarations can only be declared inside a block."
+for branch in ["if (a) function g() {}", "if (a) b(); else function g() {}"] {
+  let failure = first_error(shell(branch))
+  assert failure.category == .Unsupported and failure.message == "Unsupported syntax: function declaration as a branch statement", branch
+}
+assert emitted(shell("if (a) var x = 1")) == "export default function host() { if (a) { var x = 1; } }"
+let arrow_this = first_error(shell("return (this: any) => 1"))
+assert arrow_this.code == "TS2730" and arrow_this.category == .Semantic and arrow_this.span == model.Span(start: 41, end: 45)
+assert arrow_this.message == "An arrow function cannot have a 'this' parameter."
+let catch_type = first_error(shell("try { a() } catch (e: string) { b(e) }"))
+assert catch_type.code == "TS1196" and catch_type.category == .Semantic and catch_type.span == model.Span(start: 55, end: 61)
+assert catch_type.message == "Catch clause variable type annotation must be 'any' or 'unknown' if specified."
+assert emitted(shell("try { a() } catch (e: unknown) { b(e) }")) == "export default function host() { try { a(); } catch (e) { b(e); } }"
+
+## Checker grammar errors surface only when the parse finds no syntax error, in source order.
+for mixed in ["const x; let y = ;", "const [...r, q] = o; let y = ;", "const {a}; return (", "return 1++; let y = ;", "delete x; for (;;) {}"] {
+  let failure = parse(shell(mixed))
+  assert failure.statements.is_empty() and failure.diagnostics.len() == 1, mixed
+  assert failure.diagnostics[0].category in [model.Unsupported, model.Syntax], mixed
+}
+assert first_error(shell("const x; let y = ;")).span == model.Span(start: 50, end: 51)
+assert first_error(shell("const x; const [...r, q] = o")).code == "TS1155"
+assert first_error(shell("return 1++; const x")).code == "TS2357"
+assert first_error("export let g = () => new.target; let y = ;").category == .Unsupported
+
+## A template with line breaks emits one mapping segment per generated line, so later statements keep their positions.
+pure map_of(text: Str) -> printer.Output {
+  printer.emit(parse(text), false)?
+}
+
+let lf_template = map_of("export function t() { return `a\nb\nc`; }\nexport function u() { return 1; }")
+assert lf_template.code == "export function t() { return `a\nb\nc`; }\nexport function u() { return 1; }"
+assert lf_template.mappings == "AAAA;AACA;AACA;AACA"
+let crlf_template = map_of("export function t() { return `a\r\nb\r\nc`; }\r\nexport function u() { return 1; }")
+assert crlf_template == lf_template
+let cr_template = map_of("export function t() { return `a\rb\rc`; }\nexport function u() { return 1; }")
+assert cr_template == lf_template
+let separator_template = map_of("export function t() { return `a\u{2028}b\u{2029}c`; }\nexport function u() { return 1; }")
+assert separator_template.mappings == "AAAA;AACA;AACA;AACA"
+assert separator_template.code == "export function t() { return `a\u{2028}b\u{2029}c`; }\nexport function u() { return 1; }"
+let spaced_template = map_of("export function t(x: number) { return `a" + dollar + "{x}\n\nb`; }\n\nexport function u() { return 1; }")
+assert spaced_template.mappings == "AAAA;AACA;AACA;AAEA"
+let reflowed = map_of("export function t() {\n  return `a\nb`;\n}\nexport function u() { return 1; }")
+assert reflowed.code == "export function t() { return `a\nb`; }\nexport function u() { return 1; }"
+assert reflowed.mappings == "AAAA;AAEA;AAEA"
+assert map_of("export function t() {\r\n  return `a\r\nb`;\r\n}\r\nexport function u() { return 1; }") == reflowed
+let plain_pair = map_of("export function t() { return 1; }\nexport function u() { return 2; }")
+assert plain_pair.mappings == "AAAA;AACA"
+let arrow_template = map_of("export let shout = (w: string) => `" + dollar + "{w}!\n" + dollar + "{w}!!`;\nexport function after() { return 1 }")
+assert arrow_template.mappings == "AAAA;AACA;AACA"
 
 print "frontend tests passed"

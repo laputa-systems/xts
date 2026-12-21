@@ -9,7 +9,10 @@ const escapes: Map[Str] = {
 ## Integer is the parser's plain decimal subset. Numeric preserves all other raw spellings.
 export enum Kind { Word, Integer, Numeric, Quoted, TemplateHead, TemplateMiddle, TemplateTail, NoSubstitutionTemplate, Punctuation, End }
 
-## Saving this value marks the cursor. Restoring it rewinds diagnostics and directives too.
+## Saving this value marks the cursor. Restoring it rewinds diagnostics, directives and deferred
+## diagnostics too. Deferred diagnostics are checker grammar errors that surface only when the
+## parse finds no syntax error. The function depth counts enclosing non-arrow function bodies.
+## Template breaks collect the offsets that start a line inside value templates.
 export type Cursor = {
   source: model.Source,
   previous_end: Int,
@@ -20,6 +23,9 @@ export type Cursor = {
   newline: Bool,
   diagnostics: List[model.Diagnostic],
   directives: List[model.Span],
+  deferred: List[model.Diagnostic],
+  function_depth: Int,
+  template_breaks: List[Int],
 }
 
 pure scalar(text: Str, i: Int) -> Str {
@@ -602,7 +608,7 @@ export pure drain(state: Cursor) -> Cursor {
 
 ## Return the first significant token or EOF.
 export pure first(source: model.Source) -> Cursor {
-  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: []))
+  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, template_breaks: []))
 }
 
 ## In expression context a single type closer may begin a shift or comparison.

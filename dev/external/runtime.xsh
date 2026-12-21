@@ -2,7 +2,7 @@ use src.core.model
 use src.emit.printer
 use src.parser.parser
 
-type Fixture = {name: Str, directory: Str, files: List[Str], probe: Str, expected: Str}
+type Fixture = {name: Str, directory: Str, files: List[Str], digests: List[Str], probe: Str, expected: Str}
 type MapEntry = {name: Str, source: Str, code: Str, mappings: Str}
 
 guard args.len() == 1 else {
@@ -23,10 +23,34 @@ let fixtures = [
     name: "tinyspy",
     directory: "tests/external/tinyspy/src",
     files: ["constants", "index", "internal", "restoreAll", "spy", "spyOn", "utils"],
+    digests: [
+      "d24320e4ac82f34c133112e31da7545a87e0d87d6a60feb33dd7702bdc8464d6",
+      "e9d763bea244d0470195fe0990fdd3a4af92906c5dd0123794affb6c77e8004c",
+      "c92dfcd694609392be820b0a0ad065bcf51c60450adc02434551ce690085801e",
+      "66545000ae7907657f282e75c00e9bc197189c138a91ed97a9fbd1a6a8f72715",
+      "5270ba24c1ed7426743d6e309926c26014cf73e30bf2b954b4b62be77dae9eb7",
+      "69854800be0de8d4c3049ba473644414f430b85bf3c0f238aaa792827bb42e9f",
+      "5bb79ea92c648ff8800257368a0ad51028517c5123635412acd119159e4b07f9",
+    ],
     probe: "dev/external/runtime/tinyspy.js",
     expected: "dev/external/runtime/tinyspy.expected",
   ),
-  Fixture(name: "mitt", directory: "tests/external/mitt/src", files: ["index"], probe: "dev/external/runtime/mitt.js", expected: "dev/external/runtime/mitt.expected"),
+  Fixture(
+    name: "mitt",
+    directory: "tests/external/mitt/src",
+    files: ["index"],
+    digests: ["1536a2dd71d64785d811076beee6d970583ca555dd34ce839face641a200054b"],
+    probe: "dev/external/runtime/mitt.js",
+    expected: "dev/external/runtime/mitt.expected",
+  ),
+  Fixture(
+    name: "templates",
+    directory: "dev/external/runtime/templates",
+    files: ["lf", "crlf"],
+    digests: ["8c619ce58ef95e11efba4f24061aeee2be47ea12a7bdbd966a708bbd14d5cf35", "01690bc1be12a7891b38f86b441bb7c2b7d5ad3b5559cc1f350a8984d98fc54d"],
+    probe: "dev/external/runtime/templates.js",
+    expected: "dev/external/runtime/templates.expected",
+  ),
 ]
 let workspace = fs.tempdir_in(p".work/tmp")?
 let root = workspace.host_path()?
@@ -38,8 +62,14 @@ let maps: List[MapEntry] = collect {
     let emitted_root = emitted.host_path()?
     let probe = fp"{fixture.probe}".read_text()?
     var id = 0
-    for name in fixture.files {
-      let text = fp"{fixture.directory}/{name}.ts".read_text()?
+    for index in range(fixture.files.len()) {
+      let name = fixture.files[index]
+      let source = fp"{fixture.directory}/{name}.ts"
+      guard hash.sha256(source)?.hex() == fixture.digests[index] else {
+        print f"{fixture.name}/{name}: source digest differs from the recorded fixture"
+        exit 1
+      }
+      let text = source.read_text()?
       let parsed = parser.parse(model.Source(id: model.FileId(id), name: f"{name}.ts", text:))
       exit 1 unless parsed.diagnostics.is_empty()
       let output = printer.emit(parsed, false)?

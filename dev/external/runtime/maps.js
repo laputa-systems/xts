@@ -72,7 +72,7 @@ function check(entry, mappings) {
 }
 
 function inspect(entry, mappings) {
-  const code = entry.code === '' ? [] : entry.code.split('\n');
+  const code = entry.code === '' ? [] : entry.code.split(/\r\n|[\n\r\u2028\u2029]/);
   const segments = mappings === '' ? [] : mappings.split(';');
   if (segments.length !== code.length) return 'line count ' + code.length + ' != segment count ' + segments.length;
   const starts = lineStarts(entry.source);
@@ -89,7 +89,14 @@ function inspect(entry, mappings) {
     if (offset < previous) return 'segment ' + index + ' moves backwards';
     previous = offset;
     const pattern = sourcePattern(code[index]);
-    if (pattern === null) return 'line ' + index + ' has no source pattern';
+    if (pattern === null) {
+      if (index === 0 || column !== 0) return 'line ' + index + ' has no source pattern and is not a continuation at a line start';
+      const interpolation = code[index].indexOf('${');
+      const stops = [interpolation, code[index].indexOf(' ')].filter((stop) => stop > 0);
+      const width = interpolation === 0 ? 2 : Math.min(code[index].length, ...stops);
+      if (width === 0 || entry.source.slice(offset, offset + width) !== code[index].slice(0, width)) return 'continuation ' + index + ' maps to ' + JSON.stringify(entry.source.slice(offset, offset + 24)) + ' for ' + JSON.stringify(code[index].slice(0, 32));
+      continue;
+    }
     if (!pattern.test(entry.source.slice(offset))) return 'segment ' + index + ' maps to ' + JSON.stringify(entry.source.slice(offset, offset + 24)) + ' for ' + JSON.stringify(code[index].slice(0, 32));
   }
   return '';
@@ -100,7 +107,7 @@ let lines = 0;
 for (const entry of entries) {
   const problem = check(entry, entry.mappings);
   if (problem) throw new Error(entry.name + ': ' + problem);
-  lines += entry.code === '' ? 0 : entry.code.split('\n').length;
+  lines += entry.code === '' ? 0 : entry.code.split(/\r\n|[\n\r\u2028\u2029]/).length;
   const segments = entry.mappings.split(';');
   if (segments.length > 1) {
     const moved = segments.slice();

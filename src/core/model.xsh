@@ -268,8 +268,8 @@ export type Diagnostic = {category: Category, code: Str, message: Str, file: Fil
 ## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path.
 export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str}
 
-## Diagnostics are in discovery order.
-export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic]}
+## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending.
+export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = []}
 
 ## Program-local symbol slot.
 export nominal type SymbolId = {generation: Int, index: Int}
@@ -297,6 +297,45 @@ export pure bind_node(graph: Graph, binding: Binding) -> Graph {
   return graph when binding.symbol.index >= graph.symbol_count or binding.target.index >= graph.type_count
   next.bindings += [binding]
   next
+}
+
+## Names a statement binds with let or const, in source order.
+export pure lexical_names(statement: FunctionStatement) -> List[Str] {
+  collect {
+    if let .Declaration(binding, declarators) = statement {
+      if binding != .Var {
+        for declarator in declarators { yield @pattern_names(declarator.target) }
+      }
+    }
+  }
+}
+
+## The name a statement declares as a local function, or none.
+export pure declared_functions(statement: FunctionStatement) -> List[Str] {
+  if let .LocalFunction(function) = statement { return [function.name] }
+  []
+}
+
+## Names bound by var declarations in these statements and their nested blocks, excluding nested functions.
+export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
+  collect {
+    for statement in statements {
+      if let .Declaration(binding, declarators) = statement {
+        if binding == .Var {
+          for declarator in declarators { yield @pattern_names(declarator.target) }
+        }
+      } else if let .Conditional(_, body) = statement {
+        yield @hoisted_vars(body)
+      } else if let .IfElse(_, consequent, alternative) = statement {
+        yield @hoisted_vars(consequent)
+        yield @hoisted_vars(alternative)
+      } else if let .Try(body, handler, cleanup) = statement {
+        yield @hoisted_vars(body)
+        if let clause = handler { yield @hoisted_vars(clause.body) }
+        if let tail = cleanup { yield @hoisted_vars(tail) }
+      }
+    }
+  }
 }
 
 ## Names bound by a pattern in source order, including rest targets.

@@ -281,9 +281,9 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   }
   if let .TemplateValue(head, spans) = value {
     let parts = collect {
-      for span in spans { yield expression_code(span.value)? + span.literal.raw }
+      for span in spans { yield expression_code(span.value)? + line_feeds(span.literal.raw) }
     }
-    return Ok(head.raw + parts.join(""))
+    return Ok(line_feeds(head.raw) + parts.join(""))
   }
   if let .ArrayLiteral(items) = value { return Ok("[" + [expression_code(item)? for item in items].join(", ") + "]") }
   if let .FunctionExpression(function) = value { return function_code_value(function) }
@@ -472,11 +472,21 @@ export pure invocation(name: Str, argument: Int?) -> Str {
   f"{name}({argument});"
 }
 
-## Emit one line per statement. Linked modules omit their import/export syntax.
+pure line_feeds(raw: Str) -> Str {
+  raw.replace("\r\n", with: "\n").replace("\r", with: "\n")
+}
+
+pure line_breaks(code: Str) -> Int {
+  code.split("\n").len() + code.split("\u{2028}").len() + code.split("\u{2029}").len() - 3
+}
+
+## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax.
 export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var lines = []
   var segments = []
   var previous = locations.origin
+  var mapped_line = 0
+  var mapped_column = 0
   return Err(ParseErrors) when ! file.diagnostics.is_empty()
   var overload = null
   let references = function_references(file.statements)?
@@ -565,8 +575,22 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
 
     guard let point = locations.locate(file.source.text, stmt.span, previous) else { return Err(InvalidSpan) }
     lines += [code]
-    segments += ["AA" + vlq(point.line - previous.line) + vlq(point.column - previous.column)]
+    segments += ["AA" + vlq(point.line - mapped_line) + vlq(point.column - mapped_column)]
     previous = point
+    mapped_line = point.line
+    mapped_column = point.column
+    let starts = [offset for offset in file.template_breaks if offset > stmt.span.start and offset < stmt.span.end]
+    for index in range(line_breaks(code)) {
+      var next_line = mapped_line + 1
+      if index < starts.len() {
+        guard let inside = locations.locate(file.source.text, model.Span(start: starts[index], end: starts[index]), previous) else { return Err(InvalidSpan) }
+        previous = inside
+        next_line = inside.line
+      }
+      segments += ["AA" + vlq(next_line - mapped_line) + vlq(-mapped_column)]
+      mapped_line = next_line
+      mapped_column = 0
+    }
   }
 
   return Err(Unsupported) when overload != null
