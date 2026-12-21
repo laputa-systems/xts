@@ -4,6 +4,7 @@ use src.parser.parser
 use src.project.program
 
 const alias_source = "export type Makers<T> = { [K in keyof T]: T[K] extends new (...args: any[]) => any ? K : never }[keyof T]"
+const default_source = "export default function collect<T>(all?: Map<string, T>) { type Value = T; all = all || new Map(); return { all } }"
 
 const nested = "export function sweep() { for (const x of rows) { for (var item of x) { item.default(); } x.done(); } }"
 const template_source = "export interface Pair<K extends Key = Text, V = Value> extends Map<K, V>, View<K> { key: K; value: V }"
@@ -101,9 +102,9 @@ assert prefix_js.code == """let getDescriptor = (obj, method) => Object.getOwnPr
 let prototype = (fn, val) => { if (val != null && typeof val === 'function' && val.prototype != null) { Object.setPrototypeOf(fn.prototype, val.prototype); } };"""
 let precedence_example = parse("export function ready(a: any, b: any, c: any) { return a || b && c.tag !== null }")
 assert precedence_example.diagnostics.is_empty()
-if let .Implementation(_, _, body) = precedence_example.statements[0].kind {
+if let .Implementation(fn) = precedence_example.statements[0].kind {
   let test = model.Binary(.PropertyAccess(.ReadName("c"), "tag"), .StrictNotEqual, .Scalar(.NullLiteral))
-  assert body == [model.ReturnValue(.Binary(.ReadName("a"), .LogicalOr, .Binary(.ReadName("b"), .LogicalAnd, test)))]
+  assert fn.body == [model.ReturnValue(.Binary(.ReadName("a"), .LogicalOr, .Binary(.ReadName("b"), .LogicalAnd, test)))]
 } else { exit 1 }
 let grouped = parse("import { sink, Item, fallback } from './lib'; let call = (item: Item) => { if ((item || fallback) && !item.done) { sink.use(item.data.key) } }")
 assert printer.emit(grouped, false)?.code == """import { sink } from "./lib.js";
@@ -829,11 +830,89 @@ for invalid_depth in [deep_call, long_chain, deep_object] {
   let bad = parse("export function f(x: any) { return " + invalid_depth + " }")
   assert bad.statements.is_empty() and bad.diagnostics[0].category == .Unsupported
 }
+let mitt = p"tests/external/mitt/src/index.ts".read_text()?
+# Exercise the frozen declarations, type alias, and initializer with a single-field return.
+let default_function = parse(mitt.split("return {")[0] + "return { all }; }")
+assert default_function.diagnostics.is_empty() and default_function.statements.len() == 8
+let factory = default_function.statements[7]
+assert factory.name == "mitt"
+if let .Implementation(fn) = factory.kind {
+  assert fn.default_export and fn.type_parameters.len() == 1
+  assert fn.type_parameters[0].name == "Events" and fn.type_parameters[0].constraint != null
+  let events = model.NamedType(["Events"], [])
+  assert fn.parameters == [model.Parameter("all", .OptionalParameter, .NamedType(["EventHandlerMap"], [events]))]
+  assert fn.result == .NamedType(["Emitter"], [events])
+  assert fn.body.len() == 3
+  if let .LocalType(name, alias) = fn.body[0] {
+    assert name == "GenericEventHandler" and !alias.exported
+    let event = model.IndexedAccess(events, .KeyOf(events))
+    assert alias.target == .UnionType([.NamedType(["Handler"], [event]), .NamedType(["WildcardHandler"], [events])])
+  } else { exit 1 }
+  assert fn.body[1] == .Reassign("all", .Binary(.ReadName("all"), .LogicalOr, .Construct("Map", [])))
+  assert fn.body[2] == .ReturnValue(.Shorthand("all"))
+} else { exit 1 }
+let default_js = printer.emit(default_function, false)?
+assert default_js.code == "export default function mitt(all) { all = all || new Map(); return { all }; }"
+assert printer.emit(default_function, true) is Err(.Unsupported)
+let alias_imports = parse("""
+import { Type, Fallback, unused } from './values'
+export default function choose<T extends Type>(value?: T) {
+  type Local<U> = U | Type
+  if (!value) { value = Fallback() as Local<T> }
+  return value
+}
+""")
+assert printer.emit(alias_imports, false)?.code == """import { Fallback } from "./values.js";
+export default function choose(value) { if (!value) { value = Fallback(); } return value; }"""
+let rest = parse("export default function values<T>(this: void, ...items: T[]): T[] { return items }")
+assert printer.emit(rest, false)?.code == "export default function values(...items) { return items; }"
+let default_project: Map[Str] = {
+  "main.ts": default_source,
+  "tsconfig.json": p"tests/project/tsconfig.json".read_text()?,
+  "ambient.d.ts": "",
+}
+assert program.compile(default_project, .Emit).artifacts[0].output.code == "export default function collect(all) { all = all || new Map(); return { all }; }"
+for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+  let rejected = program.compile(default_project, operation)
+  assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
+}
+assert !declaration_file(default_source).diagnostics.is_empty()
+for other in ["export { x as default } from './lib';", "export * as default from './lib';", "export { default } from './lib';"] {
+  for conflict in [other + default_source, default_source + other] {
+    let duplicate = parse(conflict)
+    assert duplicate.statements.is_empty() and !duplicate.diagnostics.is_empty(), conflict
+  }
+}
+let type_only_default = parse("export type { X as default } from './lib';" + default_source)
+assert printer.emit(type_only_default, false)?.code == "export default function collect(all) { all = all || new Map(); return { all }; }"
+let contextual_type = parse("""
+export default function tweak(type: any) {
+  type Alias = string
+  type = type || fallback()
+  return type
+}
+""")
+assert printer.emit(contextual_type, false)?.code == "export default function tweak(type) { type = type || fallback(); return type; }"
+let continuation = parse("export default function f(x: any) { x = get\n(x); return x }")
+assert printer.emit(continuation, false)?.code == "export default function f(x) { x = get(x); return x; }"
+assert printer.emit(parse("export function f(x: any): any; export default function f(x: any) { return x }"), false) is Err(.Unsupported)
+for invalid in [
+  "function () {}", "class X {}", "function *f() {}", "function f<T>(x: T): T;", "function f(x: T, x?: T) {}",
+  "function f<T extends>(x: T) {}", "function f() {} export default function g() {}",
+  "function f() { type\nAlias = T }", "function f() { type X = }", "function f() { type T = X return x }",
+  "function f() { type X = A | ; }", "function f() { x = }", "function f() { x = y = 1 }",
+  "function f() { eval = x }", "function f() { arguments = x }", "function f() { x = = y }",
+  "function f() { return\nx }", "function f() { x = y return x }", "function f() { x => x }",
+  "function f<T>(eval: T) {}", "function f<T>(arguments: T) {}", "function f<T>(x: T, ...x: T[]) {}",
+] {
+  let bad = parse("type Earlier = A; export default " + invalid)
+  assert bad.statements.is_empty() and !bad.diagnostics.is_empty(), invalid
+}
 let utilities = parse(p"tests/external/tinyspy/src/utils.ts".read_text()?)
 assert utilities.diagnostics.is_empty() and utilities.statements.len() == 9
-if let .Implementation(inputs, result, body) = utilities.statements[0].kind {
-  assert inputs.len() == 2 and result == model.Assertion("condition", null)
-  assert body == [model.Conditional(.Negate(.ReadName("condition")), [.ThrowValue(.Construct("Error", [.ReadName("message")]))])]
+if let .Implementation(fn) = utilities.statements[0].kind {
+  assert !fn.default_export and fn.parameters.len() == 2 and fn.result == model.Assertion("condition", null)
+  assert fn.body == [model.Conditional(.Negate(.ReadName("condition")), [.ThrowValue(.Construct("Error", [.ReadName("message")]))])]
 } else { exit 1 }
 if let .Overload(signature) = utilities.statements[2].kind {
   assert signature.parameters[0].target == .LiteralTypeNode(.StringLiteral("'function'"))
@@ -849,8 +928,8 @@ assert utility_js.mappings == "AAAA;AAUA;AAIA;AAIA;AAQA"
 assert printer.emit(utilities, true) is Err(.Unsupported)
 let guard_function = parse("export function requireName(x: unknown): asserts x is string { if (!x) { throw new TypeError() } }")
 assert guard_function.diagnostics.is_empty()
-if let .Implementation(_, result, _) = guard_function.statements[0].kind {
-  assert result == model.Assertion("x", .NamedType(["string"], []))
+if let .Implementation(fn) = guard_function.statements[0].kind {
+  assert fn.result == model.Assertion("x", .NamedType(["string"], []))
 } else { exit 1 }
 for source_text in [
   "export function f(x: any): x is ;", "export function f(x: any): asserts x is {} { throw\nnew Error() }",
