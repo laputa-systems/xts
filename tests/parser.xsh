@@ -53,7 +53,7 @@ assert parsed.statements[4].kind == .Declare(model.Signature(exported: false, ty
 let signatures = parser.parse(model.Source(id: model.FileId(5), name: "index.d.ts", text: signature_text))
 assert signatures.diagnostics.is_empty() and signatures.statements.len() == 3
 if let .Declare(plugin) = signatures.statements[1].kind {
-  assert plugin.exported and plugin.type_parameters == ["T", "U"]
+  assert plugin.exported and plugin.type_parameters == [model.TypeParameter(name:, constraint: null, fallback: null) for name in ["T", "U"]]
   assert plugin.parameters == [model.Parameter("x", false, .NamedType(["T"], [])), model.Parameter("options", true, .NamedType(["U"], []))]
   let shape = model.ObjectType([model.Property("docs", model.TypeRef(name: "T", argument: ""))])
   assert plugin.result == .NamedType(["Legacy", "App"], [shape, .NamedType(["U"], [])])
@@ -218,7 +218,7 @@ let classes = parser.parse(model.Source(id: model.FileId(6), name: "index.d.ts",
 assert classes.diagnostics.is_empty() and classes.statements.len() == 2
 assert classes.statements[0].name == "C" and classes.statements[0].span == model.Span(start: 0, end: class_text.byte_len())
 if let .AmbientClass(declaration) = classes.statements[0].kind {
-  assert declaration.exported and declaration.type_parameters == ["T", "U"]
+  assert declaration.exported and declaration.type_parameters == [model.TypeParameter(name:, constraint: null, fallback: null) for name in ["T", "U"]]
   assert declaration.members == [
     model.ClassMember(name: "p", private: true, static: false, kind: .Field(null)),
     model.ClassMember(name: "value", private: false, static: false, kind: .Field(.NamedType(["T"], []))),
@@ -246,5 +246,56 @@ assert ! parse(class_text).diagnostics.is_empty()
 for invalid_class in ["C { p: }", "C { x y }", "C { private\np }", "C { constructor: T }", "C<T { }", "C {", "C { f(): }", "C extends {}", "C { static }", "C { f(): T {} }"] {
   let rejected = parser.parse(model.Source(id: model.FileId(6), name: "index.d.ts", text: class_text + " declare class " + invalid_class))
   assert rejected.statements.is_empty() and rejected.diagnostics[0].category == .Unsupported
+}
+pure parse_declarations(text: Str) -> model.Parsed {
+  parser.parse(model.Source(id: model.FileId(7), name: "types.d.ts", text:))
+}
+
+let mapped = parse_declarations("type PickKeys<A, B> = { [K in keyof A | keyof B]: K extends keyof B ? B[K] : K extends keyof A ? A[K] : never }")
+assert mapped.diagnostics.is_empty() and mapped.statements[0].name == "PickKeys"
+let left = model.NamedType(["A"], [])
+let right = model.NamedType(["B"], [])
+let key = model.NamedType(["K"], [])
+if let .TypeAlias(alias) = mapped.statements[0].kind {
+  assert !alias.exported and [parameter.name for parameter in alias.type_parameters] == ["A", "B"]
+  let other = model.ConditionalType(key, .KeyOf(left), .IndexedAccess(left, key), .NamedType(["never"], []))
+  assert alias.target == .MappedType("K", .UnionType([.KeyOf(left), .KeyOf(right)]), .ConditionalType(key, .KeyOf(right), .IndexedAccess(right, key), other))
+} else { exit 1 }
+assert printer.emit(mapped, false) is Err(.Unsupported)
+let generic_class = parse_declarations("""
+export type Step<S, K extends string, V> = Box<Add<S, { [P in K]: V }>>
+export declare class Box<S = {}> {
+  add<K extends string, V>(key: K, value: V): Step<S, K, V>
+  use(plugin: A | Promise<B>): this
+}
+""")
+assert generic_class.diagnostics.is_empty() and generic_class.statements.len() == 2
+let bounded = model.TypeParameter(name: "K", constraint: .NamedType(["string"], []), fallback: null)
+if let .TypeAlias(step) = generic_class.statements[0].kind {
+  assert step.exported and step.type_parameters[1] == bounded
+  let added = model.MappedType("P", key, .NamedType(["V"], []))
+  assert step.target == .NamedType(["Box"], [.NamedType(["Add"], [.NamedType(["S"], []), added])])
+} else { exit 1 }
+if let .AmbientClass(box) = generic_class.statements[1].kind {
+  assert box.type_parameters == [model.TypeParameter(name: "S", constraint: null, fallback: .ObjectType([]))]
+  if let .Method(add) = box.members[0].kind {
+    assert add.type_parameters[0] == bounded
+  } else { exit 1 }
+  if let .Method(method) = box.members[1].kind {
+    assert method.result == .ThisType and method.parameters[0].target == .UnionType([left, .NamedType(["Promise"], [right])])
+  } else { exit 1 }
+} else { exit 1 }
+let precedence = parse_declarations("type X = keyof A[K] | B extends keyof.C ? A : B")
+if let .TypeAlias(alias) = precedence.statements[0].kind {
+  assert alias.target == .ConditionalType(.UnionType([.KeyOf(.IndexedAccess(left, key)), right]), .NamedType(["keyof", "C"], []), left, right)
+} else { exit 1 }
+var deep = "A"
+for _ in range(60) { deep = f"Box<{deep}>" }
+for invalid in ["A |", "{ [K in ]: T }", "{ [K in A]: }", "A[K", "A extends B ? C", "A extends B extends C ? D : E", "keyof", deep] {
+  let failed = parse_declarations(f"type Ok = A; type Invalid = {invalid}")
+  assert failed.statements.is_empty() and failed.diagnostics[0].category == .Unsupported, invalid
+}
+for invalid in ["type\nX = A", "type X<K extends> = K", "type X<K => = K"] {
+  assert !parse_declarations(invalid).diagnostics.is_empty()
 }
 print "parser tests passed"
