@@ -52,6 +52,8 @@ export type Parameter = {name: Str, kind: ParameterKind, target: SignatureType}
 
 ## Declaration types retain operator nesting, union order and mapped bindings.
 export enum SignatureType {
+  TypePredicate(Str, SignatureType),
+  Assertion(Str, SignatureType?),
   NamedType(List[Str], List[SignatureType]),
   FunctionType(List[Parameter], SignatureType),
   ConstructorType(List[TypeParameter], List[Parameter], SignatureType),
@@ -158,8 +160,21 @@ export type PropertyWrite = {receiver: Str, member: Str, value: AssignedLiteral}
 ## A concise call returns its result implicitly.
 export enum ArrowBody { Writes(List[PropertyWrite]), MemberCall(Str, Str, List[Str]) }
 
+## A shorthand property reads the binding with the same name.
+export enum ValueExpression {
+  ReadName(Str), Negate(ValueExpression), TypeOfValue(ValueExpression),
+  StrictEqual(ValueExpression, ValueExpression), InstanceOf(ValueExpression, ValueExpression),
+  Shorthand(Str), Construct(Str, List[ValueExpression]), CallMember(Str, Str, List[ValueExpression]),
+}
+
+## Block statements in a source function preserve execution order.
+export enum FunctionStatement {
+  Conditional(ValueExpression, List[FunctionStatement]), ReturnValue(ValueExpression),
+  ThrowValue(ValueExpression), Evaluate(ValueExpression),
+}
+
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger(Span), ExportString(Span), ExportLet(Int), LocalArrow(List[Parameter], ArrowBody), ExportConstruction(List[Str], List[SignatureType]), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke(Int?), IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration), TemplateInterface(InterfaceTemplate), ExportFunction(Signature, FunctionBody) }
+export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger(Span), ExportString(Span), ExportLet(Int), LocalArrow(List[Parameter], ArrowBody), ExportConstruction(List[Str], List[SignatureType]), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke(Int?), IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration), TemplateInterface(InterfaceTemplate), ExportFunction(Signature, FunctionBody), Overload(Signature), Implementation(List[Parameter], SignatureType?, List[FunctionStatement]) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }

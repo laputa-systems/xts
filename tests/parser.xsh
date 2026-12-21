@@ -641,6 +641,64 @@ for input_form in ["this: number", "...values: number", "value?: number"] {
   let rejected = program.compile(unsupported_signature, .CheckedEmit)
   assert rejected.artifacts.is_empty() and rejected.diagnostics[0].category == .Unsupported
 }
+let utilities = parse(p"tests/external/tinyspy/src/utils.ts".read_text()?)
+assert utilities.diagnostics.is_empty() and utilities.statements.len() == 9
+if let .Implementation(inputs, result, body) = utilities.statements[0].kind {
+  assert inputs.len() == 2 and result == model.Assertion("condition", null)
+  assert body == [model.Conditional(.Negate(.ReadName("condition")), [.ThrowValue(.Construct("Error", [.ReadName("message")]))])]
+} else { exit 1 }
+if let .Overload(signature) = utilities.statements[2].kind {
+  assert signature.parameters[0].target == .LiteralTypeNode(.StringLiteral("'function'"))
+  assert signature.result == .TypePredicate("value", .FunctionType([], .NamedType(["void"], [])))
+} else { exit 1 }
+let utility_js = printer.emit(utilities, false)?
+assert utility_js.code == """export function assert(condition, message) { if (!condition) { throw new Error(message); } }
+export function isType(type, value) { return typeof value === type; }
+export function isPromise(value) { return value instanceof Promise; }
+export function define(obj, key, descriptor) { Object.defineProperty(obj, key, descriptor); }
+export function defineValue(obj, key, value) { Object.defineProperty(obj, key, { value }); }"""
+assert utility_js.mappings == "AAAA;AAUA;AAIA;AAIA;AAQA"
+assert printer.emit(utilities, true) is Err(.Unsupported)
+let guard_function = parse("export function requireName(x: unknown): asserts x is string { if (!x) { throw new TypeError() } }")
+assert guard_function.diagnostics.is_empty()
+if let .Implementation(_, result, _) = guard_function.statements[0].kind {
+  assert result == model.Assertion("x", .NamedType(["string"], []))
+} else { exit 1 }
+for source_text in [
+  "export function f(x: any): x is ;", "export function f(x: any): asserts x is {} { throw\nnew Error() }",
+  "export function f(x: any) { return\nx }", "export function f(x: any) { return typeof x == x }",
+  "export function f(x: any) { return x = = = x }", "export function f(x: any) { if (!x) throw x }",
+  "export function f(x: any) { a.b(x, {x: x}) }", "export function f(x: any, x: any) { return x }",
+] {
+  let failure = parse(source_text)
+  assert failure.statements.is_empty() and !failure.diagnostics.is_empty(), source_text
+}
+for overload in ["export function f(x: any): boolean;", "export function f(x: any): boolean; export function g(x: any) { return x }"] {
+  assert printer.emit(parse(overload), false) is Err(.Unsupported)
+}
+let scoped_implementation = parse("""
+import { Kind, token, ErrorCtor, api, Shape, value } from './helpers'
+export function send(value: Shape): asserts value {
+  if (!value) { throw new ErrorCtor(token) }
+  api.use(value, { token })
+}
+export function test(obj: Shape) { return obj instanceof Kind }
+""")
+let scoped_js = printer.emit(scoped_implementation, false)?
+assert scoped_js.code == """import { Kind } from "./helpers.js";
+import { token } from "./helpers.js";
+import { ErrorCtor } from "./helpers.js";
+import { api } from "./helpers.js";
+export function send(value) { if (!value) { throw new ErrorCtor(token); } api.use(value, { token }); }
+export function test(obj) { return obj instanceof Kind; }"""
+var utility_project = project
+utility_project["main.ts"] = utilities.source.text
+let emitted_utilities = program.compile(utility_project, .Emit)
+assert emitted_utilities.diagnostics.is_empty() and emitted_utilities.artifacts[0].output == utility_js
+for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+  let rejected = program.compile(utility_project, operation)
+  assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
+}
 let spy_source = p"tests/external/tinyspy/src/spy.ts".read_text()?
 let spy_file = parse(spy_source)
 assert spy_file.diagnostics.is_empty() and spy_file.statements.len() == 5
