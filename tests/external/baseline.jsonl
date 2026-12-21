@@ -1,4 +1,4 @@
-{"diagnostics":[{"code":"unsupported","end":23,"message":"Unsupported syntax","start":17}],"file":"tests/external/tinyspy/src/constants.ts","sha256":"d24320e4ac82f34c133112e31da7545a87e0d87d6a60feb33dd7702bdc8464d6","statements":0}
+{"diagnostics":[],"file":"tests/external/tinyspy/src/constants.ts","sha256":"d24320e4ac82f34c133112e31da7545a87e0d87d6a60feb33dd7702bdc8464d6","statements":1}
 {"diagnostics":[],"file":"tests/external/tinyspy/src/index.ts","sha256":"e9d763bea244d0470195fe0990fdd3a4af92906c5dd0123794affb6c77e8004c","statements":10}
 {"diagnostics":[{"code":"unsupported","end":130,"message":"Unsupported syntax","start":129}],"file":"tests/external/tinyspy/src/internal.ts","sha256":"c92dfcd694609392be820b0a0ad065bcf51c60450adc02434551ce690085801e","statements":0}
 {"diagnostics":[{"code":"unsupported","end":63,"message":"Unsupported syntax","start":62}],"file":"tests/external/tinyspy/src/restoreAll.ts","sha256":"66545000ae7907657f282e75c00e9bc197189c138a91ed97a9fbd1a6a8f72715","statements":0}
