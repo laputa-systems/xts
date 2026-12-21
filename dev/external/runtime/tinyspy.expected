@@ -1,0 +1,25 @@
+"call" 3 true 1 [[1,2]] [["ok",3]]
+"next result" 10 2
+"next error" "threw" Error:queued
+"results" ["ok","ok","error"] [3,10,{}] 2 "spy"
+"reset" false 0 [] []
+"no impl" 
+"plain" "spy" 0 
+"non-function" "threw" Error:cannot spy on a non-function value
+"spyOn" 12 [[4]] [["ok",12]] "function"
+"willCall" 104 2
+"restored" 12 1
+"getter" 99 1
+"getter restored" 11
+"setter" [[5]] 5
+"both" "threw" Error:cannot spy on both getter and setter
+"neither" "threw" Error:specify getter or setter to spy on
+"missing" "threw" Error:absent does not exist
+"undefined" "threw" Error:spyOn could not find an object to spy upon
+"primitive" "threw" Error:cannot spyOn on a primitive value
+"constructor" true 8 [[8]] 1
+"restoreAll" true 0
+"promise" 2 1
+"resolves" [["ok",2]]
+"rejects" [["error",{}]]
+"internal" false 1 1
