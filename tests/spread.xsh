@@ -40,7 +40,7 @@ pure same(left: List[model.FunctionStatement], right: List[model.FunctionStateme
 assert same(body("return [...a, 1]"), [.ReturnValue(.ArrayLiteral([.SpreadValue(.ReadName("a")), .Scalar(.NumberLiteral("1"))]))])
 assert same(body("return { ...a, b }"), [.ReturnValue(.ObjectLiteral([model.ObjectElement("", .SpreadValue(.ReadName("a"))), model.ObjectElement("b", null)]))])
 assert same(body("return g(x, ...a)"), [.ReturnValue(.Apply(.ReadName("g"), [.ReadName("x"), .SpreadValue(.ReadName("a"))]))])
-assert same(body("return new C(...a)"), [.ReturnValue(.Construct("C", [.SpreadValue(.ReadName("a"))]))])
+assert same(body("return new C(...a)"), [.ReturnValue(.Construct(.ReadName("C"), [model.SpreadValue(.ReadName("a"))]))])
 assert same(body("return g?.(...a)"), [.ReturnValue(.OptionalCall(.ReadName("g"), [.SpreadValue(.ReadName("a"))]))])
 assert same(body("return [...a = b]"), [.ReturnValue(.ArrayLiteral([.SpreadValue(.Assignment(.ReadName("a"), .Assign, .ReadName("b")))]))])
 

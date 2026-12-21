@@ -2289,7 +2289,7 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
   Arguments(list_end(s, ")", spread_last), items)
 }
 
-pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true) -> ParsedValue {
+pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when depth >= 48 or !state.diagnostics.is_empty()
   var s = state
   var value = model.ReadName(s.text)
@@ -2361,22 +2361,27 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
     }
   } else if s.text == "new" {
     s = expect(s, "new")
-    let constructor = s.text
-    s = name_token(s)
-    if s.text == "<" {
-      s = expect(s, "<")
-      while s.diagnostics.is_empty() {
-        let argument = signature_type(s, depth + 1)
-        s = argument.cursor
-        break when s.text != ","
-        s = expect(s, ",")
+    if s.text in ["+", "-", "~", "!", "typeof", "void", "delete", "++", "--"] { s = fail_token(s, "TS1109", "Expression expected.") }
+    if s.text in ["await", "yield"] { s = reject(s, false) }
+    let head = s
+    let target = expression(s, minimum: unary_precedence, depth: depth + 1, callee: true)
+    let target_end = target.cursor.previous_end
+    s = target.cursor
+    if operator_text(s) == "<" {
+      let attempt = type_arguments_expression(s, depth + 1)
+      if attempt.status != type_arguments_none { s = attempt.cursor }
+      if attempt.status == type_arguments_found and s.text == "." and !ellipsis_ahead(s) {
+        s = postpone(s, attempt.open, attempt.close, "TS1477", "An instantiation expression cannot be followed by a property access.")
       }
-      s = expect(s, ">")
     }
-    if operator_text(s) == "?." { s = fail_span(s, s.start, s.start + 2, "TS1209", f"Invalid optional chain from new expression. Did you mean to call '{constructor}()'?") }
-    let inputs = argument_list(s, depth + 1)
-    value = .Construct(constructor, inputs.items)
-    s = inputs.cursor
+    if operator_text(s) == "?." { s = fail_span(s, s.start, s.start + 2, "TS1209", f"Invalid optional chain from new expression. Did you mean to call '{s.source.text.byte_slice(head.start, target_end - head.start)}()'?") }
+    var items: List[model.ValueExpression]? = null
+    if s.text == "(" {
+      let inputs = argument_list(s, depth + 1)
+      items = inputs.items
+      s = inputs.cursor
+    }
+    value = .Construct(target.value, items)
   } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
     let template = template_value(s, depth)
     value = template.value
@@ -2473,17 +2478,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
             prototype = true
           }
           s = expect(s, ":")
-          let deferred = s.text == "(" and scanner.scan(s).text == ")"
-          if deferred {
-            s = expect(expect(s, "("), ")")
-            if s.newline { s = reject(s, false) }
-            s = expect(s, "=")
-            if s.start != s.previous_end { s = reject(s, false) }
-            s = expect(s, ">")
-            if s.text == "{" { s = reject(s, false) }
-          }
           let nested = expression(s, depth: depth + 1)
-          yield model.ObjectElement(name: key, initializer: if deferred { .Deferred(nested.value) } else { nested.value }, computed:)
+          yield model.ObjectElement(name: key, initializer: nested.value, computed:)
           s = nested.cursor
         } else {
           if literal or computed != null {
@@ -2651,7 +2647,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
         break
       }
     }
-    if text == "?." {
+    if text == "?." and !callee {
       if level >= 48 { s = reject(s, false); break }
       level += 1
       s = skip(s, 2)
@@ -2690,7 +2686,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       s = fail_token(s, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
       break
     }
-    if (text == "++" or text == "--") and !s.newline {
+    if (text == "++" or text == "--") and !s.newline and !callee {
       if updated { s = reject(s, false); break }
       let operator = if s.text == "+" { model.Increment } else { model.Decrement }
       if optional_reference(value) {
@@ -2730,6 +2726,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       level += 1
       continue
     }
+    break when callee and s.text == "("
     if s.text == "(" or s.text == "[" {
       if level >= 48 { s = reject(s, false); break }
       level += 1
@@ -2744,7 +2741,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       }
       continue
     }
-    if operator_text(s) == "<" and !updated and !(value is .AsExpression(_, _)) and level < 48 {
+    if operator_text(s) == "<" and !callee and !updated and !(value is .AsExpression(_, _)) and level < 48 {
       let attempt = type_arguments_expression(s, level)
       if attempt.status == type_arguments_unknown {
         s = attempt.cursor

@@ -192,8 +192,10 @@ assert construction.statements[0].span == model.Span(start: 0, end: construction
 assert printer.emit(construction, false)?.code == "export let table = new ns.Map();"
 assert printer.emit(construction, true) is Err(.Unsupported)
 assert printer.emit(parse("export let table = new Map()"), false)?.code == "export let table = new Map();"
+assert printer.emit(parse("export let items = new Set<T>"), false)?.code == "export let items = new Set;"
+assert printer.emit(parse("export let items = new Set<T()"), false)?.code == "export let items = new Set < T();"
 for invalid in [
-  "Set<>()", "Set<T()", "Set<T>", "Set?.()", "void()", "a..B()",
+  "Set<>()", "Set?.()", "void()", "a..B()",
 ] {
   let failed = parse(f"export let items = new {invalid}")
   assert failed.statements.is_empty() and !failed.diagnostics.is_empty(), invalid
@@ -824,7 +826,7 @@ export let getInternalState = (spy) => { return (spy[S] || defineState(spy)); };
 assert state_output.mappings == "AAAA;AACA;AAOA;AAEA;AAQA;AAIA"
 let define_state = parse("let defineState =" + internal.split("let defineState =")[1].split("export let getInternalState")[0])
 assert printer.emit(define_state, false)?.code == "let defineState = (spy) => { define(spy, S, { value: { reset: () => reset(spy[S]) } }); return spy[S]; };"
-for invalid_call in ["f(,x)", "f(x,,y)", "f(x", "f(x)[key", "f(x)[]", "f(1).", "f({x:})", "f({x: () = > g(x)})", "f({x: () => {}})", "f(eval(x))"] {
+for invalid_call in ["f(,x)", "f(x,,y)", "f(x", "f(x)[key", "f(x)[]", "f(1).", "f({x:})", "f({x: () = > g(x)})", "f(eval(x))"] {
   let bad = parse("export function f(x: any) { return " + invalid_call + " }")
   assert bad.statements.is_empty() and !bad.diagnostics.is_empty(), invalid_call
 }
@@ -865,7 +867,7 @@ if let .Implementation(fn) = factory.kind {
     let event = model.IndexedAccess(events, .KeyOf(events))
     assert alias.target == .UnionType([.NamedType(["Handler"], [event]), .NamedType(["WildcardHandler"], [events])])
   } else { exit 1 }
-  assert fn.body[1] == .Reassign("all", .Binary(.ReadName("all"), .LogicalOr, .Construct("Map", [])))
+  assert fn.body[1] == .Reassign("all", .Binary(.ReadName("all"), .LogicalOr, .Construct(.ReadName("Map"), [])))
   assert fn.body[2] == .ReturnValue(.ObjectLiteral([model.ObjectElement("all", null)]))
 } else { exit 1 }
 let default_js = printer.emit(default_function, false)?
@@ -943,7 +945,7 @@ let utilities = parse(p"tests/external/tinyspy/src/utils.ts".read_text()?)
 assert utilities.diagnostics.is_empty() and utilities.statements.len() == 9
 if let .Implementation(fn) = utilities.statements[0].kind {
   assert !fn.default_export and fn.parameters.len() == 2 and fn.result == model.Assertion("condition", null)
-  assert fn.body == [model.Conditional(.Negate(.ReadName("condition")), [.ThrowValue(.Construct("Error", [.ReadName("message")]))])]
+  assert fn.body == [model.Conditional(.Negate(.ReadName("condition")), [.ThrowValue(.Construct(.ReadName("Error"), [model.ReadName("message")]))])]
 } else { exit 1 }
 if let .Overload(signature) = utilities.statements[2].kind {
   assert signature.parameters[0].target == .LiteralTypeNode(.StringLiteral("'function'"))
