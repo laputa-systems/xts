@@ -891,16 +891,20 @@ pure signature_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pa
 
 type TypeParameters = {cursor: scanner.Cursor, parameters: List[model.TypeParameter]}
 
-pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false) -> TypeParameters {
+pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, constant = true) -> TypeParameters {
   var s = state
   let type_parameters = collect {
     if s.text == "<" {
+      let opening = s
       s = expect(s, "<")
-      while s.diagnostics.is_empty() {
+      if s.text == ">" { s = postpone(s, opening.start, s.end, "TS1098", "Type parameter list cannot be empty.") }
+      while s.diagnostics.is_empty() and s.text != ">" {
         var modifiers = []
-        while variance and s.kind == .Word and s.text in ["in", "out"] and scanner.scan(s).kind == .Word and ! scanner.scan(s).newline and s.diagnostics.is_empty() {
+        while s.kind == .Word and s.text in ["in", "out", "const"] and scanner.scan(s).kind == .Word and ! scanner.scan(s).newline and s.diagnostics.is_empty() {
           if s.text in modifiers { s = reject(s, false); break }
           if s.text == "in" and "out" in modifiers { s = postpone(s, s.start, s.end, "TS1029", "'in' modifier must precede 'out' modifier.") }
+          if s.text == "const" and !constant { s = postpone(s, s.start, s.end, "TS1277", "'const' modifier can only appear on a type parameter of a function, method or class.") }
+          if s.text != "const" and !variance { s = postpone(s, s.start, s.end, "TS1274", f"'{s.text}' modifier can only appear on a type parameter of a class, interface or type alias.") }
           modifiers += [s.text]
           s = scanner.scan(s)
         }
@@ -982,6 +986,7 @@ type ParameterList = {cursor: scanner.Cursor, parameters: List[model.Parameter]}
 pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> ParameterList {
   var s = expect_token(state, "(")
   var first = true
+  var optional = false
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
       if s.kind != .Word and s.text not in [".", "{", "["] { s = fail_token(s, "TS1138", "Parameter declaration expected."); break }
@@ -1000,6 +1005,11 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
       if s.text == "?" and kind == .RequiredParameter {
         kind = .OptionalParameter
         s = expect(s, "?")
+      }
+      if kind == .OptionalParameter {
+        optional = true
+      } else if optional and kind == .RequiredParameter {
+        s = postpone(s, name_start, name_end, "TS1016", "A required parameter cannot follow an optional parameter.")
       }
       if loose and s.text != ":" and kind != .RestParameter and kind != .ThisParameter {
         s = postpone(s, name_start, name_end, "TS7006", f"Parameter '{name}' implicitly has an 'any' type.")
@@ -1535,6 +1545,7 @@ type BindingParameters = {cursor: scanner.Cursor, parameters: List[model.Paramet
 pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false) -> BindingParameters {
   var s = expect(state, "(")
   var first = true
+  var optional = false
   var seen = []
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
@@ -1549,6 +1560,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false) -> Bin
         s = ellipsis(s)
       }
       var target = model.NamePattern("this")
+      let name_start = s.start
       if first and s.text == "this" and kind == .RequiredParameter {
         kind = .ThisParameter
         if arrow { s = postpone(s, s.start, s.end, "TS2730", "An arrow function cannot have a 'this' parameter.") }
@@ -1558,6 +1570,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false) -> Bin
         target = bound.pattern
         s = bound.cursor
       }
+      let name_end = s.previous_end
       if s.text == "?" and kind == .RequiredParameter {
         kind = .OptionalParameter
         s = expect(s, "?")
@@ -1573,6 +1586,11 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false) -> Bin
         let initial = expression(expect(s, "="), depth: depth + 1)
         fallback = initial.value
         s = initial.cursor
+      }
+      if kind == .OptionalParameter {
+        optional = true
+      } else if optional and kind == .RequiredParameter and fallback == null {
+        s = postpone(s, name_start, name_end, "TS1016", "A required parameter cannot follow an optional parameter.")
       }
       if kind != .ThisParameter {
         for name in model.pattern_names(target) {
@@ -1949,11 +1967,20 @@ pure async_function_follows(state: scanner.Cursor) -> Bool {
   after.text == "function" and !after.newline
 }
 
+pure generic_arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
+  return false unless state.text == "<"
+  let first = scanner.scan(state)
+  return false unless first.kind == .Word and (identifier(first.text) or first.text == "const")
+  let generic = parse_type_parameters(state)
+  generic.cursor.diagnostics.is_empty() and generic.cursor.text == "(" and arrow_follows(generic.cursor, annotated)
+}
+
 pure async_arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
   return false unless state.kind == .Word and state.text == "async"
   let after = scanner.scan(state)
   return false when after.newline
   return arrow_follows(after, annotated) when after.text == "("
+  return generic_arrow_follows(after, annotated) when after.text == "<"
   after.kind == .Word and identifier(after.text) and trivia_follows(after) and spelled(scanner.scan(after), "=>")
 }
 
@@ -2361,7 +2388,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
     s = function.cursor
   } else if minimum == 0 and async_arrow_follows(s, annotated) {
     s = expect(s, "async")
-    if s.text == "(" {
+    if s.text in ["(", "<"] {
       let arrow = function_value(s, .ArrowForm, "", depth + 1, asynchronous: true)
       value = .FunctionExpression(arrow.value)
       s = arrow.cursor
@@ -2371,7 +2398,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       s = single.cursor
     }
     arrow_done = true
-  } else if s.text == "(" and minimum == 0 and arrow_follows(s, annotated) {
+  } else if minimum == 0 and ((s.text == "(" and arrow_follows(s, annotated)) or generic_arrow_follows(s, annotated)) {
     let arrow = function_value(s, .ArrowForm, "", depth + 1)
     value = .FunctionExpression(arrow.value)
     s = arrow.cursor
@@ -2671,7 +2698,7 @@ type ParsedAlias = {cursor: scanner.Cursor, name: Str, declaration: model.AliasD
 pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
   var s = expect(state, "type")
   if s.newline { s = reject(s, false) }
-  let generic = parse_type_parameters(name_token(s), variance: true)
+  let generic = parse_type_parameters(name_token(s), variance: true, constant: false)
   let target = signature_type(expect(generic.cursor, "="), 0)
   let declaration = model.AliasDeclaration(exported, generic.parameters, target.target)
   ParsedAlias(cursor: target.cursor, name: s.text, declaration:)
@@ -3077,7 +3104,7 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
     statement = .LocalType(alias.name, alias.declaration)
   } else if s.text == "interface" and scanner.scan(s).kind == .Word and ! scanner.scan(s).newline {
     let name = scanner.scan(s).text
-    let header = parse_type_parameters(name_token(scanner.scan(s)), variance: true)
+    let header = parse_type_parameters(name_token(scanner.scan(s)), variance: true, constant: false)
     let parsed = interface_template(header, false)
     s = expect(parsed.cursor, "}")
     if let .TemplateInterface(template) = parsed.kind { statement = .LocalInterface(name, template) }
@@ -3219,7 +3246,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   if name == "" and !default_export {
     s = postpone(s, start, start + (if exported { 6 } else { 5 }), "TS1211", "A class declaration without the 'default' modifier must have a name.")
   }
-  let generic = parse_type_parameters(s, depth: depth + 1)
+  let generic = parse_type_parameters(s, depth: depth + 1, variance: true)
   let heritage = class_heritage(generic.cursor, depth)
   s = expect_token(heritage.cursor, "{")
   let member_kind = if heritage.base == null { super_base_member } else { super_derived_member }
@@ -3806,7 +3833,7 @@ export pure parse(source: model.Source) -> model.Parsed {
           kind = parsed.kind
           s = parsed.cursor
         } else if s.text == "<" {
-          let header = parse_type_parameters(s, variance: true)
+          let header = parse_type_parameters(s, variance: true, constant: false)
           let parameters = header.parameters
           let simple = parameters.len() == 1 and parameters[0].constraint == null and parameters[0].fallback == null and parameters[0].modifiers.is_empty() and header.cursor.text != "extends"
           if simple { annotation = parameters[0].name }
