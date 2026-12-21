@@ -1,6 +1,7 @@
 use src.core.model
 use src.parser.parser
 
+const class_text = "export declare class C<T, U> { private p; value: T\nother: NS.Box<U> }"
 const source = "export function identity<T>(x: T): T { return x; }\nimport { identity } from \"./lib\";\nconst result: number = identity(42);\nprint(result);\ndeclare function print(x: number): void;"
 const signature_text = "import type { App } from 'kit'; export declare function plugin<T, U>(x: T, options?: U): Legacy.App<{ docs: T }, U>; export declare function make(): Legacy.Options;"
 
@@ -161,4 +162,21 @@ assert ! parse("export * from './a' export * from './b'").diagnostics.is_empty()
 assert ! parse("export * from './a' /* inline */ export * from './b'").diagnostics.is_empty()
 assert parse("export * from './a'\u{2028}export * from './b'").statements.len() == 2
 assert ! parse("interface I { x: number").diagnostics.is_empty()
+let classes = parser.parse(model.Source(id: model.FileId(6), name: "index.d.ts", text: class_text + " declare class Empty {}"))
+assert classes.diagnostics.is_empty() and classes.statements.len() == 2
+assert classes.statements[0].name == "C" and classes.statements[0].span == model.Span(start: 0, end: class_text.byte_len())
+if let .AmbientClass(declaration) = classes.statements[0].kind {
+  assert declaration.exported and declaration.type_parameters == ["T", "U"]
+  assert declaration.fields == [
+    model.ClassField("p", true, null),
+    model.ClassField("value", false, .NamedType(["T"], [])),
+    model.ClassField("other", false, .NamedType(["NS", "Box"], [.NamedType(["U"], [])])),
+  ]
+} else { exit 1 }
+assert classes.statements[1].kind == .AmbientClass(model.ClassDeclaration(exported: false, type_parameters: [], fields: []))
+assert ! parse(class_text).diagnostics.is_empty()
+for invalid_class in ["C { p: }", "C { x y }", "C { private\np }", "C { constructor: T }", "C<T { }", "C {", "C { f(): T }", "C extends B {}"] {
+  let rejected = parser.parse(model.Source(id: model.FileId(6), name: "index.d.ts", text: class_text + " declare class " + invalid_class))
+  assert rejected.statements.is_empty() and rejected.diagnostics[0].category == .Unsupported
+}
 print "parser tests passed"

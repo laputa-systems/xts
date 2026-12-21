@@ -32,6 +32,12 @@ export type Parameter = {name: Str, optional: Bool, target: SignatureType}
 ## Function declarations retain source order for type parameters and arguments.
 export type Signature = {exported: Bool, type_parameters: List[Str], parameters: List[Parameter], result: SignatureType}
 
+## An ambient field may omit its type, including private fields in emitted declarations.
+export type ClassField = {name: Str, private: Bool, target: SignatureType?}
+
+## Ambient class syntax retains ordered fields and generic parameters.
+export type ClassDeclaration = {exported: Bool, type_parameters: List[Str], fields: List[ClassField]}
+
 ## Interface members in declaration order and the visibility of their containing type.
 export type Shape = {properties: List[Property], exported: Bool}
 
@@ -45,7 +51,7 @@ export type Variable = {binding: VariableKind, exported: Bool, targets: List[Typ
 export enum TypeClause { NamedImport, NamedExport, StarExport }
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import, SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, Constant(Call), Print, Declare(Signature), Ambient(Variable), Interface(Shape), Generic(Fields) }
+export enum Kind { Identity, Import, SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, Constant(Call), Print, Declare(Signature), Ambient(Variable), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Fields) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }
