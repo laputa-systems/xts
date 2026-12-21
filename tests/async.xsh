@@ -119,8 +119,10 @@ for source in [
   assert emitted(source) == "emit error", source
 }
 
-## A script file keeps failing closed because tsc prefixes "use strict"; with no import or export the top-level await is also TS1375.
+## A script file whose text mentions await keeps failing closed: a top-level await without an import or export is TS1375 (TS1431 for for await), which the parser does not report, although tsc still emits.
 assert emitted("await g();") == "emit error"
+assert emitted("for await (const x of y) {}") == "emit error"
+assert emitted("export {};\nawait g();") != "emit error"
 
 ## Checking, linking and bundling do not decide async code: each reports Unsupported and emits nothing.
 let config = p"tests/project/tsconfig.json".read_text()?

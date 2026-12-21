@@ -66,7 +66,7 @@ for operation in [program.Check, program.CheckedEmit, program.Bundle, program.Ch
   assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
 }
 let chained = parse("let read = (a: A) => a.get(1).next()")
-assert printer.emit(chained, false)?.code == "let read = (a) => a.get(1).next();"
+assert printer.emit(chained, false)?.code == "\"use strict\";\nlet read = (a) => a.get(1).next();"
 let assertion_precedence = parse("export let eq = (x, y) => x === y as A | B")
 if let .ArrowLet(arrow) = assertion_precedence.statements[0].kind {
   let target = model.UnionType([.NamedType(["A"], []), .NamedType(["B"], [])])
@@ -825,7 +825,7 @@ let defineState = (spy) => { define(spy, S, { value: { reset: () => reset(spy[S]
 export let getInternalState = (spy) => { return (spy[S] || defineState(spy)); };"""
 assert state_output.mappings == "AAAA;AACA;AAOA;AAEA;AAQA;AAIA"
 let define_state = parse("let defineState =" + internal.split("let defineState =")[1].split("export let getInternalState")[0])
-assert printer.emit(define_state, false)?.code == "let defineState = (spy) => { define(spy, S, { value: { reset: () => reset(spy[S]) } }); return spy[S]; };"
+assert printer.emit(define_state, false)?.code == "\"use strict\";\nlet defineState = (spy) => { define(spy, S, { value: { reset: () => reset(spy[S]) } }); return spy[S]; };"
 for invalid_call in ["f(,x)", "f(x,,y)", "f(x", "f(x)[key", "f(x)[]", "f(1).", "f({x:})", "f({x: () = > g(x)})", "f(eval(x))"] {
   let bad = parse("export function f(x: any) { return " + invalid_call + " }")
   assert bad.statements.is_empty() and !bad.diagnostics.is_empty(), invalid_call

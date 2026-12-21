@@ -1,9 +1,10 @@
 use src.core.model
 use src.emit.printer
 use src.parser.parser
+use src.project.exports
 
 type Corruption = {file: Str, from: Str, to: Str}
-type Fixture = {name: Str, directory: Str, files: List[Str], digests: List[Str], probe: Str, expected: Str, control: Corruption? = null, portable: Bool = false, assets: List[Str] = []}
+type Fixture = {name: Str, directory: Str, files: List[Str], digests: List[Str], probe: Str, expected: Str, control: Corruption? = null, portable: Bool = false, assets: List[Str] = [], reference: Str = ""}
 type MapEntry = {name: Str, source: Str, code: Str, mappings: Str}
 
 guard args.len() in [1, 2] else {
@@ -215,6 +216,26 @@ let fixtures = [
     assets: ["config.json", "names.json"],
   ),
   Fixture(
+    name: "scripts",
+    directory: "dev/external/runtime/scripts",
+    files: ["plain", "strict"],
+    digests: ["1e92afafb09dd30e86db629ee60561de5519032310ce589883bc3a2a5c27fcb1", "2bb034d3cd0a903b03df9aec6790ae748ae5b3f4432ca5f154191d6ddd710179"],
+    probe: "dev/external/runtime/scripts.js",
+    expected: "dev/external/runtime/scripts.expected",
+    control: Corruption(file: "plain", from: "left: twice(seed)", to: "left: seed"),
+    portable: true,
+  ),
+  Fixture(
+    name: "reexports",
+    directory: "dev/external/runtime/reexports",
+    files: ["values", "barrel", "main"],
+    digests: ["87535df53cf25eaaae0ed7b66fee2af4336239c4fc696db2c0681311b04e800b", "df66afb9d37652bdfcd04f59f6fc5ad41dee9c6ae71913fc86aca3de4c79faff", "5a84c70a1a3ee20a3196a31fec300c866947ca119a17bf5ebb6d3a9d15bdc51f"],
+    probe: "dev/external/runtime/reexports.js",
+    expected: "dev/external/runtime/reexports.expected",
+    control: Corruption(file: "values", from: "this.count += by;", to: "this.count -= by;"),
+    reference: "dev/external/runtime/reexports/twin",
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],
@@ -232,7 +253,12 @@ let maps: List[MapEntry] = collect {
     let original_root = original.host_path()?
     let emitted_root = emitted.host_path()?
     let probe = fp"{fixture.probe}".read_text()?
-    var id = 0
+    var named: Map[model.Parsed] = {}
+    for index in range(fixture.files.len()) {
+      let name = fixture.files[index]
+      named[f"{name}.ts"] = parser.parse(model.Source(id: model.FileId(index), name: f"{name}.ts", text: fp"{fixture.directory}/{name}.ts".read_text()?))
+    }
+    let project = exports.Project(sources: named)
     for index in range(fixture.files.len()) {
       let name = fixture.files[index]
       let source = fp"{fixture.directory}/{name}.ts"
@@ -241,13 +267,12 @@ let maps: List[MapEntry] = collect {
         exit 1
       }
       let text = source.read_text()?
-      let parsed = parser.parse(model.Source(id: model.FileId(id), name: f"{name}.ts", text:))
+      let parsed = named[f"{name}.ts"]
       exit 1 unless parsed.diagnostics.is_empty()
-      let output = printer.emit(parsed, false)?
-      original.write(fp"{name}.ts".require()?, text)
+      let output = printer.emit(parsed, false, exports.proven_bindings(project, parsed))?
+      original.write(fp"{name}.ts".require()?, if fixture.reference == "" { text } else { fp"{fixture.reference}/{name}.ts".read_text()? })
       emitted.write(fp"{name}.js".require()?, output.code)
       yield MapEntry(name: f"{fixture.name}/{name}", source: text, ...output)
-      id += 1
     }
     for asset in fixture.assets {
       let text = fp"{fixture.directory}/{asset}".read_text()?
@@ -259,7 +284,7 @@ let maps: List[MapEntry] = collect {
     let expected = fp"{fixture.expected}".read_text()?
     let source_run = run.capture --text --timeout=20s $bun --no-install fp"{original_root}/probe.js"
     guard source_run.status.ok and source_run.stdout == expected and source_run.stderr == "" else {
-      print f"{fixture.name}: TypeScript source run differs from {fixture.expected}"
+      print f"{fixture.name}: TypeScript source run (reference twin when given) differs from {fixture.expected}"
       print $source_run.stdout
       print $source_run.stderr
       exit 1

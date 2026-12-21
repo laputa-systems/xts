@@ -7,6 +7,7 @@ use src.checker.globals
 use src.core.model
 use src.emit.printer
 use src.parser.parser
+use src.project.exports
 use src.resolve.resolver
 
 ## Checked operations must finish checking before producing any output.
@@ -333,10 +334,12 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation) -> ResultSet {
     return ResultSet(diagnostics: [], artifacts: [], bundle:)
   }
 
+  let named: Map[model.Parsed] = {file.source.name: file for file in sources}
+  let project = exports.Project(sources: named)
   let artifacts: List[Artifact] = collect {
     for file in sources {
       if file.source.name in files {
-        let result = printer.emit(file, false)
+        let result = printer.emit(file, false, exports.proven_bindings(project, file))
         if result is Err(.Unsupported) {
           return problem(file.source.id, start, "unsupported", "Unsupported emission")
         }

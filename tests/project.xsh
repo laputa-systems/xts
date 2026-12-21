@@ -240,7 +240,7 @@ let ordered = program.compile({"main.ts": text}, .Check)
 exit 29 unless diagnostic_output.render(fixture, text, ordered.diagnostics) == p"tests/oracles/relations.expected".read_text()?
 const standalone: Map[Str] = {"main.ts": "interface Box { item: number } declare const box: Box; const x: number = box.item;"}
 let plain = program.compile(standalone, .Emit)
-exit 30 unless plain.artifacts[0].output.code == "const x = box.item;"
+exit 30 unless plain.artifacts[0].output.code == "\"use strict\";\nconst x = box.item;"
 exit 31 unless program.compile(standalone, .CheckedEmit) == plain
 let rejected = program.compile({"main.ts": text}, .CheckedEmit)
 exit 32 unless rejected == ordered and rejected.artifacts.is_empty()

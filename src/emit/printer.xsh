@@ -385,7 +385,7 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
   }
   return Ok(null) unless found or (inert and !linked)
   return Err(Unsupported) when mixed
-  return Err(Unsupported) when plain and [stmt for stmt in statements if module_syntax(stmt.kind)].is_empty()
+  return Err(Unsupported) when linked and plain and [stmt for stmt in statements if module_syntax(stmt.kind)].is_empty()
   Ok(references)
 }
 
@@ -833,22 +833,69 @@ pure line_breaks(code: Str) -> Int {
   code.split("\n").len() + code.split("\u{2028}").len() + code.split("\u{2029}").len() - 3
 }
 
+pure word_at(text: Str, at: Int, word: List[Int]) -> Bool {
+  var offset = 0
+  for byte in word {
+    return false when text.byte_at(at + offset) != byte
+    offset += 1
+  }
+  true
+}
+
 pure has_module_syntax(file: model.Parsed) -> Bool {
   let text = file.source.text
   for stmt in file.statements {
-    let head = text.byte_slice(stmt.span.start, 7)
-    return true when head.starts_with("export") and !identifier_byte(text.byte_at(stmt.span.start + 6) ?? -1)
-    return true when head.starts_with("import") and (text.byte_at(stmt.span.start + 6) ?? -1) not in [40, 46]
+    let next = text.byte_at(stmt.span.start + 6) ?? -1
+    return true when word_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116]) and !identifier_byte(next)
+    return true when word_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116]) and next not in [40, 46]
   }
   false
+}
+
+pure leads_with_strict(statements: List[model.Statement]) -> Result[Bool, Failure] {
+  guard let first = statements.get(0) else { return Ok(false) }
+  if let .ModuleStatement(_, inner) = first.kind {
+    if let .Evaluate(value) = inner {
+      if let .Scalar(literal) = value {
+        if let .StringLiteral(text) = literal {
+          return Err(Unsupported) when "\\" in text
+          return Ok(text in ["\"use strict\"", "'use strict'"])
+        }
+      }
+    }
+  }
+  Ok(false)
 }
 
 pure identifier_byte(byte: Int) -> Bool {
   (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte in [36, 95]
 }
 
-## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax.
-export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
+pure type_names(statements: List[model.Statement]) -> List[Str] {
+  collect {
+    for stmt in statements {
+      let kind = stmt.kind
+      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) {
+        yield stmt.name
+      }
+    }
+  }
+}
+
+pure erased_export(stmt: model.Statement, locals: List[Str], types: List[Str], imports: Map[Bool]) -> Bool {
+  return !(imports.get("export " + stmt.name) ?? true) when stmt.kind == .Reexport
+  var local = ""
+  if let .ExportDefault(expression) = stmt.kind {
+    if let .ReadName(name) = expression { local = name }
+  } else if stmt.kind == .LocalExport {
+    local = stmt.value
+  }
+  return false when local == "" or local in locals
+  local in types or !(imports.get(local) ?? true)
+}
+
+## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax. The imports map holds what the project proves about an imported name or, as "export " and the exported name, a re-export from another module: a value (true) is kept and a type (false) is dropped with its import. A name without a proof still fails a re-export of an import closed.
+export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}) -> Result[Output, Failure] {
   var lines = []
   var segments = []
   var previous = locations.origin
@@ -858,8 +905,25 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   return Err(Unsupported) when [stmt for stmt in file.statements if stmt.kind == .AmbientGlobal] != [] and !has_module_syntax(file)
   var overload = null
   var module_seen = false
-  let references = function_references(file.statements, linked)?
+  let locals = value_names(file.statements)
+  let types = type_names(file.statements)
+  let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports)]
+  var references = function_references(live, linked)?
+  if references == null and live.len() != file.statements.len() { references = set.empty() }
   return Err(Unsupported) when linked and references != null
+  if !linked and !file.source.name.ends_with(".d.ts") {
+    if file.source.text.starts_with("#!") {
+      lines += [file.source.text.split("\n")[0].replace("\r", with: "")]
+      segments += ["AAAA"]
+    }
+    let script = !has_module_syntax(file)
+    return Err(Unsupported) when script and "await" in file.source.text
+    let leads = leads_with_strict(file.statements)?
+    if script and !leads {
+      lines += ["\"use strict\";"]
+      segments += ["AAAA"]
+    }
+  }
   for stmt in file.statements {
     if overload != null {
       return Err(Unsupported) when stmt.name != overload or !(stmt.kind is .Overload(_) or stmt.kind is .Implementation(_))
@@ -872,7 +936,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       return Err(Unsupported) when overload != null and implementation.default_export
       overload = null
     }
-    continue when stmt.kind is .TemplateInterface(_)
+    continue when stmt.kind is .TemplateInterface(_) or erased_export(stmt, locals, types, imports)
     if references != null {
       continue when stmt.name not in references and (stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport)
     }
@@ -900,7 +964,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       code = (if exported { "export " } else { "" }) + (if body.ends_with(" ") { body.byte_slice(0, body.byte_len() - 1) } else { body })
     } else if let .ExportDefault(expression) = stmt.kind {
       return Err(Unsupported) when linked
-      if let .ReadName(local) = expression { return Err(Unsupported) when local not in value_names(file.statements) }
+      if let .ReadName(local) = expression { return Err(Unsupported) when local not in locals and !(imports.get(local) ?? false) }
       code = "export default " + expression_code(expression)? + ";"
     } else if let .ExportFunction(signature, body) = stmt.kind {
       code = function_code(name, signature, body)?
@@ -950,7 +1014,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       return Err(Unsupported) when linked
       code = (if stmt.kind == .DefaultImport { f"import {name} from " } else { f"import * as {name} from " }) + "\"" + emitted_specifier(spec, stmt.attributes) + "\"" + stmt.attributes + ";"
     } else if stmt.kind == .LocalExport {
-      return Err(Unsupported) when linked or value not in value_names(file.statements)
+      return Err(Unsupported) when linked or (value not in locals and !(imports.get(value) ?? false))
       code = "export { " + (if value != name { f"{value} as {name}" } else { name }) + " };"
     } else {
       return Err(Unsupported)
