@@ -174,9 +174,9 @@ pure signature_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   ParsedType(s, .NamedType(path, arguments))
 }
 
-type ParsedSignature = {cursor: scanner.Cursor, signature: model.Signature}
+type TypeParameters = {cursor: scanner.Cursor, names: List[Str]}
 
-pure function_signature(state: scanner.Cursor, exported: Bool) -> ParsedSignature {
+pure parse_type_parameters(state: scanner.Cursor) -> TypeParameters {
   var s = state
   let type_parameters = collect {
     if s.text == "<" {
@@ -191,7 +191,45 @@ pure function_signature(state: scanner.Cursor, exported: Bool) -> ParsedSignatur
       s = expect(s, ">")
     }
   }
-  s = expect(s, "(")
+  TypeParameters(s, type_parameters)
+}
+
+type ClassBody = {cursor: scanner.Cursor, fields: List[model.ClassField]}
+
+pure class_body(state: scanner.Cursor) -> ClassBody {
+  var s = expect(state, "{")
+  let fields = collect {
+    while s.diagnostics.is_empty() and s.text != "}" {
+      let private = s.text == "private"
+      if private {
+        s = expect(s, "private")
+        if s.newline { s = reject(s, false) }
+      }
+      if s.text == "constructor" { s = reject(s, false) }
+      let name = s.text
+      s = name_token(s)
+      var target: model.SignatureType? = null
+      if s.text == ":" {
+        let parsed = signature_type(expect(s, ":"), 0)
+        target = parsed.target
+        s = parsed.cursor
+      }
+      yield model.ClassField(name:, private:, target:)
+      if s.text == ";" {
+        s = expect(s, ";")
+      } else if s.text != "}" and ! s.newline {
+        s = reject(s, false)
+      }
+    }
+  }
+  ClassBody(s, fields)
+}
+
+type ParsedSignature = {cursor: scanner.Cursor, signature: model.Signature}
+
+pure function_signature(state: scanner.Cursor, exported: Bool) -> ParsedSignature {
+  let generic = parse_type_parameters(state)
+  var s = expect(generic.cursor, "(")
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
       let name = s.text
@@ -206,7 +244,7 @@ pure function_signature(state: scanner.Cursor, exported: Bool) -> ParsedSignatur
     }
   }
   let output = signature_type(expect(expect(s, ")"), ":"), 0)
-  ParsedSignature(cursor: output.cursor, signature: model.Signature(exported:, type_parameters:, parameters:, result: output.target))
+  ParsedSignature(cursor: output.cursor, signature: model.Signature(exported:, type_parameters: generic.names, parameters:, result: output.target))
 }
 
 type Specifier = {name: Str, original: Str, kind: model.Kind}
@@ -248,6 +286,14 @@ export pure parse(source: model.Source) -> model.Parsed {
         let target = annotation_list(expect(name_token(s), ":"))
         kind = .Ambient(model.Variable(binding:, exported: exporting, targets: target.targets))
         s = target.cursor
+      } else if s.text == "class" and source.name.ends_with(".d.ts") {
+        s = expect(s, "class")
+        name = s.text
+        let generic = parse_type_parameters(name_token(s))
+        let body = class_body(generic.cursor)
+        kind = .AmbientClass(model.ClassDeclaration(exported: exporting, type_parameters: generic.names, fields: body.fields))
+        s = body.cursor
+        terminator = "}"
       } else if s.text == "function" {
         s = expect(s, "function")
         name = s.text
