@@ -735,9 +735,14 @@ export pure parse(source: model.Source) -> model.Parsed {
         s = name_token(s)
       }
       s = expect(s, ")")
-    } else if s.kind == .Word and identifier(s.text) and scanner.scan(s).text == "(" {
-      kind = .Invoke
-      s = expect(expect(name_token(s), "("), ")")
+    } else if s.kind == .Word and identifier(s.text) and (source.name.ends_with(".d.ts") or scanner.scan(s).text == "(") {
+      s = name_token(s)
+      if s.text == "(" {
+        kind = .Invoke
+        s = expect(expect(s, "("), ")")
+      } else {
+        kind = .IdentifierExpression
+      }
     } else {
       s = reject(s, false)
     }
