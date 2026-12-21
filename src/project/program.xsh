@@ -160,6 +160,9 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
     }
     for stmt in file.statements {
       continue when stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientInterface(_)
+      if (stmt.kind is .AmbientVariable(_, _) or stmt.kind == .AmbientGlobal) and operation != .Emit and operation != .Bundle {
+        return Err(problem(file.source.id, stmt.span, "unsupported", "Ambient declarations are not checked"))
+      }
       if stmt.kind is .TypeOnly(_) {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Type-only binding resolution is unsupported"))
       }

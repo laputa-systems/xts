@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 16
+Next: 17
 
 ### XTS-4 · P3 · Valid statements and expressions that the operator and loop parser rejects
 
@@ -106,5 +106,14 @@ Next: 16
 - **Where:** src/parser/parser.xsh object literal branch of `expression`, `object_key_name`, `async_method_follows`; verified on the quoted keys slice against tsc 7.1.2
 - **Problem:** (1) `get` and `set` accessors and generator methods with a quoted, numeric or computed key (`get 'a'() {}`, `*[a]() {}`, `async *[a]() {}`) are Unsupported, as are a `[yield]` key in a generator and `satisfies`. (2) Duplicate detection resolves a key only for plain identifiers, strings without escapes, integers of up to 15 digits, decimals of up to 15 significant digits that print without an exponent, and a computed key holding one such literal. A key that tsc normalises otherwise (`'\\u0061'`, `0x10`, `1e3`, `[-1]`, `1.50`) is opaque, so a literal that holds one with any other key is Unsupported (tsc reports TS1117 or accepts). A method that collides with any key (TS1119) and a second `__proto__` setter (TS1117) are Unsupported too. (3) `{ a: }`, `{ [a]: }`, `{ []: 1 }` and `{ a? }` are Unsupported where tsc reports TS1109 or TS18004 with TS1162, and `async\n'a'() {}` where tsc reports TS1005. (4) A method or arrow with an untyped parameter (`[a](x) {}`, `'a': x => x`) is accepted where tsc reports TS7006, the limit of XTS-10 (6) and XTS-14 (2). (5) `satisfies` inside a computed key (`{ [a satisfies string]: 1 }`) is Unsupported where tsc accepts it, `{ [a, b]: 1 }` reports TS1171 where tsc lists TS2695 first, `{ \\u0061: 1 }` prints `a` where tsc keeps the escape, and `{ a?!: 1 }` is Unsupported where tsc reports TS1005. (6) Destructuring with a quoted, numeric or computed key (`const { 'a': x } = o`, `{ [a]: x }`, `{ 1: x }`, as a parameter, and as an assignment target) is Unsupported where tsc accepts it.
 - **Recommendation:** Read accessors and generators with these keys first, then destructuring keys with the pattern work.
+- **Fix with:** none
+- **Effort:** S
+
+### XTS-16 · P4 · Ambient declaration and import attribute forms that the ambient slice leaves Unsupported or different from tsc
+
+- **Area:** Parser
+- **Where:** src/parser/parser.xsh `declare` branch of `parse`, `global_block`, `import_attributes`; verified on the ambient slice against tsc 7.1.2
+- **Problem:** (1) `declare let x;`, `declare var a, b;`, `declare let x: number, y: string;`, `declare const [a]: number[];` and `declare const x = 1;` are Unsupported (tsc accepts the multi-declarator and destructured forms and reports TS7005 for an untyped one), as are a class, namespace, enum, `export` modifier, initializer or second `global` inside a `declare global` body and a trailing `;` after its closing brace. (2) `declare module 'm'`, `declare namespace N`, `declare class`, `declare enum` and `declare type` in a module are Unsupported. (3) A redeclaration of a declared name that tsc rejects for its type (TS2403, `declare var x: number; var x: string`) or kind (TS2384, `declare function f(): void; function f() {}`) is accepted, as is the same redeclaration of two plain declarations. (4) An erased name that is exported afterwards (`declare let x: number; export { x }`, `export default x`) fails closed at emit, where tsc keeps the export. (5) An import attribute list that holds a comment drops it, where tsc keeps it, as every comment is dropped from the emit; `assert` (TS2880), a value that is not a string (TS2858) and the options argument of `import()` are Unsupported. (6) An extensionless relative specifier still gains `.js`, where tsc keeps it as written. (7) `declare global` and the erased variables are Unsupported to check, link and bundle, as the checker does not model their names.
+- **Recommendation:** Read the multi-declarator and destructured forms first, then the exported erased names once emit knows the module's symbols; the specifier rewrite wants an owner decision, as it changes every extensionless import.
 - **Fix with:** none
 - **Effort:** S

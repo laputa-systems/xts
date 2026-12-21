@@ -324,7 +324,7 @@ assert declarations.diagnostics.is_empty() and declarations.statements.len() == 
 assert declarations.statements[0].kind == .Ambient(model.Variable(.Var, false, [model.TypeRef(name: "string", argument: "")]))
 assert declarations.statements[1].kind == .Ambient(model.Variable(.Const, true, [model.TypeRef(name: "number", argument: "")]))
 assert declarations.statements[2].kind == .Ambient(model.Variable(.Let, false, [model.TypeRef(name: "boolean", argument: ""), model.TypeRef(name: "string", argument: "")]))
-assert ! parse("export declare const x: number;").diagnostics.is_empty()
+assert parse("export declare const x: number;").diagnostics.is_empty()
 let incomplete = parser.parse(model.Source(id: model.FileId(4), name: "x.d.ts", text: "declare var a: number; export declare let b: ;"))
 let ambient_expressions = parser.parse(model.Source(id: model.FileId(4), name: "x.d.ts", text: "declare const a: number; a;\na"))
 assert ambient_expressions.diagnostics.is_empty() and ambient_expressions.statements.len() == 3

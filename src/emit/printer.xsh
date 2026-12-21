@@ -259,12 +259,19 @@ pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
   [name for name in referenced if name not in declared]
 }
 
+pure emitted_specifier(spec: Str) -> Str {
+  return spec unless spec.starts_with("./")
+  return spec when [extension for extension in [".js", ".mjs", ".cjs", ".json", ".ts", ".mts", ".cts", ".tsx"] if spec.ends_with(extension)] != []
+  spec + ".js"
+}
+
 pure module_syntax(kind: model.Kind) -> Bool {
   if kind is .Import(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .SideEffectImport or kind == .ModuleMarker { return true }
   if kind == .Reexport or kind == .ExportAll or kind == .LocalExport or kind is .ExportDefault(_) or kind is .TypeOnly(_) { return true }
   if kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) or kind is .ExportConstruction(_, _) or kind is .ExportMemberCall(_, _) { return true }
   if kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind is .ExportFunction(_, _) or kind is .Implementation(_) or kind == .Identity { return true }
   if let .ModuleStatement(exported, _) = kind { return exported }
+  if let .AmbientVariable(_, exported) = kind { return exported }
   if let .ArrowLet(arrow) = kind { return arrow.exported }
   if let .ClassDeclared(declaration) = kind { return declaration.exported }
   false
@@ -353,7 +360,7 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
       references = references.add(root)
     } else if stmt.kind == .Print or stmt.kind is .Invoke(_) or stmt.kind == .IdentifierExpression {
       references = references.add(stmt.name)
-    } else if stmt.kind is .AmbientInterface(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) {
+    } else if stmt.kind is .AmbientInterface(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind == .AmbientGlobal {
       inert = true
     } else if ! (stmt.kind is .TypeAlias(_) or stmt.kind is .Overload(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
       if !(stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind is .PrintInteger(_) or stmt.kind is .Declare(_) or stmt.kind is .Ambient(_)) {
@@ -839,6 +846,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var mapped_line = 0
   var mapped_column = 0
   return Err(ParseErrors) when ! file.diagnostics.is_empty()
+  return Err(Unsupported) when [stmt for stmt in file.statements if stmt.kind == .AmbientGlobal] != [] and !has_module_syntax(file)
   var overload = null
   var module_seen = false
   let references = function_references(file.statements, linked)?
@@ -862,7 +870,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
     continue when stmt.kind is .Declare(_) or (linked and stmt.kind is .Import(_))
     continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_)
     continue when stmt.kind is .AmbientInterface(_) and !file.source.name.ends_with(".d.ts")
-    continue when stmt.kind is .Ambient(_) or stmt.kind is .TypeOnly(_)
+    continue when stmt.kind is .Ambient(_) or stmt.kind is .TypeOnly(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind == .AmbientGlobal
     continue when stmt.kind is .TypeAlias(_) and !file.source.name.ends_with(".d.ts")
     let {name, value, specifier: spec, ..} = stmt
     var code = ""
@@ -913,7 +921,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       continue
     } else if stmt.kind == .SideEffectImport {
       return Err(Unsupported) when linked
-      code = f"import \"{spec}\";"
+      code = f"import \"{spec}\"" + stmt.attributes + ";"
     } else if stmt.kind is .Import(_) or stmt.kind in [model.Reexport, model.ExportAll] {
       return Err(Unsupported) when linked
       let keyword = if stmt.kind is .Import(_) { "import" } else { "export" }
@@ -921,9 +929,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       if value != "" and value != name { binding = f"{value} as {name}" }
       var clause = "{ " + binding + " }"
       if stmt.kind == .ExportAll { clause = if name == "" { "*" } else { f"* as {name}" } }
-      var target = spec
-      if spec.starts_with("./") and ! spec.ends_with(".js") { target += ".js" }
-      code = keyword + " " + clause + " from \"" + target + "\";"
+      code = keyword + " " + clause + " from \"" + emitted_specifier(spec) + "\"" + stmt.attributes + ";"
     } else if stmt.kind is .Constant(_) {
       let expression = if spec == "" { value } else { f"{spec}({value})" }
       code = f"const {name} = {expression};"
@@ -933,9 +939,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       code = f"print({name});"
     } else if stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport {
       return Err(Unsupported) when linked
-      var target = spec
-      if spec.starts_with("./") and ! spec.ends_with(".js") { target += ".js" }
-      code = (if stmt.kind == .DefaultImport { f"import {name} from " } else { f"import * as {name} from " }) + "\"" + target + "\";"
+      code = (if stmt.kind == .DefaultImport { f"import {name} from " } else { f"import * as {name} from " }) + "\"" + emitted_specifier(spec) + "\"" + stmt.attributes + ";"
     } else if stmt.kind == .LocalExport {
       return Err(Unsupported) when linked or value not in value_names(file.statements)
       code = "export { " + (if value != name { f"{value} as {name}" } else { name }) + " };"
