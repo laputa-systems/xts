@@ -65,7 +65,7 @@ export pure bundle(files: Map[Str], entry: Str, format: linking.Format) -> Outco
   Outcome(diagnostics: [], units: [Emitted(name: entry.byte_slice(0, entry.byte_len() - 3), output: printer.Output(code: linked.code, mappings: ""))])
 }
 
-## The entry and every project source its relative specifiers name, read from root. A specifier that names no readable file is left out for the linker to report.
+## The entry and every project source its relative specifiers name, read from root. A relative specifier that names an existing file other than a .ts source, such as a generated module, is listed with empty text as a file outside the sources. A specifier that names no readable file is left out for the linker to report.
 export proc reachable(root: Path, entry: Str) [fs, error] -> Result[Map[Str], Error] {
   var files: Map[Str] = {}
   var pending = [entry]
@@ -81,6 +81,11 @@ export proc reachable(root: Path, entry: Str) [fs, error] -> Result[Map[Str], Er
     for stmt in parser.parse(model.Source(id: model.FileId(0), name:, text:)).statements {
       let target = exports.path_of(name, stmt.specifier)
       pending += [target] unless target == ""
+      let literal = exports.literal_of(name, stmt.specifier)
+      continue when literal == "" or literal.ends_with(".ts") or literal in files or !contained(literal)
+      continue when target != "" and fp"{root}/{target}".exists()
+      let beside = fp"{root}/{literal}"
+      files[literal] = "" when beside.exists() and !beside.is_symlink() and beside.is_file()
     }
   }
   Ok(files)

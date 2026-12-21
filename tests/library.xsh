@@ -68,6 +68,22 @@ assert library.write_bundle(target, alone)? == 1
 assert target.read_text()? == both.units[0].output.code
 workspace.close()
 
+let generated = fs.tempdir_in(p".work/tmp")?
+let generated_root = generated.host_path()?
+fp"{generated_root}/src/build".mkdir()
+fp"{generated_root}/src/index.ts".write("import { w } from './build/glue.js';\nimport m from './build/m.wasm';\nimport { s } from './sib.js';\nexport const z = [w, m, s];\n")
+fp"{generated_root}/src/sib.ts".write("export const s = 1;\n")
+fp"{generated_root}/src/sib.js".write("export const s = 2;\n")
+fp"{generated_root}/src/build/glue.js".write("export const w = 1;\n")
+fp"{generated_root}/src/build/m.wasm".write("\n")
+let reached = library.reachable(generated_root, "src/index.ts")?
+assert "src/build/glue.js" in reached and "src/build/m.wasm" in reached and "src/sib.ts" in reached
+assert "src/sib.js" not in reached
+let kept = library.bundle(reached, "src/index.ts", .Esm)
+assert kept.diagnostics.is_empty()
+assert kept.units[0].output.code == "import { w } from './src/build/glue.js';\nimport m from './src/build/m.wasm';\nconst s = 1;\nexport const z = [w, m, s];"
+generated.close()
+
 let tree = fs.tempdir_in(p".work/tmp")?
 let tree_root = tree.host_path()?
 for name in ["src/a.ts", "src/sub/b.ts", "test/c.ts", "node_modules/x/d.ts", ".hidden/f.ts", "lib/g.d.ts", "src/e.js", "docs/readme.md"] {
