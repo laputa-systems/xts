@@ -46,6 +46,9 @@ assert same(body("a: b: for (;;) { continue a }"), [
 assert same(body("x: ;"), [.Labeled("x", [])])
 assert same(body("while (a) { break }"), [.While(.ReadName("a"), [.Break])])
 
+assert same(body("x: { break x }"), [.Labeled("x", [.NestedBlock([.BreakTo("x")])])])
+assert same(body("x: switch (a) { default: break x }"), [.Labeled("x", [.Switch(.ReadName("a"), [.DefaultCase, .BreakTo("x")])])])
+
 ## Labels print before their statement, and an empty labeled statement keeps its semicolon.
 type Print = {source: Str, code: Str}
 for row in [
@@ -65,6 +68,17 @@ for row in [
   Print(source: "async: while (a) { break async }", code: "async: while (a) { break async; }"),
   Print(source: "of: while (a) { }", code: "of: while (a) { }"),
   Print(source: "x: while (a) { break\nf() }", code: "x: while (a) { break; f(); }"),
+  Print(source: "x: { break x }", code: "x: { break x; }"),
+  Print(source: "x: { f(); break x; }", code: "x: { f(); break x; }"),
+  Print(source: "x: { y: { break x } }", code: "x: { y: { break x; } }"),
+  Print(source: "x: { while (a) { break x } }", code: "x: { while (a) { break x; } }"),
+  Print(source: "x: { y: while (a) { continue y } }", code: "x: { y: while (a) { continue y; } }"),
+  Print(source: "x: while (a) { y: { continue x } }", code: "x: while (a) { y: { continue x; } }"),
+  Print(source: "x: { }", code: "x: { }"),
+  Print(source: "x: switch (a) { case 1: break x; default: break }", code: "x: switch (a) { case 1: break x; default: break; }"),
+  Print(source: "x: switch (a) { case 1: while (b) { continue } }", code: "x: switch (a) { case 1: while (b) { continue; } }"),
+  Print(source: "switch (a) { case 1: x: { break x } }", code: "switch (a) { case 1: x: { break x; } }"),
+  Print(source: "x: switch (a) { }", code: "x: switch (a) { }"),
 ] {
   assert emitted(shell(row.source)) == prefix + row.code + " }", row.source
 }
@@ -86,6 +100,15 @@ for row in [
   Rejection(source: "x: var q = 1", code: "TS1344", column: 1),
   Rejection(source: "x: function g() { }", code: "TS1344", column: 1),
   Rejection(source: "x: type T = number", code: "TS1344", column: 1),
+  Rejection(source: "x: { break }", code: "TS1107", column: 6),
+  Rejection(source: "x: { continue }", code: "TS1107", column: 6),
+  Rejection(source: "x: { continue x }", code: "TS1115", column: 6),
+  Rejection(source: "x: { while (a) { continue x } }", code: "TS1115", column: 18),
+  Rejection(source: "x: switch (a) { case 1: continue x }", code: "TS1115", column: 25),
+  Rejection(source: "x: switch (a) { case 1: continue }", code: "TS1107", column: 25),
+  Rejection(source: "x: { (() => { break x })() }", code: "TS1107", column: 15),
+  Rejection(source: "x: { x: { } }", code: "TS1114", column: 6),
+  Rejection(source: "x: switch (a) { case 1: x: { } }", code: "TS1114", column: 25),
 ] {
   let failure = first_error(shell(row.source))
   let lines = row.source.split("\n")
@@ -101,19 +124,14 @@ assert first_error(shell("x: let q = 1; return (")).category != .Semantic
 assert first_error(shell("x: while (a) { }\nx: while (b) { }")).code == "none"
 assert first_error(shell("x: while (a) { } while (b) { break x }")).code == "TS1107"
 
-## Labeled blocks and switches are valid TypeScript that XTS does not parse yet.
-for row in [Rejection(source: "x: { break x }", code: "unsupported", column: 4), Rejection(source: "x: switch (a) { }", code: "unsupported", column: 4)] {
-  let failure = first_error(shell(row.source))
-  assert failure.category == .Unsupported and failure.message == "Unsupported syntax: labeled block", row.source
-  assert failure.span.start == prefix.byte_len() + row.column - 1, row.source
-}
-
 ## A label is not a reference, so an import with the same name is still elided.
 type Kept = {source: Str, kept: List[Str]}
 for row in [
   Kept("a: while (k) { break a }", []),
   Kept("a: while (k) { break a } return b", ["b"]),
   Kept("a: while (k) { k = a; break a }", ["a"]),
+  Kept("a: { return b }", ["b"]),
+  Kept("a: switch (k) { case a: break a }", ["a"]),
 ] {
   let module = "import { a, b } from './x'; export function f(k: any) { " + row.source + " }"
   let lines = [line for line in emitted(module).split("\n") if line.starts_with("import")]

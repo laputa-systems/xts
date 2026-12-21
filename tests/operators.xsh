@@ -215,15 +215,11 @@ for form in [
   Unsupported(source: "return a ?? b || c", construct: "mixed ?? with || or &&", start: 47, end: 49),
   Unsupported(source: "return a || b ?? c", construct: "mixed ?? with || or &&", start: 47, end: 49),
   Unsupported(source: "return a ?? b && c", construct: "mixed ?? with || or &&", start: 42, end: 44),
-  Unsupported(source: "x: { break x }", construct: "labeled block", start: 36, end: 37),
-  Unsupported(source: "x: switch (a) { }", construct: "labeled block", start: 36, end: 42),
   Unsupported(source: "return o.f<number>(a)", construct: "type arguments in a call", start: 43, end: 44),
   Unsupported(source: "return a < b > (a)", construct: "type arguments in a call", start: 42, end: 43),
   Unsupported(source: "for await (const x of o) { }", construct: "for await", start: 37, end: 42),
   Unsupported(source: "for ([a] of o) { }", construct: "for head target", start: 42, end: 44),
-  Unsupported(source: "switch (a) { }", construct: "switch statement", start: 33, end: 39),
-  Unsupported(source: "return a?.b", construct: "optional chaining", start: 41, end: 42),
-] {
+  Unsupported(source: "return a?.<number>(b)", construct: "type arguments in a call", start: 43, end: 44),] {
   let failure = first_error(shell(form.source))
   assert failure.category == .Unsupported and failure.message == f"Unsupported syntax: {form.construct}", form.source
   assert failure.span == model.Span(start: form.start, end: form.end), form.source

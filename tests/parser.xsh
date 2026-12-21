@@ -110,7 +110,7 @@ let grouped = parse("import { sink, Item, fallback } from './lib'; let call = (i
 assert printer.emit(grouped, false)?.code == """import { sink } from "./lib.js";
 import { fallback } from "./lib.js";
 let call = (item) => { if ((item || fallback) && !item.done) { sink.use(item.data.key); } };"""
-for bad_test in ["a & & b", "a |/**/| b", "a ! = b", "a = == b", "a &&", "a || (b", "a.", "a?.b", "!"] {
+for bad_test in ["a & & b", "a |/**/| b", "a ! = b", "a = == b", "a &&", "a || (b", "a.", "a?.", "!"] {
   let failure = parse("let check = (a: any, b: any) => { if (" + bad_test + ") { a.run(b) } }")
   assert failure.statements.is_empty() and !failure.diagnostics.is_empty(), bad_test
 }

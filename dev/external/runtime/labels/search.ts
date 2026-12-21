@@ -87,3 +87,54 @@ export function reuse(n: number) {
   }
   return out;
 }
+
+export function blocks(n: number) {
+  let out = "";
+  found: {
+    if (n < 0) break found;
+    out += "a";
+    inner: {
+      if (n === 0) break inner;
+      out += "b";
+      if (n === 1) break found;
+    }
+    out += "c";
+  }
+  return out + n;
+}
+
+export function dispatch(n: number) {
+  let out = "";
+  pick: switch (n) {
+    case 0:
+      out += "z";
+      break pick;
+    case 1:
+      for (let i = 0; i < 3; i++) {
+        if (i === 1) break pick;
+        out += i;
+      }
+      out += "x";
+      break;
+    default:
+      out += "d";
+  }
+  return out;
+}
+
+export function route(items: number[]) {
+  let out = "";
+  outer: for (const k of items) {
+    pick: switch (k) {
+      case 0:
+        continue outer;
+      case 1:
+        break pick;
+      default:
+        out += "d";
+        break outer;
+    }
+    out += k;
+  }
+  return out;
+}

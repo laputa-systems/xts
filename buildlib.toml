@@ -20,7 +20,7 @@ level = "local"
 timeout = 30
 
 [profiles.conformance]
-checks = ["smoke", "controls", "parser", "frontend", "operators", "labels", "emit", "resolve", "install", "project", "scanner", "relations", "edits", "modules", "sourcemap"]
+checks = ["smoke", "controls", "parser", "frontend", "operators", "labels", "switch", "optional", "emit", "resolve", "install", "project", "scanner", "relations", "edits", "modules", "sourcemap"]
 
 [profiles.performance]
 checks = ["graph", "kernel", "controls", "pages", "dense", "arena"]
@@ -52,6 +52,18 @@ timeout = 120
 [checks.operators]
 needs = ["check"]
 command = ["xsh", "tests/operators.xsh"]
+level = "local"
+timeout = 120
+
+[checks.switch]
+needs = ["check"]
+command = ["xsh", "tests/switch.xsh"]
+level = "local"
+timeout = 120
+
+[checks.optional]
+needs = ["check"]
+command = ["xsh", "tests/optional.xsh"]
 level = "local"
 timeout = 120
 

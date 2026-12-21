@@ -8,3 +8,6 @@ console.log('counted', show([0, 1, 4, 99].map(search.counted)));
 console.log('keys', show([{ a: 1, b: 2, c: 9 }, { x: 3, y: 7, z: 2 }, {}].map(search.keys)));
 console.log('guard', show([0, 1, 2, 3].map(search.guard)));
 console.log('reuse', show([0, 1, 2].map(search.reuse)));
+console.log('blocks', show([-1, 0, 1, 2].map(search.blocks)));
+console.log('dispatch', show([0, 1, 2].map(search.dispatch)));
+console.log('route', show([[1, 1], [0, 1, 0], [1, 5, 1], []].map(search.route)));

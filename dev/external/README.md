@@ -38,16 +38,17 @@ and the emitted JavaScript in separate directories under interim Bun 1.5.0.
 The third command checks each source against its recorded SHA-256, then runs a
 probe against all seven Tinyspy sources, the mitt source, the operator and
 loop fixtures, an import-elision fixture whose type-only imports are shadowed
-by hoisted vars (the emitted module must link), a labeled-loop fixture and the multi-line template fixture (the same functions with LF and CRLF line endings), as
+by hoisted vars (the emitted module must link), a labels fixture, the switch and optional-chain fixture and the multi-line template fixture (the same functions with LF and CRLF line endings), as
 TypeScript and as XTS-emitted JavaScript, and requires identical output equal
 to the committed `runtime/*.expected` files. It also rejects a deliberately
-corrupted mitt emit and a corrupted operator-fixture emit, and decodes every source map, one segment per generated
+corrupted mitt, operator-fixture and switch-fixture emit, and decodes every source map, one segment per generated
 line, with an independent checker that has negative controls. Run it with a CPU
 limit and, where available, a network-denying sandbox. It accepts the pinned
 darwin-arm64 Bun or Bun 1.5.0 linux-x64-musl (zip SHA-256
 `f8fbc2b0bdb495733e70306a627e4ea86d82ae6d4193b7f0a1c941a7c33f7d71`, listed in
 the release `SHASUMS256.txt` beside the pinned darwin zip; executable SHA-256
 `f3566d9efae4ec00f41bf7d827fb062b160d25ae25200d47ecd5ec0beaabb916`).
+An optional second argument is a Node 26 executable: the switch and optional-chain fixture, whose sources need no import elision, then also runs as TypeScript source and as emitted JavaScript under Node and must print the same output.
 `bench/external.xsh` prints per-file scan, parse and emit times as JSON for
 any list of files.
 
@@ -55,7 +56,7 @@ any list of files.
 xsh bench/tinyspy.xsh
 (ulimit -t 15 && sandbox-exec -p '(version 1)(allow default)(deny network*)' xsh dev/external/tinyspy-utils.xsh -- .work/tmp/bun-darwin-aarch64/bun)
 (ulimit -t 60 && sandbox-exec -p '(version 1)(allow default)(deny network*)' xsh dev/external/runtime.xsh -- .work/tmp/bun-darwin-aarch64/bun)
-(ulimit -t 60 && xsh dev/external/runtime.xsh -- "$BUN")
+(ulimit -t 60 && xsh dev/external/runtime.xsh -- "$BUN" "$NODE")
 xsh bench/external.xsh -- tests/external/mitt/src/index.ts
 ```
 

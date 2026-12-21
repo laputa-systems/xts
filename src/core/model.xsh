@@ -226,6 +226,7 @@ export enum ValueExpression {
   Assignment(ValueExpression, AssignmentOperator, ValueExpression), Update(ValueExpression, UpdateOperator), DeleteValue(ValueExpression),
   Ternary(ValueExpression, ValueExpression, ValueExpression), NewTarget, TemplateValue(TemplateText, List[TemplateValueSpan]),
   Unary(UnaryOperator, ValueExpression), PrefixUpdate(UpdateOperator, ValueExpression), Sequence(ValueExpression, ValueExpression),
+  OptionalAccess(ValueExpression, Str), OptionalIndex(ValueExpression, ValueExpression), OptionalCall(ValueExpression, List[ValueExpression]),
 }
 
 ## Function bodies preserve evaluation order through the final return.
@@ -243,7 +244,7 @@ export enum ForEachKind { IterateValues, IterateKeys }
 ## The loop variable is declared by the head or assigned from an existing reference.
 export enum ForEachTarget { Declared(VariableKind, Pattern), Existing(ValueExpression) }
 
-## Block statements in a source function preserve execution order.
+## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start.
 export enum FunctionStatement {
   Conditional(ValueExpression, List[FunctionStatement]), ReturnValue(ValueExpression),
   ThrowValue(ValueExpression), Evaluate(ValueExpression),
@@ -254,6 +255,7 @@ export enum FunctionStatement {
   While(ValueExpression, List[FunctionStatement]), DoWhile(List[FunctionStatement], ValueExpression),
   ForLoop(ForInit?, ValueExpression?, ValueExpression?, List[FunctionStatement]),
   ForEach(ForEachKind, ForEachTarget, ValueExpression, List[FunctionStatement]),
+  Switch(ValueExpression, List[FunctionStatement]), Case(ValueExpression), DefaultCase, NestedBlock(List[FunctionStatement]),
   Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]),
 }
 
@@ -354,6 +356,10 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
       } else if let .IfElse(_, consequent, alternative) = statement {
         yield @hoisted_vars(consequent)
         yield @hoisted_vars(alternative)
+      } else if let .Switch(_, body) = statement {
+        yield @hoisted_vars(body)
+      } else if let .NestedBlock(body) = statement {
+        yield @hoisted_vars(body)
       } else if let .Labeled(_, body) = statement {
         yield @hoisted_vars(body)
       } else if let .While(_, body) = statement {
