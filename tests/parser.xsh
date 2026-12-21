@@ -172,15 +172,31 @@ assert classes.diagnostics.is_empty() and classes.statements.len() == 2
 assert classes.statements[0].name == "C" and classes.statements[0].span == model.Span(start: 0, end: class_text.byte_len())
 if let .AmbientClass(declaration) = classes.statements[0].kind {
   assert declaration.exported and declaration.type_parameters == ["T", "U"]
-  assert declaration.fields == [
-    model.ClassField("p", true, null),
-    model.ClassField("value", false, .NamedType(["T"], [])),
-    model.ClassField("other", false, .NamedType(["NS", "Box"], [.NamedType(["U"], [])])),
+  assert declaration.members == [
+    model.ClassMember(name: "p", private: true, static: false, kind: .Field(null)),
+    model.ClassMember(name: "value", private: false, static: false, kind: .Field(.NamedType(["T"], []))),
+    model.ClassMember(name: "other", private: false, static: false, kind: .Field(.NamedType(["NS", "Box"], [.NamedType(["U"], [])]))),
   ]
 } else { exit 1 }
-assert classes.statements[1].kind == .AmbientClass(model.ClassDeclaration(exported: false, type_parameters: [], fields: []))
+assert classes.statements[1].kind == .AmbientClass(model.ClassDeclaration(exported: false, type_parameters: [], base: null, members: []))
+let hierarchy = parser.parse(model.Source(
+  id: model.FileId(6), name: "index.d.ts",
+  text: "export declare class Base { private brand: string; parse(x: unknown): unknown }\nexport declare class Widget extends Base { static first: number; static second: string; name: string }",
+))
+assert hierarchy.diagnostics.is_empty() and hierarchy.statements.len() == 2
+if let .AmbientClass(parent) = hierarchy.statements[0].kind {
+  assert parent.members[0].private and parent.members[0].name == "brand"
+  let parameter = model.Parameter("x", false, .NamedType(["unknown"], []))
+  let method = model.Signature(exported: false, type_parameters: [], parameters: [parameter], result: .NamedType(["unknown"], []))
+  assert parent.members[1] == model.ClassMember(name: "parse", private: false, static: false, kind: .Method(method))
+} else { exit 1 }
+if let .AmbientClass(widget) = hierarchy.statements[1].kind {
+  assert widget.base == model.TypeRef(name: "Base", argument: "")
+  assert [member.name for member in widget.members] == ["first", "second", "name"]
+  assert [member.static for member in widget.members] == [true, true, false]
+} else { exit 1 }
 assert ! parse(class_text).diagnostics.is_empty()
-for invalid_class in ["C { p: }", "C { x y }", "C { private\np }", "C { constructor: T }", "C<T { }", "C {", "C { f(): T }", "C extends B {}"] {
+for invalid_class in ["C { p: }", "C { x y }", "C { private\np }", "C { constructor: T }", "C<T { }", "C {", "C { f(): }", "C extends {}", "C { static }", "C { f(): T {} }"] {
   let rejected = parser.parse(model.Source(id: model.FileId(6), name: "index.d.ts", text: class_text + " declare class " + invalid_class))
   assert rejected.statements.is_empty() and rejected.diagnostics[0].category == .Unsupported
 }

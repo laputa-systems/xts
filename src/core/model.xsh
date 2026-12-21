@@ -29,11 +29,14 @@ export type Parameter = {name: Str, optional: Bool, target: SignatureType}
 ## Function declarations retain source order for type parameters and arguments.
 export type Signature = {exported: Bool, type_parameters: List[Str], parameters: List[Parameter], result: SignatureType}
 
-## An ambient field may omit its type, including private fields in emitted declarations.
-export type ClassField = {name: Str, private: Bool, target: SignatureType?}
+## Ambient fields may omit their type. Methods retain their call signature.
+export enum ClassMemberKind { Field(SignatureType?), Method(Signature) }
 
-## Ambient class syntax retains ordered fields and generic parameters.
-export type ClassDeclaration = {exported: Bool, type_parameters: List[Str], fields: List[ClassField]}
+## Private and static modifiers are independent.
+export type ClassMember = {name: Str, private: Bool, static: Bool, kind: ClassMemberKind}
+
+## Ambient class syntax retains ordered members, generic parameters and a named base.
+export type ClassDeclaration = {exported: Bool, type_parameters: List[Str], base: TypeRef?, members: List[ClassMember]}
 
 ## Interface members in declaration order and the visibility of their containing type.
 export type Shape = {properties: List[Property], exported: Bool}
