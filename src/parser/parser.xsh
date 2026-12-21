@@ -3693,10 +3693,12 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         if s.text == "=" {
           var entry = expect(s, "=")
           entry.async_context = await_none
+          entry.function_depth = 0
           let value = expression(entry, depth: depth + 1)
           initial = value.value
           s = value.cursor
           s.async_context = state.async_context
+          s.function_depth = state.function_depth
         }
         if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() {
           if initial != null {

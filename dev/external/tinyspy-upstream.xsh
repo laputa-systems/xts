@@ -81,11 +81,13 @@ let transpiled = run.capture --text xsh src/xts.xsh -- transpile tests/external/
 guard transpiled.status.ok else {
   print "transpile failed"
   print $transpiled.stdout
+  workspace.close()
   exit 1
 }
 let linked_bundle = run.capture --text xsh src/xts.xsh -- bundle-library tests/external/tinyspy src/index.ts fp"{root}/dist/tinyspy.mjs"
-guard !linked_bundle.status.ok and !fp"{root}/dist/tinyspy.mjs".exists() else {
+guard linked_bundle.status.exited_with(2) and "unsupported" in linked_bundle.stdout and !fp"{root}/dist/tinyspy.mjs".exists() else {
   print "bundle: bundle-library accepted src/index.ts, which re-exports local modules; link them before relying on it"
+  workspace.close()
   exit 1
 }
 print "bundle: src/index.ts re-exports its local modules, which bundle-library does not link yet (XTS-18), so it fails closed"
@@ -104,6 +106,7 @@ for file in tsc_emit {
   let ours = fp"{package}/{file.name}"
   guard tokens(ours.read_text()?) == tokens(fp"dev/external/tinyspy-upstream/tsc-emit/{file.name}".read_text()?) else {
     print f"{file.name}: differs from the recorded tsc 7.1.2 emit in its tokens"
+    workspace.close()
     exit 1
   }
 }
@@ -113,6 +116,7 @@ workspace.write(p"package/package.json", "{\"type\": \"module\"}\n")
 let linked = run.capture --text ln -s fp"{deps}/node_modules" fp"{package}/node_modules"
 guard linked.status.ok else {
   print $linked.stderr
+  workspace.close()
   exit 1
 }
 
@@ -123,12 +127,14 @@ guard node_run.status.ok and "Test Files  3 passed (3)" in node_run.stdout and "
   print "Node: the upstream tests do not pass against the XTS emit"
   print $node_run.stdout
   print $node_run.stderr
+  workspace.close()
   exit 1
 }
 guard bun_run.status.ok and " 40 pass" in bun_run.stderr + bun_run.stdout and " 0 fail" in bun_run.stderr + bun_run.stdout else {
   print "Bun: the upstream tests do not pass against the XTS emit"
   print $bun_run.stdout
   print $bun_run.stderr
+  workspace.close()
   exit 1
 }
 print "tests: 40 upstream tests (class.test, index.test, mod.test; 1 todo) pass against the XTS emit under Node with vitest 1.6.1 and under Bun, which runs the vitest imports as bun:test"
@@ -145,6 +151,7 @@ for mutation in mutations {
   let corrupted = intact.replace(mutation.from, with: mutation.to)
   guard corrupted != intact else {
     print f"negative control: {mutation.file} does not contain {mutation.from}"
+    workspace.close()
     exit 1
   }
   target.write(corrupted)
@@ -153,6 +160,7 @@ for mutation in mutations {
   target.write(intact)
   guard !node_control.status.ok and "failed" in node_control.stdout and !bun_control.status.ok and " 0 fail" not in bun_control.stderr + bun_control.stdout else {
     print f"negative control: {mutation.file} with {mutation.from} replaced by {mutation.to} still passed the upstream tests"
+    workspace.close()
     exit 1
   }
 }

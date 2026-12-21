@@ -372,6 +372,17 @@ assert emitted("export class C { constructor() { const t = new.target; } }") == 
 assert emitted("export const k = class { constructor() { const f = () => new.target; } };") == "export const k = class { constructor() { const f = () => new.target; } };"
 assert first_error("export class E { m() { return new.target; } }").code == "TS17013"
 assert first_error("export class F { x = new.target; }").code == "TS17013"
+for source in [
+  "export class C { constructor() { class D { x = new.target; } } }",
+  "export class C { constructor() { class D { x = () => new.target; } } }",
+  "export class C { constructor() { class D { static x = new.target; } } }",
+  "export class C { constructor() { const k = class { y = new.target }; } }",
+  "export function f() { class D { x = new.target; } return D; }",
+] {
+  assert first_error(source).code == "TS17013", source
+}
+assert parse("export class C { constructor() { class D { x = 1; } const t = new.target; } }").diagnostics.is_empty()
+assert parse("export function g() { class D { x = 1; } return new.target; }").diagnostics.is_empty()
 for arrow in [
   "return a || x => x", "return !x => 1", "return typeof x => 1", "return typeof (x) => 1", "return a && (x) => 1", "return a === x => 1",
   "return x => {}(1)", "return x => {}.y", "return (x) => {}[0]", "return (x) => {} || a", "return (x) => {} as any", "return x => 1 ? 2",
