@@ -1,0 +1,10 @@
+import * as main from './main.EXT';
+const show = (value) => JSON.stringify(value);
+console.log('top', show([main.collected, main.awaited]));
+console.log('sum', show(await main.sum([1, 2, 3, 4])));
+console.log('double', show(await main.double(21)));
+console.log('guarded', show([await main.guarded(3), await main.guarded(-1)]));
+console.log('queue', show((await main.Queue.from([1, 2, 3])).items));
+console.log('methods', show([await main.methods.twice(4), await main.methods.plain(4), await main.methods.slow(1)]));
+console.log('log', show(await main.readLog()));
+console.log('names', show(Object.keys(main).sort()));

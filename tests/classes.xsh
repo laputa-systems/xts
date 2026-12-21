@@ -200,7 +200,7 @@ type Unsupported = {source: Str, construct: Str, start: Int, end: Int}
 for form in [
   Unsupported(source: "class A { #x = 1 }", construct: "private name", start: 10, end: 11),
   Unsupported(source: "class A { m() { return this.#x } }", construct: "", start: 28, end: 29),
-  Unsupported(source: "class A { async m() { } }", construct: "async method", start: 10, end: 15),
+  Unsupported(source: "class A { async *g() { } }", construct: "generator method", start: 16, end: 17),
   Unsupported(source: "class A { *g() { } }", construct: "generator method", start: 10, end: 11),
   Unsupported(source: "abstract class A { }", construct: "", start: 0, end: 8),
   Unsupported(source: "class A { abstract m(): void }", construct: "abstract class member", start: 10, end: 18),

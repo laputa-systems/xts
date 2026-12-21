@@ -132,6 +132,7 @@ for source in [
   assert emitted(source) == "emit error", source
 }
 
+## tsc 7.1.2 reports no diagnostic for a binding named eval or arguments in an import, but a module is strict, so the emitted JavaScript would be a SyntaxError; XTS fails closed.
 ## These parse but have no emit: a repeated declaration tsc reports (TS2393, TS2451), a bare name, an overload, an empty statement and TypeScript-only forms.
 for source in [
   "function f() {}\nfunction f() {}\nexport {};",
@@ -140,8 +141,8 @@ for source in [
   "function f(): void;\nfunction f(a?: number) {}\nexport { f };",
   "const a = 1;;\nexport {};",
   "function f() {};\nexport {};",
-  "async function f() {}\nexport {};",
-  "export default async () => 1;",
+  "async function* f() {}\nexport {};",
+  "export default async function f() {}",
   "namespace N {}\nexport {};",
   "import type a from './x';\nexport type U = typeof a;",
   "export default 1;\nexport default 2;",
@@ -166,6 +167,10 @@ for source in [
   "import type { a } from './x';\nimport a from './y';\nexport {};",
   "import d from './x';\nlet d = [1];\nexport {};",
   "import * as d from './x';\nvar d = [1];\nexport {};",
+  "import arguments from './x';\nexport {};",
+  "import * as arguments from './x';\nexport {};",
+  "import eval from './x';\nexport {};",
+  "import { a as arguments } from './x';\nexport {};",
   "let = 1;\nexport {};",
   "let;\nexport {};",
   "let.x = 1;\nexport {};",

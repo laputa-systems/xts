@@ -125,6 +125,16 @@ let fixtures = [
     portable: true,
   ),
   Fixture(
+    name: "asynchronous",
+    directory: "dev/external/runtime/asynchronous",
+    files: ["main"],
+    digests: ["eef567d96d6ca6ba34c410cb42405fdcffaccfba333d5ba0f3e53049e3fecb1e"],
+    probe: "dev/external/runtime/asynchronous.js",
+    expected: "dev/external/runtime/asynchronous.expected",
+    control: Corruption(file: "main", from: "(await pause(n)) * 2;", to: "(await pause(n)) * 3;"),
+    portable: true,
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],
