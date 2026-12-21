@@ -2,11 +2,11 @@ use src.project.program
 
 use tests.diagnostic_output
 
-let suite = if args.len() >= 3 and args[-1] in ["--holdout2", "--holdout3", "--oracle4"] { args[-1] } else { "" }
+let suite = if args.len() >= 3 and args[-1] in ["--holdout2", "--holdout3", "--oracle4", "--diagmore"] { args[-1] } else { "" }
 let inputs = if suite != "" { args[0..args.len() - 1] } else { args }
 let linux = inputs.len() == 3
 guard inputs.len() == 2 or linux else {
-  print "usage: xsh dev/oracles/stratified.xsh -- BUN TSC [TSRS] [--holdout2|--holdout3|--oracle4]"
+  print "usage: xsh dev/oracles/stratified.xsh -- BUN TSC [TSRS] [--holdout2|--holdout3|--oracle4|--diagmore]"
   exit 2
 }
 let bun = fp"{inputs[0]}"
@@ -90,6 +90,8 @@ let cases = if suite == "--holdout2" {
   ["holdout3/optional_valid", "holdout3/optional_required", "holdout3/generic_call", "holdout3/import_alias", "holdout3/nested_order"]
 } else if suite == "--oracle4" {
   ["oracle4/optional_mismatch", "oracle4/weak_type", "oracle4/nested_read", "oracle4/optional_read", "oracle4/nested_missing", "oracle4/union_property"]
+} else if suite == "--diagmore" {
+  ["diagmore/sibling_cycle", "diagmore/union_width", "diagmore/assignment_order", "diagmore/generic_chain", "diagmore/mutual_cycle"]
 } else { diagnostic_output.cases }
 for name in cases {
   let outcome = verify(name, inputs) ?? Blocked

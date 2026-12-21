@@ -1,0 +1,2 @@
+tests/oracles/diagmore/generic_chain/main.ts(3,7): error TS2322: Type 'Node<string>' is not assignable to type 'Node<number>'.
+  Type 'string' is not assignable to type 'number'.

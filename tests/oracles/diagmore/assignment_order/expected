@@ -1,0 +1,9 @@
+tests/oracles/diagmore/assignment_order/main.ts(5,7): error TS2322: Type 'A' is not assignable to type 'B'.
+  Types of property 'value' are incompatible.
+    Type 'number' is not assignable to type 'string'.
+tests/oracles/diagmore/assignment_order/main.ts(7,7): error TS2322: Type 'B' is not assignable to type 'A'.
+  Types of property 'value' are incompatible.
+    Type 'string' is not assignable to type 'number'.
+tests/oracles/diagmore/assignment_order/main.ts(8,7): error TS2322: Type 'A' is not assignable to type 'B'.
+  Types of property 'value' are incompatible.
+    Type 'number' is not assignable to type 'string'.
