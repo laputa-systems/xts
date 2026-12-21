@@ -13,12 +13,30 @@ type Request = {name: Str, version: Str}
 
 type Version = {major: Int, minor: Int, patch: Int}
 
-type Interval = {lower: Version, upper: Version}
+type Interval = {lower: Version, upper: Version?}
+
+pure components(text: Str) -> List[Int]? {
+  let parts = text.split(".")
+  return null when text == "" or parts.len() > 3
+  var wildcard = false
+  let numbers = collect {
+    for part in parts {
+      if part in ["*", "x", "X"] {
+        wildcard = true
+        continue
+      }
+      return null when wildcard or !rx"^(0|[1-9][0-9]{0,8})$".matches(part)
+      guard let number = part.parse_int() else { return null }
+      yield number
+    }
+  }
+  numbers
+}
 
 pure parse_version(text: Str) -> Version? {
-  return null unless rx"^(0|[1-9][0-9]{0,8})[.](0|[1-9][0-9]{0,8})[.](0|[1-9][0-9]{0,8})$".matches(text)
-  let parts = text.split(".")
-  Version(major: parts[0].parse_int() ?? -1, minor: parts[1].parse_int() ?? -1, patch: parts[2].parse_int() ?? -1)
+  guard let parts = components(text) else { return null }
+  return null unless parts.len() == 3
+  Version(major: parts[0], minor: parts[1], patch: parts[2])
 }
 
 pure less(a: Version, b: Version) -> Bool {
@@ -27,25 +45,58 @@ pure less(a: Version, b: Version) -> Bool {
   a.patch < b.patch
 }
 
-pure parse_interval(text: Str) -> Interval? {
-  let caret = text.starts_with("^")
-  if caret or text.starts_with("~") {
-    guard let lower = parse_version(text[1..]) else { return null }
-    if caret and lower.major > 0 {
-      return Interval(lower:, upper: Version(major: lower.major + 1, minor: 0, patch: 0))
-    }
-    if caret and lower.minor == 0 {
-      return Interval(lower:, upper: Version(major: 0, minor: 0, patch: lower.patch + 1))
-    }
+pure accepts(bounds: Interval, version: Version) -> Bool {
+  return false when less(version, bounds.lower)
+  if let upper = bounds.upper { return less(version, upper) }
+  true
+}
+
+enum Expansion { Plain, Caret, Tilde }
+
+pure expand(text: Str, mode: Expansion = .Plain) -> Interval? {
+  guard let parts = components(text) else { return null }
+  let padded = [@parts, 0, 0, 0]
+  let lower = Version(major: padded[0], minor: padded[1], patch: padded[2])
+  return Interval(lower:, upper: null) when parts.is_empty()
+  if parts.len() == 1 or (mode == .Caret and lower.major > 0) {
+    return Interval(lower:, upper: Version(major: lower.major + 1, minor: 0, patch: 0))
+  }
+  if parts.len() == 2 or mode == .Tilde or (mode == .Caret and lower.minor > 0) {
     return Interval(lower:, upper: Version(major: lower.major, minor: lower.minor + 1, patch: 0))
   }
+  Interval(lower:, upper: Version(major: lower.major, minor: lower.minor, patch: lower.patch + 1))
+}
 
+pure parse_interval(text: Str) -> Interval? {
+  return null when text == ""
+  return expand(text[1..], mode: .Caret) when text.starts_with("^")
+  return expand(text[1..], mode: .Tilde) when text.starts_with("~")
+  return expand(text[1..]) when text.starts_with("=")
   let parts = text.split(" ")
-  return null unless parts.len() == 2
-  return null unless parts[0].starts_with(">=") and parts[1].starts_with("<")
-  guard let lower = parse_version(parts[0][2..]) else { return null }
-  guard let upper = parse_version(parts[1][1..]) else { return null }
-  return null unless less(lower, upper)
+  var lower = Version(major: 0, minor: 0, patch: 0)
+  var upper: Version? = null
+  if parts.len() == 3 and parts[1] == "-" {
+    guard let start = expand(parts[0]) else { return null }
+    guard let end = expand(parts[2]) else { return null }
+    lower = start.lower
+    upper = end.upper
+  } else {
+    return null when parts.len() > 2
+    if parts.len() == 2 and (!parts[0].starts_with(">") or !parts[1].starts_with("<")) { return null }
+    for part in parts {
+      if part.starts_with(">=") or part.starts_with("<=") {
+        guard let bound = expand(part[2..]) else { return null }
+        if part.starts_with(">") { lower = bound.lower } else { upper = bound.upper }
+      } else if part.starts_with(">") or part.starts_with("<") {
+        guard let bound = expand(part[1..]) else { return null }
+        guard let next = bound.upper else { return null }
+        if part.starts_with(">") { lower = next } else { upper = bound.lower }
+      } else {
+        return expand(part)
+      }
+    }
+  }
+  return null when upper != null and !less(lower, upper)
   Interval(lower:, upper:)
 }
 
@@ -53,7 +104,8 @@ pure safe(text: Str) -> Bool {
   rx"^(@[a-zA-Z0-9][a-zA-Z0-9._-]{0,253}/)?[a-zA-Z0-9][a-zA-Z0-9._-]{0,254}$".matches(text)
 }
 
-## Verify and publish a script-free graph using full stable triples with exact, ^, ~ or >=lower <upper bounds.
+## Verify a script-free graph with stable triples, partial or trailing x-ranges,
+## caret, tilde, hyphen ranges and single or paired lower/upper comparators.
 export proc install(
   root: Path,
   packages: List[Package],
@@ -183,17 +235,11 @@ proc install_graph(
     let request = queue[cursor]
     cursor += 1
     return .Invalid unless safe(request.name)
-    let exact_version = parse_version(request.version)
-    let interval = parse_interval(request.version)
-    return .Unsupported when exact_version == null and interval == null
+    guard let interval = parse_interval(request.version) else { return .Unsupported }
     if request.name in installed {
       let previous = (installed.get(request.name)?).version
       guard let parsed = parse_version(previous) else { return .Invalid }
-      if exact_version != null {
-        return .Unsupported when previous != request.version
-      } else if let bounds = interval {
-        return .Unsupported when less(parsed, bounds.lower) or ! less(parsed, bounds.upper)
-      }
+      return .Unsupported unless accepts(interval, parsed)
 
       continue
     }
@@ -206,10 +252,7 @@ proc install_graph(
       guard let candidate = parse_version(package.version) else { return .Unsupported }
       return .Invalid when package.version in seen_versions
       seen_versions = seen_versions.add(package.version)
-      var matches = false
-      if exact_version != null { matches = package.version == request.version }
-      if let bounds = interval { matches = ! less(candidate, bounds.lower) and less(candidate, bounds.upper) }
-      continue unless matches
+      continue unless accepts(interval, candidate)
       if let current = selected_version {
         continue when less(candidate, current)
       }
