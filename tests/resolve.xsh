@@ -638,4 +638,45 @@ var ancestor_files = ancestor_snapshot.files
 ancestor_files["tsconfig.json"] = config
 assert resolver.resolve(ancestor_files, dependency_importer, "#x").name == "root.js"
 dependency_fixture.close()
+const deep_importer = "app/node_modules/outer/node_modules/@demo/inner/src/main.ts"
+const deep_manifest = "app/node_modules/outer/node_modules/@demo/inner/package.json"
+const deep_prefix = "app/node_modules/outer/node_modules/@demo/inner/"
+var deep_files = files
+deep_files[deep_manifest] = """{"imports":{"#x":{"import":"./i.js","require":"./r.js"}}}"""
+deep_files[deep_prefix + "i.js"] = ""
+deep_files[deep_prefix + "r.js"] = ""
+deep_files[deep_prefix + "i.d.ts"] = ""
+deep_files[deep_prefix + "r.d.ts"] = ""
+let deep_import = resolver.resolve(deep_files, deep_importer, "#x")
+assert deep_import.name == deep_prefix + "i.js" and deep_import.trace == [
+  deep_prefix + "src/package.json", deep_manifest, deep_prefix + "i.js",
+]
+assert resolver.resolve(deep_files, deep_importer, "#x", mode: .Require).name == deep_prefix + "r.js"
+assert resolver.resolve(deep_files, deep_importer, "#x", mode: .TypesImport).name == deep_prefix + "i.d.ts"
+assert resolver.resolve(deep_files, deep_importer, "#x", mode: .TypesRequire).name == deep_prefix + "r.d.ts"
+for invalid in [
+  "app/node_modules/", "app/node_modules/pkg", "app/node_modules/@/pkg/main.ts",
+  "app/node_modules/@scope/pkg", "app/node_modules/pkg/../main.ts",
+  "app/node_modules/pkg/node_modules/main.ts", "app/node_modules/@scope/@pkg/main.ts",
+  "app/node_modules/pkg/\\main.ts",
+] {
+  assert resolver.resolve(deep_files, invalid, "#x").status == .Unsupported, invalid
+}
+let deep_fixture = fs.tempdir()?
+deep_fixture.mkdir(p"app/node_modules/outer/node_modules/@demo/inner/src", parents: true)
+deep_fixture.write(fp"{deep_manifest}".require()?, deep_files.get(deep_manifest) ?? "")
+deep_fixture.write(fp"{deep_prefix}i.js".require()?, "import")
+deep_fixture.write(fp"{deep_prefix}r.js".require()?, "require")
+let deep_requests = [resolver.Request(importer: deep_importer, specifier: "#x")]
+let deep_snapshot = resolver.siblings(deep_fixture.host_path()?, deep_requests)?
+assert deep_snapshot.probes == deep_import.trace
+let deep_require = resolver.extend(deep_fixture.host_path()?, deep_requests, deep_snapshot, mode: .Require)?
+assert deep_require.probes == [deep_prefix + "src/package.json", deep_manifest, deep_prefix + "i.js", deep_prefix + "r.js"]
+deep_fixture.write(fp"{deep_prefix}src/package.json".require()?, """{"imports":{"#x":"./near.js"}}""")
+deep_fixture.write(fp"{deep_prefix}src/near.js".require()?, "near")
+let deep_changed = resolver.extend(deep_fixture.host_path()?, deep_requests, resolver.invalidate(deep_snapshot, [deep_prefix + "src/package.json"]))?
+var deep_changed_files = deep_changed.files
+deep_changed_files["tsconfig.json"] = config
+assert resolver.resolve(deep_changed_files, deep_importer, "#x").name == deep_prefix + "src/near.js"
+deep_fixture.close()
 print "resolve tests passed"

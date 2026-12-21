@@ -346,17 +346,22 @@ pure package_request(specifier: Str) -> PackageRequest {
 }
 
 pure safe_importer(importer: Str) -> Bool {
+  return false when importer == "" or "\\" in importer
   let parts = importer.split("/")
-  return safe(importer) when parts[0] != "node_modules"
-  return false when parts.len() < 3
-  if parts[1].starts_with("@") {
-    return false when parts[1] == "@" or parts.len() < 4
+  for i in range(parts.len()) {
+    let part = parts[i]
+    return false when part == "" or part == "." or part == ".."
+    if part == "node_modules" {
+      return false when i + 2 >= parts.len()
+      let package = parts[i + 1]
+      return false when package in ["", ".", "..", "node_modules"]
+      if package.starts_with("@") {
+        return false when package == "@" or i + 3 >= parts.len()
+        let name = parts[i + 2]
+        return false when name in ["", ".", "..", "node_modules"] or name.starts_with("@")
+      }
+    }
   }
-
-  for part in parts[1..] {
-    return false when part == "" or part == "." or part == ".." or part == "node_modules"
-  }
-
   true
 }
 
