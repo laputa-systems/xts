@@ -432,4 +432,47 @@ var fallback_files = fallback_snapshot.files
 fallback_files["tsconfig.json"] = config
 exit 106 unless resolver.resolve(fallback_files, "main.ts", "pkg", mode: .TypesImport).trace == fallback_snapshot.probes
 fallback_fixture.close()
+var relative_types = files
+relative_types["alpha.d.ts"] = ""
+relative_types["beta.d.mts"] = ""
+relative_types["gamma.d.cts"] = ""
+relative_types["delta.d.ts"] = ""
+let relative_cases = [
+  resolver.Request(importer: "main.ts", specifier: "./alpha.js"),
+  resolver.Request(importer: "main.ts", specifier: "./beta.mjs"),
+  resolver.Request(importer: "main.ts", specifier: "./gamma.cjs"),
+  resolver.Request(importer: "main.ts", specifier: "./delta"),
+]
+let relative_type_results = resolver.resolve_relatives(relative_types, relative_cases, mode: .TypesImport)
+assert relative_type_results[0].trace == ["alpha.ts", "alpha.tsx", "alpha.d.ts"] and relative_type_results[0].name == "alpha.d.ts"
+assert relative_type_results[1].trace == ["beta.mts", "beta.d.mts"] and relative_type_results[1].name == "beta.d.mts"
+assert relative_type_results[2].trace == ["gamma.cts", "gamma.d.cts"] and relative_type_results[2].name == "gamma.d.cts"
+assert relative_type_results[3].trace == ["delta.ts", "delta.tsx", "delta.d.ts"] and relative_type_results[3].name == "delta.d.ts"
+assert resolver.resolve(relative_types, "main.ts", "./alpha.js", mode: .TypesRequire) == relative_type_results[0]
+assert resolver.resolve(relative_types, "main.ts", "./value.json", mode: .TypesImport).status == .Unsupported
+assert resolver.resolve(relative_types, "main.ts", "./absent.mjs", mode: .TypesImport).trace == [
+  "absent.mts", "absent.d.mts", "absent.mjs",
+]
+assert resolver.resolve(relative_types, "main.ts", "./alpha.js").trace == ["alpha.ts"]
+let relative_fixture = fs.tempdir()?
+relative_fixture.write(p"alpha.d.ts", "declaration")
+relative_fixture.write(p"beta.d.mts", "declaration")
+relative_fixture.write(p"gamma.d.cts", "declaration")
+relative_fixture.write(p"delta.d.ts", "declaration")
+let relative_snapshot = resolver.siblings(relative_fixture.host_path()?, relative_cases, mode: .TypesImport)?
+assert relative_snapshot.probes == [
+  "alpha.ts", "alpha.tsx", "alpha.d.ts", "beta.mts", "beta.d.mts",
+  "gamma.cts", "gamma.d.cts", "delta.ts", "delta.tsx", "delta.d.ts",
+]
+relative_fixture.write(p"alpha.ts", "later")
+let relative_cached = resolver.extend(relative_fixture.host_path()?, relative_cases, relative_snapshot, mode: .TypesRequire)?
+assert relative_cached == relative_snapshot
+let rejected_relative = resolver.siblings(relative_fixture.host_path()?, [
+  resolver.Request(importer: "main.ts", specifier: "./value.json"),
+  resolver.Request(importer: "main.ts", specifier: "./../outside.js"),
+], mode: .TypesImport)?
+assert rejected_relative.probes == []
+let relative_fresh = resolver.siblings(relative_fixture.host_path()?, relative_cases, mode: .TypesImport)?
+assert relative_fresh.probes[0] == "alpha.ts" and "alpha.d.ts" not in relative_fresh.probes
+relative_fixture.close()
 print "resolve tests passed"
