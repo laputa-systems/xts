@@ -106,7 +106,7 @@ if let .Implementation(host) = methods.statements[0].kind {
 assert emitted(shell("return { m<T extends object, U = T>(x: T, y?: U): U { return y }, n() {}, o(this: Host, a = 1, ...r: any[]) { return r } }")) == "export default function host() { return { m(x, y) { return y; }, n() { }, o(a = 1, ...r) { return r; } }; }"
 assert emitted(shell("return { on: (e: string) => e, off: function (e) { return e }, run() { return this } }")) == "export default function host() { return { on: (e) => e, off: function(e) { return e; }, run() { return this; } }; }"
 for rejected in [
-  "return { get x() { return 1 } }", "return { set x(v) { } }", "return { async m() {} }", "return { *g() {} }",
+  "return { get x() { return 1 } }", "return { set x(v) { } }", "return { async *g() {} }", "return { *g() {} }",
   "return { 'quoted'() {} }", "return { [key]() {} }", "return { m<T>(x: T) }", "return { m(x, y }",
 ] {
   let failure = parse(shell(rejected))
@@ -114,7 +114,7 @@ for rejected in [
   assert failure.diagnostics[0].category == .Unsupported and failure.diagnostics[0].code == "unsupported", rejected
 }
 assert first_error(shell("return { get x() { return 1 } }")).span == model.Span(start: 46, end: 47)
-assert first_error(shell("return { async m() {} }")).span == model.Span(start: 48, end: 49)
+assert first_error(shell("return { async *g() {} }")).span == model.Span(start: 48, end: 49)
 assert first_error(shell("return { *g() {} }")).span == model.Span(start: 42, end: 43)
 assert first_error(shell("return { 'quoted'() {} }")).span == model.Span(start: 42, end: 50)
 assert first_error(shell("return { [key]() {} }")).span == model.Span(start: 42, end: 43)
@@ -144,7 +144,7 @@ let shadowed = emitted("import { pick, other } from './lib'; export function hos
 assert shadowed == "import { other } from \"./lib.js\";\nexport function host() { function pick() { return 1; } return other(pick()); }"
 assert emitted(shell("function outer() { function inner() { return 1 } return inner } return outer")) == "export default function host() { function outer() { function inner() { return 1; } return inner; } return outer; }"
 assert emitted(shell("return twice(2); function twice(n: number) { return n }")) == "export default function host() { return twice(2); function twice(n) { return n; } }"
-for rejected in ["function* g() {}", "async function g() {}", "function () {}", "function g()"] {
+for rejected in ["function* g() {}", "async function* g() {}", "function () {}", "function g()"] {
   let failure = parse(shell(rejected))
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, rejected
 }

@@ -196,9 +196,10 @@ export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation
 ## Methods, function expressions, arrows and local declarations share one body representation.
 export enum FunctionForm { MethodForm, ExpressionForm, ArrowForm, DeclarationForm }
 
-## The name is empty for anonymous forms. Type parameters and annotations are erased in JavaScript.
+## The name is empty for anonymous forms. Type parameters and annotations are erased in JavaScript. An async function keeps its marker.
 export type FunctionValue = {
   form: FunctionForm,
+  asynchronous: Bool,
   name: Str,
   type_parameters: List[TypeParameter],
   parameters: List[ParameterBinding],
@@ -227,7 +228,7 @@ export enum ValueExpression {
   Ternary(ValueExpression, ValueExpression, ValueExpression), NewTarget, TemplateValue(TemplateText, List[TemplateValueSpan]),
   Unary(UnaryOperator, ValueExpression), PrefixUpdate(UpdateOperator, ValueExpression), Sequence(ValueExpression, ValueExpression),
   OptionalAccess(ValueExpression, Str), OptionalIndex(ValueExpression, ValueExpression), OptionalCall(ValueExpression, List[ValueExpression]),
-  SpreadValue(ValueExpression),
+  SpreadValue(ValueExpression), AwaitValue(ValueExpression),
 }
 
 ## Function bodies preserve evaluation order through the final return.
@@ -239,8 +240,8 @@ export type FunctionBody = {actions: List[FunctionAction], returned: Str, assert
 ## The first clause of a for statement.
 export enum ForInit { InitDeclaration(VariableKind, List[Declarator]), InitExpression(ValueExpression) }
 
-## A for-of or for-in loop iterates values or keys.
-export enum ForEachKind { IterateValues, IterateKeys }
+## A for-of or for-in loop iterates values or keys. A for-await loop iterates an async source.
+export enum ForEachKind { IterateValues, IterateKeys, AwaitValues }
 
 ## The loop variable is declared by the head or assigned from an existing reference.
 export enum ForEachTarget { Declared(VariableKind, Pattern), Existing(ValueExpression) }

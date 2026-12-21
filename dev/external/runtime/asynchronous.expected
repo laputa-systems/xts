@@ -1,0 +1,8 @@
+top [6,[4,5]]
+sum 10
+double 42
+guarded ["ok 3","caught negative"]
+queue [1,2,3]
+methods [8,5,11]
+log ["v6","v7","top 6","done 3","done -1"]
+names ["Queue","awaited","collected","double","guarded","methods","readLog","sum"]

@@ -61,6 +61,14 @@ const chain_open = 1
 
 const chain_asserted = 2
 
+const await_none = 0
+
+const await_body = 1
+
+const await_parameters = 2
+
+const await_module = 3
+
 const super_outside = 0
 
 const super_base_member = 1
@@ -1253,7 +1261,20 @@ pure arrow_body(state: scanner.Cursor, depth: Int, parameters: List[Str] = []) -
   ParsedArrowBody(concise.cursor, .Concise(concise.value))
 }
 
-pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, depth: Int, super_kind = super_outside, bodiless = false) -> ParsedFunctionValue {
+type ParsedParameterArrow = {cursor: scanner.Cursor, value: model.FunctionValue}
+
+pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool) -> ParsedParameterArrow {
+  let parameter = model.ParameterBinding(target: .NamePattern(state.text), kind: .RequiredParameter, annotation: null, fallback: null)
+  var entry = binding_name(state)
+  entry.async_context = if asynchronous { await_body } else { await_none }
+  let arrow = arrow_body(entry, depth, [state.text])
+  var s = arrow.cursor
+  s.async_context = state.async_context
+  let value = model.FunctionValue(form: .ArrowForm, asynchronous:, name: "", type_parameters: [], parameters: [parameter], result: null, body: arrow.body)
+  ParsedParameterArrow(cursor: s, value:)
+}
+
+pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, depth: Int, super_kind = super_outside, bodiless = false, asynchronous = false) -> ParsedFunctionValue {
   let constructing = super_kind == super_base_constructor or super_kind == super_derived_constructor
   var head = state
   if constructing and state.text == "<" { head = postpone(state, scanner.scan(state).start, scanner.scan(state).end, "TS1092", "Type parameters cannot appear on a constructor declaration.") }
@@ -1261,6 +1282,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   var entry = generic.cursor
   if form in [model.ExpressionForm, model.DeclarationForm] { entry.function_depth += 1 }
   if form == .MethodForm { entry.function_depth = 0 }
+  entry.async_context = if asynchronous { await_parameters } else { await_none }
   entry.module_level = false
   entry.loop_depth = 0
   entry.labels = []
@@ -1276,6 +1298,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   }
   let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm)
   var s = inputs.cursor
+  s.async_context = if asynchronous { await_body } else { await_none }
   var result: model.SignatureType? = null
   if s.text == ":" {
     var annotation = expect(s, ":")
@@ -1303,6 +1326,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
     s = expect(block.cursor, "}")
   }
   s.function_depth = state.function_depth
+  s.async_context = state.async_context
   s.module_level = state.module_level
   s.loop_depth = state.loop_depth
   s.labels = state.labels
@@ -1311,7 +1335,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   s.super_kind = state.super_kind
   let calls = s.super_calls > 0
   if form != .ArrowForm { s.super_calls = state.super_calls }
-  ParsedFunctionValue(cursor: s, value: model.FunctionValue(form:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:), bodiless: absent, calls_super: calls)
+  ParsedFunctionValue(cursor: s, value: model.FunctionValue(form:, asynchronous:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:), bodiless: absent, calls_super: calls)
 }
 
 pure arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
@@ -1553,7 +1577,34 @@ pure assignment_operator(text: Str) -> model.AssignmentOperator? {
 }
 
 pure unary_value(value: model.ValueExpression) -> Bool {
-  value is .Negate(_) or value is .TypeOfValue(_) or value is .DeleteValue(_) or value is .Unary(_, _)
+  value is .Negate(_) or value is .TypeOfValue(_) or value is .DeleteValue(_) or value is .Unary(_, _) or value is .AwaitValue(_)
+}
+
+pure await_follows(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.text == "await"
+  return true when state.async_context != await_none
+  let after = scanner.scan(state)
+  !after.newline and after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric]
+}
+
+pure async_method_follows(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.text == "async"
+  let after = scanner.scan(state)
+  !after.newline and (after.kind == .Word or after.text == "*")
+}
+
+pure async_function_follows(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.text == "async"
+  let after = scanner.scan(state)
+  after.text == "function" and !after.newline
+}
+
+pure async_arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
+  return false unless state.kind == .Word and state.text == "async"
+  let after = scanner.scan(state)
+  return false when after.newline
+  return arrow_follows(after, annotated) when after.text == "("
+  after.kind == .Word and identifier(after.text) and trivia_follows(after) and spelled(scanner.scan(after), "=>")
 }
 
 pure assertion_core(value: model.ValueExpression) -> model.ValueExpression {
@@ -1565,6 +1616,7 @@ pure unary_spelling(value: model.ValueExpression) -> Str {
   return "!" when value is .Negate(_)
   return "typeof" when value is .TypeOfValue(_)
   return "delete" when value is .DeleteValue(_)
+  return "await" when value is .AwaitValue(_)
   if let .Unary(operator, _) = value {
     return match operator {
       model.Plus => "+"
@@ -1656,6 +1708,22 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
     let operand = expression(expect(s, s.text), minimum: unary_precedence, depth: depth + 1)
     value = if s.text == "!" { .Negate(operand.value) } else { .TypeOfValue(operand.value) }
     s = operand.cursor
+  } else if await_follows(s) {
+    let keyword = s
+    let after = scanner.scan(s)
+    if after.kind == .End or after.text in [")", "]", "}", ",", ";", ":"] {
+      s = fail_token(after, "TS1109", "Expression expected.")
+    } else {
+      let mark = s.deferred.len()
+      let operand = expression(expect(s, "await"), minimum: unary_precedence, depth: depth + 1)
+      value = .AwaitValue(operand.value)
+      s = operand.cursor
+      if keyword.async_context == await_none {
+        s = postpone_at(s, mark, keyword.start, keyword.end, "TS1308", "'await' expressions are only allowed within async functions and at the top levels of modules.")
+      } else if keyword.async_context == await_parameters {
+        s = postpone_at(s, mark, keyword.start, keyword.end, "TS2524", "'await' expressions cannot be used in a parameter initializer.")
+      }
+    }
   } else if (s.text == "+" or s.text == "-") and (spelled(s, "++") or spelled(s, "--")) {
     let operator = if s.text == "+" { model.Increment } else { model.Decrement }
     let after = skip(s, 2)
@@ -1741,14 +1809,20 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
           s = expect(s, ",")
           continue
         }
+        let asynchronous = async_method_follows(s)
+        let async_token = s
+        if asynchronous { s = expect(s, "async") }
         let key = s.text
         if key == "*" {
           s = unsupported_construct(s, "generator method")
           break
         }
         s = name_token(s)
+        if asynchronous and s.text not in ["(", "<"] {
+          s = postpone(s, async_token.start, async_token.end, "TS1042", "'async' modifier cannot be used here.")
+        }
         if s.text in ["(", "<"] {
-          let method = function_value(s, .MethodForm, key, depth + 1, super_kind: super_object_member)
+          let method = function_value(s, .MethodForm, key, depth + 1, super_kind: super_object_member, asynchronous:)
           yield model.ObjectElement(key, .FunctionExpression(method.value))
           s = method.cursor
         } else if s.text == ":" {
@@ -1793,7 +1867,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
     }
     value = .ArrayLiteral(items)
     s = list_end(s, "]", spread_last)
-  } else if s.text == "function" {
+  } else if s.text == "function" or async_function_follows(s) {
+    let asynchronous = s.text == "async"
+    if asynchronous { s = expect(s, "async") }
     s = expect(s, "function")
     var name = ""
     if s.text == "*" {
@@ -1802,20 +1878,30 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       name = s.text
       s = binding_name(s)
     }
-    let function = function_value(s, .ExpressionForm, name, depth + 1)
+    let function = function_value(s, .ExpressionForm, name, depth + 1, asynchronous:)
     value = .FunctionExpression(function.value)
     s = function.cursor
+  } else if minimum == 0 and async_arrow_follows(s, annotated) {
+    s = expect(s, "async")
+    if s.text == "(" {
+      let arrow = function_value(s, .ArrowForm, "", depth + 1, asynchronous: true)
+      value = .FunctionExpression(arrow.value)
+      s = arrow.cursor
+    } else {
+      let single = parameter_arrow(s, depth, true)
+      value = .FunctionExpression(single.value)
+      s = single.cursor
+    }
+    arrow_done = true
   } else if s.text == "(" and minimum == 0 and arrow_follows(s, annotated) {
     let arrow = function_value(s, .ArrowForm, "", depth + 1)
     value = .FunctionExpression(arrow.value)
     s = arrow.cursor
     arrow_done = true
   } else if s.kind == .Word and minimum == 0 and identifier(s.text) and trivia_follows(s) and spelled(scanner.scan(s), "=>") {
-    let parameter = model.ParameterBinding(target: .NamePattern(s.text), kind: .RequiredParameter, annotation: null, fallback: null)
-    let arrow = arrow_body(binding_name(s), depth, [s.text])
-    let arrow_value = model.FunctionValue(form: .ArrowForm, name: "", type_parameters: [], parameters: [parameter], result: null, body: arrow.body)
-    value = .FunctionExpression(arrow_value)
-    s = arrow.cursor
+    let single = parameter_arrow(s, depth, false)
+    value = .FunctionExpression(single.value)
+    s = single.cursor
     arrow_done = true
   } else if s.text == "super" {
     let after = scanner.scan(s)
@@ -2063,7 +2149,7 @@ pure call_or_write(state: scanner.Cursor) -> ParsedValue {
   let parsed = expression(state)
   return parsed when parsed.value is .Apply(_, _) or parsed.value is .OptionalCall(_, _) or parsed.value is .Construct(_, _) or parsed.value is .Assignment(_, _, _)
   return parsed when parsed.value is .Update(_, _) or parsed.value is .DeleteValue(_) or parsed.value is .PrefixUpdate(_, _)
-  return parsed when parsed.value is .Scalar(.StringLiteral(_)) or parsed.value is .Unary(.VoidOperator, _)
+  return parsed when parsed.value is .Scalar(.StringLiteral(_)) or parsed.value is .Unary(.VoidOperator, _) or parsed.value is .AwaitValue(_)
   ParsedValue(reject(parsed.cursor, false), parsed.value)
 }
 
@@ -2309,13 +2395,23 @@ pure head_kind(state: scanner.Cursor) -> Str {
 
 pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
   var s = expect(state, "for")
-  return Block(unsupported_construct(s, "for await"), []) when s.text == "await"
+  var awaiting = false
+  if s.text == "await" {
+    awaiting = true
+    if s.async_context == await_none {
+      s = postpone(s, s.start, s.end, "TS1103", "'for await' loops are only allowed within async functions and at the top levels of modules.")
+    }
+    s = expect(s, "await")
+  }
   s = expect(s, "(")
   let declares = s.kind == .Word and s.text in ["let", "const", "var"]
   var binding = model.Let
   if s.text == "const" { binding = .Const }
   if s.text == "var" { binding = .Var }
   let kind = head_kind(s)
+  if awaiting and kind not in ["of", "in"] {
+    s = if s.text == ";" { fail_token(s, "TS1005", "'of' expected.") } else { unsupported_construct(s, "for await head") }
+  }
   if kind in ["of", "in"] {
     var target = model.Existing(.ReadName(""))
     if declares {
@@ -2333,7 +2429,8 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
       }
       target = .Existing(assigned.value)
     }
-    let each = if kind == "of" { model.IterateValues } else { model.IterateKeys }
+    if awaiting and kind != "of" { s = fail_token(s, "TS1005", "'of' expected.") }
+    let each = if awaiting { model.AwaitValues } else if kind == "of" { model.IterateValues } else { model.IterateKeys }
     let source = expression(expect(s, kind), depth: depth + 1)
     let body = loop_body(expect(source.cursor, ")"), depth)
     s = body.cursor
@@ -2411,12 +2508,14 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
     return Block(s, declaration.statements) when s.text == ";" or s.newline or s.text == "}" or (s.kind == .End and s.function_depth == 0)
     return Block(expect(s, ";"), declaration.statements)
   }
-  if s.text == "function" {
+  if s.text == "function" or async_function_follows(s) {
+    let asynchronous = s.text == "async"
+    if asynchronous { s = expect(s, "async") }
     s = expect(s, "function")
     return Block(unsupported_construct(s, "generator function"), []) when s.text == "*"
     let name = s.text
     s = binding_name(s)
-    let function = function_value(s, .DeclarationForm, name, depth + 1)
+    let function = function_value(s, .DeclarationForm, name, depth + 1, asynchronous:)
     return Block(function.cursor, [.LocalFunction(function.value)])
   }
   if s.text == "try" {
@@ -2531,6 +2630,7 @@ pure modifier_rank(text: Str) -> Int {
   return 2 when text == "static"
   return 3 when text == "override"
   return 4 when text == "readonly"
+  return 5 when text == "async"
   0
 }
 
@@ -2619,6 +2719,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       var accessor = 0
       var access_seen = false
       var overriding = false
+      var async_at: model.Span? = null
       var highest = 0
       var seen = []
       while modifies_member(s) and s.diagnostics.is_empty() {
@@ -2629,8 +2730,6 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           s = unsupported_construct(s, "abstract class member")
         } else if word == "accessor" {
           s = unsupported_construct(s, "accessor field")
-        } else if word == "async" {
-          s = unsupported_construct(s, "async method")
         } else if word in ["get", "set"] {
           accessor = if word == "get" { 1 } else { 2 }
           s = expect(s, word)
@@ -2656,6 +2755,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           if word == "static" { is_static = true }
           if word == "declare" { erased = true }
           if word == "override" { overriding = true }
+          if word == "async" { async_at = model.Span(start: s.start, end: s.end) }
           s = expect(s, word)
         }
       }
@@ -2700,8 +2800,15 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           s = postpone(s, at.start, at.end, "TS1341", "Class constructor may not be an accessor.")
         }
         let mark = s.deferred.len()
-        let method = function_value(s, .MethodForm, written, depth + 1, super_kind: if building { constructor_kind } else { member_kind }, bodiless: accessor == 0)
+        let method = function_value(s, .MethodForm, written, depth + 1, super_kind: if building { constructor_kind } else { member_kind }, bodiless: accessor == 0, asynchronous: async_at != null and accessor == 0 and !building)
         s = method.cursor
+        if let marker = async_at {
+          if accessor != 0 {
+            s = postpone_at(s, mark, marker.start, marker.end, "TS1042", "'async' modifier cannot be used here.")
+          } else if building {
+            s = postpone_at(s, mark, marker.start, marker.end, "TS1089", "'async' modifier cannot appear on a constructor declaration.")
+          }
+        }
         if building and constructor_kind == super_derived_constructor and !method.bodiless and !method.calls_super {
           s = postpone_at(s, mark, at.start, at.end, "TS2377", "Constructors for derived classes must contain a 'super' call.")
         }
@@ -2745,6 +2852,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         }
       } else {
         if accessor != 0 { s = fail_token(s, "TS1005", "'(' expected.") }
+        if let marker = async_at { s = postpone(s, marker.start, marker.end, "TS1042", "'async' modifier cannot be used here.") }
         if written in ["'constructor'", "\"constructor\""] {
           s = postpone(s, at.start, at.end, "TS18006", "Classes may not have a field named 'constructor'.")
         }
@@ -2760,9 +2868,12 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         }
         var initial: model.ValueExpression? = null
         if s.text == "=" {
-          let value = expression(expect(s, "="), depth: depth + 1)
+          var entry = expect(s, "=")
+          entry.async_context = await_none
+          let value = expression(entry, depth: depth + 1)
           initial = value.value
           s = value.cursor
+          s.async_context = state.async_context
         }
         if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() {
           if initial != null {
@@ -2785,6 +2896,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   }
   if s.text != "}" { s = fail_token(s, "TS1005", "'}' expected.") }
   s.super_kind = state.super_kind
+  s.async_context = state.async_context
   ParsedClass(cursor: s, name:, declaration: model.ClassImplementation(exported:, default_export:, type_parameters: generic.parameters, base: heritage.base, elements:))
 }
 
@@ -2873,8 +2985,8 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   if s.text == "export" { s = scanner.scan(s) }
   let after = scanner.scan(s)
   if s.start != state.start {
-    return after.text not in ["function", "class", "abstract", "interface", "async"] when s.text == "default"
-    return s.kind == .Word and s.text in ["const", "let", "var", "function"]
+    return after.text not in ["function", "class", "abstract", "interface"] when s.text == "default"
+    return (s.kind == .Word and s.text in ["const", "let", "var", "function"]) or async_function_follows(s)
   }
   return false when s.text in ["import", "class", "interface", "declare", "abstract", "enum"]
   return false when s.text in ["namespace", "module"] and after.kind in [scanner.Word, scanner.Quoted] and !after.newline
@@ -2883,6 +2995,14 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
 }
 
 pure module_statement(state: scanner.Cursor, has_default: Bool) -> ModuleParsed {
+  var entry = state
+  entry.async_context = await_module
+  var parsed = module_body(entry, has_default)
+  parsed.cursor.async_context = state.async_context
+  parsed
+}
+
+pure module_body(state: scanner.Cursor, has_default: Bool) -> ModuleParsed {
   let start = state.start
   var s = state
   var kept = has_default
@@ -2892,13 +3012,14 @@ pure module_statement(state: scanner.Cursor, has_default: Bool) -> ModuleParsed 
   if s.text == "let" and s.kind == .Word and upcoming.kind != .Word and upcoming.text not in ["[", "{"] {
     return ModuleParsed(cursor: unsupported_construct(s, "'let' as an identifier"), statements: [], has_default: kept)
   }
-  if s.text == "async" and !upcoming.newline and (upcoming.kind == .Word or upcoming.text == "(") {
-    return ModuleParsed(cursor: unsupported_construct(s, "async function"), statements: [], has_default: kept)
-  }
   if exporting and s.text == "default" {
     if kept { return ModuleParsed(cursor: reject(s, false), statements: [], has_default: kept) }
     kept = true
-    let value = expression(expect(s, "default"), depth: 0)
+    let head = expect(s, "default")
+    if async_function_follows(head) {
+      return ModuleParsed(cursor: unsupported_construct(head, "async function"), statements: [], has_default: kept)
+    }
+    let value = expression(head, depth: 0)
     s = value.cursor
     if s.diagnostics.is_empty() and s.text != ";" and !(s.kind == .End or s.newline or s.text == "}") { s = expect(s, ";") }
     if s.text == ";" and s.diagnostics.is_empty() { s = expect(s, ";") }
@@ -3176,10 +3297,14 @@ export pure parse(source: model.Source) -> model.Parsed {
           has_default = true
           s = expect(s, "default")
         }
-        let parsed = class_declaration(s, start, exporting, default_export, 0)
+        let outer = s.async_context
+        var inside = s
+        inside.async_context = await_module
+        let parsed = class_declaration(inside, start, exporting, default_export, 0)
         name = parsed.name
         kind = .ClassDeclared(parsed.declaration)
         s = parsed.cursor
+        s.async_context = outer
         terminator = "}"
       } else if exporting and s.text not in ["{", "*", "type"] {
         let default_export = s.text == "default"
@@ -3342,6 +3467,11 @@ export pure parse(source: model.Source) -> model.Parsed {
           }
           bindings += named
           if more { s = expect(s, "}") }
+        }
+        if !exporting {
+          for item in bindings {
+            if item.name in ["eval", "arguments"] { s = reject(s, false) }
+          }
         }
         var local_export = false
         if exporting and kind != .ModuleMarker and kind != .ExportAll and s.text != "from" {

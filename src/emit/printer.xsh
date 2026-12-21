@@ -46,6 +46,7 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
   if let .AsExpression(inner, _) = value { return expression_names(inner) }
   if let .Negate(input) = value { return expression_names(input) }
   if let .TypeOfValue(input) = value { return expression_names(input) }
+  if let .AwaitValue(input) = value { return expression_names(input) }
   if let .Binary(left, _, right) = value { return expression_names(left) + expression_names(right) }
   if let .PropertyAccess(receiver, _) = value { return expression_names(receiver) }
   if let .ParenthesizedValue(inner) = value { return expression_names(inner) }
@@ -465,6 +466,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .AsExpression(inner, _) = value { return expression_code(inner) }
   if let .Negate(input) = value { return Ok("!" + expression_code(input)?) }
   if let .TypeOfValue(input) = value { return Ok("typeof " + expression_code(input)?) }
+  if let .AwaitValue(input) = value { return Ok("await " + expression_code(input)?) }
   if let .Unary(operator, input) = value {
     let token = match operator {
       model.Plus => "+"
@@ -601,18 +603,19 @@ pure binding_parameter_code(inputs: List[model.ParameterBinding]) -> Result[Str,
 
 pure function_code_value(function: model.FunctionValue) -> Result[Str, Failure] {
   let parameters = binding_parameter_code(function.parameters)?
+  let prefix = if function.asynchronous { "async " } else { "" }
   if function.form == .ArrowForm {
     let body = match function.body {
       model.Concise(value) => expression_code(value)?
       model.ArrowBlock(statements) => block_code(statements)?
     }
-    return Ok(f"({parameters}) => " + body)
+    return Ok(prefix + f"({parameters}) => " + body)
   }
   if let .ArrowBlock(statements) = function.body {
     let block = block_code(statements)?
-    return Ok(f"{function.name}({parameters}) " + block) when function.form == .MethodForm
+    return Ok(prefix + f"{function.name}({parameters}) " + block) when function.form == .MethodForm
     let head = if function.name == "" { "function" } else { f"function {function.name}" }
-    return Ok(head + f"({parameters}) " + block)
+    return Ok(prefix + head + f"({parameters}) " + block)
   }
   Err(Unsupported)
 }
@@ -635,7 +638,7 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
     if let value = initial { return Ok(prefix + label + " = " + expression_code(value)? + "; ") }
     return Ok(prefix + label + "; ")
   }
-  if let .InstanceMethod(function) = element.kind { return Ok(prefix + label + method_tail(function)? + " ") }
+  if let .InstanceMethod(function) = element.kind { return Ok(prefix + (if function.asynchronous { "async " } else { "" }) + label + method_tail(function)? + " ") }
   if let .GetAccessor(function) = element.kind { return Ok(prefix + "get " + label + method_tail(function)? + " ") }
   if let .SetAccessor(function) = element.kind { return Ok(prefix + "set " + label + method_tail(function)? + " ") }
   if let .ConstructorBody(function) = element.kind { return Ok(label + method_tail(function)? + " ") }
@@ -694,8 +697,9 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       } else if let .Existing(value) = target {
         head = expression_code(value)?
       }
-      let word = if kind == .IterateValues { "of" } else { "in" }
-      code += f"for ({head} {word} " + expression_code(source)? + ") " + block_code(contents)? + " "
+      let word = if kind == .IterateKeys { "in" } else { "of" }
+      let awaiting = if kind == .AwaitValues { "await " } else { "" }
+      code += f"for {awaiting}({head} {word} " + expression_code(source)? + ") " + block_code(contents)? + " "
       continue
     }
     if statement == .Break {

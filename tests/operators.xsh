@@ -217,7 +217,6 @@ for form in [
   Unsupported(source: "return a ?? b && c", construct: "mixed ?? with || or &&", start: 42, end: 44),
   Unsupported(source: "return o.f<number>(a)", construct: "type arguments in a call", start: 43, end: 44),
   Unsupported(source: "return a < b > (a)", construct: "type arguments in a call", start: 42, end: 43),
-  Unsupported(source: "for await (const x of o) { }", construct: "for await", start: 37, end: 42),
   Unsupported(source: "for ([a] of o) { }", construct: "for head target", start: 42, end: 44),
   Unsupported(source: "return a?.<number>(b)", construct: "type arguments in a call", start: 43, end: 44),] {
   let failure = first_error(shell(form.source))

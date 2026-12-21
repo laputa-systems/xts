@@ -58,6 +58,7 @@ function sourcePattern(code) {
   if (/^export \* from /.test(code)) return /^export\s*\*/;
   if (/^export \{ .* \} from /.test(code)) return /^export\s*\{/;
   if ((match = /^export default function (\w+)\(/.exec(code))) return new RegExp('^export\\s+default\\s+function\\s+' + escape(match[1]) + '\\b');
+  if ((match = /^(export )?async function (\w+)\(/.exec(code))) return new RegExp('^(?:export\\s+)?async\\s+function\\s+' + escape(match[2]) + '\\b');
   if ((match = /^export function (\w+)\(/.exec(code))) return new RegExp('^export\\s+function\\s+' + escape(match[1]) + '\\b');
   if (/^export default class (?:extends\b|\{)/.test(code)) return /^export\s+default\s+class\b/;
   if ((match = /^(export )?(default )?class (\w+)/.exec(code))) return new RegExp('^(?:export\\s+(?:default\\s+)?)?class\\s+' + escape(match[3]) + '\\b');
