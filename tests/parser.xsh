@@ -16,6 +16,17 @@ pure declaration_file(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(9), name: "legacy.d.ts", text:))
 }
 
+let literal_alias = declaration_file("type Flag = 'enabled' | 1 | false | null")
+assert literal_alias.diagnostics.is_empty()
+if let .TypeAlias(alias) = literal_alias.statements[0].kind {
+  assert alias.target == .UnionType([
+    .LiteralTypeNode(.StringLiteral("'enabled'")),
+    .LiteralTypeNode(.NumberLiteral("1")),
+    .LiteralTypeNode(.BooleanLiteral(false)),
+    .LiteralTypeNode(.NullLiteral),
+  ])
+} else { exit 1 }
+
 let call = parse("""export const id = util.keys.for('a\\n', "b",);""")
 assert call.diagnostics.is_empty() and call.statements.len() == 1
 assert call.statements[0].name == "id"

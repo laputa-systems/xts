@@ -30,6 +30,7 @@ export enum SignatureType {
   MappedType(Str, SignatureType, SignatureType),
   ConditionalType(SignatureType, SignatureType, SignatureType, SignatureType),
   ThisType,
+  LiteralTypeNode(LiteralType),
 }
 
 ## Type parameter bounds and defaults are independent.

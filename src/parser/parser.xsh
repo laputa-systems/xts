@@ -218,6 +218,8 @@ pure ambient_interface(state: scanner.Cursor, exported: Bool) -> ParsedInterface
 type ParsedType = {cursor: scanner.Cursor, target: model.SignatureType}
 
 pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+  let literal = literal_type(state)
+  return ParsedType(scanner.scan(state), .LiteralTypeNode(literal)) when literal != null
   if state.text == "{" {
     if scanner.scan(state).text == "[" {
       let binding = expect(expect(state, "{"), "[")
