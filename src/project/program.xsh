@@ -118,7 +118,7 @@ export proc directory(root: Path, operation: Operation) [fs, error] -> Result[Re
       for i in range(graph.cursor, graph.sources.len()) {
         let file = graph.sources[i]
         for stmt in file.statements {
-          if stmt.kind is .Import(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll {
+          if stmt.kind is .Import(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll or (operation == .Bundle and stmt.kind == .SideEffectImport) {
             yield resolver.Request(importer: file.source.name, specifier: stmt.specifier)
           }
         }
@@ -158,14 +158,14 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       if stmt.kind is .TypeOnly(_) {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Type-only binding resolution is unsupported"))
       }
-      if stmt.kind == .SideEffectImport or stmt.kind == .ModuleMarker {
+      if stmt.kind == .ModuleMarker or (stmt.kind == .SideEffectImport and operation != .Bundle) {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Unsupported module evaluation"))
       }
       if stmt.kind == .ExportAll and (operation != .Bundle or file.source.name == "main.ts" or stmt.name != "") {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Star export linking is unsupported"))
       }
-      if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll { graph.integers = true }
-      continue unless stmt.kind is .Import(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll
+      if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .SideEffectImport { graph.integers = true }
+      continue unless stmt.kind is .Import(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .SideEffectImport
       let key = modules.edge_key(file.source.name, stmt.specifier)
       continue when key in graph.edges
       let resolution = resolver.resolve(files, file.source.name, stmt.specifier)
@@ -291,7 +291,7 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation) -> ResultSet {
   let id = entry.source.id
   var libraries: Map[model.Parsed] = {}
   if operation != .Emit {
-    if operation in [Bundle, CheckedBundle] and (entry.statements.is_empty() or ! (entry.statements[0].kind is .Import(_))) {
+    if operation in [Bundle, CheckedBundle] and (entry.statements.is_empty() or ! (entry.statements[0].kind is .Import(_) or entry.statements[0].kind == .SideEffectImport)) {
       return problem(id, start, "unsupported", "Expected an entry import")
     }
     if graph.integers and operation == .Bundle {

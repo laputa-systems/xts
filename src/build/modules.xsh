@@ -93,7 +93,7 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
     if next < statements.len() {
       stack[top].next += 1
       let stmt = statements[next]
-      continue unless stmt.kind is .Import(_) or stmt.kind in [model.Reexport, model.ExportAll]
+      continue unless stmt.kind is .Import(_) or stmt.kind in [model.Reexport, model.ExportAll, model.SideEffectImport]
       if stmt.kind is .Import(_) and stmt.name not in graph[index].prints {
         var called = false
         for use_site in statements {
@@ -161,10 +161,16 @@ pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edg
       return LinkResult(Invalid, "") when target < 0
       if target not in reachable { reachable += [target] }
     }
-    if !files.is_empty() and "print" in locals {
-      return LinkResult(Unsupported, "") when index == root or !module.prints.is_empty()
+    if !files.is_empty() {
+      let shadows_print = "print" in locals
+      return LinkResult(Unsupported, "") when shadows_print and (index == root or !module.prints.is_empty())
       for stmt in files[index].statements {
-        return LinkResult(Unsupported, "") when stmt.kind is .PrintInteger(_)
+        return LinkResult(Unsupported, "") when shadows_print and stmt.kind is .PrintInteger(_)
+        continue unless stmt.kind == .SideEffectImport
+        guard let name = edges.get(edge_key(module.name, stmt.specifier)) else { return LinkResult(Invalid, "") }
+        let target = module_index(graph, name)
+        return LinkResult(Invalid, "") when target < 0
+        if target not in reachable { reachable += [target] }
       }
     }
     for star in module.stars {
@@ -276,7 +282,7 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
           module.exports += [Export(name: stmt.name, local:)]
         }
         module.imports += [Import(local:, module: target, name: original)]
-      } else if stmt.kind is .PrintInteger(_) or stmt.kind == .Invoke {
+      } else if stmt.kind is .PrintInteger(_) or stmt.kind == .Invoke or stmt.kind == .SideEffectImport {
         continue
       } else if stmt.kind == .Print {
         module.prints += [stmt.name]

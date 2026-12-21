@@ -17,6 +17,7 @@ for item in [
   {name: "mutable_cycle", expected: "2\n1\n7\n", supported: true},
   {name: "shadowed_setter", expected: "1\n1\n", supported: false},
   {name: "compound", expected: "3\n7\n", supported: true},
+  {name: "side_effects", expected: "1\n3\n3\n", supported: true},
 ] {
   let {name, expected, supported} = item
   let project = fp"tests/evaluation/{name}"
@@ -35,4 +36,4 @@ for item in [
     print f"{name}: original verified; bundling unsupported"
   }
 }
-print "evaluation: 7 supported comparisons, 1 unsupported control"
+print "evaluation: 8 supported comparisons, 1 unsupported control"
