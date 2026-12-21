@@ -256,7 +256,7 @@ export enum FunctionStatement {
   ForLoop(ForInit?, ValueExpression?, ValueExpression?, List[FunctionStatement]),
   ForEach(ForEachKind, ForEachTarget, ValueExpression, List[FunctionStatement]),
   Switch(ValueExpression, List[FunctionStatement]), Case(ValueExpression), DefaultCase, NestedBlock(List[FunctionStatement]),
-  Break, Continue,
+  Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]),
 }
 
 ## A named function with a block body may be the module's default export.
@@ -359,6 +359,8 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
       } else if let .Switch(_, body) = statement {
         yield @hoisted_vars(body)
       } else if let .NestedBlock(body) = statement {
+        yield @hoisted_vars(body)
+      } else if let .Labeled(_, body) = statement {
         yield @hoisted_vars(body)
       } else if let .While(_, body) = statement {
         yield @hoisted_vars(body)

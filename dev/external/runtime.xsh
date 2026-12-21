@@ -75,6 +75,16 @@ let fixtures = [
     portable: true,
   ),
   Fixture(
+    name: "labels",
+    directory: "dev/external/runtime/labels",
+    files: ["search"],
+    digests: ["2087c3bee3d9441aa9ac687b5d389cae1c17b33f151ed66f5e16bceaf2f3d52a"],
+    probe: "dev/external/runtime/labels.js",
+    expected: "dev/external/runtime/labels.expected",
+    control: Corruption(file: "search", from: "break rows;", to: "break;"),
+    portable: true,
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],
