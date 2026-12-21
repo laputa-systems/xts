@@ -183,6 +183,16 @@ export type FunctionBody = {actions: List[FunctionAction], returned: Str, assert
 export enum FunctionStatement {
   Conditional(ValueExpression, List[FunctionStatement]), ReturnValue(ValueExpression),
   ThrowValue(ValueExpression), Evaluate(ValueExpression),
+  LocalType(Str, AliasDeclaration), Reassign(Str, ValueExpression),
+}
+
+## A named function with a block body may be the module's default export.
+export type FunctionImplementation = {
+  default_export: Bool,
+  type_parameters: List[TypeParameter],
+  parameters: List[Parameter],
+  result: SignatureType?,
+  body: List[FunctionStatement],
 }
 
 ## Parenthesized arrow parameters may obtain their type from the declaration context.
@@ -201,7 +211,7 @@ export type ArrowDeclaration = {
 }
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import(ImportSite), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger(Span), ExportString(Span), ExportLet(Int), ArrowLet(ArrowDeclaration), ExportConstruction(List[Str], List[SignatureType]), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke(Int?), IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration), TemplateInterface(InterfaceTemplate), ExportFunction(Signature, FunctionBody), Overload(Signature), Implementation(List[Parameter], SignatureType?, List[FunctionStatement]) }
+export enum Kind { Identity, Import(ImportSite), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger(Span), ExportString(Span), ExportLet(Int), ArrowLet(ArrowDeclaration), ExportConstruction(List[Str], List[SignatureType]), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke(Int?), IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration), TemplateInterface(InterfaceTemplate), ExportFunction(Signature, FunctionBody), Overload(Signature), Implementation(FunctionImplementation) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }

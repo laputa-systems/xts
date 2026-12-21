@@ -68,6 +68,11 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
 pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
   collect {
     for statement in body {
+      if let .Reassign(target, right) = statement {
+        yield target
+        yield @expression_names(right)
+        continue
+      }
       if let .Conditional(condition, nested) = statement {
         yield @expression_names(condition)
         yield @block_names(nested)
@@ -99,10 +104,10 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
         }
       }
       if body.returned not in locals { references = references.add(body.returned) }
-    } else if let .Implementation(parameters, _, body) = stmt.kind {
+    } else if let .Implementation(implementation) = stmt.kind {
       found = true
-      let locals = [p.name for p in parameters]
-      for ref in block_names(body) {
+      let locals = [p.name for p in implementation.parameters if p.kind != .ThisParameter]
+      for ref in block_names(implementation.body) {
         if ref not in locals { references = references.add(ref) }
       }
     } else if let .ArrowLet(arrow) = stmt.kind {
@@ -191,6 +196,11 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
 pure block_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
   var code = "{ "
   for statement in body {
+    continue when statement is .LocalType(_, _)
+    if let .Reassign(target, right) = statement {
+      code += f"{target} = " + expression_code(right)? + "; "
+      continue
+    }
     if let .Conditional(condition, nested) = statement {
       code += "if (" + expression_code(condition)? + ") " + block_code(nested)? + " "
     } else if let .ReturnValue(value) = statement {
@@ -206,14 +216,18 @@ pure block_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
   Ok(code + "}")
 }
 
-pure function_code(name: Str, signature: model.Signature, body: model.FunctionBody) -> Result[Str, Failure] {
+pure parameter_code(inputs: List[model.Parameter]) -> Str {
   let parameters = collect {
-    for parameter in signature.parameters {
+    for parameter in inputs {
       continue when parameter.kind == .ThisParameter
       yield if parameter.kind == .RestParameter { "..." + parameter.name } else { parameter.name }
     }
   }
-  var code = f"export function {name}(" + parameters.join(", ") + ") { "
+  parameters.join(", ")
+}
+
+pure function_code(name: Str, signature: model.Signature, body: model.FunctionBody) -> Result[Str, Failure] {
+  var code = f"export function {name}(" + parameter_code(signature.parameters) + ") { "
   for action in body.actions {
     if let local = action.binding { code += f"const {local} = " }
     code += expression_code(action.call)? + "; "
@@ -249,13 +263,14 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   return Err(Unsupported) when linked and references != null
   for stmt in file.statements {
     if overload != null {
-      return Err(Unsupported) when stmt.name != overload or !(stmt.kind is .Overload(_) or stmt.kind is .Implementation(_, _, _))
+      return Err(Unsupported) when stmt.name != overload or !(stmt.kind is .Overload(_) or stmt.kind is .Implementation(_))
     }
     if stmt.kind is .Overload(_) {
       overload = stmt.name
       continue
     }
-    if stmt.kind is .Implementation(_, _, _) {
+    if let .Implementation(implementation) = stmt.kind {
+      return Err(Unsupported) when overload != null and implementation.default_export
       overload = null
     }
     if references != null {
@@ -275,8 +290,9 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
     } else if let .ArrowLet(arrow) = stmt.kind {
       code = arrow_code(name, arrow)?
-    } else if let .Implementation(parameters, _, body) = stmt.kind {
-      code = f"export function {name}(" + [p.name for p in parameters].join(", ") + ") " + block_code(body)?
+    } else if let .Implementation(implementation) = stmt.kind {
+      let prefix = if implementation.default_export { "export default " } else { "export " }
+      code = prefix + f"function {name}(" + parameter_code(implementation.parameters) + ") " + block_code(implementation.body)?
     } else if let .ExportFunction(signature, body) = stmt.kind {
       code = function_code(name, signature, body)?
     } else if let .ExportLet(number) = stmt.kind {

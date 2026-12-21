@@ -1101,6 +1101,17 @@ pure call_or_write(state: scanner.Cursor) -> ParsedValue {
   ParsedValue(reject(parsed.cursor, false), parsed.value)
 }
 
+type ParsedAlias = {cursor: scanner.Cursor, name: Str, declaration: model.AliasDeclaration}
+
+pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
+  var s = expect(state, "type")
+  if s.newline { s = reject(s, false) }
+  let generic = parse_type_parameters(name_token(s))
+  let target = signature_type(expect(generic.cursor, "="), 0)
+  let declaration = model.AliasDeclaration(exported, generic.parameters, target.target)
+  ParsedAlias(cursor: target.cursor, name: s.text, declaration:)
+}
+
 type Block = {cursor: scanner.Cursor, statements: List[model.FunctionStatement]}
 
 pure function_block(state: scanner.Cursor, depth: Int) -> Block {
@@ -1115,13 +1126,23 @@ pure function_block(state: scanner.Cursor, depth: Int) -> Block {
         yield .Conditional(condition.value, body.statements)
         continue
       }
-      if s.text in ["throw", "return"] {
+      if s.text == "type" and scanner.scan(s).kind == .Word {
+        let alias = type_alias(s, false)
+        s = alias.cursor
+        yield .LocalType(alias.name, alias.declaration)
+      } else if s.text in ["throw", "return"] {
         let keyword = s.text
         s = expect(s, keyword)
         if s.newline { s = reject(s, false); break }
         let result = expression(s)
         s = result.cursor
         if keyword == "throw" { yield .ThrowValue(result.value) } else { yield .ReturnValue(result.value) }
+      } else if s.kind == .Word and scanner.scan(s).text == "=" {
+        let target = s.text
+        if target in ["eval", "arguments"] { s = reject(s, false); break }
+        let right = expression(expect(name_token(s), "="))
+        s = right.cursor
+        yield .Reassign(target, right.value)
       } else {
         let call = call_or_write(s)
         s = call.cursor
@@ -1137,6 +1158,7 @@ pure function_block(state: scanner.Cursor, depth: Int) -> Block {
 export pure parse(source: model.Source) -> model.Parsed {
   var statements: List[model.Statement] = []
   var s = scanner.first(source)
+  var has_default = false
   while s.kind != .End and s.diagnostics.is_empty() {
     let start = s.start
     var kind = model.Identity
@@ -1223,13 +1245,10 @@ export pure parse(source: model.Source) -> model.Parsed {
       }
       kind = .ImportEquals(model.ImportAlias(exported: exporting, path:))
     } else if s.text == "type" and source.name.ends_with(".ts") and scanner.scan(s).kind == .Word {
-      s = expect(s, "type")
-      if s.newline { s = reject(s, false) }
-      name = s.text
-      let generic = parse_type_parameters(name_token(s))
-      let target = signature_type(expect(generic.cursor, "="), 0)
-      kind = .TypeAlias(model.AliasDeclaration(exporting, generic.parameters, target.target))
-      s = target.cursor
+      let alias = type_alias(s, exporting)
+      name = alias.name
+      kind = .TypeAlias(alias.declaration)
+      s = alias.cursor
     } else if s.text == "let" and !source.name.ends_with(".d.ts") {
       s = expect(s, "let")
       name = s.text
@@ -1366,15 +1385,22 @@ export pure parse(source: model.Source) -> model.Parsed {
 
       terminator = "}"
     } else if exporting and s.text not in ["{", "*", "type"] {
+      let default_export = s.text == "default"
+      if default_export {
+        if has_default { s = reject(s, false); break }
+        has_default = true
+        s = expect(s, "default")
+      }
       s = expect(s, "function")
       name = s.text
       s = name_token(s)
-      if s.text == "(" {
+      if default_export or s.text == "(" {
         if name in ["eval", "arguments"] or source.name.ends_with(".d.ts") { s = reject(s, false); break }
-        let inputs = parameter_list(s, 0)
+        let generic = parse_type_parameters(s)
+        let inputs = parameter_list(generic.cursor, 0)
         var seen = []
         for input in inputs.parameters {
-          if input.name in ["eval", "arguments"] or input.name in seen or input.kind != .RequiredParameter {
+          if input.name in ["eval", "arguments"] or input.name in seen or (!default_export and input.kind != .RequiredParameter) {
             s = reject(s, false)
             break
           }
@@ -1389,12 +1415,14 @@ export pure parse(source: model.Source) -> model.Parsed {
           s = parsed.cursor
         }
         if s.text != "{" {
+          if default_export { s = reject(s, false); break }
           guard let target = result else { s = reject(s, false); break }
           kind = .Overload(model.Signature(exported: true, type_parameters: [], parameters: inputs.parameters, result: target))
         } else {
           terminator = "}"
           let first = expect(s, "{")
-          if let operation = setter_operation(first) {
+          let setter = if default_export { null } else { setter_operation(first) }
+          if let operation = setter {
             var parameter: model.Parameter? = null
             if !inputs.parameters.is_empty() {
               let input = inputs.parameters[0]
@@ -1409,13 +1437,15 @@ export pure parse(source: model.Source) -> model.Parsed {
             kind = .ExportSetter(model.Setter(parameter:, target:, operation:, value: number))
             s = scanner.scan(s)
             if s.text == ";" { s = expect(s, ";") }
-          } else if inputs.parameters.is_empty() and result == null {
+          } else if !default_export and inputs.parameters.is_empty() and result == null {
             let body = procedure_body(first, 0)
             kind = .ExportProcedure(body.statements)
             s = body.cursor
           } else {
             let body = function_block(s, 0)
-            kind = .Implementation(inputs.parameters, result, body.statements)
+            kind = .Implementation(model.FunctionImplementation(
+              default_export:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body: body.statements,
+            ))
             s = body.cursor
           }
         }
@@ -1509,6 +1539,13 @@ export pure parse(source: model.Source) -> model.Parsed {
           }
         }
         s = expect(s, "}")
+      }
+      if exporting {
+        let defaults = [item for item in bindings if item.kind == .Reexport and item.name == "default"]
+        if !defaults.is_empty() or (kind == .ExportAll and name == "default") {
+          if has_default or defaults.len() > 1 { s = reject(s, false); break }
+          has_default = true
+        }
       }
       if kind != .ModuleMarker {
         if kind != .SideEffectImport { s = expect(s, "from") }
