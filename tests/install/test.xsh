@@ -154,7 +154,10 @@ exit 58 unless archives.replay(pinned, choices, pins, "helper", ">=4.0.0 <5.0.0"
 exit 59 unless fp"{pinned}/node_modules/helper/index.js".read_text()? == "module.exports = 42;\n"
 let unsupported_target = fp"{fixture_root}/unsupported"
 unsupported_target.mkdir()
-for invalid in ["^4", "~4.0", "^", "~", "^4.0.0-beta", "~4.0.0+build", "^04.0.0", "^4.0.0 || ^5.0.0"] {
+for invalid in [
+  "", "^", "~", "^4.0.0-beta", "~4.0.0+build", "^04.0.0", "^4.0.0 || ^5.0.0", "4.x.2", "4..x",
+  "4.", "4.x.x.x", "4.xtra", "latest", ">=4 <", ">=4 <4", "4 -", ">4 <5 >=6", "1000000000.x",
+] {
   exit 50 unless archives.install(unsupported_target, choices, "helper", invalid)? == .Unsupported
 }
 exit 51 when fp"{unsupported_target}/node_modules".exists()
@@ -180,12 +183,43 @@ for pair in [
   ["^0.0.1", "0.0.1"],
   ["^0.0.0", "0.0.0"],
   ["~0.0.0", "0.0.2"],
+  ["*", "5.0.0"],
+  ["x", "5.0.0"],
+  ["X", "5.0.0"],
+  ["4", "new"],
+  ["4.0", "4.0.9"],
+  ["4.x.x", "new"],
+  ["4.X", "new"],
+  ["4.0.*", "4.0.9"],
+  ["=4.x", "new"],
+  ["^4", "new"],
+  ["~4.0", "4.0.9"],
+  ["^0", "0.3.0"],
+  ["^0.0", "0.0.2"],
+  ["^0.2.x", "0.2.8"],
+  ["~0.0.x", "0.0.2"],
+  [">4.0 <5", "new"],
+  ["<=4.0", "4.0.9"],
+  [">=4.0.9 <=4.1", "4.0.9"],
+  ["0.0 - 0.2", "0.2.8"],
+  ["4 - 4.0.9", "4.0.9"],
+  ["<4.0.9", "module.exports = 42;\n"],
+  [">=5", "5.0.0"],
 ] {
   exit 65 unless archives.install(selected, versions, "helper", pair[0])? == .Installed
   exit 66 unless fp"{selected}/node_modules/helper/index.js".read_text()? == pair[1]
   fp"{selected}/node_modules".remove()
 }
 exit 67 unless archives.install(selected, versions, "helper", "^0.2.9")? == .Invalid
+assert archives.install(selected, versions, "helper", ">5.x")? == .Invalid
+assert archives.install(selected, versions, "helper", "4.1.x")? == .Invalid
+assert archives.replay(selected, versions, pins, "helper", "4.10.x")? == .Invalid
+assert archives.replay(selected, versions, pins, "helper", "4.x")? == .Installed
+assert fp"{selected}/node_modules/.xts-lock.json".read_bytes()? == pins.read_bytes()?
+fp"{selected}/node_modules".remove()
+var wildcard_candidate = versions
+wildcard_candidate[0].version = "4.x"
+assert archives.install(selected, wildcard_candidate, "helper", "*")? == .Unsupported
 exit 68 unless archives.replay(selected, versions, pins, "helper", "~4.0.1")? == .Invalid
 var damaged = versions
 damaged[0].sha256 = "bad"
@@ -193,7 +227,7 @@ exit 72 unless archives.replay(selected, damaged, pins, "helper", "^4.0.0")? == 
 exit 69 when fp"{selected}/node_modules".exists()
 exit 70 unless archives.replay(selected, versions, pins, "helper", "^4.0.0")? == .Installed
 exit 71 unless fp"{selected}/node_modules/.xts-lock.json".read_text()? == pins.read_text()?
-print "stable caret and tilde tests passed"
+print "stable range selection and exact replay tests passed"
 
 let installed = fp"{selected}/node_modules"
 let active_lock = fp"{installed}/.xts-lock.json"
@@ -281,7 +315,7 @@ for invalid in ["@/tool", "@scope/", "@scope", "@scope/../tool", "@scope/@tool",
   exit 60 unless archives.install(scoped, [forbidden], invalid, "1.0.0")? == .Invalid
 }
 exit 61 when fp"{scoped}/node_modules".exists()
-fp"{a}/package.json".write("""{"name":"@demo/tools","version":"1.0.0","exports":{"./answer":"./index.ts"},"dependencies":{"@demo/helper":"~4.0.0"}}""")
+fp"{a}/package.json".write("""{"name":"@demo/tools","version":"1.0.0","exports":{"./answer":"./index.ts"},"dependencies":{"@demo/helper":"4.0.x"}}""")
 fp"{a}/index.ts".write("export { answer as result } from '@demo/helper';")
 fp"{b}/package.json".write("""{"name":"@demo/helper","version":"4.0.0","exports":{".":"./index.ts"}}""")
 let tool_tar = fp"{fixture_root}/tools.tar"
