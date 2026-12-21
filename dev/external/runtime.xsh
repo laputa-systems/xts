@@ -258,7 +258,7 @@ let maps: List[MapEntry] = collect {
       let name = fixture.files[index]
       named[f"{name}.ts"] = parser.parse(model.Source(id: model.FileId(index), name: f"{name}.ts", text: fp"{fixture.directory}/{name}.ts".read_text()?))
     }
-    let project = exports.Project(sources: named)
+    let project = exports.Project(named)
     for index in range(fixture.files.len()) {
       let name = fixture.files[index]
       let source = fp"{fixture.directory}/{name}.ts"
