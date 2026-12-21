@@ -146,9 +146,4 @@ for source in ["return a?.b!`x`", "return a?.b!!`x`", "return (a?.b)`x`"] {
   assert failure.category == .Unsupported and failure.code == "unsupported", source
 }
 
-## Explicit type arguments after the chain link are a valid form XTS does not parse yet.
-let generic = first_error(shell("return a?.<number>(b)"))
-assert generic.category == .Unsupported and generic.message == "Unsupported syntax: type arguments in a call"
-assert generic.span.start == prefix.byte_len() + 10
-
 print "optional chain tests passed"

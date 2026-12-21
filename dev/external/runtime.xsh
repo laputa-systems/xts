@@ -135,6 +135,16 @@ let fixtures = [
     portable: true,
   ),
   Fixture(
+    name: "calltypes",
+    directory: "dev/external/runtime/calltypes",
+    files: ["main"],
+    digests: ["e9d6f38289baa0e005c1f853ea06f808d9f2e31be5972313cb4fb4ac50afc651"],
+    probe: "dev/external/runtime/calltypes.js",
+    expected: "dev/external/runtime/calltypes.expected",
+    control: Corruption(file: "main", from: "twice(21)", to: "twice(20)"),
+    portable: true,
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],

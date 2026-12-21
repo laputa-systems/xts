@@ -312,7 +312,6 @@ type Unsupported = {source: Str, construct: Str, start: Int, end: Int}
 let unsupported_forms = [
   Unsupported(source: "class X {}", construct: "class statement", start: 33, end: 38),
   Unsupported(source: "with (a) {}", construct: "with statement", start: 33, end: 37),
-  Unsupported(source: "a?.<number>()", construct: "type arguments in a call", start: 36, end: 37),
 ]
 for form in unsupported_forms {
   let failure = parse(shell(form.source))

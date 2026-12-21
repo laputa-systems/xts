@@ -20,7 +20,7 @@ level = "local"
 timeout = 30
 
 [profiles.conformance]
-checks = ["smoke", "controls", "parser", "frontend", "operators", "labels", "switch", "optional", "classes", "spread", "numeric", "toplevel", "async", "emit", "resolve", "install", "project", "scanner", "relations", "edits", "modules", "sourcemap"]
+checks = ["smoke", "controls", "parser", "frontend", "operators", "labels", "switch", "optional", "classes", "spread", "numeric", "toplevel", "async", "calltypes", "emit", "resolve", "install", "project", "scanner", "relations", "edits", "modules", "sourcemap"]
 
 [profiles.performance]
 checks = ["graph", "kernel", "controls", "pages", "dense", "arena"]
@@ -94,6 +94,12 @@ timeout = 120
 [checks.async]
 needs = ["check"]
 command = ["xsh", "tests/async.xsh"]
+level = "local"
+timeout = 120
+
+[checks.calltypes]
+needs = ["check"]
+command = ["xsh", "tests/calltypes.xsh"]
 level = "local"
 timeout = 120
 
