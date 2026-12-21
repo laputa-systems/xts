@@ -253,4 +253,58 @@ let hoisted = parse(shell("for (var i = 0; i < 3; i++) { } let i = 2"))
 assert first_error(shell("for (var i = 0; i < 3; i++) { } let i = 2")).message == "Unsupported syntax: redeclaration of 'i'"
 assert hoisted.statements.is_empty()
 
+## A line break before ++ or -- ends the statement; it never continues as a binary operator.
+for form in [
+  ["x = a\n++b", "x = a; ++b;"], ["return a\n++b", "return a; ++b;"], ["x = a\n--b", "x = a; --b;"], ["a()\n++b;", "a(); ++b;"],
+  ["while (a) b++\n++c;", "while (a) { b++; } ++c;"], ["x = a + +b", "x = a + +b;"], ["x = a+++b", "x = a++ + b;"], ["return a\n+b", "return a + b;"],
+  ["x = a\n- -b", "x = a - -b;"],
+] {
+  assert parse(shell(form[0])).diagnostics.is_empty(), form[0]
+  assert emitted(shell(form[0])) == "export default function host() { " + form[1] + " }", form[0]
+}
+assert first_error(shell("x = a ++b")).code == "unsupported"
+
+## An erased assertion keeps the grouping tsc gave it, and tsc's rejections stay rejections.
+for unary in [
+  Unsupported(source: "return -a as number ** 2", construct: "-", start: 40, end: 42),
+  Unsupported(source: "return typeof a as any ** 2", construct: "typeof", start: 40, end: 48),
+  Unsupported(source: "return -a as number as any ** 2", construct: "-", start: 40, end: 42),
+  Unsupported(source: "x = y || -b as number ** 2", construct: "-", start: 42, end: 44),
+] {
+  let failure = first_error(shell(unary.source))
+  assert failure.category == .Syntax and failure.code == "TS17006", unary.source
+  assert failure.message.starts_with(f"An unary expression with the '{unary.construct}' operator"), unary.source
+  assert failure.span == model.Span(start: unary.start, end: unary.end), unary.source
+}
+for form in [
+  ["return (-a as number) ** 2", "return (-a) ** 2;"], ["return a as number ** 2", "return a ** 2;"], ["return a + b as number + c", "return a + b + c;"],
+  ["return a * b as number * 2", "return a * b * 2;"], ["return a - b as number - 1", "return a - b - 1;"], ["return a || b as number * 2", "return a || b * 2;"],
+  ["return a + b as number < c", "return a + b < c;"], ["return a as number < c", "return a < c;"], ["return a as number * 2", "return a * 2;"],
+  ["return -a as number * 2", "return -a * 2;"], ["return a + (b as number) * 2", "return a + (b) * 2;"],
+] {
+  assert parse(shell(form[0])).diagnostics.is_empty(), form[0]
+  assert emitted(shell(form[0])) == "export default function host() { " + form[1] + " }", form[0]
+}
+for form in [
+  Unsupported(source: "return a + b as number * 2", construct: "", start: 56, end: 57),
+  Unsupported(source: "return a < b as number * 2", construct: "", start: 56, end: 57),
+  Unsupported(source: "return a + b as number ** 2", construct: "", start: 56, end: 57),
+  Unsupported(source: "return a ** b as number ** 2", construct: "", start: 57, end: 58),
+  Unsupported(source: "return a << b as number + 1", construct: "", start: 57, end: 58),
+  Unsupported(source: "return a + b as number as any * 2", construct: "", start: 63, end: 64),
+  Unsupported(source: "f(a + b as number * 2)", construct: "", start: 51, end: 52),
+] {
+  let failure = first_error(shell(form.source))
+  assert failure.category == .Unsupported and failure.message == "Unsupported syntax", form.source
+  assert failure.span == model.Span(start: form.start, end: form.end), form.source
+}
+
+## An assertion around a reference is still a reference.
+assert emitted(shell("++(a as any)")) == "export default function host() { ++(a); }"
+assert emitted(shell("(a as any)++")) == "export default function host() { (a)++; }"
+for operand in ["++(a as any)", "(a as any)++", "--(o.x as number)", "(o[k] as any)--"] {
+  assert parse(shell(operand)).diagnostics.is_empty(), operand
+}
+assert first_error(shell("++(f() as any)")).code == "TS2357"
+
 print "operator and loop tests passed"
