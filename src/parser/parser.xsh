@@ -825,10 +825,24 @@ export pure parse(source: model.Source) -> model.Parsed {
     } else if exporting and s.text == "let" {
       s = expect(s, "let")
       name = s.text
+      let escaped = s.end - s.start != name.byte_len()
       s = expect(name_token(s), "=")
-      guard let number = decimal(s) else { s = reject(s, false); break }
-      kind = .ExportLet(number)
-      s = scanner.scan(s)
+      if s.text == "new" {
+        if escaped or name in ["arguments", "eval"] or source.name.ends_with(".d.ts") { s = reject(s, false); break }
+        s = expect(s, "new")
+        if s.kind != .Word or !identifier(s.text) or s.end - s.start != s.text.byte_len() { s = reject(s, false); break }
+        let constructor = primary_type(s, 0)
+        if let .NamedType(path, arguments) = constructor.target {
+          kind = .ExportConstruction(path, arguments)
+          s = expect(expect(constructor.cursor, "("), ")")
+        } else {
+          s = reject(s, false)
+        }
+      } else {
+        guard let number = decimal(s) else { s = reject(s, false); break }
+        kind = .ExportLet(number)
+        s = scanner.scan(s)
+      }
     } else if exporting and s.text == "const" {
       s = expect(s, "const")
       name = s.text
