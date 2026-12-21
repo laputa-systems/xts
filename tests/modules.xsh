@@ -181,7 +181,6 @@ assert modules.bundle([integer_call, local_first], edges).status == .Linked
 let outer_first = parsed(1, "right.ts", "export function change(other: number) { value -= 1; } change(2); export let value = 1;")
 assert modules.bundle([integer_call, outer_first], edges) == modules.LinkResult(.Unsupported, "")
 for invalid in [
-  "export function change() { value *= 2; }", "export function change() { value /= 2; }",
   "export function change() { value + = 2; }", "export function change() { value -/**/= 2; }",
   "export function change() { value += other; }", "export function change() { value -= 0.5; }",
   "export function change() { value += 1; value -= 1; }",
@@ -197,6 +196,10 @@ for invalid in [
 }
 let incremented = parsed(1, "right.ts", "export let value = 1; export function change() { value++; } change();")
 assert modules.bundle([integer_call, incremented], edges) == modules.LinkResult(.Unsupported, "")
+for operator in ["*=", "/=", "%=", "**=", "<<=", "&=", "||="] {
+  let compounded = parsed(1, "right.ts", f"export let value = 1; export function change() " + "{ " + f"value {operator} 2; " + "} change();")
+  assert modules.bundle([integer_call, compounded], edges) == modules.LinkResult(.Unsupported, ""), operator
+}
 let bare_entry = parsed(0, "main.ts", "import './left'; import './right'; import './left'; print(3);")
 let bare_left = parsed(1, "left.ts", "print(1);")
 let bare_right = parsed(2, "right.ts", "print(2);")

@@ -255,15 +255,9 @@ assert printer.emit(overloads, false)?.code == "export function pick(a, b) { ret
 ## Statements outside the accepted forms name themselves, in source order, with one span each.
 type Unsupported = {source: Str, construct: Str, start: Int, end: Int}
 let unsupported_forms = [
-  Unsupported(source: "for (const x of xs) {}", construct: "for statement", start: 33, end: 36),
-  Unsupported(source: "while (x) {}", construct: "while statement", start: 33, end: 38),
-  Unsupported(source: "do {} while (x)", construct: "do statement", start: 33, end: 35),
   Unsupported(source: "switch (x) {}", construct: "switch statement", start: 33, end: 39),
   Unsupported(source: "class X {}", construct: "class statement", start: 33, end: 38),
-  Unsupported(source: "break", construct: "break statement", start: 33, end: 38),
-  Unsupported(source: "continue", construct: "continue statement", start: 33, end: 41),
   Unsupported(source: "a?.b()", construct: "optional chaining", start: 34, end: 35),
-  Unsupported(source: "return a ?? b", construct: "nullish coalescing", start: 42, end: 43),
 ]
 for form in unsupported_forms {
   let failure = parse(shell(form.source))
@@ -277,13 +271,13 @@ assert first_error(shell("try { a() }")).span == model.Span(start: 45, end: 46)
 assert first_error(shell("try { a() } return 1")).span == model.Span(start: 45, end: 51)
 
 ## The earliest problem in the text wins, so diagnostics stay stable when later constructs are also unsupported.
-let scanner_first = parse(shell("return 'a\n'; for (;;) {}"))
+let scanner_first = parse(shell("return 'a\n'; switch (x) {}"))
 assert scanner_first.diagnostics.len() == 1 and scanner_first.diagnostics[0].code == "TS1002"
 assert scanner_first.diagnostics[0].span == model.Span(start: 40, end: 42)
-let unsupported_first = parse(shell("for (;;) {} return 'a\n'"))
-assert unsupported_first.diagnostics.len() == 1 and unsupported_first.diagnostics[0].span == model.Span(start: 33, end: 36)
-let method_first = parse(shell("return { m() { for (;;) {} }, async n() {} }"))
-assert method_first.diagnostics.len() == 1 and method_first.diagnostics[0].span == model.Span(start: 48, end: 51)
+let unsupported_first = parse(shell("switch (x) {} return 'a\n'"))
+assert unsupported_first.diagnostics.len() == 1 and unsupported_first.diagnostics[0].span == model.Span(start: 33, end: 39)
+let method_first = parse(shell("return { m() { switch (x) {} }, async n() {} }"))
+assert method_first.diagnostics.len() == 1 and method_first.diagnostics[0].span == model.Span(start: 48, end: 54)
 for repeated in [shell("return { get x() {} }"), shell("const {a};"), shell("function* g() {}")] {
   assert parse(repeated).diagnostics == parse(repeated).diagnostics
 }
@@ -352,7 +346,7 @@ assert catch_type.message == "Catch clause variable type annotation must be 'any
 assert emitted(shell("try { a() } catch (e: unknown) { b(e) }")) == "export default function host() { try { a(); } catch (e) { b(e); } }"
 
 ## Checker grammar errors surface only when the parse finds no syntax error, in source order.
-for mixed in ["const x; let y = ;", "const [...r, q] = o; let y = ;", "const {a}; return (", "return 1++; let y = ;", "delete x; for (;;) {}"] {
+for mixed in ["const x; let y = ;", "const [...r, q] = o; let y = ;", "const {a}; return (", "return 1++; let y = ;", "delete x; switch (x) {}"] {
   let failure = parse(shell(mixed))
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, mixed
   assert failure.diagnostics[0].category in [model.Unsupported, model.Syntax], mixed

@@ -36,11 +36,11 @@ the exact JavaScript and mappings for all seven sources.
 On Apple silicon, the second command runs the five exports of `utils.ts`
 and the emitted JavaScript in separate directories under interim Bun 1.5.0.
 The third command checks each source against its recorded SHA-256, then runs a
-probe against all seven Tinyspy sources, the mitt source and the multi-line
-template fixture (the same functions with LF and CRLF line endings), as
+probe against all seven Tinyspy sources, the mitt source, the operator and
+loop fixtures and the multi-line template fixture (the same functions with LF and CRLF line endings), as
 TypeScript and as XTS-emitted JavaScript, and requires identical output equal
 to the committed `runtime/*.expected` files. It also rejects a deliberately
-corrupted mitt emit and decodes every source map, one segment per generated
+corrupted mitt emit and a corrupted operator-fixture emit, and decodes every source map, one segment per generated
 line, with an independent checker that has negative controls. Run it with a CPU
 limit and, where available, a network-denying sandbox. It accepts the pinned
 darwin-arm64 Bun or Bun 1.5.0 linux-x64-musl (zip SHA-256

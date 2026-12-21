@@ -54,6 +54,9 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
   if let .NonNull(inner) = value { return expression_names(inner) }
   if let .DeleteValue(inner) = value { return expression_names(inner) }
   if let .Update(inner, _) = value { return expression_names(inner) }
+  if let .PrefixUpdate(_, inner) = value { return expression_names(inner) }
+  if let .Unary(_, inner) = value { return expression_names(inner) }
+  if let .Sequence(left, right) = value { return expression_names(left) + expression_names(right) }
   if let .Assignment(target, _, right) = value { return expression_names(target) + expression_names(right) }
   if let .Ternary(test, consequent, alternate) = value {
     return [@expression_names(test), @expression_names(consequent), @expression_names(alternate)]
@@ -146,6 +149,52 @@ pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
         }
       } else if let .LocalFunction(function) = statement {
         yield @function_names(function)
+      } else if let .While(condition, contents) = statement {
+        yield @expression_names(condition)
+        yield @block_names(contents)
+      } else if let .DoWhile(contents, condition) = statement {
+        yield @block_names(contents)
+        yield @expression_names(condition)
+      } else if let .ForLoop(init, test, step, contents) = statement {
+        let scoped = collect {
+          if let clause = init {
+            if let .InitDeclaration(binding, declarators) = clause {
+              for declarator in declarators { yield @model.pattern_names(declarator.target) when binding != .Var }
+            }
+          }
+        }
+        let inner = collect {
+          if let clause = init {
+            if let .InitDeclaration(_, declarators) = clause {
+              for declarator in declarators {
+                yield @pattern_references(declarator.target)
+                if let initializer = declarator.initializer { yield @expression_names(initializer) }
+              }
+            } else if let .InitExpression(value) = clause {
+              yield @expression_names(value)
+            }
+          }
+          if let check = test { yield @expression_names(check) }
+          if let advance = step { yield @expression_names(advance) }
+          yield @block_names(contents)
+        }
+        yield @[name for name in inner if name not in scoped]
+      } else if let .ForEach(_, target, source, contents) = statement {
+        let scoped = collect {
+          if let .Declared(binding, pattern) = target {
+            yield @model.pattern_names(pattern) when binding != .Var
+          }
+        }
+        let inner = collect {
+          if let .Declared(_, pattern) = target {
+            yield @pattern_references(pattern)
+          } else if let .Existing(value) = target {
+            yield @expression_names(value)
+          }
+          yield @block_names(contents)
+        }
+        yield @expression_names(source)
+        yield @[name for name in inner if name not in scoped]
       } else if let .Try(attempt, handler, cleanup) = statement {
         yield @block_names(attempt)
         if let clause = handler {
@@ -227,11 +276,96 @@ pure arrow_code(name: Str, arrow: model.ArrowDeclaration) -> Result[Str, Failure
   Ok(code + body? + ";")
 }
 
+pure variable_keyword(binding: model.VariableKind) -> Str {
+  match binding {
+    model.Var => "var"
+    model.Let => "let"
+    model.Const => "const"
+  }
+}
+
+pure declaration_code(binding: model.VariableKind, declarators: List[model.Declarator]) -> Result[Str, Failure] {
+  let parts = collect {
+    for declarator in declarators {
+      var text = pattern_code(declarator.target)?
+      if let initializer = declarator.initializer { text += " = " + expression_code(initializer)? }
+      yield text
+    }
+  }
+  Ok(variable_keyword(binding) + " " + parts.join(", "))
+}
+
+pure binary_token(operator: model.BinaryOperator) -> Str {
+  match operator {
+    model.LogicalOr => "||"
+    model.LogicalAnd => "&&"
+    model.NullishCoalescing => "??"
+    model.StrictEqual => "==="
+    model.NotEqual => "!="
+    model.StrictNotEqual => "!=="
+    model.LooseEqual => "=="
+    model.InstanceOf => "instanceof"
+    model.InOperator => "in"
+    model.UnsignedShiftRight => ">>>"
+    model.ShiftLeft => "<<"
+    model.ShiftRight => ">>"
+    model.Add => "+"
+    model.Subtract => "-"
+    model.Multiply => "*"
+    model.Divide => "/"
+    model.Remainder => "%"
+    model.Exponent => "**"
+    model.Less => "<"
+    model.Greater => ">"
+    model.LessEqual => "<="
+    model.GreaterEqual => ">="
+    model.BitwiseAnd => "&"
+    model.BitwiseOr => "|"
+    model.BitwiseXor => "^"
+  }
+}
+
+pure assignment_token(operator: model.AssignmentOperator) -> Str {
+  match operator {
+    model.Assign => "="
+    model.AddAssign => "+="
+    model.SubtractAssign => "-="
+    model.MultiplyAssign => "*="
+    model.DivideAssign => "/="
+    model.RemainderAssign => "%="
+    model.ExponentAssign => "**="
+    model.ShiftLeftAssign => "<<="
+    model.ShiftRightAssign => ">>="
+    model.UnsignedShiftRightAssign => ">>>="
+    model.BitwiseAndAssign => "&="
+    model.BitwiseOrAssign => "|="
+    model.BitwiseXorAssign => "^="
+    model.LogicalAndAssign => "&&="
+    model.LogicalOrAssign => "||="
+    model.NullishAssign => "??="
+  }
+}
+
 pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .ReadName(name) = value { return Ok(name) }
   if let .AsExpression(inner, _) = value { return expression_code(inner) }
   if let .Negate(input) = value { return Ok("!" + expression_code(input)?) }
   if let .TypeOfValue(input) = value { return Ok("typeof " + expression_code(input)?) }
+  if let .Unary(operator, input) = value {
+    let token = match operator {
+      model.Plus => "+"
+      model.Minus => "-"
+      model.BitwiseNot => "~"
+      model.VoidOperator => "void "
+    }
+    let operand = expression_code(input)?
+    return Ok(token + (if operand.starts_with(token) and token in ["+", "-"] { " " } else { "" }) + operand)
+  }
+  if let .Sequence(left, right) = value { return Ok(expression_code(left)? + ", " + expression_code(right)?) }
+  if let .PrefixUpdate(operator, input) = value {
+    let token = if operator == .Increment { "++" } else { "--" }
+    return Ok(token + expression_code(input)?)
+  }
   if let .Scalar(literal) = value {
     let code = match literal {
       model.StringLiteral(raw) => raw
@@ -252,29 +386,14 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .PropertyAccess(receiver, member) = value { return Ok(expression_code(receiver)? + "." + member) }
   if let .ParenthesizedValue(inner) = value { return Ok("(" + expression_code(inner)? + ")") }
   if let .Binary(left, operator, right) = value {
-    let token = match operator {
-      model.LogicalOr => "||"
-      model.LogicalAnd => "&&"
-      model.StrictEqual => "==="
-      model.NotEqual => "!="
-      model.StrictNotEqual => "!=="
-      model.InstanceOf => "instanceof"
-      model.UnsignedShiftRight => ">>>"
-      model.InOperator => "in"
-    }
-    return Ok(expression_code(left)? + f" {token} " + expression_code(right)?)
+    return Ok(expression_code(left)? + f" {binary_token(operator)} " + expression_code(right)?)
   }
   if let .NonNull(inner) = value { return expression_code(inner) }
   if let .DeleteValue(inner) = value { return Ok("delete " + expression_code(inner)?) }
   if let .Update(inner, operator) = value { return Ok(expression_code(inner)? + (if operator == .Increment { "++" } else { "--" })) }
   return Ok("new.target") when value == .NewTarget
   if let .Assignment(target, operator, right) = value {
-    let token = match operator {
-      model.Assign => "="
-      model.AddAssign => "+="
-      model.SubtractAssign => "-="
-    }
-    return Ok(expression_code(target)? + f" {token} " + expression_code(right)?)
+    return Ok(expression_code(target)? + f" {assignment_token(operator)} " + expression_code(right)?)
   }
   if let .Ternary(test, consequent, alternate) = value {
     return Ok(expression_code(test)? + " ? " + expression_code(consequent)? + " : " + expression_code(alternate)?)
@@ -381,19 +500,50 @@ pure block_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
   for statement in body {
     continue when statement is .LocalType(_, _)
     if let .Declaration(binding, declarators) = statement {
-      let keyword = match binding {
-        model.Var => "var"
-        model.Let => "let"
-        model.Const => "const"
-      }
-      let parts = collect {
-        for declarator in declarators {
-          var text = pattern_code(declarator.target)?
-          if let initializer = declarator.initializer { text += " = " + expression_code(initializer)? }
-          yield text
+      code += declaration_code(binding, declarators)? + "; "
+      continue
+    }
+    if let .While(condition, contents) = statement {
+      code += "while (" + expression_code(condition)? + ") " + block_code(contents)? + " "
+      continue
+    }
+    if let .DoWhile(contents, condition) = statement {
+      code += "do " + block_code(contents)? + " while (" + expression_code(condition)? + "); "
+      continue
+    }
+    if let .ForLoop(init, condition, update, contents) = statement {
+      var head = ""
+      if let clause = init {
+        if let .InitDeclaration(binding, declarators) = clause {
+          head = declaration_code(binding, declarators)?
+        } else if let .InitExpression(value) = clause {
+          head = expression_code(value)?
         }
       }
-      code += f"{keyword} " + parts.join(", ") + "; "
+      head += "; "
+      if let test = condition { head += expression_code(test)? }
+      head += "; "
+      if let step = update { head += expression_code(step)? }
+      code += f"for ({head}) " + block_code(contents)? + " "
+      continue
+    }
+    if let .ForEach(kind, target, source, contents) = statement {
+      var head = ""
+      if let .Declared(binding, pattern) = target {
+        head = variable_keyword(binding) + " " + pattern_code(pattern)?
+      } else if let .Existing(value) = target {
+        head = expression_code(value)?
+      }
+      let word = if kind == .IterateValues { "of" } else { "in" }
+      code += f"for ({head} {word} " + expression_code(source)? + ") " + block_code(contents)? + " "
+      continue
+    }
+    if statement == .Break {
+      code += "break; "
+      continue
+    }
+    if statement == .Continue {
+      code += "continue; "
       continue
     }
     if let .LocalFunction(function) = statement {
@@ -458,12 +608,7 @@ pure function_code(name: Str, signature: model.Signature, body: model.FunctionBo
 ## Emit a setter after the caller has resolved its target and parameter names.
 export pure setter_code(name: Str, setter: model.Setter) -> Str {
   let parameter = setter.parameter?.name ?? ""
-  let operator = match setter.operation {
-    model.Assign => "="
-    model.AddAssign => "+="
-    model.SubtractAssign => "-="
-  }
-  f"function {name}({parameter}) " + "{ " + f"{setter.target} {operator} {setter.value};" + " }"
+  f"function {name}({parameter}) " + "{ " + f"{setter.target} {assignment_token(setter.operation)} {setter.value};" + " }"
 }
 
 ## Emit a direct call with zero or one integer argument.

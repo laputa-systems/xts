@@ -2,7 +2,8 @@ use src.core.model
 use src.emit.printer
 use src.parser.parser
 
-type Fixture = {name: Str, directory: Str, files: List[Str], digests: List[Str], probe: Str, expected: Str}
+type Corruption = {file: Str, from: Str, to: Str}
+type Fixture = {name: Str, directory: Str, files: List[Str], digests: List[Str], probe: Str, expected: Str, control: Corruption? = null}
 type MapEntry = {name: Str, source: Str, code: Str, mappings: Str}
 
 guard args.len() == 1 else {
@@ -42,6 +43,16 @@ let fixtures = [
     digests: ["1536a2dd71d64785d811076beee6d970583ca555dd34ce839face641a200054b"],
     probe: "dev/external/runtime/mitt.js",
     expected: "dev/external/runtime/mitt.expected",
+    control: Corruption(file: "index", from: "handlers.push(handler)", to: "handlers.unshift(handler)"),
+  ),
+  Fixture(
+    name: "operators",
+    directory: "dev/external/runtime/operators",
+    files: ["table", "flow"],
+    digests: ["d9da569375644a599f6fd57ba7d61f9c2c6100d890e25c6c7e9bbffc341d219c", "d74fc2f5dc8ddbf5ebf5a461d116620b9e342da3b88d75e3a21e902afcd5b1fd"],
+    probe: "dev/external/runtime/operators.js",
+    expected: "dev/external/runtime/operators.expected",
+    control: Corruption(file: "flow", from: "i <= n", to: "i < n"),
   ),
   Fixture(
     name: "templates",
@@ -95,16 +106,17 @@ let maps: List[MapEntry] = collect {
       print $emitted_run.stderr
       exit 1
     }
-    if fixture.name == "mitt" {
-      let broken = emitted.read_text(p"index.js")?.replace("handlers.push(handler)", with: "handlers.unshift(handler)")
-      exit 1 if broken == emitted.read_text(p"index.js")?
-      emitted.write(p"index.js", broken)
+    if let corruption = fixture.control {
+      let intact = emitted.read_text(fp"{corruption.file}.js".require()?)?
+      let broken = intact.replace(corruption.from, with: corruption.to)
+      exit 1 if broken == intact
+      emitted.write(fp"{corruption.file}.js".require()?, broken)
       let control = run.capture --text --timeout=20s $bun --no-install fp"{emitted_root}/probe.js"
       guard control.status.ok and control.stdout != expected else {
         print "negative control: a corrupted emit matched the expected output"
         exit 1
       }
-      print "mitt: corrupted emit control rejected"
+      print f"{fixture.name}: corrupted emit control rejected"
     }
     original.close()
     emitted.close()

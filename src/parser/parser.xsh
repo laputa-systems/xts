@@ -51,6 +51,15 @@ const reserved_words = [
     "static",
 ]
 
+const unary_precedence = 12
+
+const operator_spellings = [
+  ">>>=", "**=", "<<=", ">>=", ">>>", "&&=", "||=", "??=", "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "??", "**", "<<", ">>",
+  "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "=>", "?.", "+", "-", "*", "/", "%", "<", ">", "&", "|", "^", "=", "!", "~", "?",
+]
+
+const operator_leads = ["+", "-", "*", "/", "%", "<", ">", "&", "|", "^", "=", "!", "~", "?", "+=", "-="]
+
 pure identifier(name: Str) -> Bool {
   name not in reserved_words
 }
@@ -971,6 +980,22 @@ pure fail_token(state: scanner.Cursor, code: Str, message: Str, category = model
   s
 }
 
+pure fail_span(state: scanner.Cursor, start: Int, end: Int, code: Str, message: Str) -> scanner.Cursor {
+  return state unless state.diagnostics.is_empty()
+  var s = state
+  s.diagnostics += [model.Diagnostic(category: .Syntax, code:, message:, file: s.source.id, span: model.Span(start:, end:))]
+  s
+}
+
+pure unsupported_span(state: scanner.Cursor, start: Int, end: Int, construct: Str) -> scanner.Cursor {
+  return state unless state.diagnostics.is_empty()
+  var s = state
+  s.diagnostics += [
+    model.Diagnostic(category: .Unsupported, code: "unsupported", message: f"Unsupported syntax: {construct}", file: s.source.id, span: model.Span(start:, end:)),
+  ]
+  s
+}
+
 pure postpone(state: scanner.Cursor, start: Int, end: Int, code: Str, message: Str) -> scanner.Cursor {
   var s = state
   s.deferred += [model.Diagnostic(category: .Semantic, code:, message:, file: s.source.id, span: model.Span(start:, end:))]
@@ -1196,6 +1221,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   var entry = generic.cursor
   if form in [model.ExpressionForm, model.DeclarationForm] { entry.function_depth += 1 }
   if form == .MethodForm { entry.function_depth = 0 }
+  entry.loop_depth = 0
   let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm)
   var s = inputs.cursor
   var result: model.SignatureType? = null
@@ -1218,6 +1244,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
     s = expect(block.cursor, "}")
   }
   s.function_depth = state.function_depth
+  s.loop_depth = state.loop_depth
   ParsedFunctionValue(cursor: s, value: model.FunctionValue(form:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:))
 }
 
@@ -1293,13 +1320,30 @@ pure template_value(state: scanner.Cursor, depth: Int) -> ParsedValue {
 pure precedence(operator: model.BinaryOperator) -> Int {
   match operator {
     model.LogicalOr => 1
+    model.NullishCoalescing => 1
     model.LogicalAnd => 2
-    model.InstanceOf => 4
-    model.InOperator => 4
-    model.UnsignedShiftRight => 5
-    model.StrictEqual => 3
-    model.NotEqual => 3
-    model.StrictNotEqual => 3
+    model.BitwiseOr => 3
+    model.BitwiseXor => 4
+    model.BitwiseAnd => 5
+    model.StrictEqual => 6
+    model.NotEqual => 6
+    model.StrictNotEqual => 6
+    model.LooseEqual => 6
+    model.Less => 7
+    model.Greater => 7
+    model.LessEqual => 7
+    model.GreaterEqual => 7
+    model.InstanceOf => 7
+    model.InOperator => 7
+    model.ShiftLeft => 8
+    model.ShiftRight => 8
+    model.UnsignedShiftRight => 8
+    model.Add => 9
+    model.Subtract => 9
+    model.Multiply => 10
+    model.Divide => 10
+    model.Remainder => 10
+    model.Exponent => 11
   }
 }
 
@@ -1327,18 +1371,115 @@ pure operand_reference(value: model.ValueExpression) -> Bool {
   value is .PropertyAccess(_, _) or value is .Indexed(_, _)
 }
 
-pure binary_operator(s: scanner.Cursor) -> model.BinaryOperator? {
-  return .InstanceOf when s.text == "instanceof"
-  return .LogicalAnd when s.text == "&"
-  return .LogicalOr when s.text == "|"
-  return .StrictEqual when s.text == "="
-  return .UnsignedShiftRight when s.text == ">" and spelled(s, ">>>")
-  return .InOperator when s.text == "in" and s.kind == .Word
-  if s.text == "!" {
-    return .StrictNotEqual when s.source.text.byte_at(s.end + 1) == 61
-    return .NotEqual
+pure operator_text(s: scanner.Cursor) -> Str {
+  return "" unless s.kind == .Punctuation and s.diagnostics.is_empty() and s.text in operator_leads
+  for text in operator_spellings {
+    continue unless text.starts_with(s.text)
+    return text when spelled(s, text)
   }
-  null
+  ""
+}
+
+pure consume_operator(s: scanner.Cursor, text: Str) -> scanner.Cursor {
+  return scanner.scan(s) when text in ["+=", "-="]
+  skip(s, text.byte_len())
+}
+
+pure binary_operator(s: scanner.Cursor) -> model.BinaryOperator? {
+  if s.kind == .Word {
+    return .InstanceOf when s.text == "instanceof"
+    return .InOperator when s.text == "in"
+    return null
+  }
+  match operator_text(s) {
+    "||" => .LogicalOr
+    "&&" => .LogicalAnd
+    "??" => .NullishCoalescing
+    "|" => .BitwiseOr
+    "^" => .BitwiseXor
+    "&" => .BitwiseAnd
+    "===" => .StrictEqual
+    "!==" => .StrictNotEqual
+    "==" => .LooseEqual
+    "!=" => .NotEqual
+    "<" => .Less
+    ">" => .Greater
+    "<=" => .LessEqual
+    ">=" => .GreaterEqual
+    "<<" => .ShiftLeft
+    ">>" => .ShiftRight
+    ">>>" => .UnsignedShiftRight
+    "+" => .Add
+    "-" => .Subtract
+    "*" => .Multiply
+    "/" => .Divide
+    "%" => .Remainder
+    "**" => .Exponent
+    else => null
+  }
+}
+
+pure assignment_operator(s: scanner.Cursor) -> model.AssignmentOperator? {
+  match operator_text(s) {
+    "=" => .Assign
+    "+=" => .AddAssign
+    "-=" => .SubtractAssign
+    "*=" => .MultiplyAssign
+    "/=" => .DivideAssign
+    "%=" => .RemainderAssign
+    "**=" => .ExponentAssign
+    "<<=" => .ShiftLeftAssign
+    ">>=" => .ShiftRightAssign
+    ">>>=" => .UnsignedShiftRightAssign
+    "&=" => .BitwiseAndAssign
+    "|=" => .BitwiseOrAssign
+    "^=" => .BitwiseXorAssign
+    "&&=" => .LogicalAndAssign
+    "||=" => .LogicalOrAssign
+    "??=" => .NullishAssign
+    else => null
+  }
+}
+
+pure unary_value(value: model.ValueExpression) -> Bool {
+  value is .Negate(_) or value is .TypeOfValue(_) or value is .DeleteValue(_) or value is .Unary(_, _)
+}
+
+pure unary_spelling(value: model.ValueExpression) -> Str {
+  return "!" when value is .Negate(_)
+  return "typeof" when value is .TypeOfValue(_)
+  return "delete" when value is .DeleteValue(_)
+  if let .Unary(operator, _) = value {
+    return match operator {
+      model.Plus => "+"
+      model.Minus => "-"
+      model.BitwiseNot => "~"
+      model.VoidOperator => "void"
+    }
+  }
+  ""
+}
+
+pure mixes_nullish(operator: model.BinaryOperator, left: model.ValueExpression, right: model.ValueExpression) -> Bool {
+  for operand in [left, right] {
+    if let .Binary(_, inner, _) = operand {
+      return true when operator == .NullishCoalescing and inner in [model.LogicalOr, model.LogicalAnd]
+      return true when operator in [model.LogicalOr, model.LogicalAnd] and inner == .NullishCoalescing
+    }
+  }
+  false
+}
+
+pure type_arguments_call(state: scanner.Cursor, depth: Int) -> Bool {
+  var s = expect(state, "<")
+  while s.diagnostics.is_empty() {
+    let argument = signature_type(s, depth + 1)
+    s = argument.cursor
+    break when s.text != ","
+    s = expect(s, ",")
+  }
+  s = expect(s, ">")
+  s.diagnostics.is_empty() and s.text == "("
 }
 
 type Arguments = {cursor: scanner.Cursor, items: List[model.ValueExpression]}
@@ -1364,11 +1505,30 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
   var arrow_done = false
   var updated = false
   if s.text in ["!", "typeof"] {
-    let operand = expression(expect(s, s.text), minimum: 4, depth: depth + 1)
+    let operand = expression(expect(s, s.text), minimum: unary_precedence, depth: depth + 1)
     value = if s.text == "!" { .Negate(operand.value) } else { .TypeOfValue(operand.value) }
     s = operand.cursor
+  } else if s.text in ["+", "-"] and (spelled(s, "++") or spelled(s, "--")) {
+    let operator = if s.text == "+" { model.Increment } else { model.Decrement }
+    let after = skip(s, 2)
+    let operand = expression(after, minimum: unary_precedence, depth: depth + 1)
+    value = .PrefixUpdate(operator, operand.value)
+    s = operand.cursor
+    if !operand_reference(operand.value) {
+      s = postpone(s, after.start, s.previous_end, "TS2357", "The operand of an increment or decrement operator must be a variable or a property access.")
+    }
+  } else if s.text in ["+", "-", "~"] or (s.text == "void" and s.kind == .Word) {
+    let operator = match s.text {
+      "+" => model.Plus
+      "-" => model.Minus
+      "~" => model.BitwiseNot
+      else => model.VoidOperator
+    }
+    let operand = expression(expect(s, s.text), minimum: unary_precedence, depth: depth + 1)
+    value = .Unary(operator, operand.value)
+    s = operand.cursor
   } else if s.text == "delete" {
-    let operand = expression(expect(s, "delete"), minimum: 4, depth: depth + 1)
+    let operand = expression(expect(s, "delete"), minimum: unary_precedence, depth: depth + 1)
     value = .DeleteValue(operand.value)
     let target = expect(s, "delete")
     s = operand.cursor
@@ -1488,7 +1648,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
   } else if s.text == "this" {
     s = expect(s, "this")
   } else if s.text == "(" {
-    let nested = expression(expect(s, "("), depth: depth + 1)
+    let nested = sequence(expect(s, "("), depth + 1)
     value = .ParenthesizedValue(nested.value)
     s = expect(nested.cursor, ")")
   } else if let literal = literal_type(s) {
@@ -1517,20 +1677,12 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
       continue
     }
     if minimum == 0 {
-      var assignment: model.AssignmentOperator? = null
-      if s.text == "=" and (s.source.text.byte_at(s.end) ?? -1) not in [61, 62] {
-        assignment = .Assign
-      } else if s.text == "+=" {
-        assignment = .AddAssign
-      } else if s.text == "-=" {
-        assignment = .SubtractAssign
-      }
-      if let operator = assignment {
+      if let operator = assignment_operator(s) {
         if !(value is .ReadName(_) or value is .PropertyAccess(_, _) or value is .Indexed(_, _)) or (value is .ReadName(_) and state.text in ["this", "eval", "arguments"]) {
           s = reject(s, false)
           break
         }
-        let right = expression(scanner.scan(s), depth: level + 1)
+        let right = expression(consume_operator(s, operator_text(s)), depth: level + 1)
         value = .Assignment(value, operator, right.value)
         s = right.cursor
         break
@@ -1546,10 +1698,6 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
     }
     if s.text == "?" and spelled(s, "?.") and (s.source.text.byte_at(s.end + 1) ?? -1) not in [48, 49, 50, 51, 52, 53, 54, 55, 56, 57] {
       s = unsupported_construct(s, "optional chaining")
-      break
-    }
-    if s.text == "?" and spelled(s, "??") {
-      s = unsupported_construct(s, "nullish coalescing")
       break
     }
     if (s.text == "+" or s.text == "-") and (spelled(s, "++") or spelled(s, "--")) and !s.newline {
@@ -1596,31 +1744,36 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
     guard let operator = binary_operator(s) else { break }
     let priority = precedence(operator)
     break when priority <= minimum
-    let {start, text: first, ..} = s
-    if operator == .UnsignedShiftRight {
-      s = skip(s, 3)
-      if s.previous_end != start + 3 { s = reject(s, false); break }
-      let right = expression(s, minimum: priority, depth: level + 1)
-      value = .Binary(value, operator, right.value)
-      s = right.cursor
-      level += 1
-      continue
+    let at = s
+    if operator == .Less and type_arguments_call(s, level) {
+      s = unsupported_construct(s, "type arguments in a call")
+      break
     }
-    s = expect(s, first)
-    if operator not in [model.InstanceOf, model.InOperator] {
-      let second = if operator in [model.LogicalOr, model.LogicalAnd] { first } else { "=" }
-      s = expect(s, second)
-      let triple = operator in [model.StrictEqual, model.StrictNotEqual]
-      if triple { s = expect(s, "=") }
-      let width = if triple { 3 } else { 2 }
-      if s.previous_end != start + width { s = reject(s, false); break }
+    if operator == .Exponent and unary_value(value) {
+      let spelling = unary_spelling(value)
+      s = fail_span(s, state.start, s.previous_end, "TS17006", f"An unary expression with the '{spelling}' operator is not allowed in the left-hand side of an exponentiation expression. Consider enclosing the expression in parentheses.")
+      break
     }
+    s = if s.kind == .Word { expect(s, s.text) } else { consume_operator(s, operator_text(s)) }
     level += 1
-    let right = expression(s, minimum: priority, depth: level)
-    value = .Binary(value, operator, right.value)
+    let right = expression(s, minimum: if operator == .Exponent { priority - 1 } else { priority }, depth: level)
     s = right.cursor
+    if mixes_nullish(operator, value, right.value) {
+      s = unsupported_span(s, at.start, at.start + operator_text(at).byte_len(), "mixed ?? with || or &&")
+      break
+    }
+    value = .Binary(value, operator, right.value)
   }
   ParsedValue(s, value)
+}
+
+pure sequence(state: scanner.Cursor, depth: Int) -> ParsedValue {
+  var parsed = expression(state, depth:)
+  while parsed.cursor.text == "," and parsed.cursor.diagnostics.is_empty() {
+    let next = expression(expect(parsed.cursor, ","), depth: depth + 1)
+    parsed = ParsedValue(next.cursor, .Sequence(parsed.value, next.value))
+  }
+  parsed
 }
 
 pure call_or_write(state: scanner.Cursor) -> ParsedValue {
@@ -1652,7 +1805,7 @@ pure call_or_write(state: scanner.Cursor) -> ParsedValue {
   }
   let parsed = expression(state)
   return parsed when parsed.value is .Apply(_, _) or parsed.value is .Construct(_, _) or parsed.value is .Assignment(_, _, _)
-  return parsed when parsed.value is .Update(_, _) or parsed.value is .DeleteValue(_)
+  return parsed when parsed.value is .Update(_, _) or parsed.value is .DeleteValue(_) or parsed.value is .PrefixUpdate(_, _)
   ParsedValue(reject(parsed.cursor, false), parsed.value)
 }
 
@@ -1762,11 +1915,142 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
   Block(s, [.Declaration(binding, declarators)])
 }
 
+pure loop_body(state: scanner.Cursor, depth: Int) -> Block {
+  var entry = state
+  entry.loop_depth += 1
+  let body = branch(entry, depth)
+  var s = body.cursor
+  s.loop_depth = state.loop_depth
+  Block(s, body.statements)
+}
+
+pure while_statement(state: scanner.Cursor, depth: Int) -> Block {
+  let condition = expression(expect(expect(state, "while"), "("), depth: depth + 1)
+  let body = loop_body(expect(condition.cursor, ")"), depth)
+  Block(body.cursor, [.While(condition.value, body.statements)])
+}
+
+pure do_statement(state: scanner.Cursor, depth: Int) -> Block {
+  let body = loop_body(expect(state, "do"), depth)
+  let condition = expression(expect(expect(body.cursor, "while"), "("), depth: depth + 1)
+  var s = expect(condition.cursor, ")")
+  if s.text == ";" { s = expect(s, ";") }
+  Block(s, [.DoWhile(body.statements, condition.value)])
+}
+
+pure jump_statement(state: scanner.Cursor) -> Block {
+  let keyword = state.text
+  var s = expect(state, keyword)
+  if s.kind == .Word and !s.newline { s = unsupported_construct(s, "labeled jump") }
+  if state.loop_depth == 0 { s = postpone(s, state.start, s.previous_end, "TS1107", "Jump target cannot cross function boundary.") }
+  if s.text == ";" { s = expect(s, ";") }
+  Block(s, [if keyword == "break" { .Break } else { .Continue }])
+}
+
+pure head_kind(state: scanner.Cursor) -> Str {
+  var t = state
+  var nesting = 0
+  while t.kind != .End and t.diagnostics.is_empty() {
+    if t.text in ["(", "[", "{"] {
+      nesting += 1
+    } else if t.text in [")", "]", "}"] {
+      return "" when nesting == 0
+      nesting -= 1
+    } else if nesting == 0 {
+      return ";" when t.text == ";"
+      return t.text when t.kind == .Word and t.text in ["of", "in"]
+    }
+    t = scanner.scan(t)
+  }
+  ""
+}
+
+pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
+  var s = expect(state, "for")
+  return Block(unsupported_construct(s, "for await"), []) when s.text == "await"
+  s = expect(s, "(")
+  let declares = s.kind == .Word and s.text in ["let", "const", "var"]
+  var binding = model.Let
+  if s.text == "const" { binding = .Const }
+  if s.text == "var" { binding = .Var }
+  let kind = head_kind(s)
+  if kind in ["of", "in"] {
+    var target = model.Existing(.ReadName(""))
+    if declares {
+      let pattern = binding_pattern(expect(s, s.text), depth + 1)
+      s = pattern.cursor
+      target = .Declared(binding, pattern.pattern)
+    } else {
+      let assigned = expression(s, minimum: precedence(.InOperator), depth: depth + 1)
+      s = assigned.cursor
+      if !operand_reference(assigned.value) { s = unsupported_construct(s, "for head target") }
+      target = .Existing(assigned.value)
+    }
+    let each = if kind == "of" { model.IterateValues } else { model.IterateKeys }
+    let source = expression(expect(s, kind), depth: depth + 1)
+    let body = loop_body(expect(source.cursor, ")"), depth)
+    s = body.cursor
+    if let .Declared(declared, pattern) = target {
+      let hoisted = model.hoisted_vars(body.statements)
+      for name in model.pattern_names(pattern) {
+        if declared != .Var and name in hoisted { s = redeclaration(s, state.start, name) }
+      }
+    }
+    return Block(s, [.ForEach(each, target, source.value, body.statements)])
+  }
+  var init: model.ForInit? = null
+  var names = []
+  if s.text != ";" {
+    if declares {
+      let declaration = variable_statement(s, depth)
+      s = declaration.cursor
+      if let .Declaration(kind_of, declarators) = declaration.statements[0] {
+        init = .InitDeclaration(kind_of, declarators)
+        if kind_of != .Var { names = model.lexical_names(declaration.statements[0]) }
+      }
+    } else {
+      let initial = sequence(s, depth + 1)
+      s = initial.cursor
+      init = .InitExpression(initial.value)
+    }
+  }
+  s = expect(s, ";")
+  var condition: model.ValueExpression? = null
+  if s.text != ";" {
+    let test = sequence(s, depth + 1)
+    condition = test.value
+    s = test.cursor
+  }
+  s = expect(s, ";")
+  var update: model.ValueExpression? = null
+  if s.text != ")" {
+    let step = sequence(s, depth + 1)
+    update = step.value
+    s = step.cursor
+  }
+  let body = loop_body(expect(s, ")"), depth)
+  s = body.cursor
+  let hoisted = model.hoisted_vars(body.statements)
+  for name in names {
+    if name in hoisted { s = redeclaration(s, state.start, name) }
+  }
+  Block(s, [.ForLoop(init, condition, update, body.statements)])
+}
+
 pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = state
   return if_statement(s, depth) when s.text == "if"
-  if s.kind == .Word and s.text in ["for", "while", "do", "switch", "class", "break", "continue", "debugger", "with"] {
+  if s.kind == .Word and identifier(s.text) and scanner.scan(s).text == ":" {
+    return Block(unsupported_construct(s, "labeled statement"), [])
+  }
+  if s.kind == .Word {
+    return while_statement(s, depth) when s.text == "while"
+    return do_statement(s, depth) when s.text == "do"
+    return for_statement(s, depth) when s.text == "for"
+    return jump_statement(s) when s.text in ["break", "continue"]
+  }
+  if s.kind == .Word and s.text in ["switch", "class", "debugger", "with"] {
     return Block(unsupported_construct(s, f"{s.text} statement"), [])
   }
   var statement = model.ReturnVoid
