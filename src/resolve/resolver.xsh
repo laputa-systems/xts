@@ -179,7 +179,7 @@ pure config_ok(text: Str) -> Bool {
   fields.len() == 1 and options.len() == 2 and config.compilerOptions.moduleResolution == "bundler" and config.compilerOptions.noLib
 }
 
-pure target(text: Str, section: Str, key: Str, mode: ResolutionMode) -> Target {
+pure target(text: Str, section: Str, key: Str, mode: ResolutionMode, skipped: Set[Str]) -> Target {
   if section == "imports" {
     return Target("", Unsupported) when key == "#" or key.starts_with("#/") or "*" in key or "%" in key or ! safe(key)
   }
@@ -192,7 +192,7 @@ pure target(text: Str, section: Str, key: Str, mode: ResolutionMode) -> Target {
   return Target("", Unsupported) when section_span.end == 0
   if section == "exports" and char(normalized, section_span.start) == "\"" {
     return Target("", Missing) unless key == "."
-    return select_target(normalized, section_span, mode)
+    return select_target(normalized, section_span, mode, skipped, "", false)
   }
   guard let entries = (fields.get(section) ?? null).require(Map[Any]) else { return Target("", Unsupported) }
   if section == "exports" {
@@ -204,14 +204,14 @@ pure target(text: Str, section: Str, key: Str, mode: ResolutionMode) -> Target {
     return Target("", Unsupported) when conditions and subpaths
     if conditions {
       return Target("", Missing) unless key == "."
-      return select_target(normalized, section_span, mode)
+      return select_target(normalized, section_span, mode, skipped, "", false)
     }
   }
-  return pattern_target(normalized, section_span, entries, key, mode) when key not in entries
-  select_target(normalized, field(normalized, section_span, key), mode)
+  return pattern_target(normalized, section_span, entries, key, mode, skipped) when key not in entries
+  select_target(normalized, field(normalized, section_span, key), mode, skipped, "", false)
 }
 
-pure pattern_target(text: Str, section: Span, entries: Map[Any], key: Str, mode: ResolutionMode) -> Target {
+pure pattern_target(text: Str, section: Span, entries: Map[Any], key: Str, mode: ResolutionMode, skipped: Set[Str]) -> Target {
   return Target("", Unsupported) unless unique_fields(text, section)
   var best = ""
   var best_prefix = 0
@@ -230,18 +230,18 @@ pure pattern_target(text: Str, section: Span, entries: Map[Any], key: Str, mode:
     }
   }
   return Target("", Missing) when best == ""
-  let result = select_target(text, field(text, section, best), mode)
-  return result unless result.status == Found
-  Target(result.name.replace("*", with: matched), Found)
+  select_target(text, field(text, section, best), mode, skipped, matched, true)
 }
 
-pure select_target(normalized: Str, entry_span: Span, mode: ResolutionMode) -> Target {
+pure select_target(normalized: Str, entry_span: Span, mode: ResolutionMode, skipped: Set[Str], matched: Str, pattern: Bool) -> Target {
   return Target("", Unsupported) when entry_span.end == 0
   if char(normalized, entry_span.start) == "\"" {
     guard let value = json.decode(normalized.byte_slice(entry_span.start, entry_span.end - entry_span.start)) else {
       return Target("", Unsupported)
     }
-    guard let selected = value.require(Str) else { return Target("", Unsupported) }
+    guard let raw = value.require(Str) else { return Target("", Unsupported) }
+    let selected = if pattern { raw.replace("*", with: matched) } else { raw }
+    return Target("", Missing) when selected in skipped
     return Target(selected, Found)
   }
   return Target("", Unsupported) unless char(normalized, entry_span.start) == "{"
@@ -257,7 +257,7 @@ pure select_target(normalized: Str, entry_span: Span, mode: ResolutionMode) -> T
     let import_mode = mode == .Import or mode == .TypesImport
     let types_mode = mode == .TypesImport or mode == .TypesRequire
     if condition == "default" or (condition == "import" and import_mode) or (condition == "require" and ! import_mode) or (condition == "types" and types_mode) {
-      let result = select_target(normalized, Span(start:, end: end_value), mode)
+      let result = select_target(normalized, Span(start:, end: end_value), mode, skipped, matched, pattern)
       return result unless result.status == Missing
     }
 
@@ -337,23 +337,43 @@ pure relative_candidate(importer: Str, specifier: Str) -> Str {
   f"{prefix}{relative}.ts"
 }
 
-pure target_candidates(candidate: Str, mode: ResolutionMode) -> List[Str] {
+enum ProbePass { Combined, Types, JavaScript }
+
+pure target_candidates(candidate: Str, mode: ResolutionMode, pass: ProbePass) -> List[Str] {
   return [candidate] unless mode == .TypesImport or mode == .TypesRequire
-  var suffixes = []
+  var typed = []
+  var javascript = []
   var extension = ""
-  if candidate.ends_with(".mjs") {
+  if candidate.ends_with(".d.mts") {
+    extension = ".d.mts"
+    typed = [".d.mts"]
+    javascript = [".mjs"]
+  } else if candidate.ends_with(".d.cts") {
+    extension = ".d.cts"
+    typed = [".d.cts"]
+    javascript = [".cjs"]
+  } else if candidate.ends_with(".d.ts") {
+    extension = ".d.ts"
+    typed = [".d.ts"]
+    javascript = [".js", ".jsx"]
+  } else if candidate.ends_with(".mjs") {
     extension = ".mjs"
-    suffixes = [".mts", ".d.mts", ".mjs"]
+    typed = [".mts", ".d.mts"]
+    javascript = [".mjs"]
   } else if candidate.ends_with(".cjs") {
     extension = ".cjs"
-    suffixes = [".cts", ".d.cts", ".cjs"]
+    typed = [".cts", ".d.cts"]
+    javascript = [".cjs"]
   } else if candidate.ends_with(".js") {
     extension = ".js"
-    suffixes = [".ts", ".tsx", ".d.ts", ".js", ".jsx"]
+    typed = [".ts", ".tsx", ".d.ts"]
+    javascript = [".js", ".jsx"]
   } else {
+    return [] when pass == .JavaScript
     return [candidate]
   }
   let stem = candidate.byte_slice(0, candidate.byte_len() - extension.byte_len())
+  let suffixes = if pass == .Types { typed } else if pass == .JavaScript { javascript } else { typed + javascript }
   collect { for suffix in suffixes { yield f"{stem}{suffix}" } }
 }
 
@@ -405,11 +425,24 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot, mode
 
       if section != .None and candidate in files {
         let section_name = if section == .Imports { "imports" } else { "exports" }
-        let selected = target(files.get(candidate) ?? "", section_name, key, mode)
-        if selected.status == Found and selected.name.starts_with("./") {
-          let name = selected.name[2..]
-          if safe(name) and "%" not in name and "*" not in name {
-            for path in target_candidates(f"{prefix}{name}", mode) {
+        let typed = mode == .TypesImport or mode == .TypesRequire
+        let passes: List[ProbePass] = if section == .Exports and typed { [.Types, .JavaScript] } else { [.Combined] }
+        var done = false
+        for pass in passes {
+          var skipped: Set[Str] = set.empty()
+          while ! done {
+            let selected = target(files.get(candidate) ?? "", section_name, key, mode, skipped)
+            break when selected.status == Missing
+            if selected.status != Found or ! selected.name.starts_with("./") {
+              done = true
+              break
+            }
+            let name = selected.name[2..]
+            if ! safe(name) or "%" in name or "*" in name {
+              done = true
+              break
+            }
+            for path in target_candidates(f"{prefix}{name}", mode, pass) {
               if path not in seen {
                 seen = seen.add(path)
                 yield path
@@ -419,9 +452,15 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot, mode
                   files[path] = contents.data as Str
                 }
               }
-              break when path in files
+              if path in files {
+                done = true
+                break
+              }
             }
+            done = true unless typed
+            skipped = skipped.add(selected.name)
           }
+          break when done
         }
       }
     }
@@ -450,41 +489,44 @@ export pure resolve_relatives(files: Map[Str], requests: List[Request]) -> List[
 export pure resolve(files: Map[Str], importer: Str, specifier: Str, mode: ResolutionMode = .Import) -> Resolution {
   var trace = []
   if ! config_ok(files.get("tsconfig.json") ?? "") { return Resolution(name: "", trace:, status: Unsupported) }
-  var candidate = ""
   if specifier.starts_with("./") {
-    candidate = relative_candidate(importer, specifier)
+    let candidate = relative_candidate(importer, specifier)
     return Resolution(name: "", trace:, status: Unsupported) when candidate == ""
-  } else if specifier.starts_with("#") {
-    let manifest = "package.json"
-    trace += [manifest]
-    return Resolution(name: "", trace:, status: Missing) when manifest not in files
-    let selected_target = target(files.get(manifest) ?? "", "imports", specifier, mode)
-    if selected_target.status != Found { return Resolution(name: "", trace:, status: selected_target.status) }
-    let selected = selected_target.name
-    if ! selected.starts_with("./") { return Resolution(name: "", trace:, status: Unsupported) }
-    let relative = selected[2..]
-    return Resolution(name: "", trace:, status: Unsupported) when ! safe(relative) or "%" in relative or "*" in relative
-    candidate = relative
-  } else {
+    trace += [candidate]
+    return Resolution(name: candidate, trace:, status: Found) when candidate in files
+    return Resolution(name: "", trace:, status: Missing)
+  }
+  var section = "imports"
+  var key = specifier
+  var prefix = ""
+  if ! specifier.starts_with("#") {
     let package = package_request(specifier)
     return Resolution(name: "", trace:, status: Unsupported) when package.prefix == ""
-    let prefix = package.prefix
-    let manifest = f"{prefix}package.json"
-    trace += [manifest]
-    return Resolution(name: "", trace:, status: Missing) when manifest not in files
-    let selected_target = target(files.get(manifest) ?? "", "exports", package.key, mode)
-    if selected_target.status != Found { return Resolution(name: "", trace:, status: selected_target.status) }
-    let selected = selected_target.name
-    if ! selected.starts_with("./") { return Resolution(name: "", trace:, status: Unsupported) }
-    let relative = selected[2..]
-    return Resolution(name: "", trace:, status: Unsupported) when ! safe(relative) or "%" in relative or "*" in relative
-    candidate = f"{prefix}{relative}"
+    prefix = package.prefix
+    section = "exports"
+    key = package.key
   }
-
-  let candidates = if specifier.starts_with("./") { [candidate] } else { target_candidates(candidate, mode) }
-  for path in candidates {
-    trace += [path]
-    return Resolution(name: path, trace:, status: Found) when path in files
+  let manifest = f"{prefix}package.json"
+  trace += [manifest]
+  return Resolution(name: "", trace:, status: Missing) when manifest not in files
+  let typed = mode == .TypesImport or mode == .TypesRequire
+  let passes: List[ProbePass] = if section == "exports" and typed { [.Types, .JavaScript] } else { [.Combined] }
+  for pass in passes {
+    var skipped: Set[Str] = set.empty()
+    loop {
+      let selected = target(files.get(manifest) ?? "", section, key, mode, skipped)
+      break when selected.status == Missing
+      return Resolution(name: "", trace:, status: selected.status) when selected.status != Found
+      return Resolution(name: "", trace:, status: Unsupported) unless selected.name.starts_with("./")
+      let relative = selected.name[2..]
+      return Resolution(name: "", trace:, status: Unsupported) when ! safe(relative) or "%" in relative or "*" in relative
+      for path in target_candidates(f"{prefix}{relative}", mode, pass) {
+        if path not in trace { trace += [path] }
+        return Resolution(name: path, trace:, status: Found) when path in files
+      }
+      return Resolution(name: "", trace:, status: Missing) unless typed
+      skipped = skipped.add(selected.name)
+    }
   }
   Resolution(name: "", trace:, status: Missing)
 }

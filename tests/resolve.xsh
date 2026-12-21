@@ -362,4 +362,49 @@ exit 96 unless substitution_cached == substitution_snapshot
 let substitution_fresh = resolver.siblings(substitution_fixture.host_path()?, substitution_requests, mode: .TypesImport)?
 exit 97 unless substitution_fresh.probes == [manifest, "node_modules/pkg/src/main.ts"]
 substitution_fixture.close()
+var fallthrough = files
+fallthrough[manifest] = """{"exports":{".":{"types":"./missing.d.ts","import":{"types":"./first.d.ts","default":"./first.js"},"default":"./fallback.js"}}}"""
+fallthrough["node_modules/pkg/first.js"] = ""
+fallthrough["node_modules/pkg/fallback.d.ts"] = ""
+let declaration_fallback = resolver.resolve(fallthrough, "main.ts", "pkg", mode: .TypesImport)
+exit 100 unless declaration_fallback.name == "node_modules/pkg/fallback.d.ts"
+exit 101 unless declaration_fallback.trace == [
+  manifest, "node_modules/pkg/missing.d.ts", "node_modules/pkg/first.d.ts",
+  "node_modules/pkg/first.ts", "node_modules/pkg/first.tsx",
+  "node_modules/pkg/fallback.ts", "node_modules/pkg/fallback.tsx", "node_modules/pkg/fallback.d.ts",
+]
+let runtime_no_fallback = resolver.resolve(fallthrough, "main.ts", "pkg")
+exit 102 unless runtime_no_fallback.name == "node_modules/pkg/first.js"
+var javascript_fallback = fallthrough
+javascript_fallback = javascript_fallback.remove("node_modules/pkg/fallback.d.ts")
+let javascript_result = resolver.resolve(javascript_fallback, "main.ts", "pkg", mode: .TypesImport)
+exit 107 unless javascript_result.name == "node_modules/pkg/first.js" and javascript_result.trace == [
+  manifest, "node_modules/pkg/missing.d.ts", "node_modules/pkg/first.d.ts",
+  "node_modules/pkg/first.ts", "node_modules/pkg/first.tsx",
+  "node_modules/pkg/fallback.ts", "node_modules/pkg/fallback.tsx", "node_modules/pkg/fallback.d.ts",
+  "node_modules/pkg/missing.js", "node_modules/pkg/missing.jsx", "node_modules/pkg/first.js",
+]
+fallthrough[manifest] = """{"exports":{".":{"types":null,"default":"./fallback.js"}}}"""
+exit 103 unless resolver.resolve(fallthrough, "main.ts", "pkg", mode: .TypesImport).status == .Unsupported
+fallthrough[manifest] = """{"exports":{"./*":{"types":"./missing/*.d.ts","default":"./fallback/*.js"}}}"""
+fallthrough["node_modules/pkg/fallback/a.d.ts"] = ""
+exit 108 unless resolver.resolve(fallthrough, "main.ts", "pkg/a", mode: .TypesImport).name == "node_modules/pkg/fallback/a.d.ts"
+fallthrough[manifest] = """{"exports":{".":{"types":"./missing.d.ts","default":"./fallback.js"}}}"""
+let fallback_fixture = fs.tempdir()?
+fallback_fixture.mkdir(p"node_modules/pkg", parents: true)
+fallback_fixture.write(p"node_modules/pkg/package.json", fallthrough.get(manifest) ?? "")
+fallback_fixture.write(p"node_modules/pkg/fallback.d.ts", "declaration")
+let fallback_requests = [resolver.Request(importer: "main.ts", specifier: "pkg")]
+let fallback_snapshot = resolver.siblings(fallback_fixture.host_path()?, fallback_requests, mode: .TypesImport)?
+exit 104 unless fallback_snapshot.probes == [
+  manifest, "node_modules/pkg/missing.d.ts", "node_modules/pkg/fallback.ts",
+  "node_modules/pkg/fallback.tsx", "node_modules/pkg/fallback.d.ts",
+]
+fallback_fixture.write(p"node_modules/pkg/missing.d.ts", "later")
+let fallback_cached = resolver.extend(fallback_fixture.host_path()?, fallback_requests, fallback_snapshot, mode: .TypesImport)?
+exit 105 unless fallback_cached == fallback_snapshot
+var fallback_files = fallback_snapshot.files
+fallback_files["tsconfig.json"] = config
+exit 106 unless resolver.resolve(fallback_files, "main.ts", "pkg", mode: .TypesImport).trace == fallback_snapshot.probes
+fallback_fixture.close()
 print "resolve tests passed"
