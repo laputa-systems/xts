@@ -20,14 +20,29 @@ export type Call = {site: Span, targets: List[TypeRef], path: List[Str]}
 ## A required named property with one type reference.
 export type Property = {name: Str, target: TypeRef}
 
-## An ambient signature may name a qualified generic or return a property list.
-export enum SignatureType { NamedType(List[Str], List[SignatureType]), ObjectType(List[Property]) }
+## Declaration types retain operator nesting, union order and mapped bindings.
+export enum SignatureType {
+  NamedType(List[Str], List[SignatureType]),
+  ObjectType(List[Property]),
+  KeyOf(SignatureType),
+  IndexedAccess(SignatureType, SignatureType),
+  UnionType(List[SignatureType]),
+  MappedType(Str, SignatureType, SignatureType),
+  ConditionalType(SignatureType, SignatureType, SignatureType, SignatureType),
+  ThisType,
+}
+
+## Type parameter bounds and defaults are independent.
+export type TypeParameter = {name: Str, constraint: SignatureType?, fallback: SignatureType?}
+
+## Declaration-file type aliases keep the full right-hand type.
+export type AliasDeclaration = {exported: Bool, type_parameters: List[TypeParameter], target: SignatureType}
 
 ## A parameter in an ambient function declaration.
 export type Parameter = {name: Str, optional: Bool, target: SignatureType}
 
 ## Function declarations retain source order for type parameters and arguments.
-export type Signature = {exported: Bool, type_parameters: List[Str], parameters: List[Parameter], result: SignatureType}
+export type Signature = {exported: Bool, type_parameters: List[TypeParameter], parameters: List[Parameter], result: SignatureType}
 
 ## Ambient fields may omit their type. Methods retain their call signature.
 export enum ClassMemberKind { Field(SignatureType?), Method(Signature) }
@@ -36,7 +51,7 @@ export enum ClassMemberKind { Field(SignatureType?), Method(Signature) }
 export type ClassMember = {name: Str, private: Bool, static: Bool, kind: ClassMemberKind}
 
 ## Ambient class syntax retains ordered members, generic parameters and a named base.
-export type ClassDeclaration = {exported: Bool, type_parameters: List[Str], base: TypeRef?, members: List[ClassMember]}
+export type ClassDeclaration = {exported: Bool, type_parameters: List[TypeParameter], base: TypeRef?, members: List[ClassMember]}
 
 ## Interface members in declaration order and the visibility of their containing type.
 export type Shape = {properties: List[Property], exported: Bool}
@@ -78,7 +93,7 @@ export type Iteration = {binding: VariableKind, name: Str, iterable: Str}
 export enum BodyStatement { MethodCall(Str, Str), ForOf(Iteration, List[BodyStatement]) }
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, ExportString(Span), ExportLet(Int), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke, IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals }
+export enum Kind { Identity, Import(Span), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, ExportString(Span), ExportLet(Int), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke, IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }
