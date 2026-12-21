@@ -588,16 +588,16 @@ let tuples = declaration_file("type T = readonly [first: A, next?: B, ...rest: K
 assert tuples.diagnostics.is_empty()
 if let .TypeAlias(alias) = tuples.statements[0].kind {
   assert alias.target == .ReadonlyType(.TupleType([
-    model.TupleElement(label: "first", marker: .FixedElement, target: left),
-    model.TupleElement(label: "next", marker: .OptionalElement, target: right),
-    model.TupleElement(label: "rest", marker: .RestElement, target: .ArrayType(key)),
+    model.TupleElement("first", .FixedElement, left),
+    model.TupleElement("next", .OptionalElement, right),
+    model.TupleElement("rest", .RestElement, .ArrayType(key)),
   ]))
 } else { exit 1 }
 if let .TypeAlias(alias) = tuples.statements[1].kind {
   assert alias.target == .TupleType([
-    model.TupleElement(label: null, marker: .FixedElement, target: left),
-    model.TupleElement(label: null, marker: .OptionalElement, target: right),
-    model.TupleElement(label: null, marker: .RestElement, target: .ArrayType(key)),
+    model.TupleElement(null, .FixedElement, left),
+    model.TupleElement(null, .OptionalElement, right),
+    model.TupleElement(null, .RestElement, .ArrayType(key)),
   ])
 } else { exit 1 }
 if let .TypeAlias(alias) = tuples.statements[2].kind {

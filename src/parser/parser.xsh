@@ -351,7 +351,7 @@ pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
         marker = .RestElement
         s = ellipsis(s)
       }
-      var label: Str? = null
+      var label = null
       if s.kind == .Word {
         let after = scanner.scan(s)
         let optional = after.text == "?" and scanner.scan(after).text == ":"
