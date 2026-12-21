@@ -43,6 +43,7 @@ pure procedure_body(statements: List[model.BodyStatement]) -> Str {
 
 pure expression_names(value: model.ValueExpression) -> List[Str] {
   if let .ReadName(name) = value { return [name] }
+  if let .AsExpression(inner, _) = value { return expression_names(inner) }
   if let .Shorthand(name) = value { return [name] }
   if let .Negate(input) = value { return expression_names(input) }
   if let .TypeOfValue(input) = value { return expression_names(input) }
@@ -104,18 +105,21 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
       for ref in block_names(body) {
         if ref not in locals { references = references.add(ref) }
       }
-    } else if let .LocalArrow(parameters, body) = stmt.kind {
+    } else if let .ArrowLet(arrow) = stmt.kind {
       found = true
-      let locals = [p.name for p in parameters]
-      if let .MemberCall(receiver, _, arguments) = body {
-        for ref in [receiver, @arguments] {
-          if ref not in locals { references = references.add(ref) }
-        }
-      } else if let .ArrowBlock(actions) = body {
-        for ref in block_names(actions) {
-          if ref not in locals { references = references.add(ref) }
-        }
+      let locals = [p.name for p in arrow.parameters]
+      let names = match arrow.body {
+        model.Concise(value) => expression_names(value)
+        model.ArrowBlock(actions) => block_names(actions)
       }
+      for ref in names {
+        if ref not in locals { references = references.add(ref) }
+      }
+    } else if let .ExportConstruction(path, _) = stmt.kind {
+      guard let root = path.get(0) else { return Err(Unsupported) }
+      references = references.add(root)
+    } else if stmt.kind is .AmbientInterface(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) {
+      continue
     } else if ! (stmt.kind is .TypeAlias(_) or stmt.kind is .Overload(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
       mixed = true
     }
@@ -125,18 +129,20 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
   Ok(references)
 }
 
-pure arrow_code(name: Str, parameters: List[model.Parameter], body: model.ArrowBody) -> Result[Str, Failure] {
-  let inputs = [p.name for p in parameters]
-  let code = f"let {name} = (" + inputs.join(", ") + ") => "
-  if let .MemberCall(receiver, member, arguments) = body {
-    return Ok(code + f"{receiver}.{member}(" + arguments.join(", ") + ");")
+pure arrow_code(name: Str, arrow: model.ArrowDeclaration) -> Result[Str, Failure] {
+  let inputs = [p.name for p in arrow.parameters]
+  let prefix = if arrow.exported { "export " } else { "" }
+  let code = prefix + f"let {name} = (" + inputs.join(", ") + ") => "
+  let body = match arrow.body {
+    model.Concise(value) => expression_code(value)
+    model.ArrowBlock(statements) => block_code(statements)
   }
-  if let .ArrowBlock(statements) = body { return Ok(code + block_code(statements)? + ";") }
-  Err(Unsupported)
+  Ok(code + body? + ";")
 }
 
 pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .ReadName(name) = value { return Ok(name) }
+  if let .AsExpression(inner, _) = value { return expression_code(inner) }
   if let .Negate(input) = value { return Ok("!" + expression_code(input)?) }
   if let .TypeOfValue(input) = value { return Ok("typeof " + expression_code(input)?) }
   if let .Scalar(literal) = value {
@@ -267,8 +273,8 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       var prefix = "export "
       if linked { prefix = "" }
       code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
-    } else if let .LocalArrow(parameters, body) = stmt.kind {
-      code = arrow_code(name, parameters, body)?
+    } else if let .ArrowLet(arrow) = stmt.kind {
+      code = arrow_code(name, arrow)?
     } else if let .Implementation(parameters, _, body) = stmt.kind {
       code = f"export function {name}(" + [p.name for p in parameters].join(", ") + ") " + block_code(body)?
     } else if let .ExportFunction(signature, body) = stmt.kind {
