@@ -9,6 +9,9 @@ type Lines = {lines: List[Str], segments: List[Str]}
 
 enum Hoist { Whole, Member, Entry }
 
+## What a bundle gives one of its modules: the name its default export expression is bound to, and the specifier each import of a file outside the bundle is written with.
+export type Slots = {default_name: Str, outside: Map[Str]}
+
 ## Input errors never return a partial script or map.
 export enum Failure { ParseErrors, InvalidSpan, Unsupported }
 
@@ -1110,19 +1113,21 @@ pure local_specifier(specifier: Str) -> Bool {
   specifier.starts_with("./") or specifier.starts_with("../")
 }
 
-pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, locals: List[Str], types: List[Str], imports: Map[Bool], hoist: Hoist) -> Result[Str, Failure] {
+pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, locals: List[Str], types: List[Str], imports: Map[Bool], hoist: Hoist, slots: Slots) -> Result[Str, Failure] {
   let real = [stmt for stmt in members if !(stmt.kind is .TypeOnly(_))]
   return Ok("") when real.is_empty()
   let head = real[0]
   let quote = if head.single_quoted { "'" } else { "\"" }
-  let target = " from " + quote + emitted_specifier(head.specifier, head.attributes) + quote + head.attributes + ";"
+  let outer = head.specifier in slots.outside
+  let written = if outer { slots.outside[head.specifier] } else { emitted_specifier(head.specifier, head.attributes) }
+  let target = " from " + quote + written + quote + head.attributes + ";"
   if hoist != .Whole {
     return Ok("") when head.kind == .LocalExport
-    if local_specifier(head.specifier) {
+    if local_specifier(head.specifier) and !outer {
       return Err(Unsupported) when head.attributes != ""
       return Ok("")
     }
-    return Err(Unsupported) when hoist == .Member and (head.kind == .ExportAll or head.kind == .Reexport)
+    return Err(Unsupported) when (hoist == .Member or outer) and (head.kind == .ExportAll or head.kind == .Reexport)
   }
   if head.kind == .ExportAll {
     return Err(Unsupported) when linked
@@ -1158,16 +1163,25 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
 
 ## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax. The imports map holds what the project proves about an imported name or, as "export " and the exported name, a re-export from another module: a value (true) is kept and a type (false) is dropped with its import. A name without a proof still fails a re-export of an import closed.
 export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}) -> Result[Output, Failure] {
-  let emitted = emit_lines(file, linked, imports, .Whole)?
+  let emitted = emit_lines(file, linked, imports, .Whole, Slots("", {}))?
   Ok(Output(code: emitted.lines.join("\n"), mappings: emitted.segments.join(";")))
 }
 
-## The statements of a module for a bundle, in source order: an import of a package stays a line of its own, and an export of the entry stays as written.
-export pure emit_hoisted(file: model.Parsed, imports: Map[Bool], entry: Bool) -> Result[List[Str], Failure] {
-  Ok(emit_lines(file, false, imports, if entry { .Entry } else { .Member })?.lines)
+## Whether a default export expression is an anonymous function, arrow or class, which takes the name default and would take another from a binding.
+export pure anonymous_definition(expression: model.ValueExpression) -> Bool {
+  return true when expression is .FunctionExpression(_) or expression is .ClassExpression(_, _)
+  if let .ParenthesizedValue(inner) = expression { return anonymous_definition(inner) }
+  if let .AsExpression(inner, _) = expression { return anonymous_definition(inner) }
+  if let .NonNull(inner) = expression { return anonymous_definition(inner) }
+  false
 }
 
-pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoist) -> Result[Lines, Failure] {
+## The statements of a module for a bundle, in source order: an import of a package or of a file in slots.outside stays a line of its own, and an export of the entry stays as written. In another module a default export is named, or its expression is bound to slots.default_name, and an import of a name that the bundle binds is dropped.
+export pure emit_hoisted(file: model.Parsed, imports: Map[Bool], entry: Bool, slots: Slots) -> Result[List[Str], Failure] {
+  Ok(emit_lines(file, false, imports, if entry { .Entry } else { .Member }, slots)?.lines)
+}
+
+pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoist, slots: Slots) -> Result[Lines, Failure] {
   var lines = []
   var segments = []
   var previous = locations.origin
@@ -1226,7 +1240,7 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
     let {name, value, specifier: spec, ..} = stmt
     var code = ""
     if clause_kind(stmt.kind) {
-      code = clause_code(members, linked, uses, locals, types, imports, hoist)?
+      code = clause_code(members, linked, uses, locals, types, imports, hoist, slots)?
       continue when code == ""
     } else if stmt.kind == .Identity {
       var prefix = "export "
@@ -1246,7 +1260,13 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
     } else if let .ExportDefault(expression) = stmt.kind {
       return Err(Unsupported) when linked
       if let .ReadName(local) = expression { return Err(Unsupported) when local not in locals and !(imports.get(local) ?? false) }
-      code = "export default " + expression_code(expression)? + ";"
+      if hoist == .Member {
+        continue when expression is .ReadName(_) and slots.default_name == ""
+        return Err(Unsupported) when slots.default_name == "" or anonymous_definition(expression)
+        code = f"const {slots.default_name} = " + expression_code(expression)? + ";"
+      } else {
+        code = "export default " + expression_code(expression)? + ";"
+      }
     } else if let .ExportFunction(signature, body) = stmt.kind {
       code = function_code(name, signature, body)?
     } else if let .ExportLet(number) = stmt.kind {
@@ -1275,12 +1295,12 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
       continue
     } else if stmt.kind == .SideEffectImport {
       return Err(Unsupported) when linked
-      if hoist != .Whole and local_specifier(spec) {
+      if hoist != .Whole and local_specifier(spec) and spec not in slots.outside {
         return Err(Unsupported) when stmt.attributes != ""
         continue
       }
       let quote = if stmt.single_quoted { "'" } else { "\"" }
-      code = "import " + quote + spec + quote + stmt.attributes + ";"
+      code = "import " + quote + (if spec in slots.outside { slots.outside[spec] } else { spec }) + quote + stmt.attributes + ";"
     } else if stmt.kind is .Constant(_) {
       let expression = if spec == "" { value } else { f"{spec}({value})" }
       code = f"const {name} = {expression};"
@@ -1293,8 +1313,12 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
     }
 
     if hoist == .Member and !clause_kind(stmt.kind) {
-      return Err(Unsupported) when code.starts_with("export default ")
-      if code.starts_with("export ") { code = code.byte_slice(7, code.byte_len() - 7) }
+      if code.starts_with("export default ") {
+        return Err(Unsupported) when stmt.name == ""
+        code = code.byte_slice(15, code.byte_len() - 15)
+      } else if code.starts_with("export ") {
+        code = code.byte_slice(7, code.byte_len() - 7)
+      }
     }
     guard let point = locations.locate(file.source.text, stmt.span, previous) else { return Err(InvalidSpan) }
     lines += [code]

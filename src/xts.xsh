@@ -57,7 +57,12 @@ if (args.len() == 4 or (args.len() == 5 and args[1] == "--iife")) and args[0] ==
   let root = fp"{args[1 + shift]}"
   let _ = source_files(root, [args[2 + shift]])?
   let format: linking.Format = if shift == 1 { .Iife } else { .Esm }
-  let outcome = library.bundle(library.reachable(root, args[2 + shift])?, args[2 + shift], format)
+  var base = ""
+  if let Ok(below) = fp"{args[3 + shift]}".parent().strip_prefix(root) {
+    let depth = [".." for part in f"{below}".split("/") if part != "."]
+    base = if depth.is_empty() { "./" } else { depth.join("/") + "/" }
+  }
+  let outcome = library.bundle(library.reachable(root, args[2 + shift])?, args[2 + shift], format, base)
   report(outcome)
   let written = library.write_bundle(fp"{args[3 + shift]}", outcome)?
   print $written

@@ -4,8 +4,8 @@ use src.core.model
 ## Absent means the module does not declare the name, and Unknown means the sources do not decide it.
 export enum Meaning { Value, Type, Unknown, Absent }
 
-## The parsed sources by file name. A relative specifier that names no source, or one the module resolver would decide differently, is not resolved.
-export type Project = {sources: Map[model.Parsed]}
+## The parsed sources by file name, and the project-relative names of files that are not sources (outside), such as generated modules. A relative specifier that names no source, or one the module resolver would decide differently, is not resolved.
+export type Project = {sources: Map[model.Parsed], outside: Map[Str] = {}}
 
 const depth_limit = 8
 
@@ -36,8 +36,8 @@ pure type_name(stmt: model.Statement, name: Str) -> Bool {
   stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .GenericInterface(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .TypeAlias(_)
 }
 
-## The project-relative .ts name that a relative specifier written in importer names, or an empty name for a package specifier, a path above the project root or a declaration file.
-export pure path_of(importer: Str, specifier: Str) -> Str {
+## The project-relative path a relative specifier written in importer names as written, or an empty name for a package specifier or a path above the project root.
+export pure literal_of(importer: Str, specifier: Str) -> Str {
   return "" unless specifier.starts_with("./") or specifier.starts_with("../")
   let folders = importer.split("/")
   var parts = folders[..folders.len() - 1]
@@ -50,14 +50,26 @@ export pure path_of(importer: Str, specifier: Str) -> Str {
       parts += [piece]
     }
   }
-  var path = parts.join("/")
-  return "" when path.ends_with(".d.ts")
+  parts.join("/")
+}
+
+## The project-relative .ts name that a relative specifier written in importer names, or an empty name for a package specifier, a path above the project root or a declaration file.
+export pure path_of(importer: Str, specifier: Str) -> Str {
+  var path = literal_of(importer, specifier)
+  return "" when path == "" or path.ends_with(".d.ts")
   if path.ends_with(".js") {
     path = path.byte_slice(0, path.byte_len() - 3) + ".ts"
   } else if !path.ends_with(".ts") {
     path += ".ts"
   }
   path
+}
+
+## The project-relative name of the file outside the sources that a relative specifier written in importer names, or an empty name when it names a source or no file.
+export pure external_of(project: Project, importer: Str, specifier: Str) -> Str {
+  let literal = literal_of(importer, specifier)
+  return "" when literal == "" or literal not in project.outside or path_of(importer, specifier) in project.sources
+  literal
 }
 
 pure resolved(project: Project, importer: Str, specifier: Str) -> Str {
