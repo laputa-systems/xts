@@ -127,6 +127,26 @@ pure function_names(function: model.FunctionValue) -> List[Str] {
   [name for name in referenced if name not in bound]
 }
 
+pure class_names(declaration: model.ClassImplementation) -> List[Str] {
+  collect {
+    if let base = declaration.base { yield @expression_names(base) }
+    for element in declaration.elements {
+      if let .ComputedName(key) = element.name { yield @expression_names(key) }
+      if let .InitializedField(initial) = element.kind {
+        if let value = initial { yield @expression_names(value) }
+      } else if let .InstanceMethod(function) = element.kind {
+        yield @function_names(function)
+      } else if let .GetAccessor(function) = element.kind {
+        yield @function_names(function)
+      } else if let .SetAccessor(function) = element.kind {
+        yield @function_names(function)
+      } else if let .ConstructorBody(function) = element.kind {
+        yield @function_names(function)
+      }
+    }
+  }
+}
+
 pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
   let declared = collect {
     for statement in body {
@@ -259,6 +279,9 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
       for ref in block_names(implementation.body) {
         if ref not in locals { references = references.add(ref) }
       }
+    } else if let .ClassDeclared(declaration) = stmt.kind {
+      found = true
+      for ref in class_names(declaration) { references = references.add(ref) }
     } else if let .ArrowLet(arrow) = stmt.kind {
       found = true
       let locals = [p.name for p in arrow.parameters]
@@ -522,6 +545,40 @@ pure function_code_value(function: model.FunctionValue) -> Result[Str, Failure] 
   Err(Unsupported)
 }
 
+pure method_tail(function: model.FunctionValue) -> Result[Str, Failure] {
+  let parameters = binding_parameter_code(function.parameters)?
+  if let .ArrowBlock(statements) = function.body { return Ok(f"({parameters}) " + block_code(statements)?) }
+  Err(Unsupported)
+}
+
+pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
+  var label = ""
+  if let .WrittenName(text) = element.name {
+    label = text
+  } else if let .ComputedName(key) = element.name {
+    label = "[" + expression_code(key)? + "]"
+  }
+  let prefix = if element.static { "static " } else { "" }
+  if let .InitializedField(initial) = element.kind {
+    if let value = initial { return Ok(prefix + label + " = " + expression_code(value)? + "; ") }
+    return Ok(prefix + label + "; ")
+  }
+  if let .InstanceMethod(function) = element.kind { return Ok(prefix + label + method_tail(function)? + " ") }
+  if let .GetAccessor(function) = element.kind { return Ok(prefix + "get " + label + method_tail(function)? + " ") }
+  if let .SetAccessor(function) = element.kind { return Ok(prefix + "set " + label + method_tail(function)? + " ") }
+  if let .ConstructorBody(function) = element.kind { return Ok(label + method_tail(function)? + " ") }
+  Err(Unsupported)
+}
+
+pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str, Failure] {
+  var code = if declaration.default_export { "export default class" } else if declaration.exported { "export class" } else { "class" }
+  if name != "" { code += " " + name }
+  if let base = declaration.base { code += " extends " + expression_code(base)? }
+  code += " { "
+  for element in declaration.elements { code += element_code(element)? }
+  Ok(code + "}")
+}
+
 pure block_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
   Ok("{ " + statements_code(body)? + "}")
 }
@@ -713,6 +770,8 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
     } else if let .Implementation(implementation) = stmt.kind {
       let prefix = if implementation.default_export { "export default " } else { "export " }
       code = prefix + f"function {name}(" + parameter_code(implementation.parameters) + ") " + block_code(implementation.body)?
+    } else if let .ClassDeclared(declaration) = stmt.kind {
+      code = class_code(name, declaration)?
     } else if let .ExportFunction(signature, body) = stmt.kind {
       code = function_code(name, signature, body)?
     } else if let .ExportLet(number) = stmt.kind {

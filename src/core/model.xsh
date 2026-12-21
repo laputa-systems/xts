@@ -259,6 +259,24 @@ export enum FunctionStatement {
   Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]),
 }
 
+## A class element name is the member's written spelling (an identifier, a quoted string or a number) or a computed expression.
+export enum ElementName { WrittenName(Str), ComputedName(ValueExpression) }
+
+## A field keeps its optional initializer. A method, accessor or constructor shares the function body representation.
+export enum ElementKind { InitializedField(ValueExpression?), InstanceMethod(FunctionValue), GetAccessor(FunctionValue), SetAccessor(FunctionValue), ConstructorBody(FunctionValue) }
+
+## Type annotations, modifiers other than static, and overload signatures are erased, so an element keeps only what JavaScript runs.
+export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind}
+
+## A source class declaration. The name is empty only for an anonymous default export.
+export type ClassImplementation = {
+  exported: Bool,
+  default_export: Bool,
+  type_parameters: List[TypeParameter],
+  base: ValueExpression?,
+  elements: List[ClassElement],
+}
+
 ## A named function with a block body may be the module's default export.
 export type FunctionImplementation = {
   default_export: Bool,
@@ -284,7 +302,7 @@ export type ArrowDeclaration = {
 }
 
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import(ImportSite), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger(Span), ExportString(Span), ExportLet(Int), ArrowLet(ArrowDeclaration), ExportConstruction(List[Str], List[SignatureType]), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke(Int?), IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration), TemplateInterface(InterfaceTemplate), ExportFunction(Signature, FunctionBody), Overload(Signature), Implementation(FunctionImplementation) }
+export enum Kind { Identity, Import(ImportSite), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger(Span), ExportString(Span), ExportLet(Int), ArrowLet(ArrowDeclaration), ExportConstruction(List[Str], List[SignatureType]), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke(Int?), IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration), TemplateInterface(InterfaceTemplate), ExportFunction(Signature, FunctionBody), Overload(Signature), Implementation(FunctionImplementation), ClassDeclared(ClassImplementation) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }
