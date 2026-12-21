@@ -1286,6 +1286,8 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
     s = arrow.cursor
   } else if bodiless and s.text != "{" {
     absent = true
+  } else if form == .MethodForm and super_kind != super_object_member and s.text != "{" {
+    s = if (s.text == "}" or s.kind == .End or s.newline) and s.text != ";" { fail_span(s, s.previous_end - 1, s.previous_end, "TS1005", "'{' expected.") } else { fail_token(s, "TS1005", "'{' expected.") }
   } else {
     let block = function_block(s, depth + 1, names)
     body = .ArrowBlock(block.statements)
@@ -2444,7 +2446,7 @@ pure modifies_member(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text in member_modifiers
   let after = scanner.scan(state)
   return false when after.kind == .End or after.text in ["(", "=", ";", ":", "?", "!", "}", "<", ","]
-  return false when after.newline and state.text in ["get", "set", "async", "accessor", "abstract"]
+  return false when after.newline and state.text not in ["static", "get", "set"]
   true
 }
 
@@ -2606,7 +2608,10 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       if overriding and heritage.base == null and name != "" {
         s = postpone(s, at.start, at.end, "TS4112", f"This member cannot have an 'override' modifier because its containing class '{name}' does not extend another class.")
       }
+      if written == "constructor" and s.text not in ["(", "<"] { s = fail_token(s, "TS1005", "'(' expected.") }
+      var optional = false
       if s.text == "?" {
+        optional = true
         s = expect(s, "?")
       } else if s.text == "!" {
         s = expect(s, "!")
@@ -2619,7 +2624,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           s = postpone(s, at.start, at.end, "TS1341", "Class constructor may not be an accessor.")
         }
         let mark = s.deferred.len()
-        let method = function_value(s, .MethodForm, written, depth + 1, super_kind: if building { constructor_kind } else { member_kind }, bodiless: true)
+        let method = function_value(s, .MethodForm, written, depth + 1, super_kind: if building { constructor_kind } else { member_kind }, bodiless: accessor == 0)
         s = method.cursor
         if building and constructor_kind == super_derived_constructor and !method.bodiless and !method.calls_super {
           s = postpone_at(s, mark, at.start, at.end, "TS2377", "Constructors for derived classes must contain a 'super' call.")
@@ -2631,7 +2636,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         }
         let tracked = written != "" and accessor == 0
         let overload = method.bodiless
-        if pending != "" and !(overload and tracked and written == pending and is_static == pending_static) {
+        let optional_signature = overload and optional
+        if pending != "" and !optional_signature and !(overload and tracked and written == pending and is_static == pending_static) {
           if !overload and tracked and written == pending {
             if is_static != pending_static {
               s = postpone(s, at.start, at.end, if pending_static { "TS2387" } else { "TS2388" }, if pending_static { "Function overload must be static." } else { "Function overload must not be static." })
@@ -2643,7 +2649,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           }
           pending = ""
         }
-        if overload and tracked and pending == "" {
+        if overload and tracked and !optional_signature and pending == "" {
           pending = written
           pending_static = is_static
           pending_start = at.start
@@ -2662,7 +2668,10 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value))
         }
       } else {
-        if accessor != 0 { s = reject(s, false) }
+        if accessor != 0 { s = fail_token(s, "TS1005", "'(' expected.") }
+        if written in ["'constructor'", "\"constructor\""] {
+          s = postpone(s, at.start, at.end, "TS18006", "Classes may not have a field named 'constructor'.")
+        }
         if pending != "" {
           s = postpone(s, pending_start, pending_end, "TS2391", "Function implementation is missing or not immediately following the declaration.")
           pending = ""

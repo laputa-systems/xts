@@ -65,6 +65,28 @@ for row in [
   Print(source: "class A { static() { } get() { } set() { } async() { } readonly = 1; declare = 2; static static() { } }", code: "class A { static() { } get() { } set() { } async() { } readonly = 1; declare = 2; static static() { } }"),
   Print(source: "class A extends a.b { } class B extends (C) { } class D extends f() { }", code: "class A extends a.b { }\nclass B extends (C) { }\nclass D extends f() { }"),
   Print(source: "class A { ;; x = 1;; }", code: "class A { x = 1; }"),
+  Print(source: "class A { get\n foo() { return 1 } }", code: "class A { get foo() { return 1; } }"),
+  Print(source: "class A { set\n x(v) { } }", code: "class A { set x(v) { } }"),
+  Print(source: "class A { static\n get\n x() { return 1 } }", code: "class A { static get x() { return 1; } }"),
+  Print(source: "class A { static\n x }", code: "class A { static x; }"),
+  Print(source: "class A { declare\n x: number }", code: "class A { declare; x; }"),
+  Print(source: "class A { public\n x }", code: "class A { public; x; }"),
+  Print(source: "class A { readonly\n x }", code: "class A { readonly; x; }"),
+  Print(source: "class A { override\n x }", code: "class A { override; x; }"),
+  Print(source: "class A { private\n x = 1 }", code: "class A { private; x = 1; }"),
+  Print(source: "class A { protected\n m() { } }", code: "class A { protected; m() { } }"),
+  Print(source: "class A { async\n m() { } }", code: "class A { async; m() { } }"),
+  Print(source: "class A { abstract\n x }", code: "class A { abstract; x; }"),
+  Print(source: "class A { accessor\n x }", code: "class A { accessor; x; }"),
+  Print(source: "class A { set\n }", code: "class A { set; }"),
+  Print(source: "class A { static\n }", code: "class A { static; }"),
+  Print(source: "class A { m?(): void; }", code: "class A { }"),
+  Print(source: "class A { static m?(): void; }", code: "class A { }"),
+  Print(source: "class A { m?(): void; m?() { } }", code: "class A { m() { } }"),
+  Print(source: "class A { m?(): void; n() { } }", code: "class A { n() { } }"),
+  Print(source: "class A { m?() { } }", code: "class A { m() { } }"),
+  Print(source: "class A { m?(): void; m?(a: number): void; }", code: "class A { }"),
+  Print(source: "class A { ['constructor'] = 1 }", code: "class A { ['constructor'] = 1; }"),
   Print(source: "class A extends B { static x = 1; static y = A.x + 1; static override z = 2 }", code: "class A extends B { static x = 1; static y = A.x + 1; static z = 2; }"),
 ] {
   assert emitted(row.source) == row.code, row.source
@@ -122,6 +144,45 @@ for row in [
   let failure = first_error(row.source)
   let want = if row.code in syntax_codes { model.Syntax } else { model.Semantic }
   assert failure.code == row.code and failure.category == want and failure.span.start == row.column - 1, row.source
+}
+
+## A modifier word at a line end is a member name, except static, get and set, which continue onto the next line, and a missing accessor body or a field named constructor is reported where tsc reports it.
+type Located = {source: Str, code: Str, line: Int, column: Int}
+pure offset(source: Str, line: Int, column: Int) -> Int {
+  var total = column - 1
+  let rows = source.split("\n")
+  for index in range(line - 1) { total += rows[index].byte_len() + 1 }
+  total
+}
+
+for row in [
+  Located(source: "class A { get;\n set\n static\n}", code: "TS1005", line: 4, column: 1),
+  Located(source: "class A { get\n x }", code: "TS1005", line: 2, column: 4),
+  Located(source: "class A { get\n static\n x() {} }", code: "TS1005", line: 3, column: 2),
+  Located(source: "class A { get x(): number; }", code: "TS1005", line: 1, column: 26),
+  Located(source: "class A { set x(v: number); }", code: "TS1005", line: 1, column: 27),
+  Located(source: "class A { static get x(): number; static set x(v: number); }", code: "TS1005", line: 1, column: 33),
+  Located(source: "class A { get x(): number }", code: "TS1005", line: 1, column: 25),
+  Located(source: "class A { get x() }", code: "TS1005", line: 1, column: 17),
+  Located(source: "class A { get x(): number\n  y = 1 }", code: "TS1005", line: 1, column: 25),
+  Located(source: "class A {\n  get x(): number\n}", code: "TS1005", line: 2, column: 17),
+  Located(source: "class A { get x(): number\n; }", code: "TS1005", line: 2, column: 1),
+  Located(source: "class A { get x(): number y }", code: "TS1005", line: 1, column: 27),
+  Located(source: "class A { constructor = 1 }", code: "TS1005", line: 1, column: 23),
+  Located(source: "class A { static constructor = 1 }", code: "TS1005", line: 1, column: 30),
+  Located(source: "class A { readonly constructor = 1 }", code: "TS1005", line: 1, column: 32),
+  Located(source: "class A { constructor; }", code: "TS1005", line: 1, column: 22),
+  Located(source: "class A { constructor: number; }", code: "TS1005", line: 1, column: 22),
+  Located(source: "class A { constructor?: number }", code: "TS1005", line: 1, column: 22),
+  Located(source: "class A { 'constructor' = 1 }", code: "TS18006", line: 1, column: 11),
+  Located(source: "class A { \"constructor\" = 1 }", code: "TS18006", line: 1, column: 11),
+  Located(source: "class A { 'constructor': number }", code: "TS18006", line: 1, column: 11),
+  Located(source: "class A { static 'constructor' = 1 }", code: "TS18006", line: 1, column: 18),
+] {
+  let failure = first_error(row.source)
+  let want = if row.code in syntax_codes { model.Syntax } else { model.Semantic }
+  assert failure.code == row.code and failure.category == want, row.source
+  assert failure.span.start == offset(row.source, row.line, row.column), row.source
 }
 
 ## A missing closing brace is reported where the file ends.
