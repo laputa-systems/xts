@@ -413,6 +413,8 @@ pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = fal
       s = part.cursor
       yield part.target
       break when s.text != operator
+      # Leave && and || to the expression enclosing an assertion.
+      break when s.source.text.byte_at(s.end) == operator.byte_at(0)
       s = expect(s, operator)
     }
   }
@@ -796,29 +798,50 @@ pure function_body(state: scanner.Cursor, signature: model.Signature) -> ParsedF
   ParsedFunction(cursor: s, body: model.FunctionBody(actions:, returned:, assertion:))
 }
 
-type LocalArrow = {cursor: scanner.Cursor, body: model.ArrowBody}
+type ParsedArrow = {cursor: scanner.Cursor, declaration: model.ArrowDeclaration}
 
-pure arrow_body(state: scanner.Cursor) -> LocalArrow {
-  var s = expect(state, "=")
-  if state.newline or s.start != s.previous_end { s = reject(s, false) }
-  s = expect(s, ">")
-  if s.text != "{" {
-    let receiver = s.text
-    s = expect(name_token(s), ".")
-    let member = s.text
-    s = expect(name_token(s), "(")
-    let arguments = collect {
-      while s.diagnostics.is_empty() and s.text != ")" {
-        yield s.text
-        s = name_token(s)
-        break when s.text != ","
-        s = expect(s, ",")
+pure arrow_initializer(state: scanner.Cursor, exported: Bool, target: model.SignatureType?) -> ParsedArrow {
+  var s = expect(state, "(")
+  var names = []
+  let parameters = collect {
+    while s.diagnostics.is_empty() and s.text != ")" {
+      let name = s.text
+      if name in ["eval", "arguments"] or name in names { s = reject(s, false); break }
+      names += [name]
+      s = name_token(s)
+      var annotation: model.SignatureType? = null
+      if s.text == ":" {
+        let input = signature_type(expect(s, ":"), 0)
+        annotation = input.target
+        s = input.cursor
       }
+      yield model.ArrowParameter(name, annotation)
+      break when s.text != ","
+      s = expect(s, ",")
     }
-    return LocalArrow(expect(s, ")"), .MemberCall(receiver, member, arguments))
   }
-  let body = function_block(s, 0)
-  LocalArrow(expect(body.cursor, "}"), .ArrowBlock(body.statements))
+  s = expect(s, ")")
+  var result: model.SignatureType? = null
+  if s.text == ":" {
+    let output = signature_type(expect(s, ":"), 0)
+    result = output.target
+    s = output.cursor
+  }
+  if s.newline { s = reject(s, false) }
+  s = expect(s, "=")
+  if s.start != s.previous_end { s = reject(s, false) }
+  s = expect(s, ">")
+  var body = model.ArrowBlock([])
+  if s.text == "{" {
+    let block = function_block(s, 0)
+    body = .ArrowBlock(block.statements)
+    s = expect(block.cursor, "}")
+  } else {
+    let concise = expression(s)
+    body = .Concise(concise.value)
+    s = concise.cursor
+  }
+  ParsedArrow(cursor: s, declaration: model.ArrowDeclaration(exported:, target:, parameters:, result:, body:))
 }
 
 pure return_type(state: scanner.Cursor) -> ParsedType {
@@ -927,6 +950,16 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0) -> ParsedValue {
   }
   var level = depth
   while s.diagnostics.is_empty() {
+    if s.text == "as" and !s.newline {
+      # tsrs parse_binary_expression_rest gives as the same precedence as instanceof.
+      break when minimum >= precedence(.InstanceOf)
+      level += 1
+      let assertion = signature_type(expect(s, "as"), level)
+      value = .AsExpression(value, assertion.target)
+      s = assertion.cursor
+      continue
+    }
+    if value is .AsExpression(_, _) and s.text in [".", "(", "["] { s = reject(s, false); break }
     if s.text == "." {
       if level >= 48 or state.kind == .Integer { s = reject(s, false); break }
       s = expect(s, ".")
@@ -1132,30 +1165,27 @@ export pure parse(source: model.Source) -> model.Parsed {
       let target = signature_type(expect(generic.cursor, "="), 0)
       kind = .TypeAlias(model.AliasDeclaration(exporting, generic.parameters, target.target))
       s = target.cursor
-    } else if !exporting and s.text == "let" and !source.name.ends_with(".d.ts") {
-      s = expect(s, "let")
-      name = s.text
-      if name in ["eval", "arguments"] { s = reject(s, false); break }
-      let inputs = parameter_list(expect(name_token(s), "="), 0)
-      s = inputs.cursor
-      var names = []
-      for parameter in inputs.parameters {
-        if parameter.kind != .RequiredParameter or parameter.name in ["eval", "arguments"] or parameter.name in names {
-          s = reject(s, false)
-          break
-        }
-        names += [parameter.name]
-      }
-      let arrow = arrow_body(s)
-      kind = .LocalArrow(inputs.parameters, arrow.body)
-      s = arrow.cursor
-    } else if exporting and s.text == "let" {
+    } else if s.text == "let" and !source.name.ends_with(".d.ts") {
       s = expect(s, "let")
       name = s.text
       let escaped = s.end - s.start != name.byte_len()
-      s = expect(name_token(s), "=")
-      if s.text == "new" {
-        if escaped or name in ["arguments", "eval"] or source.name.ends_with(".d.ts") { s = reject(s, false); break }
+      s = name_token(s)
+      var target: model.SignatureType? = null
+      if s.text == ":" {
+        let annotation_type = signature_type(expect(s, ":"), 0)
+        target = annotation_type.target
+        s = annotation_type.cursor
+      }
+      s = expect(s, "=")
+      if s.text == "(" {
+        if name in ["eval", "arguments"] { s = reject(s, false); break }
+        let arrow = arrow_initializer(s, exporting, target)
+        kind = .ArrowLet(arrow.declaration)
+        s = arrow.cursor
+      } else if !exporting or target != null {
+        s = reject(s, false)
+      } else if s.text == "new" {
+        if escaped or name in ["arguments", "eval"] { s = reject(s, false); break }
         s = expect(s, "new")
         if s.kind != .Word or !identifier(s.text) or s.end - s.start != s.text.byte_len() { s = reject(s, false); break }
         let constructor = primary_type(s, 0)

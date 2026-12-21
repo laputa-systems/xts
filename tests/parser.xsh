@@ -21,18 +21,74 @@ pure declaration_file(text: Str) -> model.Parsed {
 
 let arrows = parse("import { Ops, State } from './ops'\nlet reset = (s: State) => { s.ok = false\ns.n = 0; s.list = [] }\nlet get = (obj: State, k: string | number) =>\n Ops.read(obj, k)")
 assert arrows.diagnostics.is_empty() and arrows.statements.len() == 4
-if let .LocalArrow(inputs, body) = arrows.statements[3].kind {
-  assert inputs[1].target == .UnionType([.NamedType(["string"], []), .NamedType(["number"], [])])
-  assert body == .MemberCall("Ops", "read", ["obj", "k"])
+if let .ArrowLet(arrow) = arrows.statements[3].kind {
+  assert !arrow.exported and arrow.target == null
+  assert arrow.parameters[1].target == .UnionType([.NamedType(["string"], []), .NamedType(["number"], [])])
+  assert arrow.body == .Concise(.Apply(.PropertyAccess(.ReadName("Ops"), "read"), [.ReadName("obj"), .ReadName("k")]))
 } else { exit 1 }
 let arrow_js = printer.emit(arrows, false)?
 assert arrow_js.code == "import { Ops } from \"./ops.js\";\nlet reset = (s) => { s.ok = false; s.n = 0; s.list = []; };\nlet get = (obj, k) => Ops.read(obj, k);"
 assert arrow_js.mappings == "AAAA;AACA;AAEA"
 assert printer.emit(arrows, true) is Err(.Unsupported)
+let annotated = parse("""
+import { cache, Item, Store, Fallback, build } from './lib'
+export let items = new cache.Store<Item>()
+export let get: Store<Item> = (item, key: string): Item => (item[key] || build(item)) as Fallback as Item
+""")
+assert annotated.diagnostics.is_empty()
+if let .ArrowLet(arrow) = annotated.statements[6].kind {
+  let item = model.NamedType(["Item"], [])
+  assert arrow.exported and arrow.target == .NamedType(["Store"], [item]) and arrow.result == item
+  assert arrow.parameters == [model.ArrowParameter("item", null), model.ArrowParameter("key", .NamedType(["string"], []))]
+  if let .Concise(value) = arrow.body {
+    let lookup = model.Indexed(.ReadName("item"), .ReadName("key"))
+    let fallback = model.Apply(.ReadName("build"), [.ReadName("item")])
+    let inner = model.ParenthesizedValue(.Binary(lookup, .LogicalOr, fallback))
+    assert value == .AsExpression(.AsExpression(inner, .NamedType(["Fallback"], [])), item)
+  } else { exit 1 }
+} else { exit 1 }
+assert printer.emit(annotated, false)?.code == """import { cache } from "./lib.js";
+import { build } from "./lib.js";
+export let items = new cache.Store();
+export let get = (item, key) => (item[key] || build(item));"""
+assert printer.emit(annotated, true) is Err(.Unsupported)
+let asserted = parse("export let test = (x: any, y: any) => x as X || y as Y && (x as Value).ok")
+assert printer.emit(asserted, false)?.code == "export let test = (x, y) => x || y && (x).ok;"
+let contextual: Map[Str] = {
+  "main.ts": "export let read: (x: number) => number = (x) => x as number",
+  "tsconfig.json": p"tests/project/tsconfig.json".read_text()?,
+  "ambient.d.ts": "",
+}
+assert program.compile(contextual, .Emit).artifacts[0].output.code == "export let read = (x) => x;"
+for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+  let rejected = program.compile(contextual, operation)
+  assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
+}
+let chained = parse("let read = (a: A) => a.get(1).next()")
+assert printer.emit(chained, false)?.code == "let read = (a) => a.get(1).next();"
+let assertion_precedence = parse("export let eq = (x, y) => x === y as A | B")
+if let .ArrowLet(arrow) = assertion_precedence.statements[0].kind {
+  let target = model.UnionType([.NamedType(["A"], []), .NamedType(["B"], [])])
+  assert arrow.body == .Concise(.Binary(.ReadName("x"), .StrictEqual, .AsExpression(.ReadName("y"), target)))
+} else { exit 1 }
+assert !declaration_file("export let f: F = (x) => x").diagnostics.is_empty()
+for invalid in [
+  "f: = (x) => x", "f: F = (x:) => x", "f = (x, x: T) => x", "f = (arguments) => x",
+  "f = (x): T\n=> x", "f = (x): => x", "f = (x) => x as", "f = (x) => x\nas T",
+  "f = (x) => x as A()", "f = (x) => x as A ||", "f = (x) => x as T &&& x",
+  "f: F = (x) => { return (x as T }", "f = (x) => x as Box<T", "f: F = 1",
+] {
+  let failed = parse("let ok = () => true; export let " + invalid)
+  assert !failed.diagnostics.is_empty() and failed.statements.is_empty(), invalid
+}
+var deep_assertions = "x"
+for _ in range(60) { deep_assertions += " as T" }
+let too_many = parse("export let f = (x) => " + deep_assertions)
+assert too_many.statements.is_empty() and too_many.diagnostics[0].category == .Unsupported
 for invalid in [
   "(a: A) = > a.get()", "(a: A)\n=> a.get()", "(a: A, a: A) => a.get()", "(this: A) => a.get()",
-  "(a: A) => { a.x = [1] }", "(a: A) => { a.x = 1 a.y = false }", "(a: A) => a.get(1)",
-  "(a: A) => { a.x = []; ", "(a: A) => a.get(a).next()",
+  "(a: A) => { a.x = [1] }", "(a: A) => { a.x = 1 a.y = false }", "(a: A) => a.get(1,,)",
+  "(a: A) => { a.x = []; ", "(a: A) => a.get(a).next(",
 ] {
   let rejected = parse("let handler = " + invalid)
   assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty(), invalid
@@ -698,6 +754,16 @@ export function use<T, K extends keyof T>(obj: T, key: K): T {
 """)
 assert printer.emit(generic_calls, false)?.code == "export function use(obj, key) { assert(!isType('undefined', obj), 'missing'); assert(isType('object', obj) || isType('function', obj), 'invalid'); return obj; }"
 let internal = p"tests/external/tinyspy/src/internal.ts".read_text()?
+let state_prefix = parse(internal.split("type ReturnError")[0])
+assert state_prefix.diagnostics.is_empty()
+let state_output = printer.emit(state_prefix, false)?
+assert state_output.code == """import { define } from "./utils.js";
+import { S } from "./constants.js";
+export let spies = new Set();
+let reset = (state) => { state.called = false; state.callCount = 0; state.calls = []; state.results = []; state.resolves = []; state.next = []; };
+let defineState = (spy) => { define(spy, S, { value: { reset: () => reset(spy[S]) } }); return spy[S]; };
+export let getInternalState = (spy) => { return (spy[S] || defineState(spy)); };"""
+assert state_output.mappings == "AAAA;AACA;AAOA;AAEA;AAQA;AAIA"
 let define_state = parse("let defineState =" + internal.split("let defineState =")[1].split("export let getInternalState")[0])
 assert printer.emit(define_state, false)?.code == "let defineState = (spy) => { define(spy, S, { value: { reset: () => reset(spy[S]) } }); return spy[S]; };"
 for invalid_call in ["f(,x)", "f(x,,y)", "f(x", "f(x)[key", "f(x)[]", "f(1).", "f({x:})", "f({x: () = > g(x)})", "f({x: () => {}})", "f(eval(x))"] {
