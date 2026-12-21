@@ -829,6 +829,110 @@ pure arrow_body(state: scanner.Cursor) -> LocalArrow {
   LocalArrow(expect(s, "}"), .Writes(writes))
 }
 
+pure return_type(state: scanner.Cursor) -> ParsedType {
+  let assertion = state.text == "asserts"
+  let parameter = if assertion { expect(state, "asserts") } else { state }
+  return signature_type(state, 0) when assertion and parameter.newline
+  if parameter.kind == .Word and identifier(parameter.text) {
+    let next = name_token(parameter)
+    if next.text == "is" and !next.newline {
+      let target = signature_type(expect(next, "is"), 0)
+      if assertion { return ParsedType(target.cursor, .Assertion(parameter.text, target.target)) }
+      return ParsedType(target.cursor, .TypePredicate(parameter.text, target.target))
+    }
+    return ParsedType(next, .Assertion(parameter.text, null)) when assertion
+  }
+  signature_type(state, 0)
+}
+
+type ParsedValue = {cursor: scanner.Cursor, value: model.ValueExpression}
+
+pure comparison(state: scanner.Cursor) -> ParsedValue {
+  var s = state
+  let operator = s.text
+  if operator in ["!", "typeof"] { s = expect(s, operator) }
+  var value = model.ReadName(s.text)
+  s = name_token(s)
+  if operator == "!" { value = .Negate(value) }
+  if operator == "typeof" { value = .TypeOfValue(value) }
+  if s.text == "instanceof" {
+    s = expect(s, "instanceof")
+    value = .InstanceOf(value, .ReadName(s.text))
+    s = name_token(s)
+  } else if s.text == "=" {
+    let start = s.start
+    s = expect(expect(expect(s, "="), "="), "=")
+    if s.previous_end != start + 3 { s = reject(s, false) }
+    value = .StrictEqual(value, .ReadName(s.text))
+    s = name_token(s)
+  }
+  ParsedValue(s, value)
+}
+
+pure invocation(state: scanner.Cursor) -> ParsedValue {
+  let construct = state.text == "new"
+  var s = if construct { expect(state, "new") } else { state }
+  let receiver = s.text
+  s = name_token(s)
+  var member = ""
+  if !construct {
+    s = expect(s, ".")
+    member = s.text
+    s = name_token(s)
+  }
+  s = expect(s, "(")
+  let arguments: List[model.ValueExpression] = collect {
+    while s.text != ")" and s.diagnostics.is_empty() {
+      if s.text == "{" {
+        s = expect(s, "{")
+        yield .Shorthand(s.text)
+        s = expect(name_token(s), "}")
+      } else {
+        yield .ReadName(s.text)
+        s = name_token(s)
+      }
+      break when s.text != ","
+      s = expect(s, ",")
+    }
+  }
+  if arguments.is_empty() and !construct { s = reject(s, false) }
+  s = expect(s, ")")
+  return ParsedValue(s, .Construct(receiver, arguments)) when construct
+  ParsedValue(s, .CallMember(receiver, member, arguments))
+}
+
+type Block = {cursor: scanner.Cursor, statements: List[model.FunctionStatement]}
+
+pure function_block(state: scanner.Cursor, depth: Int) -> Block {
+  return Block(reject(state, false), []) when depth >= 48
+  var s = expect(state, "{")
+  let statements: List[model.FunctionStatement] = collect {
+    while s.text != "}" and s.diagnostics.is_empty() {
+      if s.text == "if" {
+        let condition = comparison(expect(expect(s, "if"), "("))
+        let body = function_block(expect(condition.cursor, ")"), depth + 1)
+        s = expect(body.cursor, "}")
+        yield .Conditional(condition.value, body.statements)
+        continue
+      }
+      if s.text in ["throw", "return"] {
+        let keyword = s.text
+        s = expect(s, keyword)
+        if s.newline { s = reject(s, false); break }
+        let result = if s.text == "new" { invocation(s) } else { comparison(s) }
+        s = result.cursor
+        if keyword == "throw" { yield .ThrowValue(result.value) } else { yield .ReturnValue(result.value) }
+      } else {
+        let call = invocation(s)
+        s = call.cursor
+        yield .Evaluate(call.value)
+      }
+      if s.text == ";" or (!s.newline and s.text != "}") { s = expect(s, ";") }
+    }
+  }
+  Block(s, statements)
+}
+
 ## Parse complete statements atomically. Named imports share their statement span.
 export pure parse(source: model.Source) -> model.Parsed {
   var statements: List[model.Statement] = []
@@ -1071,32 +1175,56 @@ export pure parse(source: model.Source) -> model.Parsed {
       if s.text == "(" {
         if name in ["eval", "arguments"] or source.name.ends_with(".d.ts") { s = reject(s, false); break }
         let inputs = parameter_list(s, 0)
-        var parameter: model.Parameter? = null
-        if ! inputs.parameters.is_empty() {
-          let input = inputs.parameters[0]
-          if inputs.parameters.len() != 1 or input.kind != .RequiredParameter or input.name in ["eval", "arguments"] or input.target != .NamedType(["number"], []) {
-            s = reject(scanner.scan(s), false)
+        var seen = []
+        for input in inputs.parameters {
+          if input.name in ["eval", "arguments"] or input.name in seen or input.kind != .RequiredParameter {
+            s = reject(s, false)
             break
           }
-          parameter = input
+          seen += [input.name]
         }
-        s = expect(inputs.cursor, "{")
-        if let operation = setter_operation(s) {
-          let target = s.text
-          if target in ["eval", "arguments"] { s = reject(s, false); break }
-          s = scanner.scan(name_token(s))
-          guard let number = decimal(s) else { s = reject(s, false); break }
-          kind = .ExportSetter(model.Setter(parameter:, target:, operation:, value: number))
-          s = scanner.scan(s)
-          if s.text == ";" { s = expect(s, ";") }
+        break unless s.diagnostics.is_empty()
+        s = inputs.cursor
+        var result: model.SignatureType? = null
+        if s.text == ":" {
+          let parsed = return_type(expect(s, ":"))
+          result = parsed.target
+          s = parsed.cursor
+        }
+        if s.text != "{" {
+          guard let target = result else { s = reject(s, false); break }
+          kind = .Overload(model.Signature(exported: true, type_parameters: [], parameters: inputs.parameters, result: target))
         } else {
-          if parameter != null { s = reject(s, false) }
-          let body = procedure_body(s, 0)
-          kind = .ExportProcedure(body.statements)
-          s = body.cursor
+          terminator = "}"
+          let first = expect(s, "{")
+          if let operation = setter_operation(first) {
+            var parameter: model.Parameter? = null
+            if !inputs.parameters.is_empty() {
+              let input = inputs.parameters[0]
+              if inputs.parameters.len() != 1 or input.target != .NamedType(["number"], []) { s = reject(first, false); break }
+              parameter = input
+            }
+            if result != null { s = reject(first, false); break }
+            let target = first.text
+            if target in ["eval", "arguments"] { s = reject(first, false); break }
+            s = scanner.scan(name_token(first))
+            guard let number = decimal(s) else { s = reject(s, false); break }
+            kind = .ExportSetter(model.Setter(parameter:, target:, operation:, value: number))
+            s = scanner.scan(s)
+            if s.text == ";" { s = expect(s, ";") }
+          } else if inputs.parameters.is_empty() and result == null {
+            let body = procedure_body(first, 0)
+            kind = .ExportProcedure(body.statements)
+            s = body.cursor
+          } else {
+            let body = function_block(s, 0)
+            kind = .Implementation(inputs.parameters, result, body.statements)
+            s = body.cursor
+          }
         }
       } else {
         if s.text != "<" or name in ["eval", "arguments"] or source.name.ends_with(".d.ts") { s = reject(s, false) }
+        terminator = "}"
         let parsed = function_signature(s, true)
         let signature = parsed.signature
         s = expect(parsed.cursor, "{")
@@ -1119,7 +1247,6 @@ export pure parse(source: model.Source) -> model.Parsed {
           s = body.cursor
         }
       }
-      terminator = "}"
     } else if exporting or s.text == "import" {
       kind = .Reexport
       if ! exporting {

@@ -40,6 +40,41 @@ pure procedure_body(statements: List[model.BodyStatement]) -> Str {
   code + "}"
 }
 
+pure expression_names(value: model.ValueExpression) -> List[Str] {
+  if let .ReadName(name) = value { return [name] }
+  if let .Shorthand(name) = value { return [name] }
+  if let .Negate(input) = value { return expression_names(input) }
+  if let .TypeOfValue(input) = value { return expression_names(input) }
+  if let .StrictEqual(left, right) = value { return expression_names(left) + expression_names(right) }
+  if let .InstanceOf(left, right) = value { return expression_names(left) + expression_names(right) }
+  collect {
+    if let .Construct(name, arguments) = value {
+      yield name
+      for arg in arguments { yield @expression_names(arg) }
+    } else if let .CallMember(receiver, _, arguments) = value {
+      yield receiver
+      for arg in arguments { yield @expression_names(arg) }
+    }
+  }
+}
+
+pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
+  collect {
+    for statement in body {
+      if let .Conditional(condition, nested) = statement {
+        yield @expression_names(condition)
+        yield @block_names(nested)
+      } else if let .ReturnValue(value) = statement {
+        yield @expression_names(value)
+      } else if let .ThrowValue(value) = statement {
+        yield @expression_names(value)
+      } else if let .Evaluate(value) = statement {
+        yield @expression_names(value)
+      }
+    }
+  }
+}
+
 pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?, Failure] {
   var references: Set[Str] = set.empty()
   var found = false
@@ -57,6 +92,12 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
         if call.argument not in locals { references = references.add(call.argument) }
       }
       if body.returned not in locals { references = references.add(body.returned) }
+    } else if let .Implementation(parameters, _, body) = stmt.kind {
+      found = true
+      let locals = [p.name for p in parameters]
+      for ref in block_names(body) {
+        if ref not in locals { references = references.add(ref) }
+      }
     } else if let .LocalArrow(parameters, body) = stmt.kind {
       found = true
       let locals = [p.name for p in parameters]
@@ -69,7 +110,7 @@ pure function_references(statements: List[model.Statement]) -> Result[Set[Str]?,
           if write.receiver not in locals { references = references.add(write.receiver) }
         }
       }
-    } else if ! (stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
+    } else if ! (stmt.kind is .Overload(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
       mixed = true
     }
   }
@@ -96,6 +137,40 @@ pure arrow_code(name: Str, parameters: List[model.Parameter], body: model.ArrowB
     }
   }
   code + "};"
+}
+
+pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
+  if let .ReadName(name) = value { return Ok(name) }
+  if let .Negate(input) = value { return Ok("!" + expression_code(input)?) }
+  if let .TypeOfValue(input) = value { return Ok("typeof " + expression_code(input)?) }
+  if let .StrictEqual(left, right) = value { return Ok(expression_code(left)? + " === " + expression_code(right)?) }
+  if let .InstanceOf(left, right) = value { return Ok(expression_code(left)? + " instanceof " + expression_code(right)?) }
+  if let .Shorthand(name) = value { return Ok("{ " + name + " }") }
+  if let .Construct(name, arguments) = value {
+    return Ok(f"new {name}(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
+  }
+  if let .CallMember(receiver, member, arguments) = value {
+    return Ok(f"{receiver}.{member}(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
+  }
+  Err(Unsupported)
+}
+
+pure block_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
+  var code = "{ "
+  for statement in body {
+    if let .Conditional(condition, nested) = statement {
+      code += "if (" + expression_code(condition)? + ") " + block_code(nested)? + " "
+    } else if let .ReturnValue(value) = statement {
+      code += "return " + expression_code(value)? + "; "
+    } else if let .ThrowValue(value) = statement {
+      code += "throw " + expression_code(value)? + "; "
+    } else if let .Evaluate(value) = statement {
+      code += expression_code(value)? + "; "
+    } else {
+      return Err(Unsupported)
+    }
+  }
+  Ok(code + "}")
 }
 
 pure function_code(name: Str, signature: model.Signature, body: model.FunctionBody) -> Str {
@@ -140,9 +215,20 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var previous_line = 0
   var previous_column = 0
   return Err(ParseErrors) when ! file.diagnostics.is_empty()
+  var overload = null
   let references = function_references(file.statements)?
   return Err(Unsupported) when linked and references != null
   for stmt in file.statements {
+    if overload != null {
+      return Err(Unsupported) when stmt.name != overload or !(stmt.kind is .Overload(_) or stmt.kind is .Implementation(_, _, _))
+    }
+    if stmt.kind is .Overload(_) {
+      overload = stmt.name
+      continue
+    }
+    if stmt.kind is .Implementation(_, _, _) {
+      overload = null
+    }
     if references != null {
       continue when stmt.kind is .TemplateInterface(_)
       continue when stmt.kind is .Import(_) and stmt.name not in references
@@ -160,6 +246,8 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
     } else if let .LocalArrow(parameters, body) = stmt.kind {
       code = arrow_code(name, parameters, body)
+    } else if let .Implementation(parameters, _, body) = stmt.kind {
+      code = f"export function {name}(" + [p.name for p in parameters].join(", ") + ") " + block_code(body)?
     } else if let .ExportFunction(signature, body) = stmt.kind {
       code = function_code(name, signature, body)
     } else if let .ExportLet(number) = stmt.kind {
@@ -239,5 +327,6 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
     previous_column = column
   }
 
+  return Err(Unsupported) when overload != null
   Ok(Output(code: lines.join("\n"), mappings: segments.join(";")))
 }
