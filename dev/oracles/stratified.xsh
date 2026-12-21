@@ -2,11 +2,11 @@ use src.project.program
 
 use tests.diagnostic_output
 
-let suite = if args.len() >= 3 and args[-1] in ["--holdout2", "--holdout3", "--oracle4", "--diagmore", "--projectsuite"] { args[-1] } else { "" }
+let suite = if args.len() >= 3 and args[-1] in ["--holdout2", "--holdout3", "--oracle4", "--diagmore", "--projectsuite", "--unicode"] { args[-1] } else { "" }
 let inputs = if suite != "" { args[0..args.len() - 1] } else { args }
 let linux = inputs.len() == 3
 guard inputs.len() == 2 or linux else {
-  print "usage: xsh dev/oracles/stratified.xsh -- BUN TSC [TSRS] [--holdout2|--holdout3|--oracle4|--diagmore|--projectsuite]"
+  print "usage: xsh dev/oracles/stratified.xsh -- BUN TSC [TSRS] [--holdout2|--holdout3|--oracle4|--diagmore|--projectsuite|--unicode]"
   exit 2
 }
 let bun = fp"{inputs[0]}"
@@ -50,7 +50,7 @@ proc verify(name: Str, tools: List[Str]) -> Result[Outcome] {
   let project = name.starts_with("imports/") or name in ["development/project", "development/project_invalid", "heldout/malformed"]
   let config = if project { f"{root}/oracle.json" } else { f"{root}/tsconfig.json" }
   let expected = fp"{root}/expected".read_text()?
-  let negative = name not in ["development/valid", "development/project", "holdout2/valid_shape", "holdout2/module_valid", "holdout3/optional_valid", "imports/alias_valid"]
+  let negative = name not in ["development/valid", "development/project", "holdout2/valid_shape", "holdout2/module_valid", "holdout3/optional_valid", "imports/alias_valid", "unicode/valid"]
   let status = if negative { 2 } else { 0 }
   let bun_status = if negative { 1 } else { 0 }
   let flags = ["--noEmit", "--pretty", "false", "--project", config]
@@ -75,6 +75,12 @@ proc verify(name: Str, tools: List[Str]) -> Result[Outcome] {
   let cli = compare(["xsh", "src/xts.xsh", "--", "check", f"{root}"], stdout, cli_status)
   if cli != Pass { print f"{name} XTS CLI"; return cli }
   return .Unsupported when unsupported
+  if name.starts_with("unicode/") and name != "unicode/valid" {
+    let span = if name == "unicode/astral" { [30, 36] } else if name == "unicode/combining" { [32, 38] } else if name == "unicode/nonlatin" { [34, 45] } else { [6, 10] }
+    return .Failed when checked.diagnostics.len() != 1
+    let actual = checked.diagnostics[0].span
+    return .Failed when [actual.start, actual.end] != span
+  }
   let rendered = diagnostic_output.render_project(root, checked.diagnostics)?
   if rendered == expected { Pass } else { Failed }
 }
@@ -94,6 +100,8 @@ let cases = if suite == "--holdout2" {
   ["diagmore/sibling_cycle", "diagmore/union_width", "diagmore/assignment_order", "diagmore/generic_chain", "diagmore/mutual_cycle"]
 } else if suite == "--projectsuite" {
   ["projectsuite/duplicate_const", "projectsuite/local_collision", "projectsuite/same_import", "projectsuite/cross_import", "projectsuite/type_collision"]
+} else if suite == "--unicode" {
+  ["unicode/astral", "unicode/combining", "unicode/nonlatin", "unicode/identifier_error", "unicode/valid"]
 } else { diagnostic_output.cases }
 for name in cases {
   let outcome = verify(name, inputs) ?? Blocked

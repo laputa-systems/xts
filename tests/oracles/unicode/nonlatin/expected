@@ -1,0 +1,1 @@
+tests/oracles/unicode/nonlatin/main.ts(1,31): error TS2322: Type 'string' is not assignable to type 'number'.
