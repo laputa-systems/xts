@@ -144,7 +144,6 @@ for source in [
   "async function* f() {}\nexport {};",
   "export default async function f() {}",
   "namespace N {}\nexport {};",
-  "import type a from './x';\nexport type U = typeof a;",
   "export default 1;\nexport default 2;",
   "export { default };",
   "x\n++\ny\nexport {};",
@@ -206,7 +205,7 @@ for source in [
   "function f( {}", "export default;", "import a, from './x';", "import * ns from './x';", "import * as from './x';",
   "const a = ;", "let a b;", "foo(;", "'use strict' 1", "export { a b };", "export { 1 };", "export { a as };",
   "import a, b from './x';", "import {a}, b from './x';", "export default const a = 1;", "const a = 1 const b = 2;",
-  "if (1) {", "a = 1 +;", "const a: = 1;",
+  "if (1) {", "a = 1 +;",
 ] {
   let failure = first_error(source)
   assert failure.category == .Unsupported, source

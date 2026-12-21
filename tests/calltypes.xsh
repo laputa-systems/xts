@@ -23,6 +23,8 @@ pure first_error(text: Str) -> model.Diagnostic {
 type Row = {source: Str, code: Str}
 for row in [
   Row(source: "export const x = f<number>(1);", code: "export const x = f(1);"),
+  Row(source: "export const x = f<typeof a>(1);", code: "export const x = f(1);"),
+  Row(source: "export const x = f<typeof a.b<string>>(1);", code: "export const x = f(1);"),
   Row(source: "export const x = a.b<string, number>(c);", code: "export const x = a.b(c);"),
   Row(source: "export const x = a?.b<number>(c);", code: "export const x = a?.b(c);"),
   Row(source: "export const x = f?.<number>(1);", code: "export const x = f?.(1);"),
@@ -176,11 +178,9 @@ for source in [
   "export const x = a<number>`x`;",
   "export const x = f<-1>(1);",
   "export const x = f<1n>(1);",
-  "export const x = f<typeof a>(1);",
   "f<number>;",
   "export const x = new K<number>;",
   "export function g() { f<number>; }",
-  "export const x = f<unique symbol>(1);",
   "export const x = a < b! > (c);",
   "export const x = f<import('m').T>(1);",
 ] {

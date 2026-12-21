@@ -155,6 +155,16 @@ let fixtures = [
     portable: true,
   ),
   Fixture(
+    name: "members",
+    directory: "dev/external/runtime/members",
+    files: ["main"],
+    digests: ["df53c49aa6406442ef84ded4b31a3736081924bf893bedf9f7a59ef9ba034515"],
+    probe: "dev/external/runtime/members.js",
+    expected: "dev/external/runtime/members.expected",
+    control: Corruption(file: "main", from: "this.count += by", to: "this.count -= by"),
+    portable: true,
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],

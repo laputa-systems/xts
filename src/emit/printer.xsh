@@ -662,7 +662,7 @@ pure block_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
 pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
   var code = ""
   for statement in body {
-    continue when statement is .LocalType(_, _)
+    continue when statement is .LocalType(_, _) or statement is .LocalInterface(_, _)
     if let .Declaration(binding, declarators) = statement {
       code += declaration_code(binding, declarators)? + "; "
       continue
@@ -842,8 +842,8 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       return Err(Unsupported) when overload != null and implementation.default_export
       overload = null
     }
+    continue when stmt.kind is .TemplateInterface(_)
     if references != null {
-      continue when stmt.kind is .TemplateInterface(_)
       continue when stmt.name not in references and (stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport)
     }
     continue when stmt.kind is .Declare(_) or (linked and stmt.kind is .Import(_))
