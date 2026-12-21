@@ -306,7 +306,7 @@ modes["package.json"] = """{"imports":{"#mode":{"types":"./import.d.ts","default
 modes["import.d.ts"] = ""
 exit 87 unless resolver.resolve(modes, "main.ts", "#mode", mode: .TypesRequire).name == "import.d.ts"
 modes[manifest] = """{"exports":{".":{"default":"./import.js","types":"./import.d.ts"}}}"""
-exit 88 unless resolver.resolve(modes, "main.ts", "pkg", mode: .TypesImport).name == "node_modules/pkg/import.js"
+exit 88 unless resolver.resolve(modes, "main.ts", "pkg", mode: .TypesImport).name == "node_modules/pkg/import.d.ts"
 modes[manifest] = """{"exports":{".":{"require":{"types":"./require.d.ts","default":"./require.js"},"import":{"types":"./import.d.ts","default":"./import.js"}}}}"""
 let mode_fixture = fs.tempdir()?
 mode_fixture.mkdir(p"node_modules/pkg", parents: true)
@@ -325,4 +325,41 @@ var mode_files = types_snapshot.files
 mode_files["tsconfig.json"] = config
 exit 90 unless resolver.resolve(mode_files, "main.ts", "pkg", mode: .TypesImport).trace == [manifest, "node_modules/pkg/import.d.ts"]
 mode_fixture.close()
+var substitutes = files
+substitutes[manifest] = """{"exports":{".":"./src/main.js","./esm":"./src/mod.mjs","./cjs":"./src/mod.cjs"}}"""
+substitutes["node_modules/pkg/src/main.tsx"] = ""
+let js_substitute = resolver.resolve(substitutes, "main.ts", "pkg", mode: .TypesImport)
+exit 91 unless js_substitute.name == "node_modules/pkg/src/main.tsx" and js_substitute.trace == [
+  manifest, "node_modules/pkg/src/main.ts", "node_modules/pkg/src/main.tsx",
+]
+substitutes["node_modules/pkg/src/mod.d.mts"] = ""
+let mts_substitute = resolver.resolve(substitutes, "main.ts", "pkg/esm", mode: .TypesImport)
+exit 92 unless mts_substitute.name == "node_modules/pkg/src/mod.d.mts" and mts_substitute.trace == [
+  manifest, "node_modules/pkg/src/mod.mts", "node_modules/pkg/src/mod.d.mts",
+]
+substitutes["node_modules/pkg/src/mod.cjs"] = ""
+let cjs_substitute = resolver.resolve(substitutes, "main.ts", "pkg/cjs", mode: .TypesRequire)
+exit 93 unless cjs_substitute.name == "node_modules/pkg/src/mod.cjs" and cjs_substitute.trace == [
+  manifest, "node_modules/pkg/src/mod.cts", "node_modules/pkg/src/mod.d.cts", "node_modules/pkg/src/mod.cjs",
+]
+exit 94 unless resolver.resolve(substitutes, "main.ts", "pkg").trace == [manifest, "node_modules/pkg/src/main.js"]
+substitutes["package.json"] = """{"imports":{"#source":"./src/main.js"}}"""
+substitutes["src/main.d.ts"] = ""
+let import_substitute = resolver.resolve(substitutes, "main.ts", "#source", mode: .TypesRequire)
+exit 98 unless import_substitute.name == "src/main.d.ts" and import_substitute.trace == [
+  "package.json", "src/main.ts", "src/main.tsx", "src/main.d.ts",
+]
+let substitution_fixture = fs.tempdir()?
+substitution_fixture.mkdir(p"node_modules/pkg/src", parents: true)
+substitution_fixture.write(p"node_modules/pkg/package.json", substitutes.get(manifest) ?? "")
+substitution_fixture.write(p"node_modules/pkg/src/main.tsx", "source")
+let substitution_requests = [resolver.Request(importer: "main.ts", specifier: "pkg")]
+let substitution_snapshot = resolver.siblings(substitution_fixture.host_path()?, substitution_requests, mode: .TypesImport)?
+exit 95 unless substitution_snapshot.probes == js_substitute.trace
+substitution_fixture.write(p"node_modules/pkg/src/main.ts", "new")
+let substitution_cached = resolver.extend(substitution_fixture.host_path()?, substitution_requests, substitution_snapshot, mode: .TypesImport)?
+exit 96 unless substitution_cached == substitution_snapshot
+let substitution_fresh = resolver.siblings(substitution_fixture.host_path()?, substitution_requests, mode: .TypesImport)?
+exit 97 unless substitution_fresh.probes == [manifest, "node_modules/pkg/src/main.ts"]
+substitution_fixture.close()
 print "resolve tests passed"
