@@ -1,0 +1,1 @@
+tests/oracles/oracle4/weak_type/main.ts(4,7): error TS2559: Type 'Unrelated' has no properties in common with type 'Options'.

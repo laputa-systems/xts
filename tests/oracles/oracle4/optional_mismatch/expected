@@ -1,0 +1,4 @@
+tests/oracles/oracle4/optional_mismatch/main.ts(4,7): error TS2322: Type 'Source' is not assignable to type 'Target'.
+  Types of property 'note' are incompatible.
+    Type 'number | undefined' is not assignable to type 'string | undefined'.
+      Type 'number' is not assignable to type 'string'.
