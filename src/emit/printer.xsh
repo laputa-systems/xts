@@ -63,6 +63,7 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
   }
   if let .TemplateValue(_, spans) = value { return collect { for span in spans { yield @expression_names(span.value) } } }
   if let .FunctionExpression(function) = value { return function_names(function) }
+  if let .ClassExpression(name, declaration) = value { return [used for used in class_names(declaration) if used != name] }
   if let .Write(write) = value { return [write.receiver] }
   collect {
     if let .ArrayLiteral(items, _) = value {
@@ -157,6 +158,8 @@ pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
         for declarator in declarators { yield @model.pattern_names(declarator.target) }
       } else if let .LocalFunction(function) = statement {
         yield function.name
+      } else if let .LocalClass(name, _) = statement {
+        yield name
       }
     }
   }
@@ -181,6 +184,8 @@ pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
         }
       } else if let .LocalFunction(function) = statement {
         yield @function_names(function)
+      } else if let .LocalClass(_, declaration) = statement {
+        yield @class_names(declaration)
       } else if let .While(condition, contents) = statement {
         yield @expression_names(condition)
         yield @block_names(contents.statements)
@@ -583,7 +588,7 @@ pure kept_parentheses(core: model.ValueExpression) -> Bool {
 pure child_code(value: model.ValueExpression, need: Int, chain: Bool = false) -> Result[Str, Failure] {
   if let .NonNull(inner) = value { return child_code(inner, need, chain) }
   if let core = assertion_inner(value) {
-    return Err(Unsupported) when core is .FunctionExpression(_)
+    return Err(Unsupported) when core is .FunctionExpression(_) or core is .ClassExpression(_, _)
     let code = expression_code(core)?
     return Ok(if kept_parentheses(core) or value_level(core) < need or (need >= 18 and !chain and optional_chain(core)) { "(" + code + ")" } else { code })
   }
@@ -593,7 +598,7 @@ pure child_code(value: model.ValueExpression, need: Int, chain: Bool = false) ->
 pure operand_code(value: model.ValueExpression, operator: model.BinaryOperator, left_side: Bool) -> Result[Str, Failure] {
   if let .NonNull(inner) = value { return operand_code(inner, operator, left_side) }
   if let core = assertion_inner(value) {
-    return Err(Unsupported) when core is .FunctionExpression(_)
+    return Err(Unsupported) when core is .FunctionExpression(_) or core is .ClassExpression(_, _)
     let code = expression_code(core)?
     return Ok("(" + code + ")") when kept_parentheses(core)
     let own = binary_level(operator)
@@ -679,6 +684,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   }
   if let .ArrayLiteral(items, layout) = value { return Ok("[" + [expression_code(item)? for item in items].join(", ") + (if layout.trailing { "," } else { "" }) + "]") }
   if let .FunctionExpression(function) = value { return function_code_value(function) }
+  if let .ClassExpression(name, declaration) = value { return class_code(name, declaration) }
   if let .ObjectLiteral(elements, layout) = value {
     return Ok("{}") when elements.is_empty()
     let properties = collect {
@@ -694,6 +700,10 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
           if let .FunctionExpression(function) = nested {
             if function.form == .MethodForm {
               yield (if function.asynchronous { "async " } else { "" }) + label + method_tail(function)?
+              continue
+            }
+            if function.form == .GetterForm or function.form == .SetterForm {
+              yield (if function.form == .GetterForm { "get " } else { "set " }) + label + method_tail(function)?
               continue
             }
           }
@@ -770,6 +780,7 @@ pure binding_parameter_code(inputs: List[model.ParameterBinding]) -> Result[Str,
 }
 
 pure function_code_value(function: model.FunctionValue) -> Result[Str, Failure] {
+  return Err(Unsupported) when function.form == .GetterForm or function.form == .SetterForm
   let parameters = binding_parameter_code(function.parameters)?
   let prefix = if function.asynchronous { "async " } else { "" }
   if function.form == .ArrowForm {
@@ -809,7 +820,7 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
   if let .InstanceMethod(function) = element.kind { return Ok(prefix + (if function.asynchronous { "async " } else { "" }) + label + method_tail(function)? + " ") }
   if let .GetAccessor(function) = element.kind { return Ok(prefix + "get " + label + method_tail(function)? + " ") }
   if let .SetAccessor(function) = element.kind { return Ok(prefix + "set " + label + method_tail(function)? + " ") }
-  if let .ConstructorBody(function) = element.kind { return Ok(label + method_tail(function)? + " ") }
+  if let .ConstructorBody(function) = element.kind { return Ok("constructor" + method_tail(function)? + " ") }
   Err(Unsupported)
 }
 
@@ -882,6 +893,10 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
     }
     if let .LocalFunction(function) = statement {
       code += function_code_value(function)? + " "
+      continue
+    }
+    if let .LocalClass(name, declaration) = statement {
+      code += class_code(name, declaration)? + " "
       continue
     }
     if let .IfElse(condition, consequent, alternative) = statement {

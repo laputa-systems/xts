@@ -106,14 +106,13 @@ if let .Implementation(host) = methods.statements[0].kind {
 assert emitted(shell("return { m<T extends object, U = T>(x: T, y?: U): U { return y }, n() {}, o(this: Host, a = 1, ...r: any[]) { return r } }")) == "export default function host() { return { m(x, y) { return y; }, n() { }, o(a = 1, ...r) { return r; } }; }"
 assert emitted(shell("return { on: (e: string) => e, off: function (e) { return e }, run() { return this } }")) == "export default function host() { return { on: (e) => e, off: function(e) { return e; }, run() { return this; } }; }"
 for rejected in [
-  "return { get x() { return 1 } }", "return { set x(v) { } }", "return { async *g() {} }", "return { *g() {} }",
+  "return { async *g() {} }", "return { *g() {} }",
   "return { m<T>(x: T) }", "return { m(x, y }",
 ] {
   let failure = parse(shell(rejected))
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, rejected
   assert failure.diagnostics[0].category == .Unsupported and failure.diagnostics[0].code == "unsupported", rejected
 }
-assert first_error(shell("return { get x() { return 1 } }")).span == model.Span(start: 46, end: 47)
 assert first_error(shell("return { async *g() {} }")).span == model.Span(start: 48, end: 49)
 assert first_error(shell("return { *g() {} }")).span == model.Span(start: 42, end: 43)
 assert emitted(shell("return { 'quoted'() {} }")) == "export default function host() { return { 'quoted'() { } }; }"
@@ -310,7 +309,6 @@ assert printer.emit(overloads, false)?.code == "export function pick(a, b) { ret
 ## Statements outside the accepted forms name themselves, in source order, with one span each.
 type Unsupported = {source: Str, construct: Str, start: Int, end: Int}
 let unsupported_forms = [
-  Unsupported(source: "class X {}", construct: "class statement", start: 33, end: 38),
   Unsupported(source: "with (a) {}", construct: "with statement", start: 33, end: 37),
 ]
 for form in unsupported_forms {
@@ -325,13 +323,13 @@ assert first_error(shell("try { a() }")).span == model.Span(start: 45, end: 46)
 assert first_error(shell("try { a() } return 1")).span == model.Span(start: 45, end: 51)
 
 ## The earliest problem in the text wins, so diagnostics stay stable when later constructs are also unsupported.
-let scanner_first = parse(shell("return 'a\n'; class X {}"))
+let scanner_first = parse(shell("return 'a\n'; with (a) {}"))
 assert scanner_first.diagnostics.len() == 1 and scanner_first.diagnostics[0].code == "TS1002"
 assert scanner_first.diagnostics[0].span == model.Span(start: 40, end: 42)
-let unsupported_first = parse(shell("class X {} return 'a\n'"))
-assert unsupported_first.diagnostics.len() == 1 and unsupported_first.diagnostics[0].span == model.Span(start: 33, end: 38)
-let method_first = parse(shell("return { m() { class X {} }, async n() {} }"))
-assert method_first.diagnostics.len() == 1 and method_first.diagnostics[0].span == model.Span(start: 48, end: 53)
+let unsupported_first = parse(shell("with (a) {} return 'a\n'"))
+assert unsupported_first.diagnostics.len() == 1 and unsupported_first.diagnostics[0].span == model.Span(start: 33, end: 37)
+let method_first = parse(shell("return { m() { with (a) {} }, async n() {} }"))
+assert method_first.diagnostics.len() == 1 and method_first.diagnostics[0].span == model.Span(start: 48, end: 52)
 for repeated in [shell("return { get x() {} }"), shell("const {a};"), shell("function* g() {}")] {
   assert parse(repeated).diagnostics == parse(repeated).diagnostics
 }
@@ -400,7 +398,7 @@ assert catch_type.message == "Catch clause variable type annotation must be 'any
 assert emitted(shell("try { a() } catch (e: unknown) { b(e) }")) == "export default function host() { try { a(); } catch (e) { b(e); } }"
 
 ## Checker grammar errors surface only when the parse finds no syntax error, in source order.
-for mixed in ["const x; let y = ;", "const [...r, q] = o; let y = ;", "const {a}; return (", "return 1++; let y = ;", "delete x; class X {}"] {
+for mixed in ["const x; let y = ;", "const [...r, q] = o; let y = ;", "const {a}; return (", "return 1++; let y = ;", "delete x; with (a) {}"] {
   let failure = parse(shell(mixed))
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, mixed
   assert failure.diagnostics[0].category in [model.Unsupported, model.Syntax], mixed

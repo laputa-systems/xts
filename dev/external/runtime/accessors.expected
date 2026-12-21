@@ -1,0 +1,15 @@
+double 8
+afterSet 5
+quoted "quoted:4"
+numeric 11
+dynamic "dynamic"
+count 4
+keyword "keyword"
+plain ["plain-get","plain-set"]
+reads 1
+child "hello child"
+local {"total":20,"label":"tagged:10","made":"named:5"}
+make 5
+anonymous 42
+descriptor ["configurable","enumerable","get","set"]
+names ["results"]

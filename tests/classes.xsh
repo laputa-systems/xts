@@ -212,7 +212,6 @@ for form in [
   Unsupported(source: "class A extends B, C { }", construct: "", start: 17, end: 18),
   Unsupported(source: "class A implements B extends C { }", construct: "", start: 21, end: 28),
   Unsupported(source: "class A extends B extends C { }", construct: "", start: 18, end: 25),
-  Unsupported(source: "export function f() { class A { } }", construct: "class statement", start: 22, end: 27),
   Unsupported(source: "export default class A { } export default class B { }", construct: "", start: 34, end: 41),
 ] {
   let failure = first_error(form.source)

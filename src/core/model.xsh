@@ -199,8 +199,8 @@ export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pat
 ## Parameters bind a pattern. The receiver parameter binds the name this and is erased.
 export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?}
 
-## Methods, function expressions, arrows and local declarations share one body representation.
-export enum FunctionForm { MethodForm, ExpressionForm, ArrowForm, DeclarationForm }
+## Methods, object literal accessors, function expressions, arrows and local declarations share one body representation.
+export enum FunctionForm { MethodForm, GetterForm, SetterForm, ExpressionForm, ArrowForm, DeclarationForm }
 
 ## The name is empty for anonymous forms. Type parameters and annotations are erased in JavaScript. An async function keeps its marker.
 export type FunctionValue = {
@@ -235,7 +235,7 @@ export enum ValueExpression {
   Ternary(ValueExpression, ValueExpression, ValueExpression), NewTarget, TemplateValue(TemplateText, List[TemplateValueSpan]),
   Unary(UnaryOperator, ValueExpression), PrefixUpdate(UpdateOperator, ValueExpression), Sequence(ValueExpression, ValueExpression),
   OptionalAccess(ValueExpression, Str), OptionalIndex(ValueExpression, ValueExpression), OptionalCall(ValueExpression, List[ValueExpression]),
-  SpreadValue(ValueExpression), AwaitValue(ValueExpression), RegularExpression(Str),
+  SpreadValue(ValueExpression), AwaitValue(ValueExpression), RegularExpression(Str), ClassExpression(Str, ClassImplementation),
 }
 
 ## Function bodies preserve evaluation order through the final return.
@@ -265,7 +265,7 @@ export enum FunctionStatement {
   ThrowValue(ValueExpression), Evaluate(ValueExpression),
   LocalType(Str, AliasDeclaration), LocalInterface(Str, InterfaceTemplate), Reassign(Str, ValueExpression),
   IfElse(ValueExpression, Suite, Suite), ReturnVoid,
-  Declaration(VariableKind, List[Declarator]), LocalFunction(FunctionValue),
+  Declaration(VariableKind, List[Declarator]), LocalFunction(FunctionValue), LocalClass(Str, ClassImplementation),
   Try(Suite, CatchClause?, Suite?),
   While(ValueExpression, Suite), DoWhile(Suite, ValueExpression),
   ForLoop(ForInit?, ValueExpression?, ValueExpression?, Suite),
@@ -375,6 +375,7 @@ export pure bind_node(graph: Graph, binding: Binding) -> Graph {
 ## Names a statement binds with let or const, in source order.
 export pure lexical_names(statement: FunctionStatement) -> List[Str] {
   collect {
+    if let .LocalClass(name, _) = statement { yield name }
     if let .Declaration(binding, declarators) = statement {
       if binding != .Var {
         for declarator in declarators { yield @pattern_names(declarator.target) }

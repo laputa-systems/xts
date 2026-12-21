@@ -155,20 +155,17 @@ for row in [
   assert emitted(row.source) == "emit error", row.source
 }
 
-## Forms this slice cannot decide stay Unsupported: accessors and generators with these keys, keys that may collide after unescaping or numeric conversion, destructuring patterns with these keys, and a few malformed members that tsc reports as syntax errors.
+## Forms this slice cannot decide stay Unsupported: generators with these keys, keys that may collide after unescaping or numeric conversion, destructuring patterns with these keys, and a few malformed members that tsc reports as syntax errors.
 for source in [
   "const o = { 'a': };\nexport {};\n",
   "const o = { [a]: };\nexport {};\n",
   "const o = { []: 1 };\nexport {};\n",
   "function* g() { return { [yield]: 1 }; }\nexport {};\n",
-  "const o = { get 'a'() { return 1; } };\nexport {};\n",
-  "const o = { get [a]() { return 1; } };\nexport {};\n",
-  "const o = { set [a](v) {} };\nexport {};\n",
   "const o = { '__proto__': 1, __proto__: 2 };\nexport {};\n",
   "const o = { __proto__: 1, '__proto__'() {} };\nexport {};\n",
   "const o = { '__proto__': 1, '__proto__': 2 };\nexport {};\n",
   "const o = { '__\\u0070roto__': 1, __proto__: 2 };\nexport {};\n",
-  "const o = { 'a': [1, 2], 'b': () => 1, 'c': function () {}, 'd': class {} };\nexport {};\n",
+  "const o = { 'a': [1, 2], 'b': () => 1, 'c': function () {}, 'd': function* () {} };\nexport {};\n",
   "const o = { async\n'a'() {} };\nexport {};\n",
   "const o = { async *[a]() {} };\nexport {};\n",
   "const o = { *[a]() {} };\nexport {};\n",
