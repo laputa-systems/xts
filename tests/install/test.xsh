@@ -240,6 +240,25 @@ let interrupted = fs.stat(installed)?
 exit 95 unless archives.update(selected, choices, "helper", "4.0.0")? == .Installed
 exit 96 unless fs.stat(installed)?.ino == interrupted.ino and active_lock.read_bytes()? == pins.read_bytes()?
 exit 97 unless fp"{prepared}/helper/index.js".read_text()? == "new"
+fs.rename_exchange(prepared, installed)
+let after_exchange = fs.stat(installed)?
+let new_lock = active_lock.read_bytes()?
+let conflicting = fp"{installed}/helper/local-edit"
+conflicting.write("keep")
+exit 100 unless archives.update(selected, choices, "helper", "4.0.0")? == .Integrity
+exit 101 unless fs.stat(installed)?.ino == after_exchange.ino and active_lock.read_bytes()? == new_lock
+exit 102 unless conflicting.read_text()? == "keep" and edited.read_text()? == "new"
+conflicting.remove()
+var unavailable_current = choices
+unavailable_current[1].sha256 = "bad"
+exit 103 unless archives.update(selected, unavailable_current, "helper", "4.0.0")? == .Integrity
+exit 104 unless fs.stat(installed)?.ino == after_exchange.ino and active_lock.read_bytes()? == new_lock
+exit 105 unless edited.read_text()? == "new"
+exit 106 unless archives.update(selected, choices, "helper", "4.0.0")? == .Installed
+exit 107 unless active_lock.read_bytes()? == pins.read_bytes()? and edited.read_text()? == original
+let retried = fs.stat(installed)?
+exit 108 unless archives.update(selected, choices, "helper", "4.0.0")? == .Installed
+exit 109 unless fs.stat(installed)?.ino == retried.ino and active_lock.read_bytes()? == pins.read_bytes()?
 let foreign = fp"{fixture_root}/foreign"
 foreign.mkdir()
 let unowned = fp"{foreign}/node_modules"
