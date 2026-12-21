@@ -1,15 +1,6 @@
 Prefix: XTS
 Next: 5
 
-### XTS-3 · P3 · Import elision keeps imports that tsc drops after var hoisting, including in loops
-
-- **Area:** Emit
-- **Where:** src/emit/printer.xsh block_names and function_names; tests/frontend.xsh; tests/operators.xsh
-- **Problem:** `import { a } from "./x"; export function f(c: boolean) { if (c) { var a = 1 } return a }` prints the import, although the only reference is the hoisted local var. block_names subtracts only the names its body declares at the top level, not vars hoisted out of nested if, try and loop statements, so the shadowed reference counts as a use of the import. The same holds for a var in a for, for-of or for-in head, in a while or do body, and in a for-in nested in a for (each verified to keep the import on 47c8b5b). When the imported name is a type-only export, the emitted module fails at link time with "does not provide an export named 'x'". tsc elides the import, so the emitted module graph, its side effects and its link behavior differ.
-- **Recommendation:** Subtract hoisted vars (model.hoisted_vars, which already recurses into if, try and the loop forms) as well as top-level declarations in block_names, and check parameters and catch bindings the same way. Compare the kept import set with Microsoft 7.1.2 emit on the shadowing cases (var in nested if or try, in for, for-of, for-in, while and do, catch parameter, parameter, local function) and add them to tests/frontend.xsh and tests/operators.xsh. Include one case with a type-only export that must link.
-- **Fix with:** none
-- **Effort:** M
-
 ### XTS-4 · P3 · Valid statements and expressions that the operator and loop parser rejects
 
 - **Area:** Parser
