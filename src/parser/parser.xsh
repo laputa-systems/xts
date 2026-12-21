@@ -1514,7 +1514,12 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
     let operand = expression(after, minimum: unary_precedence, depth: depth + 1)
     value = .PrefixUpdate(operator, operand.value)
     s = operand.cursor
-    if !operand_reference(operand.value) {
+    if operand.value is .Update(_, _) {
+      var postfix = s
+      postfix.start = s.previous_end - 2
+      postfix.end = s.previous_end
+      s = reject(postfix, false)
+    } else if !operand_reference(operand.value) {
       s = postpone(s, after.start, s.previous_end, "TS2357", "The operand of an increment or decrement operator must be a variable or a property access.")
     }
   } else if s.text in ["+", "-", "~"] or (s.text == "void" and s.kind == .Word) {
