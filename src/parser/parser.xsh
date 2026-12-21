@@ -88,6 +88,10 @@ const type_arguments_found = 1
 
 const type_arguments_unknown = 2
 
+const statement_words = ["return", "if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "throw", "try", "catch", "finally", "function", "class", "export", "yield", "await", "delete", "var", "let", "const", "with", "debugger", "in", "instanceof", "as", "satisfies"]
+
+const type_prefix_words = ["keyof", "typeof", "readonly", "unique", "infer", "new", "abstract", "asserts", "is"]
+
 const member_modifiers = ["public", "private", "protected", "readonly", "static", "override", "declare", "abstract", "accessor", "async", "get", "set"]
 
 const predefined_types = ["any", "unknown", "never", "void", "null", "undefined", "number", "string", "boolean", "symbol", "bigint", "object"]
@@ -1654,52 +1658,109 @@ pure expression_start(next: scanner.Cursor) -> Bool {
 }
 
 pure follows_type_arguments(next: scanner.Cursor) -> Bool {
+  let operator = operator_text(next)
   return true when next.text == "(" or next.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]
-  return false when next.text in ["<", "+", "-"] or next.text.starts_with(">")
+  return false when operator in ["<", "+", "-"] or next.text.starts_with(">")
   return true when next.newline
   return true when next.kind == .Word and next.text in ["in", "instanceof", "as", "satisfies"]
-  return true when binary_operator(next, operator_text(next)) != null
+  return true when binary_operator(next, operator) != null
   !expression_start(next)
 }
 
 pure type_arguments_extent(state: scanner.Cursor) -> Bool {
   var s = scanner.scan(state)
   var angle = 0
-  var nested = 0
+  var depth = 0
   var extends_seen = false
+  var atom = false
+  var this_atom = false
+  var levels = []
+  var previous = ""
   for _ in range(4000) {
-    return false when s.kind == .End or (s.text == ";" and nested == 0)
-    return true when s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]
-    if s.text in ["(", "[", "{"] {
-      nested += 1
-    } else if s.text in [")", "]", "}"] {
-      nested -= 1
-      return false when nested < 0
-    } else if nested == 0 and s.text in ["|", "&"] and (s.source.text.byte_at(s.end) ?? -1) == (if s.text == "|" { 124 } else { 38 }) {
-      return false
-    } else if nested == 0 and s.text in ["*", "/", "%", "^", "!"] {
-      return false
-    } else if nested == 0 and s.text == "=" and (s.source.text.byte_at(s.end) ?? -1) != 62 {
-      return false
-    } else if nested == 0 and s.text == "?" and !extends_seen {
-      return false
-    } else if nested == 0 and s.kind == .Word and s.text == "extends" {
-      extends_seen = true
-    } else if nested == 0 and s.text == "<" {
-      angle += 1
-    } else if nested == 0 and s.text == ">" and (s.source.text.byte_at(s.start - 1) ?? -1) != 61 {
-      if angle == 0 {
-        return false when (s.source.text.byte_at(s.end) ?? -1) in [61, 62]
-        return follows_type_arguments(scanner.scan(s))
+    return false when s.kind == .End
+    let base = depth == 0 and levels.is_empty()
+    let was_this = this_atom
+    this_atom = false
+    if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
+      return false when base and atom
+      if s.kind == .TemplateHead {
+        levels += [depth]
+      } else if base {
+        atom = true
       }
-      angle -= 1
+    } else if s.text == "}" and !levels.is_empty() and depth == levels[-1] {
+      s = scanner.re_scan_template_token(s)
+      if s.kind == .TemplateTail {
+        levels = levels[0..levels.len() - 1]
+        atom = depth == 0 and levels.is_empty()
+      }
+    } else if s.text in ["(", "[", "{"] {
+      return false when base and atom and s.text != "["
+      depth += 1
+    } else if s.text in [")", "]", "}"] {
+      depth -= 1
+      return false when depth < 0
+      atom = true when depth == 0 and levels.is_empty()
+    } else if base {
+      let operator = operator_text(s)
+      let following = s.source.text.byte_at(s.end) ?? -1
+      if s.kind == .Word {
+        return false when s.text in statement_words
+        if s.text == "extends" {
+          extends_seen = true
+          atom = false
+        } else if s.text in type_prefix_words {
+          atom = false
+        } else {
+          return false when atom
+          atom = true
+          this_atom = s.text == "this" and previous != "typeof"
+        }
+      } else if s.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric] {
+        return false when atom
+        atom = true
+      } else if s.text == "<" {
+        return false when operator != "<" or angle >= 8
+        angle += 1
+        atom = false
+      } else if s.text == ">" {
+        if angle == 0 {
+          return false when following in [61, 62]
+          return follows_type_arguments(scanner.scan(s))
+        }
+        angle -= 1
+        atom = true
+      } else if s.text == "=" {
+        return false when operator != "=>" and angle == 0
+        if operator == "=>" { s = scanner.scan(s) }
+        atom = false
+      } else if s.text == "," {
+        atom = false
+      } else if s.text in ["|", "&"] {
+        return false when operator.byte_len() > 1
+        atom = false
+      } else if s.text == "." {
+        return false when !atom or was_this
+        atom = false
+      } else if s.text in ["?", ":"] {
+        return false when !extends_seen or operator.byte_len() > 1
+        atom = false
+      } else if s.text == "-" {
+        return false when atom or operator != "-"
+      } else if s.text == "!" {
+        return false when operator != "!"
+      } else {
+        return false
+      }
     }
+    previous = s.text
     s = scanner.scan(s)
   }
   true
 }
 
 pure type_arguments_expression(state: scanner.Cursor, depth: Int) -> TypeArguments {
+  return TypeArguments(cursor: state, status: type_arguments_none, open: state.start, close: state.end) unless type_arguments_extent(state)
   var s = expect(state, "<")
   var empty = false
   var trailing = -1
@@ -1725,8 +1786,7 @@ pure type_arguments_expression(state: scanner.Cursor, depth: Int) -> TypeArgumen
     if trailing >= 0 { s = fail_span(s, trailing, trailing + 1, "TS1009", "Trailing comma not allowed.") }
     return TypeArguments(cursor: s, status: type_arguments_found, open: state.start, close: close.end)
   }
-  if type_arguments_extent(state) { return TypeArguments(cursor: unsupported_construct(state, "type arguments in an expression"), status: type_arguments_unknown, open: state.start, close: close.end) }
-  TypeArguments(cursor: state, status: type_arguments_none, open: state.start, close: close.end)
+  TypeArguments(cursor: unsupported_construct(state, "type arguments in an expression"), status: type_arguments_unknown, open: state.start, close: close.end)
 }
 
 type Arguments = {cursor: scanner.Cursor, items: List[model.ValueExpression]}
