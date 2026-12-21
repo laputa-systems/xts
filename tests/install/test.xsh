@@ -300,3 +300,39 @@ exit 63 unless archives.replay(copy, scoped_packages, scoped_lock, "@demo/tools"
 fp"{copy}/main.ts".write("import { result as value } from '@demo/tools/answer'; print(value);")
 fp"{copy}/tsconfig.json".write(p"tests/graph/tsconfig.json".read_text()?)
 exit 64 unless program.directory(copy, .Bundle)? == linked
+
+fp"{b}/package.json".write("""{"name":"@demo/helper","version":"4.0.1","exports":{".":"./index.ts"}}""")
+fp"{b}/index.ts".write("export const answer = 84;")
+let patch_tar = fp"{fixture_root}/scoped-patch.tar"
+archive.create(patch_tar, fp"{fixture_root}/b", [p"package"], .Tar)
+let patch = archives.Package(name: "@demo/helper", version: "4.0.1", archive: patch_tar, sha256: hash.sha256(patch_tar)?.hex())
+let available = scoped_packages + [patch]
+let modules = fp"{copy}/node_modules"
+let current_lock = fp"{modules}/.xts-lock.json"
+let saved = scoped_lock.read_bytes()?
+assert archives.update(copy, available, "@demo/tools", "1.0.0")? == .Installed
+let upgraded = current_lock.read_bytes()?
+let upgraded_output = program.directory(copy, .Bundle)?
+assert upgraded != saved and upgraded_output.diagnostics.is_empty() and upgraded_output.bundle == "const m2_0 = 84;\nprint(m2_0);\n"
+let upgraded_id = fs.stat(modules)?.ino
+let incomplete = fp"{fixture_root}/incomplete-lock.json"
+assert archives.update(copy, available, "@demo/tools", "1.0.0", frozen_lockfile: incomplete) is Err(is NotFound)
+incomplete.write(json.encode([{name: "@demo/tools", version: "1.0.0", sha256: scoped_packages[0].sha256}])?)
+assert archives.update(copy, available, "@demo/tools", "1.0.0", frozen_lockfile: incomplete)? == .Invalid
+assert archives.update(copy, available, "@demo/tools", "2.0.0", frozen_lockfile: scoped_lock)? == .Invalid
+assert archives.update(copy, [patch, scoped_packages[0]], "@demo/tools", "1.0.0", frozen_lockfile: scoped_lock)? == .Invalid
+let linked_lock = fp"{fixture_root}/linked-lock"
+linked_lock.symlink(to: p"scoped/node_modules/.xts-lock.json")
+assert archives.update(copy, available, "@demo/tools", "1.0.0", frozen_lockfile: linked_lock)? == .Invalid
+var damaged_rollback = available
+damaged_rollback[1].archive = patch_tar
+assert archives.update(copy, damaged_rollback, "@demo/tools", "1.0.0", frozen_lockfile: scoped_lock)? == .Integrity
+assert fs.stat(modules)?.ino == upgraded_id and current_lock.read_bytes()? == upgraded
+assert program.directory(copy, .Bundle)? == upgraded_output
+assert archives.update(copy, available, "@demo/tools", "^1.0.0", frozen_lockfile: scoped_lock)? == .Installed
+assert current_lock.read_bytes()? == saved and scoped_lock.read_bytes()? == saved
+assert program.directory(copy, .Bundle)? == linked
+let rolled_back = fs.stat(modules)?.ino
+assert archives.update(copy, available, "@demo/tools", "1.0.0", frozen_lockfile: scoped_lock)? == .Installed
+assert fs.stat(modules)?.ino == rolled_back and current_lock.read_bytes()? == saved
+print "frozen transitive rollback and retry tests passed"
