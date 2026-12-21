@@ -58,7 +58,29 @@ assert modules.bundle([main, duplicate, right], edges).status == .Invalid
 let shadow = parsed(1, "left.ts", left.source.text + "import { same as answer } from \"./right\";")
 assert modules.bundle([main, shadow, right], edges) == linked
 let effectful = parsed(2, "right.ts", right.source.text + "print(same);")
-assert modules.bundle([main, left, effectful], edges) == modules.LinkResult(.Unsupported, "")
+assert modules.bundle([main, left, effectful], edges) == modules.LinkResult(.Linked, "const m1_0 = 1;\nconst m2_0 = 42;\nprint(m2_0);\nprint(m2_0);\nprint(m1_0);\n")
+let too_early = parsed(2, "right.ts", right.source.text + "print(answer);")
+assert modules.bundle([main, left, too_early], edges) == modules.LinkResult(.Unsupported, "")
+let local_read = parsed(2, "right.ts", "print(same);" + right.source.text)
+assert modules.bundle([main, left, local_read], edges) == modules.LinkResult(.Unsupported, "")
+let shadowed = parsed(2, "right.ts", effectful.source.text + "export const print = 3;")
+assert modules.bundle([main, left, shadowed], edges) == modules.LinkResult(.Unsupported, "")
+let ordered = parsed(0, "main.ts", "import { a } from './left'; print(a); import { b } from './right'; print(b);")
+let first = parsed(1, "left.ts", "export * from './shared'; export const a = 1; print(a);")
+let second = parsed(2, "right.ts", "export { c } from './shared'; export const b = 2; print(b);")
+let shared = parsed(3, "shared.ts", "export const c = 3; print(c);")
+edges[modules.edge_key("main.ts", "./right")] = "right.ts"
+edges[modules.edge_key("left.ts", "./shared")] = "shared.ts"
+edges[modules.edge_key("right.ts", "./shared")] = "shared.ts"
+let diamond = modules.bundle([ordered, second, first, shared], edges)
+assert diamond.status == .Linked
+assert diamond.code == "const m1_0 = 2;\nconst m2_0 = 1;\nconst m3_0 = 3;\nprint(m3_0);\nprint(m2_0);\nprint(m1_0);\nprint(m2_0);\nprint(m1_0);\n"
+let unused = parsed(0, "main.ts", "import { a } from './left'; import { b } from './right'; print(b);")
+assert modules.bundle([unused, second, first, shared], edges).code.ends_with("print(m3_0);\nprint(m1_0);\nprint(m1_0);\n")
+if args == ["effects"] {
+  print $diamond.code
+  exit 0
+}
 assert modules.bundle([right, left], edges).status == .Unsupported
 let captured = parsed(0, "main.ts", "import { same as print } from \"./left\"; print(print);")
 assert modules.bundle([captured, left, right], edges).status == .Unsupported

@@ -75,21 +75,67 @@ pure binding(graph: List[GraphModule], start: Int, name: Str) -> Str? {
   resolved
 }
 
-## Link reachable modules and reject unsupported effects.
-export pure link(graph: List[GraphModule], entry: Str) -> LinkResult {
-  render(graph, entry, "console.log")
+type Frame = {index: Int, next: Int}
+
+pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
+  var stack = [Frame(index: 0, next: 0)]
+  var seen: Set[Int] = set.empty()
+  seen = seen.add(0)
+  var initialized: Set[Str] = set.empty()
+  var code = ""
+  while !stack.is_empty() {
+    let top = stack.len() - 1
+    let index = stack[top].index
+    let statements = files[index].statements
+    let next = stack[top].next
+    if next < statements.len() {
+      stack[top].next += 1
+      let stmt = statements[next]
+      continue unless stmt.kind in [model.Import, model.Reexport, model.ExportAll]
+      continue when stmt.kind == .Import and stmt.name not in graph[index].prints
+      guard let target = edges.get(edge_key(graph[index].name, stmt.specifier)) else { return LinkResult(Invalid, "") }
+      let child = module_index(graph, target)
+      return LinkResult(Invalid, "") when child < 0
+      continue when child in seen
+      seen = seen.add(child)
+      stack += [Frame(index: child, next: 0)]
+      continue
+    }
+    stack = stack[0..top]
+    var slot = 0
+    for stmt in statements {
+      if stmt.kind == .ExportInteger {
+        initialized = initialized.add(f"m{index}_{slot}")
+        slot += 1
+      } else if stmt.kind == .Print {
+        guard let symbol = binding(graph, index, stmt.name) else { return LinkResult(Invalid, "") }
+        return LinkResult(Unsupported, "") when symbol not in initialized
+        code += f"print({symbol});\n"
+      }
+    }
+  }
+  LinkResult(Linked, code)
 }
 
-pure render(graph: List[GraphModule], entry: Str, output: Str) -> LinkResult {
+## Link reachable modules and reject unsupported effects.
+export pure link(graph: List[GraphModule], entry: Str) -> LinkResult {
+  render(graph, entry, [], {})
+}
+
+pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
   let root = module_index(graph, entry)
   return LinkResult(Invalid, "") when root < 0
+  var dependency_prints = false
   var reachable = [root]
   var cursor = 0
   while cursor < reachable.len() {
     let index = reachable[cursor]
     let module = graph[index]
     return LinkResult(Unsupported, "") when module.unsupported_effect
-    return LinkResult(Unsupported, "") when index != root and ! module.prints.is_empty()
+    if index != root and !module.prints.is_empty() {
+      return LinkResult(Unsupported, "") when files.is_empty()
+      dependency_prints = true
+    }
     var locals = []
     for value in module.values {
       return LinkResult(Invalid, "") when value.name == "" or value.name in locals
@@ -102,6 +148,7 @@ pure render(graph: List[GraphModule], entry: Str, output: Str) -> LinkResult {
       return LinkResult(Invalid, "") when target < 0
       if target not in reachable { reachable += [target] }
     }
+    return LinkResult(Unsupported, "") when !files.is_empty() and (index == root or !module.prints.is_empty()) and "print" in locals
     for star in module.stars {
       let target = module_index(graph, star)
       return LinkResult(Invalid, "") when target < 0
@@ -131,6 +178,12 @@ pure render(graph: List[GraphModule], entry: Str, output: Str) -> LinkResult {
     }
     i += 1
   }
+  if dependency_prints {
+    let result = effects(graph, files, edges)
+    return result unless result.status == .Linked
+    return LinkResult(Linked, code + result.code)
+  }
+  let output = if files.is_empty() { "console.log" } else { "print" }
   for name in graph[root].prints {
     guard let resolved = binding(graph, root, name) else { return LinkResult(Invalid, "") }
     code += f"{output}({resolved});\n"
@@ -172,8 +225,6 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
           return LinkResult(Unsupported, "") when name == entry
           local = f":{stmt.name}"
           module.exports += [Export(name: stmt.name, local:)]
-        } else if name == entry and local == "print" {
-          return LinkResult(Unsupported, "")
         }
         module.imports += [Import(local:, module: target, name: original)]
       } else if stmt.kind == .Print {
@@ -184,5 +235,5 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
     }
     graph += [module]
   }
-  render(graph, entry, "print")
+  render(graph, entry, files, edges)
 }
