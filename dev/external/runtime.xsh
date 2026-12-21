@@ -57,6 +57,14 @@ let fixtures = [
     control: Corruption(file: "flow", from: "i <= n", to: "i < n"),
   ),
   Fixture(
+    name: "elision",
+    directory: "dev/external/runtime/elision",
+    files: ["types", "main"],
+    digests: ["f359b5537aaf1abf75eae67cbcf8574dfcdd468bb0107b9097c70a11f93e25ee", "85a5baf1b8a94f9a867ddd313127936cdad3c1f3417f8383c1359e9d4ad699d4"],
+    probe: "dev/external/runtime/elision.js",
+    expected: "dev/external/runtime/elision.expected",
+  ),
+  Fixture(
     name: "switching",
     directory: "dev/external/runtime/switching",
     files: ["classify", "chain"],
