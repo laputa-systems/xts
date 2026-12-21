@@ -1,0 +1,10 @@
+import * as search from './search.EXT';
+const show = (value) => JSON.stringify(value);
+const grid = [[1, 2, 3], [4, 5, 2], [2, 8, 9]];
+console.log('find', show([1, 2, 5, 9, 10].map((target) => search.find(grid, target))), show(search.find([], 1)));
+console.log('skip', show([0, 1, 3, 5].map(search.skip)));
+console.log('stacked', show([0, 1, 2, 3, 7].map(search.stacked)));
+console.log('counted', show([0, 1, 4, 99].map(search.counted)));
+console.log('keys', show([{ a: 1, b: 2, c: 9 }, { x: 3, y: 7, z: 2 }, {}].map(search.keys)));
+console.log('guard', show([0, 1, 2, 3].map(search.guard)));
+console.log('reuse', show([0, 1, 2].map(search.reuse)));

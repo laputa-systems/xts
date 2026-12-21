@@ -63,6 +63,15 @@ let fixtures = [
     expected: "dev/external/runtime/elision.expected",
   ),
   Fixture(
+    name: "labels",
+    directory: "dev/external/runtime/labels",
+    files: ["search"],
+    digests: ["5f253dfc76a268c26ef1f2656d1f686cd6eef3a4ef121fd6ef14cf3128db96d2"],
+    probe: "dev/external/runtime/labels.js",
+    expected: "dev/external/runtime/labels.expected",
+    control: Corruption(file: "search", from: "break rows;", to: "break;"),
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],
