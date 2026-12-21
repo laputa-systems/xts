@@ -4,6 +4,7 @@ use src.parser.parser
 use src.project.program
 
 const nested = "export function sweep() { for (const x of rows) { for (var item of x) { item.default(); } x.done(); } }"
+const template_source = "export interface Pair<K extends Key = Text, V = Value> extends Map<K, V>, View<K> { key: K; value: V }"
 const class_text = "export declare class C<T, U> { private p; value: T\nother: NS.Box<U> }"
 const source = "export function identity<T>(x: T): T { return x; }\nimport { identity } from \"./lib\";\nconst result: number = identity(42);\nprint(result);\ndeclare function print(x: number): void;"
 const signature_text = "import type { App } from 'kit'; export declare function plugin<T, U>(x: T, options?: U): Legacy.App<{ docs: T }, U>; export declare function make(): Legacy.Options;"
@@ -270,6 +271,22 @@ for schema in ["interface Empty {}", "interface Values<T> { count: number; [i: n
   root_files["ambient.d.ts"] = schema
   let root_check = program.compile(root_files, .CheckedEmit)
   assert root_check.artifacts.is_empty() and root_check.diagnostics[0].category == .Unsupported
+}
+let template_file = parse(template_source)
+assert template_file.diagnostics.is_empty() and template_file.statements.len() == 1
+if let .TemplateInterface(pair) = template_file.statements[0].kind {
+  assert pair.exported and pair.parameters.len() == 2 and pair.members.len() == 2
+  assert pair.parameters[0] == model.TypeParameter(name: "K", constraint: .NamedType(["Key"], []), fallback: .NamedType(["Text"], []))
+  assert pair.parameters[1] == model.TypeParameter(name: "V", constraint: null, fallback: .NamedType(["Value"], []))
+  assert pair.bases == [model.NamedType(["Map"], [.NamedType(["K"], []), .NamedType(["V"], [])]), model.NamedType(["View"], [.NamedType(["K"], [])])]
+} else { exit 1 }
+assert printer.emit(template_file, false) is Err(.Unsupported)
+var template_project = project
+template_project["main.ts"] = template_source
+let template_check = program.compile(template_project, .CheckedEmit)
+assert template_check.artifacts.is_empty() and template_check.diagnostics[0].category == .Unsupported
+for bad_header in ["<T, U> extends {}", "<T, U> extends Map<T,,U> { x: U }", "<T extends > { x: T }", "<T, U> extends X | Y { x: T }"] {
+  assert ! parse("interface Broken" + bad_header).diagnostics.is_empty()
 }
 let generic = parse("export interface Cell<T> { data: T\r\nnext: Cell<T> }")
 assert generic.statements[0].kind == .Generic(model.Shape([

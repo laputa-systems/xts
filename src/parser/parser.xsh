@@ -119,10 +119,13 @@ pure annotation_list(state: scanner.Cursor) -> Annotation {
   Annotation(cursor: s, targets:)
 }
 
-type Members = {cursor: scanner.Cursor, properties: List[model.Property]}
+type ParsedInterface = {cursor: scanner.Cursor, kind: model.Kind}
 
-pure members(state: scanner.Cursor) -> Members {
+pure source_interface(state: scanner.Cursor, exported: Bool, name: Str, annotation: Str) -> ParsedInterface {
   var s = expect(state, "{")
+  if annotation == "" and (s.text == "(" or s.text == "<" or s.text == "new") {
+    return ambient_interface(state, exported)
+  }
   let properties = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
       let field = s.text
@@ -136,10 +139,13 @@ pure members(state: scanner.Cursor) -> Members {
       }
     }
   }
-  Members(s, properties)
+  if annotation == "" {
+    if properties.is_empty() { s = reject(s, false) }
+    return ParsedInterface(s, .Interface(model.Shape(properties, exported)))
+  }
+  if ! supported_generic(properties, name, annotation) { s = reject(s, false) }
+  ParsedInterface(s, .Generic(model.Shape(properties, exported)))
 }
-
-type ParsedInterface = {cursor: scanner.Cursor, kind: model.Kind}
 
 pure literal_type(s: scanner.Cursor) -> model.LiteralType? {
   return null unless s.diagnostics.is_empty()
@@ -578,6 +584,35 @@ pure generic_interface(state: scanner.Cursor, exported: Bool, variance: model.Va
   ParsedInterface(body.cursor, .GenericInterface(model.GenericDeclaration(exported:, variance:, base:, properties: body.elements)))
 }
 
+pure interface_template(header: TypeParameters, exported: Bool) -> ParsedInterface {
+  var s = header.cursor
+  let bases = collect {
+    if s.text == "extends" {
+      s = expect(s, "extends")
+      while s.diagnostics.is_empty() {
+        if s.kind != .Word or ! identifier(s.text) {
+          s = reject(s, false)
+          break
+        }
+        let parent = primary_type(s, 0)
+        s = parent.cursor
+        if ! (parent.target is .NamedType(_, _)) {
+          s = reject(s, false)
+          break
+        }
+        yield parent.target
+        break unless s.text == ","
+        s = expect(s, ",")
+        break when s.text == "{"
+      }
+    }
+  }
+  let body = object_members(s, 0)
+  s = body.cursor
+  if body.elements.is_empty() { s = reject(s, false) }
+  ParsedInterface(s, .TemplateInterface(model.InterfaceTemplate(exported:, parameters: header.parameters, bases:, members: body.elements)))
+}
+
 type Specifier = {name: Str, original: Str, kind: model.Kind}
 
 pure type_modifier(state: scanner.Cursor) -> Bool {
@@ -848,41 +883,42 @@ export pure parse(source: model.Source) -> model.Parsed {
       s = expect(s, "interface")
       name = s.text
       s = name_token(s)
-      var variance = model.Unspecified
-      if s.text == "<" {
+      if s.text == "<" and source.name.ends_with(".d.ts") {
+        var variance = model.Unspecified
         s = expect(s, "<")
-        if source.name.ends_with(".d.ts") {
-          if s.text == "in" {
-            variance = .In
-            s = expect(s, "in")
-          }
-          if s.text == "out" and scanner.scan(s).kind == .Word {
-            variance = if variance == .In { model.InOut } else { model.Out }
-            s = expect(s, "out")
-          }
+        if s.text == "in" {
+          variance = .In
+          s = expect(s, "in")
+        }
+        if s.text == "out" and scanner.scan(s).kind == .Word {
+          variance = if variance == .In { model.InOut } else { model.Out }
+          s = expect(s, "out")
         }
         annotation = s.text
         s = expect(name_token(s), ">")
-      }
-      if source.name.ends_with(".d.ts") {
-        let parsed = if annotation == "" {
-          ambient_interface(s, exporting)
-        } else {
-          generic_interface(s, exporting, variance, name, annotation)
-        }
-        s = parsed.cursor
+        let parsed = generic_interface(s, exporting, variance, name, annotation)
         kind = parsed.kind
-      } else {
-        let shape = members(s)
-        let properties = shape.properties
-        s = shape.cursor
-        if annotation == "" {
-          if properties.is_empty() { s = reject(s, false) }
-          kind = .Interface(model.Shape(properties, exporting))
+        s = parsed.cursor
+      } else if s.text == "<" {
+        let header = parse_type_parameters(s)
+        let parameters = header.parameters
+        let simple = parameters.len() == 1 and parameters[0].constraint == null and parameters[0].fallback == null and header.cursor.text != "extends"
+        if simple { annotation = parameters[0].name }
+        let parsed = if simple {
+          source_interface(header.cursor, exporting, name, annotation)
         } else {
-          if ! supported_generic(properties, name, annotation) { s = reject(s, false) }
-          kind = .Generic(model.Shape(properties, exporting))
+          interface_template(header, exporting)
         }
+        kind = parsed.kind
+        s = parsed.cursor
+      } else if source.name.ends_with(".d.ts") {
+        let parsed = ambient_interface(s, exporting)
+        kind = parsed.kind
+        s = parsed.cursor
+      } else {
+        let parsed = source_interface(s, exporting, name, annotation)
+        kind = parsed.kind
+        s = parsed.cursor
       }
 
       terminator = "}"
