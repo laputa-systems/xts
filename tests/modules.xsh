@@ -10,9 +10,9 @@ pure parsed(index: Int, name: Str, text: Str) -> model.Parsed {
 }
 
 let graph = [
-  modules.GraphModule(name: "main", values: [modules.Value("same", 1)], imports: [modules.Import(local: "left", module: "barrel", name: "answer"), modules.Import(local: "right", module: "other", name: "answer")], exports: [], stars: [], prints: ["left", "right", "same"], unsupported_effect: false),
+  modules.GraphModule(name: "main", values: [modules.Value("same", .Fixed(1))], imports: [modules.Import(local: "left", module: "barrel", name: "answer"), modules.Import(local: "right", module: "other", name: "answer")], exports: [], stars: [], prints: ["left", "right", "same"], unsupported_effect: false),
   modules.GraphModule(name: "barrel", values: [], imports: [modules.Import(local: "reexport", module: "other", name: "answer")], exports: [modules.Export(name: "answer", local: "reexport")], stars: [], prints: [], unsupported_effect: false),
-  modules.GraphModule(name: "other", values: [modules.Value("same", 42)], imports: [modules.Import(local: "cycle", module: "main", name: "local")], exports: [modules.Export(name: "answer", local: "same")], stars: [], prints: [], unsupported_effect: false),
+  modules.GraphModule(name: "other", values: [modules.Value("same", .Fixed(42))], imports: [modules.Import(local: "cycle", module: "main", name: "local")], exports: [modules.Export(name: "answer", local: "same")], stars: [], prints: [], unsupported_effect: false),
 ]
 var cycle = graph
 cycle[0].exports = [modules.Export(name: "local", local: "same")]
@@ -108,4 +108,33 @@ assert modules.bundle([captured, left, right], edges).status == .Unsupported
 let large = parsed(2, "right.ts", "export const same = 99999999999999999999999999999;")
 assert modules.bundle([main, left, large], edges) == modules.LinkResult(.Unsupported, "")
 assert modules.edge_key("x:y", "z") != modules.edge_key("x", "y:z")
+let mutable_entry = parsed(0, "main.ts", "import { value as first } from './right'; import { current as second, set as update } from './left'; print(first); update(); print(second); print(first);")
+let bridge = parsed(1, "left.ts", "export { value as current, change as set } from './right';")
+let state = parsed(2, "right.ts", "export function change() { value = 9; } export let value = 4;")
+let live = modules.bundle([mutable_entry, bridge, state], edges)
+assert live == modules.LinkResult(.Linked, "function m2_0() { m2_1 = 9; }\nlet m2_1 = 4;\nprint(m2_1);\nm2_0();\nprint(m2_1);\nprint(m2_1);\n")
+if args == ["mutable"] {
+  print $live.code
+  exit 0
+}
+for bad_state in [
+  "export const value = 4; export function change() { value = 9; }",
+  "export let value = 4; export function change() { missing = 9; }",
+  "export function change() { value = 9; } change(); export let value = 4;",
+] {
+  let invalid_state = parsed(2, "right.ts", bad_state)
+  assert modules.bundle([mutable_entry, bridge, invalid_state], edges) == modules.LinkResult(.Unsupported, "")
+}
+let wrong_call = parsed(0, "main.ts", "import { value } from './right'; value();")
+assert modules.bundle([wrong_call, state], edges) == modules.LinkResult(.Unsupported, "")
+let setter_only = parsed(0, "main.ts", "import { change } from './right'; change();")
+assert modules.bundle([setter_only, state], edges).code.ends_with("m1_0();\n")
+for invalid in [
+  "export let value = 1.5;", "export let value = 9223372036854775808;",
+  "export function change(n) { value = 9; }", "export function change() { value = other; }",
+  "export function change() { value = 9; value = 8; }", "change(1);",
+] {
+  let failed = parser.parse(model.Source(id: model.FileId(0), name: "bad.ts", text: invalid))
+  assert failed.statements.is_empty() and !failed.diagnostics.is_empty()
+}
 print "module graph tests passed"

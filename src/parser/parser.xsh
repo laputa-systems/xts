@@ -332,6 +332,13 @@ pure type_modifier(state: scanner.Cursor) -> Bool {
   alias.text == "as" and scanner.scan(alias).kind == .Word
 }
 
+pure decimal(s: scanner.Cursor) -> Int? {
+  return null unless s.kind == .Integer and s.diagnostics.is_empty()
+  guard let number = s.text.parse_int() else { return null }
+  return null when s.text != f"{number}"
+  number
+}
+
 ## Parse complete statements atomically. Named imports share their statement span.
 export pure parse(source: model.Source) -> model.Parsed {
   var statements: List[model.Statement] = []
@@ -376,6 +383,13 @@ export pure parse(source: model.Source) -> model.Parsed {
       } else {
         s = reject(s, false)
       }
+    } else if exporting and s.text == "let" {
+      s = expect(s, "let")
+      name = s.text
+      s = expect(name_token(s), "=")
+      guard let number = decimal(s) else { s = reject(s, false); break }
+      kind = .ExportLet(number)
+      s = scanner.scan(s)
     } else if exporting and s.text == "const" {
       kind = .ExportInteger
       s = expect(s, "const")
@@ -463,17 +477,28 @@ export pure parse(source: model.Source) -> model.Parsed {
     } else if exporting and s.text not in ["{", "*", "type"] {
       s = expect(s, "function")
       name = s.text
-      s = expect(name_token(s), "<")
-      annotation = s.text
-      s = expect(expect(name_token(s), ">"), "(")
-      value = s.text
-      s = expect(name_token(s), ":")
-      if s.text != annotation { s = reject(s, false) }
-      s = expect(expect(name_token(s), ")"), ":")
-      if s.text != annotation { s = reject(s, false) }
-      s = expect(expect(name_token(s), "{"), "return")
-      if s.newline or s.text != value { s = reject(s, false) }
-      s = expect(name_token(s), ";")
+      s = name_token(s)
+      if s.text == "(" {
+        s = expect(expect(expect(s, "("), ")"), "{")
+        let target = s.text
+        s = expect(name_token(s), "=")
+        guard let number = decimal(s) else { s = reject(s, false); break }
+        kind = .ExportSetter(model.Setter(target:, value: number))
+        s = scanner.scan(s)
+        if s.text == ";" { s = expect(s, ";") }
+      } else {
+        s = expect(s, "<")
+        annotation = s.text
+        s = expect(expect(name_token(s), ">"), "(")
+        value = s.text
+        s = expect(name_token(s), ":")
+        if s.text != annotation { s = reject(s, false) }
+        s = expect(expect(name_token(s), ")"), ":")
+        if s.text != annotation { s = reject(s, false) }
+        s = expect(expect(name_token(s), "{"), "return")
+        if s.newline or s.text != value { s = reject(s, false) }
+        s = expect(name_token(s), ";")
+      }
       terminator = "}"
     } else if exporting or s.text == "import" {
       kind = .Reexport
@@ -596,6 +621,9 @@ export pure parse(source: model.Source) -> model.Parsed {
         s = name_token(s)
       }
       s = expect(s, ")")
+    } else if s.kind == .Word and identifier(s.text) and scanner.scan(s).text == "(" {
+      kind = .Invoke
+      s = expect(expect(name_token(s), "("), ")")
     } else {
       s = reject(s, false)
     }

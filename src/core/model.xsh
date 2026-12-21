@@ -59,8 +59,11 @@ export type Variable = {binding: VariableKind, exported: Bool, targets: List[Typ
 ## Explicit type-only bindings carry no runtime module dependency.
 export enum TypeClause { NamedImport, NamedExport, StarExport }
 
+## A zero-argument function assigning an integer to one local mutable export.
+export type Setter = {target: Str, value: Int}
+
 ## Statement forms accepted by the shared frontend.
-export enum Kind { Identity, Import, SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration) }
+export enum Kind { Identity, Import, SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger, ExportLet(Int), ExportSetter(Setter), Invoke, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }
