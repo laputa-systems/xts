@@ -71,7 +71,7 @@ pure missing_properties(source: Str, target: Str, missing: List[Str]) -> Explana
   Explanation(code: "TS2739", message: prefix + missing.join(", "))
 }
 
-pure detail(arena: edits.Arena, source: Int, target: Int) -> Explanation? {
+pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[Str] = []) -> Explanation? {
   let {nodes, labels, field_names, instances, ..} = arena
   let message = mismatch(labels[source], labels[target])
   if let Ok(actual) = instances.get(labels[source]) {
@@ -91,7 +91,7 @@ pure detail(arena: edits.Arena, source: Int, target: Int) -> Explanation? {
           destination = options[0]
         }
       }
-      guard let cause = detail(arena, part, destination) else { return null }
+      guard let cause = detail(arena, part, destination, ancestors) else { return null }
         return Explanation(code: "TS2322", message: message + "\n  " + cause.message.replace("\n", with: "\n  "))
       }
     }
@@ -99,7 +99,7 @@ pure detail(arena: edits.Arena, source: Int, target: Int) -> Explanation? {
 
   var left = source
   var right = target
-  var seen = []
+  var seen = ancestors
   var path = []
   var reason = ""
   while left >= 3 and right >= 3 {
@@ -150,7 +150,7 @@ pure detail(arena: edits.Arena, source: Int, target: Int) -> Explanation? {
   if reason == "" {
     reason = mismatch(labels[left], labels[right])
     if nodes[left] is .Union(_) {
-      guard let cause = detail(arena, left, right) else { return null }
+      guard let cause = detail(arena, left, right, seen) else { return null }
       reason = cause.message.replace("\n", with: "\n    ")
     }
   }
@@ -248,20 +248,20 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
           }
           return Err(unsupported(file, stmt.span, "Duplicate member")) when member.name in members
           if element is .OptionalProperty(_) {
-            return Err(unsupported(file, stmt.span, "Unsupported optional type")) when index > 2
+            let key = type_name(member.target)
             if undefined_index < 0 {
               undefined_index = nodes.len()
               nodes += [.Undefined]
               labels += ["undefined"]
             }
-            if member.target.name not in optional_types {
+            if key not in optional_types {
               let value = nodes.len()
-              optional_types[member.target.name] = value + 1
+              optional_types[key] = value + 1
               nodes += [.Union([index, undefined_index]), .Optional(value)]
               let label = labels[index] + " | undefined"
               labels += [label, label]
             }
-            members[member.name] = optional_types[member.target.name]
+            members[member.name] = optional_types[key]
           } else {
             members[member.name] = index
           }
@@ -469,20 +469,35 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
 
       if stmt.specifier == "" or stmt.specifier in imports {
         var argument = 0
+        var access_errors: List[model.Diagnostic] = []
         if let .Access(binding, members) = call.argument {
           continue when binding in unresolved
           guard let root = locals.get(binding) else {
             return unsupported(file, span, "Unknown value")
           }
           argument = root
-          for member in members {
-            if let .Object(properties) = nodes[argument] {
-              guard let index = properties.get(member) else {
-                return unsupported(file, span, "Unknown property")
+          var receiver = binding
+          access_errors = collect {
+            for member in members {
+              if let .Union(parts) = nodes[argument] {
+                if parts.len() == 2 and nodes[parts[1]] == .Undefined {
+                  if receiver.byte_len() < 100 {
+                    yield problem(file, member.receiver, "TS18048", f"'{receiver}' is possibly 'undefined'.")
+                  } else {
+                    yield problem(file, member.receiver, "TS2532", "Object is possibly 'undefined'.")
+                  }
+                  argument = parts[0]
+                }
               }
-              argument = relations.read_type(nodes, index)
-            } else {
-              return unsupported(file, span, "Expected object")
+              if let .Object(properties) = nodes[argument] {
+                guard let index = properties.get(member.name) else {
+                  return unsupported(file, span, "Unknown property")
+                }
+                argument = relations.read_type(nodes, index)
+                receiver += "." + member.name
+              } else {
+                return unsupported(file, span, "Expected object")
+              }
             }
           }
         } else if call.argument == .QuotedArgument {
@@ -518,6 +533,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
           }
           diagnostics += [problem(file, call.site, explanation.code, explanation.message)]
         }
+        diagnostics += access_errors
       } else if stmt.specifier not in unresolved {
         diagnostics += [problem(file, span, "TS2304", f"Cannot find name '{stmt.specifier}'.")]
       }

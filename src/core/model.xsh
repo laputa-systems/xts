@@ -14,8 +14,11 @@ export type Source = {id: FileId, name: Str, text: Str}
 ## A named type with at most one primitive type argument.
 export type TypeRef = {name: Str, argument: Str}
 
-## Initializers retain their raw spelling in Statement.value for emission.
-export enum Argument { NumericArgument, QuotedArgument, EmptyObject, Access(Str, List[Str]) }
+## The receiver ends before trivia preceding the access dot.
+export type AccessSegment = {name: Str, receiver: Span}
+
+## Initializers retain their spelling in Statement.value for emission.
+export enum Argument { NumericArgument, QuotedArgument, EmptyObject, Access(Str, List[AccessSegment]) }
 
 ## Binding site, annotation alternatives and initializer or identity argument.
 export type Call = {site: Span, targets: List[TypeRef], argument: Argument}

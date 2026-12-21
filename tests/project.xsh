@@ -33,6 +33,15 @@ assert promoted.diagnostics == program.compile(required, .Check).diagnostics
 assert promoted.diagnostics.len() == 1 and promoted.diagnostics[0].code == "TS2741"
 assert program.recheck(optional, promoted.snapshot)?.diagnostics == read.diagnostics
 assert program.recheck(optional, read.snapshot)?.hits == 2
+const nested_prefix = "interface Link { next?: Link; value: number } declare const node: Link; const result: string = "
+var nested_access: Map[Str] = {"main.ts": nested_prefix + "node.next /* gap */ .value;"}
+let nullable = program.recheck(nested_access, program.empty_snapshot())?
+assert [item.code for item in nullable.diagnostics] == ["TS2322", "TS18048"]
+assert nullable.diagnostics[1].span == model.Span(start: nested_prefix.byte_len(), end: nested_prefix.byte_len() + 9)
+nested_access["main.ts"] = nested_access["main.ts"].replace("next?", with: "next")
+let definite = program.recheck(nested_access, nullable.snapshot)?
+assert definite.diagnostics == program.compile(nested_access, .Check).diagnostics
+assert [item.code for item in definite.diagnostics] == ["TS2322"]
 var changed_export = explicit
 changed_export["values.ts"] = "export const count: string = 'one';"
 let rebound_export = program.recheck(changed_export, clean.snapshot)?

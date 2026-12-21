@@ -1208,18 +1208,19 @@ export pure parse(source: model.Source) -> model.Parsed {
       var argument = model.NumericArgument
       value = s.text
       if s.kind == .Word {
-        let root = s.text
+        let {text: root, start: root_start, ..} = s
         s = name_token(s)
         let segments = collect {
           while s.text == "." and s.diagnostics.is_empty() {
+            let receiver = model.Span(start: root_start, end: s.previous_end)
             s = expect(s, ".")
-            yield s.text
+            yield model.AccessSegment(s.text, receiver)
             s = name_token(s)
           }
         }
 
         argument = .Access(root, segments)
-        value = [root, @segments].join(".")
+        value = [root, @[segment.name for segment in segments]].join(".")
       } else if s.text == "{" {
         s = expect(expect(s, "{"), "}")
         argument = .EmptyObject
