@@ -90,3 +90,13 @@ cp dev/external/mitt-upstream/package.json dev/external/mitt-upstream/bun.lock .
 ```
 
 The harness runs `xts config` on the unmodified tsconfig.json and requires tsc 7.1.2's one diagnostic ([tsconfig.expected](mitt-upstream/tsconfig.expected)). It then bundles `src/index.ts` to `dist/mitt.mjs` with `xts bundle-library`, transpiles `test/index_test.ts` with `xts transpile`, requires that their tokens (layout and comments aside) equal tsc 7.1.2's emit of the same files, recorded under [tsc-emit](mitt-upstream/tsc-emit) with its digests, and runs the 19 mocha tests of the emitted test under Node (mocha 11.7.5, through [hook.mjs](mitt-upstream/hook.mjs)) and Bun (`bun test`). Three corrupted bundles (`handlers.push` to `handlers.unshift`, the wildcard lookup emptied, and the first handler not stored) must each fail them on both. The Opus reviewer could not run the Bun half; Bun 1.5.0 ran only in the XTS worker's tools. Checking the project and `test-types-compilation.ts` is blocked on the bulk checker ([XTS-18](../../TODO.md)): in a derived project (bundler resolution, strict, `--types mocha`, the declaration file tsc writes for `src` as the root `index.d.ts`) tsc 7.1.2 reports no diagnostics, and 10 when the `@ts-expect-error` lines are removed.
+
+# Tier 1 emit census
+
+[dev/external/tier1.xsh](tier1.xsh) is the executable gate for the Tier 1 sources. It reads each given checkout in place (every `.ts` file outside node_modules, target and dist, declaration files excluded), parses all of them, and emits each file with the import bindings the project proves, as `xts transpile` does. It exits 1 and names each file that does not parse or emit, and prints the count of files that emit.
+
+```sh
+xsh dev/external/tier1.xsh ../stuff ../voxl
+```
+
+The expected result is 28 of 28 for stuff and 18 of 18 for voxl. The checkout layout matters: a copy that flattens the directories (so that `./MiniSearch.js` and `./build/wasm/stuff_worker.js` no longer resolve) leaves `crates/stuff-worker/entry.ts` and `crates/stuff-catalog/web/minisearch/index.ts` unsupported, because an import or re-export whose exports the project cannot read fails closed. That is the only difference between 46 and 44, and it is the same at `0a3f97e` and at `45fc20f`.
