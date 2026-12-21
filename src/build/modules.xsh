@@ -3,7 +3,7 @@ use src.core.model
 use src.emit.printer
 
 ## Runtime declarations retained by the integer module linker.
-export enum Initializer { Fixed(Int), Mutable(Int), Setter(model.Setter) }
+export enum Initializer { Fixed(Int), Mutable(Int), Setter(model.Setter), ReadBinding(Str) }
 ## A binding has one initializer shared by all import aliases.
 export type Value = {name: Str, initializer: Initializer}
 ## A local alias for a named export.
@@ -98,11 +98,16 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
       let stmt = statements[next]
       continue unless stmt.kind is .Import(_) or stmt.kind in [model.Reexport, model.ExportAll, model.SideEffectImport]
       if stmt.kind is .Import(_) and stmt.name not in graph[index].prints {
-        var called = false
+        var used = false
         for use_site in statements {
-          if use_site.kind is .Invoke(_) and use_site.name == stmt.name { called = true; break }
+          if use_site.kind is .Invoke(_) and use_site.name == stmt.name { used = true; break }
         }
-        continue unless called
+        if !used {
+          for value in graph[index].values {
+            if value.initializer == .ReadBinding(stmt.name) { used = true; break }
+          }
+        }
+        continue unless used
       }
       guard let target = edges.get(edge_key(graph[index].name, stmt.specifier)) else { return LinkResult(Invalid, "") }
       let child = module_index(graph, target)
@@ -118,6 +123,15 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
       if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportLet(_) {
         initialized = initialized.add(f"m{index}_{slot}")
         slot += 1
+      } else if stmt.kind is .Constant(_) {
+        if let .ReadBinding(source) = graph[index].values[slot].initializer {
+          guard let target = binding(graph, index, source) else { return LinkResult(Invalid, "") }
+          return LinkResult(Unsupported, "") when target not in initialized
+          let symbol = f"m{index}_{slot}"
+          code += f"const {symbol} = {target};\n"
+          initialized = initialized.add(symbol)
+          slot += 1
+        } else { return LinkResult(Invalid, "") }
       } else if stmt.kind is .ExportSetter(_) {
         slot += 1
       } else if let .Invoke(argument) = stmt.kind {
@@ -210,6 +224,8 @@ pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edg
           code += f"const {symbol} = {number};\n"
         } else if let .Mutable(number) = initializer {
           code += f"let {symbol} = {number};\n"
+        } else if initializer is .ReadBinding(_) {
+          return LinkResult(Unsupported, "") when files.is_empty()
         } else if let .Setter(setter) = initializer {
           return LinkResult(Unsupported, "") when files.is_empty()
           var bound = setter
@@ -273,6 +289,12 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
         return LinkResult(Unsupported, "") when stmt.value != f"{number}"
         module.values += [Value(stmt.name, .Fixed(number))]
         module.exports += [Export(name: stmt.name, local: stmt.name)]
+      } else if let .Constant(call) = stmt.kind {
+        return LinkResult(Unsupported, "") when stmt.specifier != "" or stmt.name in ["eval", "arguments"]
+        if let .Access(source, segments) = call.argument {
+          return LinkResult(Unsupported, "") unless segments.is_empty()
+          module.values += [Value(stmt.name, .ReadBinding(source))]
+        } else { return LinkResult(Unsupported, "") }
       } else if let .ExportLet(number) = stmt.kind {
         return LinkResult(Unsupported, "") when name == entry or stmt.name in ["eval", "arguments"]
         module.values += [Value(stmt.name, .Mutable(number))]

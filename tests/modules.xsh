@@ -192,4 +192,14 @@ let marked = parsed(1, "left.ts", "export {}; print(1);")
 assert modules.bundle([late_bare, marked, bare_right], edges) == modules.LinkResult(.Linked, "print(2);\nprint(1);\nprint(3);\n")
 let missing_export = parsed(0, "main.ts", "print(x); import { x } from './left';")
 assert modules.bundle([missing_export, marked], edges) == modules.LinkResult(.Invalid, "")
+let snapshots = parsed(0, "main.ts", "import { value as n, change } from './right'; const before: number = n; change(); const after: number = n; const saved: number = before; print(saved); print(after);")
+let captured_values = modules.bundle([snapshots, state], edges)
+assert captured_values.status == .Linked
+assert captured_values.code.ends_with("const m0_0 = m1_1;\nm1_0();\nconst m0_1 = m1_1;\nconst m0_2 = m0_0;\nprint(m0_2);\nprint(m0_1);\n")
+for invalid_read in ["value.missing", "change", "change(value)", "before"] {
+  let invalid_capture = parsed(0, "main.ts", "import { value, change } from './right'; const before: number = " + invalid_read + "; print(before);")
+  assert modules.bundle([invalid_capture, state], edges) == modules.LinkResult(.Unsupported, "")
+}
+let unknown_capture = parsed(0, "main.ts", "import { value } from './right'; const saved: number = missing; print(saved);")
+assert modules.bundle([unknown_capture, state], edges) == modules.LinkResult(.Invalid, "")
 print "module graph tests passed"

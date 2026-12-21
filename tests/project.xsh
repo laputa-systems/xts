@@ -256,6 +256,25 @@ stars["barrel.ts"] = "export * from './barrel';"
 assert program.compile(stars, .Bundle) == ambiguous
 stars["barrel.ts"] = "export * as answer from './origin';"
 assert program.compile(stars, .Bundle).diagnostics[0].category == .Unsupported
+var captures: Map[Str] = {
+  "main.ts": "import { live } from './bridge'; import { increment } from './state'; const before: number = live; increment(); const after: number = live; print(before); print(after);",
+  "bridge.ts": "export { value as live } from './state'; print(2);",
+  "state.ts": "export let value = 1; export function increment() { value += 3; } print(value);",
+  "tsconfig.json": p"tests/project/tsconfig.json".read_text()?,
+}
+let capture_dir = fs.tempdir_in(p".work/tmp")?
+for {key, value} in captures { capture_dir.write(fp"{key}".require()?, value) }
+let capture_path = capture_dir.host_path()?
+let captured = program.compile(captures, .Bundle)
+assert captured.diagnostics.is_empty() and program.directory(capture_path, .Bundle)? == captured
+assert captured.bundle == "let m2_0 = 1;\nfunction m2_1() { m2_0 += 3; }\nprint(m2_0);\nprint(2);\nconst m0_0 = m2_0;\nm2_1();\nconst m0_1 = m2_0;\nprint(m0_0);\nprint(m0_1);\n"
+captures["main.ts"] = "import './bridge';"
+captures["bridge.ts"] = "import './state'; export let value = 1;"
+captures["state.ts"] = "import { value } from './bridge'; const before: number = value; print(before);"
+for {key, value} in captures { capture_dir.write(fp"{key}".require()?, value) }
+let capture_cycle = program.compile(captures, .Bundle)
+assert capture_cycle.bundle == "" and capture_cycle.diagnostics[0].category == .Unsupported
+assert program.directory(capture_path, .Bundle)? == capture_cycle
 var hoisted: Map[Str] = {
   "main.ts": "print(0); bump(); print(live); import { live, bump } from './bridge'; import './state'; export {};",
   "bridge.ts": "print(2); export { value as live, increment as bump } from './state';",
