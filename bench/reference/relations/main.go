@@ -74,7 +74,8 @@ func validGraph(nodes []node, size, width int) bool {
         expectedNext := i + 1
         if i % 2 == 1 { expectedNext = i - 1 }
         n := nodes[13 + i]
-        if n.kind != object || len(n.fields) != 3 || n.fields["value"] != 0 || n.fields["next"] != 13 + expectedNext || n.fields["peer"] != 13 + (i + width) % size { return false }
+        value, present := n.fields["value"]
+        if n.kind != object || len(n.fields) != 3 || !present || value != 0 || n.fields["next"] != 13 + expectedNext || n.fields["peer"] != 13 + (i + width) % size { return false }
     }
     return true
 }
@@ -127,6 +128,7 @@ func run(size, width int, mode string, steps int) (counts, error) {
         current[index] = assignment{source: 13 + index, target: 9 + step % 4}
         for attempt := 0; attempt < 2; attempt++ {
             item := current[index]
+            if item.cached != (attempt == 1) { return c, fmt.Errorf("cache mismatch at step %d", step) }
             if item.cached {
                 c.hits++
             } else {
@@ -137,7 +139,6 @@ func run(size, width int, mode string, steps int) (counts, error) {
                 current[index] = item
                 if !item.accepted { c.errors++; c.checksum = (c.checksum * 31 + index) % 1000000007 }
             }
-            if item.cached != true || (attempt == 0 && c.misses != step + 1) { return c, fmt.Errorf("cache mismatch") }
         }
         if snapshot[index] != prior || current[sibling] != independent || initial[index] != seed(index) { return c, fmt.Errorf("snapshot mismatch") }
     }

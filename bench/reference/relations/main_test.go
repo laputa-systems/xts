@@ -28,6 +28,10 @@ func TestMutationsAreObserved(t *testing.T) {
     nodes = graph(100, 32)
     nodes[13].fields["peer"] = 13
     if validGraph(nodes, 100, 32) { t.Fatal("accepted incorrect graph topology") }
+    nodes = graph(100, 32)
+    delete(nodes[13].fields, "value")
+    nodes[13].fields["other"] = 0
+    if validGraph(nodes, 100, 32) { t.Fatal("accepted renamed number field") }
 }
 
 func TestSnapshotsAndCounters(t *testing.T) {

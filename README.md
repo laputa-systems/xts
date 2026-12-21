@@ -147,6 +147,22 @@ xsh bench/module-edits.xsh -- .work/tmp/valid.ts syntax 8
 xsh bench/module-edits.xsh -- .work/tmp/valid.ts reuse 8
 ```
 
+### Verify recursive graph snapshots
+
+The independent Go reference copies whole assignment slices on every edit and cache fill. Use it for correctness only. Both programs check snapshots and report the hit, miss and error counts and an ordered error checksum. The recursive comparison traverses required `next` and `value` fields. The cross-page `peer` field is retained but absent from the comparison target.
+
+```sh
+GO111MODULE=off CGO_ENABLED=0 go test ./bench/reference/relations
+GO111MODULE=off CGO_ENABLED=0 go build -o .work/tmp/ref-graph ./bench/reference/relations
+for size in 1000 10000; do
+  for mode in random clustered; do
+    .work/tmp/ref-graph "$size" 32 "$mode" 500 graph > .work/tmp/graph-expected || exit 1
+    xsh bench/relations.xsh -- "$size" 32 "$mode" 500 graph > .work/tmp/graph-actual || exit 1
+    cmp .work/tmp/graph-expected .work/tmp/graph-actual || exit 1
+  done
+done
+```
+
 ## Reproduce feasibility probes
 
 Use a disposable, network-disabled Linux environment with the verified tools, a 2 GiB memory limit, two CPUs and a 120 s watchdog per invocation. The measured image was `alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc`. Build the independent control with Go 1.27.5 for the target architecture before entering the environment. It models the synthetic relation workload. Its timings do not measure Microsoft TypeScript or tsrs.
