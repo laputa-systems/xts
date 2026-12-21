@@ -196,14 +196,8 @@ pure ambient_interface(state: scanner.Cursor, exported: Bool) -> ParsedInterface
   s = body.cursor
   let elements = body.elements
   if bases.is_empty() {
-    let properties = collect {
-      for element in elements {
-        if let .RequiredProperty(property) = element { yield property }
-      }
-    }
-    if properties.len() == elements.len() {
-      if properties.is_empty() { s = reject(s, false) }
-      return ParsedInterface(s, .Interface(model.Shape(properties, exported)))
+    if let shape = required_shape(elements, exported) {
+      return ParsedInterface(s, .Interface(shape))
     }
   }
   ParsedInterface(s, .AmbientInterface(model.InterfaceDeclaration(exported:, bases:, members: elements)))
@@ -511,7 +505,31 @@ pure function_signature(state: scanner.Cursor, exported: Bool, depth = 0) -> Par
   ParsedSignature(cursor: output.cursor, signature: model.Signature(exported:, type_parameters: generic.parameters, parameters: inputs.parameters, result: output.target))
 }
 
-pure generic_interface(state: scanner.Cursor, exported: Bool, variance: model.Variance) -> ParsedInterface {
+pure required_shape(elements: model.TypeMembers, exported: Bool) -> model.Shape? {
+  return null when elements.is_empty()
+  let properties = collect {
+    for element in elements {
+      if let .RequiredProperty(property) = element { yield property }
+    }
+  }
+  return null unless properties.len() == elements.len()
+  model.Shape(properties, exported)
+}
+
+pure supported_generic(properties: List[model.Property], name: Str, annotation: Str) -> Bool {
+  let parameter = model.TypeRef(name: annotation, argument: "")
+  let recursive = model.TypeRef(name:, argument: annotation)
+  var names = []
+  var uses_parameter = false
+  for member in properties {
+    return false when member.name in names or member.target not in [parameter, recursive]
+    if member.target == parameter { uses_parameter = true }
+    names += [member.name]
+  }
+  uses_parameter
+}
+
+pure generic_interface(state: scanner.Cursor, exported: Bool, variance: model.Variance, name: Str, annotation: Str) -> ParsedInterface {
   var s = state
   var base: model.TypeRef? = null
   if s.text == "extends" {
@@ -520,6 +538,13 @@ pure generic_interface(state: scanner.Cursor, exported: Bool, variance: model.Va
     s = parent.cursor
   }
   let body = object_members(s, 0)
+  if base == null and variance == .Unspecified {
+    if let shape = required_shape(body.elements, exported) {
+      if supported_generic(shape.properties, name, annotation) {
+        return ParsedInterface(body.cursor, .Generic(shape))
+      }
+    }
+  }
   ParsedInterface(body.cursor, .GenericInterface(model.GenericDeclaration(exported:, variance:, base:, properties: body.elements)))
 }
 
@@ -800,12 +825,12 @@ export pure parse(source: model.Source) -> model.Parsed {
         annotation = s.text
         s = expect(name_token(s), ">")
       }
-      if annotation != "" and source.name.ends_with(".d.ts") and (variance != .Unspecified or s.text == "extends") {
-        let parsed = generic_interface(s, exporting, variance)
-        kind = parsed.kind
-        s = parsed.cursor
-      } else if annotation == "" and source.name.ends_with(".d.ts") {
-        let parsed = ambient_interface(s, exporting)
+      if source.name.ends_with(".d.ts") {
+        let parsed = if annotation == "" {
+          ambient_interface(s, exporting)
+        } else {
+          generic_interface(s, exporting, variance, name, annotation)
+        }
         s = parsed.cursor
         kind = parsed.kind
       } else {
@@ -816,19 +841,7 @@ export pure parse(source: model.Source) -> model.Parsed {
           if properties.is_empty() { s = reject(s, false) }
           kind = .Interface(model.Shape(properties, exporting))
         } else {
-          let parameter = model.TypeRef(name: annotation, argument: "")
-          let recursive = model.TypeRef(name:, argument: annotation)
-          var names = []
-          var uses_parameter = false
-          for member in properties {
-            if member.name in names or member.target not in [parameter, recursive] {
-              s = reject(s, false)
-              break
-            }
-            if member.target == parameter { uses_parameter = true }
-            names += [member.name]
-          }
-          if ! uses_parameter { s = reject(s, false) }
+          if ! supported_generic(properties, name, annotation) { s = reject(s, false) }
           kind = .Generic(model.Shape(properties, exporting))
         }
       }

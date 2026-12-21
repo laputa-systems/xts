@@ -245,6 +245,32 @@ for invalid in ["extends {}", "extends A,,B {}", "{ x?: }", "{ [k: string: numbe
   assert bad_env.statements.is_empty() and bad_env.diagnostics[0].category == .Unsupported
 }
 assert ! parse("interface Env { optional?: string }").diagnostics.is_empty()
+let globals_text = p"tests/globals.d.ts".read_text()?
+let globals = declaration_file(globals_text)
+assert globals.diagnostics.is_empty() and globals.statements.len() == 10
+let array_decl = globals.statements[0]
+assert array_decl.name == "Array" and array_decl.annotation == "T"
+if let .GenericInterface(array_type) = array_decl.kind {
+  let number_ref = model.TypeRef(name: "number", argument: "")
+  assert array_type.properties == [
+    model.RequiredProperty(model.Property("length", number_ref)),
+    model.IndexMember(model.IndexSignature("index", number_ref, [model.TypeRef(name: "T", argument: "")])),
+  ]
+} else { exit 1 }
+assert globals.statements[1].kind == .AmbientInterface(model.InterfaceDeclaration(exported: false, bases: [], members: []))
+if let .AmbientInterface(callable) = globals.statements[2].kind {
+  assert callable.bases == [model.TypeRef(name: "Function", argument: "")] and callable.members.is_empty()
+} else { exit 1 }
+assert declaration_file(globals_text + "@").statements.is_empty()
+assert printer.emit(globals, false) is Err(.Unsupported)
+for schema in ["interface Empty {}", "interface Values<T> { count: number; [i: number]: T }", "interface Meta<T> { name: string }"] {
+  assert declaration_file(schema).diagnostics.is_empty() and !parse(schema).diagnostics.is_empty()
+  var root_files = project
+  root_files["main.ts"] = ""
+  root_files["ambient.d.ts"] = schema
+  let root_check = program.compile(root_files, .CheckedEmit)
+  assert root_check.artifacts.is_empty() and root_check.diagnostics[0].category == .Unsupported
+}
 let generic = parse("export interface Cell<T> { data: T\r\nnext: Cell<T> }")
 assert generic.statements[0].kind == .Generic(model.Shape([
   model.Property("data", model.TypeRef(name: "T", argument: "")),
