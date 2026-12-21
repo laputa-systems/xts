@@ -1,6 +1,6 @@
 use src.project.program
 
-exit 2 unless args.len() == 3 and args[1] in ["fresh", "reuse"]
+exit 2 unless args.len() == 3 and args[1] in ["fresh", "syntax", "reuse"]
 let rounds = args[2] as Int
 exit 2 unless rounds > 0
 let source = fp"{args[0]}".read_text()?
@@ -23,9 +23,11 @@ for i in range(rounds) {
   let valid = i % 2 == 1
   files["lib.ts"] = if valid { library } else { library.replace("identity", with: "other") }
   let expected = if valid { baseline.diagnostics } else { missing.diagnostics }
-  if args[1] == "reuse" {
+  if args[1] != "fresh" {
+    if args[1] == "syntax" { prior.relations = program.empty_snapshot().relations }
     guard let update = program.recheck(files, prior) else { exit 1 }
-    assert update.diagnostics == expected and update.hits == count - 1
+    let expected_hits = if args[1] == "syntax" { 0 } else { count - 1 }
+    assert update.diagnostics == expected and update.hits == expected_hits
     hits += update.hits
     prior = update.snapshot
   } else {

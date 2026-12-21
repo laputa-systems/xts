@@ -139,10 +139,11 @@ xsh bench/rewire.xsh -- .work/tmp/valid.ts clustered 8
 
 Call `program.recheck(files, program.empty_snapshot())` for the first check. Pass the returned update's `snapshot` to the next call with a complete filename-to-source map. Every call resolves imports again. It reuses a parsed file only if its path, file slot and contents match. An update includes semantic diagnostics and the number of reused assignment decisions. Loading or unsupported-input errors return no new snapshot. The caller can retain the last successful snapshot and retry.
 
-Use the valid input above to compare eight changes to an imported identity function. Both modes alternate between a valid import and TS2305. The reuse path also checks that unrelated assignment decisions survive.
+Use the valid input above to compare eight changes to an imported identity function. All modes alternate between a valid import and TS2305. The syntax mode retains parsed sources and discards the semantic snapshot before each edit. It requires zero decision hits. The reuse mode checks that all unrelated assignment decisions survive.
 
 ```sh
 xsh bench/module-edits.xsh -- .work/tmp/valid.ts fresh 8
+xsh bench/module-edits.xsh -- .work/tmp/valid.ts syntax 8
 xsh bench/module-edits.xsh -- .work/tmp/valid.ts reuse 8
 ```
 
