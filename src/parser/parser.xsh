@@ -1596,7 +1596,9 @@ pure ellipsis_ahead(state: scanner.Cursor) -> Bool {
 
 pure spread_operand(state: scanner.Cursor, depth: Int, code: Str, message: Str) -> ParsedValue {
   guard ellipsis_ahead(state) else { return ParsedValue(fail_token(state, code, message), .ReadName("")) }
-  let after = skip(state, 3)
+  var dots = state
+  dots.end = state.start + 3
+  let after = scanner.scan(dots)
   if after.kind == .End or after.text in [")", "]", "}", ",", ";"] {
     return ParsedValue(fail_token(after, "TS1109", "Expression expected."), .ReadName(""))
   }
@@ -1607,6 +1609,7 @@ pure spread_operand(state: scanner.Cursor, depth: Int, code: Str, message: Str) 
 pure list_end(state: scanner.Cursor, closer: Str, after_spread: Bool) -> scanner.Cursor {
   return expect(state, closer) unless after_spread and state.diagnostics.is_empty() and state.text != closer
   return fail_token(state, "TS1005", f"'{closer}' expected.") when state.kind == .End
+  return reject(state, false) when state.text == "satisfies"
   if state.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] or state.text in [":", ".", ")", "]", "}"] {
     return fail_token(state, "TS1005", "',' expected.")
   }

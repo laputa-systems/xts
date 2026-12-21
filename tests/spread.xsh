@@ -83,6 +83,11 @@ for source in [
   "return [...a, ...b].length;",
   "return { ...a }.b;",
   "return new C(...a).x;",
+  "return [...1];",
+  "return [...0 || a];",
+  "return g(...1 ? a : b);",
+  "return g(...10, ...2);",
+  "return { ...0 };",
 ] {
   assert emitted(shell(source)) == shell(source), source
 }
@@ -143,9 +148,14 @@ type Unsupported = {source: Str, start: Int}
 for form in [
   Unsupported("return [1, , 2]", 33),
   Unsupported("return [...a, , b]", 36),
+  Unsupported("return [...0x10]", 33),
+  Unsupported("return [...1.5]", 33),
+  Unsupported("return [...a satisfies any]", 35),
+  Unsupported("return g(...a satisfies any)", 36),
+  Unsupported("return { ...a satisfies any }", 36),
 ] {
   let failure = first_error(shell(form.source))
-  assert failure.span.start == form.start and failure.code != "none", form.source
+  assert failure.span.start == form.start and failure.category == .Unsupported, form.source
 }
 
 ## A spread operand counts as a use of the names it reads, so their imports are kept.
