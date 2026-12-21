@@ -400,6 +400,41 @@ pure is_import_alias(state: scanner.Cursor) -> Bool {
   alias.kind == .Word and scanner.scan(alias).text == "="
 }
 
+type Body = {cursor: scanner.Cursor, statements: List[model.BodyStatement]}
+
+pure procedure_body(state: scanner.Cursor, depth: Int) -> Body {
+  return Body(reject(state, false), []) when depth >= 48
+  var s = state
+  var statements: List[model.BodyStatement] = []
+  while s.text != "}" and s.diagnostics.is_empty() {
+    if s.text == "for" {
+      s = expect(expect(s, "for"), "(")
+      var binding = model.Let
+      if s.text == "const" { binding = .Const }
+      if s.text == "var" { binding = .Var }
+      if s.text not in ["let", "const", "var"] { s = reject(s, false); break }
+      s = expect(s, s.text)
+      let name = s.text
+      if name in ["arguments", "eval"] { s = reject(s, false); break }
+      s = expect(name_token(s), "of")
+      let iterable = s.text
+      s = expect(expect(name_token(s), ")"), "{")
+      let body = procedure_body(s, depth + 1)
+      s = expect(body.cursor, "}")
+      statements += [.ForOf(model.Iteration(binding:, name:, iterable:), body.statements)]
+    } else {
+      let receiver = s.text
+      s = expect(name_token(s), ".")
+      let method = s.text
+      if s.kind != .Word or s.end - s.start != method.byte_len() { s = reject(s, false); break }
+      s = expect(expect(scanner.scan(s), "("), ")")
+      if s.text == ";" or (!s.newline and s.text != "}") { s = expect(s, ";") }
+      statements += [.MethodCall(receiver, method)]
+    }
+  }
+  Body(s, statements)
+}
+
 ## Parse complete statements atomically. Named imports share their statement span.
 export pure parse(source: model.Source) -> model.Parsed {
   var statements: List[model.Statement] = []
@@ -593,12 +628,19 @@ export pure parse(source: model.Source) -> model.Parsed {
       s = name_token(s)
       if s.text == "(" {
         s = expect(expect(expect(s, "("), ")"), "{")
-        let target = s.text
-        s = expect(name_token(s), "=")
-        guard let number = decimal(s) else { s = reject(s, false); break }
-        kind = .ExportSetter(model.Setter(target:, value: number))
-        s = scanner.scan(s)
-        if s.text == ";" { s = expect(s, ";") }
+        if s.kind == .Word and scanner.scan(s).text == "=" {
+          let target = s.text
+          s = expect(name_token(s), "=")
+          guard let number = decimal(s) else { s = reject(s, false); break }
+          kind = .ExportSetter(model.Setter(target:, value: number))
+          s = scanner.scan(s)
+          if s.text == ";" { s = expect(s, ";") }
+        } else {
+          if name in ["eval", "arguments"] or source.name.ends_with(".d.ts") { s = reject(s, false) }
+          let body = procedure_body(s, 0)
+          kind = .ExportProcedure(body.statements)
+          s = body.cursor
+        }
       } else {
         s = expect(s, "<")
         annotation = s.text

@@ -23,6 +23,23 @@ pure vlq(delta: Int) -> Str {
   encoded
 }
 
+pure procedure_body(statements: List[model.BodyStatement]) -> Str {
+  var code = "{ "
+  for statement in statements {
+    if let .MethodCall(receiver, method) = statement {
+      code += f"{receiver}.{method}(); "
+    } else if let .ForOf(iteration, body) = statement {
+      let keyword = match iteration.binding {
+        model.Var => "var"
+        model.Let => "let"
+        model.Const => "const"
+      }
+      code += f"for ({keyword} {iteration.name} of {iteration.iterable}) " + procedure_body(body) + " "
+    }
+  }
+  code + "}"
+}
+
 ## Emit one line per statement. Linked modules omit their import/export syntax.
 export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
   var lines = []
@@ -43,6 +60,9 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       var prefix = "export "
       if linked { prefix = "" }
       code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
+    } else if let .ExportProcedure(statements) = stmt.kind {
+      return Err(Unsupported) when linked
+      code = f"export function {name}() " + procedure_body(statements)
     } else if stmt.kind == .ExportInteger or stmt.kind is .ExportString(_) {
       return Err(Unsupported) when linked
       code = f"export const {name} = {value};"
