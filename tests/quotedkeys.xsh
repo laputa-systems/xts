@@ -86,6 +86,12 @@ for row in [
   Printed(source: "const o = { [`t`]: 1 };\nexport {};\n", code: "const o = { [`t`]: 1 };\nexport {};"),
   Printed(source: "const o = { [1 + 2]: 3 };\nexport {};\n", code: "const o = { [1 + 2]: 3 };\nexport {};"),
   Printed(source: "const o = { [a.b]: 1, [a['c']]: 2 };\nexport {};\n", code: "const o = { [a.b]: 1, [a['c']]: 2 };\nexport {};"),
+  Printed(source: "const o = { 1.5: 1, 2: 2, 0: 3 };\nexport {};\n", code: "const o = { 1.5: 1, 2: 2, 0: 3 };\nexport {};"),
+  Printed(source: "const o = { 1234567890123456: 1 };\nexport {};\n", code: "const o = { 1234567890123456: 1 };\nexport {};"),
+  Printed(source: "const o = { 0.1234: 1, 5: 2 };\nexport {};\n", code: "const o = { 0.1234: 1, 5: 2 };\nexport {};"),
+  Printed(source: "const o = { 1: 1, 1.5: 2, '1.50': 3 };\nexport {};\n", code: "const o = { 1: 1, 1.5: 2, '1.50': 3 };\nexport {};"),
+  Printed(source: "class C extends B { m() { return { [super.x]: 1 }; } }\nexport {};\n", code: "class C extends B { m() { return { [super.x]: 1 }; } }\nexport {};"),
+  Printed(source: "const o = { m() { return { [super.x]: 1 }; } };\nexport {};\n", code: "const o = { m() { return { [super.x]: 1 }; } };\nexport {};"),
 ] {
   assert emitted(row.source) == row.code, row.source
 }
@@ -114,6 +120,18 @@ for row in [
   Rejection(source: "const o = { a?: 1, a: 2 };\nexport {};\n", code: "TS1162", column: 14),
   Rejection(source: "const o = { ['a']: 1, ['a']: 2 };\nexport {};\n", code: "TS1117", column: 23),
   Rejection(source: "const o = { [1]: 1, 1: 2 };\nexport {};\n", code: "TS1117", column: 21),
+  Rejection(source: "const o = { 123456789012345: x, '123456789012345': y };\nexport {};\n", code: "TS1117", column: 33),
+  Rejection(source: "const o = { 0.5: x, '0.5': y };\nexport {};\n", code: "TS1117", column: 21),
+  Rejection(source: "const o = { 0.000001: 1, '0.000001': 2 };\nexport {};\n", code: "TS1117", column: 26),
+  Rejection(source: "const o = { 'a'!: 1 };\nexport {};\n", code: "TS1255", column: 16),
+  Rejection(source: "const o = { [a]!: 1 };\nexport {};\n", code: "TS1255", column: 16),
+  Rejection(source: "const o = { 1!: 1 };\nexport {};\n", code: "TS1255", column: 14),
+  Rejection(source: "const o = { a!: 1 };\nexport {};\n", code: "TS1255", column: 14),
+  Rejection(source: "const o = { a!() {} };\nexport {};\n", code: "TS1255", column: 14),
+  Rejection(source: "const o = { class?: 1 };\nexport {};\n", code: "TS1162", column: 18),
+  Rejection(source: "const o = { default?: 1 };\nexport {};\n", code: "TS1162", column: 20),
+  Rejection(source: "const o = { class?() {} };\nexport {};\n", code: "TS1162", column: 18),
+  Rejection(source: "const o = { [super.x]: 1 };\nexport {};\n", code: "TS2466", column: 14),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -167,6 +185,18 @@ for source in [
   "const o = { a? };\nexport {};\n",
   "const o = { a ? 1 : 2 };\nexport {};\n",
   "const o = { [-1]: 1, [-1]: 2 };\nexport {};\n",
+  "const o = { 9007199254740993: x, 9007199254740992: y };\nexport {};\n",
+  "const o = { 9007199254740993: x, '9007199254740992': y };\nexport {};\n",
+  "const o = { 12345678901234567890: x, 12345678901234567000: y };\nexport {};\n",
+  "const o = { 1000000000000000000000: x, '1e+21': y };\nexport {};\n",
+  "const o = { 1.00000000000000001: x, 1: y };\nexport {};\n",
+  "const o = { 0.1234567890123456789: x, '0.12345678901234568': y };\nexport {};\n",
+  "const o = { 0.0000001: x, '1e-7': y };\nexport {};\n",
+  "const o = { 9007199254740993: x, '9007199254740993': y };\nexport {};\n",
+  "const o = { 1000000000000000: 1, '1000000000000000': 2 };\nexport {};\n",
+  "const o = { [a satisfies string]: 1 };\nexport {};\n",
+  "const o = { [a satisfies string]() {} };\nexport {};\n",
+  "const o = { a?!: 1 };\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source
