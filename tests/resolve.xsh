@@ -475,4 +475,35 @@ assert rejected_relative.probes == []
 let relative_fresh = resolver.siblings(relative_fixture.host_path()?, relative_cases, mode: .TypesImport)?
 assert relative_fresh.probes[0] == "alpha.ts" and "alpha.d.ts" not in relative_fresh.probes
 relative_fixture.close()
+var arrays = files
+arrays[manifest] = """{"exports":{".":["./missing.js","./second.js"],"./*":[{"import":"./missing/*.js"},"./src/*.js"]}}"""
+arrays["node_modules/pkg/second.d.ts"] = ""
+arrays["node_modules/pkg/src/a.d.ts"] = ""
+let array_type = resolver.resolve(arrays, "main.ts", "pkg", mode: .TypesImport)
+assert array_type.name == "node_modules/pkg/second.d.ts" and array_type.trace == [
+  manifest, "node_modules/pkg/missing.ts", "node_modules/pkg/missing.tsx", "node_modules/pkg/missing.d.ts",
+  "node_modules/pkg/second.ts", "node_modules/pkg/second.tsx", "node_modules/pkg/second.d.ts",
+]
+assert resolver.resolve(arrays, "main.ts", "pkg").trace == [manifest, "node_modules/pkg/missing.js"]
+assert resolver.resolve(arrays, "main.ts", "pkg/a", mode: .TypesImport).name == "node_modules/pkg/src/a.d.ts"
+arrays["package.json"] = """{"imports":{"#a":["./missing.js","./src.js"]}}"""
+arrays["src.d.ts"] = ""
+assert resolver.resolve(arrays, "main.ts", "#a", mode: .TypesRequire).name == "src.d.ts"
+arrays[manifest] = """{"exports":["./missing.js","./second.js"]}"""
+assert resolver.resolve(arrays, "main.ts", "pkg", mode: .TypesImport).name == "node_modules/pkg/second.d.ts"
+arrays[manifest] = """{"exports":{".":[null,"./second.js"]}}"""
+assert resolver.resolve(arrays, "main.ts", "pkg", mode: .TypesImport).status == .Unsupported
+arrays[manifest] = """{"exports":{".":[]}}"""
+assert resolver.resolve(arrays, "main.ts", "pkg").status == .Unsupported
+arrays[manifest] = """{"exports":{".":["./missing.js","./second.js"]}}"""
+let array_fixture = fs.tempdir()?
+array_fixture.mkdir(p"node_modules/pkg", parents: true)
+array_fixture.write(p"node_modules/pkg/package.json", arrays.get(manifest) ?? "")
+array_fixture.write(p"node_modules/pkg/second.d.ts", "declaration")
+let array_requests = [resolver.Request(importer: "main.ts", specifier: "pkg")]
+let array_snapshot = resolver.siblings(array_fixture.host_path()?, array_requests, mode: .TypesImport)?
+assert array_snapshot.probes == array_type.trace
+array_fixture.write(p"node_modules/pkg/missing.ts", "later")
+assert resolver.extend(array_fixture.host_path()?, array_requests, array_snapshot, mode: .TypesImport)? == array_snapshot
+array_fixture.close()
 print "resolve tests passed"

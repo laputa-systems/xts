@@ -220,7 +220,7 @@ pure target(text: Str, section: Str, key: Str, mode: ResolutionMode, skipped: Se
   let root = Span(start: skip_space(normalized, 0), end: normalized.byte_len())
   let section_span = field(normalized, root, section)
   return Target("", Unsupported) when section_span.end == 0
-  if section == "exports" and char(normalized, section_span.start) == "\"" {
+  if section == "exports" and char(normalized, section_span.start) in ["\"", "["] {
     return Target("", Missing) unless key == "."
     return select_target(normalized, section_span, mode, skipped, "", false)
   }
@@ -273,6 +273,19 @@ pure select_target(normalized: Str, entry_span: Span, mode: ResolutionMode, skip
     let selected = if pattern { raw.replace("*", with: matched) } else { raw }
     return Target("", Missing) when selected in skipped
     return Target(selected, Found)
+  }
+  if char(normalized, entry_span.start) == "[" {
+    var i = skip_space(normalized, entry_span.start + 1)
+    return Target("", Unsupported) when char(normalized, i) == "]"
+    while i < entry_span.end and char(normalized, i) != "]" {
+      let end = value_end(normalized, i)
+      let result = select_target(normalized, Span(start: i, end:), mode, skipped, matched, pattern)
+      return result unless result.status == Missing
+      i = skip_space(normalized, end)
+      break unless char(normalized, i) == ","
+      i = skip_space(normalized, i + 1)
+    }
+    return Target("", Missing)
   }
   return Target("", Unsupported) unless char(normalized, entry_span.start) == "{"
   return Target("", Unsupported) unless unique_fields(normalized, entry_span)
