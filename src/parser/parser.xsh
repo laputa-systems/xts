@@ -2,8 +2,7 @@
 use src.core.model
 use src.scanner.scanner
 
-pure identifier(name: Str) -> Bool {
-  ! (name in [
+const reserved_words = [
     "break",
     "case",
     "catch",
@@ -50,7 +49,10 @@ pure identifier(name: Str) -> Bool {
     "protected",
     "public",
     "static",
-  ])
+]
+
+pure identifier(name: Str) -> Bool {
+  name not in reserved_words
 }
 
 pure reject(state: scanner.Cursor, syntax: Bool) -> scanner.Cursor {
