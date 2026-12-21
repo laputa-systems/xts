@@ -19,6 +19,24 @@ pure declaration_file(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(9), name: "legacy.d.ts", text:))
 }
 
+let arrows = parse("import { Ops, State } from './ops'\nlet reset = (s: State) => { s.ok = false\ns.n = 0; s.list = [] }\nlet get = (obj: State, k: string | number) =>\n Ops.read(obj, k)")
+assert arrows.diagnostics.is_empty() and arrows.statements.len() == 4
+if let .LocalArrow(inputs, body) = arrows.statements[3].kind {
+  assert inputs[1].target == .UnionType([.NamedType(["string"], []), .NamedType(["number"], [])])
+  assert body == .MemberCall("Ops", "read", ["obj", "k"])
+} else { exit 1 }
+let arrow_js = printer.emit(arrows, false)?
+assert arrow_js.code == "import { Ops } from \"./ops.js\";\nlet reset = (s) => { s.ok = false; s.n = 0; s.list = []; };\nlet get = (obj, k) => Ops.read(obj, k);"
+assert arrow_js.mappings == "AAAA;AACA;AAEA"
+assert printer.emit(arrows, true) is Err(.Unsupported)
+for invalid in [
+  "(a: A) = > a.get()", "(a: A)\n=> a.get()", "(a: A, a: A) => a.get()", "(this: A) => a.get()",
+  "(a: A) => { a.x = [1] }", "(a: A) => { a.x = 1 a.y = false }", "(a: A) => a.get(1)",
+  "(a: A) => { a.x = []; ", "(a: A) => a.get(a).next()",
+] {
+  let rejected = parse("let handler = " + invalid)
+  assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty(), invalid
+}
 let template_alias = declaration_file(r"""type Key = `a\n${A | B}:${C}!`; type Fixed = `done`""")
 assert template_alias.diagnostics.is_empty() and template_alias.statements.len() == 2
 if let .TypeAlias(alias) = template_alias.statements[0].kind {
