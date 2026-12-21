@@ -393,12 +393,17 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
   Ok(Uses(names: references, decided:, complete: !mixed))
 }
 
+pure concise_code(value: model.ValueExpression) -> Result[Str, Failure] {
+  let code = expression_code(value)?
+  Ok(if code.starts_with("{") { "(" + code + ")" } else { code })
+}
+
 pure arrow_code(name: Str, arrow: model.ArrowDeclaration) -> Result[Str, Failure] {
   let inputs = [p.name for p in arrow.parameters]
   let prefix = if arrow.exported { "export " } else { "" }
   let code = prefix + f"let {name} = (" + inputs.join(", ") + ") => "
   let body = match arrow.body {
-    model.Concise(value) => expression_code(value)
+    model.Concise(value) => concise_code(value)
     model.ArrowBlock(suite) => block_code(suite)
   }
   Ok(code + body? + ";")
@@ -551,7 +556,7 @@ pure assertion_inner(value: model.ValueExpression) -> model.ValueExpression? {
 }
 
 pure kept_parentheses(core: model.ValueExpression) -> Bool {
-  return true when value_level(core) <= 2 or core is .ObjectLiteral(_, _) or core is .FunctionExpression(_)
+  return true when value_level(core) <= 2 or core is .FunctionExpression(_)
   if let .Binary(_, operator, _) = core { return operator == .LogicalOr or operator == .LogicalAnd or operator == .NullishCoalescing }
   false
 }
@@ -746,7 +751,7 @@ pure function_code_value(function: model.FunctionValue) -> Result[Str, Failure] 
   let prefix = if function.asynchronous { "async " } else { "" }
   if function.form == .ArrowForm {
     let body = match function.body {
-      model.Concise(value) => expression_code(value)?
+      model.Concise(value) => concise_code(value)?
       model.ArrowBlock(suite) => block_code(suite)?
     }
     return Ok(prefix + (if function.bare_parameter { parameters } else { f"({parameters})" }) + " => " + body)
@@ -884,7 +889,8 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
     } else if let .ThrowValue(value) = statement {
       code += "throw " + expression_code(value)? + "; "
     } else if let .Evaluate(value) = statement {
-      code += expression_code(value)? + "; "
+      let text = expression_code(value)?
+      code += (if text.starts_with("{") or text.starts_with("function") or text.starts_with("class ") { "(" + text + ")" } else { text }) + "; "
     } else if let .Switch(subject, contents) = statement {
       code += "switch (" + expression_code(subject)? + ") " + block_code(model.inline(contents))? + " "
     } else if let .Case(test) = statement {
