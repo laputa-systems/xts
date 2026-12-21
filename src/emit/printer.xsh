@@ -259,10 +259,19 @@ pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
   [name for name in referenced if name not in declared]
 }
 
-pure emitted_specifier(spec: Str) -> Str {
-  return spec unless spec.starts_with("./")
-  return spec when [extension for extension in [".js", ".mjs", ".cjs", ".json", ".ts", ".mts", ".cts", ".tsx"] if spec.ends_with(extension)] != []
-  spec + ".js"
+pure new_needs_parentheses(value: model.ValueExpression) -> Bool {
+  return true when value is .Apply(_, _)
+  if let .Construct(_, arguments) = value { return arguments == null }
+  if let .PropertyAccess(receiver, _) = value { return new_needs_parentheses(receiver) }
+  if let .Indexed(receiver, _) = value { return new_needs_parentheses(receiver) }
+  if let .NonNull(receiver) = value { return new_needs_parentheses(receiver) }
+  false
+}
+
+pure emitted_specifier(spec: Str, attributes: Str) -> Str {
+  return spec when !spec.starts_with("./") or attributes != ""
+  let name = spec.split("/")[-1]
+  if "." in name { spec } else { spec + ".js" }
 }
 
 pure module_syntax(kind: model.Kind) -> Bool {
@@ -561,7 +570,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   }
   if let .Construct(callee, arguments) = value {
     var target = expression_code(callee)?
-    if let .Construct(_, inner) = callee { if inner == null { target = "(" + target + ")" } }
+    if new_needs_parentheses(callee) { target = "(" + target + ")" }
     guard let list = arguments else { return Ok("new " + target) }
     return Ok("new " + target + "(" + [expression_code(arg)? for arg in list].join(", ") + ")")
   }
@@ -929,7 +938,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       if value != "" and value != name { binding = f"{value} as {name}" }
       var clause = "{ " + binding + " }"
       if stmt.kind == .ExportAll { clause = if name == "" { "*" } else { f"* as {name}" } }
-      code = keyword + " " + clause + " from \"" + emitted_specifier(spec) + "\"" + stmt.attributes + ";"
+      code = keyword + " " + clause + " from \"" + emitted_specifier(spec, stmt.attributes) + "\"" + stmt.attributes + ";"
     } else if stmt.kind is .Constant(_) {
       let expression = if spec == "" { value } else { f"{spec}({value})" }
       code = f"const {name} = {expression};"
@@ -939,7 +948,7 @@ export pure emit(file: model.Parsed, linked: Bool) -> Result[Output, Failure] {
       code = f"print({name});"
     } else if stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport {
       return Err(Unsupported) when linked
-      code = (if stmt.kind == .DefaultImport { f"import {name} from " } else { f"import * as {name} from " }) + "\"" + emitted_specifier(spec) + "\"" + stmt.attributes + ";"
+      code = (if stmt.kind == .DefaultImport { f"import {name} from " } else { f"import * as {name} from " }) + "\"" + emitted_specifier(spec, stmt.attributes) + "\"" + stmt.attributes + ";"
     } else if stmt.kind == .LocalExport {
       return Err(Unsupported) when linked or value not in value_names(file.statements)
       code = "export { " + (if value != name { f"{value} as {name}" } else { name }) + " };"

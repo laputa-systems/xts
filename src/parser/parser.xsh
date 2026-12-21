@@ -3704,7 +3704,8 @@ type ImportAttributes = {cursor: scanner.Cursor, text: Str}
 pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
   return ImportAttributes(cursor: state, text: "") when state.text != "with" and !(state.text == "assert" and !state.newline)
   return ImportAttributes(cursor: reject(state, false), text: "") when state.text == "assert"
-  var s = expect_token(expect(state, "with"), "{")
+  let head = expect(state, "with")
+  var s = expect_token(head, "{")
   let entries = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
       guard s.kind == .Word or s.kind == .Quoted else { s = fail_token(s, "TS1478", "Identifier or string literal expected."); break }
@@ -3719,7 +3720,10 @@ pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
       s = expect(s, ",")
     }
   }
+  let close = s
   s = expect_token(s, "}")
+  let inside = close.source.text.byte_slice(head.start, close.end - head.start)
+  if s.diagnostics.is_empty() and ("\n" in inside or "\r" in inside or "/*" in inside or "//" in inside) { s = reject(head, false) }
   let text = if entries.is_empty() { " with {" + "}" } else { " with {" + " " + entries.join(", ") + " " + "}" }
   ImportAttributes(cursor: s, text:)
 }
@@ -3739,14 +3743,17 @@ pure global_block(state: scanner.Cursor) -> scanner.Cursor {
     } else if s.text == "type" and scanner.scan(s).kind == .Word {
       s = declaration_end(type_alias(s, false).cursor)
     } else if s.text in ["const", "let", "var"] {
-      let name = name_token(expect(s, s.text))
+      let binding = if s.text == "const" { model.Const } else if s.text == "let" { model.Let } else { model.Var }
+      let site = expect(s, s.text)
+      let name = name_token(site)
       if name.text != ":" {
         let ended = declaration_end(name)
         return if ended.diagnostics.is_empty() or name.text == "=" { reject(name, false) } else { ended }
       }
+      let mark = name.deferred.len()
       let annotation = signature_type(expect(name, ":"), 0)
       return reject(annotation.cursor, false) when annotation.cursor.text == ","
-      s = declaration_end(annotation.cursor)
+      s = declaration_end(unique_binding(annotation.cursor, mark, annotation.target, binding, site.start, site.end))
     } else if s.text == "function" {
       s = declaration_end(function_signature(name_token(expect(s, "function")), false).cursor)
     } else {
@@ -3884,9 +3891,10 @@ export pure parse(source: model.Source) -> model.Parsed {
               kind = .Ambient(model.Variable(binding:, exported: false, targets: modeled.targets))
               s = modeled.cursor
             } else {
+              let mark = s.deferred.len()
               let erased = signature_type(expect(s, ":"), 0)
               kind = .AmbientVariable(binding, exporting)
-              s = erased.cursor
+              s = unique_binding(erased.cursor, mark, erased.target, binding, name_start, name_end)
               if s.text == "," { s = reject(s, false) }
             }
           } else {

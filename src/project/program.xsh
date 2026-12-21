@@ -163,6 +163,9 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       if (stmt.kind is .AmbientVariable(_, _) or stmt.kind == .AmbientGlobal) and operation != .Emit and operation != .Bundle {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Ambient declarations are not checked"))
       }
+      if stmt.attributes != "" and operation != .Emit {
+        return Err(problem(file.source.id, stmt.span, "unsupported", "Import attributes are not linked"))
+      }
       if stmt.kind is .TypeOnly(_) {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Type-only binding resolution is unsupported"))
       }

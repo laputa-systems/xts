@@ -3,6 +3,8 @@ use src.emit.printer
 use src.parser.parser
 use src.project.program
 
+const roots = """{"compilerOptions":{"noLib":true},"files":["globals.d.ts","main.ts"]}"""
+
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "ambient.ts", text:))
 }
@@ -24,6 +26,16 @@ type Printed = {source: Str, code: Str}
 for row in [
   Printed(source: "declare let x: number;\nexport {};\n", code: "export {};"),
   Printed(source: "declare const x: Foo[];\nexport {};\n", code: "export {};"),
+  Printed(source: "declare const x: unique symbol;\nexport {};\n", code: "export {};"),
+  Printed(source: "export declare const x: unique symbol;\n", code: "export {};"),
+  Printed(source: "declare global { const s: unique symbol; }\nexport {};\n", code: "export {};"),
+  Printed(source: "import s from \"./a.css\" with { type: \"css\" };\nexport const x = s;\n", code: "import s from \"./a.css\" with { type: \"css\" };\nexport const x = s;"),
+  Printed(source: "import s from \"./a.jsx\";\nexport const x = s;\n", code: "import s from \"./a.jsx\";\nexport const x = s;"),
+  Printed(source: "import s from \"./a.TS\";\nexport const x = s;\n", code: "import s from \"./a.TS\";\nexport const x = s;"),
+  Printed(source: "import s from \"./a.b.c\";\nexport const x = s;\n", code: "import s from \"./a.b.c\";\nexport const x = s;"),
+  Printed(source: "import s from \"./data\" with { type: \"json\" };\nexport const x = s;\n", code: "import s from \"./data\" with { type: \"json\" };\nexport const x = s;"),
+  Printed(source: "export { a } from \"./a.css\" with { type: \"css\" };\n", code: "export { a } from \"./a.css\" with { type: \"css\" };"),
+  Printed(source: "import s from \"./lib\";\nexport const x = s;\n", code: "import s from \"./lib.js\";\nexport const x = s;"),
   Printed(source: "declare const x: Foo<number>;\nexport {};\n", code: "export {};"),
   Printed(source: "declare var x: number;\nexport {};\n", code: "export {};"),
   Printed(source: "declare const x: Map<string, number[]>;\nexport {};\n", code: "export {};"),
@@ -104,8 +116,28 @@ for row in [
   assert emitted(row.source) == "emit error", row.source
 }
 
-## Forms this slice cannot decide stay Unsupported: untyped, destructured and multiple declarators, initializers, `assert` clauses, attribute values that are not plain strings, dynamic `import()`, and every redeclaration of an erased name.
+## A variable that is not `const` cannot have a `unique symbol` type; the report is a checker grammar error at the name.
+type Grammar = {source: Str, code: Str, column: Int}
+for row in [
+  Grammar(source: "declare let x: unique symbol;\nexport {};\n", code: "TS1332", column: 13),
+  Grammar(source: "declare var x: unique symbol;\nexport {};\n", code: "TS1332", column: 13),
+  Grammar(source: "export declare let x: unique symbol;\n", code: "TS1332", column: 20),
+  Grammar(source: "declare global { let s: unique symbol; }\nexport {};\n", code: "TS1332", column: 22),
+] {
+  let failure = first_error(row.source)
+  assert failure.code == row.code and failure.span.start == row.column - 1, row.source
+  assert failure.category == .Semantic, row.source
+  assert emitted(row.source) == "emit error", row.source
+}
+
+## Forms this slice cannot decide stay Unsupported: untyped, destructured and multiple declarators, initializers, `assert` clauses, attribute values that are not plain strings, attribute lists that span lines or hold a comment (tsc keeps their layout and comments), dynamic `import()`, and every redeclaration of an erased name.
 for source in [
+  "import d from \"./a.json\" with {\n  type: \"json\",\n};\nexport const x = d;\n",
+  "import d from \"./a.json\" with { type: \"json\",\nb: \"c\" };\nexport const x = d;\n",
+  "import d from \"./a.json\" with { type:\n\"json\" };\nexport const x = d;\n",
+  "import d from \"./a.json\" with { type: \"json\"\n};\nexport const x = d;\n",
+  "import d from \"./a.json\" with { type: \"json\" /* c */ };\nexport const x = d;\n",
+  "import d from \"./a.json\" with { type: \"json\" // c\n};\nexport const x = d;\n",
   "import data from \"./a.json\" with { type: };\nexport const x = data;\n",
   "import data from \"./a.json\" with { type: json };\nexport const x = data;\n",
   "import data from \"./a.json\" assert { type: \"json\" };\nexport const x = data;\n",
@@ -186,6 +218,33 @@ for text in [
     assert result.artifacts.is_empty() and result.bundle == "", text
     assert result.diagnostics[0].category == .Unsupported, text
   }
+}
+
+## Import attributes are not linked: bundling, as well as checking, reports Unsupported for any import or re-export that has them, where the same module without them bundles.
+pure linked(text: Str, globals: Str, operation: program.Operation) -> program.ResultSet {
+  program.compile({
+    "main.ts": text, "values.ts": "export const count: number = 42;", "tsconfig.json": roots, "globals.d.ts": globals, "ambient.d.ts": "",
+  }, operation)
+}
+let globals_text = p"tests/globals.d.ts".read_text()?
+for text in [
+  "import { count as n } from './values'; const total: number = n;",
+  "import './values';",
+] {
+  assert linked(text, globals_text, .Bundle).bundle != "", text
+}
+for text in [
+  "import { count as n } from './values' with { type: 'json' }; const total: number = n;",
+  "export { count } from './values' with { type: 'json' };",
+  "export * from './values' with { type: 'json' };",
+  "import './values' with { type: 'json' };",
+] {
+  for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+    let result = linked(text, globals_text, operation)
+    assert result.artifacts.is_empty() and result.bundle == "", text
+    assert result.diagnostics[0].category == .Unsupported and result.diagnostics[0].message == "Import attributes are not linked", text
+  }
+  assert !linked(text, globals_text, .Emit).artifacts.is_empty(), text
 }
 
 print "ambient tests passed"
