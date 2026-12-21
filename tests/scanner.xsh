@@ -14,6 +14,14 @@ pure scan(text: Str) -> scanner.Cursor {
   scanner.first(model.Source(id: model.FileId(7), name: "test.ts", text:))
 }
 
+for sign in ["+", "-"] {
+  let operator = scan(sign + "=2")
+  assert operator.kind == .Punctuation and operator.text == sign + "="
+  assert operator.start == 0 and operator.end == 2 and scanner.scan(operator).text == "2"
+  assert scan(sign + " =2").text == sign
+  assert scan(sign + "/**/=2").text == sign
+}
+
 let mark = scan(">>>= // @ts-ignore\r\n /* α */ \\u0074ype 'bad\\xZ\\u9?'")
 assert mark.text == ">" and mark.end == 1
 let shift = scanner.re_scan_greater_than_token(mark)

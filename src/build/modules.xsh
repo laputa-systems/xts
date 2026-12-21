@@ -207,7 +207,12 @@ pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edg
             }
           }
           guard let target = setters.get(symbol) else { return LinkResult(Unsupported, "") }
-          code += f"function {symbol}() " + "{ " + f"{target} = {setter.value};" + " }\n"
+          let operator = match setter.operation {
+            model.Assign => "="
+            model.AddAssign => "+="
+            model.SubtractAssign => "-="
+          }
+          code += f"function {symbol}() " + "{ " + f"{target} {operator} {setter.value};" + " }\n"
         }
         j += 1
       }

@@ -560,6 +560,15 @@ pure type_modifier(state: scanner.Cursor) -> Bool {
   alias.text == "as" and scanner.scan(alias).kind == .Word
 }
 
+pure setter_operation(state: scanner.Cursor) -> model.AssignmentOperator? {
+  return null unless state.kind == .Word and state.diagnostics.is_empty()
+  let operator = scanner.scan(state).text
+  return .Assign when operator == "="
+  return .AddAssign when operator == "+="
+  return .SubtractAssign when operator == "-="
+  null
+}
+
 pure decimal(s: scanner.Cursor) -> Int? {
   return null unless s.kind == .Integer and s.diagnostics.is_empty()
   guard let number = s.text.parse_int() else { return null }
@@ -853,11 +862,11 @@ export pure parse(source: model.Source) -> model.Parsed {
       s = name_token(s)
       if s.text == "(" {
         s = expect(expect(expect(s, "("), ")"), "{")
-        if s.kind == .Word and scanner.scan(s).text == "=" {
+        if let operation = setter_operation(s) {
           let target = s.text
-          s = expect(name_token(s), "=")
+          s = scanner.scan(name_token(s))
           guard let number = decimal(s) else { s = reject(s, false); break }
-          kind = .ExportSetter(model.Setter(target:, value: number))
+          kind = .ExportSetter(model.Setter(target:, operation:, value: number))
           s = scanner.scan(s)
           if s.text == ";" { s = expect(s, ";") }
         } else {

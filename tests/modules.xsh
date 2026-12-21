@@ -117,7 +117,20 @@ if args == ["mutable"] {
   print $live.code
   exit 0
 }
+let compound_main = parsed(0, "main.ts", "import { n as first, add } from './left'; import { current as second, reduce } from './right'; print(first); add(); print(second); reduce(); reduce(); print(first);")
+let compound_left = parsed(1, "left.ts", "import { marker } from './right'; print(marker); export let n = 3; export function add() { n += 2; } export function sub() { n-=4 }")
+let compound_right = parsed(2, "right.ts", "export { n as current, sub as reduce } from './left'; export const marker = 11;")
+assert compound_left.statements[3].kind == model.ExportSetter(model.Setter("n", .AddAssign, 2))
+assert compound_left.statements[4].kind == model.ExportSetter(model.Setter("n", .SubtractAssign, 4))
+let compound = modules.bundle([compound_main, compound_left, compound_right], edges)
+assert compound == modules.LinkResult(.Linked, "let m1_0 = 3;\nfunction m1_1() { m1_0 += 2; }\nfunction m1_2() { m1_0 -= 4; }\nconst m2_0 = 11;\nprint(m2_0);\nprint(m1_0);\nm1_1();\nprint(m1_0);\nm1_2();\nm1_2();\nprint(m1_0);\n")
+if args == ["compound"] {
+  print $compound.code
+  exit 0
+}
 for bad_state in [
+  "export const value = 4; export function change() { value += 9; }",
+  "export function change() { value -= 9; } change(); export let value = 4;",
   "export const value = 4; export function change() { value = 9; }",
   "export let value = 4; export function change() { missing = 9; }",
   "export function change() { value = 9; } change(); export let value = 4;",
@@ -130,6 +143,10 @@ assert modules.bundle([wrong_call, state], edges) == modules.LinkResult(.Unsuppo
 let setter_only = parsed(0, "main.ts", "import { change } from './right'; change();")
 assert modules.bundle([setter_only, state], edges).code.ends_with("m1_0();\n")
 for invalid in [
+  "export function change() { value *= 2; }", "export function change() { value /= 2; }",
+  "export function change() { value + = 2; }", "export function change() { value -/**/= 2; }",
+  "export function change() { value += other; }", "export function change() { value -= 0.5; }",
+  "export function change() { value++; }", "export function change() { value += 1; value -= 1; }",
   "export let value = 1.5;", "export let value = 9223372036854775808;",
   "export function change(n) { value = 9; }", "export function change() { value = other; }",
   "export function change() { value = 9; value = 8; }", "change(1);",

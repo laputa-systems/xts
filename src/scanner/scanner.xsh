@@ -576,6 +576,7 @@ export pure scan(state: Cursor) -> Cursor {
     end = s.end
   } else {
     s.kind = .Punctuation
+    if (b == 43 or b == 45) and text.byte_at(end) == 61 { end += 1 }
   }
   s.end = end
   s.text = text.byte_slice(start, end - start)
