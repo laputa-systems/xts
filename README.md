@@ -29,7 +29,7 @@ The CLI accepts `check PROJECT`, `emit [--check] PROJECT` and `bundle [--check] 
 
 The selected grammar supports named imports, per-specifier aliases, identity functions, typed calls, primitive unions, two-field self-recursive generic interfaces and member reads. The entry linker binds named identity exports and requires a print effect. For integer exports, unchecked bundling follows reachable aliased imports and re-exports through cycles. The [graph fixture](tests/graph) prints 42 then 1. Structural checks cover direct assignments between selected recursive declarations and primitive unions. The host supplies print and any declared values such as the cyclic input in tests/multiple. The compiler never runs the input. Checks exit 0 on success, 1 on diagnostics, 2 on unsupported input or invocation and 3 on internal errors. The CLI prints diagnostic codes. The program API also carries categories, messages, file IDs and half-open byte spans.
 
-Offline archive tests use scoped and unscoped local packages, full stable triples with exact, `^a.b.c`, `~a.b.c` or `>=a.b.c <x.y.z` bounds, SHA-256 and optional lock replay, refuse links and lifecycle scripts, and publish into a new node_modules directory only after validating the transitive graph. Package names accept one optional `@scope/` prefix and ASCII components beginning with a letter or digit. Components are limited to 255 bytes each. The installer writes `node_modules/.xts-lock.json` in the same rename as the packages. This XTS-specific array contains the reachable name, version and SHA-256 pins sorted by name. Replay validates the complete graph and archive digests. Registry access, updates and arbitrary untrusted archives remain outside this slice.
+Offline archive tests use scoped and unscoped local packages, full stable triples with exact, `^a.b.c`, `~a.b.c` or `>=a.b.c <x.y.z` bounds, SHA-256 and optional lock replay, refuse links and lifecycle scripts, and publish into a new node_modules directory only after validating the transitive graph. Package names accept one optional `@scope/` prefix and ASCII components beginning with a letter or digit. Components are limited to 255 bytes each. The installer writes `node_modules/.xts-lock.json` in the same rename as the packages. This XTS-specific array contains the reachable name, version and SHA-256 pins sorted by name. Replay validates the complete graph and archive digests. `archive.update` replays the installed pins, verifies the existing tree and exchanges it with a complete staged tree. It requires both archive sets, cooperative writers and filesystem exchange support. Retrying ignores abandoned staging directories. Power-loss durability, orphan cleanup, registry access and arbitrary untrusted archives remain open.
 
 ## Use a local XSH build
 
@@ -72,6 +72,8 @@ On Linux arm64, set `BUN_SEMA_TS_LIB` to the Microsoft 7.1.2 declaration directo
 
 ```sh
 XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS"
+# The second suite exits nonzero while any case is unsupported.
+XSH_MODULE_PATH=. xsh dev/oracles/stratified.xsh -- "$BUN_SEMA" "$TSC" "$TSRS" --holdout2
 ```
 
 This compares thirteen small projects against the standalone Bun checker, Microsoft and both tsrs modes. The two-argument Apple silicon invocation uses interim Bun 1.5.0 and Microsoft. All thirteen inputs are now visible regression cases.
@@ -112,7 +114,7 @@ xsh bench/edits.xsh -- .work/tmp/valid.ts fresh 16
 xsh bench/edits.xsh -- .work/tmp/valid.ts reuse 16
 ```
 
-Both paths rebuild the type arena. Reuse must retain 63 of 64 assignment decisions per edit and match fresh diagnostics, including their locations. The hit count alone cannot establish a speedup.
+Reuse retains the entry arena for library edits and rebuilds changed interface members when declaration layout stays stable. Reuse must retain 63 of 64 assignment decisions per edit and match fresh diagnostics, including their locations. The hit count alone cannot establish a speedup.
 
 ### Recheck an in-memory project
 

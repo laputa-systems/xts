@@ -2,17 +2,19 @@ use src.project.program
 
 use tests.diagnostic_output
 
-let linux = args.len() == 3
-guard args.len() == 2 or linux else {
-  print "usage: xsh dev/oracles/stratified.xsh -- BUN TSC [TSRS]"
+let extended = args.len() >= 3 and args[-1] == "--holdout2"
+let inputs = if extended { args[0..args.len() - 1] } else { args }
+let linux = inputs.len() == 3
+guard inputs.len() == 2 or linux else {
+  print "usage: xsh dev/oracles/stratified.xsh -- BUN TSC [TSRS] [--holdout2]"
   exit 2
 }
-let bun = fp"{args[0]}"
-let tsc = fp"{args[1]}"
+let bun = fp"{inputs[0]}"
+let tsc = fp"{inputs[1]}"
 if linux {
   exit 1 unless hash.sha256(bun)?.hex() == "69a61f4ea1121de19a14cf41256f73187038832a7064c27cbff6529ab498783f"
   exit 1 unless hash.sha256(tsc)?.hex() == "0adaee78a80a98212ef25e0d85ebcb73ab94e18384decb7a57a79608006d2502"
-  exit 1 unless hash.sha256(fp"{args[2]}")?.hex() == "193db2563a610f8b475f5dd2116a00afc8b5a4ee0abd3b73bcf4f3ee53485c50"
+  exit 1 unless hash.sha256(fp"{inputs[2]}")?.hex() == "193db2563a610f8b475f5dd2116a00afc8b5a4ee0abd3b73bcf4f3ee53485c50"
 } else {
   exit 1 unless hash.sha256(bun)?.hex() == "1a41a4c12c8d5ea97ae760da50fdd914a8c912214ac12581026530f75f3a3a00"
   exit 1 unless hash.sha256(tsc)?.hex() == "e3da09cd5f0df936cc6d15af4ec891be4cddcfe1787d4657afd576847cf45d29"
@@ -48,7 +50,7 @@ proc verify(name: Str, tools: List[Str]) -> Result[Outcome] {
   let project = name in ["development/project", "development/project_invalid", "heldout/malformed"]
   let config = if project { f"{root}/oracle.json" } else { f"{root}/tsconfig.json" }
   let expected = fp"{root}/expected".read_text()?
-  let negative = name not in ["development/valid", "development/project"]
+  let negative = name not in ["development/valid", "development/project", "holdout2/valid_shape", "holdout2/module_valid"]
   let status = if negative { 2 } else { 0 }
   let bun_status = if negative { 1 } else { 0 }
   let flags = ["--noEmit", "--pretty", "false", "--project", config]
@@ -83,8 +85,11 @@ var unsupported = 0
 var failed = 0
 var timed_out = 0
 var blocked = 0
-for name in diagnostic_output.cases {
-  let outcome = verify(name, args) ?? Blocked
+let cases = if extended {
+  ["holdout2/valid_shape", "holdout2/structural", "holdout2/declaration", "holdout2/module_valid", "holdout2/module_missing"]
+} else { diagnostic_output.cases }
+for name in cases {
+  let outcome = verify(name, inputs) ?? Blocked
   match outcome {
     Pass => { passed += 1; print f"{name}: pass" }
     Unsupported => { unsupported += 1; print f"{name}: unsupported" }
@@ -100,5 +105,5 @@ exit 1 unless matches(golden, golden, true)
 exit 1 when matches(golden, "", true)
 exit 1 when matches(golden, golden, false)
 exit 1 when matches(golden, golden.replace("TS2322", with: "TS2307"), true)
-print f"result: {passed}/{diagnostic_output.cases.len()} pass, {unsupported} unsupported, {failed} failed, {timed_out} timed out, {blocked} blocked"
-exit 1 unless passed == diagnostic_output.cases.len()
+print f"result: {passed}/{cases.len()} pass, {unsupported} unsupported, {failed} failed, {timed_out} timed out, {blocked} blocked"
+exit 1 unless passed == cases.len()
