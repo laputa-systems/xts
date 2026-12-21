@@ -1,8 +1,10 @@
 ##! Link a bounded typed module graph.
 use src.core.model
 
-## An integer-valued local binding.
-export type Value = {name: Str, value: Int}
+## Runtime declarations retained by the integer module linker.
+export enum Initializer { Fixed(Int), Mutable(Int), Setter(model.Setter) }
+## A binding has one initializer shared by all import aliases.
+export type Value = {name: Str, initializer: Initializer}
 ## A local alias for a named export.
 export type Import = {local: Str, module: Str, name: Str}
 ## A named export of a local binding.
@@ -77,7 +79,7 @@ pure binding(graph: List[GraphModule], start: Int, name: Str) -> Str? {
 
 type Frame = {index: Int, next: Int}
 
-pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
+pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str], setters: Map[Str]) -> LinkResult {
   var stack = [Frame(index: 0, next: 0)]
   var seen: Set[Int] = set.empty()
   seen = seen.add(0)
@@ -92,7 +94,13 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
       stack[top].next += 1
       let stmt = statements[next]
       continue unless stmt.kind in [model.Import, model.Reexport, model.ExportAll]
-      continue when stmt.kind == .Import and stmt.name not in graph[index].prints
+      if stmt.kind == .Import and stmt.name not in graph[index].prints {
+        var called = false
+        for use_site in statements {
+          if use_site.kind == .Invoke and use_site.name == stmt.name { called = true; break }
+        }
+        continue unless called
+      }
       guard let target = edges.get(edge_key(graph[index].name, stmt.specifier)) else { return LinkResult(Invalid, "") }
       let child = module_index(graph, target)
       return LinkResult(Invalid, "") when child < 0
@@ -104,9 +112,16 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
     stack = stack[0..top]
     var slot = 0
     for stmt in statements {
-      if stmt.kind == .ExportInteger {
+      if stmt.kind == .ExportInteger or stmt.kind is .ExportLet(_) {
         initialized = initialized.add(f"m{index}_{slot}")
         slot += 1
+      } else if stmt.kind is .ExportSetter(_) {
+        slot += 1
+      } else if stmt.kind == .Invoke {
+        guard let symbol = binding(graph, index, stmt.name) else { return LinkResult(Invalid, "") }
+        guard let target = setters.get(symbol) else { return LinkResult(Unsupported, "") }
+        return LinkResult(Unsupported, "") when target not in initialized
+        code += f"{symbol}();\n"
       } else if let .PrintInteger(number) = stmt.kind {
         code += f"print({number});\n"
       } else if stmt.kind == .Print {
@@ -169,20 +184,38 @@ pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edg
       return LinkResult(Invalid, "") when binding(graph, index, imported.local) == null
     }
   }
+  var setters: Map[Str] = {}
   var code = ""
   var i = 0
   while i < graph.len() {
     if i in reachable {
       var j = 0
       while j < graph[i].values.len() {
-        code += f"const m{i}_{j} = {graph[i].values[j].value};\n"
+        let symbol = f"m{i}_{j}"
+        let initializer = graph[i].values[j].initializer
+        if let .Fixed(number) = initializer {
+          code += f"const {symbol} = {number};\n"
+        } else if let .Mutable(number) = initializer {
+          code += f"let {symbol} = {number};\n"
+        } else if let .Setter(setter) = initializer {
+          return LinkResult(Unsupported, "") when files.is_empty()
+          for k in range(graph[i].values.len()) {
+            let local = graph[i].values[k]
+            if local.name == setter.target and local.initializer is .Mutable(_) {
+              setters[symbol] = f"m{i}_{k}"
+              break
+            }
+          }
+          guard let target = setters.get(symbol) else { return LinkResult(Unsupported, "") }
+          code += f"function {symbol}() " + "{ " + f"{target} = {setter.value};" + " }\n"
+        }
         j += 1
       }
     }
     i += 1
   }
   if !files.is_empty() {
-    let result = effects(graph, files, edges)
+    let result = effects(graph, files, edges, setters)
     return result unless result.status == .Linked
     return LinkResult(Linked, code + result.code)
   }
@@ -212,7 +245,15 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
         return LinkResult(Unsupported, "") when name == entry
         guard let number = stmt.value.parse_int() else { return LinkResult(Unsupported, "") }
         return LinkResult(Unsupported, "") when stmt.value != f"{number}"
-        module.values += [Value(stmt.name, number)]
+        module.values += [Value(stmt.name, .Fixed(number))]
+        module.exports += [Export(name: stmt.name, local: stmt.name)]
+      } else if let .ExportLet(number) = stmt.kind {
+        return LinkResult(Unsupported, "") when name == entry or stmt.name in ["eval", "arguments"]
+        module.values += [Value(stmt.name, .Mutable(number))]
+        module.exports += [Export(name: stmt.name, local: stmt.name)]
+      } else if let .ExportSetter(setter) = stmt.kind {
+        return LinkResult(Unsupported, "") when name == entry or stmt.name in ["eval", "arguments"]
+        module.values += [Value(stmt.name, .Setter(setter))]
         module.exports += [Export(name: stmt.name, local: stmt.name)]
       } else if stmt.kind == .ExportAll {
         return LinkResult(Unsupported, "") when name == entry or stmt.name != ""
@@ -220,6 +261,7 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
         module.stars += [target]
       } else if stmt.kind == .Import or stmt.kind == .Reexport {
         guard let target = edges.get(edge_key(name, stmt.specifier)) else { return LinkResult(Invalid, "") }
+        return LinkResult(Unsupported, "") when stmt.kind == .Import and stmt.name in ["eval", "arguments"]
         var local = stmt.name
         var original = stmt.value
         if original == "" { original = stmt.name }
@@ -229,7 +271,7 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
           module.exports += [Export(name: stmt.name, local:)]
         }
         module.imports += [Import(local:, module: target, name: original)]
-      } else if stmt.kind is .PrintInteger(_) {
+      } else if stmt.kind is .PrintInteger(_) or stmt.kind == .Invoke {
         continue
       } else if stmt.kind == .Print {
         module.prints += [stmt.name]
