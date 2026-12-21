@@ -1,0 +1,1 @@
+tests/oracles/oracle4/optional_read/main.ts(4,22): error TS18048: 'user.address' is possibly 'undefined'.

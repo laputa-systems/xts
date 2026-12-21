@@ -1,0 +1,3 @@
+tests/oracles/oracle4/nested_missing/main.ts(6,7): error TS2322: Type 'Source' is not assignable to type 'Target'.
+  Types of property 'leaf' are incompatible.
+    Property 'name' is missing in type 'SourceLeaf' but required in type 'TargetLeaf'.
