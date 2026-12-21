@@ -71,7 +71,7 @@ pure missing_properties(source: Str, target: Str, missing: List[Str]) -> Explana
   Explanation(code: "TS2739", message: prefix + missing.join(", "))
 }
 
-pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[Str] = []) -> Explanation? {
+pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[relations.Pair] = []) -> Explanation? {
   let {nodes, labels, field_names, instances, ..} = arena
   let message = mismatch(labels[source], labels[target])
   if let Ok(actual) = instances.get(labels[source]) {
@@ -84,7 +84,7 @@ pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[Str] =
   }
   if let .Union(parts) = nodes[source] {
     for part in parts {
-      guard relations.assignable(nodes, part, target) else {
+      continue when relations.related(nodes, part, target, ancestors)
       var destination = target
       if let .Union(options) = nodes[target] {
         if options.len() == 2 and nodes[options[1]] == .Undefined and nodes[part] != .Undefined {
@@ -92,8 +92,7 @@ pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[Str] =
         }
       }
       guard let cause = detail(arena, part, destination, ancestors) else { return null }
-        return Explanation(code: "TS2322", message: message + "\n  " + cause.message.replace("\n", with: "\n  "))
-      }
+      return Explanation(code: "TS2322", message: message + "\n  " + cause.message.replace("\n", with: "\n  "))
     }
   }
 
@@ -105,7 +104,7 @@ pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[Str] =
   while left >= 3 and right >= 3 {
     if let .Object(actual) = nodes[left] {
       if let .Object(required) = nodes[right] {
-        let pair = f"{left}:{right}"
+        let pair = relations.Pair(source: left, target: right)
         return null when pair in seen
         seen += [pair]
         guard let names = field_names.get(labels[right]) else { return null }
@@ -121,7 +120,7 @@ pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[Str] =
           continue unless name in actual
           let from = relations.read_type(nodes, actual[name])
           let to = relations.read_type(nodes, required[name])
-          continue when f"{from}:{to}" in seen or relations.assignable(nodes, from, to)
+          continue when relations.related(nodes, from, to, seen)
           path += [name]
           left = from
           right = to

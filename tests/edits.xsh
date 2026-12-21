@@ -9,6 +9,15 @@ const named = "interface Box { x: number } declare const source: Box; const copy
 const generic = "interface Pair<X> { prior: Pair<X>; first: X; last: X } declare const p: Pair<string>; const q: Pair<number> = p;"
 const interleaved = "declare const a: A; interface A { x: number } const b: B = a; interface B { x: number } const c: number = a.x;"
 
+const shared_cycle = """
+interface A { next: A; value: number }
+interface B { next: C; value: string }
+interface C { next: B; value: number }
+declare const a: A;
+const b: B = a;
+const c: C = a;
+"""
+
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "main.ts", text:))
 }
@@ -26,6 +35,11 @@ pure verify(text: Str, previous: edits.Snapshot, hits: Int, errors: Int) -> chec
 
 let source = p"tests/edits.ts".read_text()?
 let empty = edits.empty_snapshot()
+let cycle_errors = verify(shared_cycle, empty, hits: 0, errors: 2)
+assert cycle_errors.diagnostics[0].message == "Type 'A' is not assignable to type 'B'.\n  Types of property 'value' are incompatible.\n    Type 'number' is not assignable to type 'string'."
+assert cycle_errors.diagnostics[1].message == "Type 'A' is not assignable to type 'C'.\n  The types of 'next.value' are incompatible between these types.\n    Type 'number' is not assignable to type 'string'."
+assert verify(shared_cycle, cycle_errors.snapshot, hits: 2, errors: 2).diagnostics == cycle_errors.diagnostics
+assert verify(shared_cycle.replace("value: string", with: "value: number"), cycle_errors.snapshot, hits: 0, errors: 0).diagnostics.is_empty()
 let ordered = verify(interleaved, empty, hits: 0, errors: 0)
 let updated = verify(interleaved.replace("B { x: number", with: "B { x: string"), ordered.snapshot, hits: 1, errors: 1)
 assert updated.diagnostics[0].code == "TS2322"

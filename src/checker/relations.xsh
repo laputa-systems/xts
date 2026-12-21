@@ -11,9 +11,11 @@ export pure read_type(nodes: List[Node], slot: Int) -> Int {
   slot
 }
 
-type Pair = {source: Int, target: Int}
+## An object comparison on the current relation path.
+export type Pair = {source: Int, target: Int}
 
-pure related(nodes: List[Node], source: Int, target: Int, active: List[Pair]) -> Bool {
+## Diagnostic traversal assumes the pending ancestor comparisons. Never cache a result with active assumptions.
+export pure related(nodes: List[Node], source: Int, target: Int, active: List[Pair]) -> Bool {
   return false when source < 0 or target < 0 or source >= nodes.len() or target >= nodes.len()
   return true when source == target
   if let Optional(value) = nodes[source] { return related(nodes, value, target, active) }
