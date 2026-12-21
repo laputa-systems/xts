@@ -72,4 +72,36 @@ module.write_atomic(altered)
 let corrupt = run.capture --text --timeout=10s $bun --no-install --preload $host $consumer
 exit 1 unless corrupt.status.ok and corrupt.stderr == "" and corrupt.stdout == "2\n1\n1\n1\n2\n2\n3\n3\n" and corrupt.stdout != entry_expected
 print "entry_exports: consumer observes live source and bundle exports; mutation control rejected"
-print "evaluation: 13 supported comparisons, 2 unsupported controls"
+for item in [
+  {name: "star_collision", expected: "1\n1\n2\n3\nupdate,value\n1\n3\nabsent\n"},
+  {name: "star_override", expected: "1\n1\n2\n3\nclash,update,value\n1\n3\n30\n"},
+] {
+  let project = fp"tests/evaluation/{item.name}"
+  let source_consumer = run.capture --text --timeout=10s $bun --no-install --preload $host fp"{project}/consumer.ts"
+  exit 1 unless source_consumer.status.ok and source_consumer.stdout == item.expected and source_consumer.stderr == ""
+  let star_bundle = run.capture --text --timeout=10s xsh src/xts.xsh -- bundle $project
+  exit 1 unless star_bundle.status.ok and star_bundle.stderr == ""
+  let output = fp"{root}/{item.name}-bundle.js"
+  let star_consumer = fp"{root}/{item.name}-consumer.ts"
+  let text = fp"{project}/consumer.ts".read_text()?
+  star_consumer.write_atomic(text.replace("./main.ts", with: f"./{item.name}-bundle.js"))
+  output.write_atomic(star_bundle.stdout)
+  let actual = run.capture --text --timeout=10s $bun --no-install --preload $host $star_consumer
+  exit 1 unless actual.status.ok and actual.stdout == item.expected and actual.stderr == ""
+  let mutated = star_bundle.stdout.replace(" += 2", with: " += 5")
+  exit 1 when mutated == star_bundle.stdout
+  output.write_atomic(mutated)
+  let changed = run.capture --text --timeout=10s $bun --no-install --preload $host $star_consumer
+  exit 1 unless changed.status.ok and changed.stderr == "" and changed.stdout != item.expected
+  let wrong_exports = if item.name == "star_collision" {
+    star_bundle.stdout + "\nexport { m1_0 as clash };\n"
+  } else {
+    star_bundle.stdout.replace(" as clash", with: " as bogus")
+  }
+  exit 1 when wrong_exports == star_bundle.stdout
+  output.write_atomic(wrong_exports)
+  let wrong = run.capture --text --timeout=10s $bun --no-install --preload $host $star_consumer
+  exit 1 unless wrong.status.ok and wrong.stderr == "" and wrong.stdout != item.expected
+  print f"{item.name}: namespace and live binding match; two corruption controls rejected"
+}
+print "evaluation: 15 supported comparisons, 2 unsupported controls"
