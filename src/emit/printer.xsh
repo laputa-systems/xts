@@ -71,6 +71,7 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
     } else if let .ObjectLiteral(elements) = value {
       for element in elements {
         let nested = element.initializer
+        if let key = element.computed { yield @expression_names(key) }
         if nested == null { yield element.name } else { yield @expression_names(nested) }
       }
     } else if let .Construct(name, arguments) = value {
@@ -535,12 +536,18 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
         let nested = element.initializer
         if nested == null {
           yield element.name
-        } else if element.name == "" {
+        } else if element.name == "" and element.computed == null {
           yield expression_code(nested)?
         } else {
-          var method = false
-          if let .FunctionExpression(function) = nested { method = function.form == .MethodForm }
-          yield if method { expression_code(nested)? } else { element.name + ": " + expression_code(nested)? }
+          var label = element.name
+          if let key = element.computed { label = "[" + expression_code(key)? + "]" }
+          if let .FunctionExpression(function) = nested {
+            if function.form == .MethodForm {
+              yield (if function.asynchronous { "async " } else { "" }) + label + method_tail(function)?
+              continue
+            }
+          }
+          yield label + ": " + expression_code(nested)?
         }
       }
     }

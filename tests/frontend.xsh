@@ -107,7 +107,7 @@ assert emitted(shell("return { m<T extends object, U = T>(x: T, y?: U): U { retu
 assert emitted(shell("return { on: (e: string) => e, off: function (e) { return e }, run() { return this } }")) == "export default function host() { return { on: (e) => e, off: function(e) { return e; }, run() { return this; } }; }"
 for rejected in [
   "return { get x() { return 1 } }", "return { set x(v) { } }", "return { async *g() {} }", "return { *g() {} }",
-  "return { 'quoted'() {} }", "return { [key]() {} }", "return { m<T>(x: T) }", "return { m(x, y }",
+  "return { m<T>(x: T) }", "return { m(x, y }",
 ] {
   let failure = parse(shell(rejected))
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, rejected
@@ -116,8 +116,8 @@ for rejected in [
 assert first_error(shell("return { get x() { return 1 } }")).span == model.Span(start: 46, end: 47)
 assert first_error(shell("return { async *g() {} }")).span == model.Span(start: 48, end: 49)
 assert first_error(shell("return { *g() {} }")).span == model.Span(start: 42, end: 43)
-assert first_error(shell("return { 'quoted'() {} }")).span == model.Span(start: 42, end: 50)
-assert first_error(shell("return { [key]() {} }")).span == model.Span(start: 42, end: 43)
+assert emitted(shell("return { 'quoted'() {} }")) == "export default function host() { return { 'quoted'() { } }; }"
+assert emitted(shell("return { [key]() {} }")) == "export default function host() { return { [key]() { } }; }"
 let duplicate = first_error(shell("return { m(x, x) {} }"))
 assert duplicate.category == .Unsupported and duplicate.code == "unsupported" and duplicate.message == "Unsupported syntax: redeclaration of 'x'"
 assert duplicate.span == model.Span(start: 47, end: 48)
