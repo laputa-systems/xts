@@ -672,6 +672,57 @@ for input_form in ["this: number", "...values: number", "value?: number"] {
   let rejected = program.compile(unsupported_signature, .CheckedEmit)
   assert rejected.artifacts.is_empty() and rejected.diagnostics[0].category == .Unsupported
 }
+let action_calls = parse("export function f<T>(x: T): T { const y = f(x, x); return y }")
+assert printer.emit(action_calls, false)?.code == "export function f(x) { const y = f(x, x); return y; }"
+let object_call = parse("export function f(x: any) { a.b(x, {x: x}) }")
+assert printer.emit(object_call, false)?.code == "export function f(x) { a.b(x, { x: x }); }"
+let calls = parse("""
+import { lookup, make, token, fallback, Config } from './support'
+export function run(c: Config): boolean;
+export function run(c: Config) {
+  return lookup(c[token]).check(make(c.data), fallback(c))
+}
+""")
+assert calls.diagnostics.is_empty()
+assert printer.emit(calls, false)?.code == """import { lookup } from "./support.js";
+import { make } from "./support.js";
+import { token } from "./support.js";
+import { fallback } from "./support.js";
+export function run(c) { return lookup(c[token]).check(make(c.data), fallback(c)); }"""
+let generic_calls = parse("""
+export function use<T, K extends keyof T>(obj: T, key: K): T {
+  assert(!isType('undefined', obj), 'missing')
+  assert(isType('object', obj) || isType('function', obj), 'invalid')
+  return obj
+}
+""")
+assert printer.emit(generic_calls, false)?.code == "export function use(obj, key) { assert(!isType('undefined', obj), 'missing'); assert(isType('object', obj) || isType('function', obj), 'invalid'); return obj; }"
+let internal = p"tests/external/tinyspy/src/internal.ts".read_text()?
+let define_state = parse("let defineState =" + internal.split("let defineState =")[1].split("export let getInternalState")[0])
+assert printer.emit(define_state, false)?.code == "let defineState = (spy) => { define(spy, S, { value: { reset: () => reset(spy[S]) } }); return spy[S]; };"
+for invalid_call in ["f(,x)", "f(x,,y)", "f(x", "f(x)[key", "f(x)[]", "f(1).", "f({x:})", "f({x: () = > g(x)})", "f({x: () => {}})", "f(eval(x))"] {
+  let bad = parse("export function f(x: any) { return " + invalid_call + " }")
+  assert bad.statements.is_empty() and !bad.diagnostics.is_empty(), invalid_call
+}
+for source_text in [
+  "export function f(x: any) { {key: x}.run(x) }",
+  "export function f<T>(x: T): T { {key: x}.run(x); return x }",
+] {
+  let bad = parse(source_text)
+  assert bad.statements.is_empty() and !bad.diagnostics.is_empty()
+}
+var deep_call = "x"
+var long_chain = "x"
+var deep_object = "x"
+for _ in range(60) {
+  deep_call = "f(" + deep_call + ")"
+  long_chain += ".f(x)"
+  deep_object = "{p:" + deep_object + "}"
+}
+for invalid_depth in [deep_call, long_chain, deep_object] {
+  let bad = parse("export function f(x: any) { return " + invalid_depth + " }")
+  assert bad.statements.is_empty() and bad.diagnostics[0].category == .Unsupported
+}
 let utilities = parse(p"tests/external/tinyspy/src/utils.ts".read_text()?)
 assert utilities.diagnostics.is_empty() and utilities.statements.len() == 9
 if let .Implementation(inputs, result, body) = utilities.statements[0].kind {
@@ -699,7 +750,7 @@ for source_text in [
   "export function f(x: any): x is ;", "export function f(x: any): asserts x is {} { throw\nnew Error() }",
   "export function f(x: any) { return\nx }", "export function f(x: any) { return typeof x == x }",
   "export function f(x: any) { return x = = = x }", "export function f(x: any) { if (!x) throw x }",
-  "export function f(x: any) { a.b(x, {x: x}) }", "export function f(x: any, x: any) { return x }",
+  "export function f(x: any) { a.b(x, {x: }) }", "export function f(x: any, x: any) { return x }",
 ] {
   let failure = parse(source_text)
   assert failure.statements.is_empty() and !failure.diagnostics.is_empty(), source_text
@@ -775,7 +826,7 @@ export function second<T>(x: T): T { const y = keep(x); return y; }
 """)
 let shared_code = printer.emit(two_functions, false)?.code
 assert "import { keep }" in shared_code and "import { consume }" in shared_code and "erase" not in shared_code
-for invalid_body in ["const y = f(x); return\ny", "const y = f(x, x); return y", "f(x); return x as", "eval(x); return x", "const x = f(x); return x", "f(x); return x; f(x)"] {
+for invalid_body in ["const y = f(x); return\ny", "const y = f(x,, x); return y", "f(x); return x as", "eval(x); return x", "const x = f(x); return x", "f(x); return x; f(x)"] {
   let invalid_fn = parse("export function f<T>(x: T): T { " + invalid_body + " }")
   assert invalid_fn.statements.is_empty() and !invalid_fn.diagnostics.is_empty()
 }

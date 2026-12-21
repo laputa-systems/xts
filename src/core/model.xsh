@@ -143,15 +143,6 @@ export type Iteration = {binding: VariableKind, name: Str, iterable: Str}
 ## Ordered statements in a zero-parameter procedure.
 export enum BodyStatement { MethodCall(Str, Str), ForOf(Iteration, List[BodyStatement]) }
 
-## A direct invocation with a single identifier argument.
-export type NamedCall = {callee: Str, argument: Str}
-
-## Function bodies preserve evaluation order through the final return.
-export type FunctionAction = {binding: Str?, call: NamedCall}
-
-## The assertion belongs to the returned identifier and is erased for JavaScript.
-export type FunctionBody = {actions: List[FunctionAction], returned: Str, assertion: SignatureType?}
-
 ## An empty array initializer allocates a fresh array on each assignment.
 export enum AssignedLiteral { EmptyArray, Boolean(Bool), Integer(Int) }
 
@@ -166,8 +157,15 @@ export enum ValueExpression {
   ReadName(Str), Negate(ValueExpression), TypeOfValue(ValueExpression),
   Scalar(LiteralType), PropertyAccess(ValueExpression, Str), ParenthesizedValue(ValueExpression),
   Binary(ValueExpression, BinaryOperator, ValueExpression), Write(PropertyWrite),
-  Shorthand(Str), Construct(Str, List[ValueExpression]), CallMember(Str, Str, List[ValueExpression]),
+  Shorthand(Str), ObjectProperty(Str, ValueExpression), Deferred(ValueExpression),
+  Indexed(ValueExpression, ValueExpression), Construct(Str, List[ValueExpression]), Apply(ValueExpression, List[ValueExpression]),
 }
+
+## Function bodies preserve evaluation order through the final return.
+export type FunctionAction = {binding: Str?, call: ValueExpression}
+
+## The assertion belongs to the returned identifier and is erased for JavaScript.
+export type FunctionBody = {actions: List[FunctionAction], returned: Str, assertion: SignatureType?}
 
 ## Block statements in a source function preserve execution order.
 export enum FunctionStatement {
