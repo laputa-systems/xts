@@ -11,6 +11,10 @@ pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text:))
 }
 
+pure declaration_file(text: Str) -> model.Parsed {
+  parser.parse(model.Source(id: model.FileId(9), name: "legacy.d.ts", text:))
+}
+
 let call = parse("""export const id = util.keys.for('a\\n', "b",);""")
 assert call.diagnostics.is_empty() and call.statements.len() == 1
 assert call.statements[0].name == "id"
@@ -263,5 +267,31 @@ assert ! parse(class_text).diagnostics.is_empty()
 for invalid_class in ["C { p: }", "C { x y }", "C { private\np }", "C { constructor: T }", "C<T { }", "C {", "C { f(): }", "C extends {}", "C { static }", "C { f(): T {} }"] {
   let rejected = parser.parse(model.Source(id: model.FileId(6), name: "index.d.ts", text: class_text + " declare class " + invalid_class))
   assert rejected.statements.is_empty() and rejected.diagnostics[0].category == .Unsupported
+}
+let legacy = declaration_file("declare namespace legacy { const legacyValue: number; interface LegacyOptions { on: boolean } }\nexport = legacy;")
+assert legacy.diagnostics.is_empty() and legacy.statements.len() == 2
+if let .AmbientNamespace(namespace) = legacy.statements[0].kind {
+  assert ! namespace.exported and namespace.body.len() == 2
+  assert namespace.body[0].name == "legacyValue" and namespace.body[0].span == model.Span(start: 27, end: 53)
+  assert namespace.body[0].kind == .Ambient(model.Variable(.Const, false, [model.TypeRef(name: "number", argument: "")]))
+  assert namespace.body[1].name == "LegacyOptions" and namespace.body[1].kind is .Interface(_)
+} else { exit 1 }
+assert legacy.statements[1].kind == .ExportEquals and legacy.statements[1].name == "legacy"
+let shim = declaration_file("export import Options = Legacy.Options;")
+assert shim.diagnostics.is_empty() and shim.statements[0].name == "Options"
+assert shim.statements[0].kind == .ImportEquals(model.ImportAlias(true, ["Legacy", "Options"]))
+for declaration in ["export declare namespace Widget { const third: boolean }", "export = legacy;", "import Local = Legacy.Options;"] {
+  let ambient = declaration_file(declaration)
+  assert ambient.diagnostics.is_empty() and printer.emit(ambient, false) is Err(.Unsupported)
+  assert ! parse(declaration).diagnostics.is_empty()
+  var files = project
+  files["main.ts"] = ""
+  files["ambient.d.ts"] = declaration
+  let checked = program.compile(files, .CheckedEmit)
+  assert checked.artifacts.is_empty() and checked.diagnostics[0].category == .Unsupported
+}
+for malformed in ["declare namespace N {", "declare namespace N { const x: T y: U }", "declare namespace N { print(x) }", "export import A = B.;", "import A = require('b');", "export = ;"] {
+  let rejected = declaration_file("declare namespace Valid {} " + malformed)
+  assert rejected.statements.is_empty() and ! rejected.diagnostics.is_empty()
 }
 print "parser tests passed"
