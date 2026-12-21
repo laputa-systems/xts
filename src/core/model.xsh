@@ -65,6 +65,7 @@ export enum SignatureType {
   IndexedAccess(SignatureType, SignatureType),
   ArrayType(SignatureType),
   UnionType(List[SignatureType]),
+  IntersectionType(List[SignatureType]),
   MappedType(Str, SignatureType, SignatureType),
   ConditionalType(SignatureType, SignatureType, SignatureType, SignatureType),
   ThisType,

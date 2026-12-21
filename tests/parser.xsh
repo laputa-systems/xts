@@ -520,6 +520,17 @@ if let .AmbientClass(box) = generic_class.statements[1].kind {
     assert method.result == .ThisType and method.parameters[0].target == .UnionType([left, .NamedType(["Promise"], [right])])
   } else { exit 1 }
 } else { exit 1 }
+let combination = declaration_file("type X = | A & B | K & keyof A; type Y = & B")
+assert combination.diagnostics.is_empty()
+if let .TypeAlias(alias) = combination.statements[0].kind {
+  assert alias.target == .UnionType([.IntersectionType([left, right]), .IntersectionType([key, .KeyOf(left)])])
+} else { exit 1 }
+if let .TypeAlias(alias) = combination.statements[1].kind {
+  assert alias.target == .IntersectionType([right])
+} else { exit 1 }
+for malformed in ["A &", "&", "A && B", "A || B", "A & | B"] {
+  assert !declaration_file(f"type X = {malformed}").diagnostics.is_empty()
+}
 let precedence = declaration_file("type X = keyof A[K] | B extends keyof.C ? A : B")
 if let .TypeAlias(alias) = precedence.statements[0].kind {
   assert alias.target == .ConditionalType(.UnionType([.KeyOf(.IndexedAccess(left, key)), right]), .NamedType(["keyof", "C"], []), left, right)

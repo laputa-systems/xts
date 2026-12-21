@@ -134,7 +134,7 @@ pure source_interface(state: scanner.Cursor, exported: Bool, name: Str, annotati
       s = name_token(s)
       return ambient_interface(state, exported) when annotation == "" and s.text == "?"
       let target = reference(expect(s, ":"))
-      return ambient_interface(state, exported) when annotation == "" and target.cursor.text == "|"
+      return ambient_interface(state, exported) when annotation == "" and target.cursor.text in ["|", "&"]
       yield model.Property(field, target.ref)
       s = target.cursor
       if s.text in [";", ","] and s.diagnostics.is_empty() {
@@ -394,16 +394,21 @@ pure operator_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   parsed
 }
 
-pure union_type(state: scanner.Cursor, depth: Int) -> ParsedType {
-  let first = operator_type(state, depth)
-  var s = first.cursor
-  return first when s.text != "|"
-  var types = [first.target]
-  while s.text == "|" and s.diagnostics.is_empty() {
-    let next = operator_type(expect(s, "|"), depth)
-    types += [next.target]
-    s = next.cursor
+pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = false) -> ParsedType {
+  let operator = if intersection { "&" } else { "|" }
+  let leading = state.text == operator
+  var s = if leading { expect(state, operator) } else { state }
+  let types = collect {
+    while s.diagnostics.is_empty() {
+      let part = if intersection { operator_type(s, depth) } else { union_or_intersection(s, depth, intersection: true) }
+      s = part.cursor
+      yield part.target
+      break when s.text != operator
+      s = expect(s, operator)
+    }
   }
+  return ParsedType(s, types[0]) when ! leading and types.len() == 1
+  return ParsedType(s, .IntersectionType(types)) when intersection
   ParsedType(s, .UnionType(types))
 }
 
@@ -429,7 +434,7 @@ pure signature_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pa
     }
     return ParsedType(output.cursor, .FunctionType(inputs.parameters, output.target))
   }
-  let check = union_type(state, depth)
+  let check = union_or_intersection(state, depth)
   let s = check.cursor
   return check when !conditional or s.text != "extends" or s.newline or ! s.diagnostics.is_empty()
   let bound = signature_type(expect(s, "extends"), depth + 1, conditional: false)
