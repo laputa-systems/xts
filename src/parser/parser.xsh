@@ -82,6 +82,8 @@ const super_derived_constructor = 4
 
 const super_object_member = 5
 
+const super_key = 6
+
 const type_arguments_none = 0
 
 const type_arguments_found = 1
@@ -340,8 +342,7 @@ pure member_name(state: scanner.Cursor) -> MemberName {
   if s.kind == .Quoted and s.end - s.start >= 2 and "\\" not in s.text {
     return MemberName(scanner.scan(s), s.text.byte_slice(1, s.text.byte_len() - 2))
   }
-  if s.kind == .Integer and rx"^(0|[1-9][0-9]*)$".matches(s.text) { return MemberName(scanner.scan(s), s.text) }
-  if s.kind == .Numeric and rx"^(0|[1-9][0-9]*)\.[0-9]*[1-9]$".matches(s.text) { return MemberName(scanner.scan(s), s.text) }
+  if s.kind in [scanner.Integer, scanner.Numeric] and exact_number(s.text) { return MemberName(scanner.scan(s), s.text) }
   MemberName(reject(s, false), "")
 }
 
@@ -2025,7 +2026,33 @@ pure await_follows(state: scanner.Cursor) -> Bool {
 pure async_method_follows(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text == "async"
   let after = scanner.scan(state)
-  !after.newline and (after.kind == .Word or after.text == "*")
+  !after.newline and (after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] or after.text in ["*", "["])
+}
+
+pure exact_number(text: Str) -> Bool {
+  return false unless rx"^(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$".matches(text)
+  return false when text.starts_with("0.000000")
+  let digits = text.replace(".", with: "")
+  let significant = if digits.starts_with("0") and digits != "0" { rx"^0+".replace(digits, with: "") } else { digits }
+  significant.byte_len() <= 15
+}
+
+type ObjectKeyName = {name: Str, opaque: Bool}
+
+pure object_key_name(token: scanner.Cursor, computed: Bool) -> ObjectKeyName {
+  var key = token
+  if computed {
+    key = scanner.scan(token)
+    return ObjectKeyName("", true) when key.text in ["-", "+"]
+    return ObjectKeyName("", false) unless scanner.scan(key).text == "]" and key.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.NoSubstitutionTemplate]
+  }
+  return ObjectKeyName("=" + key.text, false) when key.kind == .Word
+  if key.kind in [scanner.Quoted, scanner.NoSubstitutionTemplate] {
+    return ObjectKeyName("", true) when "\\" in key.text
+    return ObjectKeyName("=" + key.text.byte_slice(1, key.text.byte_len() - 2), false)
+  }
+  return ObjectKeyName("=" + key.text, false) when key.kind in [scanner.Integer, scanner.Numeric] and exact_number(key.text)
+  ObjectKeyName("", true)
 }
 
 pure async_function_follows(state: scanner.Cursor) -> Bool {
@@ -2366,6 +2393,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
     s = expect(s, "{")
     var prototype = false
     var spread_last = false
+    var plain_keys = []
+    var method_keys = []
+    var opaque_key = false
     let elements: List[model.ObjectElement] = collect {
       while s.diagnostics.is_empty() and s.text != "}" {
         if s.text == "," {
@@ -2375,7 +2405,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
         spread_last = s.text == "."
         if spread_last {
           let spread = spread_operand(s, depth, "TS1003", "Identifier expected.")
-          yield model.ObjectElement("", spread.value)
+          yield model.ObjectElement(name: "", initializer: spread.value)
           s = spread.cursor
           break when s.text != ","
           s = expect(s, ",")
@@ -2384,21 +2414,79 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
         let asynchronous = async_method_follows(s)
         let async_token = s
         if asynchronous { s = expect(s, "async") }
-        let key = s.text
+        let key_token = s
+        var key = s.text
+        var computed: model.ValueExpression? = null
+        var literal = false
         if key == "*" {
           s = unsupported_construct(s, "generator method")
           break
         }
-        s = name_token(s)
+        if key == "[" {
+          let outside = s.super_kind == super_outside
+          var opening = expect(s, "[")
+          if outside { opening.super_kind = super_key }
+          let inner = sequence(opening, depth + 1)
+          if inner.value is .Sequence(_, _) {
+            let first = scanner.scan(key_token)
+            s = postpone(inner.cursor, first.start, first.end, "TS1171", "A comma expression is not allowed in a computed property name.")
+          } else {
+            s = inner.cursor
+          }
+          if outside { s.super_kind = super_outside }
+          if s.text == "satisfies" { s = reject(s, false) }
+          s = expect_token(s, "]")
+          computed = inner.value
+          key = ""
+        } else if s.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric] {
+          literal = true
+          if s.kind != .Quoted and s.text.ends_with("n") { s = postpone(s, s.start, s.end, "TS1539", "A property name cannot be a bigint literal.") }
+          s = scanner.scan(s)
+        } else if s.kind == .Word and !identifier(s.text) {
+          s = scanner.scan(s)
+          if s.text not in [":", "(", "<", "?", "!"] { s = fail_token(s, "TS1005", "':' expected.") }
+        } else {
+          s = name_token(s)
+        }
+        break unless s.diagnostics.is_empty()
+        let known = object_key_name(key_token, computed != null)
+        if known.opaque {
+          if opaque_key or !(plain_keys.is_empty() and method_keys.is_empty()) { s = reject(s, false); break }
+          opaque_key = true
+        } else if opaque_key and known.name != "" {
+          s = reject(s, false)
+          break
+        }
+        if s.text == "?" {
+          s = postpone(s, s.start, s.end, "TS1162", "An object member cannot be declared optional.")
+          s = scanner.scan(s)
+          if s.text not in [":", "(", "<"] { s = reject(s, false); break }
+        }
+        if s.text == "!" and s.source.text.byte_at(s.end) != 61 {
+          s = postpone(s, s.start, s.end, "TS1255", "A definite assignment assertion '!' is not permitted in this context.")
+          s = scanner.scan(s)
+          if s.text not in [":", "(", "<"] { s = reject(s, false); break }
+        }
         if asynchronous and s.text not in ["(", "<"] {
           s = postpone(s, async_token.start, async_token.end, "TS1042", "'async' modifier cannot be used here.")
         }
         if s.text in ["(", "<"] {
+          if known.name != "" {
+            if known.name in plain_keys or known.name in method_keys { s = reject(s, false); break }
+            method_keys += [known.name]
+          }
           let method = function_value(s, .MethodForm, key, depth + 1, super_kind: super_object_member, asynchronous:)
-          yield model.ObjectElement(key, .FunctionExpression(method.value))
+          yield model.ObjectElement(name: key, initializer: .FunctionExpression(method.value), computed:)
           s = method.cursor
         } else if s.text == ":" {
-          if key == "__proto__" {
+          if known.name != "" {
+            if known.name in method_keys { s = reject(s, false); break }
+            if known.name in plain_keys {
+              s = postpone(s, key_token.start, key_token.end, "TS1117", "An object literal cannot have multiple properties with the same name.")
+            }
+            plain_keys += [known.name]
+          }
+          if known.name == "=__proto__" and computed == null {
             if prototype { s = reject(s, false); break }
             prototype = true
           }
@@ -2413,10 +2501,18 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
             if s.text == "{" { s = reject(s, false) }
           }
           let nested = expression(s, depth: depth + 1)
-          yield model.ObjectElement(key, if deferred { .Deferred(nested.value) } else { nested.value })
+          yield model.ObjectElement(name: key, initializer: if deferred { .Deferred(nested.value) } else { nested.value }, computed:)
           s = nested.cursor
         } else {
-          yield model.ObjectElement(key, null)
+          if literal or computed != null {
+            s = fail_token(s, "TS1005", "':' expected.")
+            break
+          }
+          if known.name in plain_keys or known.name in method_keys {
+            s = postpone(s, key_token.start, key_token.end, "TS1117", "An object literal cannot have multiple properties with the same name.")
+          }
+          plain_keys += [known.name]
+          yield model.ObjectElement(name: key, initializer: null)
         }
         break when s.text != ","
         s = expect(s, ",")
@@ -2485,6 +2581,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true)
         s = postpone(s, s.start, s.end, "TS2335", "'super' can only be referenced in a derived class.")
       } else if after.text == "(" and s.super_kind != super_derived_constructor {
         s = postpone(s, s.start, s.end, "TS2337", "Super calls are not permitted outside constructors or in nested functions inside constructors.")
+      } else if after.text != "(" and s.super_kind == super_key {
+        s = postpone(s, s.start, s.end, "TS2466", "'super' cannot be referenced in a computed property name.")
       } else if after.text != "(" and s.super_kind == super_outside {
         s = postpone(s, s.start, s.end, "TS2660", "'super' can only be referenced in members of derived classes or object literal expressions.")
       }

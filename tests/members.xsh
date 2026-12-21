@@ -495,6 +495,9 @@ for text in [
 for source in [
   "export interface A { 'a\\n': number }",
   "export interface A { 1e3: number }",
+  "export interface A { 9007199254740993: number }",
+  "export interface A { 0.0000001: number }",
+  "export interface A { 1.00000000000000001: number }",
   "export interface A { ['a']: number }",
   "export interface A { m(...x): void }",
   "export interface A { get x() }",

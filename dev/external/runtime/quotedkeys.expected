@@ -1,0 +1,15 @@
+base {"1":"one","3":"three","plain":1,"with space":2,"1.5":"float","007":"padded"}
+hex {"16":"sixteen"}
+computed {"3":"sum","item-a":1,"item-b":2,"k1":"first","k2":"second","lit":"literal"}
+baseKeys ["1","3","plain","with space","1.5","007"]
+mergedKeys ["1","3","plain","with space","1.5","007","item","x","item-a","item-b","k1","k2","lit"]
+merged {"1":"one","3":"sum","plain":10,"with space":0,"1.5":"float","007":"padded","item":true,"x":9,"item-a":1,"item-b":2,"k1":"first","k2":"second","lit":"literal"}
+calls 2
+quoted "q"
+twice 42
+named "item"
+names ["quoted","two words","itemMethod","later","slow"]
+tag "[object Keyed]"
+later 5
+slow 42
+names ["results"]

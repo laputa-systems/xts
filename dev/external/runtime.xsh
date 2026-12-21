@@ -184,6 +184,16 @@ let fixtures = [
     portable: true,
   ),
   Fixture(
+    name: "quotedkeys",
+    directory: "dev/external/runtime/quotedkeys",
+    files: ["main"],
+    digests: ["56fab32ade246a76e4bde33a32f1a066b8f84519767b9403b9571f7d820ba37b"],
+    probe: "dev/external/runtime/quotedkeys.js",
+    expected: "dev/external/runtime/quotedkeys.expected",
+    control: Corruption(file: "main", from: "return x * 2;", to: "return x * 3;"),
+    portable: true,
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],

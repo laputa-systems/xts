@@ -184,8 +184,8 @@ export enum BinaryOperator {
   LooseEqual, ShiftLeft, ShiftRight, BitwiseAnd, BitwiseOr, BitwiseXor,
 }
 
-## A missing initializer denotes a shorthand property reading the same name. An empty name marks a spread element whose operand is the initializer.
-export type ObjectElement = {name: Str, initializer: ValueExpression?}
+## A missing initializer denotes a shorthand property reading the same name. An empty name marks a spread element whose operand is the initializer. A name is the key's written spelling, quotes included, or empty when a computed key holds the expression.
+export type ObjectElement = {name: Str, initializer: ValueExpression?, computed: ValueExpression? = null}
 
 ## A shorthand property binds the key itself; a rename binds the pattern after the colon.
 export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpression?}
