@@ -47,8 +47,8 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
   if let .Negate(input) = value { return expression_names(input) }
   if let .TypeOfValue(input) = value { return expression_names(input) }
   if let .AwaitValue(input) = value { return expression_names(input) }
-  if let .Binary(left, _, right) = value { return expression_names(left) + expression_names(right) }
-  if let .PropertyAccess(receiver, _) = value { return expression_names(receiver) }
+  if let .Binary(left, _, right, _) = value { return expression_names(left) + expression_names(right) }
+  if let .PropertyAccess(receiver, _, _) = value { return expression_names(receiver) }
   if let .ParenthesizedValue(inner) = value { return expression_names(inner) }
   if let .Indexed(receiver, index) = value { return expression_names(receiver) + expression_names(index) }
   if let .NonNull(inner) = value { return expression_names(inner) }
@@ -57,8 +57,8 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
   if let .PrefixUpdate(_, inner) = value { return expression_names(inner) }
   if let .Unary(_, inner) = value { return expression_names(inner) }
   if let .Sequence(left, right) = value { return expression_names(left) + expression_names(right) }
-  if let .Assignment(target, _, right) = value { return expression_names(target) + expression_names(right) }
-  if let .Ternary(test, consequent, alternate) = value {
+  if let .Assignment(target, _, right, _) = value { return expression_names(target) + expression_names(right) }
+  if let .Ternary(test, consequent, alternate, _, _) = value {
     return [@expression_names(test), @expression_names(consequent), @expression_names(alternate)]
   }
   if let .TemplateValue(_, spans) = value { return collect { for span in spans { yield @expression_names(span.value) } } }
@@ -82,7 +82,7 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
     } else if let .OptionalCall(callee, arguments) = value {
       yield @expression_names(callee)
       for arg in arguments { yield @expression_names(arg) }
-    } else if let .OptionalAccess(receiver, _) = value {
+    } else if let .OptionalAccess(receiver, _, _) = value {
       yield @expression_names(receiver)
     } else if let .OptionalIndex(receiver, index) = value {
       yield @expression_names(receiver)
@@ -247,7 +247,7 @@ pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
       } else if let .Switch(subject, contents) = statement {
         yield @expression_names(subject)
         yield @block_names(contents)
-      } else if let .Case(test) = statement {
+      } else if let .Case(test, _) = statement {
         yield @expression_names(test)
       } else if let .NestedBlock(contents) = statement {
         yield @block_names(contents.statements)
@@ -260,8 +260,8 @@ pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
 }
 
 pure optional_chain(value: model.ValueExpression) -> Bool {
-  return true when value is .OptionalAccess(_, _) or value is .OptionalIndex(_, _) or value is .OptionalCall(_, _)
-  if let .PropertyAccess(receiver, _) = value { return optional_chain(receiver) }
+  return true when value is .OptionalAccess(_, _, _) or value is .OptionalIndex(_, _) or value is .OptionalCall(_, _)
+  if let .PropertyAccess(receiver, _, _) = value { return optional_chain(receiver) }
   if let .Indexed(receiver, _) = value { return optional_chain(receiver) }
   if let .Apply(callee, _) = value { return optional_chain(callee) }
   if let .NonNull(inner) = value { return optional_chain(inner) }
@@ -281,7 +281,7 @@ pure new_needs_parentheses(value: model.ValueExpression) -> Bool {
   if let core = assertion_inner(value) { return new_needs_parentheses(core) }
   return true when value is .Apply(_, _)
   if let .Construct(_, arguments) = value { return arguments == null }
-  if let .PropertyAccess(receiver, _) = value { return new_needs_parentheses(receiver) }
+  if let .PropertyAccess(receiver, _, _) = value { return new_needs_parentheses(receiver) }
   if let .Indexed(receiver, _) = value { return new_needs_parentheses(receiver) }
   if let .NonNull(receiver) = value { return new_needs_parentheses(receiver) }
   false
@@ -539,17 +539,17 @@ pure binary_level(operator: model.BinaryOperator) -> Int {
 }
 
 pure value_level(value: model.ValueExpression) -> Int {
-  if let .Binary(_, operator, _) = value { return binary_level(operator) }
+  if let .Binary(_, operator, _, _) = value { return binary_level(operator) }
   if let .AsExpression(inner, _) = value { return value_level(inner) }
   if let .NonNull(inner) = value { return value_level(inner) }
   return 0 when value is .Sequence(_, _)
-  return 1 when value is .Assignment(_, _, _) or value is .Write(_)
+  return 1 when value is .Assignment(_, _, _, _) or value is .Write(_)
   if let .FunctionExpression(function) = value { return if function.form == .ArrowForm { 1 } else { 20 } }
-  return 2 when value is .Ternary(_, _, _)
+  return 2 when value is .Ternary(_, _, _, _, _)
   return 15 when value is .Negate(_) or value is .TypeOfValue(_) or value is .AwaitValue(_) or value is .Unary(_, _) or value is .PrefixUpdate(_, _) or value is .DeleteValue(_)
   return 16 when value is .Update(_, _)
   if let .Construct(_, arguments) = value { return if arguments == null { 17 } else { 18 } }
-  return 18 when value is .Apply(_, _) or value is .Indexed(_, _) or value is .PropertyAccess(_, _) or value is .OptionalAccess(_, _) or value is .OptionalIndex(_, _) or value is .OptionalCall(_, _)
+  return 18 when value is .Apply(_, _) or value is .Indexed(_, _) or value is .PropertyAccess(_, _, _) or value is .OptionalAccess(_, _, _) or value is .OptionalIndex(_, _) or value is .OptionalCall(_, _)
   20
 }
 
@@ -576,7 +576,7 @@ pure assertion_inner(value: model.ValueExpression) -> model.ValueExpression? {
 
 pure kept_parentheses(core: model.ValueExpression) -> Bool {
   return true when value_level(core) <= 2 or core is .FunctionExpression(_)
-  if let .Binary(_, operator, _) = core { return operator == .LogicalOr or operator == .LogicalAnd or operator == .NullishCoalescing }
+  if let .Binary(_, operator, _, _) = core { return operator == .LogicalOr or operator == .LogicalAnd or operator == .NullishCoalescing }
   false
 }
 
@@ -600,7 +600,7 @@ pure operand_code(value: model.ValueExpression, operator: model.BinaryOperator, 
     return Ok("(" + code + ")") when left_side and operator == .Exponent and inner <= 15
     return Ok(code) when inner > own
     return Ok(code) when left_side
-    if let .Binary(_, inner_operator, _) = core {
+    if let .Binary(_, inner_operator, _, _) = core {
       return Ok(code) when operator == inner_operator and (operator == .Multiply or operator == .Exponent)
     }
     return Ok(if operator == .Exponent { code } else { "(" + code + ")" })
@@ -648,7 +648,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
     }
     return Ok(f"{write.receiver}.{write.member} = {assigned}")
   }
-  if let .PropertyAccess(receiver, member) = value {
+  if let .PropertyAccess(receiver, member, _) = value {
     let target = child_code(receiver, 18)?
     return Ok((if decimal_integer(target) { target + "." } else { target }) + "." + member)
   }
@@ -656,17 +656,17 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
     return child_code(value, 0) when assertion_inner(value) != null
     return Ok("(" + expression_code(inner)? + ")")
   }
-  if let .Binary(left, operator, right) = value {
+  if let .Binary(left, operator, right, _) = value {
     return Ok(operand_code(left, operator, true)? + f" {binary_token(operator)} " + operand_code(right, operator, false)?)
   }
   if let .NonNull(inner) = value { return expression_code(inner) }
   if let .DeleteValue(inner) = value { return Ok("delete " + child_code(inner, 15)?) }
   if let .Update(inner, operator) = value { return Ok(child_code(inner, 18)? + (if operator == .Increment { "++" } else { "--" })) }
   return Ok("new.target") when value == .NewTarget
-  if let .Assignment(target, operator, right) = value {
+  if let .Assignment(target, operator, right, _) = value {
     return Ok(child_code(target, 18)? + f" {assignment_token(operator)} " + expression_code(right)?)
   }
-  if let .Ternary(test, consequent, alternate) = value {
+  if let .Ternary(test, consequent, alternate, _, _) = value {
     return Ok(expression_code(test)? + " ? " + expression_code(consequent)? + " : " + expression_code(alternate)?)
   }
   if let .TemplateValue(head, spans) = value {
@@ -715,7 +715,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .Apply(callee, arguments) = value {
     return Ok(child_code(callee, 18)? + "(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
   }
-  if let .OptionalAccess(receiver, member) = value { return Ok(child_code(receiver, 18, chain: true)? + "?." + member) }
+  if let .OptionalAccess(receiver, member, _) = value { return Ok(child_code(receiver, 18, chain: true)? + "?." + member) }
   if let .OptionalIndex(receiver, index) = value { return Ok(child_code(receiver, 18, chain: true)? + "?.[" + expression_code(index)? + "]") }
   if let .OptionalCall(callee, arguments) = value {
     return Ok(child_code(callee, 18, chain: true)? + "?.(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
@@ -914,7 +914,7 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       code += (if text.starts_with("{") or text.starts_with("function") or text.starts_with("class ") { "(" + text + ")" } else { text }) + "; "
     } else if let .Switch(subject, contents) = statement {
       code += "switch (" + expression_code(subject)? + ") " + block_code(model.inline(contents))? + " "
-    } else if let .Case(test) = statement {
+    } else if let .Case(test, _) = statement {
       code += "case " + expression_code(test)? + ": "
     } else if statement == .DefaultCase {
       code += "default: "

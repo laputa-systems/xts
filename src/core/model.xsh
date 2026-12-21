@@ -226,15 +226,15 @@ export type CatchClause = {binding: Pattern?, body: Suite}
 ## Nested expressions retain evaluation order through type erasure.
 export enum ValueExpression {
   ReadName(Str), AsExpression(ValueExpression, SignatureType), Negate(ValueExpression), TypeOfValue(ValueExpression),
-  Scalar(LiteralType), PropertyAccess(ValueExpression, Str), ParenthesizedValue(ValueExpression),
-  Binary(ValueExpression, BinaryOperator, ValueExpression), Write(PropertyWrite),
+  Scalar(LiteralType), PropertyAccess(ValueExpression, Str, Gap), ParenthesizedValue(ValueExpression),
+  Binary(ValueExpression, BinaryOperator, ValueExpression, Gap), Write(PropertyWrite),
   ObjectLiteral(List[ObjectElement], Layout),
   Indexed(ValueExpression, ValueExpression), Construct(ValueExpression, List[ValueExpression]?), Apply(ValueExpression, List[ValueExpression]),
   ArrayLiteral(List[ValueExpression], Layout), NonNull(ValueExpression), FunctionExpression(FunctionValue),
-  Assignment(ValueExpression, AssignmentOperator, ValueExpression), Update(ValueExpression, UpdateOperator), DeleteValue(ValueExpression),
-  Ternary(ValueExpression, ValueExpression, ValueExpression), NewTarget, TemplateValue(TemplateText, List[TemplateValueSpan]),
+  Assignment(ValueExpression, AssignmentOperator, ValueExpression, Gap), Update(ValueExpression, UpdateOperator), DeleteValue(ValueExpression),
+  Ternary(ValueExpression, ValueExpression, ValueExpression, Gap, Gap), NewTarget, TemplateValue(TemplateText, List[TemplateValueSpan]),
   Unary(UnaryOperator, ValueExpression), PrefixUpdate(UpdateOperator, ValueExpression), Sequence(ValueExpression, ValueExpression),
-  OptionalAccess(ValueExpression, Str), OptionalIndex(ValueExpression, ValueExpression), OptionalCall(ValueExpression, List[ValueExpression]),
+  OptionalAccess(ValueExpression, Str, Gap), OptionalIndex(ValueExpression, ValueExpression), OptionalCall(ValueExpression, List[ValueExpression]),
   SpreadValue(ValueExpression), AwaitValue(ValueExpression), RegularExpression(Str),
 }
 
@@ -253,11 +253,17 @@ export enum ForEachKind { IterateValues, IterateKeys, AwaitValues }
 ## The loop variable is declared by the head or assigned from an existing reference.
 export enum ForEachTarget { Declared(VariableKind, Pattern), Existing(ValueExpression) }
 
-## A statement list as the source spelled it. A bare body is one statement without braces. A braced body is multiline when a line break follows its opening brace.
-export type Suite = {statements: List[FunctionStatement], bare: Bool, multiline: Bool}
+## A statement list as the source spelled it. A bare body is one statement without braces. A braced body is multiline when a line break follows its opening brace, and broken when any line break lies between its braces.
+export type Suite = {statements: List[FunctionStatement], bare: Bool, multiline: Bool, broken: Bool}
 
 ## Source spelling of a bracketed list. It is multiline when a line break follows the opening bracket, and trailing when a comma precedes the closing one.
-export type Layout = {multiline: Bool, trailing: Bool}
+export type Layout = {multiline: Bool, trailing: Bool, breaks: List[Bool], closing: Bool}
+
+## Whether the source broke a line before and after an operator or dot token.
+export type Gap = {before: Bool, after: Bool}
+
+## No line break around the token.
+export const level = Gap(before: false, after: false)
 
 ## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start.
 export enum FunctionStatement {
@@ -270,21 +276,23 @@ export enum FunctionStatement {
   While(ValueExpression, Suite), DoWhile(Suite, ValueExpression),
   ForLoop(ForInit?, ValueExpression?, ValueExpression?, Suite),
   ForEach(ForEachKind, ForEachTarget, ValueExpression, Suite),
-  Switch(ValueExpression, List[FunctionStatement]), Case(ValueExpression), DefaultCase, NestedBlock(Suite),
+  Switch(ValueExpression, List[FunctionStatement]), Case(ValueExpression, Bool), DefaultCase(Bool), NestedBlock(Suite),
   Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]),
 }
 
-## A list written on one line without a trailing comma.
-export const flat = Layout(multiline: false, trailing: false)
+## A list of this many elements written on one line without a trailing comma.
+export pure flat_of(count: Int) -> Layout {
+  Layout(multiline: false, trailing: false, breaks: [false for _ in range(count)], closing: false)
+}
 
 ## Braces on one line around these statements.
 export pure inline(statements: List[FunctionStatement]) -> Suite {
-  Suite(statements:, bare: false, multiline: false)
+  Suite(statements:, bare: false, multiline: false, broken: false)
 }
 
 ## One statement written without braces.
 export pure bare(statements: List[FunctionStatement]) -> Suite {
-  Suite(statements:, bare: true, multiline: false)
+  Suite(statements:, bare: true, multiline: false, broken: false)
 }
 
 ## A class element name is the member's written spelling (an identifier, a quoted string or a number) or a computed expression.
