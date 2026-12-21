@@ -1,0 +1,9 @@
+join [0,1,2,9,3] [0,9]
+merge {"value":5,"tag":1,"keep":true,"extra":4}
+largest [9,0,0]
+build [1,2,3,1] [7,7]
+apply 3 undefined
+trace ["x","y","z","y","z"] ["a","b","c"]
+characters ["a","b","c","a","a","b","c"]
+nested {"list":[2,1,[2,1]],"call":1,"copy":{"x":1}}
+instances [true,[4,5]]

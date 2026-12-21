@@ -95,6 +95,16 @@ let fixtures = [
     portable: true,
   ),
   Fixture(
+    name: "spreading",
+    directory: "dev/external/runtime/spreading",
+    files: ["combine"],
+    digests: ["f73288c55782d71b69b7a601cfdd3d043998e27f5c62d41ac1278f7965cfa6a3"],
+    probe: "dev/external/runtime/spreading.js",
+    expected: "dev/external/runtime/spreading.expected",
+    control: Corruption(file: "combine", from: "super(first, ...rest, first)", to: "super(first, ...rest)"),
+    portable: true,
+  ),
+  Fixture(
     name: "templates",
     directory: "dev/external/runtime/templates",
     files: ["lf", "crlf"],
