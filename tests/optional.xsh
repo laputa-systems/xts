@@ -28,8 +28,8 @@ pure returned(text: Str) -> model.ValueExpression {
   let parsed = parse(shell("return " + text))
   if parsed.diagnostics.is_empty() and parsed.statements.len() == 1 {
     if let .Implementation(function) = parsed.statements[0].kind {
-      if function.body.len() == 1 {
-        if let .ReturnValue(value) = function.body[0] { return value }
+      if function.body.statements.len() == 1 {
+        if let .ReturnValue(value) = function.body.statements[0] { return value }
       }
     }
   }

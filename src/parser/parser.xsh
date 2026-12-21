@@ -1363,10 +1363,10 @@ pure arrow_initializer(state: scanner.Cursor, exported: Bool, target: model.Sign
   s = expect(s, "=")
   if s.start != s.previous_end { s = reject(s, false) }
   s = expect(s, ">")
-  var body = model.ArrowBlock([])
+  var body = model.ArrowBlock(model.inline([]))
   if s.text == "{" {
     let block = function_block(s, 0, names)
-    body = .ArrowBlock(block.statements)
+    body = .ArrowBlock(suite(block))
     s = expect(block.cursor, "}")
   } else {
     let concise = expression(s)
@@ -1566,7 +1566,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         s = expect(s, ",")
       }
     }
-    return ParsedPattern(expect(s, "}"), .ObjectPattern(properties, rest))
+    return ParsedPattern(expect(s, "}"), .ObjectPattern(properties, rest, trailing_comma(s)))
   }
   if state.text == "[" {
     s = expect(s, "[")
@@ -1603,7 +1603,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         s = expect(s, ",")
       }
     }
-    return ParsedPattern(expect(s, "]"), .ArrayPattern(elements, rest))
+    return ParsedPattern(expect(s, "]"), .ArrayPattern(elements, rest, trailing_comma(s)))
   }
   ParsedPattern(binding_name(state), .NamePattern(state.text))
 }
@@ -1691,7 +1691,7 @@ pure arrow_body(state: scanner.Cursor, depth: Int, parameters: List[Str] = []) -
     let block = function_block(inside, depth + 1, parameters)
     var after = expect(block.cursor, "}")
     after.module_level = s.module_level
-    return ParsedArrowBody(after, .ArrowBlock(block.statements))
+    return ParsedArrowBody(after, .ArrowBlock(suite(block)))
   }
   let concise = expression(s, depth: depth + 1)
   ParsedArrowBody(concise.cursor, .Concise(concise.value))
@@ -1706,7 +1706,7 @@ pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool) -> P
   let arrow = arrow_body(entry, depth, [state.text])
   var s = arrow.cursor
   s.async_context = state.async_context
-  let value = model.FunctionValue(form: .ArrowForm, asynchronous:, name: "", type_parameters: [], parameters: [parameter], result: null, body: arrow.body)
+  let value = model.FunctionValue(form: .ArrowForm, asynchronous:, name: "", type_parameters: [], parameters: [parameter], result: null, body: arrow.body, bare_parameter: !asynchronous)
   ParsedParameterArrow(cursor: s, value:)
 }
 
@@ -1743,7 +1743,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
     result = parsed.target
     s = parsed.cursor
   }
-  var body = model.ArrowBlock([])
+  var body = model.ArrowBlock(model.inline([]))
   var absent = false
   let names = collect {
     for parameter in inputs.parameters { yield @model.pattern_names(parameter.target) }
@@ -1758,7 +1758,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
     s = if (s.text == "}" or s.kind == .End or s.newline) and s.text != ";" { fail_span(s, s.previous_end - 1, s.previous_end, "TS1005", "'{' expected.") } else { fail_token(s, "TS1005", "'{' expected.") }
   } else {
     let block = function_block(s, depth + 1, names)
-    body = .ArrowBlock(block.statements)
+    body = .ArrowBlock(suite(block))
     s = expect(block.cursor, "}")
   }
   s.function_depth = state.function_depth
@@ -2267,6 +2267,10 @@ pure spread_operand(state: scanner.Cursor, depth: Int, code: Str, message: Str) 
   ParsedValue(operand.cursor, .SpreadValue(operand.value))
 }
 
+pure trailing_comma(state: scanner.Cursor) -> Bool {
+  (state.source.text.byte_at(state.previous_end - 1) ?? -1) == 44
+}
+
 pure list_end(state: scanner.Cursor, closer: Str, after_spread: Bool) -> scanner.Cursor {
   return expect(state, closer) unless after_spread and state.diagnostics.is_empty() and state.text != closer
   return fail_token(state, "TS1005", f"'{closer}' expected.") when state.kind == .End
@@ -2396,6 +2400,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     s = template.cursor
   } else if s.text == "{" {
     s = expect(s, "{")
+    let multiline = s.newline
     var prototype = false
     var spread_last = false
     var plain_keys = []
@@ -2514,10 +2519,11 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         s = expect(s, ",")
       }
     }
-    value = .ObjectLiteral(elements)
+    value = .ObjectLiteral(elements, model.Layout(multiline:, trailing: trailing_comma(s)))
     s = list_end(s, "}", spread_last)
   } else if s.text == "[" {
     s = expect(s, "[")
+    let multiline = s.newline
     var spread_last = false
     let items = collect {
       while s.diagnostics.is_empty() and s.text != "]" {
@@ -2529,7 +2535,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         s = expect(s, ",")
       }
     }
-    value = .ArrayLiteral(items)
+    value = .ArrayLiteral(items, model.Layout(multiline:, trailing: trailing_comma(s)))
     s = list_end(s, "]", spread_last)
   } else if s.text == "function" or async_function_follows(s) {
     let asynchronous = s.text == "async"
@@ -2866,11 +2872,16 @@ pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
   ParsedAlias(cursor: target.cursor, name: s.text, declaration:)
 }
 
-type Block = {cursor: scanner.Cursor, statements: List[model.FunctionStatement]}
+type Block = {cursor: scanner.Cursor, statements: List[model.FunctionStatement], bare: Bool = false, multiline: Bool = false}
+
+pure suite(block: Block) -> model.Suite {
+  model.Suite(statements: block.statements, bare: block.bare, multiline: block.multiline)
+}
 
 pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [], catching: List[Str] = [], destructured = false, switching = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = expect(state, "{")
+  let multiline = s.newline
   var lexical = []
   var functions = []
   var vars = []
@@ -2932,14 +2943,14 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
       yield @parsed.statements
     }
   }
-  Block(s, statements)
+  Block(s, statements, multiline:)
 }
 
 pure branch(state: scanner.Cursor, depth: Int) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   if state.text == "{" {
     let block = function_block(state, depth + 1)
-    return Block(expect(block.cursor, "}"), block.statements)
+    return Block(expect(block.cursor, "}"), block.statements, multiline: block.multiline)
   }
   return Block(unsupported_construct(state, "function declaration as a branch statement"), []) when state.text == "function"
   var entry = state
@@ -2947,15 +2958,15 @@ pure branch(state: scanner.Cursor, depth: Int) -> Block {
     entry = postpone(state, state.start, state.end, "TS1156", f"'{state.text}' declarations can only be declared inside a block.")
   }
   let single = function_statement(entry, depth + 1)
-  Block(single.cursor, single.statements)
+  Block(single.cursor, single.statements, bare: single.statements.len() <= 1)
 }
 
 pure if_statement(state: scanner.Cursor, depth: Int) -> Block {
   let condition = expression(expect(expect(state, "if"), "("), depth: depth + 1)
   let consequent = branch(expect(condition.cursor, ")"), depth)
-  return Block(consequent.cursor, [.Conditional(condition.value, consequent.statements)]) unless consequent.cursor.text == "else"
+  return Block(consequent.cursor, [.Conditional(condition.value, suite(consequent))]) unless consequent.cursor.text == "else"
   let alternative = branch(expect(consequent.cursor, "else"), depth)
-  Block(alternative.cursor, [.IfElse(condition.value, consequent.statements, alternative.statements)])
+  Block(alternative.cursor, [.IfElse(condition.value, suite(consequent), suite(alternative))])
 }
 
 pure switch_statement(state: scanner.Cursor, depth: Int) -> Block {
@@ -3014,13 +3025,13 @@ pure loop_body(state: scanner.Cursor, depth: Int) -> Block {
   let body = branch(entry, depth)
   var s = body.cursor
   s.loop_depth = state.loop_depth
-  Block(s, body.statements)
+  Block(s, body.statements, bare: body.bare, multiline: body.multiline)
 }
 
 pure while_statement(state: scanner.Cursor, depth: Int) -> Block {
   let condition = expression(expect(expect(state, "while"), "("), depth: depth + 1)
   let body = loop_body(expect(condition.cursor, ")"), depth)
-  Block(body.cursor, [.While(condition.value, body.statements)])
+  Block(body.cursor, [.While(condition.value, suite(body))])
 }
 
 pure do_statement(state: scanner.Cursor, depth: Int) -> Block {
@@ -3028,7 +3039,7 @@ pure do_statement(state: scanner.Cursor, depth: Int) -> Block {
   let condition = expression(expect(expect(body.cursor, "while"), "("), depth: depth + 1)
   var s = expect(condition.cursor, ")")
   if s.text == ";" { s = expect(s, ";") }
-  Block(s, [.DoWhile(body.statements, condition.value)])
+  Block(s, [.DoWhile(suite(body), condition.value)])
 }
 
 pure jump_statement(state: scanner.Cursor) -> Block {
@@ -3144,7 +3155,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
         if declared != .Var and name in hoisted { s = redeclaration(s, state.start, name) }
       }
     }
-    return Block(s, [.ForEach(each, target, source.value, body.statements)])
+    return Block(s, [.ForEach(each, target, source.value, suite(body))])
   }
   var init: model.ForInit? = null
   var names = []
@@ -3182,7 +3193,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
   for name in names {
     if name in hoisted { s = redeclaration(s, state.start, name) }
   }
-  Block(s, [.ForLoop(init, condition, update, body.statements)])
+  Block(s, [.ForLoop(init, condition, update, suite(body))])
 }
 
 pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
@@ -3200,7 +3211,7 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
   }
   if s.text == "{" {
     let nested = function_block(s, depth + 1)
-    return Block(expect(nested.cursor, "}"), [.NestedBlock(nested.statements)])
+    return Block(expect(nested.cursor, "}"), [.NestedBlock(suite(nested))])
   }
   if s.kind == .Word and s.text in ["class", "debugger", "with"] {
     return Block(unsupported_construct(s, f"{s.text} statement"), [])
@@ -3226,7 +3237,7 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
     let body = function_block(expect(s, "try"), depth + 1)
     s = expect(body.cursor, "}")
     var handler: model.CatchClause? = null
-    var cleanup: List[model.FunctionStatement]? = null
+    var cleanup: model.Suite? = null
     if s.text == "catch" {
       s = expect(s, "catch")
       var binding: model.Pattern? = null
@@ -3249,16 +3260,16 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
         s = expect(s, ")")
       }
       let block = function_block(s, depth + 1, catching: caught, destructured:)
-      handler = model.CatchClause(binding:, body: block.statements)
+      handler = model.CatchClause(binding:, body: suite(block))
       s = expect(block.cursor, "}")
     }
     if s.text == "finally" {
       let block = function_block(expect(s, "finally"), depth + 1)
-      cleanup = block.statements
+      cleanup = suite(block)
       s = expect(block.cursor, "}")
     }
     if handler == null and cleanup == null { s = fail_token(s, "TS1472", "'catch' or 'finally' expected.") }
-    return Block(s, [.Try(body.statements, handler, cleanup)])
+    return Block(s, [.Try(suite(body), handler, cleanup)])
   }
   if s.text == "type" and scanner.scan(s).kind == .Word {
     let alias = type_alias(s, false)
@@ -3858,6 +3869,8 @@ export pure parse(source: model.Source) -> model.Parsed {
       var value = ""
       var specifier = ""
       var attributes = ""
+      var single_quoted = false
+      var trailing = false
       var terminator = ";"
       let exporting = s.text == "export"
       if exporting { s = expect(s, "export") }
@@ -4180,7 +4193,7 @@ export pure parse(source: model.Source) -> model.Parsed {
               inside.function_depth += 1
               let body = function_block(inside, 0, [input.name for input in inputs.parameters])
               kind = .Implementation(model.FunctionImplementation(
-                default_export:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body: body.statements,
+                default_export:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body: suite(body),
               ))
               s = body.cursor
               s.function_depth -= 1
@@ -4273,6 +4286,7 @@ export pure parse(source: model.Source) -> model.Parsed {
             }
           }
           bindings += named
+          trailing = more and trailing_comma(s)
           if more { s = expect(s, "}") }
         }
         if !exporting {
@@ -4299,6 +4313,7 @@ export pure parse(source: model.Source) -> model.Parsed {
           if kind != .SideEffectImport { s = expect(s, "from") }
           if s.kind == .Quoted and s.diagnostics.is_empty() {
             specifier = s.text.byte_slice(1, s.text.byte_len() - 2)
+            single_quoted = s.text.starts_with("'")
             if "\\" in specifier or "\"" in specifier { s = reject(s, false) } else { s = scanner.scan(s) }
             if s.diagnostics.is_empty() {
               let clause = import_attributes(s)
@@ -4402,10 +4417,10 @@ export pure parse(source: model.Source) -> model.Parsed {
       if ! implicit { s = expect(s, terminator) }
       break unless s.diagnostics.is_empty()
       if bindings.is_empty() {
-        statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:)]
+        statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:)]
       } else {
         for binding in bindings {
-          statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:)]
+          statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:, single_quoted:, trailing:)]
         }
       }
     }

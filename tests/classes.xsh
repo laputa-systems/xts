@@ -238,7 +238,7 @@ for row in [
   Kept("export class A { m(f: number) { return f } }", []),
 ] {
   let lines = [line for line in emitted("import { f, B } from './x'; " + row.source).split("\n") if line.starts_with("import")]
-  assert lines == [f"import {{ {kept} }} from \"./x.js\";" for kept in row.kept], row.source
+  assert lines == (if row.kept.is_empty() { [] } else { [f"import {{ {row.kept.join(", ")} }} from './x.js';"] }), row.source
 }
 
 print "class tests passed"

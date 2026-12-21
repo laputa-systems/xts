@@ -9,51 +9,50 @@ const expected_tokens: Map[Int] = {
   "spy.ts": 132, "spyOn.ts": 1120, "utils.ts": 199,
 }
 const expected: Map[printer.Output] = {
-  "constants.ts": printer.Output(code: "export const S = Symbol.for('tinyspy:spy');", mappings: "AAAA"),
+  "constants.ts": printer.Output(
+    code: "export const S = Symbol.for('tinyspy:spy');",
+    mappings: "AAAA",
+  ),
   "index.ts": printer.Output(
-    code: "export * from \"./spy.js\";\nexport * from \"./spyOn.js\";\nexport * from \"./restoreAll.js\";\nexport { createInternalSpy } from \"./internal.js\";\nexport { spies } from \"./internal.js\";\nexport { getInternalState } from \"./internal.js\";",
-    mappings: "AAAA;AACA;AACA;AACA;AAAA;AAAA",
+    code: r"""export * from './spy.js';
+export * from './spyOn.js';
+export * from './restoreAll.js';
+export { createInternalSpy, spies, getInternalState } from './internal.js';""",
+    mappings: "AAAA;AACA;AACA;AACA",
   ),
   "internal.ts": printer.Output(
-    code: r"""import { assert } from "./utils.js";
-import { define } from "./utils.js";
-import { defineValue } from "./utils.js";
-import { isPromise } from "./utils.js";
-import { isType } from "./utils.js";
-import { S } from "./constants.js";
+    code: r"""import { assert, define, defineValue, isPromise, isType } from './utils.js';
+import { S } from './constants.js';
 export let spies = new Set();
 let reset = (state) => { state.called = false; state.callCount = 0; state.calls = []; state.results = []; state.resolves = []; state.next = []; };
 let defineState = (spy) => { define(spy, S, { value: { reset: () => reset(spy[S]) } }); return spy[S]; };
 export let getInternalState = (spy) => { return (spy[S] || defineState(spy)); };
 export function createInternalSpy(cb) { assert(isType('function', cb) || isType('undefined', cb), 'cannot spy on a non-function value'); let fn = function(...args) { const state = getInternalState(fn); state.called = true; state.callCount++; state.calls.push(args); const next = state.next.shift(); if (next) { state.results.push(next); const [type, result] = next; if (type === 'ok') { return result; } throw result; } let result; let type = 'ok'; const resultIndex = state.results.length; if (state.impl) { try { if (new.target) { result = Reflect.construct(state.impl, args, new.target); } else { result = state.impl.apply(this, args); } type = 'ok'; } catch (err) { result = err; type = 'error'; state.results.push([type, err]); throw err; } } let resultTuple = [type, result]; if (isPromise(result)) { result.then((r) => (state.resolves[resultIndex] = ['ok', r]), (e) => (state.resolves[resultIndex] = ['error', e])); } state.results.push(resultTuple); return result; }; defineValue(fn, '_isMockFunction', true); defineValue(fn, 'length', cb ? cb.length : 0); defineValue(fn, 'name', cb ? cb.name || 'spy' : 'spy'); const I = getInternalState(fn); I.reset(); I.impl = cb; return fn; }
-export function populateSpy(spy) { const I = getInternalState(spy); if ('returns' in spy) { return; } define(spy, 'returns', { get: () => I.results.map(([, r]) => r) }); (['called', 'callCount', 'results', 'resolves', 'calls', 'reset', 'impl']).forEach((n) => define(spy, n, { get: () => I[n], set: (v) => (I[n] = v) })); defineValue(spy, 'nextError', (error) => { I.next.push(['error', error]); return I; }); defineValue(spy, 'nextResult', (result) => { I.next.push(['ok', result]); return I; }); }""",
-    mappings: "AAAA;AAAA;AAAA;AAAA;AAAA;AACA;AAOA;AAEA;AAQA;AAIA;AAkDA;AAiEA",
+export function populateSpy(spy) { const I = getInternalState(spy); if ('returns' in spy) { return; } define(spy, 'returns', { get: () => I.results.map(([, r]) => r), }); ['called', 'callCount', 'results', 'resolves', 'calls', 'reset', 'impl',].forEach((n) => define(spy, n, { get: () => I[n], set: (v) => (I[n] = v) })); defineValue(spy, 'nextError', (error) => { I.next.push(['error', error]); return I; }); defineValue(spy, 'nextResult', (result) => { I.next.push(['ok', result]); return I; }); }""",
+    mappings: "AAAA;AACA;AAOA;AAEA;AAQA;AAIA;AAkDA;AAiEA",
   ),
   "restoreAll.ts": printer.Output(
-    code: "import { spies } from \"./internal.js\";\nexport function restoreAll() { for (let fn of spies) { fn.restore(); } spies.clear(); }",
+    code: r"""import { spies } from './internal.js';
+export function restoreAll() { for (let fn of spies) { fn.restore(); } spies.clear(); }""",
     mappings: "AAAA;AAEA",
   ),
   "spy.ts": printer.Output(
-    code: "import { createInternalSpy } from \"./internal.js\";\nimport { populateSpy } from \"./internal.js\";\nexport function spy(cb) { const spy = createInternalSpy(cb); populateSpy(spy); return spy; }",
-    mappings: "AAAA;AAAA;AAOA",
+    code: r"""import { createInternalSpy, populateSpy } from './internal.js';
+export function spy(cb) { const spy = createInternalSpy(cb); populateSpy(spy); return spy; }""",
+    mappings: "AAAA;AAOA",
   ),
   "spyOn.ts": printer.Output(
-    code: r"""import { createInternalSpy } from "./internal.js";
-import { populateSpy } from "./internal.js";
-import { spies } from "./internal.js";
-import { assert } from "./utils.js";
-import { define } from "./utils.js";
-import { defineValue } from "./utils.js";
-import { isType } from "./utils.js";
-import { S } from "./constants.js";
+    code: r"""import { createInternalSpy, populateSpy, spies, } from './internal.js';
+import { assert, define, defineValue, isType } from './utils.js';
+import { S } from './constants.js';
 let getDescriptor = (obj, method) => Object.getOwnPropertyDescriptor(obj, method);
 let prototype = (fn, val) => { if (val != null && typeof val === 'function' && val.prototype != null) { Object.setPrototypeOf(fn.prototype, val.prototype); } };
-export function internalSpyOn(obj, methodName, mock) { assert(!isType('undefined', obj), 'spyOn could not find an object to spy upon'); assert(isType('object', obj) || isType('function', obj), 'cannot spyOn on a primitive value'); let [accessName, accessType] = (() => { if (!isType('object', methodName)) { return [methodName, 'value']; } if ('getter' in methodName && 'setter' in methodName) { throw new Error('cannot spy on both getter and setter'); } if ('getter' in methodName) { return [methodName.getter, 'get']; } if ('setter' in methodName) { return [methodName.setter, 'set']; } throw new Error('specify getter or setter to spy on'); })(); let objDescriptor = getDescriptor(obj, accessName); let proto = Object.getPrototypeOf(obj); let protoDescriptor = proto && getDescriptor(proto, accessName); let originalDescriptor = objDescriptor || protoDescriptor; assert(originalDescriptor || accessName in obj, `${String(accessName)} does not exist`); let ssr = false; if (accessType === 'value' && originalDescriptor && !originalDescriptor.value && originalDescriptor.get) { accessType = 'get'; ssr = true; mock = originalDescriptor.get(); } let origin; if (originalDescriptor) { origin = originalDescriptor[accessType]; } else { if (accessType !== 'value') { origin = () => obj[accessName]; } else { origin = obj[accessName]; } } let reassign = (cb) => { let { value, ...desc } = originalDescriptor || { configurable: true, writable: true }; if (accessType !== 'value') { delete desc.writable; } (desc)[accessType] = cb; define(obj, accessName, desc); }; let restore = () => originalDescriptor ? define(obj, accessName, originalDescriptor) : reassign(origin); if (!mock) { mock = origin; } let fn = createInternalSpy(mock); if (accessType === 'value') { prototype(fn, origin); } const state = fn[S]; defineValue(state, 'restore', restore); defineValue(state, 'getOriginal', () => (ssr ? origin() : origin)); defineValue(state, 'willCall', (newCb) => { state.impl = newCb; return fn; }); reassign(ssr ? () => { prototype(fn, mock); return fn; } : fn); spies.add(fn); return fn; }
-export function spyOn(obj, methodName, mock) { const spy = internalSpyOn(obj, methodName, mock); populateSpy(spy); (['restore', 'getOriginal', 'willCall']).forEach((method) => { defineValue(spy, method, spy[S][method]); }); return spy; }""",
-    mappings: "AAAA;AAAA;AAAA;AAQA;AAAA;AAAA;AAAA;AACA;AAcA;AAGA;AAOA;AA0IA",
+export function internalSpyOn(obj, methodName, mock) { assert(!isType('undefined', obj), 'spyOn could not find an object to spy upon'); assert(isType('object', obj) || isType('function', obj), 'cannot spyOn on a primitive value'); let [accessName, accessType] = (() => { if (!isType('object', methodName)) { return [methodName, 'value']; } if ('getter' in methodName && 'setter' in methodName) { throw new Error('cannot spy on both getter and setter'); } if ('getter' in methodName) { return [methodName.getter, 'get']; } if ('setter' in methodName) { return [methodName.setter, 'set']; } throw new Error('specify getter or setter to spy on'); })(); let objDescriptor = getDescriptor(obj, accessName); let proto = Object.getPrototypeOf(obj); let protoDescriptor = proto && getDescriptor(proto, accessName); let originalDescriptor = objDescriptor || protoDescriptor; assert(originalDescriptor || accessName in obj, `${String(accessName)} does not exist`); let ssr = false; if (accessType === 'value' && originalDescriptor && !originalDescriptor.value && originalDescriptor.get) { accessType = 'get'; ssr = true; mock = originalDescriptor.get(); } let origin; if (originalDescriptor) { origin = originalDescriptor[accessType]; } else if (accessType !== 'value') { origin = () => obj[accessName]; } else { origin = obj[accessName]; } let reassign = (cb) => { let { value, ...desc } = originalDescriptor || { configurable: true, writable: true, }; if (accessType !== 'value') { delete desc.writable; } desc[accessType] = cb; define(obj, accessName, desc); }; let restore = () => originalDescriptor ? define(obj, accessName, originalDescriptor) : reassign(origin); if (!mock) mock = origin; let fn = createInternalSpy(mock); if (accessType === 'value') { prototype(fn, origin); } const state = fn[S]; defineValue(state, 'restore', restore); defineValue(state, 'getOriginal', () => (ssr ? origin() : origin)); defineValue(state, 'willCall', (newCb) => { state.impl = newCb; return fn; }); reassign(ssr ? () => { prototype(fn, mock); return fn; } : fn); spies.add(fn); return fn; }
+export function spyOn(obj, methodName, mock) { const spy = internalSpyOn(obj, methodName, mock); populateSpy(spy); ['restore', 'getOriginal', 'willCall'].forEach((method) => { defineValue(spy, method, spy[S][method]); }); return spy; }""",
+    mappings: "AAAA;AAQA;AACA;AAcA;AAGA;AAOA;AA0IA",
   ),
   "utils.ts": printer.Output(
-    code: """export function assert(condition, message) { if (!condition) { throw new Error(message); } }
+    code: r"""export function assert(condition, message) { if (!condition) { throw new Error(message); } }
 export function isType(type, value) { return typeof value === type; }
 export function isPromise(value) { return value instanceof Promise; }
 export function define(obj, key, descriptor) { Object.defineProperty(obj, key, descriptor); }

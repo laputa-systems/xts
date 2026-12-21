@@ -27,7 +27,7 @@ pure first_error(text: Str) -> model.Diagnostic {
 pure body(text: Str) -> List[model.FunctionStatement] {
   let parsed = parse(shell(text))
   if parsed.diagnostics.is_empty() and parsed.statements.len() == 1 {
-    if let .Implementation(function) = parsed.statements[0].kind { return function.body }
+    if let .Implementation(function) = parsed.statements[0].kind { return function.body.statements }
   }
   []
 }
@@ -37,12 +37,12 @@ pure same(left: List[model.FunctionStatement], right: List[model.FunctionStateme
 }
 
 ## A spread keeps its operand in source order inside an array, an object or an argument list. An object spread is an element with an empty name.
-assert same(body("return [...a, 1]"), [.ReturnValue(.ArrayLiteral([.SpreadValue(.ReadName("a")), .Scalar(.NumberLiteral("1"))]))])
-assert same(body("return { ...a, b }"), [.ReturnValue(.ObjectLiteral([model.ObjectElement("", .SpreadValue(.ReadName("a"))), model.ObjectElement("b", null)]))])
+assert same(body("return [...a, 1]"), [.ReturnValue(.ArrayLiteral([.SpreadValue(.ReadName("a")), .Scalar(.NumberLiteral("1"))], model.flat))])
+assert same(body("return { ...a, b }"), [.ReturnValue(.ObjectLiteral([model.ObjectElement("", .SpreadValue(.ReadName("a"))), model.ObjectElement("b", null)], model.flat))])
 assert same(body("return g(x, ...a)"), [.ReturnValue(.Apply(.ReadName("g"), [.ReadName("x"), .SpreadValue(.ReadName("a"))]))])
 assert same(body("return new C(...a)"), [.ReturnValue(.Construct(.ReadName("C"), [model.SpreadValue(.ReadName("a"))]))])
 assert same(body("return g?.(...a)"), [.ReturnValue(.OptionalCall(.ReadName("g"), [.SpreadValue(.ReadName("a"))]))])
-assert same(body("return [...a = b]"), [.ReturnValue(.ArrayLiteral([.SpreadValue(.Assignment(.ReadName("a"), .Assign, .ReadName("b")))]))])
+assert same(body("return [...a = b]"), [.ReturnValue(.ArrayLiteral([.SpreadValue(.Assignment(.ReadName("a"), .Assign, .ReadName("b")))], model.flat))])
 
 ## Emit matches tsc modulo whitespace. A call keeps no trailing comma after a spread.
 for source in [
@@ -167,7 +167,7 @@ for row in [
   Kept("export function g(f: number[]) { return [...f] }", []),
 ] {
   let lines = [line for line in emitted("import { f, h, B } from './x'; " + row.source).split("\n") if line.starts_with("import")]
-  assert lines == [f"import {{ {kept} }} from \"./x.js\";" for kept in row.kept], row.source
+  assert lines == (if row.kept.is_empty() { [] } else { [f"import {{ {row.kept.join(", ")} }} from './x.js';"] }), row.source
 }
 
 print "spread tests passed"

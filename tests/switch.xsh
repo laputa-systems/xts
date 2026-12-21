@@ -27,7 +27,7 @@ pure first_error(text: Str) -> model.Diagnostic {
 pure body(text: Str) -> List[model.FunctionStatement] {
   let parsed = parse(shell(text))
   if parsed.diagnostics.is_empty() and parsed.statements.len() == 1 {
-    if let .Implementation(function) = parsed.statements[0].kind { return function.body }
+    if let .Implementation(function) = parsed.statements[0].kind { return function.body.statements }
   }
   []
 }
@@ -53,10 +53,10 @@ assert same(body("switch (a) { case 1: case 2: f() }"), [
   .Switch(name("a"), [.Case(number("1")), .Case(number("2")), .Evaluate(.Apply(name("f"), []))]),
 ])
 assert same(body("{ let q = 1; f(q) }"), [
-  .NestedBlock([
+  .NestedBlock(model.inline([
     .Declaration(.Let, [model.Declarator(target: .NamePattern("q"), annotation: null, initializer: number("1"))]),
     .Evaluate(.Apply(name("f"), [name("q")])),
-  ]),
+  ])),
 ])
 
 ## Switches and blocks print on one line, with a clause label before its statements.
@@ -164,7 +164,7 @@ for row in [
   let module = "import { a, b } from './x'; export function f(k: any) { " + row.source + " }"
   let code = emitted(module)
   let lines = [line for line in code.split("\n") if line.starts_with("import")]
-  assert lines == [f"import {{ {kept} }} from \"./x.js\";" for kept in row.kept], row.source
+  assert lines == (if row.kept.is_empty() { [] } else { [f"import {{ {row.kept.join(", ")} }} from './x.js';"] }), row.source
 }
 
 print "switch and block tests passed"

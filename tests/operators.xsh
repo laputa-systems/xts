@@ -25,7 +25,7 @@ pure first_error(text: Str) -> model.Diagnostic {
 pure body(text: Str) -> List[model.FunctionStatement] {
   let parsed = parse(shell(text))
   if parsed.diagnostics.is_empty() and parsed.statements.len() == 1 {
-    if let .Implementation(function) = parsed.statements[0].kind { return function.body }
+    if let .Implementation(function) = parsed.statements[0].kind { return function.body.statements }
   }
   []
 }
@@ -135,9 +135,9 @@ for source_text in [
 ] {
   assert emitted(shell(source_text)) == shell(source_text), source_text
 }
-assert emitted(shell("do a++; while (a < 3)")) == shell("do { a++; } while (a < 3);")
-assert emitted(shell("while (a) if (b) break; else continue")) == shell("while (a) { if (b) { break; } else { continue; } }")
-assert emitted(shell("for (const x of o) a += x")) == shell("for (const x of o) { a += x; }")
+assert emitted(shell("do a++; while (a < 3)")) == shell("do a++; while (a < 3);")
+assert emitted(shell("while (a) if (b) break; else continue")) == shell("while (a) if (b) break; else continue;")
+assert emitted(shell("for (const x of o) a += x")) == shell("for (const x of o) a += x;")
 let counted = body("for (let i = 0; i < 3; i++) { a += i }")
 assert counted.len() == 1
 if let .ForLoop(init, condition, update, nested) = counted[0] {
@@ -145,15 +145,15 @@ if let .ForLoop(init, condition, update, nested) = counted[0] {
   assert same_init(init, .InitDeclaration(.Let, [declared]))
   assert same_optional(condition, binary(name("i"), .Less, .Scalar(.NumberLiteral("3"))))
   assert same_optional(update, .Update(name("i"), .Increment))
-  assert same_statements(nested, [.Evaluate(.Assignment(name("a"), .AddAssign, name("i")))])
+  assert same_statements(nested.statements, [.Evaluate(.Assignment(name("a"), .AddAssign, name("i")))])
 } else { exit 1 }
 let iteration = body("for (const k in o) { a++ }")
-assert same_statements(iteration, [.ForEach(.IterateKeys, .Declared(.Const, .NamePattern("k")), name("o"), [.Evaluate(.Update(name("a"), .Increment))])])
+assert same_statements(iteration, [.ForEach(.IterateKeys, .Declared(.Const, .NamePattern("k")), name("o"), model.inline([.Evaluate(.Update(name("a"), .Increment))]))])
 let iteration_values = body("for (a of o) b++")
-assert same_statements(iteration_values, [.ForEach(.IterateValues, .Existing(name("a")), name("o"), [.Evaluate(.Update(name("b"), .Increment))])])
-assert same_statements(body("while (a) { break }"), [.While(name("a"), [.Break])])
-assert same_statements(body("do { continue } while (a)"), [.DoWhile([.Continue], name("a"))])
-assert same_statements(body("for (;;) {}"), [.ForLoop(null, null, null, [])])
+assert same_statements(iteration_values, [.ForEach(.IterateValues, .Existing(name("a")), name("o"), model.bare([.Evaluate(.Update(name("b"), .Increment))]))])
+assert same_statements(body("while (a) { break }"), [.While(name("a"), model.inline([.Break]))])
+assert same_statements(body("do { continue } while (a)"), [.DoWhile(model.inline([.Continue]), name("a"))])
+assert same_statements(body("for (;;) {}"), [.ForLoop(null, null, null, model.inline([]))])
 
 ## Valid forms parse with no diagnostic.
 for source_text in [
@@ -249,7 +249,7 @@ assert hoisted.statements.is_empty()
 ## A line break before ++ or -- ends the statement; it never continues as a binary operator.
 for form in [
   ["x = a\n++b", "x = a; ++b;"], ["return a\n++b", "return a; ++b;"], ["x = a\n--b", "x = a; --b;"], ["a()\n++b;", "a(); ++b;"],
-  ["while (a) b++\n++c;", "while (a) { b++; } ++c;"], ["x = a + +b", "x = a + +b;"], ["x = a+++b", "x = a++ + b;"], ["return a\n+b", "return a + b;"],
+  ["while (a) b++\n++c;", "while (a) b++; ++c;"], ["x = a + +b", "x = a + +b;"], ["x = a+++b", "x = a++ + b;"], ["return a\n+b", "return a + b;"],
   ["x = a\n- -b", "x = a - -b;"],
 ] {
   assert parse(shell(form[0])).diagnostics.is_empty(), form[0]
@@ -273,10 +273,24 @@ for form in [
   ["return (-a as number) ** 2", "return (-a) ** 2;"], ["return a as number ** 2", "return a ** 2;"], ["return a + b as number + c", "return a + b + c;"],
   ["return a * b as number * 2", "return a * b * 2;"], ["return a - b as number - 1", "return a - b - 1;"], ["return a || b as number * 2", "return a || b * 2;"],
   ["return a + b as number < c", "return a + b < c;"], ["return a as number < c", "return a < c;"], ["return a as number * 2", "return a * 2;"],
-  ["return -a as number * 2", "return -a * 2;"], ["return a + (b as number) * 2", "return a + (b) * 2;"],
+  ["return -a as number * 2", "return -a * 2;"], ["return a + (b as number) * 2", "return a + b * 2;"],
+  ["return (a as any).x", "return a.x;"], ["return (a + b as number) * 2", "return (a + b) * 2;"], ["return a - (b - c as number)", "return a - (b - c);"],
+  ["return (a || b as any).x", "return (a || b).x;"], ["return a || (b && c as any)", "return a || (b && c);"], ["return (a ?? b as any) || c", "return (a ?? b) || c;"],
+  ["return !(a as any)", "return !a;"], ["return !(a || b as any)", "return !(a || b);"], ["return 3 * (a * 2 as number)", "return 3 * a * 2;"],
+  ["return (a + b as any) + c", "return a + b + c;"], ["return (a = b as any)", "return (a = b);"], ["return (a ? b : c as any).d", "return (a ? b : c).d;"],
+  ["return ((a + b as any) as any) * 2", "return (a + b) * 2;"], ["return ({} as any).x", "return {}.x;"], ["return -(+a as number)", "return -+a;"], ["return - -a", "return - -a;"],
+  ["return (a?.b as any).c", "return (a?.b).c;"], ["return (a?.b as any)()", "return (a?.b)();"], ["return (a?.b as any)[c]", "return (a?.b)[c];"], ["return (a?.() as any).c", "return (a?.()).c;"],
+  ["return (a?.[b] as any).c", "return (a?.[b]).c;"], ["return (a?.b as any)?.c", "return a?.b?.c;"], ["return new (a?.b as any)()", "return new (a?.b)();"], ["return (a.b?.c() as any).d", "return (a.b?.c()).d;"],
+  ["return new (a.b() as any).c()", "return new (a.b().c)();"], ["return new (a() as any).c()", "return new (a().c)();"], ["return new (a.b as any).c()", "return new a.b.c();"],
+  ["return 1_0 .toString()", "return 1_0..toString();"], ["return (1 as any).toString()", "return 1..toString();"], ["return 1_5.5.toString()", "return 1_5.5.toString();"],
+  ["const { x, y, } = a; return x", "const { x, y, } = a; return x;"], ["const [x, y,] = a; return x", "const [x, y,] = a; return x;"], ["const [x, , y,] = a; return x", "const [x, , y,] = a; return x;"], ["const { x, y } = a; return x", "const { x, y } = a; return x;"], ["return () => ({} as any)", "return () => ({});"], ["return (a! as any).b", "return a.b;"], ["return (a!).b", "return (a).b;"],
 ] {
   assert parse(shell(form[0])).diagnostics.is_empty(), form[0]
   assert emitted(shell(form[0])) == "export default function host() { " + form[1] + " }", form[0]
+}
+for source in ["return -(-a as number)", "return +(+a as number)", "return -(--a as number)", "return +(++a as number)"] {
+  assert parse(shell(source)).diagnostics.is_empty(), source
+  assert emitted(shell(source)) == "emit error", source
 }
 for form in [
   Unsupported(source: "return a + b as number * 2", construct: "", start: 56, end: 57),
@@ -293,8 +307,8 @@ for form in [
 }
 
 ## An assertion around a reference is still a reference.
-assert emitted(shell("++(a as any)")) == "export default function host() { ++(a); }"
-assert emitted(shell("(a as any)++")) == "export default function host() { (a)++; }"
+assert emitted(shell("++(a as any)")) == "export default function host() { ++a; }"
+assert emitted(shell("(a as any)++")) == "export default function host() { a++; }"
 for operand in ["++(a as any)", "(a as any)++", "--(o.x as number)", "(o[k] as any)--"] {
   assert parse(shell(operand)).diagnostics.is_empty(), operand
 }
