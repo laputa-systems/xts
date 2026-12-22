@@ -163,4 +163,13 @@ Voxl: [voxl-esbuild-adapter.xsh](voxl-esbuild-adapter.xsh) is an executable `ESB
 
 Stuff: the harness copies the generated `build/wasm` glue from the STUFF checkout (or runs `scripts/build-wasm.sh` in the copy when it is absent) and produces the registry Worker and failover Worker layouts with `tsrs -p tsconfig.json --fast` and the `build:failover` flags, and with `xts transpile --rewriteRelativeImportExtensions` of the same files. It runs the package's five `test:runtime` files (`runtime`, `body-lifecycle`, `render-cache`, `failover` and `failover-decision`) under `node --test` against each layout. The failover tests build their own bundle through `.bin/tsrs`; [stuff-tsrs-adapter.xsh](stuff-tsrs-adapter.xsh) runs the original tsrs for the incumbent run and XTS for the XTS run. The negative control corrupts the `304` status test in the XTS registry `entry.js` and requires `body-lifecycle.test.mjs` to fail. The table has one row per emitted JS file (the registry Worker's nine and the failover Worker's ten); tsrs also emits `.js.map` files that XTS does not, so maps are excluded from the raw and gzip size columns.
 
-What it does not prove: it does not check types, does not minify the XTS output, does not compare performance (the XTS step includes XSH startup), does not produce source maps, and does not run a browser smoke test. The sizes record the honest difference between minified esbuild bundles and unminified XTS bundles and between the two tools' emitted JavaScript. It is evidence for the parent's switch decision, not a claim that production is ready to switch.
+What it does not prove: it does not check types, does not minify the XTS output, does not compare performance (the XTS step includes XSH startup), and does not produce source maps. The sizes record the honest difference between minified esbuild bundles and unminified XTS bundles and between the two tools' emitted JavaScript. 
+
+[voxl-web/smoke.mjs](voxl-web/smoke.mjs) is the browser check of the bundles the harness leaves behind. It serves Voxl's page with one set of bundles from a stub server, drives Chromium over its debugging protocol, and prints as JSON the socket commands for pointer, wheel and key input, the toolbar and files panel, microphone packets, the reconnect after a dropped socket, the requests, and every exception and console error. Run it once per bundle directory in an image that has Chromium and Node, and compare the two outputs:
+
+```sh
+docker run --rm --network none -v "$VOXL/web:/web:ro" -v "$PWD/.work/tmp/shadow:/shadow:ro" -v "$PWD/dev/external/voxl-web:/smoke:ro" PLAYWRIGHT_IMAGE \
+  sh -c 'node /smoke/smoke.mjs /web /shadow/voxl-xts /ms-playwright/chromium-*/chrome-linux*/chrome'
+```
+
+On 2026-12-22 (voxl `50b402dd`, Chromium 1254) the esbuild and XTS outputs were identical, with no exceptions or console errors. The stub sends no video or audio, so decoding and painting H.264 and playing Opus are not covered.
