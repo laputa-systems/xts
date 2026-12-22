@@ -300,10 +300,18 @@ pure new_needs_parentheses(value: model.ValueExpression) -> Bool {
   false
 }
 
+pure declaration_specifier(spec: Str) -> Bool {
+  !rx"(\.d\.([^./]+\.)?[mc]?ts)$".captures(spec).is_empty()
+}
+
+pure tsx_specifier(spec: Str) -> Bool {
+  local_specifier(spec) and spec.ends_with(".tsx")
+}
+
 pure source_extension_rewritten(spec: Str) -> Str {
-  return spec unless local_specifier(spec)
-  for pair in [[".mts", ".mjs"], [".cts", ".cjs"], [".tsx", ".js"], [".ts", ".js"]] {
-    return spec.byte_slice(0, spec.byte_len() - pair[0].byte_len()) + pair[1] when spec.ends_with(pair[0]) and !spec.ends_with(".d.ts")
+  return spec when !local_specifier(spec) or declaration_specifier(spec)
+  for pair in [[".mts", ".mjs"], [".cts", ".cjs"], [".ts", ".js"]] {
+    return spec.byte_slice(0, spec.byte_len() - pair[0].byte_len()) + pair[1] when spec.ends_with(pair[0])
   }
   spec
 }
@@ -1130,6 +1138,7 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
   let head = real[0]
   let quote = if head.single_quoted { "'" } else { "\"" }
   let outer = head.specifier in slots.outside
+  return Err(Unsupported) when slots.rewrite and !outer and tsx_specifier(head.specifier)
   let written = if outer { slots.outside[head.specifier] } else { emitted_specifier(head.specifier, head.attributes, slots.rewrite) }
   let target = " from " + quote + written + quote + head.attributes + ";"
   if hoist != .Whole {
@@ -1310,6 +1319,7 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
         return Err(Unsupported) when stmt.attributes != ""
         continue
       }
+      return Err(Unsupported) when slots.rewrite and spec not in slots.outside and tsx_specifier(spec)
       let quote = if stmt.single_quoted { "'" } else { "\"" }
       code = "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
     } else if stmt.kind is .Constant(_) {

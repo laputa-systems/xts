@@ -122,6 +122,10 @@ proc trace(assets: Path, page: Str) -> Str {
   if made.status.ok { made.stdout } else { "FAILED " + made.stderr }
 }
 
+pure completed(output: Str) -> Bool {
+  !output.starts_with("FAILED") and !rx"\nlines [0-9]+\n$".captures(output).is_empty()
+}
+
 var baselines: Map[Str] = {}
 for page in pages {
   let theirs = trace(shipped_assets, page)
@@ -160,8 +164,9 @@ for item in edits {
   let broken = variant(f"corrupt-{corrupted_count}")?
   for name in scripts { install(broken, name, fp"{root}/emit/{name}.js".read_text()?) }
   fp"{broken}/{item.file}".write(corrupted.replace("__DEPS_INDEX__", with: dumped[1]))
-  guard trace(broken, item.page) != baselines[item.page] else {
-    print f"negative control: changing the {item.name} leaves the states of {item.page} unchanged"
+  let changed = trace(broken, item.page)
+  guard completed(changed) and changed != baselines[item.page] else {
+    print f"negative control: changing the {item.name} leaves the states of {item.page} unchanged or the harness did not finish"
     workspace.close()
     exit 1
   }
@@ -181,7 +186,7 @@ for item in pairs {
   fp"{right}/{item.file}".write(item.to)
   let first = trace(left, item.page)
   let second = trace(right, item.page)
-  guard !first.starts_with("FAILED") and first != second else {
+  guard completed(first) and completed(second) and first != second else {
     print f"semantic control: the page states do not tell apart {item.name}"
     workspace.close()
     exit 1

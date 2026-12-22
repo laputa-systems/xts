@@ -28,7 +28,7 @@ let builds = [
 ]
 
 let all_files = ["cloudflare.ts", @worker_files]
-let emitted = run.capture --text xsh src/xts.xsh -- transpile $worker fp"{root}/xts" @all_files
+let emitted = run.capture --text xsh src/xts.xsh -- transpile --rewriteRelativeImportExtensions $worker fp"{root}/xts" @all_files
 guard emitted.status.ok else {
   print "xts transpile does not emit the Worker sources"
   print $emitted.stdout
@@ -65,7 +65,7 @@ let original = fp"{root}/xts/src/failover-worker.js".read_text()?
 let drifted = fp"{root}/drifted.js"
 drifted.write(original.replace("const REPLICA_MISS_RETRY_AFTER_SECONDS = 5", with: "const REPLICA_MISS_RETRY_AFTER_SECONDS = 6"))
 let corrupted = run.capture --text --timeout=60s $node dev/external/tokens.mjs $deps $drifted $target
-guard "const REPLICA_MISS_RETRY_AFTER_SECONDS = 5" in original and !corrupted.status.ok else {
+guard "const REPLICA_MISS_RETRY_AFTER_SECONDS = 5" in original and !corrupted.status.ok and corrupted.stdout.starts_with("differ at token") else {
   print "negative control: a changed constant leaves the token comparison equal"
   workspace.close()
   exit 1
@@ -73,11 +73,26 @@ guard "const REPLICA_MISS_RETRY_AFTER_SECONDS = 5" in original and !corrupted.st
 let respaced = fp"{root}/respaced.js"
 respaced.write("/* layout */\n" + original.replace(";", with: ";\n\n  // line\n"))
 let layout = run.capture --text --timeout=60s $node dev/external/tokens.mjs $deps $respaced $target
-guard layout.status.ok else {
+guard layout.status.ok and layout.stdout.starts_with("equal") else {
   print "semantic control: a change of layout and comments alone changes the token comparison"
   print $layout.stdout
   workspace.close()
   exit 1
 }
-print "controls: a changed constant differs and a change of layout and comments alone does not"
+fp"{root}/plain".mkdir()
+let plain = run.capture --text xsh src/xts.xsh -- transpile $worker fp"{root}/plain" @all_files
+guard plain.status.ok else {
+  print "xts transpile without the option does not emit the Worker sources"
+  print $plain.stdout
+  workspace.close()
+  exit 1
+}
+let unrewritten = run.capture --text --timeout=60s $node dev/external/tokens.mjs $deps fp"{root}/plain/src/failover-worker.js" $target
+guard unrewritten.stdout.starts_with("differ at token") and "../entry.ts" in unrewritten.stdout else {
+  print "option control: without rewriteRelativeImportExtensions the .ts specifiers are not kept"
+  print $unrewritten.stdout
+  workspace.close()
+  exit 1
+}
+print "controls: a changed constant differs, a change of layout and comments alone does not, and without the option the .ts specifiers are kept"
 workspace.close()

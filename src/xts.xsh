@@ -42,13 +42,28 @@ if args.len() == 2 and args[0] == "config" {
 }
 
 if args.len() >= 4 and args[0] == "transpile" {
-  let scripts = args[1] == "--script"
-  let shift = if scripts { 1 } else { 0 }
-  exit 2 when args.len() < 4 + shift
-  let root = fp"{args[1 + shift]}"
-  let out = fp"{args[2 + shift]}"
-  let names = args[3 + shift..]
-  let outcome = library.transpile(source_files(root, names)?, names, scripts)
+  var scripts = false
+  var rewrite = false
+  var forced = false
+  var shift = 1
+  while shift < args.len() and args[shift].starts_with("--") {
+    let flag = args[shift]
+    if flag == "--script" {
+      scripts = true
+    } else if flag == "--rewriteRelativeImportExtensions" {
+      rewrite = true
+    } else if flag == "--moduleDetection=force" {
+      forced = true
+    } else {
+      exit 2 unless flag in ["--moduleDetection=auto", "--moduleDetection=legacy"]
+    }
+    shift += 1
+  }
+  exit 2 when args.len() < shift + 3
+  let root = fp"{args[shift]}"
+  let out = fp"{args[shift + 1]}"
+  let names = args[shift + 2..]
+  let outcome = library.transpile(source_files(root, names)?, names, scripts:, rewrite:, forced:)
   report(outcome)
   let written = library.write_units(out, outcome.units)?
   print $written
