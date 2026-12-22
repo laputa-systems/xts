@@ -10,7 +10,7 @@ type Lines = {lines: List[Str], segments: List[Str]}
 enum Hoist { Whole, Member, Entry }
 
 ## What a bundle gives one of its modules: the name its default export expression is bound to, and the specifier each import of a file outside the bundle is written with.
-export type Slots = {default_name: Str, outside: Map[Str]}
+export type Slots = {default_name: Str, outside: Map[Str], rewrite: Bool}
 
 ## Input errors never return a partial script or map.
 export enum Failure { ParseErrors, InvalidSpan, Unsupported }
@@ -300,8 +300,26 @@ pure new_needs_parentheses(value: model.ValueExpression) -> Bool {
   false
 }
 
-pure emitted_specifier(spec: Str, attributes: Str) -> Str {
-  return spec when !spec.starts_with("./") or attributes != ""
+pure declaration_specifier(spec: Str) -> Bool {
+  let name = spec.split("/")[-1]
+  name.ends_with(".d.mts") or name.ends_with(".d.cts") or (name.ends_with(".ts") and ".d." in name)
+}
+
+pure tsx_specifier(spec: Str) -> Bool {
+  local_specifier(spec) and spec.ends_with(".tsx")
+}
+
+pure source_extension_rewritten(spec: Str) -> Str {
+  return spec when !local_specifier(spec) or declaration_specifier(spec)
+  for pair in [[".mts", ".mjs"], [".cts", ".cjs"], [".ts", ".js"]] {
+    return spec.byte_slice(0, spec.byte_len() - pair[0].byte_len()) + pair[1] when spec.ends_with(pair[0])
+  }
+  spec
+}
+
+pure emitted_specifier(spec: Str, attributes: Str, rewrite: Bool) -> Str {
+  let rewritten = if rewrite { source_extension_rewritten(spec) } else { spec }
+  return rewritten when rewritten != spec or attributes != "" or !spec.starts_with("./")
   let name = spec.split("/")[-1]
   if "." in name { spec } else { spec + ".js" }
 }
@@ -1119,7 +1137,8 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
   let head = real[0]
   let quote = if head.single_quoted { "'" } else { "\"" }
   let outer = head.specifier in slots.outside
-  let written = if outer { slots.outside[head.specifier] } else { emitted_specifier(head.specifier, head.attributes) }
+  return Err(Unsupported) when slots.rewrite and !outer and tsx_specifier(head.specifier)
+  let written = if outer { slots.outside[head.specifier] } else { emitted_specifier(head.specifier, head.attributes, slots.rewrite) }
   let target = " from " + quote + written + quote + head.attributes + ";"
   if hoist != .Whole {
     return Ok("") when head.kind == .LocalExport
@@ -1162,8 +1181,8 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
 }
 
 ## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax. The imports map holds what the project proves about an imported name or, as "export " and the exported name, a re-export from another module: a value (true) is kept and a type (false) is dropped with its import. A name without a proof still fails a re-export of an import closed.
-export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}) -> Result[Output, Failure] {
-  let emitted = emit_lines(file, linked, imports, .Whole, Slots("", {}))?
+export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}, rewrite: Bool = false) -> Result[Output, Failure] {
+  let emitted = emit_lines(file, linked, imports, .Whole, Slots("", {}, rewrite))?
   Ok(Output(code: emitted.lines.join("\n"), mappings: emitted.segments.join(";")))
 }
 
@@ -1299,8 +1318,9 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
         return Err(Unsupported) when stmt.attributes != ""
         continue
       }
+      return Err(Unsupported) when slots.rewrite and spec not in slots.outside and tsx_specifier(spec)
       let quote = if stmt.single_quoted { "'" } else { "\"" }
-      code = "import " + quote + (if spec in slots.outside { slots.outside[spec] } else { spec }) + quote + stmt.attributes + ";"
+      code = "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
     } else if stmt.kind is .Constant(_) {
       let expression = if spec == "" { value } else { f"{spec}({value})" }
       code = f"const {name} = {expression};"

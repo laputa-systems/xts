@@ -2,6 +2,8 @@ type Entry = {name: Str, path: Str, events: Int, awaits: Bool}
 type Control = {entry: Str, from: Str, to: Str}
 type Pair = {name: Str, left: Str, right: Str}
 
+const esbuild_version = "0.21.5"
+
 const entries = [
   Entry(name: "client", path: "client/main.ts", events: 1000, awaits: true),
   Entry(name: "worker", path: "worker.ts", events: 1000, awaits: false),
@@ -23,14 +25,25 @@ const pairs = [
   Pair(name: "code after an await and code that is never awaited", left: "(() => {\nconst run = async () => { await fetch('/x'); console.log('after'); };\nrun();\n})();", right: "(() => {\nconst run = async () => { await fetch('/x'); };\nrun();\n})();"),
 ]
 
-guard args.len() == 3 else {
-  print "usage: xsh dev/external/voxl-web.xsh -- BUN NODE VOXL"
+guard args.len() == 3 or args.len() == 4 else {
+  print "usage: xsh dev/external/voxl-web.xsh -- BUN NODE VOXL [ESBUILD]"
   exit 2
 }
 let bun = fp"{args[0]}"
 let node = fp"{args[1]}"
 let voxl = fp"{args[2]}"
 let source = fp"{voxl}/web/src"
+var compare_esbuild = false
+if args.len() == 4 {
+  let version = run.capture --text --timeout=30s fp"{args[3]}" --version
+  if version.status.ok and version.stdout.trim() == esbuild_version {
+    compare_esbuild = true
+  } else {
+    print f"skipped: the esbuild comparison needs esbuild {esbuild_version} (voxl's build.rs pins none), got {version.stdout.trim()}"
+  }
+} else {
+  print f"skipped: the esbuild comparison needs an ESBUILD argument of version {esbuild_version}"
+}
 guard hash.sha256(bun)?.hex() in [
   "1a41a4c12c8d5ea97ae760da50fdd914a8c912214ac12581026530f75f3a3a00",
   "f3566d9efae4ec00f41bf7d827fb062b160d25ae25200d47ecd5ec0beaabb916",
@@ -93,6 +106,18 @@ for entry in entries {
     }
   }
   print f"{entry.path}: the XTS iife bundle and the Bun iife bundle leave the same trace"
+  if compare_esbuild {
+    let shipped = fp"{root}/esbuild"
+    let minified = run.capture --text --timeout=60s fp"{args[3]}" f"{entry.name}={source}/{entry.path}" --bundle --format=iife --target=es2022 --minify --log-level=warning --outdir=$shipped
+    let shipped_trace = run.capture --text --timeout=120s $node dev/external/voxl-web/trace.mjs fp"{shipped}/{entry.name}.js"
+    guard minified.status.ok and shipped_trace.status.ok and shipped_trace.stdout == xts_trace.stdout else {
+      print f"{entry.path}: the XTS iife bundle and the minified esbuild bundle of voxl's build.rs do not leave the same trace"
+      print $minified.stderr
+      workspace.close()
+      exit 1
+    }
+    print f"{entry.path}: the XTS iife bundle and the minified esbuild bundle of voxl's build.rs leave the same trace"
+  }
 }
 
 for control in controls {
@@ -108,6 +133,11 @@ for control in controls {
   mutated.write(corrupted)
   let before = run.capture --text --timeout=120s $node dev/external/voxl-web/trace.mjs $target
   let after = run.capture --text --timeout=120s $node dev/external/voxl-web/trace.mjs $mutated
+  guard before.status.ok and after.status.ok else {
+    print f"negative control: the trace harness failed on the {control.entry} bundle with {control.from} replaced: {before.stderr}{after.stderr}"
+    workspace.close()
+    exit 1
+  }
   guard before.stdout != after.stdout else {
     print f"negative control: replacing {control.from} in the {control.entry} bundle left its trace unchanged"
     workspace.close()

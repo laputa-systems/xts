@@ -43,6 +43,40 @@ assert library.transpile(files, ["src/script.ts"]).diagnostics[0].category == .U
 for name in ["src/importer.ts", "src/imported.ts"] {
   assert library.transpile(files, [name]).units == [] and library.transpile(files, [name]).diagnostics[0].category == .Unsupported, name
 }
+
+## A classic script is emitted file by file when asked for, and a module is not a script.
+let scripted = library.transpile(files, ["src/script.ts", "src/importer.ts", "src/imported.ts"], true)
+assert scripted.diagnostics.is_empty() and [item.name for item in scripted.units] == ["src/script", "src/importer", "src/imported"]
+assert scripted.units[0].output.code == "\"use strict\";\nthis.y = 2;\nvar x = 1;"
+let modular = library.transpile(files, ["src/index.ts"], true)
+assert modular.units == [] and modular.diagnostics[0].message == "A module is not a script"
+let mixed = library.transpile(files, ["src/script.ts", "src/index.ts"], true)
+assert mixed.units == [] and mixed.diagnostics[0].category == .Unsupported
+assert library.bundle(files, "src/script.ts", .Esm).units == []
+
+## Specifiers are kept as written, as tsc does, unless rewriteRelativeImportExtensions is mirrored: then a relative one that names a TypeScript source is written as its emit, a declaration file is untouched, and .tsx is Unsupported because jsx decides its emit.
+const specifier_source = "import './a.ts';\nimport '../b.ts';\nimport './c.mts';\nimport './d.cts';\nimport './f.d.ts';\nimport './g.d.mts';\nimport './h.d.cts';\nimport './i.d.css.ts';\nimport './j';\nimport '../k';\nimport 'pkg/l.ts';"
+let verbatim = library.transpile({"src/s.ts": specifier_source}, ["src/s.ts"])
+assert verbatim.diagnostics.is_empty() and verbatim.units[0].output.code == specifier_source
+let rewritten = library.transpile({"src/s.ts": specifier_source}, ["src/s.ts"], rewrite: true)
+assert rewritten.diagnostics.is_empty()
+assert rewritten.units[0].output.code == "import './a.js';\nimport '../b.js';\nimport './c.mjs';\nimport './d.cjs';\nimport './f.d.ts';\nimport './g.d.mts';\nimport './h.d.cts';\nimport './i.d.css.ts';\nimport './j';\nimport '../k';\nimport 'pkg/l.ts';"
+const named_source = "import { q } from './data.ts';\nexport { q };\nexport { r } from './more.ts';"
+assert library.transpile({"src/n.ts": named_source, "src/data.ts": "export const q = 1;", "src/more.ts": "export const r = 2;"}, ["src/n.ts", "src/data.ts", "src/more.ts"]).units[0].output.code == named_source
+## An import attribute keeps the rewrite, and the declaration rule reads the whole name: .d. anywhere before .ts, but only .d.mts and .d.cts for the others.
+const attributed_source = "import { q } from './data.ts' with { type: 'x' };\nimport d from './b.mts' with { type: 'x' };\nexport * from './more.ts' with { type: 'x' };\nexport { r } from './more.ts' with { type: 'x' };\nimport './x.d.css.mts';\nimport './x.d.a.b.ts';\nimport './x.d..ts';\nconsole.log(q, d);"
+let attributed = library.transpile({"src/n.ts": attributed_source, "src/data.ts": "export const q = 1;", "src/b.mts": "export default 1;", "src/more.ts": "export const r = 2;"}, ["src/n.ts", "src/data.ts", "src/more.ts"], rewrite: true)
+assert attributed.units[0].output.code == "import { q } from './data.js' with { type: 'x' };\nimport d from './b.mjs' with { type: 'x' };\nexport * from './more.js' with { type: 'x' };\nexport { r } from './more.js' with { type: 'x' };\nimport './x.d.css.mjs';\nimport './x.d.a.b.ts';\nimport './x.d..ts';\nconsole.log(q, d);", attributed.units[0].output.code
+assert library.transpile({"src/n.ts": named_source, "src/data.ts": "export const q = 1;", "src/more.ts": "export const r = 2;"}, ["src/n.ts", "src/data.ts", "src/more.ts"], rewrite: true).units[0].output.code == "import { q } from './data.js';\nexport { q };\nexport { r } from './more.js';"
+for source in ["import './e.tsx';", "export * from './e.tsx';"] {
+  let tsx = library.transpile({"src/t.ts": source, "src/e.tsx": "export const e = 1;"}, ["src/t.ts"], rewrite: true)
+  assert tsx.units == [] and tsx.diagnostics[0].category == .Unsupported, source
+  assert library.transpile({"src/t.ts": source, "src/e.tsx": "export const e = 1;"}, ["src/t.ts"]).units[0].output.code == source, source
+}
+
+## A script under moduleDetection force is a module, which transpile does not make of it.
+let forced_script = library.transpile(files, ["src/script.ts"], true, forced: true)
+assert forced_script.units == [] and forced_script.diagnostics[0].message == "A script is a module under moduleDetection force"
 for name in ["src/importer.ts", "src/imported.ts"] {
   assert library.bundle(files, name, .Esm).units == [] and library.bundle(files, name, .Esm).diagnostics[0].category == .Unsupported, name
 }

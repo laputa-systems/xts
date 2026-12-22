@@ -493,7 +493,7 @@ export pure link(files: Map[Str], entry: Str, format: Format, base: Str = "./") 
       written[stmt.specifier] = base + literal unless literal == ""
     }
     return stopped(f"{name} imports a file outside the bundle, which stays an import of the bundle, but the bundle is not written below the project root") when base == "" and !written.is_empty()
-    guard let lines = printer.emit_hoisted(file, exports.proven_bindings(project, file), name == entry, printer.Slots(default_name: modules[name].slot, outside: written)) else { return stopped(f"{name} has an unsupported emission") }
+    guard let lines = printer.emit_hoisted(file, exports.proven_bindings(project, file), name == entry, printer.Slots(default_name: modules[name].slot, outside: written, rewrite: false)) else { return stopped(f"{name} has an unsupported emission") }
     var inside = [f"const {alias.name} = {alias.target.local};" for alias in modules[name].aliases]
     for line in lines {
       if line.starts_with("import ") { imports += [line] } else { inside += [line] }

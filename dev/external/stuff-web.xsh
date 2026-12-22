@@ -121,6 +121,14 @@ guard counted.len() == 2 and (counted[1].parse_int() ?? 0) >= 240 and "Show 15 m
   exit 1
 }
 print "the catalog: the XTS iife bundle and the Bun iife bundle leave the same page states"
+let shipped = run.capture --text --timeout=120s $node dev/external/stuff-web/catalog.mjs fp"{stuff}/crates/stuff-catalog/assets/search.js"
+guard shipped.status.ok and shipped.stdout == ours.stdout else {
+  print "the catalog: the XTS iife bundle and the committed assets/search.js, which vite built and minified, do not leave the same page states"
+  print $shipped.stderr
+  workspace.close()
+  exit 1
+}
+print "the catalog: the XTS iife bundle and the committed, minified assets/search.js leave the same page states"
 
 let catalog_text = catalog_xts.read_text()?
 for item in catalog_edits {
@@ -133,6 +141,11 @@ for item in catalog_edits {
   let mutated = fp"{root}/mutated.js"
   mutated.write(corrupted)
   let after = run.capture --text --timeout=120s $node dev/external/stuff-web/catalog.mjs $mutated
+  guard after.status.ok else {
+    print f"negative control: the harness failed on the corrupted {item.name}: {after.stderr}"
+    workspace.close()
+    exit 1
+  }
   guard after.stdout != ours.stdout else {
     print f"negative control: changing the {item.name} leaves the page states unchanged"
     workspace.close()
