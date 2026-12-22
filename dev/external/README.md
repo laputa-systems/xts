@@ -145,3 +145,31 @@ xsh dev/external/tier1.xsh ../stuff ../voxl
 ```
 
 The expected result is 28 of 28 for stuff and 18 of 18 for voxl. The checkout layout matters: a copy that flattens the directories (so that `./MiniSearch.js` and `./build/wasm/stuff_worker.js` no longer resolve) leaves `crates/stuff-worker/entry.ts` and `crates/stuff-catalog/web/minisearch/index.ts` unsupported, because an import or re-export whose exports the project cannot read fails closed. That is the only difference between 46 and 44, and it is the same at `0a3f97e` and at `45fc20f`.
+
+# Shadow builds of Voxl and Stuff
+
+[shadow-builds.xsh](shadow-builds.xsh) is the repeatable shadow build of the two Tier 1 consumers. It exports the committed `origin/main` tree of each checkout with `git archive` into `.work/tmp/shadow/<name>`, records the revisions, and never writes in either checkout. It builds each consumer's production artifacts once with the incumbent tool and once with XTS, runs each consumer's own tests against both outputs, and prints one row per artifact with the raw and `gzip -9` bytes of both tools, the median build time over five alternating warm runs (the range is printed under the table), and the consumer test result.
+
+```sh
+export TMPDIR="$PWD/.work/tmp" XSH_MODULE_PATH=.
+bin=$(dev/acquire)
+export PATH="$bin:$PATH"
+xsh dev/external/shadow-builds.xsh -- NODE ESBUILD VOXL STUFF [NODE_IMAGE]
+```
+
+NODE is any Node 26 and ESBUILD is esbuild 0.21.5, the version qualified by [voxl-web.xsh](voxl-web.xsh). VOXL and STUFF are the consumer checkouts; STUFF needs its installed `crates/stuff-worker/node_modules`. On a host whose Node is musl, the optional NODE_IMAGE (default `node:26.14.0-trixie-slim`) names a local glibc Node 26 image because workerd is glibc-only. The Stuff tests then run in that container; the incumbent failover test gets the static musl tsrs executable through `TSRS_BINARY`, and the native server parity test gets a `stuff-server` built on the host through `STUFF_SERVER_BIN`.
+
+Voxl: [voxl-esbuild-adapter.xsh](voxl-esbuild-adapter.xsh) is an executable `ESBUILD` replacement that accepts exactly the four entries, five flags and `--outdir` that voxl's `build.rs` passes and refuses every other argument; it produces each bundle with `xts bundle-library --iife`. The harness runs the exact bundling call from `build.rs` with esbuild and with the adapter on the unmodified source copy, and leaves both sets of bundles in `.work/tmp/shadow/voxl-incumbent` and `.work/tmp/shadow/voxl-xts` for a later browser smoke test. Voxl's own `cargo test --locked` cannot build on this host because the native `x264`, `libyuv` and `opus` packages are absent, so the binary is not built and only the build.rs bundling call runs. No Voxl test observes the client bundle in any case: the trace harness of [voxl-web.xsh](voxl-web.xsh) is the only behavioural check, and the negative control corrupts `function el(id)` in the XTS `client.js` and requires the trace harness to distinguish it rather than inventing a consumer-test failure.
+
+Stuff: the harness copies the generated `build/wasm` glue from the STUFF checkout (or runs `scripts/build-wasm.sh` in the copy when it is absent) and produces the registry Worker and failover Worker layouts with `tsrs -p tsconfig.json --fast` and the `build:failover` flags, and with `xts transpile --rewriteRelativeImportExtensions` of the same files. It runs the package's five `test:runtime` files (`runtime`, `body-lifecycle`, `render-cache`, `failover` and `failover-decision`) under `node --test` against each layout. The failover tests build their own bundle through `.bin/tsrs`; [stuff-tsrs-adapter.xsh](stuff-tsrs-adapter.xsh) runs the original tsrs for the incumbent run and XTS for the XTS run. The negative control corrupts the `304` status test in the XTS registry `entry.js` and requires `body-lifecycle.test.mjs` to fail. The table has one row per emitted JS file (the registry Worker's nine and the failover Worker's ten); tsrs also emits `.js.map` files that XTS does not, so maps are excluded from the raw and gzip size columns.
+
+What it does not prove: it does not check types, does not minify the XTS output, does not compare performance (the XTS step includes XSH startup), and does not produce source maps. The sizes record the honest difference between minified esbuild bundles and unminified XTS bundles and between the two tools' emitted JavaScript. 
+
+[voxl-web/smoke.mjs](voxl-web/smoke.mjs) is the browser check of the bundles the harness leaves behind. It serves Voxl's page with one set of bundles from a stub server, drives Chromium over its debugging protocol, and prints as JSON the socket commands for pointer, wheel and key input, the toolbar and files panel, microphone packets, the reconnect after a dropped socket, the requests, and every exception and console error. Run it once per bundle directory in an image that has Chromium and Node, and compare the two outputs:
+
+```sh
+docker run --rm --network none -v "$VOXL/web:/web:ro" -v "$PWD/.work/tmp/shadow:/shadow:ro" -v "$PWD/dev/external/voxl-web:/smoke:ro" PLAYWRIGHT_IMAGE \
+  sh -c 'node /smoke/smoke.mjs /web /shadow/voxl-xts /ms-playwright/chromium-*/chrome-linux*/chrome'
+```
+
+On 2026-12-22 (voxl `50b402dd`, Chromium 1254) the esbuild and XTS outputs were identical, with no exceptions or console errors. The stub sends no video or audio, so decoding and painting H.264 and playing Opus are not covered.
