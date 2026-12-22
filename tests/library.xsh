@@ -43,6 +43,21 @@ assert library.transpile(files, ["src/script.ts"]).diagnostics[0].category == .U
 for name in ["src/importer.ts", "src/imported.ts"] {
   assert library.transpile(files, [name]).units == [] and library.transpile(files, [name]).diagnostics[0].category == .Unsupported, name
 }
+
+## A classic script is emitted file by file when asked for, and a module is not a script.
+let scripted = library.transpile(files, ["src/script.ts", "src/importer.ts", "src/imported.ts"], true)
+assert scripted.diagnostics.is_empty() and [item.name for item in scripted.units] == ["src/script", "src/importer", "src/imported"]
+assert scripted.units[0].output.code == "\"use strict\";\nthis.y = 2;\nvar x = 1;"
+let modular = library.transpile(files, ["src/index.ts"], true)
+assert modular.units == [] and modular.diagnostics[0].message == "A module is not a script"
+let mixed = library.transpile(files, ["src/script.ts", "src/index.ts"], true)
+assert mixed.units == [] and mixed.diagnostics[0].category == .Unsupported
+assert library.bundle(files, "src/script.ts", .Esm).units == []
+
+## A relative specifier that names a TypeScript source is written as its emit, as tsc does with rewriteRelativeImportExtensions.
+let specifiers = library.transpile({"src/s.ts": "import './a.ts';\nimport '../b.ts';\nimport './c.mts';\nimport './d.cts';\nimport './e.tsx';\nimport './f.d.ts';\nimport './g';\nimport '../h';\nimport 'pkg/i.ts';"}, ["src/s.ts"])
+assert specifiers.diagnostics.is_empty()
+assert specifiers.units[0].output.code == "import './a.js';\nimport '../b.js';\nimport './c.mjs';\nimport './d.cjs';\nimport './e.js';\nimport './f.d.ts';\nimport './g';\nimport '../h';\nimport 'pkg/i.ts';"
 for name in ["src/importer.ts", "src/imported.ts"] {
   assert library.bundle(files, name, .Esm).units == [] and library.bundle(files, name, .Esm).diagnostics[0].category == .Unsupported, name
 }

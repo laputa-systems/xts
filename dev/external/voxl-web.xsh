@@ -23,8 +23,8 @@ const pairs = [
   Pair(name: "code after an await and code that is never awaited", left: "(() => {\nconst run = async () => { await fetch('/x'); console.log('after'); };\nrun();\n})();", right: "(() => {\nconst run = async () => { await fetch('/x'); };\nrun();\n})();"),
 ]
 
-guard args.len() == 3 else {
-  print "usage: xsh dev/external/voxl-web.xsh -- BUN NODE VOXL"
+guard args.len() == 3 or args.len() == 4 else {
+  print "usage: xsh dev/external/voxl-web.xsh -- BUN NODE VOXL [ESBUILD]"
   exit 2
 }
 let bun = fp"{args[0]}"
@@ -93,6 +93,18 @@ for entry in entries {
     }
   }
   print f"{entry.path}: the XTS iife bundle and the Bun iife bundle leave the same trace"
+  if args.len() == 4 {
+    let shipped = fp"{root}/esbuild"
+    let minified = run.capture --text --timeout=60s fp"{args[3]}" f"{entry.name}={source}/{entry.path}" --bundle --format=iife --target=es2022 --minify --log-level=warning --outdir=$shipped
+    let shipped_trace = run.capture --text --timeout=120s $node dev/external/voxl-web/trace.mjs fp"{shipped}/{entry.name}.js"
+    guard minified.status.ok and shipped_trace.status.ok and shipped_trace.stdout == xts_trace.stdout else {
+      print f"{entry.path}: the XTS iife bundle and the minified esbuild bundle of voxl's build.rs do not leave the same trace"
+      print $minified.stderr
+      workspace.close()
+      exit 1
+    }
+    print f"{entry.path}: the XTS iife bundle and the minified esbuild bundle of voxl's build.rs leave the same trace"
+  }
 }
 
 for control in controls {

@@ -29,8 +29,8 @@ export pure contained(name: Str) -> Bool {
   true
 }
 
-## Each name is a project-relative .ts path that is a module. Declaration files, scripts and other extensions are Unsupported.
-export pure transpile(files: Map[Str], names: List[Str]) -> Outcome {
+## Each name is a project-relative .ts path that is a module, or with scripts a classic script (no import or export), emitted file by file as tsc does, with relative TypeScript specifiers written as their emit (tsc's rewriteRelativeImportExtensions). Declaration files, the other kind of file and other extensions are Unsupported.
+export pure transpile(files: Map[Str], names: List[Str], scripts: Bool = false) -> Outcome {
   var named: Map[model.Parsed] = {}
   for index in range(names.len()) {
     let name = names[index]
@@ -39,13 +39,14 @@ export pure transpile(files: Map[Str], names: List[Str]) -> Outcome {
   }
   for name in names {
     return failed(named[name].diagnostics) unless named[name].diagnostics.is_empty()
-    return unsupported(named[name].source.id, "A script is not a library module") unless printer.has_module_syntax(named[name])
+    return unsupported(named[name].source.id, "A script is not a library module") when !scripts and !printer.has_module_syntax(named[name])
+    return unsupported(named[name].source.id, "A module is not a script") when scripts and printer.has_module_syntax(named[name])
   }
   let project = exports.Project(sources: named)
   let units: List[Emitted] = collect {
     for name in names {
       let parsed = named[name]
-      let result = printer.emit(parsed, false, exports.proven_bindings(project, parsed))
+      let result = printer.emit(parsed, false, exports.proven_bindings(project, parsed), true)
       return unsupported(parsed.source.id, "Unsupported emission") when result is Err(_)
       guard let output = result else { return unsupported(parsed.source.id, "Unsupported emission") }
       yield Emitted(name: name.byte_slice(0, name.byte_len() - 3), output:)

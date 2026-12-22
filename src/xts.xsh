@@ -42,10 +42,13 @@ if args.len() == 2 and args[0] == "config" {
 }
 
 if args.len() >= 4 and args[0] == "transpile" {
-  let root = fp"{args[1]}"
-  let out = fp"{args[2]}"
-  let names = args[3..]
-  let outcome = library.transpile(source_files(root, names)?, names)
+  let scripts = args[1] == "--script"
+  let shift = if scripts { 1 } else { 0 }
+  exit 2 when args.len() < 4 + shift
+  let root = fp"{args[1 + shift]}"
+  let out = fp"{args[2 + shift]}"
+  let names = args[3 + shift..]
+  let outcome = library.transpile(source_files(root, names)?, names, scripts)
   report(outcome)
   let written = library.write_units(out, outcome.units)?
   print $written
