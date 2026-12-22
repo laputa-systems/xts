@@ -63,6 +63,10 @@ assert rewritten.diagnostics.is_empty()
 assert rewritten.units[0].output.code == "import './a.js';\nimport '../b.js';\nimport './c.mjs';\nimport './d.cjs';\nimport './f.d.ts';\nimport './g.d.mts';\nimport './h.d.cts';\nimport './i.d.css.ts';\nimport './j';\nimport '../k';\nimport 'pkg/l.ts';"
 const named_source = "import { q } from './data.ts';\nexport { q };\nexport { r } from './more.ts';"
 assert library.transpile({"src/n.ts": named_source, "src/data.ts": "export const q = 1;", "src/more.ts": "export const r = 2;"}, ["src/n.ts", "src/data.ts", "src/more.ts"]).units[0].output.code == named_source
+## An import attribute keeps the rewrite, and the declaration rule reads the whole name: .d. anywhere before .ts, but only .d.mts and .d.cts for the others.
+const attributed_source = "import { q } from './data.ts' with { type: 'x' };\nimport d from './b.mts' with { type: 'x' };\nexport * from './more.ts' with { type: 'x' };\nexport { r } from './more.ts' with { type: 'x' };\nimport './x.d.css.mts';\nimport './x.d.a.b.ts';\nimport './x.d..ts';\nconsole.log(q, d);"
+let attributed = library.transpile({"src/n.ts": attributed_source, "src/data.ts": "export const q = 1;", "src/b.mts": "export default 1;", "src/more.ts": "export const r = 2;"}, ["src/n.ts", "src/data.ts", "src/more.ts"], rewrite: true)
+assert attributed.units[0].output.code == "import { q } from './data.js' with { type: 'x' };\nimport d from './b.mjs' with { type: 'x' };\nexport * from './more.js' with { type: 'x' };\nexport { r } from './more.js' with { type: 'x' };\nimport './x.d.css.mjs';\nimport './x.d.a.b.ts';\nimport './x.d..ts';\nconsole.log(q, d);", attributed.units[0].output.code
 assert library.transpile({"src/n.ts": named_source, "src/data.ts": "export const q = 1;", "src/more.ts": "export const r = 2;"}, ["src/n.ts", "src/data.ts", "src/more.ts"], rewrite: true).units[0].output.code == "import { q } from './data.js';\nexport { q };\nexport { r } from './more.js';"
 for source in ["import './e.tsx';", "export * from './e.tsx';"] {
   let tsx = library.transpile({"src/t.ts": source, "src/e.tsx": "export const e = 1;"}, ["src/t.ts"], rewrite: true)

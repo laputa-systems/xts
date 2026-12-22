@@ -301,7 +301,8 @@ pure new_needs_parentheses(value: model.ValueExpression) -> Bool {
 }
 
 pure declaration_specifier(spec: Str) -> Bool {
-  !rx"(\.d\.([^./]+\.)?[mc]?ts)$".captures(spec).is_empty()
+  let name = spec.split("/")[-1]
+  name.ends_with(".d.mts") or name.ends_with(".d.cts") or (name.ends_with(".ts") and ".d." in name)
 }
 
 pure tsx_specifier(spec: Str) -> Bool {
@@ -317,10 +318,8 @@ pure source_extension_rewritten(spec: Str) -> Str {
 }
 
 pure emitted_specifier(spec: Str, attributes: Str, rewrite: Bool) -> Str {
-  return spec when attributes != "" or !local_specifier(spec)
   let rewritten = if rewrite { source_extension_rewritten(spec) } else { spec }
-  return rewritten when rewritten != spec
-  return spec when !spec.starts_with("./")
+  return rewritten when rewritten != spec or attributes != "" or !spec.starts_with("./")
   let name = spec.split("/")[-1]
   if "." in name { spec } else { spec + ".js" }
 }

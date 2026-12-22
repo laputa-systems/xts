@@ -141,6 +141,11 @@ for item in catalog_edits {
   let mutated = fp"{root}/mutated.js"
   mutated.write(corrupted)
   let after = run.capture --text --timeout=120s $node dev/external/stuff-web/catalog.mjs $mutated
+  guard after.status.ok else {
+    print f"negative control: the harness failed on the corrupted {item.name}: {after.stderr}"
+    workspace.close()
+    exit 1
+  }
   guard after.stdout != ours.stdout else {
     print f"negative control: changing the {item.name} leaves the page states unchanged"
     workspace.close()

@@ -133,6 +133,11 @@ for control in controls {
   mutated.write(corrupted)
   let before = run.capture --text --timeout=120s $node dev/external/voxl-web/trace.mjs $target
   let after = run.capture --text --timeout=120s $node dev/external/voxl-web/trace.mjs $mutated
+  guard before.status.ok and after.status.ok else {
+    print f"negative control: the trace harness failed on the {control.entry} bundle with {control.from} replaced: {before.stderr}{after.stderr}"
+    workspace.close()
+    exit 1
+  }
   guard before.stdout != after.stdout else {
     print f"negative control: replacing {control.from} in the {control.entry} bundle left its trace unchanged"
     workspace.close()
