@@ -86,7 +86,6 @@ calls.length = 0;
 
 const context = { waitUntil: (promise) => { pending.push(promise); }, passThroughOnException() {} };
 let origin = async (request) => { fetched.push(request.method + ' ' + request.url); return new Response('{}', { status: 200 }); };
-if (kind === 'failover') origin = async (request) => { fetched.push('origin ' + request.method + ' ' + request.url); throw new TypeError('network'); };
 globalThis.fetch = (input, init) => origin(input instanceof Request ? input : new Request(input, init));
 
 const loaded = await import(pathToFileURL(join(stage, 'bundle.mjs')));
@@ -194,18 +193,4 @@ await exchange('GET catalog with events', 'https://crates.test/catalog.json', {}
 await exchange('GET miss with events', 'https://crates.test/nope', {}, events);
 await exchange('GET unknown host with events', 'https://other.test/', {}, events);
 
-if (kind === 'failover') {
-  const origins = {
-    healthy: async (request) => { fetched.push('origin ' + request.method + ' ' + request.url); return new Response('from origin', { status: 200, headers: { 'x-origin': 'yes' } }); },
-    missing: async (request) => { fetched.push('origin ' + request.method + ' ' + request.url); return new Response('origin 404', { status: 404 }); },
-    broken: async (request) => { fetched.push('origin ' + request.method + ' ' + request.url); return new Response('origin 502', { status: 502 }); },
-    unreachable: async (request) => { fetched.push('origin ' + request.method + ' ' + request.url); throw new TypeError('network'); },
-  };
-  for (const [name, serve] of Object.entries(origins)) {
-    origin = serve;
-    for (const [method, url] of [['GET', 'https://crates.test/catalog.json'], ['GET', 'https://crates.test/nope'], ['HEAD', 'https://pypi.test/wheels/wheelpkg-1.0-py3-none-any.whl'], ['POST', 'https://oci.test/v2/example/app/blobs/uploads/'], ['PUT', 'https://crates.test/api/v1/crates/new']]) {
-      await exchange('origin ' + name + ' ' + method + ' ' + url, url, { method });
-    }
-  }
-}
 process.stdout.write(lines.join('\n') + '\nlines ' + lines.length + '\n', () => process.exit(0));

@@ -22,9 +22,6 @@ const entry_edits = [
   Edit(name: "not modified status", from: "if (plan.status === 304 || plan.status === 416) {", to: "if (plan.status === 305 || plan.status === 416) {"),
   Edit(name: "unified index cache lifetime", from: "\"cache-control\": \"public, max-age=60\", });", to: "\"cache-control\": \"public, max-age=61\", });"),
 ]
-const failover_edits = [
-  Edit(name: "retry delay", from: "const REPLICA_MISS_RETRY_AFTER_SECONDS = 5", to: "const REPLICA_MISS_RETRY_AFTER_SECONDS = 6"),
-]
 const projects = [
   Project(name: "default imports", files: {"src/index.ts": "import cfg from './cfg';\nimport Klass from './klass';\nimport fn from './fn';\nimport again from './again';\nimport { alias as renamed } from './named';\nconsole.log(cfg.a, new Klass().v, fn(2), again.a, renamed);", "src/cfg.ts": "console.log('cfg');\nexport default { a: 1 };", "src/klass.ts": "console.log('klass');\nexport default class K { v = 3; }", "src/fn.ts": "console.log('fn');\nexport default function f(x: number) { return x * 2; }", "src/again.ts": "import base from './cfg';\nexport default base;", "src/named.ts": "console.log('named');\nconst inner = 5;\nexport { inner as alias };"}, swapped: "console.log(renamed, again.a, fn(2), new Klass().v, cfg.a);"),
   Project(name: "names shared by two modules", files: {"src/index.ts": "import { a } from './a';\nimport { b } from './b';\nconsole.log(a, b);", "src/a.ts": "const helper = (x: number) => x + 1;\nconsole.log('a', helper(1));\nexport const a = helper(10);", "src/b.ts": "const helper = (x: number) => x * 3;\nconsole.log('b', helper(2));\nexport const b = helper(20);"}, swapped: "console.log(b, a);"),
@@ -169,7 +166,7 @@ for pair in pairs {
 }
 print f"controls: the page states tell apart {pairs.len()} pairs of programs that differ in meaning"
 
-for kind in [Kind(name: "entry", entry: "entry.ts", run: "entry", marker: "exports PublicationCoordinator"), Kind(name: "failover", entry: "cloudflare.ts", run: "failover", marker: "x-stuff-served-by")] {
+for kind in [Kind(name: "entry", entry: "entry.ts", run: "entry", marker: "exports PublicationCoordinator")] {
   let xts_bundle = fp"{root}/mirror/out/{kind.name}.mjs"
   let bun_bundle = fp"{root}/bun/{kind.name}.mjs"
   guard bundle_with_xts("", fp"{root}/mirror", kind.entry, xts_bundle) and bundle_with_bun(bun, worker, kind.entry, "esm", bun_bundle) else {
@@ -192,8 +189,7 @@ for kind in [Kind(name: "entry", entry: "entry.ts", run: "entry", marker: "expor
   }
   print f"the {kind.name} Worker: the XTS bundle and the Bun bundle answer the stub requests the same way"
   let xts_text = xts_bundle.read_text()?
-  let edits = if kind.name == "entry" { entry_edits } else { entry_edits + failover_edits + [Edit(name: "default import of the handler", from: rx"const handler = default_[0-9]+;".captures(xts_text)[0], to: "const handler = { fetch: async () => new Response('replaced') };")] }
-  for item in edits {
+  for item in entry_edits {
     let corrupted = xts_text.replace(item.from, with: item.to)
     guard corrupted != xts_text else {
       print f"negative control: the {kind.name} bundle does not contain the {item.name}: {item.from}"
@@ -209,7 +205,7 @@ for kind in [Kind(name: "entry", entry: "entry.ts", run: "entry", marker: "expor
       exit 1
     }
   }
-  print f"controls: {edits.len()} corrupted {kind.name} bundles each change the answers"
+  print f"controls: {entry_edits.len()} corrupted {kind.name} bundles each change the answers"
 }
 
 for pair in worker_pairs {

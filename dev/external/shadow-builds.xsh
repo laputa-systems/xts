@@ -16,29 +16,11 @@ type VoxlPair = {artifact: Str, incumbent: Path, xts: Path}
 const worker_files = [
   "entry.ts",
   "src/coordinator.ts",
-  "src/failover-worker.ts",
-  "src/failover.ts",
   "src/gateway.ts",
   "src/runtime-types.ts",
   "src/s3.ts",
   "src/sigv4.ts",
   "src/telemetry.ts",
-]
-const failover_files = ["cloudflare.ts", @worker_files]
-const failover_build_flags = [
-  "--fast",
-  "--ignoreConfig",
-  "--target",
-  "es2022",
-  "--module",
-  "esnext",
-  "--moduleResolution",
-  "bundler",
-  "--allowImportingTsExtensions",
-  "--rewriteRelativeImportExtensions",
-  "--skipLibCheck",
-  "--lib",
-  "ES2022,DOM,DOM.Iterable",
 ]
 const worker_config_filter = r""".name as $n | {name: .name, compatibilityDate: .compatibility_date, compatibilityFlags: .compatibility_flags, env: ((.vars | to_entries | map({key: .key, value: {type:"text", value: .value}}) | from_entries) + (.r2_buckets | map({key: .binding, value: {type:"r2", name: .bucket_name}}) | from_entries) + (.durable_objects.bindings | map({key: .name, value: {type:"durable-object", worker: $n, exportName: .class_name}}) | from_entries)), exports: (.migrations | map(.new_sqlite_classes[]) | map({key: ., value: {type:"durable-object", storage:"sqlite"}}) | from_entries), manifest: {type:"complete", mainModule:"entry.js", modules: $modules}}"""
 const worker_manifest_modules = r"""{"entry.js":{"type":"esm"},"src/coordinator.js":{"type":"esm"},"src/gateway.js":{"type":"esm"},"src/sigv4.js":{"type":"esm"},"src/s3.js":{"type":"esm"},"src/telemetry.js":{"type":"esm"},"vendor/stats-producer/index.js":{"type":"esm"},"vendor/stats-producer/protocol.js":{"type":"esm"},"vendor/stats-producer/frames.js":{"type":"esm"},"build/wasm/stuff_worker.js":{"type":"esm"},"build/wasm/stuff_worker_bg.wasm":{"type":"wasm"}}"""
@@ -109,12 +91,6 @@ proc stage_registry(
   Ok()
 }
 
-proc stage_failover(emitted: Path, destination: Path, files: List[Str]) {
-  destination.mkdir()
-  copy_emitted(emitted, destination, files)
-  Ok()
-}
-
 proc install_registry_layout(layout: Path, worker_source: Path) {
   let built = fp"{worker_source}/build/orange/workers/default"
   built.remove()
@@ -146,14 +122,9 @@ proc run_stuff_tests(
   direct: Bool,
   node: Path,
   node_image: Str,
-  repo: Path,
   shadow: Path,
   stuff_copy: Path,
   original_nm: Path,
-  tsrs: Path,
-  tsrs_binary: Str,
-  xsh: Path,
-  tool: Str,
   server_binary: Path,
   test_files: List[Str],
 ) -> Result[Captured, Error] {
@@ -162,11 +133,6 @@ proc run_stuff_tests(
   tmp.mkdir()
   let common: Map[Str] = {
     TMPDIR: f"{tmp}",
-    SHADOW_STUFF_TOOL: tool,
-    SHADOW_TSRS: f"{tsrs}",
-    SHADOW_XSH: f"{xsh}",
-    SHADOW_XTS_ROOT: f"{repo}",
-    XSH_MODULE_PATH: f"{repo}",
     STUFF_SERVER_BIN: f"{server_binary}",
   }
   if direct {
@@ -179,7 +145,6 @@ proc run_stuff_tests(
   }
   let current = user.current()?
   let user_spec = f"{current.uid}:{current.gid}"
-  let path_text = f"{xsh.parent()}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
   var ctr_args = [
     "run",
     "--rm",
@@ -192,23 +157,7 @@ proc run_stuff_tests(
     "-e",
     f"TMPDIR={tmp}",
     "-e",
-    f"PATH={path_text}",
-    "-e",
     f"STUFF_SERVER_BIN={server_binary}",
-    "-e",
-    f"SHADOW_STUFF_TOOL={tool}",
-    "-e",
-    f"SHADOW_TSRS={tsrs}",
-    "-e",
-    f"SHADOW_XSH={xsh}",
-    "-e",
-    f"SHADOW_XTS_ROOT={repo}",
-    "-e",
-    f"XSH_MODULE_PATH={repo}",
-    "-e",
-    f"TSRS_BINARY={tsrs_binary}",
-    "-v",
-    f"{repo}:{repo}:ro",
     "-v",
     f"{shadow}:{shadow}:rw",
     "-v",
@@ -269,9 +218,8 @@ let reached = env ({TMPDIR: f"{tmp}", XSH_MODULE_PATH: "."}) {
     exit 2
   }
 
-  let glibc_probe = run.capture --text --timeout=30s $node -p "process.report.getReport().header.glibcVersionRuntime ?? ''"
-  let direct_node = glibc_probe.status.ok and glibc_probe.stdout.trim() != ""
-  var tsrs_binary_text = ""
+  let workerd_probe = run.capture --text --timeout=30s $node -p "process.platform === 'darwin' || Boolean(process.report.getReport().header.glibcVersionRuntime)"
+  let direct_node = workerd_probe.status.ok and workerd_probe.stdout.trim() == "true"
   if !direct_node {
     let docker_probe = run.capture --text --timeout=30s sh -c "command -v docker"
     guard docker_probe.status.ok and docker_probe.stdout.trim() != "" else {
@@ -281,21 +229,6 @@ let reached = env ({TMPDIR: f"{tmp}", XSH_MODULE_PATH: "."}) {
     let image_probe = run.capture --text --timeout=30s docker image inspect $node_image
     guard image_probe.status.ok else {
       print f"shadow-builds: local glibc Node image {node_image} is missing (workerd is glibc-only)"
-      exit 2
-    }
-    let pnpm = fp"{original_nm}/.pnpm"
-    for entry in fs.children(pnpm)? {
-      let entry_name = entry.name
-      if entry_name.starts_with("@tsrs+") and "-musl@" in entry_name {
-        let target = entry_name.replace("@tsrs+", with: "").split("@")[0]
-        let candidate = fp"{pnpm}/{entry_name}/node_modules/@tsrs/{target}/tsrs"
-        if candidate.exists() {
-          tsrs_binary_text = f"{candidate}"
-        }
-      }
-    }
-    guard tsrs_binary_text != "" else {
-      print "shadow-builds: STUFF's node_modules has no static musl tsrs binary for the glibc test container"
       exit 2
     }
   }
@@ -531,17 +464,8 @@ let reached = env ({TMPDIR: f"{tmp}", XSH_MODULE_PATH: "."}) {
   let copy_nm = fp"{stuff_worker}/node_modules"
   copy_nm.mkdir()
   for entry in fs.children(original_nm)? {
-    continue when entry.name == ".bin"
     fp"{copy_nm}/{entry.name}".symlink(to: fp"{original_nm}/{entry.name}")
   }
-  let copy_bin = fp"{copy_nm}/.bin"
-  copy_bin.mkdir()
-  for entry in fs.children(fp"{original_nm}/.bin")? {
-    continue when entry.name == "tsrs"
-    fp"{copy_bin}/{entry.name}".symlink(to: fp"{original_nm}/.bin/{entry.name}")
-  }
-  fp"{copy_bin}/tsrs".symlink(to: fp"{repo}/dev/external/stuff-tsrs-adapter.xsh")
-
   let copy_wasm = fp"{stuff_worker}/build/wasm"
   copy_wasm.mkdir()
   let original_wasm = fp"{original_worker}/build/wasm"
@@ -576,12 +500,8 @@ let reached = env ({TMPDIR: f"{tmp}", XSH_MODULE_PATH: "."}) {
 
   let reg_inc = fp"{out_root}/registry-incumbent"
   let reg_xts = fp"{out_root}/registry-xts"
-  let fail_inc = fp"{out_root}/failover-incumbent"
-  let fail_xts = fp"{out_root}/failover-xts"
   reg_inc.mkdir()
   reg_xts.mkdir()
-  fail_inc.mkdir()
-  fail_xts.mkdir()
 
   let reg_inc_warm = cd (stuff_worker) {
     run.capture --text --timeout=120s $tsrs -p tsconfig.json --fast --outDir $reg_inc
@@ -628,61 +548,12 @@ let reached = env ({TMPDIR: f"{tmp}", XSH_MODULE_PATH: "."}) {
   let reg_inc_summary = summarize(reg_inc_times)?
   let reg_xts_summary = summarize(reg_xts_times)?
 
-  let fail_inc_warm = cd (stuff_worker) {
-    run.capture --text --timeout=120s $tsrs @failover_build_flags --outDir $fail_inc cloudflare.ts
-  }?
-  guard fail_inc_warm.status.ok else {
-    print "shadow-builds: tsrs failed on the failover Worker"
-    print $fail_inc_warm.stdout
-    exit 1
-  }
-  let fail_xts_warm = cd (repo) {
-    run.capture --text --timeout=120s $xsh_path src/xts.xsh -- transpile --rewriteRelativeImportExtensions $stuff_worker $fail_xts cloudflare.ts @worker_files
-  }?
-  guard fail_xts_warm.status.ok else {
-    print "shadow-builds: xts transpile failed on the failover Worker"
-    print $fail_xts_warm.stdout
-    exit 1
-  }
-  var fail_inc_times: List[Int] = []
-  var fail_xts_times: List[Int] = []
-  for iteration in range(5) {
-    let start = time.monotonic()?
-    let built = cd (stuff_worker) {
-      run.capture --text --timeout=120s $tsrs @failover_build_flags --outDir $fail_inc cloudflare.ts
-    }?
-    let end = time.monotonic()?
-    guard built.status.ok else {
-      print f"shadow-builds: tsrs failover run {iteration + 1} failed"
-      print $built.stdout
-      exit 1
-    }
-    fail_inc_times += [(end - start) / 1000000]
-    let start_xts = time.monotonic()?
-    let built_xts = cd (repo) {
-      run.capture --text --timeout=120s $xsh_path src/xts.xsh -- transpile --rewriteRelativeImportExtensions $stuff_worker $fail_xts cloudflare.ts @worker_files
-    }?
-    let end_xts = time.monotonic()?
-    guard built_xts.status.ok else {
-      print f"shadow-builds: xts failover run {iteration + 1} failed"
-      print $built_xts.stdout
-      exit 1
-    }
-    fail_xts_times += [(end_xts - start_xts) / 1000000]
-  }
-  let fail_inc_summary = summarize(fail_inc_times)?
-  let fail_xts_summary = summarize(fail_xts_times)?
-
   let layouts = fp"{shadow}/layouts"
   layouts.mkdir()
   let layout_inc_reg = fp"{layouts}/incumbent-orange-default"
   let layout_xts_reg = fp"{layouts}/xts-orange-default"
-  let layout_inc_fail = fp"{layouts}/incumbent-failover"
-  let layout_xts_fail = fp"{layouts}/xts-failover"
   stage_registry(reg_inc, layout_inc_reg, stuff_worker, config_text, worker_files)
   stage_registry(reg_xts, layout_xts_reg, stuff_worker, config_text, worker_files)
-  stage_failover(fail_inc, layout_inc_fail, failover_files)
-  stage_failover(fail_xts, layout_xts_fail, failover_files)
 
   let server_binary = fp"{stuff_copy}/target/debug/stuff-server"
   let cargo_probe = run.capture --text --timeout=30s sh -c "command -v cargo"
@@ -702,22 +573,15 @@ let reached = env ({TMPDIR: f"{tmp}", XSH_MODULE_PATH: "."}) {
     "test/runtime.test.mjs",
     "test/body-lifecycle.test.mjs",
     "test/render-cache.test.mjs",
-    "test/failover.test.mjs",
-    "test/failover-decision.test.mjs",
   ]
   install_registry_layout(layout_inc_reg, stuff_worker)
   let incumbent_tests = run_stuff_tests(
     direct_node,
     node,
     node_image,
-    repo,
     shadow,
     stuff_copy,
     original_nm,
-    tsrs,
-    tsrs_binary_text,
-    xsh_path,
-    "incumbent",
     server_binary,
     test_files,
   )?
@@ -727,20 +591,15 @@ let reached = env ({TMPDIR: f"{tmp}", XSH_MODULE_PATH: "."}) {
     print $incumbent_tests.stderr
     exit 1
   }
-  print "stuff tests: 5 node --test files pass against the incumbent tsrs build"
+  print "stuff tests: 3 node --test files pass against the incumbent tsrs build"
   install_registry_layout(layout_xts_reg, stuff_worker)
   let xts_tests = run_stuff_tests(
     direct_node,
     node,
     node_image,
-    repo,
     shadow,
     stuff_copy,
     original_nm,
-    tsrs,
-    tsrs_binary_text,
-    xsh_path,
-    "xts",
     server_binary,
     test_files,
   )?
@@ -750,7 +609,7 @@ let reached = env ({TMPDIR: f"{tmp}", XSH_MODULE_PATH: "."}) {
     print $xts_tests.stderr
     exit 1
   }
-  print "stuff tests: 5 node --test files pass against the XTS emit"
+  print "stuff tests: 3 node --test files pass against the XTS emit"
 
   let xts_entry = fp"{reg_xts}/entry.js"
   let intact_entry = xts_entry.read_text()?
@@ -768,14 +627,9 @@ let reached = env ({TMPDIR: f"{tmp}", XSH_MODULE_PATH: "."}) {
     direct_node,
     node,
     node_image,
-    repo,
     shadow,
     stuff_copy,
     original_nm,
-    tsrs,
-    tsrs_binary_text,
-    xsh_path,
-    "xts",
     server_binary,
     ["test/body-lifecycle.test.mjs"],
   )?
@@ -786,7 +640,7 @@ let reached = env ({TMPDIR: f"{tmp}", XSH_MODULE_PATH: "."}) {
   }
   print "stuff negative control: corrupting the XTS 304 test fails stuff's own body-lifecycle test"
 
-  let stuff_test_result = "pass/pass (5 node --test files)"
+  let stuff_test_result = "pass/pass (3 node --test files)"
   for name in worker_files {
     let js = name.replace(".ts", with: ".js")
     let inc_file = fp"{reg_inc}/{js}"
@@ -807,27 +661,6 @@ let reached = env ({TMPDIR: f"{tmp}", XSH_MODULE_PATH: "."}) {
       test: stuff_test_result,
     )]
   }
-  for name in failover_files {
-    let js = name.replace(".ts", with: ".js")
-    let inc_file = fp"{fail_inc}/{js}"
-    let xts_file = fp"{fail_xts}/{js}"
-    guard inc_file.exists() and xts_file.exists() else {
-      print f"shadow-builds: {js} was not produced by both tools for the failover Worker"
-      exit 1
-    }
-    rows += [Row(
-      consumer: "stuff-failover",
-      artifact: js,
-      incumbent_raw: raw_bytes(inc_file)?,
-      incumbent_gzip: gzip_bytes(inc_file)?,
-      xts_raw: raw_bytes(xts_file)?,
-      xts_gzip: gzip_bytes(xts_file)?,
-      incumbent_ms: fail_inc_summary.median,
-      xts_ms: fail_xts_summary.median,
-      test: stuff_test_result,
-    )]
-  }
-
   print "consumer | artifact | incumbent_raw | incumbent_gzip | xts_raw | xts_gzip | incumbent_median_ms | xts_median_ms | test"
   for row in rows {
     print f"{row.consumer} | {row.artifact} | {row.incumbent_raw} | {row.incumbent_gzip} | {row.xts_raw} | {row.xts_gzip} | {row.incumbent_ms} | {row.xts_ms} | {row.test}"
@@ -835,7 +668,6 @@ let reached = env ({TMPDIR: f"{tmp}", XSH_MODULE_PATH: "."}) {
   print "build ranges (5 alternating warm runs each):"
   print f"voxl bundles: esbuild median {voxl_esb_summary.median} ms range {voxl_esb_summary.min}-{voxl_esb_summary.max}, adapter median {voxl_xts_summary.median} ms range {voxl_xts_summary.min}-{voxl_xts_summary.max}"
   print f"stuff registry Worker: tsrs median {reg_inc_summary.median} ms range {reg_inc_summary.min}-{reg_inc_summary.max}, xts median {reg_xts_summary.median} ms range {reg_xts_summary.min}-{reg_xts_summary.max}"
-  print f"stuff failover Worker: tsrs median {fail_inc_summary.median} ms range {fail_inc_summary.min}-{fail_inc_summary.max}, xts median {fail_xts_summary.median} ms range {fail_xts_summary.min}-{fail_xts_summary.max}"
   print "source maps: tsrs emits .js.map files; XTS emits none, so the size columns compare emitted JavaScript only"
   0
 }?
