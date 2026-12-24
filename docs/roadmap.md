@@ -63,6 +63,8 @@ A change to `src/core/model.xsh` touches both writers; the parser writer makes i
 
 **Owner decisions**, which stop a unit and not the campaign: the `.js` suffix on relative specifiers and CommonJS output for `.cts` files ([XTS-21](../TODO.md)).
 
+**Progress.** One unit has landed on main by 2026-12-24: TS2466 ahead of TS2337, TS2660 and TS2335 for an illegal `super` in a computed property name (`92c265d7`), taking emit from 12,871 to 12,873. The TS1240 and TS1241 decorator diagnostics are parked ([XTS-22](../TODO.md)) because they decide on resolved decorator signatures; 47 grammar rows are recorded in [parked.tsv](../dev/corpus/parked.tsv). Active lanes: the parser writer on `as` in export and declaration contexts, the emit writer on re-exports of unresolved modules, the regular-expression writer on whole-literal refusals, and read-only scouts on declaration context and type-only grammar. Six write-lane units are queued: arrow and ternary parsing, escaped keywords and invalid characters after a backslash, syntax recovery position and codes, and JSX in three slices.
+
 ### Content mapper admission (F2/F3)
 
 TypeScript 7.1 content mappers are explicitly in the Bun checker compatibility target (P7b/P8c below), not a parked tsc-only API or F4/F5 dependency. No implementation or qualification is claimed. Reserve the virtual-source and span-map contract in N0/N4 as those interfaces evolve; do not interrupt the current handoff or dispatch a competing checker worker. Admit the independent mapper lane when the relevant source/project interfaces are stable.
