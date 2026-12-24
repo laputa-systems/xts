@@ -466,6 +466,83 @@ export pure entity_value(path: List[Str], scopes: List[Members]) -> Bool? {
   null
 }
 
+type Flattened = {writes: List[model.ValueExpression], temporaries: List[Str]}
+
+pure temporary(taken: List[Str], text: Str) -> Str {
+  let letters = "abcdefghjklmopqrstuvwxyz"
+  for at in range(letters.byte_len()) {
+    let name = "_" + letters.byte_slice(at, 1)
+    return name when name not in taken and name not in text
+  }
+  fresh_name("_temporary", text, taken)
+}
+
+type Held = {flat: Flattened, value: model.ValueExpression}
+
+pure held(flat: Flattened, source: model.ValueExpression, text: Str) -> Held {
+  let name = temporary(flat.temporaries, text)
+  Held(Flattened(writes: [@flat.writes, assign(.ReadName(name), source)], temporaries: [@flat.temporaries, name]), .ReadName(name))
+}
+
+pure reused(flat: Flattened, source: model.ValueExpression, text: Str) -> Held {
+  if source is .ReadName(_) { Held(flat, source) } else { held(flat, source, text) }
+}
+
+pure defaulted(flat: Flattened, source: model.ValueExpression, fallback: model.ValueExpression?, nested: Bool, text: Str) -> Held {
+  guard let other = fallback else { return Held(flat, source) }
+  let known = reused(flat, source, text)
+  let missing = model.Binary(known.value, .StrictEqual, .Unary(.VoidOperator, .Scalar(.NumberLiteral("0"))))
+  let chosen = model.Ternary(missing, other, known.value)
+  if nested and !(other is .ReadName(_) or other is .Scalar(_)) { held(known.flat, chosen, text) } else { Held(known.flat, chosen) }
+}
+
+pure flattened(flat: Flattened, target: model.Pattern, source: model.ValueExpression, space: Str, text: Str) -> Flattened? {
+  var next = flat
+  var from = source
+  if let .NamePattern(name) = target {
+    next.writes += [assign(member_of(space, name), source)]
+  } else if let .ObjectPattern(properties, rest, _) = target {
+    return null when rest != null
+    if properties.len() != 1 {
+      let known = reused(next, from, text)
+      next = known.flat
+      from = known.value
+    }
+    for property in properties {
+      var member: model.ValueExpression = .PropertyAccess(from, property.key)
+      if let key = property.computed {
+        let known = held(next, key, text)
+        next = known.flat
+        member = .Indexed(from, known.value)
+      } else if (property.key.byte_at(0) ?? 0) in [34, 39] {
+        member = .Indexed(from, .Scalar(.StringLiteral(property.key)))
+      } else if rx"^[0-9.]".matches(property.key) {
+        member = .Indexed(from, .Scalar(.NumberLiteral(property.key)))
+      }
+      let chosen = defaulted(next, member, property.fallback, !(property.target is .NamePattern(_)), text)
+      guard let inner = flattened(chosen.flat, property.target, chosen.value, space, text) else { return null }
+      next = inner
+    }
+  } else if let .ArrayPattern(elements, rest, _) = target {
+    let count = elements.len() + (if rest == null { 0 } else { 1 })
+    if count != 1 or (rest == null and [element for element in elements if element.target != null].is_empty()) {
+      let known = reused(next, from, text)
+      next = known.flat
+      from = known.value
+    }
+    for index in range(elements.len()) {
+      guard let own = elements[index].target else { continue }
+      let chosen = defaulted(next, .Indexed(from, .Scalar(.NumberLiteral(f"{index}"))), elements[index].fallback, !(own is .NamePattern(_)), text)
+      guard let inner = flattened(chosen.flat, own, chosen.value, space, text) else { return null }
+      next = inner
+    }
+    if let last = rest {
+      return flattened(next, last, .Apply(.PropertyAccess(from, "slice"), [.Scalar(.NumberLiteral(f"{elements.len()}"))]), space, text)
+    }
+  }
+  next
+}
+
 type Lowered = {statements: List[model.FunctionStatement], taken: List[Str]}
 
 pure fresh_name(name: Str, text: Str, taken: List[Str]) -> Str {
@@ -504,6 +581,7 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
     }
   }
   var seen = []
+  var temporaries = []
   var body: List[model.FunctionStatement] = []
   for member in members {
     let {exported, statement: item} = member
@@ -512,16 +590,15 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
         body += [statement(item, inner)]
         continue
       }
-      var written: model.ValueExpression? = null
+      var flat = Flattened(writes: [], temporaries:)
       for declarator in declarators(items, inner) {
         guard let initial = declarator.initializer else { continue }
-        if let .NamePattern(target) = declarator.target {
-          let next = assign(member_of(parameter, target), initial)
-          written = if let earlier = written { .Sequence(earlier, next) } else { next }
-        } else {
-          return Err(Undecided)
-        }
+        guard let next = flattened(flat, declarator.target, initial, parameter, text) else { return Err(Undecided) }
+        flat = next
       }
+      temporaries = flat.temporaries
+      var written: model.ValueExpression? = null
+      for next in flat.writes { written = if let earlier = written { .Sequence(earlier, next) } else { next } }
       if let result = written { body += [.Evaluate(result)] }
     } else if let .OverloadSignature(own) = item {
       seen += [own]
@@ -565,6 +642,7 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
       body += [statement(item, inner)]
     }
   }
+  if !temporaries.is_empty() { body = [.Declaration(.Var, [model.Declarator(target: .NamePattern(held_name), annotation: null, initializer: null) for held_name in temporaries]), @body] }
   Ok(Lowered(statements: [immediate(parameter, body, object_argument(name, container))], taken:))
 }
 
@@ -610,7 +688,7 @@ pure module_statement(stmt: model.Statement, scope: Scope, text: Str) -> model.S
     let bound = [parameter.name for parameter in implementation.parameters] + model.hoisted_vars(implementation.body.statements)
     changed.body = suite(implementation.body, hidden(scope, bound))
     next.kind = .Implementation(changed)
-  } else if !model.ambient_declaration(stmt.kind) or stmt.kind is .ImportEquals(_) {
+  } else if !(model.ambient_declaration(stmt.kind) or stmt.kind is .TypeAlias(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .TypeOnly(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .GenericInterface(_)) or stmt.kind is .ImportEquals(_) {
     let written = text.byte_slice(stmt.span.start, stmt.span.end - stmt.span.start)
     return null when [path for path in scope.inlined if path + "." in written or path + "[" in written] != []
   }

@@ -122,7 +122,7 @@ let strict_eval = first_error(shell("return { m(eval) {} }"))
 assert strict_eval.category == .Semantic and strict_eval.code == "TS1215" and strict_eval.span == model.Span(start: 44, end: 48)
 for word in ["implements", "interface", "package", "private", "protected", "public", "static", "yield"] {
   let reserved = first_error(shell(f"let {word} = 1"))
-  assert reserved.category == .Unsupported and reserved.code == "unsupported", word
+  assert reserved.category == .Semantic and reserved.code == "TS1214", word
 }
 assert strict_eval.message == "Invalid use of 'eval'. Modules are automatically in strict mode."
 

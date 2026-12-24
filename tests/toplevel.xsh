@@ -196,6 +196,8 @@ for source in [
 type Rejection = {source: Str, code: Str, column: Int}
 for row in [
   Rejection(source: "function () {}", code: "TS1003", column: 10),
+  Rejection(source: "import a, from './x';", code: "TS1005", column: 11),
+  Rejection(source: "import a, b from './x';", code: "TS1005", column: 11),
   Rejection(source: "const a;", code: "TS1155", column: 7),
   Rejection(source: "const [a] ;", code: "TS1182", column: 7),
   Rejection(source: "export const arguments = x();", code: "TS1215", column: 14),
@@ -216,9 +218,9 @@ for source in ["const = 1;", "let eval = 1;", "function arguments() {}"] {
   assert !parse(source).diagnostics.is_empty() and parse(source).statements.is_empty(), source
 }
 for source in [
-  "function f( {}", "export default;", "import a, from './x';", "import * ns from './x';", "import * as from './x';",
+  "function f( {}", "export default;", "import * ns from './x';", "import * as from './x';",
   "const a = ;", "foo(;", "'use strict' 1", "export { a b };", "export { 1 };", "export { a as };",
-  "import a, b from './x';", "import {a}, b from './x';", "export default const a = 1;",
+  "import {a}, b from './x';", "export default const a = 1;",
   "if (1) {", "a = 1 +;",
 ] {
   let failure = first_error(source)

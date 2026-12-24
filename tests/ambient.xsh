@@ -147,7 +147,6 @@ for source in [
   "import data from \"./a.json\" with { type: 1 };\nexport const x = data;\n",
   "import data from \"./a.json\" with { type: \"json\" + \"\" };\nexport const x = data;\n",
   "import data from \"./a.json\" with { type: `json` };\nexport const x = data;\n",
-  "declare global { interface }\nexport {};\n",
   "declare export const x: number;\n",
   "export default declare const x: number;\n",
   "declare using x: number;\nexport {};\n",

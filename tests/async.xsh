@@ -105,15 +105,6 @@ for row in [
   assert parse(row.source).statements.is_empty() and emitted(row.source) == "emit error", row.source
 }
 
-## `await` used as a name stays Unsupported.
-for source in [
-  "async function f(await: number) {}\nexport { f };",
-  "const await = 1;\nexport {};",
-] {
-  assert first_error(source).category == .Unsupported, source
-  assert emitted(source) == "emit error", source
-}
-
 ## A script file whose text mentions await keeps failing closed: a top-level await without an import or export is TS1375 (TS1431 for for await), which the parser does not report, although tsc still emits.
 assert emitted("await g();") == "emit error"
 assert emitted("for await (const x of y) {}") == "emit error"

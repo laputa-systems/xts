@@ -8,14 +8,14 @@ let nested: Map[Str] = {"main.ts": "import {a} from \"./sub/A.ts\";\nexport {a};
 let suffixed: Map[Str] = {"main.ts": "import {I} from \"./M.js\";\nexport {I};", "M.ts": shapes}
 let bare: Map[Str] = {"main.ts": "import {I} from \"./M\";\nexport {I};", "M.ts": shapes}
 let outside: Map[Str] = {"main.ts": "import {I} from \"../M.ts\";\nexport {I};", "M.ts": shapes}
+const index: Map[Str] = {"main.ts": "export { T } from \"./m\";", "m/index.ts": "export interface T {}"}
+let absent: Map[Str] = {"main.ts": "import {a} from \"./M.ts\";\nexport {a};", "M.ts": "export const b = 1;"}
 let unresolved: List[Map[Str]] = [
   {"main.ts": "import {a} from \"./Missing.ts\";\nexport {a};"},
   {"main.ts": "import {a} from \"./A.ts\";\nexport {a};", "A.ts": "import {a as b} from \"./B.ts\";\nexport {b as a};", "B.ts": "import {a as b} from \"./A.ts\";\nexport {b as a};"},
-  {"main.ts": "import {a} from \"./M.ts\";\nexport {a};", "M.ts": "export const b = 1;"},
   {"main.ts": "import {a} from \"./R.ts\";\nexport {a};", "R.ts": "export * from \"./Missing.ts\";"},
   {"main.ts": "export { T } from \"./m.ts\";", "m/index.ts": "export interface T {}"},
   {"main.ts": "export { T } from \"./nowhere.ts\";"},
-  {"main.ts": "export { T } from \"./m\";", "m/index.ts": "export interface T {}"},
   {"main.ts": "export { T } from \"./m.ts\";", "m.d.ts": "export interface T {}"},
   {"main.ts": "export { Opt } from \"./Gone.ts\";\nexport const k = 1;"},
 ]
@@ -131,13 +131,17 @@ for row in [
   assert main == row.code, row.files["main.ts"]
 }
 
-## A specifier is followed in a subdirectory, with a .js suffix or without a suffix, and one outside the project is not followed.
+## A name its module does not export stays an export, as tsc reports the name and still emits it.
+assert program.compile(absent, .Emit).artifacts[0].output.code == "import { a } from \"./M.ts\";\nexport { a };"
+
+## A specifier is followed in a subdirectory, with a .js suffix, without a suffix or as a directory index, and one outside the project is not followed.
 assert program.compile(nested, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(suffixed, .Emit).artifacts[0].output.code == "export {};"
+assert program.compile(index, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(bare, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(outside, .Emit).diagnostics[0].category == .Unsupported
 
-## A name the sources do not decide fails closed: an unresolved module, a cycle, a name no source exports, an `export *` in a module that cannot be followed, and a re-export from a module that is missing, is a directory index or a declaration file, or is reached by an extensionless specifier of one.
+## A name the sources do not decide fails closed: an unresolved module, a cycle, an `export *` in a module that cannot be followed, and a re-export from a module that is missing or is a declaration file.
 for files in unresolved {
   let result = program.compile(files, .Emit)
   assert result.artifacts.is_empty() and result.diagnostics[0].category == .Unsupported, files["main.ts"]

@@ -202,7 +202,6 @@ assert first_error("class A extends B { constructor() { } } class Z { ) }").code
 type Unsupported = {source: Str, construct: Str, start: Int, end: Int}
 for form in [
   Unsupported(source: "class A { declare m() { } }", construct: "declare modifier on a method", start: 18, end: 19),
-  Unsupported(source: "export default class A { } export default class B { }", construct: "", start: 34, end: 41),
 ] {
   let failure = first_error(form.source)
   let message = if form.construct == "" { "Unsupported syntax" } else { f"Unsupported syntax: {form.construct}" }
@@ -210,9 +209,8 @@ for form in [
   assert failure.span == model.Span(start: form.start, end: form.end), form.source
 }
 
-## A default export names a class once.
+## A default export may leave its class unnamed.
 assert first_error("export default class { }").code == "none"
-assert first_error("export default class A { } export default class B { }").category == .Unsupported
 
 ## A class body counts as a use of the names it reads, so their imports are kept, and a type position or a shadowing parameter does not.
 type Kept = {source: Str, kept: List[Str]}

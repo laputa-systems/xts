@@ -165,6 +165,9 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       if (stmt.kind is .AmbientVariable(_, _) or stmt.kind is .ModuleStatement(_, .Erased(_, _))) and operation != .Emit and operation != .Bundle {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Ambient declarations are not checked"))
       }
+      if stmt.phase != "" and operation != .Emit {
+        return Err(problem(file.source.id, stmt.span, "unsupported", f"Import phase {stmt.phase} is not linked"))
+      }
       if stmt.attributes != "" and operation != .Emit {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Import attributes are not linked"))
       }

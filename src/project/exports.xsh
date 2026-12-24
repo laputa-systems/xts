@@ -82,7 +82,25 @@ export pure external_of(project: Project, importer: Str, specifier: Str) -> Str 
 
 pure resolved(project: Project, importer: Str, specifier: Str) -> Str {
   let path = path_of(importer, specifier)
-  if path in project.sources { path } else { "" }
+  return path when path in project.sources
+  let literal = literal_of(importer, specifier)
+  return "" when literal == ""
+  let bare = if literal.ends_with(".js") { literal.byte_slice(0, literal.byte_len() - 3) } else { literal }
+  var candidates = [f"{bare}.tsx", f"{bare}.d.ts", f"{literal}/index.ts", f"{literal}/index.tsx", f"{literal}/index.d.ts", literal]
+  if literal.ends_with(".mjs") or literal.ends_with(".cjs") {
+    let stem = literal.byte_slice(0, literal.byte_len() - 3)
+    let kind = literal.byte_slice(literal.byte_len() - 3, 1)
+    candidates = [f"{stem}{kind}ts", f"{stem}d.{kind}ts"]
+  }
+  for candidate in candidates { return candidate when candidate in project.sources }
+  ""
+}
+
+pure entity_meaning(file: model.Parsed, stmt: model.Statement) -> Meaning {
+  if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
+    if let real = lowering.entity_value(path, [lowering.module_scope(file.statements)]) { return if real { .Value } else { .Type } }
+  }
+  .Unknown
 }
 
 pure local_meaning(project: Project, file: model.Parsed, local: Str, depth: Int) -> Meaning {
@@ -90,7 +108,7 @@ pure local_meaning(project: Project, file: model.Parsed, local: Str, depth: Int)
   var found: Meaning = .Absent
   for stmt in file.statements {
     if stmt.kind is .ModuleStatement(_, .EntityImport(_, _)) and stmt.name == local {
-      found = .Unknown
+      found = entity_meaning(file, stmt)
     } else if value_name(stmt, local) {
       found = meaning_rank(found, if inlined_enum(stmt) { .Inlined } else { .Value })
     } else if type_name(stmt, local) {
@@ -103,7 +121,9 @@ pure local_meaning(project: Project, file: model.Parsed, local: Str, depth: Int)
       found = meaning_rank(found, if target == "" { .Unknown } else { exported_meaning(project, target, original, depth + 1) })
     } else if stmt.name == local and model.ambient_value(stmt.kind) {
       found = meaning_rank(found, .Value)
-    } else if stmt.name == local and (stmt.kind == .NamespaceImport or model.ambient_declaration(stmt.kind)) {
+    } else if stmt.name == local and stmt.kind == .NamespaceImport {
+      found = .Value
+    } else if stmt.name == local and model.ambient_declaration(stmt.kind) {
       found = .Unknown
     }
   }
@@ -126,7 +146,7 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
   return if name == "default" { .Value } else { .Absent } when kind is .DefaultFunction(_)
   if let .ModuleStatement(exported, _) = kind {
     return .Type when exported and type_name(stmt, name)
-    return .Unknown when exported and stmt.name == name and kind is .ModuleStatement(_, .EntityImport(_, _))
+    return entity_meaning(file, stmt) when exported and stmt.name == name and kind is .ModuleStatement(_, .EntityImport(_, _))
     return .Absent unless exported and value_name(stmt, name)
     return if inlined_enum(stmt) { .Inlined } else { .Value }
   }
@@ -138,7 +158,12 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
   }
   if let .AmbientVariable(_, exported) = kind { return if exported and stmt.name == name { .Value } else { .Absent } }
   if let .Declare(signature) = kind { return if signature.exported and stmt.name == name { .Value } else { .Absent } }
-  if let .Ambient(variable) = kind { return if variable.exported { .Unknown } else { .Absent } }
+  if let .Ambient(variable) = kind { return if variable.exported and stmt.name == name { .Value } else { .Absent } }
+  if let .AmbientTyped(_, true, _) = kind { return if stmt.name == name { .Value } else { .Absent } }
+  if let .AmbientLiteral(_, true, _) = kind { return if stmt.name == name { .Value } else { .Absent } }
+  if let .AmbientInitializer(true, _) = kind { return if stmt.name == name { .Value } else { .Absent } }
+  if let .AmbientClass(declaration) = kind { return if stmt.name == name { .Value } else { .Absent } when declaration.exported }
+  if let .AmbientNamespace(space) = kind { if space.exported { return if stmt.name != name { .Absent } else if model.ambient_value(kind) { .Value } else { .Type } } }
   if kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportMemberCall(_, _) or kind is .ExportConstruction(_, _) or kind is .ExportLet(_) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind == .Identity {
     return if stmt.name == name { .Value } else { .Absent }
   }
@@ -273,16 +298,14 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
     for stmt in file.statements {
       let imported = stmt.kind is .Import(_) or stmt.kind == .DefaultImport
       continue unless imported or stmt.kind == .Reexport or stmt.kind == .NamespaceImport
+      if stmt.kind == .NamespaceImport { values[stmt.name] = true }
       let target = resolved(project, file.source.name, stmt.specifier)
       continue when target == ""
       if imported or stmt.kind == .NamespaceImport {
         scope = lowering.aliased(scope, imported_scope(project, file, stmt, 0), stmt.name, stmt.name)
       }
 
-      if stmt.kind == .NamespaceImport {
-        values[stmt.name] = true
-        continue
-      }
+      continue when stmt.kind == .NamespaceImport
 
       let original = if stmt.kind == .DefaultImport {
         "default"
@@ -292,9 +315,10 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
         stmt.name
       }
       let key = if imported { stmt.name } else { "export " + stmt.name }
-      let found = exported_meaning(project, target, original)
+      var found = exported_meaning(project, target, original)
+      if found == .Absent and (original.byte_at(0) ?? 0) in [34, 39] { found = exported_meaning(project, target, original.byte_slice(1, original.byte_len() - 2)) }
       yield stmt.name when found == .Inlined and imported
-      if found == .Value {
+      if found == .Value or found == .Absent {
         values[key] = true
       } else if found == .Type or found == .Inlined {
         values[key] = false

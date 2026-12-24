@@ -93,10 +93,14 @@ for row in [
 ## import.meta alone makes a file a module in tsc, which the statement syntax does not show, so a file with no import or export fails closed.
 assert emitted("import.meta;") == "emit error"
 
-## Parentheses tsc removes around an assertion differently, and an identifier escape tsc keeps, fail closed at emit.
-for source in ["(function () {} as any) || a;\nexport {};\n", "(function () {} as any)();\nexport {};\n", "x = (function () {} as any).x;\nexport {};\n", "(function () {} as any) + 1;\nexport {};\n", "\\u0061;\nexport {};\n", "var \\u0061 = 1;\nexport {};\n", "x.\\u0061;\nexport {};\n"] {
+## Parentheses tsc removes around an assertion differently fail closed at emit.
+for source in ["(function () {} as any) || a;\nexport {};\n", "(function () {} as any)();\nexport {};\n", "x = (function () {} as any).x;\nexport {};\n", "(function () {} as any) + 1;\nexport {};\n"] {
   assert emitted(source) == "emit error", source
 }
+
+## An identifier escape prints as the character it names. A word that spells a keyword that way fails closed.
+assert emitted("x.\\u0061 = \\u{62};\nexport {};\n") == "x.a = b;\nexport {};"
+assert emitted("x.cl\\u0061ss = 1;\nexport {};\n") == "emit error"
 assert emitted("importer();\nthis.y = 1;") == "\"use strict\";\nimporter();\nthis.y = 1;"
 assert emitted("importX.y;\nthis.y = 1;") == "\"use strict\";\nimportX.y;\nthis.y = 1;"
 assert emitted("functionName();\nexport {};\n") == "functionName();\nexport {};"

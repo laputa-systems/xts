@@ -107,6 +107,7 @@ pure live_edges(project: exports.Project, name: Str, free: Set[Str]) -> Edges {
     continue unless live
     return Edges([], f"{name} imports {stmt.specifier}, which is not a module of the project") when target not in project.sources
     return Edges([], f"{name} imports {stmt.specifier} with attributes") when stmt.attributes != ""
+    return Edges([], f"{name} imports {stmt.specifier} in the {stmt.phase} phase") when stmt.phase != ""
     return Edges([], f"{name} takes a namespace binding from {stmt.specifier}") when stmt.kind == .NamespaceImport or (stmt.kind == .ExportAll and stmt.name != "")
     targets += [target] unless target in targets
   }

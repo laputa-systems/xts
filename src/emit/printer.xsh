@@ -685,7 +685,9 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
 }
 
 pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str, Failure] {
-  var code = decorator_code(declaration.decorators)? + (if declaration.default_export { "export default class" } else if declaration.exported { "export class" } else { "class" })
+  let decorated = decorator_code(declaration.decorators)?
+  let exported = if declaration.default_export { "export default " } else if declaration.exported { "export " } else { "" }
+  var code = (if declaration.exported_first { exported + decorated } else { decorated + exported }) + "class"
   let members_decorated = ![element for element in declaration.elements if !element.decorators.is_empty()].is_empty()
   if name != "" {
     code += " " + name
@@ -945,6 +947,7 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
   let written = if outer { slots.outside[head.specifier] } else { emitted_specifier(head.specifier, head.attributes, slots.rewrite) }
   let target = " from " + quote + written + quote + head.attributes + ";"
   if hoist != .Whole {
+    return Err(Unsupported) when head.phase != ""
     return Ok("") when head.kind == .LocalExport
     if local_specifier(head.specifier) and !outer {
       return Err(Unsupported) when head.attributes != ""
@@ -982,7 +985,7 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
     yield named_list(names, head.trailing) when namespaces.is_empty() and !names.is_empty()
   }
   return Ok("") when parts.is_empty()
-  Ok("import " + parts.join(", ") + target)
+  Ok("import " + (if head.phase == "" { "" } else { head.phase + " " }) + parts.join(", ") + target)
 }
 
 ## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax.
@@ -1033,7 +1036,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   guard let lowered = lowering.lower(source.statements, source.source.text, bindings) else { return Err(Unsupported) }
   var file = source
   file.statements = lowered
-  return Err(Unsupported) when file.escaped_names and !model.declaration_file(file.source.name)
+  return Err(Unsupported) when file.escaped_keywords and !model.declaration_file(file.source.name)
   var overload = null
   var module_seen = false
   let locals = value_names(file.statements) + [stmt.name for stmt in file.statements if model.ambient_value(stmt.kind)]
@@ -1055,7 +1058,6 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     }
     let script = !has_module_syntax(file)
     return Err(Unsupported) when !script and file.source.name.ends_with(".cts")
-    return Err(Unsupported) when script and "await" in file.source.text
     let leads = leads_with_strict(file.statements)?
     if script and !leads and hoist == .Whole {
       lines += ["\"use strict\";"]

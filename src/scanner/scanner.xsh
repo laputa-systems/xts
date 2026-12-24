@@ -6,8 +6,21 @@ const escapes: Map[Str] = {
   b: "\u{8}", t: "\t", n: "\n", v: "\u{b}", f: "\u{c}", r: "\r", "0": "\u{0}",
 }
 
+const keywords = [
+  "abstract", "accessor", "any", "as", "assert", "asserts", "async", "await", "bigint", "boolean", "break", "case", "catch", "class", "const", "constructor", "continue", "debugger", "declare", "default",
+  "defer", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "from", "function", "get", "global", "if", "implements", "import", "in", "infer", "instanceof", "interface",
+  "intrinsic", "is", "keyof", "let", "module", "namespace", "never", "new", "null", "number", "object", "of", "out", "override", "package", "private", "protected", "public", "readonly", "require", "return",
+  "satisfies", "set", "static", "string", "super", "switch", "symbol", "this", "throw", "true", "try", "type", "typeof", "undefined", "unique", "unknown", "using", "var", "void", "while", "with", "yield",
+]
+
 ## Integer is the parser's plain decimal subset. Numeric preserves all other raw spellings.
 export enum Kind { Word, Integer, Numeric, Quoted, TemplateHead, TemplateMiddle, TemplateTail, NoSubstitutionTemplate, Punctuation, End }
+
+## What gives a module its default export: a declaration, an assigned name or value, or an export specifier.
+export enum DefaultForm { TypeDefault, ClassDefault, FunctionDefault, NameDefault, ValueDefault, SpecifierDefault }
+
+## A default export, the start of its statement and the span of the name it gives, or of the statement when it gives none.
+export type DefaultExport = {form: DefaultForm, start: Int, span: model.Span}
 
 ## Saving this value marks the cursor. Restoring it rewinds diagnostics, directives and deferred
 ## diagnostics too. Deferred diagnostics are checker grammar errors that surface only when the
@@ -42,8 +55,10 @@ export type Cursor = {
   super_kind: Int,
   super_calls: Int,
   template_breaks: List[Int],
-  escaped_names: Bool,
+  escaped_keywords: Bool,
   module_await: Bool,
+  defaults: List[DefaultExport] = [],
+  script: Bool = false,
   infers: Bool = false,
   bound: List[Str],
 }
@@ -413,7 +428,6 @@ pure scan_word(state: Cursor) -> Cursor {
     if ch == "\\" {
       let escaped = identifier_escape(text, end)
       break when ! identifier_part(escaped.value, end == s.start)
-      s.escaped_names = true
       s.text += text.byte_slice(part, end - part) + escaped.value
       end = escaped.end
       part = end
@@ -426,6 +440,7 @@ pure scan_word(state: Cursor) -> Cursor {
   if s.end > s.start {
     s.kind = .Word
     s.text += text.byte_slice(part, s.end - part)
+    if part != s.start and s.text in keywords { s.escaped_keywords = true }
   }
   s
 }
@@ -660,7 +675,7 @@ export pure drain(state: Cursor) -> Cursor {
 
 ## Return the first significant token or EOF.
 export pure first(source: model.Source) -> Cursor {
-  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, async_context: 0, yield_context: 0, static_block: false, class_depth: 0, private_uses: [], module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], escaped_names: false, module_await: false, bound: []))
+  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, async_context: 0, yield_context: 0, static_block: false, class_depth: 0, private_uses: [], module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], escaped_keywords: false, module_await: false, bound: []))
 }
 
 ## In expression context a single type closer may begin a shift or comparison.
