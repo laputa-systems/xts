@@ -1,0 +1,10 @@
+countdown [3,2,1]
+nested [2,1,"liftoff"]
+conversation ["name?","age of Ann?",{"value":42,"done":true}]
+ticks [0,1,4,9,"late",1,2]
+tagged "a\\n|b|#2,x"
+account ["savings:25/75","acct-10",11,true,false]
+widen ["a!",2]
+swap ["1:Ann Lee:x:1","2:Bo:none:0","21 5 0,7 {\"z\":9}"]
+sequences "15 false head/label"
+modules [2,"string","a/b","anonymous","default"]

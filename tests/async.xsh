@@ -105,20 +105,6 @@ for row in [
   assert parse(row.source).statements.is_empty() and emitted(row.source) == "emit error", row.source
 }
 
-## Async generators, `export default async function`, and `await` or `async` used as names stay Unsupported.
-for source in [
-  "export async function* f() {}",
-  "export default async function f() {}",
-  "export class C { async *g() {} }",
-  "export const o = { async *g() {} };",
-  "async function f(await: number) {}\nexport { f };",
-  "const await = 1;\nexport {};",
-  "export const f = async function* () {};",
-] {
-  assert first_error(source).category == .Unsupported, source
-  assert emitted(source) == "emit error", source
-}
-
 ## A script file whose text mentions await keeps failing closed: a top-level await without an import or export is TS1375 (TS1431 for for await), which the parser does not report, although tsc still emits.
 assert emitted("await g();") == "emit error"
 assert emitted("for await (const x of y) {}") == "emit error"

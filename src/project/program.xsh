@@ -155,14 +155,18 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
   for i in range(current.cursor, current.sources.len()) {
     var file = current.sources[i]
     return Err(failed(file.diagnostics)) unless file.diagnostics.is_empty()
+    if !file.withheld.is_empty() and operation != .Emit and operation != .Bundle { return Err(problem(file.source.id, file.withheld[0].span, "unsupported", "Errors in declaration files are not checked")) }
     if operation == .Bundle {
       file.statements = [stmt for stmt in file.statements if ! (stmt.kind is .TypeOnly(_) or stmt.kind is .TypeAlias(_))]
       graph.sources[i] = file
     }
     for stmt in file.statements {
       continue when stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientInterface(_)
-      if (stmt.kind is .AmbientVariable(_, _) or stmt.kind == .AmbientGlobal) and operation != .Emit and operation != .Bundle {
+      if (stmt.kind is .AmbientVariable(_, _) or stmt.kind is .ModuleStatement(_, .Erased(_, _))) and operation != .Emit and operation != .Bundle {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Ambient declarations are not checked"))
+      }
+      if stmt.phase != "" and operation != .Emit {
+        return Err(problem(file.source.id, stmt.span, "unsupported", f"Import phase {stmt.phase} is not linked"))
       }
       if stmt.attributes != "" and operation != .Emit {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Import attributes are not linked"))

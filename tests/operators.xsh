@@ -215,23 +215,21 @@ for form in [
   Unsupported(source: "return a ?? b || c", construct: "mixed ?? with || or &&", start: 47, end: 49),
   Unsupported(source: "return a || b ?? c", construct: "mixed ?? with || or &&", start: 47, end: 49),
   Unsupported(source: "return a ?? b && c", construct: "mixed ?? with || or &&", start: 42, end: 44),
-  Unsupported(source: "for ([a] of o) { }", construct: "for head target", start: 42, end: 44),
 ] {
   let failure = first_error(shell(form.source))
   assert failure.category == .Unsupported and failure.message == f"Unsupported syntax: {form.construct}", form.source
   assert failure.span == model.Span(start: form.start, end: form.end), form.source
 }
 
-## Heads that tsc reports as TS1188, TS1189 or TS2483 are rejected at the first token the grammar cannot place.
+## A loop head declares one variable without a type or an initializer.
+type Head = {source: Str, code: Str, start: Int}
 for form in [
-  Unsupported(source: "for (const x of o, a) { }", construct: "", start: 50, end: 51),
-  Unsupported(source: "for (let x, y of o) { }", construct: "", start: 43, end: 44),
-  Unsupported(source: "for (var x = 1 in o) { }", construct: "", start: 44, end: 45),
-  Unsupported(source: "for (let i: number of o) { }", construct: "", start: 43, end: 44),
+  Head(source: "for (let x, y of o) { }", code: "TS1188", start: 45),
+  Head(source: "for (var x = 1 in o) { }", code: "TS1189", start: 42),
+  Head(source: "for (let i: number of o) { }", code: "TS2483", start: 42),
 ] {
   let failure = first_error(shell(form.source))
-  assert failure.category == .Unsupported and failure.message == "Unsupported syntax", form.source
-  assert failure.span == model.Span(start: form.start, end: form.end), form.source
+  assert failure.code == form.code and failure.span.start == form.start, form.source
 }
 
 ## Loop heads scope let and const; a var in the body collides with them.

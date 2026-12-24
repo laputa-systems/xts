@@ -155,33 +155,16 @@ for row in [
   assert emitted(row.source) == "emit error", row.source
 }
 
-## Forms this slice cannot decide stay Unsupported: generators with these keys, keys that may collide after unescaping or numeric conversion, destructuring patterns with these keys, and a few malformed members that tsc reports as syntax errors.
+## Forms this slice cannot decide stay Unsupported: keys that may collide after unescaping or numeric conversion, and a few malformed members that tsc reports as syntax errors.
 for source in [
   "const o = { 'a': };\nexport {};\n",
   "const o = { [a]: };\nexport {};\n",
   "const o = { []: 1 };\nexport {};\n",
-  "function* g() { return { [yield]: 1 }; }\nexport {};\n",
-  "const o = { '__proto__': 1, __proto__: 2 };\nexport {};\n",
-  "const o = { __proto__: 1, '__proto__'() {} };\nexport {};\n",
-  "const o = { '__proto__': 1, '__proto__': 2 };\nexport {};\n",
   "const o = { '__\\u0070roto__': 1, __proto__: 2 };\nexport {};\n",
-  "const o = { 'a': [1, 2], 'b': () => 1, 'c': function () {}, 'd': function* () {} };\nexport {};\n",
   "const o = { async\n'a'() {} };\nexport {};\n",
-  "const o = { async *[a]() {} };\nexport {};\n",
-  "const o = { *[a]() {} };\nexport {};\n",
-  "const o = { *'a'() {} };\nexport {};\n",
   "const o = { async\n[a]() {} };\nexport {};\n",
-  "const o = { 'a': 1 } satisfies X;\nexport {};\n",
-  "const { 'a': x } = o;\nexport {};\n",
-  "const { [a]: x } = o;\nexport {};\n",
-  "const { 1: x } = o;\nexport {};\n",
-  "({ 'a': x } = o);\nexport {};\n",
-  "function f({ 'a': x }) {}\nexport {};\n",
   "const o = { 0x10: 1, 1e3: 2, 1.5: 3, .5: 4 };\nexport {};\n",
-  "const o = { class: 1, 'class'() {} };\nexport {};\n",
-  "const o = { a? };\nexport {};\n",
   "const o = { a ? 1 : 2 };\nexport {};\n",
-  "const o = { [-1]: 1, [-1]: 2 };\nexport {};\n",
   "const o = { 9007199254740993: x, 9007199254740992: y };\nexport {};\n",
   "const o = { 9007199254740993: x, '9007199254740992': y };\nexport {};\n",
   "const o = { 12345678901234567890: x, 12345678901234567000: y };\nexport {};\n",
@@ -190,9 +173,6 @@ for source in [
   "const o = { 0.1234567890123456789: x, '0.12345678901234568': y };\nexport {};\n",
   "const o = { 0.0000001: x, '1e-7': y };\nexport {};\n",
   "const o = { 9007199254740993: x, '9007199254740993': y };\nexport {};\n",
-  "const o = { 1000000000000000: 1, '1000000000000000': 2 };\nexport {};\n",
-  "const o = { [a satisfies string]: 1 };\nexport {};\n",
-  "const o = { [a satisfies string]() {} };\nexport {};\n",
   "const o = { a?!: 1 };\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source

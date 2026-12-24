@@ -1,6 +1,8 @@
 ##! Erase identity signatures and emit statement-level source mappings.
 use src.core.locations
 use src.core.model
+use src.emit.lowering
+use src.emit.names
 
 ## JavaScript and a source map v3 mappings field for one input.
 export type Output = {code: Str, mappings: Str}
@@ -37,238 +39,11 @@ pure procedure_body(statements: List[model.BodyStatement]) -> Str {
     if let .MethodCall(receiver, method) = statement {
       code += f"{receiver}.{method}(); "
     } else if let .ForOf(iteration, body) = statement {
-      let keyword = match iteration.binding {
-        model.Var => "var"
-        model.Let => "let"
-        model.Const => "const"
-      }
+      let keyword = variable_keyword(iteration.binding)
       code += f"for ({keyword} {iteration.name} of {iteration.iterable}) " + procedure_body(body) + " "
     }
   }
   code + "}"
-}
-
-pure expression_names(value: model.ValueExpression) -> List[Str] {
-  if let .ReadName(name) = value { return [name] }
-  if let .AsExpression(inner, _) = value { return expression_names(inner) }
-  if let .Negate(input) = value { return expression_names(input) }
-  if let .TypeOfValue(input) = value { return expression_names(input) }
-  if let .AwaitValue(input) = value { return expression_names(input) }
-  if let .Binary(left, _, right) = value { return expression_names(left) + expression_names(right) }
-  if let .PropertyAccess(receiver, _) = value { return expression_names(receiver) }
-  if let .ParenthesizedValue(inner) = value { return expression_names(inner) }
-  if let .Indexed(receiver, index) = value { return expression_names(receiver) + expression_names(index) }
-  if let .NonNull(inner) = value { return expression_names(inner) }
-  if let .DeleteValue(inner) = value { return expression_names(inner) }
-  if let .Update(inner, _) = value { return expression_names(inner) }
-  if let .PrefixUpdate(_, inner) = value { return expression_names(inner) }
-  if let .Unary(_, inner) = value { return expression_names(inner) }
-  if let .Sequence(left, right) = value { return expression_names(left) + expression_names(right) }
-  if let .Assignment(target, _, right) = value { return expression_names(target) + expression_names(right) }
-  if let .Ternary(test, consequent, alternate) = value {
-    return [@expression_names(test), @expression_names(consequent), @expression_names(alternate)]
-  }
-  if let .TemplateValue(_, spans) = value { return collect { for span in spans { yield @expression_names(span.value) } } }
-  if let .FunctionExpression(function) = value { return function_names(function) }
-  if let .ClassExpression(name, declaration) = value { return [used for used in class_names(declaration) if used != name] }
-  collect {
-    if let .ArrayLiteral(items, _) = value {
-      for item in items { yield @expression_names(item) }
-    } else if let .ObjectLiteral(elements, _) = value {
-      for element in elements {
-        let nested = element.initializer
-        if let key = element.computed { yield @expression_names(key) }
-        if nested == null { yield element.name } else { yield @expression_names(nested) }
-      }
-    } else if let .Construct(callee, arguments) = value {
-      yield @expression_names(callee)
-      for arg in arguments ?? [] { yield @expression_names(arg) }
-    } else if let .Apply(callee, arguments) = value {
-      yield @expression_names(callee)
-      for arg in arguments { yield @expression_names(arg) }
-    } else if let .OptionalCall(callee, arguments) = value {
-      yield @expression_names(callee)
-      for arg in arguments { yield @expression_names(arg) }
-    } else if let .OptionalAccess(receiver, _) = value {
-      yield @expression_names(receiver)
-    } else if let .OptionalIndex(receiver, index) = value {
-      yield @expression_names(receiver)
-      yield @expression_names(index)
-    } else if let .SpreadValue(inner) = value {
-      yield @expression_names(inner)
-    }
-  }
-}
-
-pure pattern_references(pattern: model.Pattern) -> List[Str] {
-  collect {
-    if let .ObjectPattern(properties, rest, _) = pattern {
-      for property in properties {
-        yield @pattern_references(property.target)
-        if let fallback = property.fallback { yield @expression_names(fallback) }
-      }
-      if let tail = rest { yield @pattern_references(tail) }
-    } else if let .ArrayPattern(elements, rest, _) = pattern {
-      for element in elements {
-        if let target = element.target { yield @pattern_references(target) }
-        if let fallback = element.fallback { yield @expression_names(fallback) }
-      }
-      if let tail = rest { yield @pattern_references(tail) }
-    }
-  }
-}
-
-pure function_names(function: model.FunctionValue) -> List[Str] {
-  let bound = collect {
-    yield function.name when function.form == .ExpressionForm and function.name != ""
-    yield "this" when function.form != .ArrowForm
-    for parameter in function.parameters { yield @model.pattern_names(parameter.target) }
-    if let .ArrowBlock(suite) = function.body { yield @model.hoisted_vars(suite.statements) }
-  }
-  let referenced = collect {
-    for parameter in function.parameters {
-      yield @pattern_references(parameter.target)
-      if let fallback = parameter.fallback { yield @expression_names(fallback) }
-    }
-    yield @match function.body {
-      model.Concise(value) => expression_names(value)
-      model.ArrowBlock(suite) => block_names(suite.statements)
-    }
-  }
-  [name for name in referenced if name not in bound]
-}
-
-pure class_names(declaration: model.ClassImplementation) -> List[Str] {
-  collect {
-    if let base = declaration.base { yield @expression_names(base) }
-    for element in declaration.elements {
-      if let .ComputedName(key) = element.name { yield @expression_names(key) }
-      if let .InitializedField(initial) = element.kind {
-        if let value = initial { yield @[name for name in expression_names(value) if name != "this"] }
-      } else if let .InstanceMethod(function) = element.kind {
-        yield @function_names(function)
-      } else if let .GetAccessor(function) = element.kind {
-        yield @function_names(function)
-      } else if let .SetAccessor(function) = element.kind {
-        yield @function_names(function)
-      } else if let .ConstructorBody(function) = element.kind {
-        yield @function_names(function)
-      }
-    }
-  }
-}
-
-pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
-  let declared = collect {
-    for statement in body {
-      if let .Declaration(_, declarators) = statement {
-        for declarator in declarators { yield @model.pattern_names(declarator.target) }
-      } else if let .LocalFunction(function) = statement {
-        yield function.name
-      } else if let .LocalClass(name, _) = statement {
-        yield name
-      }
-    }
-  }
-  let referenced = collect {
-    for statement in body {
-      if let .Reassign(target, right) = statement {
-        yield target
-        yield @expression_names(right)
-        continue
-      }
-      if let .Conditional(condition, nested) = statement {
-        yield @expression_names(condition)
-        yield @block_names(nested.statements)
-      } else if let .IfElse(condition, consequent, alternative) = statement {
-        yield @expression_names(condition)
-        yield @block_names(consequent.statements)
-        yield @block_names(alternative.statements)
-      } else if let .Declaration(_, declarators) = statement {
-        for declarator in declarators {
-          yield @pattern_references(declarator.target)
-          if let initializer = declarator.initializer { yield @expression_names(initializer) }
-        }
-      } else if let .LocalFunction(function) = statement {
-        yield @function_names(function)
-      } else if let .LocalClass(_, declaration) = statement {
-        yield @class_names(declaration)
-      } else if let .While(condition, contents) = statement {
-        yield @expression_names(condition)
-        yield @block_names(contents.statements)
-      } else if let .DoWhile(contents, condition) = statement {
-        yield @block_names(contents.statements)
-        yield @expression_names(condition)
-      } else if let .ForLoop(init, test, step, contents) = statement {
-        let scoped = collect {
-          if let clause = init {
-            if let .InitDeclaration(binding, declarators) = clause {
-              for declarator in declarators { yield @model.pattern_names(declarator.target) when binding != .Var }
-            }
-          }
-        }
-        let inner = collect {
-          if let clause = init {
-            if let .InitDeclaration(_, declarators) = clause {
-              for declarator in declarators {
-                yield @pattern_references(declarator.target)
-                if let initializer = declarator.initializer { yield @expression_names(initializer) }
-              }
-            } else if let .InitExpression(value) = clause {
-              yield @expression_names(value)
-            }
-          }
-          if let check = test { yield @expression_names(check) }
-          if let advance = step { yield @expression_names(advance) }
-          yield @block_names(contents.statements)
-        }
-        yield @[name for name in inner if name not in scoped]
-      } else if let .ForEach(_, target, source, contents) = statement {
-        let scoped = collect {
-          if let .Declared(binding, pattern) = target {
-            yield @model.pattern_names(pattern) when binding != .Var
-          }
-        }
-        let inner = collect {
-          if let .Declared(_, pattern) = target {
-            yield @pattern_references(pattern)
-          } else if let .Existing(value) = target {
-            yield @expression_names(value)
-          }
-          yield @block_names(contents.statements)
-        }
-        yield @expression_names(source)
-        yield @[name for name in inner if name not in scoped]
-      } else if let .Try(attempt, handler, cleanup) = statement {
-        yield @block_names(attempt.statements)
-        if let clause = handler {
-          var bound = []
-          if let binding = clause.binding {
-            bound = model.pattern_names(binding)
-            yield @pattern_references(binding)
-          }
-          yield @[name for name in block_names(clause.body.statements) if name not in bound]
-        }
-        if let final = cleanup { yield @block_names(final.statements) }
-      } else if let .ReturnValue(value) = statement {
-        yield @expression_names(value)
-      } else if let .ThrowValue(value) = statement {
-        yield @expression_names(value)
-      } else if let .Evaluate(value) = statement {
-        yield @expression_names(value)
-      } else if let .Switch(subject, contents) = statement {
-        yield @expression_names(subject)
-        yield @block_names(contents)
-      } else if let .Case(test) = statement {
-        yield @expression_names(test)
-      } else if let .NestedBlock(contents) = statement {
-        yield @block_names(contents.statements)
-      } else if let .Labeled(_, labeled) = statement {
-        yield @block_names(labeled)
-      }
-    }
-  }
-  [name for name in referenced if name not in declared]
 }
 
 pure optional_chain(value: model.ValueExpression) -> Bool {
@@ -284,24 +59,25 @@ pure decimal_integer(code: Str) -> Bool {
   return false when code == ""
   for index in range(code.byte_len()) {
     let byte = code.byte_at(index) ?? 0
-    return false unless (byte >= 48 and byte <= 57) or byte == 95
+    return false unless (byte >= 48 and byte <= 57) or (byte == 95 and index > 0)
   }
   true
+}
+
+pure call_leads(value: model.ValueExpression) -> Bool {
+  if let core = assertion_inner(value) { return false when core is .Construct(_, _) or optional_chain(core) }
+  new_needs_parentheses(value)
 }
 
 pure new_needs_parentheses(value: model.ValueExpression) -> Bool {
   if let core = assertion_inner(value) { return new_needs_parentheses(core) }
   return true when value is .Apply(_, _)
   if let .Construct(_, arguments) = value { return arguments == null }
-  if let .PropertyAccess(receiver, _) = value { return new_needs_parentheses(receiver) }
-  if let .Indexed(receiver, _) = value { return new_needs_parentheses(receiver) }
+  if let .PropertyAccess(receiver, _) = value { return call_leads(receiver) }
+  if let .Indexed(receiver, _) = value { return call_leads(receiver) }
   if let .NonNull(receiver) = value { return new_needs_parentheses(receiver) }
-  false
-}
-
-pure declaration_specifier(spec: Str) -> Bool {
-  let name = spec.split("/")[-1]
-  name.ends_with(".d.mts") or name.ends_with(".d.cts") or (name.ends_with(".ts") and ".d." in name)
+  if let .TaggedTemplate(tag, _, _) = value { return new_needs_parentheses(tag) }
+  value is .ImportCall(_, _)
 }
 
 pure tsx_specifier(spec: Str) -> Bool {
@@ -309,7 +85,7 @@ pure tsx_specifier(spec: Str) -> Bool {
 }
 
 pure source_extension_rewritten(spec: Str) -> Str {
-  return spec when !local_specifier(spec) or declaration_specifier(spec)
+  return spec when !local_specifier(spec) or model.declaration_file(spec)
   for pair in [[".mts", ".mjs"], [".cts", ".cjs"], [".ts", ".js"]] {
     return spec.byte_slice(0, spec.byte_len() - pair[0].byte_len()) + pair[1] when spec.ends_with(pair[0])
   }
@@ -327,11 +103,12 @@ pure module_syntax(kind: model.Kind) -> Bool {
   if kind is .Import(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .SideEffectImport or kind == .ModuleMarker { return true }
   if kind == .Reexport or kind == .ExportAll or kind == .LocalExport or kind is .ExportDefault(_) or kind is .TypeOnly(_) { return true }
   if kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) or kind is .ExportConstruction(_, _) or kind is .ExportMemberCall(_, _) { return true }
-  if kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind is .ExportFunction(_, _) or kind is .Implementation(_) or kind == .Identity { return true }
+  if kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind is .ExportFunction(_, _) or kind is .Implementation(_) or kind is .DefaultFunction(_) or kind == .Identity { return true }
   if let .ModuleStatement(exported, _) = kind { return exported }
   if let .AmbientVariable(_, exported) = kind { return exported }
   if let .ArrowLet(arrow) = kind { return arrow.exported }
   if let .ClassDeclared(declaration) = kind { return declaration.exported }
+  if let .AmbientNamespace(space) = kind { return space.exported }
   false
 }
 
@@ -345,6 +122,8 @@ pure value_names(statements: List[model.Statement]) -> List[Str] {
       } else if stmt.kind is .Constant(_) or stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportMemberCall(_, _) or stmt.kind is .ExportConstruction(_, _) {
         yield stmt.name
       } else if stmt.kind is .ExportLet(_) or stmt.kind is .ArrowLet(_) or stmt.kind is .ClassDeclared(_) or stmt.kind is .Implementation(_) or stmt.kind is .ExportFunction(_, _) {
+        yield stmt.name
+      } else if stmt.kind is .DefaultFunction(_) and stmt.name != "" {
         yield stmt.name
       }
     }
@@ -380,7 +159,7 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
         if let name = action.binding { locals += [name] }
       }
       for action in body.actions {
-        for ref in expression_names(action.call) {
+        for ref in names.expression_names(action.call) {
           if ref not in locals { references = references.add(ref) }
         }
       }
@@ -388,18 +167,18 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
     } else if let .Implementation(implementation) = stmt.kind {
       found = true
       let locals = [p.name for p in implementation.parameters if p.kind != .ThisParameter] + model.hoisted_vars(implementation.body.statements)
-      for ref in block_names(implementation.body.statements) {
+      for ref in names.block_names(implementation.body.statements) {
         if ref not in locals { references = references.add(ref) }
       }
     } else if let .ClassDeclared(declaration) = stmt.kind {
       found = true
-      for ref in class_names(declaration) { references = references.add(ref) }
+      for ref in names.class_names(declaration) { references = references.add(ref) }
     } else if let .ArrowLet(arrow) = stmt.kind {
       found = true
       let locals = [p.name for p in arrow.parameters]
       let names = match arrow.body {
-        model.Concise(value) => expression_names(value)
-        model.ArrowBlock(suite) => block_names(suite.statements)
+        model.Concise(value) => names.expression_names(value)
+        model.ArrowBlock(suite) => names.block_names(suite.statements)
       }
       let hoisted = match arrow.body {
         model.Concise(_) => []
@@ -421,10 +200,13 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
       found = true
       plain = plain or !exported
-      for ref in block_names([statement]) { references = references.add(ref) }
+      for ref in names.block_names([statement]) { references = references.add(ref) }
     } else if let .ExportDefault(value) = stmt.kind {
       found = true
-      for ref in expression_names(value) { references = references.add(ref) }
+      for ref in names.expression_names(value) { references = references.add(ref) }
+    } else if let .DefaultFunction(function) = stmt.kind {
+      found = true
+      for ref in names.function_names(function) { references = references.add(ref) unless ref == stmt.name }
     } else if stmt.kind == .LocalExport {
       found = true
       references = references.add(stmt.value)
@@ -436,7 +218,7 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
       references = references.add(root)
     } else if stmt.kind == .Print or stmt.kind is .Invoke(_) or stmt.kind == .IdentifierExpression {
       references = references.add(stmt.name)
-    } else if stmt.kind is .AmbientInterface(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind == .AmbientGlobal {
+    } else if stmt.kind is .AmbientInterface(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or (model.ambient_declaration(stmt.kind) and !(stmt.kind is .ImportEquals(_))) {
       inert = true
     } else if ! (stmt.kind is .TypeAlias(_) or stmt.kind is .Overload(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
       if !(stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind is .PrintInteger(_) or stmt.kind is .Declare(_) or stmt.kind is .Ambient(_)) {
@@ -491,6 +273,8 @@ pure variable_keyword(binding: model.VariableKind) -> Str {
     model.Var => "var"
     model.Let => "let"
     model.Const => "const"
+    model.Using => "using"
+    model.AwaitUsing => "await using"
   }
 }
 
@@ -559,7 +343,7 @@ pure assignment_token(operator: model.AssignmentOperator) -> Str {
 pure number_text(raw: Str) -> Result[Str, Failure] {
   let bigint = raw.ends_with("n")
   let prefixed = raw.byte_len() > 1 and raw.byte_at(0) == 48 and (raw.byte_at(1) ?? -1) in [66, 79, 88, 98, 111, 120]
-  return Err(Unsupported) when bigint and prefixed
+  if bigint and prefixed { return if "_" in raw or (raw.byte_at(1) ?? -1) not in [88, 120] { Err(Unsupported) } else { Ok(raw.lower()) } }
   return Ok(raw) unless bigint and "_" in raw
   let digits = raw.byte_slice(0, raw.byte_len() - 1)
   return Err(Unsupported) unless rx"^[0-9_]+$".matches(digits)
@@ -601,13 +385,13 @@ pure value_level(value: model.ValueExpression) -> Int {
   if let .AsExpression(inner, _) = value { return value_level(inner) }
   if let .NonNull(inner) = value { return value_level(inner) }
   return 0 when value is .Sequence(_, _)
-  return 1 when value is .Assignment(_, _, _)
+  return 1 when value is .Assignment(_, _, _) or value is .YieldValue(_, _)
   if let .FunctionExpression(function) = value { return if function.form == .ArrowForm { 1 } else { 20 } }
   return 2 when value is .Ternary(_, _, _)
   return 15 when value is .Negate(_) or value is .TypeOfValue(_) or value is .AwaitValue(_) or value is .Unary(_, _) or value is .PrefixUpdate(_, _) or value is .DeleteValue(_)
   return 16 when value is .Update(_, _)
   if let .Construct(_, arguments) = value { return if arguments == null { 17 } else { 18 } }
-  return 18 when value is .Apply(_, _) or value is .Indexed(_, _) or value is .PropertyAccess(_, _) or value is .OptionalAccess(_, _) or value is .OptionalIndex(_, _) or value is .OptionalCall(_, _)
+  return 18 when value is .Apply(_, _) or value is .Indexed(_, _) or value is .PropertyAccess(_, _) or value is .OptionalAccess(_, _) or value is .OptionalIndex(_, _) or value is .OptionalCall(_, _) or value is .TaggedTemplate(_, _, _) or value is .ImportCall(_, _)
   20
 }
 
@@ -665,7 +449,19 @@ pure operand_code(value: model.ValueExpression, operator: model.BinaryOperator, 
     }
     return Ok(if operator == .Exponent { code } else { "(" + code + ")" })
   }
+  if left_side and operator == .Exponent and erased(value) is .PrefixUpdate(_, _) { return Ok("(" + expression_code(value)? + ")") }
   expression_code(value)
+}
+
+pure template_code(head: model.TemplateText, spans: List[model.TemplateValueSpan]) -> Result[Str, Failure] {
+  let parts = collect {
+    for span in spans { yield expression_code(span.value)? + line_feeds(span.literal.raw) }
+  }
+  Ok(line_feeds(head.raw) + parts.join(""))
+}
+
+pure method_prefix(function: model.FunctionValue) -> Str {
+  (if function.asynchronous { "async " } else { "" }) + (if function.generator { "*" } else { "" })
 }
 
 pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
@@ -721,11 +517,15 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .Ternary(test, consequent, alternate) = value {
     return Ok(expression_code(test)? + " ? " + expression_code(consequent)? + " : " + expression_code(alternate)?)
   }
-  if let .TemplateValue(head, spans) = value {
-    let parts = collect {
-      for span in spans { yield expression_code(span.value)? + line_feeds(span.literal.raw) }
-    }
-    return Ok(line_feeds(head.raw) + parts.join(""))
+  if let .TemplateValue(head, spans) = value { return template_code(head, spans) }
+  if let .TaggedTemplate(tag, head, spans) = value { return Ok(child_code(tag, 18)? + " " + template_code(head, spans)?) }
+  return Ok("") when value == .Omitted
+  return Ok("import.meta") when value == .ImportMeta
+  if let .PrivateName(name) = value { return Ok(name) }
+  if let .ImportCall(phase, arguments) = value { return Ok((if phase == "" { "import(" } else { f"import.{phase}(" }) + [expression_code(arg)? for arg in arguments].join(", ") + ")") }
+  if let .YieldValue(operand, delegated) = value {
+    guard let inner = operand else { return Ok("yield") }
+    return Ok((if delegated { "yield* " } else { "yield " }) + expression_code(inner)?)
   }
   if let .ArrayLiteral(items, layout) = value { return Ok("[" + [expression_code(item)? for item in items].join(", ") + (if layout.trailing { "," } else { "" }) + "]") }
   if let .FunctionExpression(function) = value { return function_code_value(function) }
@@ -736,7 +536,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
       for element in elements {
         let nested = element.initializer
         if nested == null {
-          yield element.name
+          yield if let fallback = element.fallback { element.name + " = " + expression_code(fallback)? } else { element.name }
         } else if element.name == "" and element.computed == null {
           yield expression_code(nested)?
         } else {
@@ -744,7 +544,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
           if let key = element.computed { label = "[" + expression_code(key)? + "]" }
           if let .FunctionExpression(function) = nested {
             if function.form == .MethodForm {
-              yield (if function.asynchronous { "async " } else { "" }) + label + method_tail(function)?
+              yield method_prefix(function) + label + method_tail(function)?
               continue
             }
             if function.form == .GetterForm or function.form == .SetterForm {
@@ -787,7 +587,8 @@ pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
     let parts = collect {
       for property in properties {
         var text = property.key
-        if property.target != .NamePattern(property.key) { text += ": " + pattern_code(property.target)? }
+        if let key = property.computed { text = "[" + expression_code(key)? + "]" }
+        if property.renamed or property.target != .NamePattern(text) { text += ": " + pattern_code(property.target)? }
         if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
         yield text
       }
@@ -838,7 +639,8 @@ pure function_code_value(function: model.FunctionValue) -> Result[Str, Failure] 
   if let .ArrowBlock(suite) = function.body {
     let block = block_code(suite)?
     return Ok(prefix + f"{function.name}({parameters}) " + block) when function.form == .MethodForm
-    let head = if function.name == "" { "function" } else { f"function {function.name}" }
+    let keyword = if function.generator { "function*" } else { "function" }
+    let head = if function.name == "" { keyword } else { f"{keyword} {function.name}" }
     return Ok(prefix + head + f"({parameters}) " + block)
   }
   Err(Unsupported)
@@ -850,6 +652,12 @@ pure method_tail(function: model.FunctionValue) -> Result[Str, Failure] {
   Err(Unsupported)
 }
 
+pure decorator_code(decorators: List[model.ValueExpression]) -> Result[Str, Failure] {
+  var code = ""
+  for decorator in decorators { code += "@" + expression_code(decorator)? + " " }
+  Ok(code)
+}
+
 pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
   var label = ""
   if let .WrittenName(text) = element.name {
@@ -857,12 +665,19 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
   } else if let .ComputedName(key) = element.name {
     label = "[" + expression_code(key)? + "]"
   }
-  let prefix = if element.static { "static " } else { "" }
+  let prefix = decorator_code(element.decorators)? + (if element.static { "static " } else { "" })
+  return Ok("; ") when element.kind == .EmptyMember
+  if let .StaticBlock(suite) = element.kind { return Ok("static " + block_code(suite)? + " ") }
+  if let .AccessorField(initial) = element.kind {
+    let head = prefix + "accessor " + label
+    if let value = initial { return Ok(head + " = " + expression_code(value)? + "; ") }
+    return Ok(head + "; ")
+  }
   if let .InitializedField(initial) = element.kind {
     if let value = initial { return Ok(prefix + label + " = " + expression_code(value)? + "; ") }
     return Ok(prefix + label + "; ")
   }
-  if let .InstanceMethod(function) = element.kind { return Ok(prefix + (if function.asynchronous { "async " } else { "" }) + label + method_tail(function)? + " ") }
+  if let .InstanceMethod(function) = element.kind { return Ok(prefix + method_prefix(function) + label + method_tail(function)? + " ") }
   if let .GetAccessor(function) = element.kind { return Ok(prefix + "get " + label + method_tail(function)? + " ") }
   if let .SetAccessor(function) = element.kind { return Ok(prefix + "set " + label + method_tail(function)? + " ") }
   if let .ConstructorBody(function) = element.kind { return Ok("constructor" + method_tail(function)? + " ") }
@@ -870,8 +685,15 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
 }
 
 pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str, Failure] {
-  var code = if declaration.default_export { "export default class" } else if declaration.exported { "export class" } else { "class" }
-  if name != "" { code += " " + name }
+  let decorated = decorator_code(declaration.decorators)?
+  let exported = if declaration.default_export { "export default " } else if declaration.exported { "export " } else { "" }
+  var code = (if declaration.exported_first { exported + decorated } else { decorated + exported }) + "class"
+  let members_decorated = ![element for element in declaration.elements if !element.decorators.is_empty()].is_empty()
+  if name != "" {
+    code += " " + name
+  } else if declaration.default_export and declaration.decorators.is_empty() and members_decorated {
+    code += " default_1"
+  }
   if let base = declaration.base { code += " extends " + expression_code(base)? }
   code += " { "
   for element in declaration.elements { code += element_code(element)? }
@@ -884,10 +706,21 @@ pure block_code(suite: model.Suite) -> Result[Str, Failure] {
   Ok("{ " + code + "}")
 }
 
+pure called_function(value: model.ValueExpression) -> model.ValueExpression {
+  if let .AsExpression(inner, _) = value { return called_function(inner) }
+  if let .NonNull(inner) = value { return called_function(inner) }
+  if let .Apply(.FunctionExpression(function), arguments) = value { return .Apply(.ParenthesizedValue(.FunctionExpression(function)), arguments) }
+  value
+}
+
 pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
   var code = ""
   for statement in body {
-    continue when statement is .LocalType(_, _) or statement is .LocalInterface(_, _)
+    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_)
+    if statement == .Debugger {
+      code += "debugger; "
+      continue
+    }
     if let .Declaration(binding, declarators) = statement {
       code += declaration_code(binding, declarators)? + "; "
       continue
@@ -975,9 +808,10 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       code += "return " + expression_code(value)? + "; "
     } else if let .ThrowValue(value) = statement {
       code += "throw " + expression_code(value)? + "; "
-    } else if let .Evaluate(value) = statement {
+    } else if let .Evaluate(written) = statement {
+      let value = called_function(written)
       let text = expression_code(value)?
-      code += (if text.starts_with("{") or text.starts_with("function(") or text.starts_with("function ") or text.starts_with("class ") { "(" + text + ")" } else { text }) + "; "
+      code += (if text.starts_with("{") or text.starts_with("function(") or text.starts_with("async function") or text.starts_with("function*") or text.starts_with("function ") or text.starts_with("class ") { "(" + text + ")" } else { text }) + "; "
     } else if let .Switch(subject, contents) = statement {
       code += "switch (" + expression_code(subject)? + ") " + block_code(model.inline(contents))? + " "
     } else if let .Case(test) = statement {
@@ -991,7 +825,7 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
     } else if let .ContinueTo(label) = statement {
       code += f"continue {label}; "
     } else if let .Labeled(label, labeled) = statement {
-      code += f"{label}: " + (if labeled.is_empty() { "; " } else { statements_code(labeled)? })
+      code += f"{label}: " + (if statements_code(labeled)? == "" { "; " } else { statements_code(labeled)? })
     } else {
       return Err(Unsupported)
     }
@@ -1038,24 +872,9 @@ pure line_breaks(code: Str) -> Int {
   code.split("\n").len() + code.split("\u{2028}").len() + code.split("\u{2029}").len() - 3
 }
 
-pure word_at(text: Str, at: Int, word: List[Int]) -> Bool {
-  var offset = 0
-  for byte in word {
-    return false when text.byte_at(at + offset) != byte
-    offset += 1
-  }
-  true
-}
-
-## A file is a module when it has an import or an export statement, and otherwise a script.
+## A file is a module when it has an import or an export statement or is an .mts file, and otherwise a script.
 export pure has_module_syntax(file: model.Parsed) -> Bool {
-  let text = file.source.text
-  for stmt in file.statements {
-    let next = text.byte_at(stmt.span.start + 6) ?? -1
-    return true when word_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116]) and !identifier_byte(next)
-    return true when word_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116]) and next not in [40, 46] and !identifier_byte(next)
-  }
-  false
+  file.source.name.ends_with(".mts") or model.has_module_syntax(file.source.text, file.statements)
 }
 
 pure leads_with_strict(statements: List[model.Statement]) -> Result[Bool, Failure] {
@@ -1073,15 +892,11 @@ pure leads_with_strict(statements: List[model.Statement]) -> Result[Bool, Failur
   Ok(false)
 }
 
-pure identifier_byte(byte: Int) -> Bool {
-  byte >= 128 or (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte in [36, 95]
-}
-
 pure type_names(statements: List[model.Statement]) -> List[Str] {
   collect {
     for stmt in statements {
       let kind = stmt.kind
-      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) {
+      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) or kind is .ModuleStatement(_, .Erased(_, _)) {
         yield stmt.name
       }
     }
@@ -1105,7 +920,7 @@ pure clause_kind(kind: model.Kind) -> Bool {
 }
 
 pure binding_text(stmt: model.Statement) -> Str {
-  if stmt.value != "" and stmt.value != stmt.name { f"{stmt.value} as {stmt.name}" } else { stmt.name }
+  if stmt.value != "" and (stmt.value != stmt.name or stmt.kind is .Import(_)) { f"{stmt.value} as {stmt.name}" } else { stmt.name }
 }
 
 pure named_list(names: List[Str], trailing: Bool) -> Str {
@@ -1132,6 +947,7 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
   let written = if outer { slots.outside[head.specifier] } else { emitted_specifier(head.specifier, head.attributes, slots.rewrite) }
   let target = " from " + quote + written + quote + head.attributes + ";"
   if hoist != .Whole {
+    return Err(Unsupported) when head.phase != ""
     return Ok("") when head.kind == .LocalExport
     if local_specifier(head.specifier) and !outer {
       return Err(Unsupported) when head.attributes != ""
@@ -1157,7 +973,8 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
     return Err(Unsupported) when [stmt for stmt in real if !(stmt.kind is .Import(_))] != []
     return Ok("")
   }
-  let live = [stmt for stmt in real if !uses.complete or stmt.name in uses.names]
+  let live = [stmt for stmt in real if (!uses.complete or stmt.name in uses.names) and (imports.get(stmt.name) ?? true)]
+  return Err(Unsupported) when [stmt for stmt in live if stmt.name in locals] != []
   let names = [binding_text(stmt) for stmt in live if stmt.kind is .Import(_)]
   let namespaces = [stmt.name for stmt in live if stmt.kind == .NamespaceImport]
   let parts = collect {
@@ -1168,12 +985,12 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
     yield named_list(names, head.trailing) when namespaces.is_empty() and !names.is_empty()
   }
   return Ok("") when parts.is_empty()
-  Ok("import " + parts.join(", ") + target)
+  Ok("import " + (if head.phase == "" { "" } else { head.phase + " " }) + parts.join(", ") + target)
 }
 
-## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax. The imports map holds what the project proves about an imported name or, as "export " and the exported name, a re-export from another module: a value (true) is kept and a type (false) is dropped with its import. A name without a proof still fails a re-export of an import closed.
-export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}, rewrite: Bool = false) -> Result[Output, Failure] {
-  let emitted = emit_lines(file, linked, imports, .Whole, Slots("", {}, rewrite))?
+## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax.
+export pure emit(file: model.Parsed, linked: Bool, bindings: lowering.Bindings = lowering.Bindings(), rewrite: Bool = false) -> Result[Output, Failure] {
+  let emitted = emit_lines(file, linked, bindings, .Whole, Slots("", {}, rewrite))?
   Ok(Output(code: emitted.lines.join("\n"), mappings: emitted.segments.join(";")))
 }
 
@@ -1187,35 +1004,60 @@ export pure anonymous_definition(expression: model.ValueExpression) -> Bool {
 }
 
 ## The statements of a module for a bundle, in source order: an import of a package or of a file in slots.outside stays a line of its own, and an export of the entry stays as written. In another module a default export is named, or its expression is bound to slots.default_name, and an import of a name that the bundle binds is dropped.
-export pure emit_hoisted(file: model.Parsed, imports: Map[Bool], entry: Bool, slots: Slots) -> Result[List[Str], Failure] {
-  Ok(emit_lines(file, false, imports, if entry { .Entry } else { .Member }, slots)?.lines)
+export pure emit_hoisted(file: model.Parsed, bindings: lowering.Bindings, entry: Bool, slots: Slots) -> Result[List[Str], Failure] {
+  Ok(emit_lines(file, false, bindings, if entry { .Entry } else { .Member }, slots)?.lines)
 }
 
-pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoist, slots: Slots) -> Result[Lines, Failure] {
+pure enum_reads(statements: List[model.Statement]) -> List[Str] {
+  collect {
+    for stmt in statements {
+      if let .ModuleStatement(_, .EnumDeclaration(_, members, false)) = stmt.kind {
+        let own = [member.key for member in members]
+        for member in members {
+          if let initial = member.initializer {
+            continue when initial is .PropertyAccess(.ReadName(_), _)
+            yield @[name for name in names.expression_names(initial) if name not in own]
+          }
+        }
+      }
+    }
+  }
+}
+
+pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings, hoist: Hoist, slots: Slots) -> Result[Lines, Failure] {
   var lines = []
   var segments = []
   var previous = locations.origin
   var mapped_line = 0
   var mapped_column = 0
-  return Err(ParseErrors) when ! file.diagnostics.is_empty()
-  return Err(Unsupported) when file.escaped_names and !file.source.name.ends_with(".d.ts")
-  return Err(Unsupported) when [stmt for stmt in file.statements if stmt.kind == .AmbientGlobal] != [] and !has_module_syntax(file)
+  return Err(ParseErrors) when ! source.diagnostics.is_empty()
+  let scope = lowering.module_scope(source.statements)
+  let imports = bindings.values
+  guard let lowered = lowering.lower(source.statements, source.source.text, bindings) else { return Err(Unsupported) }
+  var file = source
+  file.statements = lowered
+  return Err(Unsupported) when file.escaped_keywords and !model.declaration_file(file.source.name)
   var overload = null
   var module_seen = false
-  let locals = value_names(file.statements)
+  let locals = value_names(file.statements) + [stmt.name for stmt in file.statements if model.ambient_value(stmt.kind)]
   let shadowed = [stmt.name for stmt in file.statements if model.ambient_declaration(stmt.kind)]
-  let types = [name for name in type_names(file.statements) if name not in shadowed]
+  let imported = [stmt.name for stmt in file.statements if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport]
+  let types = [name for name in type_names(file.statements) if name not in shadowed and name not in imported]
   let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports)]
-  let uses = function_references(live, linked)?
+  var uses = function_references(live, linked)?
+  for name in enum_reads(source.statements) { uses.names = uses.names.add(name) when name in imported and name not in bindings.erased }
+  let constant = [stmt.name for stmt in source.statements if stmt.kind is .ModuleStatement(_, .EnumDeclaration(_, _, true))] + bindings.erased
+  return Err(Unsupported) when [name for name in constant if name in uses.names] != []
   return Err(Unsupported) when linked and uses.decided
+  return Err(Unsupported) when "import.meta" in uses.names and !has_module_syntax(file)
   return Err(Unsupported) when hoist != .Whole and file.source.text.starts_with("#!")
-  if !linked and !file.source.name.ends_with(".d.ts") {
+  if !linked and !model.declaration_file(file.source.name) {
     if file.source.text.starts_with("#!") {
       lines += [file.source.text.split("\n")[0].replace("\r", with: "")]
       segments += ["AAAA"]
     }
     let script = !has_module_syntax(file)
-    return Err(Unsupported) when script and "await" in file.source.text
+    return Err(Unsupported) when !script and file.source.name.ends_with(".cts")
     let leads = leads_with_strict(file.statements)?
     if script and !leads and hoist == .Whole {
       lines += ["\"use strict\";"]
@@ -1227,7 +1069,12 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
     continue when position < consumed
     let stmt = file.statements[position]
     if overload != null {
-      return Err(Unsupported) when stmt.name != overload or !(stmt.kind is .Overload(_) or stmt.kind is .Implementation(_))
+      if let .ModuleStatement(_, inner) = stmt.kind {
+        return Err(Unsupported) when stmt.name != overload or !(inner is .LocalFunction(_))
+        overload = null
+      } else {
+        return Err(Unsupported) when stmt.name != overload or !(stmt.kind is .Overload(_) or stmt.kind is .Implementation(_))
+      }
     }
     if stmt.kind is .Overload(_) {
       overload = stmt.name
@@ -1244,9 +1091,9 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
     }
     continue when stmt.kind is .Declare(_)
     continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_)
-    continue when stmt.kind is .AmbientInterface(_) and !file.source.name.ends_with(".d.ts")
-    continue when stmt.kind is .Ambient(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind == .AmbientGlobal
-    continue when stmt.kind is .TypeAlias(_) and !file.source.name.ends_with(".d.ts")
+    continue when stmt.kind is .AmbientInterface(_) and !model.declaration_file(file.source.name)
+    continue when stmt.kind is .Ambient(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind is .AmbientTyped(_, _, _) or (stmt.kind is .AmbientNamespace(_) and !model.declaration_file(file.source.name))
+    continue when stmt.kind is .TypeAlias(_) and !model.declaration_file(file.source.name)
     let {name, value, specifier: spec, ..} = stmt
     var code = ""
     if clause_kind(stmt.kind) {
@@ -1265,8 +1112,23 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
       code = class_code(name, declaration)?
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
       return Err(Unsupported) when linked
-      let body = statements_code([statement])?
-      code = (if exported { "export " } else { "" }) + (if body.ends_with(" ") { body.byte_slice(0, body.byte_len() - 1) } else { body })
+      continue when statement is .OverloadSignature(_) or statement is .Erased(_, _)
+      let prefix = if exported { "export " } else { "" }
+      if let .EntityImport(own, path) = statement {
+        let used = !uses.complete or own in uses.names
+        let real = lowering.entity_value(path, [scope])
+        let kept = (used or exported or !has_module_syntax(file)) and (real ?? true)
+        return Err(Unsupported) when real == null and !used
+        return Err(Unsupported) when !kept and path[0] in imported
+        continue unless kept
+        code = prefix + f"var {own} = " + path.join(".") + ";"
+      } else {
+        let body = statements_code([statement])?
+        code = prefix + (if body.ends_with(" ") { body.byte_slice(0, body.byte_len() - 1) } else { body })
+      }
+    } else if let .DefaultFunction(function) = stmt.kind {
+      return Err(Unsupported) when linked
+      code = "export default " + function_code_value(function)?
     } else if let .ExportDefault(expression) = stmt.kind {
       return Err(Unsupported) when linked
       if let .ReadName(local) = expression { return Err(Unsupported) when local not in locals and !(imports.get(local) ?? false) }
@@ -1286,7 +1148,7 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
       return Err(Unsupported) when linked
       code = "export " + setter_code(name, setter)
     } else if let .Invoke(argument) = stmt.kind {
-      return Err(Unsupported) when linked or file.source.name.ends_with(".d.ts")
+      return Err(Unsupported) when linked or model.declaration_file(file.source.name)
       code = invocation(name, argument)
     } else if let .ExportProcedure(statements) = stmt.kind {
       return Err(Unsupported) when linked
@@ -1323,6 +1185,9 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
       return Err(Unsupported)
     }
 
+    if let .ClassDeclared(declaration) = stmt.kind {
+      return Err(Unsupported) when hoist != .Whole and !declaration.decorators.is_empty()
+    }
     if hoist == .Member and !clause_kind(stmt.kind) {
       if code.starts_with("export default ") {
         return Err(Unsupported) when stmt.name == ""
@@ -1334,6 +1199,9 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
     guard let point = locations.locate(file.source.text, stmt.span, previous) else { return Err(InvalidSpan) }
     lines += [code]
     if code.starts_with("import ") or code.starts_with("export ") { module_seen = true }
+    if let .ClassDeclared(declaration) = stmt.kind {
+      if declaration.exported { module_seen = true }
+    }
     segments += ["AA" + vlq(point.line - mapped_line) + vlq(point.column - mapped_column)]
     previous = point
     mapped_line = point.line
@@ -1353,7 +1221,7 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
   }
 
   return Err(Unsupported) when overload != null
-  if hoist == .Whole and !linked and !file.source.name.ends_with(".d.ts") and !module_seen and has_module_syntax(file) {
+  if hoist == .Whole and !linked and !model.declaration_file(file.source.name) and !module_seen and has_module_syntax(file) {
     let text = file.source.text
     guard let point = locations.locate(text, model.Span(start: text.byte_len(), end: text.byte_len()), previous) else { return Err(InvalidSpan) }
     lines += ["export {};"]

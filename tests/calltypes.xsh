@@ -174,17 +174,9 @@ var wide = "export const xs = ["
 for index in range(400) { wide += f"a{index} < b{index}, " }
 assert emitted(wide + "];").starts_with("export const xs = [a0 < b0, ")
 
-## Forms whose type arguments or call XTS does not parse yet stay Unsupported rather than printing a guess.
-for source in [
-  "export const x = a<number>`x`;",
-  "export const x = f<-1>(1);",
-  "export const x = f<1n>(1);",
-  "export const x = a < b! > (c);",
-  "export const x = f<import('m').T>(1);",
-] {
-  assert first_error(source).category == .Unsupported, source
-  assert emitted(source) == "emit error", source
-}
+## A postfix assertion on a type argument is reported where tsc reports it.
+let postfix = first_error("export const x = a < b! > (c);")
+assert postfix.code == "TS17019" and postfix.span.start == 21
 
 ## Checking, linking and bundling report Unsupported for a call with type arguments and emit nothing.
 let config = p"tests/project/tsconfig.json".read_text()?

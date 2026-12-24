@@ -111,6 +111,7 @@ for row in [
   Rejection(source: "declare global { var a: ; }\nexport {};\n", code: "TS1110", column: 25),
   Rejection(source: "declare global { function f(; }\nexport {};\n", code: "TS1138", column: 29),
   Rejection(source: "declare global { type T = ; }\nexport {};\n", code: "TS1110", column: 27),
+  Rejection(source: "declare global { var a: number;\nexport {};\n", code: "TS1005", column: 44),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -132,7 +133,7 @@ for row in [
   assert emitted(row.source) == "emit error", row.source
 }
 
-## Forms this slice cannot decide stay Unsupported: untyped, destructured and multiple declarators, initializers, `assert` clauses, attribute values that are not plain strings, attribute lists that span lines or hold a comment (tsc keeps their layout and comments), dynamic `import()`, and every redeclaration of an erased name.
+## Forms this slice cannot decide stay Unsupported: `assert` clauses, attribute values that are not plain strings, attribute lists that span lines or hold a comment (tsc keeps their layout and comments), and every redeclaration of an erased name.
 for source in [
   "import d from \"./a.json\" with {\n  type: \"json\",\n};\nexport const x = d;\n",
   "import d from \"./a.json\" with { type: \"json\",\nb: \"c\" };\nexport const x = d;\n",
@@ -146,31 +147,10 @@ for source in [
   "import data from \"./a.json\" with { type: 1 };\nexport const x = data;\n",
   "import data from \"./a.json\" with { type: \"json\" + \"\" };\nexport const x = data;\n",
   "import data from \"./a.json\" with { type: `json` };\nexport const x = data;\n",
-  "import(\"./a.json\", { with: { type: \"json\" } });\nexport {};\n",
-  "declare global { interface }\nexport {};\n",
-  "declare global { var a: number;\nexport {};\n",
-  "declare const x: number = 1;\nexport {};\n",
-  "declare let x: number = 1;\nexport {};\n",
-  "declare function f() {}\nexport {};\n",
-  "function f() { declare const x: number; }\nexport {};\n",
-  "function f() { declare global { } }\nexport {};\n",
   "declare export const x: number;\n",
   "export default declare const x: number;\n",
   "declare using x: number;\nexport {};\n",
-  "declare global { global { } }\nexport {};\n",
-  "declare global { class C {} }\nexport {};\n",
-  "declare global { namespace N {} }\nexport {};\n",
-  "declare global { export const a: number; }\nexport {};\n",
-  "declare global { declare var a: number; }\nexport {};\n",
-  "declare global { let x: number, y: string; }\nexport {};\n",
-  "declare global { interface I { a: number } export {} }\nexport {};\n",
   "declare\nglobal { var a: number; }\nexport {};\n",
-  "declare let x;\nexport {};\n",
-  "declare var a, b;\nexport {};\n",
-  "declare let x: number, y: string;\nexport {};\n",
-  "declare const [a]: number[];\nexport {};\n",
-  "declare const x = 1;\nexport {};\n",
-  "declare global { var a: number; };\nexport {};\n",
   "declare let x: number;\nlet x = 1;\nexport { x };\n",
   "declare let x: number;\nexport let x = 1;\n",
   "declare const x: number;\nexport const x = 1;\n",
@@ -187,17 +167,6 @@ for source in [
   "import { x } from \"./a.js\";\ndeclare let x: number;\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
-  assert emitted(source) == "emit error", source
-}
-
-## A global augmentation in a script, and an erased variable that is exported or defaulted, parse but cannot be emitted.
-for source in [
-  "declare let x: number;\nexport default x;\n",
-  "declare let x: number;\nexport { x };\n",
-  "declare global { var a: number; }\n",
-  "declare global { interface I { a: number } }\n",
-] {
-  assert parse(source).diagnostics.is_empty(), source
   assert emitted(source) == "emit error", source
 }
 

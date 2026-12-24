@@ -81,7 +81,7 @@ for row in [
   assert transpiled(row.source) == row.code, row.source
 }
 
-## Accessor shapes, repeated or colliding keys, class forms and generator or asserted function expressions that tsc accepts or reports under other codes fail closed rather than emit.
+## Accessor shapes, repeated or colliding keys, class forms and asserted function expressions that tsc accepts or reports under other codes fail closed rather than emit.
 for source in [
   "const o = { get a() { return 1; }, get a() { return 2; } };\nexport {};\n",
   "const o = { get a() { return 1; }, a: 1 };\nexport {};\n",
@@ -101,14 +101,9 @@ for source in [
   "class C { '\\u0063onstructor'() {} }\nexport {};\n",
   "class C { static \"constructor\"() {} }\nexport {};\n",
   "class C { static constructor() {} }\nexport {};\n",
-  "function f() { class C { #p = 1; } }\nexport {};\n",
-  "function f() { class C { static { } } }\nexport {};\n",
-  "function f() { abstract class C {} }\nexport {};\n",
   "const x = (class {} as any).x;\nexport {};\n",
-  "(function* () {});\nexport {};\n",
   "(function* () {} as any)();\nexport {};\n",
   "(async function () {} as any)();\nexport {};\n",
-  "function f() { function* g() {} }\nexport {};\n",
 ] {
   assert parse(source).diagnostics.is_empty() == false or emitted(source) == "emit error", source
 }

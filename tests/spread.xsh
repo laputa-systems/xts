@@ -144,19 +144,6 @@ for row in [
   assert failure.code == row.code and failure.category == want and failure.span.start == row.column - 1, row.source
 }
 
-## A hole between elements is valid TypeScript that XTS does not parse yet.
-type Unsupported = {source: Str, start: Int}
-for form in [
-  Unsupported("return [1, , 2]", 33),
-  Unsupported("return [...a, , b]", 36),
-  Unsupported("return [...a satisfies any]", 35),
-  Unsupported("return g(...a satisfies any)", 36),
-  Unsupported("return { ...a satisfies any }", 36),
-] {
-  let failure = first_error(shell(form.source))
-  assert failure.span.start == form.start and failure.category == .Unsupported, form.source
-}
-
 ## A spread operand counts as a use of the names it reads, so their imports are kept.
 type Kept = {source: Str, kept: List[Str]}
 for row in [

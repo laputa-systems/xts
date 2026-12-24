@@ -197,16 +197,11 @@ for row in [
   assert emitted(row.source) == "emit error", row.source
 }
 
-## Forms this slice cannot decide stay Unsupported: tagged templates and private names as callees.
+## Forms this slice cannot decide stay Unsupported.
 for source in [
-  "new a`x`;\nexport {};\n",
   "new .a;\nexport {};\n",
   "new (;\nexport {};\n",
   "new a(;\nexport {};\n",
-  "new a.#p();\nexport {};\n",
-  "new this.#x();\nexport {};\n",
-  "new a.b satisfies T;\nexport {};\n",
-  "x = new a.b satisfies T;\nexport {};\n",
   "x = new a<T>...b;\nexport {};\n",
   "const o = { e: () = > 1 };\nexport {};\n",
   "const o = { e: ()\n=> 1 };\nexport {};\n",

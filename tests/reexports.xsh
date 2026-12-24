@@ -8,21 +8,14 @@ let nested: Map[Str] = {"main.ts": "import {a} from \"./sub/A.ts\";\nexport {a};
 let suffixed: Map[Str] = {"main.ts": "import {I} from \"./M.js\";\nexport {I};", "M.ts": shapes}
 let bare: Map[Str] = {"main.ts": "import {I} from \"./M\";\nexport {I};", "M.ts": shapes}
 let outside: Map[Str] = {"main.ts": "import {I} from \"../M.ts\";\nexport {I};", "M.ts": shapes}
+const index: Map[Str] = {"main.ts": "export { T } from \"./m\";", "m/index.ts": "export interface T {}"}
+let absent: Map[Str] = {"main.ts": "import {a} from \"./M.ts\";\nexport {a};", "M.ts": "export const b = 1;"}
 let unresolved: List[Map[Str]] = [
   {"main.ts": "import {a} from \"./Missing.ts\";\nexport {a};"},
   {"main.ts": "import {a} from \"./A.ts\";\nexport {a};", "A.ts": "import {a as b} from \"./B.ts\";\nexport {b as a};", "B.ts": "import {a as b} from \"./A.ts\";\nexport {b as a};"},
-  {"main.ts": "import * as ns from \"./M.ts\";\nexport {ns};", "M.ts": "export const a = 1;"},
-  {"main.ts": "import {a} from \"./M.ts\";\nexport {a};", "M.ts": "export enum a { X }"},
-  {"main.ts": "import {a} from \"./M.ts\";\nexport {a};", "M.ts": "export const b = 1;"},
   {"main.ts": "import {a} from \"./R.ts\";\nexport {a};", "R.ts": "export * from \"./Missing.ts\";"},
-  {"main.ts": "declare const Q: number;\ninterface Q {}\nexport { Q };"},
-  {"main.ts": "declare let Q: number;\ntype Q = number;\nexport default Q;"},
-  {"main.ts": "declare function Q(): void;\ninterface Q {}\nexport { Q };"},
-  {"main.ts": "declare class Q {}\ninterface Q {}\nexport { Q };"},
-  {"main.ts": "export { X } from \"./m.ts\";", "m.ts": "export interface X {}\nexport declare function X(): void;"},
   {"main.ts": "export { T } from \"./m.ts\";", "m/index.ts": "export interface T {}"},
   {"main.ts": "export { T } from \"./nowhere.ts\";"},
-  {"main.ts": "export { T } from \"./m\";", "m/index.ts": "export interface T {}"},
   {"main.ts": "export { T } from \"./m.ts\";", "m.d.ts": "export interface T {}"},
   {"main.ts": "export { Opt } from \"./Gone.ts\";\nexport const k = 1;"},
 ]
@@ -40,6 +33,10 @@ pure emitted(text: Str) -> Str {
 type Printed = {source: Str, code: Str}
 for row in [
   Printed(source: "interface Q { a: number }\nexport default Q;", code: "export {};"),
+  Printed(source: "declare class Q {}\ninterface Q {}\nexport { Q };", code: "export { Q };"),
+  Printed(source: "declare function Q(): void;\ninterface Q {}\nexport { Q };", code: "export { Q };"),
+  Printed(source: "declare let Q: number;\ntype Q = number;\nexport default Q;", code: "export default Q;"),
+  Printed(source: "declare const Q: number;\ninterface Q {}\nexport { Q };", code: "export { Q };"),
   Printed(source: "interface Q { a: number }\nexport { Q };", code: "export {};"),
   Printed(source: "interface Q { a: number }\nexport { Q as W };\nexport const k = 1;", code: "export const k = 1;"),
   Printed(source: "type Q = number;\nexport { Q };", code: "export {};"),
@@ -70,6 +67,8 @@ for row in [
   Case({"main.ts": "import {I} from \"./M.ts\";\nexport {I};", "M.ts": shapes}, "export {};"),
   Case({"main.ts": "import {I, Opt} from \"./M.ts\";\nexport {I, Opt};", "M.ts": shapes}, "export {};"),
   Case({"main.ts": "import {I as J} from \"./M.ts\";\nexport {J as K};", "M.ts": shapes}, "export {};"),
+  Case({"main.ts": "import * as ns from \"./M.ts\";\nexport {ns};", "M.ts": "export const a = 1;"}, "import * as ns from \"./M.ts\";\nexport { ns };"),
+  Case({"main.ts": "import { A } from \"./M.ts\";\nA;\nexport {};", "M.ts": "export type * from \"./N.ts\";", "N.ts": "export class A {}"}, "A;\nexport {};"),
   Case({"main.ts": "import {v} from \"./M.ts\";\nexport {v};", "M.ts": shapes}, "import { v } from \"./M.ts\";\nexport { v };"),
   Case({"main.ts": "import {v as w} from \"./M.ts\";\nexport {w as default};", "M.ts": shapes}, "import { v as w } from \"./M.ts\";\nexport { w as default };"),
   Case({"main.ts": "import M, {I} from \"./M.ts\";\nexport {M, I};", "M.ts": shapes}, "import M from \"./M.ts\";\nexport { M };"),
@@ -94,6 +93,8 @@ for row in [
   Case({"main.ts": "export { I } from \"./M.ts\";", "M.ts": shapes}, "export {};"),
   Case({"main.ts": "export { I as J, v } from \"./M.ts\";", "M.ts": shapes}, "export { v } from \"./M.ts\";"),
   Case({"main.ts": "export { v } from \"./M.ts\";", "M.ts": shapes}, "export { v } from \"./M.ts\";"),
+  Case({"main.ts": "import { a } from \"./M.ts\";\nexport { a };", "M.ts": "export enum a { X }"}, "import { a } from \"./M.ts\";\nexport { a };"),
+  Case({"main.ts": "export { X } from \"./m.ts\";", "m.ts": "export interface X {}\nexport declare function X(): void;"}, "export { X } from \"./m.ts\";"),
   Case({"main.ts": "export { default } from \"./M.ts\";", "M.ts": shapes}, "export { default } from \"./M.ts\";"),
   Case({"main.ts": "export { default } from \"./M.ts\";", "M.ts": "export default interface Z {}"}, "export {};"),
   Case({"main.ts": "export { default as Z } from \"./M.ts\";\nexport const k = 1;", "M.ts": "export default interface Z {}"}, "export const k = 1;"),
@@ -130,13 +131,17 @@ for row in [
   assert main == row.code, row.files["main.ts"]
 }
 
-## A specifier is followed in a subdirectory, with a .js suffix or without a suffix, and one outside the project is not followed.
+## A name its module does not export stays an export, as tsc reports the name and still emits it.
+assert program.compile(absent, .Emit).artifacts[0].output.code == "import { a } from \"./M.ts\";\nexport { a };"
+
+## A specifier is followed in a subdirectory, with a .js suffix, without a suffix or as a directory index, and one outside the project is not followed.
 assert program.compile(nested, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(suffixed, .Emit).artifacts[0].output.code == "export {};"
+assert program.compile(index, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(bare, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(outside, .Emit).diagnostics[0].category == .Unsupported
 
-## A name the sources do not decide fails closed: an unresolved module, a cycle, a namespace import, an enum, a name no source exports, an `export *` in a module that cannot be followed, an ambient declaration that a type of the same name merges with (in the file or in the module it re-exports from), and a re-export from a module that is missing, is a directory index or a declaration file, or is reached by an extensionless specifier of one.
+## A name the sources do not decide fails closed: an unresolved module, a cycle, an `export *` in a module that cannot be followed, and a re-export from a module that is missing or is a declaration file.
 for files in unresolved {
   let result = program.compile(files, .Emit)
   assert result.artifacts.is_empty() and result.diagnostics[0].category == .Unsupported, files["main.ts"]

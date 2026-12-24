@@ -158,17 +158,10 @@ assert emitted("import { b } from './x';\nexport function f(a: any) { for (const
 for source in [
   "function f() {}\nfunction f() {}\nexport {};",
   "let a = 1;\nlet a = 2;\nexport {};",
-  "function f(): void;\nfunction f(a?: number) {}\nexport { f };",
-  "const a = 1;;\nexport {};",
-  "function f() {};\nexport {};",
-  "async function* f() {}\nexport {};",
-  "export default async function f() {}",
-  "namespace N {}\nexport {};",
   "export default 1;\nexport default 2;",
   "export { default };",
   "export const a = 1\n[1].forEach(f)",
   "export let n = 1\n[n].forEach(f)",
-  "f(1)\n`t`.x()\nexport {};",
   "let a = [1];\nexport const a = 1;",
   "var a = [1];\nexport const a = 1;",
   "export const a = 1;\nlet a = [1];",
@@ -203,6 +196,8 @@ for source in [
 type Rejection = {source: Str, code: Str, column: Int}
 for row in [
   Rejection(source: "function () {}", code: "TS1003", column: 10),
+  Rejection(source: "import a, from './x';", code: "TS1005", column: 11),
+  Rejection(source: "import a, b from './x';", code: "TS1005", column: 11),
   Rejection(source: "const a;", code: "TS1155", column: 7),
   Rejection(source: "const [a] ;", code: "TS1182", column: 7),
   Rejection(source: "export const arguments = x();", code: "TS1215", column: 14),
@@ -210,6 +205,8 @@ for row in [
   Rejection(source: "function arguments() {}\nexport {};", code: "TS1215", column: 10),
   Rejection(source: "const [eval] = x;\nexport {};", code: "TS1215", column: 8),
   Rejection(source: "export function", code: "TS1003", column: 16),
+  Rejection(source: "let a b;", code: "TS1005", column: 7),
+  Rejection(source: "const a = 1 const b = 2;", code: "TS1005", column: 13),
   Rejection(source: "return 1;", code: "TS1108", column: 1),
   Rejection(source: "export const a = 1;\nreturn;", code: "TS1108", column: 21),
   Rejection(source: "export {};\nif (x) { return 1; }", code: "TS1108", column: 21),
@@ -221,9 +218,9 @@ for source in ["const = 1;", "let eval = 1;", "function arguments() {}"] {
   assert !parse(source).diagnostics.is_empty() and parse(source).statements.is_empty(), source
 }
 for source in [
-  "function f( {}", "export default;", "import a, from './x';", "import * ns from './x';", "import * as from './x';",
-  "const a = ;", "let a b;", "foo(;", "'use strict' 1", "export { a b };", "export { 1 };", "export { a as };",
-  "import a, b from './x';", "import {a}, b from './x';", "export default const a = 1;", "const a = 1 const b = 2;",
+  "function f( {}", "export default;", "import * ns from './x';", "import * as from './x';",
+  "const a = ;", "foo(;", "'use strict' 1", "export { a b };", "export { 1 };", "export { a as };",
+  "import {a}, b from './x';", "export default const a = 1;",
   "if (1) {", "a = 1 +;",
 ] {
   let failure = first_error(source)

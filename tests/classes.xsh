@@ -64,7 +64,7 @@ for row in [
   Print(source: "class A { m(a = 1, { b }: any, ...c: number[]) { } }", code: "\"use strict\";\nclass A { m(a = 1, { b }, ...c) { } }"),
   Print(source: "class A { static() { } get() { } set() { } async() { } readonly = 1; declare = 2; static static() { } }", code: "\"use strict\";\nclass A { static() { } get() { } set() { } async() { } readonly = 1; declare = 2; static static() { } }"),
   Print(source: "class A extends a.b { } class B extends (C) { } class D extends f() { }", code: "\"use strict\";\nclass A extends a.b { }\nclass B extends (C) { }\nclass D extends f() { }"),
-  Print(source: "class A { ;; x = 1;; }", code: "\"use strict\";\nclass A { x = 1; }"),
+  Print(source: "class A { ;; x = 1;; }", code: "\"use strict\";\nclass A { ; ; x = 1; ; }"),
   Print(source: "class A { get\n foo() { return 1 } }", code: "\"use strict\";\nclass A { get foo() { return 1; } }"),
   Print(source: "class A { set\n x(v) { } }", code: "\"use strict\";\nclass A { set x(v) { } }"),
   Print(source: "class A { static\n get\n x() { return 1 } }", code: "\"use strict\";\nclass A { static get x() { return 1; } }"),
@@ -159,14 +159,6 @@ for row in [
   Located(source: "class A { get;\n set\n static\n}", code: "TS1005", line: 4, column: 1),
   Located(source: "class A { get\n x }", code: "TS1005", line: 2, column: 4),
   Located(source: "class A { get\n static\n x() {} }", code: "TS1005", line: 3, column: 2),
-  Located(source: "class A { get x(): number; }", code: "TS1005", line: 1, column: 26),
-  Located(source: "class A { set x(v: number); }", code: "TS1005", line: 1, column: 27),
-  Located(source: "class A { static get x(): number; static set x(v: number); }", code: "TS1005", line: 1, column: 33),
-  Located(source: "class A { get x(): number }", code: "TS1005", line: 1, column: 25),
-  Located(source: "class A { get x() }", code: "TS1005", line: 1, column: 17),
-  Located(source: "class A { get x(): number\n  y = 1 }", code: "TS1005", line: 1, column: 25),
-  Located(source: "class A {\n  get x(): number\n}", code: "TS1005", line: 2, column: 17),
-  Located(source: "class A { get x(): number\n; }", code: "TS1005", line: 2, column: 1),
   Located(source: "class A { get x(): number y }", code: "TS1005", line: 1, column: 27),
   Located(source: "class A { constructor = 1 }", code: "TS1005", line: 1, column: 23),
   Located(source: "class A { static constructor = 1 }", code: "TS1005", line: 1, column: 30),
@@ -178,12 +170,32 @@ for row in [
   Located(source: "class A { \"constructor\" = 1 }", code: "TS18006", line: 1, column: 11),
   Located(source: "class A { 'constructor': number }", code: "TS18006", line: 1, column: 11),
   Located(source: "class A { static 'constructor' = 1 }", code: "TS18006", line: 1, column: 18),
+  Located(source: "class A extends B extends C { }", code: "TS1172", line: 1, column: 19),
+  Located(source: "class A implements B extends C { }", code: "TS1173", line: 1, column: 22),
+  Located(source: "class A extends B, C { }", code: "TS1174", line: 1, column: 20),
 ] {
   let failure = first_error(row.source)
   let want = if row.code in syntax_codes { model.Syntax } else { model.Semantic }
   assert failure.code == row.code and failure.category == want, row.source
   assert failure.span.start == offset(row.source, row.line, row.column), row.source
 }
+
+## An accessor without a body is a checker error at the last character of the accessor, so a later syntax error hides it.
+for row in [
+  Located(source: "class A { get x(): number; }", code: "TS1005", line: 1, column: 26),
+  Located(source: "class A { set x(v: number); }", code: "TS1005", line: 1, column: 27),
+  Located(source: "class A { static get x(): number; static set x(v: number); }", code: "TS1005", line: 1, column: 33),
+  Located(source: "class A { get x(): number }", code: "TS1005", line: 1, column: 25),
+  Located(source: "class A { get x() }", code: "TS1005", line: 1, column: 17),
+  Located(source: "class A { get x(): number\n  y = 1 }", code: "TS1005", line: 1, column: 25),
+  Located(source: "class A {\n  get x(): number\n}", code: "TS1005", line: 2, column: 17),
+  Located(source: "class A { get x(): number\n; }", code: "TS1005", line: 2, column: 1),
+] {
+  let failure = first_error(row.source)
+  assert failure.code == row.code and failure.category == .Semantic, row.source
+  assert failure.span.start == offset(row.source, row.line, row.column), row.source
+}
+assert first_error("class A { get x(): number; } class Z { ) }").code == "TS1068"
 
 ## A missing closing brace is reported where the file ends.
 for source in ["class A {", "class A { x", "class A { m() { }"] {
@@ -198,23 +210,7 @@ assert first_error("class A extends B { constructor() { } } class Z { ) }").code
 ## Constructs XTS does not parse yet stop at the construct, even where tsc accepts them.
 type Unsupported = {source: Str, construct: Str, start: Int, end: Int}
 for form in [
-  Unsupported(source: "class A { #x = 1 }", construct: "private name", start: 10, end: 11),
-  Unsupported(source: "class A { m() { return this.#x } }", construct: "", start: 28, end: 29),
-  Unsupported(source: "class A { async *g() { } }", construct: "generator method", start: 16, end: 17),
-  Unsupported(source: "class A { *g() { } }", construct: "generator method", start: 10, end: 11),
-  Unsupported(source: "abstract class A { }", construct: "", start: 0, end: 8),
-  Unsupported(source: "class A { abstract m(): void }", construct: "abstract class member", start: 10, end: 18),
-  Unsupported(source: "class A { accessor x = 1 }", construct: "accessor field", start: 10, end: 18),
-  Unsupported(source: "class A { static { } }", construct: "static block", start: 10, end: 16),
-  Unsupported(source: "class A { constructor(private x: number) { } }", construct: "parameter property", start: 22, end: 29),
-  Unsupported(source: "class A { constructor(readonly x: number) { } }", construct: "parameter property", start: 22, end: 30),
-  Unsupported(source: "const f = (public {a}) => 1;", construct: "parameter property", start: 11, end: 17),
-  Unsupported(source: "const f = (readonly [a]) => 1;", construct: "parameter property", start: 11, end: 19),
   Unsupported(source: "class A { declare m() { } }", construct: "declare modifier on a method", start: 18, end: 19),
-  Unsupported(source: "class A extends B, C { }", construct: "", start: 17, end: 18),
-  Unsupported(source: "class A implements B extends C { }", construct: "", start: 21, end: 28),
-  Unsupported(source: "class A extends B extends C { }", construct: "", start: 18, end: 25),
-  Unsupported(source: "export default class A { } export default class B { }", construct: "", start: 34, end: 41),
 ] {
   let failure = first_error(form.source)
   let message = if form.construct == "" { "Unsupported syntax" } else { f"Unsupported syntax: {form.construct}" }
@@ -222,9 +218,8 @@ for form in [
   assert failure.span == model.Span(start: form.start, end: form.end), form.source
 }
 
-## A default export names a class once.
+## A default export may leave its class unnamed.
 assert first_error("export default class { }").code == "none"
-assert first_error("export default class A { } export default class B { }").category == .Unsupported
 
 ## A class body counts as a use of the names it reads, so their imports are kept, and a type position or a shadowing parameter does not.
 type Kept = {source: Str, kept: List[Str]}

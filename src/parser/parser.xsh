@@ -1,4 +1,5 @@
 ##! Parse the supported identity program subset.
+use src.core.constants
 use src.core.model
 use src.parser.regexp
 use src.scanner.scanner
@@ -39,20 +40,11 @@ const reserved_words = [
     "void",
     "while",
     "with",
-    "yield",
-    "let",
     "enum",
-    "await",
-    "implements",
-    "interface",
-    "package",
-    "private",
-    "protected",
-    "public",
-    "static",
 ]
 
 const unary_precedence = 12
+const decorator_precedence = 101
 
 const operator_leads = ["+", "-", "*", "/", "%", "<", ">", "&", "|", "^", "=", "!", "~", "?", "+=", "-="]
 
@@ -64,6 +56,10 @@ const chain_asserted = 2
 
 const await_none = 0
 
+const in_script = "script:"
+
+const in_module = "module:"
+
 const await_body = 1
 
 const await_parameters = 2
@@ -71,6 +67,16 @@ const await_parameters = 2
 const await_module = 3
 
 const super_outside = 0
+
+const await_static = 4
+
+const await_script = 5
+
+const yield_none = 0
+
+const yield_body = 1
+
+const yield_parameters = 2
 
 const super_base_member = 1
 
@@ -84,6 +90,8 @@ const super_object_member = 5
 
 const super_key = 6
 
+const super_null_constructor = 7
+
 const type_arguments_none = 0
 
 const type_arguments_found = 1
@@ -96,10 +104,15 @@ const type_prefix_words = ["keyof", "typeof", "readonly", "unique", "infer", "ne
 
 const strict_reserved = ["implements", "interface", "let", "package", "private", "protected", "public", "static", "yield"]
 const object_modifiers = ["public", "private", "protected", "static", "readonly", "abstract", "declare", "override", "accessor", "export"]
+const property_modifiers = ["public", "private", "protected", "override", "readonly"]
+
 const type_modifiers = ["public", "private", "protected", "static", "readonly", "abstract", "async", "declare", "override", "accessor", "in", "out", "export", "default", "const"]
 
 const misplaced_modifiers = ["public", "private", "protected", "static", "abstract", "async", "declare", "override"]
-const member_modifiers = ["public", "private", "protected", "readonly", "static", "override", "declare", "abstract", "accessor", "async", "get", "set"]
+
+const stray_modifiers = ["const", "export", "in", "out"]
+
+const member_modifiers = [@stray_modifiers, "public", "private", "protected", "readonly", "static", "override", "declare", "abstract", "accessor", "async", "get", "set"]
 
 const predefined_types = ["any", "unknown", "never", "void", "null", "undefined", "number", "string", "boolean", "symbol", "bigint", "object"]
 
@@ -143,9 +156,32 @@ pure expect_token(state: scanner.Cursor, expected: Str) -> scanner.Cursor {
   scanner.scan(state)
 }
 
+pure top_level_await(state: scanner.Cursor) -> Int {
+  if state.script { await_script } else { await_module }
+}
+
+pure reserved_use(state: scanner.Cursor, token: scanner.Cursor) -> scanner.Cursor {
+  let text = token.text
+  if text in strict_reserved {
+    return postpone(state, token.start, token.end, "TS1213", f"Identifier expected. '{text}' is a reserved word in strict mode. Class definitions are automatically in strict mode.") when token.class_depth > 0
+    let used = postpone(state, token.start, token.end, in_script + "TS1212", f"Identifier expected. '{text}' is a reserved word in strict mode.")
+    return postpone(used, token.start, token.end, in_module + "TS1214", f"Identifier expected. '{text}' is a reserved word in strict mode. Modules are automatically in strict mode.")
+  }
+  return state unless text == "await"
+  return postpone(state, token.start, token.end, "TS1359", "Identifier expected. 'await' is a reserved word that cannot be used here.") when token.async_context in [await_body, await_parameters]
+  return postpone(state, token.start, token.end, in_module + "TS1262", "Identifier expected. 'await' is a reserved word at the top-level of a module.") when token.async_context == await_module
+  state
+}
+
 pure name_token(state: scanner.Cursor) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
-  return reject(state, false) when state.kind != .Word or ! identifier(state.text)
+  return reject(state, false) when state.kind != .Word or ! identifier(state.text) or (state.text == "await" and state.async_context == await_static)
+  reserved_use(scanner.scan(state), state)
+}
+
+pure string_export_name(state: scanner.Cursor) -> scanner.Cursor {
+  return module_export_name(state) unless state.kind == .Quoted and state.diagnostics.is_empty()
+  return reject(state, false) when "\\" in state.text or state.text.byte_slice(1, state.text.byte_len() - 2) == "default"
   scanner.scan(state)
 }
 
@@ -203,7 +239,7 @@ pure source_interface(state: scanner.Cursor, exported: Bool, name: Str, annotati
       let field = s.text
       if annotation == "" and field in named { s = reject(s, false); break }
       named += [field]
-      s = name_token(s)
+      s = module_export_name(s)
       return ambient_interface(state, exported) when annotation == "" and s.text == "?"
       let target = reference(expect(s, ":"))
       return ambient_interface(state, exported) when annotation == "" and target.cursor.text in ["|", "&"]
@@ -280,7 +316,7 @@ pure ambient_interface(state: scanner.Cursor, exported: Bool) -> ParsedInterface
       }
     }
   }
-  let body = object_members(s, 0)
+  let body = object_members(s, 0, literal: false)
   s = body.cursor
   let elements = body.elements
   if bases.is_empty() {
@@ -293,11 +329,11 @@ pure ambient_interface(state: scanner.Cursor, exported: Bool) -> ParsedInterface
 
 type ObjectMembers = {cursor: scanner.Cursor, elements: List[model.InterfaceMember]}
 
-type ParsedMembers = {cursor: scanner.Cursor, members: List[model.InterfaceMember]}
+type ParsedMembers = {cursor: scanner.Cursor, members: List[model.InterfaceMember], named: model.Span? = null}
 
 type LooseSignature = {cursor: scanner.Cursor, signature: model.Signature, implicit: Bool}
 
-type MemberName = {cursor: scanner.Cursor, name: Str}
+type MemberName = {cursor: scanner.Cursor, name: Str, path: List[Str] = []}
 
 pure exact_word(s: scanner.Cursor) -> Bool {
   s.kind == .Word and s.end - s.start == s.text.byte_len()
@@ -332,15 +368,79 @@ pure object_accessor_ahead(s: scanner.Cursor) -> Bool {
   next.text == "[" or property_name_start(next)
 }
 
-pure accessor_named(keys: List[Str], name: Str) -> Bool {
-  f"get={name}" in keys or f"set={name}" in keys
+pure accessor_grammar(state: scanner.Cursor, name: scanner.Cursor, first: scanner.Cursor, function: model.FunctionValue, getter: Bool) -> scanner.Cursor {
+  return postpone(state, name.start, name.end, "TS1094", "An accessor cannot have type parameters.") unless function.type_parameters.is_empty()
+  let parameters = function.parameters
+  let receiver = !parameters.is_empty() and parameters[0].kind == .ThisParameter
+  let counted = if receiver { parameters.len() - 1 } else { parameters.len() }
+  if getter {
+    return postpone(state, name.start, name.end, "TS1054", "A 'get' accessor cannot have parameters.") when counted != 0
+  } else if counted != 1 and !(receiver and counted == 0) {
+    return postpone(state, name.start, name.end, "TS1049", "A 'set' accessor must have exactly one parameter.")
+  }
+  return postpone(state, first.start, first.end, "TS2784", "'get' and 'set' accessors cannot declare 'this' parameters.") when receiver
+  return state when getter
+  return postpone(state, name.start, name.end, "TS1095", "A 'set' accessor cannot have a return type annotation.") when function.result != null
+  let value = parameters[0]
+  return postpone(state, first.start, first.start + 3, "TS1053", "A 'set' accessor cannot have rest parameter.") when value.kind == .RestParameter
+  if value.kind == .OptionalParameter {
+    let mark = scanner.scan(first)
+    return if mark.text == "?" { postpone(state, mark.start, mark.end, "TS1051", "A 'set' accessor cannot have an optional parameter.") } else { unsupported_construct(first, "optional setter pattern") }
+  }
+  return postpone(state, name.start, name.end, "TS1052", "A 'set' accessor parameter cannot have an initializer.") when value.fallback != null
+  state
 }
 
-pure accessor_shaped(form: model.FunctionForm, function: model.FunctionValue) -> Bool {
-  return false unless function.type_parameters.is_empty()
-  return true unless form == .SetterForm
-  let parameter = function.parameters[0]
-  function.result == null and parameter.kind == .RequiredParameter and parameter.fallback == null
+pure index_signature(state: scanner.Cursor, fixed: Bool, depth: Int) -> ParsedMembers {
+  let opening = state
+  var t = expect(state, "[")
+  if ellipsis_ahead(t) {
+    t = ellipsis(postpone(t, t.start, t.start + 3, "TS1017", "An index signature cannot have a rest parameter."))
+  }
+  let {text: key_name, start: key_start, end: key_end, ..} = t
+  t = name_token(t)
+  if t.text == "?" { t = expect(postpone(t, t.start, t.end, "TS1019", "An index signature parameter cannot have a question mark."), "?") }
+  t = expect(t, ":")
+  let key = signature_type(t, depth + 1)
+  t = key.cursor
+  if t.text == "=" {
+    t = postpone(t, key_start, key_end, "TS1020", "An index signature parameter cannot have an initializer.")
+    t = expression(expect(t, "="), depth: depth + 1).cursor
+  }
+  if t.text == "," {
+    t = postpone(t, key_start, key_end, "TS1096", "An index signature must have exactly one parameter.")
+    while t.text == "," and t.diagnostics.is_empty() {
+      t = expect(name_token(expect(t, ",")), ":")
+      t = signature_type(t, depth + 1).cursor
+    }
+  }
+  t = expect_token(t, "]")
+  if t.text != ":" and t.diagnostics.is_empty() {
+    t = postpone(t, opening.start, t.previous_end, "TS7062", "Index signature, which lacks return-type annotation, implicitly has an 'any' return type.")
+    return ParsedMembers(t, [.TypedIndex(key_name, key.target, .NamedType(["any"], []))])
+  }
+  t = expect(t, ":")
+  let key_error = index_key_error(key.target)
+  if key_error == "TS1337" {
+    t = postpone(t, key_start, key_end, "TS1337", "An index signature parameter type cannot be a literal type or generic type. Consider using a mapped object type instead.")
+  } else if key_error == "TS1268" {
+    t = postpone(t, key_start, key_end, "TS1268", "An index signature parameter type must be 'string', 'number', 'symbol', or a template literal type.")
+  }
+  let value = signature_type(t, depth + 1)
+  var member: model.InterfaceMember = .TypedIndex(key_name, key.target, value.target)
+  if let key_ref = simple_reference(key.target) {
+    if let targets = index_targets(value.target) {
+      member = .IndexMember(model.IndexSignature(name: key_name, key: key_ref, targets:))
+    }
+  }
+  if fixed { member = .ReadonlyMember(member) }
+  ParsedMembers(value.cursor, [member])
+}
+
+pure first_parameter(opening: scanner.Cursor) -> scanner.Cursor {
+  var s = opening
+  while s.text != "(" and s.kind != .End { s = scanner.scan(s) }
+  scanner.scan(s)
 }
 
 pure index_ahead(state: scanner.Cursor) -> Bool {
@@ -369,6 +469,23 @@ pure member_name(state: scanner.Cursor) -> MemberName {
   }
   if s.kind in [scanner.Integer, scanner.Numeric] and exact_number(s.text) { return MemberName(scanner.scan(s), s.text) }
   MemberName(reject(s, false), "")
+}
+
+pure member_key(state: scanner.Cursor) -> MemberName {
+  return member_name(state) unless state.text == "[" and state.kind == .Punctuation
+  var s = expect(state, "[")
+  let quoted = member_name(s)
+  if s.kind != .Word and s.diagnostics.is_empty() and quoted.cursor.text == "]" and quoted.cursor.diagnostics.is_empty() { return MemberName(expect(quoted.cursor, "]"), quoted.name) }
+  let path = collect {
+    yield s.text
+    s = name_token(s)
+    while s.diagnostics.is_empty() and s.text == "." {
+      s = expect(s, ".")
+      yield s.text
+      s = name_token(s)
+    }
+  }
+  MemberName(expect(s, "]"), "", path)
 }
 
 pure loose_signature(state: scanner.Cursor, depth: Int) -> LooseSignature {
@@ -435,20 +552,13 @@ pure index_key_error(key: model.SignatureType) -> Str {
     model.ArrayType(_) => "TS1268"
     model.TupleType(_) => "TS1268"
     model.ReadonlyType(_) => "TS1268"
-    model.FunctionType(_, _) => "TS1268"
-    model.ConstructorType(_, _, _) => "TS1268"
+    model.FunctionType(_, _, _) => "TS1268"
+    model.ConstructorType(_, _, _, _) => "TS1268"
     model.ObjectType(_) => "TS1268"
     model.UnionType(types) => union_key_error(types)
     model.ThisType => "TS1337"
     else => ""
   }
-}
-
-pure accessor_shape(getter: Bool, signature: LooseSignature) -> Bool {
-  let value = signature.signature
-  return false unless value.type_parameters.is_empty()
-  return value.parameters.is_empty() and ! signature.implicit when getter
-  signature.implicit and value.parameters.len() == 1 and value.parameters[0].kind == .RequiredParameter
 }
 
 pure type_member_start(state: scanner.Cursor) -> Bool {
@@ -474,11 +584,13 @@ pure type_member(state: scanner.Cursor, depth: Int) -> ParsedMembers {
   if ! type_member_start(s) { return ParsedMembers(fail_token(s, "TS1131", "Property or signature expected."), []) }
   if s.text in ["(", "<"] {
     let call = loose_signature(s, depth + 1)
-    return ParsedMembers(if call.implicit { reject(call.cursor, false) } else { call.cursor }, [.CallSignature(call.signature)])
+    let ended = if call.implicit { postpone(call.cursor, s.start, call.cursor.previous_end, "TS7020", "Call signature, which lacks return-type annotation, implicitly has an 'any' return type.") } else { call.cursor }
+    return ParsedMembers(ended, [.CallSignature(call.signature)])
   }
   if s.text == "new" and scanner.scan(s).text in ["(", "<"] {
     let construct = loose_signature(expect(s, "new"), depth + 1)
-    return ParsedMembers(if construct.implicit { reject(construct.cursor, false) } else { construct.cursor }, [.ConstructSignature(construct.signature)])
+    let ended = if construct.implicit { postpone(construct.cursor, s.start, construct.cursor.previous_end, "TS7013", "Construct signature, which lacks return-type annotation, implicitly has an 'any' return type.") } else { construct.cursor }
+    return ParsedMembers(ended, [.ConstructSignature(construct.signature)])
   }
   var readonly_at = -1
   var readonly_end = -1
@@ -500,57 +612,34 @@ pure type_member(state: scanner.Cursor, depth: Int) -> ParsedMembers {
   return ParsedMembers(s, []) unless s.diagnostics.is_empty()
   if accessor_ahead(s) {
     let getter = s.text == "get"
-    let named = member_name(scanner.scan(s))
+    let site = scanner.scan(s)
+    let named = member_key(site)
     let signature = loose_signature(named.cursor, depth + 1)
     var t = signature.cursor
-    if readonly_at >= 0 or ! accessor_shape(getter, signature) or t.text == "{" { t = reject(t, false) }
-    return ParsedMembers(t, [.Accessor(named.name, getter, signature.signature)])
-  }
-  if s.text == "[" and index_ahead(s) {
-    var t = expect(s, "[")
-    let {text: key_name, start: key_start, end: key_end, ..} = t
-    t = expect(name_token(t), ":")
-    let key = signature_type(t, depth + 1)
-    t = expect(expect(key.cursor, "]"), ":")
-    let key_error = index_key_error(key.target)
-    if key_error == "TS1337" {
-      t = postpone(t, key_start, key_end, "TS1337", "An index signature parameter type cannot be a literal type or generic type. Consider using a mapped object type instead.")
-    } else if key_error == "TS1268" {
-      t = postpone(t, key_start, key_end, "TS1268", "An index signature parameter type must be 'string', 'number', 'symbol', or a template literal type.")
+    let value = signature.signature
+    let spelling = s.source.text.byte_slice(site.start, named.cursor.previous_end - site.start)
+    if readonly_at >= 0 or !value.type_parameters.is_empty() or (if getter { !value.parameters.is_empty() } else { value.parameters.len() != 1 or value.parameters[0].kind != .RequiredParameter }) { t = reject(t, false) }
+    if !getter and !signature.implicit { t = postpone(t, site.start, named.cursor.previous_end, "TS1095", "A 'set' accessor cannot have a return type annotation.") }
+    if t.text == "{" {
+      let body = function_block(t, depth + 1)
+      t = expect(postpone(body.cursor, t.start, t.end, "TS1183", "An implementation cannot be declared in ambient contexts."), "}")
+    } else if signature.implicit and getter {
+      t = postpone(t, site.start, named.cursor.previous_end, "TS7033", f"Property '{spelling}' implicitly has type 'any', because its get accessor lacks a return type annotation.")
     }
-    let value = signature_type(t, depth + 1)
-    var member: model.InterfaceMember = .TypedIndex(key_name, key.target, value.target)
-    if let key_ref = simple_reference(key.target) {
-      if let targets = index_targets(value.target) {
-        member = .IndexMember(model.IndexSignature(name: key_name, key: key_ref, targets:))
-      }
-    }
-    if readonly_at >= 0 { member = .ReadonlyMember(member) }
-    return ParsedMembers(value.cursor, [member])
+    return ParsedMembers(t, [if named.path.is_empty() { .Accessor(named.name, getter, value) } else { .ComputedMethod(named.path, false, value) }], named: model.Span(start: site.start, end: named.cursor.previous_end))
   }
+  return index_signature(s, readonly_at >= 0, depth) when s.text == "[" and index_ahead(s)
   var path = []
   var name = ""
-  var name_start = s.start
+  let name_start = s.start
   var name_end = s.end
-  var plain = false
-  if s.text == "[" {
-    s = expect(s, "[")
-    path = collect {
-      yield s.text
-      s = name_token(s)
-      while s.diagnostics.is_empty() and s.text == "." {
-        s = expect(s, ".")
-        yield s.text
-        s = name_token(s)
-      }
-    }
-    s = expect(s, "]")
-  } else {
-    let named = member_name(s)
-    name = named.name
-    plain = exact_word(s)
-    s = named.cursor
-  }
+  let key = member_key(s)
+  path = key.path
+  name = key.name
+  s = key.cursor
+  name_end = s.previous_end
+  return ParsedMembers(s, []) unless s.diagnostics.is_empty()
+  let spelling = s.source.text.byte_slice(name_start, name_end - name_start)
   var optional = false
   if s.text == "?" {
     optional = true
@@ -560,13 +649,7 @@ pure type_member(state: scanner.Cursor, depth: Int) -> ParsedMembers {
   if s.text in ["(", "<"] {
     let method = loose_signature(s, depth + 1)
     s = method.cursor
-    if method.implicit {
-      if plain and path.is_empty() {
-        s = postpone(s, name_start, name_end, "TS7010", f"'{name}', which lacks return-type annotation, implicitly has an 'any' return type.")
-      } else {
-        s = reject(s, false)
-      }
-    }
+    if method.implicit { s = postpone(s, name_start, name_end, "TS7010", f"'{spelling}', which lacks return-type annotation, implicitly has an 'any' return type.") }
     if ! path.is_empty() {
       member = .ComputedMethod(path, optional, method.signature)
     } else if optional {
@@ -603,10 +686,8 @@ pure type_member(state: scanner.Cursor, depth: Int) -> ParsedMembers {
           }
         }
       }
-    } else if plain and path.is_empty() {
-      s = postpone(s, name_start, name_end, "TS7008", f"Member '{name}' implicitly has an 'any' type.")
     } else {
-      s = reject(s, false)
+      s = postpone(s, name_start, name_end, "TS7008", f"Member '{spelling}' implicitly has an 'any' type.")
     }
     if ! path.is_empty() {
       member = .ComputedProperty(path, optional, target)
@@ -620,7 +701,7 @@ pure type_member(state: scanner.Cursor, depth: Int) -> ParsedMembers {
     }
   }
   if readonly_at >= 0 { member = .ReadonlyMember(member) }
-  ParsedMembers(s, [member])
+  ParsedMembers(s, [member], named: model.Span(start: name_start, end: name_end))
 }
 
 type MemberClass = {name: Str, kind: Int}
@@ -648,48 +729,61 @@ pure index_key_name(member: model.InterfaceMember) -> Str {
   }
 }
 
-pure duplicate_member(elements: List[model.InterfaceMember]) -> Bool {
-  var seen: Map[List[Int]] = {}
-  var keys = []
-  for element in elements {
+pure duplicate_members(state: scanner.Cursor, elements: List[model.InterfaceMember], spans: List[model.Span]) -> scanner.Cursor {
+  var s = state
+  var kinds: Map[List[Int]] = {}
+  var first: Map[model.Span] = {}
+  var keys: Map[model.Span] = {}
+  for index in range(elements.len()) {
+    let element = elements[index]
+    let span = spans[index]
     let key = index_key_name(element)
     if key != "" {
-      return true when key in keys
-      keys += [key]
+      if key in keys and key != "never" { s = postpone(s, keys[key].start, keys[key].end, "TS2374", f"Duplicate index signature for type '{key}'.") }
+      if key not in keys { keys[key] = span }
     }
     guard let pair = member_class(element) else { continue }
-    let prior = seen.get(pair.name) ?? []
+    let prior = kinds.get(pair.name) ?? []
     let conflict = match pair.kind {
       1 => !prior.is_empty()
       2 => ![kind for kind in prior if kind != 2].is_empty()
       3 => ![kind for kind in prior if kind != 4].is_empty()
       else => ![kind for kind in prior if kind != 3].is_empty()
     }
-    return true when conflict
-    seen[pair.name] = [@prior, pair.kind]
+    if conflict { s = postpone(s, first[pair.name].start, first[pair.name].end, "TS2300", f"Duplicate identifier '{pair.name}'.") }
+    if prior.is_empty() { first[pair.name] = span }
+    kinds[pair.name] = [@prior, pair.kind]
   }
-  false
+  s
 }
 
-pure object_members(state: scanner.Cursor, depth: Int) -> ObjectMembers {
+pure object_members(state: scanner.Cursor, depth: Int, literal = true) -> ObjectMembers {
   var s = expect_token(state, "{")
+  var spans: List[model.Span] = []
   let elements: List[model.InterfaceMember] = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
       if s.kind == .End { s = fail_token(s, "TS1005", "'}' expected."); break }
+      let start = s.start
       let parsed = type_member(s, depth)
-      for member in parsed.members { yield member }
       s = parsed.cursor
+      for member in parsed.members {
+        spans += [parsed.named ?? model.Span(start:, end: s.previous_end)]
+        yield member
+      }
+      if s.text == "=" and s.diagnostics.is_empty() {
+        let initial = scanner.scan(s)
+        let value = expression(initial, depth: depth + 1).cursor
+        s = if literal { postpone(value, initial.start, value.previous_end, "TS1247", "A type literal property cannot have an initializer.") } else { postpone(value, initial.start, value.previous_end, "TS1246", "An interface property cannot have an initializer.") }
+      }
       if s.text in [";", ","] and s.diagnostics.is_empty() {
         s = scanner.scan(s)
-      } else if s.text == "=" {
-        s = reject(s, false)
       } else if s.text != "}" and ! s.newline {
         s = fail_token(s, "TS1005", if s.kind == .End { "'}' expected." } else { "';' expected." })
       }
     }
     if s.kind == .End { s = fail_token(s, "TS1005", "'}' expected.") }
   }
-  ObjectMembers(if duplicate_member(elements) { reject(s, false) } else { s }, elements)
+  ObjectMembers(duplicate_members(s, elements, spans), elements)
 }
 
 type ParsedType = {cursor: scanner.Cursor, target: model.SignatureType}
@@ -734,8 +828,11 @@ pure ellipsis(state: scanner.Cursor) -> scanner.Cursor {
 
 pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   var s = expect(state, "[")
+  var optional_seen = false
+  var rest_seen = false
   let elements = collect {
     while s.diagnostics.is_empty() and s.text != "]" {
+      let start = s.start
       var marker = model.FixedElement
       if s.text == "." {
         marker = .RestElement
@@ -749,8 +846,7 @@ pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
           label = s.text
           s = after
           if optional {
-            if marker == .RestElement { s = reject(s, false); break }
-            marker = .OptionalElement
+            if marker == .RestElement { s = postpone(s, start, s.end, "TS5085", "A tuple member cannot be both optional and rest.") } else { marker = .OptionalElement }
             s = expect(s, "?")
           }
           s = expect(s, ":")
@@ -762,6 +858,16 @@ pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
         marker = .OptionalElement
         s = expect(s, "?")
       }
+      let listed = marker == .RestElement and part.target is .ArrayType(_)
+      if marker == .FixedElement and optional_seen {
+        s = postpone(s, start, s.previous_end, "TS1257", "A required element cannot follow an optional element.")
+      } else if listed and rest_seen {
+        s = postpone(s, start, s.previous_end, "TS1265", "A rest element cannot follow another rest element.")
+      } else if marker == .OptionalElement and rest_seen {
+        s = postpone(s, start, s.previous_end, "TS1266", "An optional element cannot follow a rest element.")
+      }
+      if marker == .OptionalElement { optional_seen = true }
+      if listed { rest_seen = true }
       yield model.TupleElement(label:, marker:, target: part.target)
       break when s.text != ","
       s = expect(s, ",")
@@ -794,9 +900,11 @@ pure type_query(state: scanner.Cursor, depth: Int) -> ParsedType {
   var s = scanner.scan(state)
   while s.text == "." and s.diagnostics.is_empty() {
     s = expect(s, ".")
-    if s.text == "#" { return ParsedType(fail_token(s, "TS18016", "Private identifiers are not allowed outside class bodies."), .ObjectType([])) }
+    let private = s.text == "#" and s.kind == .Punctuation
+    if private and s.class_depth == 0 { return ParsedType(fail_token(s, "TS18016", "Private identifiers are not allowed outside class bodies."), .ObjectType([])) }
+    if private { s = expect(s, "#") }
     if s.kind != .Word { return ParsedType(fail_token(s, "TS1003", "Identifier expected."), .ObjectType([])) }
-    path += [s.text]
+    path += [if private { "#" + s.text } else { s.text }]
     s = scanner.scan(s)
   }
   if s.text == "<" and !s.newline {
@@ -830,6 +938,95 @@ pure unique_binding(state: scanner.Cursor, mark: Int, target: model.SignatureTyp
   postpone(s, start, end, "TS1332", "A variable whose type is a 'unique symbol' type must be 'const'.")
 }
 
+pure imported_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+  let spec = expect(expect(state, "import"), "(")
+  return ParsedType(reject(spec, false), .ObjectType([])) when spec.kind != .Quoted or !spec.diagnostics.is_empty()
+  var s = scanner.scan(spec)
+  if s.text == "," {
+    s = expect_token(expect(s, ","), "{")
+    if s.text != "with" { s = reject(s, false) }
+    s = expect_token(expect(s, "with"), ":")
+    if s.text != "{" { s = reject(s, false) }
+    s = expression(s, depth: depth + 1).cursor
+    if s.text == "," { s = expect(s, ",") }
+    s = expect_token(s, "}")
+    if s.text == "," { s = expect(s, ",") }
+  }
+  s = expect_token(s, ")")
+  let path = collect {
+    while s.text == "." and s.diagnostics.is_empty() {
+      s = expect(s, ".")
+      if s.kind != .Word { s = reject(s, false) }
+      yield s.text
+      s = scanner.scan(s)
+    }
+  }
+  let arguments = collect {
+    if s.text == "<" and !s.newline {
+      s = expect(s, "<")
+      while s.diagnostics.is_empty() {
+        let nested = signature_type(s, depth + 1)
+        yield nested.target
+        s = nested.cursor
+        break when s.text != ","
+        s = expect(s, ",")
+      }
+      s = expect(s, ">")
+    }
+  }
+  ParsedType(s, .ImportedType(spec.text, path, arguments))
+}
+
+pure mapping_ahead(first: scanner.Cursor) -> Bool {
+  let signed = first.text in ["+", "-"] and first.kind == .Punctuation
+  let marker = if signed { scanner.scan(first) } else { first }
+  let bracket = if marker.text == "readonly" { scanner.scan(marker) } else { marker }
+  bracket.text == "[" and scanner.scan(bracket).kind == .Word and scanner.scan(scanner.scan(bracket)).text == "in"
+}
+
+pure mapped_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+  var s = expect(state, "{")
+  var readonly = ""
+  if s.text in ["+", "-"] {
+    readonly = s.text
+    s = scanner.scan(s)
+  }
+  if s.text == "readonly" {
+    readonly += "readonly"
+    s = scanner.scan(s)
+  }
+  let binding = expect(s, "[")
+  let keys = signature_type(expect(name_token(binding), "in"), depth + 1)
+  s = keys.cursor
+  var rename: model.SignatureType? = null
+  if s.text == "as" {
+    let renamed = signature_type(expect(s, "as"), depth + 1)
+    rename = renamed.target
+    s = renamed.cursor
+  }
+  s = expect_token(s, "]")
+  var optional = ""
+  if s.text in ["+", "-"] {
+    optional = s.text
+    s = scanner.scan(s)
+    if s.text != "?" { s = fail_token(s, "TS1005", "'?' expected.") }
+  }
+  if s.text == "?" {
+    optional += "?"
+    s = expect(s, "?")
+  }
+  var target: model.SignatureType? = null
+  if s.text == ":" {
+    let value = signature_type(expect(s, ":"), depth + 1)
+    target = value.target
+    s = value.cursor
+  }
+  if s.text == ";" { s = expect(s, ";") } else if s.text != "}" and !s.newline { s = fail_token(s, "TS1005", "';' expected.") }
+  s = if s.text == "}" { expect(s, "}") } else { reject(s, false) }
+  if target == null { s = postpone(s, state.start, s.previous_end, "TS7039", "Mapped object type implicitly has an 'any' template type.") }
+  ParsedType(s, .MappedType(model.Mapping(name: binding.text, keys: keys.target, target:, rename:, readonly:, optional:)))
+}
+
 pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   return tuple_type(state, depth) when state.text == "["
   if state.text == "(" {
@@ -839,48 +1036,62 @@ pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   return template_type(state, depth) when state.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]
   let literal = literal_type(state)
   return ParsedType(scanner.scan(state), .LiteralTypeNode(literal)) when literal != null
+  return ParsedType(scanner.scan(state), .LiteralTypeNode(.NumberLiteral(state.text))) when state.kind == .Numeric and state.diagnostics.is_empty()
+  if state.text == "-" and state.kind == .Punctuation {
+    let digits = scanner.scan(state)
+    return ParsedType(reject(digits, false), .ObjectType([])) unless digits.kind in [scanner.Integer, scanner.Numeric] and digits.diagnostics.is_empty()
+    return ParsedType(scanner.scan(digits), .LiteralTypeNode(.NumberLiteral("-" + digits.text)))
+  }
+  return imported_type(state, depth) when state.kind == .Word and state.text == "import"
   if state.text == "{" {
     let first = expect(state, "{")
-    if first.text in ["+", "-"] or (first.text == "readonly" and scanner.scan(first).text == "[" and scanner.scan(scanner.scan(scanner.scan(first))).text == "in") {
-      return ParsedType(reject(first, false), .ObjectType([]))
-    }
-    if first.text == "[" and scanner.scan(scanner.scan(first)).text == "in" {
-      let binding = expect(first, "[")
-      let keys = signature_type(expect(name_token(binding), "in"), depth + 1)
-      let value = signature_type(expect(expect(keys.cursor, "]"), ":"), depth + 1)
-      var end = value.cursor
-      if end.text == ";" { end = expect(end, ";") }
-      return ParsedType(expect(end, "}"), .MappedType(binding.text, keys.target, value.target))
-    }
+    return mapped_type(state, depth) when mapping_ahead(first)
     let shape = object_members(state, depth)
     return ParsedType(expect(shape.cursor, "}"), .ObjectType(shape.elements))
   }
   if state.text == "infer" and scanner.scan(state).text != "." {
     let parameter = expect(state, "infer")
-    return ParsedType(name_token(parameter), .InferType(parameter.text))
+    var named = name_token(parameter)
+    if !state.infers { named = postpone(named, state.start, named.previous_end, "TS1338", "'infer' declarations are only permitted in the 'extends' clause of a conditional type.") }
+    if named.text == "extends" and !named.newline {
+      let bound = signature_type(expect(named, "extends"), depth + 1, conditional: false)
+      return ParsedType(bound.cursor, .InferType(parameter.text, bound.target))
+    }
+    return ParsedType(named, .InferType(parameter.text, null))
   }
   if state.text == "typeof" {
     let operand = expect(state, "typeof")
     return type_query(operand, depth) unless operand.text == "import"
-    let spec = expect(expect(operand, "import"), "(")
-    if spec.kind != .Quoted or !spec.diagnostics.is_empty() {
-      return ParsedType(reject(spec, false), .ObjectType([]))
-    }
-    return ParsedType(expect(scanner.scan(spec), ")"), .TypeOfImport(spec.text))
+    let parsed = imported_type(operand, depth)
+    if let .ImportedType(module, path, arguments) = parsed.target { return ParsedType(parsed.cursor, .TypeOfImport(module, path, arguments)) }
+    return parsed
   }
-  return unique_symbol(state) when state.kind == .Word and state.text == "unique" and state.diagnostics.is_empty()
-  if state.kind == .End or (state.kind == .Punctuation and state.text in [")", "]", "}", ";", ",", "=", ">", ":", "?"] and state.diagnostics.is_empty()) {
+  return unique_symbol(state) when state.kind == .Word and state.text == "unique" and state.diagnostics.is_empty() and scanner.scan(state).text != "."
+  if state.kind == .End or (state.kind == .Punctuation and state.text in [")", "]", "}", ";", ",", "=", ">", ":"] and state.diagnostics.is_empty()) {
     return ParsedType(fail_token(state, "TS1110", "Type expected."), .ObjectType([]))
   }
   if state.text == "void" { return ParsedType(expect(state, "void"), .NamedType(["void"], [])) }
-  return ParsedType(expect(state, "this"), .ThisType) when state.text == "this"
+  if state.text == "asserts" and scanner.scan(state).kind == .Word and !scanner.scan(state).newline and scanner.scan(state).text not in ["extends", "is"] {
+    let asserted = return_type(state, depth + 1)
+    return ParsedType(postpone(asserted.cursor, state.start, asserted.cursor.previous_end, "TS1228", "A type predicate is only allowed in return type position for functions and methods."), asserted.target)
+  }
+  if state.kind == .Punctuation and state.text in ["?", "!"] {
+    let inner = operator_type(scanner.scan(state), depth + 1)
+    return ParsedType(postpone(inner.cursor, state.start, inner.cursor.previous_end, "TS17020", f"'{state.text}' at the start of a type is not valid TypeScript syntax."), inner.target)
+  }
+  if state.text == "this" {
+    let after = expect(state, "this")
+    return ParsedType(after, .ThisType) when after.text != "is" or after.newline
+    let narrowed = signature_type(expect(after, "is"), depth + 1)
+    return ParsedType(narrowed.cursor, .TypePredicate("this", narrowed.target))
+  }
   var path = [state.text]
-  var s = name_token(state)
+  var s = if state.text == "await" { module_export_name(state) } else { name_token(state) }
   while s.text == "." and s.diagnostics.is_empty() {
     s = expect(s, ".")
     if s.kind != .Word { s = fail_token(s, "TS1003", "Identifier expected.") }
     path += [s.text]
-    s = name_token(s)
+    s = module_export_name(s)
   }
   let arguments = collect {
     if s.text == "<" and !(path.len() == 1 and path[0] in predefined_types) {
@@ -908,11 +1119,21 @@ pure operator_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   }
   if state.text in ["keyof", "readonly"] and scanner.scan(state).text != "." {
     let operand = operator_type(expect(state, state.text), depth + 1)
-    return ParsedType(operand.cursor, .ReadonlyType(operand.target)) when state.text == "readonly"
+    if state.text == "readonly" {
+      let listed = operand.target is .ArrayType(_) or operand.target is .TupleType(_)
+      return ParsedType(if listed { operand.cursor } else { postpone(operand.cursor, state.start, operand.cursor.previous_end, "TS1354", "'readonly' type modifier is only permitted on array and tuple literal types.") }, .ReadonlyType(operand.target))
+    }
     return ParsedType(operand.cursor, .KeyOf(operand.target))
   }
   var parsed = primary_type(state, depth)
   var level = depth
+  let postfix = parsed.cursor
+  if postfix.kind == .Punctuation and !postfix.newline and postfix.text in ["?", "!"] and postfix.diagnostics.is_empty() {
+    let after = scanner.scan(postfix)
+    if after.kind == .End or (after.kind == .Punctuation and after.text in [";", ")", "=", "}", "|", "&", ">"]) or (postfix.text == "!" and (after.newline or after.text == "{")) {
+      return ParsedType(postpone(after, state.start, postfix.end, "TS17019", f"'{postfix.text}' at the end of a type is not valid TypeScript syntax."), parsed.target)
+    }
+  }
   while parsed.cursor.text == "[" and ! parsed.cursor.newline and parsed.cursor.diagnostics.is_empty() {
     level += 1
     return ParsedType(reject(parsed.cursor, false), parsed.target) when level >= 48
@@ -947,36 +1168,67 @@ pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = fal
   ParsedType(s, .UnionType(types))
 }
 
+pure never_numeric(value: model.ValueExpression) -> Bool {
+  if let .ParenthesizedValue(inner) = value { return never_numeric(inner) }
+  return true when value is .RegularExpression(_)
+  if let .Scalar(literal) = value { return !(literal is .NumberLiteral(_) or literal == .NullLiteral) }
+  value is .ObjectLiteral(_, _) or value is .ArrayLiteral(_, _) or value is .FunctionExpression(_) or value is .ClassExpression(_, _) or value is .TemplateValue(_, _)
+}
+
+pure ambient_source(name: Str) -> Bool { name.ends_with(".d.ts") }
+
+pure pattern_end(state: scanner.Cursor) -> scanner.Cursor {
+  var open = 0
+  var s = state
+  while s.kind != .End and s.diagnostics.is_empty() {
+    if s.kind == .Punctuation and s.text in ["{", "["] { open += 1 }
+    if s.kind == .Punctuation and s.text in ["}", "]"] { open -= 1 }
+    s = scanner.scan(s)
+    break when open == 0
+  }
+  s
+}
+
 pure starts_function_type(state: scanner.Cursor) -> Bool {
-  let next = scanner.scan(state)
+  return true when state.text == "<"
+  var next = scanner.scan(state)
+  while property_modifier_ahead(next) { next = scanner.scan(next) }
   return true when next.text in [")", "."]
-  return false unless next.kind == .Word
-  let after = scanner.scan(next)
-  return true when after.text in [":", "?", ","]
+  let bound = next.text in ["{", "["] and next.kind == .Punctuation
+  return false unless next.kind == .Word or bound
+  let after = if bound { pattern_end(next) } else { scanner.scan(next) }
+  return true when after.text in [":", "?", ",", "="]
   after.text == ")" and scanner.scan(after).text == "=" and scanner.scan(scanner.scan(after)).text == ">"
 }
 
 pure signature_type(state: scanner.Cursor, depth: Int, conditional = true) -> ParsedType {
-  if state.text == "abstract" and scanner.scan(state).text == "new" and state.diagnostics.is_empty() { return ParsedType(reject(state, false), .ObjectType([])) }
-  if (state.text == "new" or (state.text == "(" and starts_function_type(state))) and state.diagnostics.is_empty() and depth < 48 {
-    let construct = state.text == "new"
-    let start = if construct { expect(state, "new") } else { state }
+  let abstract = state.text == "abstract" and scanner.scan(state).text == "new"
+  if (state.text == "new" or abstract or (state.text in ["(", "<"] and state.kind == .Punctuation and starts_function_type(state))) and state.diagnostics.is_empty() and depth < 48 {
+    let construct = abstract or state.text == "new"
+    let start = if abstract { scanner.scan(scanner.scan(state)) } else if construct { expect(state, "new") } else { state }
     let generic = parse_type_parameters(start, depth: depth + 1)
-    let inputs = parameter_list(generic.cursor, depth + 1)
+    let inputs = parameter_list(generic.cursor, depth + 1, loose: true)
     let arrow = expect(inputs.cursor, "=")
     if arrow.start != arrow.previous_end {
       return ParsedType(reject(arrow, false), .ObjectType([]))
     }
-    let output = signature_type(expect(arrow, ">"), depth + 1)
-    if construct {
-      return ParsedType(output.cursor, .ConstructorType(generic.parameters, inputs.parameters, output.target))
+    let entry = expect(arrow, ">")
+    var output = return_type(entry, depth + 1)
+    if construct and (output.target is .TypePredicate(_, _) or output.target is .Assertion(_, _)) {
+      output.cursor = postpone(output.cursor, entry.start, output.cursor.previous_end, "TS1228", "A type predicate is only allowed in return type position for functions and methods.")
     }
-    return ParsedType(output.cursor, .FunctionType(inputs.parameters, output.target))
+    if construct {
+      return ParsedType(output.cursor, .ConstructorType(generic.parameters, inputs.parameters, output.target, abstract))
+    }
+    return ParsedType(output.cursor, .FunctionType(generic.parameters, inputs.parameters, output.target))
   }
   let check = union_or_intersection(state, depth)
   let s = check.cursor
   return check when !conditional or s.text != "extends" or s.newline or ! s.diagnostics.is_empty()
-  let bound = signature_type(expect(s, "extends"), depth + 1, conditional: false)
+  var clause = expect(s, "extends")
+  clause.infers = true
+  var bound = signature_type(clause, depth + 1, conditional: false)
+  bound.cursor.infers = state.infers
   let yes = signature_type(expect(bound.cursor, "?"), depth + 1)
   let no = signature_type(expect(yes.cursor, ":"), depth + 1)
   ParsedType(no.cursor, .ConditionalType(check.target, bound.target, yes.target, no.target))
@@ -986,6 +1238,8 @@ type TypeParameters = {cursor: scanner.Cursor, parameters: List[model.TypeParame
 
 pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, constant = true, declaration = false) -> TypeParameters {
   var s = state
+  var declared = []
+  var defaulted = false
   let type_parameters = collect {
     if s.text == "<" {
       let opening = s
@@ -1001,8 +1255,9 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
           modifiers += [s.text]
           s = scanner.scan(s)
         }
+        let site = s
         let name = s.text
-        s = name_token(s)
+        s = type_name(s, "TS2368", "Type parameter")
         var constraint: model.SignatureType? = null
         if s.text == "extends" {
           let bound = signature_type(expect(s, "extends"), depth)
@@ -1015,6 +1270,10 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
           fallback = initial.target
           s = initial.cursor
         }
+        if name in declared { s = postpone(s, site.start, site.end, "TS2300", f"Duplicate identifier '{name}'.") }
+        if fallback == null and defaulted { s = postpone(s, site.start, s.previous_end, "TS2706", "Required type parameters may not follow optional type parameters.") }
+        if fallback != null { defaulted = true }
+        declared += [name]
         yield model.TypeParameter(name:, constraint:, fallback:, modifiers:)
         break when s.text != ","
         s = expect(s, ",")
@@ -1080,31 +1339,60 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
   var s = expect_token(state, "(")
   var first = true
   var optional = false
+  var parameters_seen = 0
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
       if s.kind != .Word and s.text not in [".", "{", "["] { s = fail_token(s, "TS1138", "Parameter declaration expected."); break }
+      let start = s.start
+      let property = property_modifier_ahead(s)
+      let property_mark = s.deferred.len()
+      if property { s = property_modifier_sequence(s, true) }
       var kind = model.RequiredParameter
       if s.text == "." {
         kind = .RestParameter
         s = ellipsis(s)
       }
-      let {text: name, start: name_start, end: name_end, ..} = s
-      if first and name == "this" and kind == .RequiredParameter {
+      var name = s.text
+      let {start: name_start, end: name_end, ..} = s
+      let pattern = loose and s.kind == .Punctuation
+      if pattern {
+        s = binding_pattern(s, depth + 1).cursor
+        name = s.source.text.byte_slice(name_start, s.previous_end - name_start)
+      } else if first and name == "this" and kind == .RequiredParameter {
         kind = .ThisParameter
         s = expect(s, "this")
       } else {
         s = name_token(s)
       }
+      if property { s = postpone_at(s, property_mark, start, name_end, "TS2369", "A parameter property is only allowed in a constructor implementation.") }
       if s.text == "?" and kind == .RequiredParameter {
         kind = .OptionalParameter
         s = expect(s, "?")
+      } else if s.text == "?" and kind == .RestParameter {
+        s = expect(postpone(s, s.start, s.end, "TS1047", "A rest parameter cannot be optional."), "?")
       }
       if kind == .OptionalParameter {
         optional = true
       } else if optional and kind == .RequiredParameter {
         s = postpone(s, name_start, name_end, "TS1016", "A required parameter cannot follow an optional parameter.")
       }
-      if loose and s.text != ":" and kind != .RestParameter and kind != .ThisParameter {
+      if loose and s.text != ":" and s.diagnostics.is_empty() and (pattern or rx"^[A-Z]".matches(name)) {
+        s = reject(s, false)
+        break
+      }
+      let position = parameters_seen
+      parameters_seen += 1
+      if loose and s.text != ":" and kind == .ThisParameter {
+        yield model.Parameter(name, kind, .NamedType(["any"], []))
+      } else if loose and s.text != ":" and kind == .RestParameter {
+        s = postpone(s, name_start - 3, name_end, "TS7019", f"Rest parameter '{name}' implicitly has an 'any[]' type.")
+        yield model.Parameter(name, kind, .NamedType(["any"], []))
+      } else if loose and s.text != ":" and s.text != "=" and name in predefined_types {
+        s = postpone(s, name_start, name_end, "TS7051", f"Parameter has a name but no type. Did you mean 'arg{position}: {name}'?")
+        yield model.Parameter(name, kind, .NamedType(["any"], []))
+      } else if loose and s.text == "=" {
+        yield model.Parameter(name, kind, .NamedType(["any"], []))
+      } else if loose and s.text != ":" {
         s = postpone(s, name_start, name_end, "TS7006", f"Parameter '{name}' implicitly has an 'any' type.")
         yield model.Parameter(name, kind, .NamedType(["any"], []))
       } else {
@@ -1112,11 +1400,17 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
         yield model.Parameter(name, kind, input.target)
         s = input.cursor
       }
-      if s.text == "=" { s = reject(s, false); break }
+      if s.text == "=" {
+        guard loose else { s = reject(s, false); break }
+        s = expression(expect(s, "="), depth: depth + 1).cursor
+        s = postpone(s, name_start, s.previous_end, "TS2371", "A parameter initializer is only allowed in a function or constructor implementation.")
+      }
       if s.text not in [",", ")"] { s = fail_token(s, "TS1005", "',' expected."); break }
-      break when s.text != "," or kind == .RestParameter
+      break when s.text != ","
       first = false
+      let comma = s
       s = expect(s, ",")
+      if kind == .RestParameter { s = rest_position(s, comma, name_start - 3) }
     }
   }
   ParameterList(expect_token(s, ")"), parameters)
@@ -1125,7 +1419,7 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
 pure function_signature(state: scanner.Cursor, exported: Bool, depth = 0) -> ParsedSignature {
   let generic = parse_type_parameters(state, depth:)
   let inputs = parameter_list(generic.cursor, depth)
-  let output = signature_type(expect(inputs.cursor, ":"), depth)
+  let output = return_type(expect(inputs.cursor, ":"), depth)
   ParsedSignature(cursor: output.cursor, signature: model.Signature(exported:, type_parameters: generic.parameters, parameters: inputs.parameters, result: output.target))
 }
 
@@ -1161,7 +1455,7 @@ pure generic_interface(state: scanner.Cursor, exported: Bool, variance: model.Va
     base = parent.ref
     s = parent.cursor
   }
-  let body = object_members(s, 0)
+  let body = object_members(s, 0, literal: false)
   if base == null and variance == .Unspecified {
     if let shape = required_shape(body.elements, exported) {
       if supported_generic(shape.properties, name, annotation) {
@@ -1172,24 +1466,32 @@ pure generic_interface(state: scanner.Cursor, exported: Bool, variance: model.Va
   ParsedInterface(body.cursor, .GenericInterface(model.GenericDeclaration(exported:, variance:, base:, properties: body.elements)))
 }
 
+pure heritage_object(state: scanner.Cursor) -> Bool {
+  let inside = scanner.scan(state)
+  state.text == "{" and (inside.text != "}" or scanner.scan(inside).text in [",", "{", "extends", "implements"])
+}
+
 pure interface_template(header: TypeParameters, exported: Bool) -> ParsedInterface {
   var s = header.cursor
+  if s.text == "extends" and scanner.scan(s).text == "{" and !heritage_object(scanner.scan(s)) {
+    s = expect(s, "extends")
+    s = postpone(s, s.previous_end, s.previous_end, "TS1097", "'extends' list cannot be empty.")
+  }
   let bases = collect {
     if s.text == "extends" {
       s = expect(s, "extends")
       while s.diagnostics.is_empty() {
-        if s.kind != .Word or ! identifier(s.text) {
-          s = reject(s, false)
-          break
+        let site = s
+        let parent = if s.kind == .Word and identifier(s.text) { primary_type(s, 0) } else { ParsedType(s, .ObjectType([])) }
+        if parent.target is .NamedType(_, _) and parent.cursor.text not in ["(", "?", "[", "!"] {
+          s = parent.cursor
+          yield parent.target
+        } else {
+          let value = expression(site, minimum: 100, depth: 1)
+          s = value.cursor
+          if s.text == "<" { s = erase_type_arguments(s, 0) }
+          s = postpone(s, site.start, s.previous_end, "TS2499", "An interface can only extend an identifier/qualified-name with optional type arguments.")
         }
-        let parent = primary_type(s, 0)
-        s = parent.cursor
-        if s.text == "(" { s = reject(s, false); break }
-        if ! (parent.target is .NamedType(_, _)) {
-          s = reject(s, false)
-          break
-        }
-        yield parent.target
         break unless s.text == ","
         let comma = s
         s = expect(s, ",")
@@ -1197,7 +1499,24 @@ pure interface_template(header: TypeParameters, exported: Bool) -> ParsedInterfa
       }
     }
   }
-  let body = object_members(s, 0)
+  while s.text == "extends" and s.diagnostics.is_empty() {
+    s = expect(postpone(s, s.start, s.end, "TS1172", "'extends' clause already seen."), "extends")
+    while s.diagnostics.is_empty() {
+      s = signature_type(s, 0, conditional: false).cursor
+      break when s.text != ","
+      s = expect(s, ",")
+    }
+  }
+  if s.text == "implements" {
+    s = postpone(s, s.start, s.end, "TS1176", "Interface declaration cannot have 'implements' clause.")
+    s = expect(s, "implements")
+    while s.diagnostics.is_empty() {
+      s = signature_type(s, 0, conditional: false).cursor
+      break when s.text != ","
+      s = expect(s, ",")
+    }
+  }
+  let body = object_members(s, 0, literal: false)
   s = body.cursor
   ParsedInterface(s, .TemplateInterface(model.InterfaceTemplate(exported:, parameters: header.parameters, bases:, members: body.elements)))
 }
@@ -1207,12 +1526,18 @@ pure with_fallback(narrow: ParsedInterface, header: TypeParameters, exported: Bo
   interface_template(header, exported)
 }
 
-type Specifier = {name: Str, original: Str, kind: model.Kind}
+type Specifier = {name: Str, original: Str, kind: model.Kind, named: model.Span? = null, at: Int = 0}
+
+pure import_phase(state: scanner.Cursor) -> Bool {
+  return false unless state.text in ["source", "defer"]
+  let next = scanner.scan(state)
+  if next.text == "from" { scanner.scan(next).kind != .Quoted } else { next.text not in [",", "="] }
+}
 
 pure type_modifier(state: scanner.Cursor) -> Bool {
   return false unless state.text == "type"
   let next = scanner.scan(state)
-  return false unless next.kind == .Word
+  return next.kind == .Quoted when next.kind != .Word
   return true unless next.text == "as"
   let alias = scanner.scan(next)
   return true when alias.text in [",", "}"]
@@ -1380,7 +1705,7 @@ pure arrow_initializer(state: scanner.Cursor, exported: Bool, target: model.Sign
   s = expect(s, ")")
   var result: model.SignatureType? = null
   if s.text == ":" {
-    let output = signature_type(expect(s, ":"), 0)
+    let output = return_type(expect(s, ":"))
     result = output.target
     s = output.cursor
   }
@@ -1462,7 +1787,7 @@ pure redeclaration_at(state: scanner.Cursor, span: model.Span, name: Str) -> sca
 pure fail_token(state: scanner.Cursor, code: Str, message: Str, category = model.Syntax) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
   var s = state
-  let at = if s.kind == .End { s.previous_end } else { s.start }
+  let at = if s.kind == .End and code not in ["TS1005", "TS1472"] { s.previous_end } else { s.start }
   s.diagnostics += [
     model.Diagnostic(
       category:,
@@ -1499,18 +1824,33 @@ pure postpone(state: scanner.Cursor, start: Int, end: Int, code: Str, message: S
 
 pure strict_name(token: scanner.Cursor) -> model.Diagnostic? {
   return null unless token.text in ["eval", "arguments"]
+  let enclosed = token.class_depth > 0
   model.Diagnostic(
     category: .Semantic,
-    code: "TS1215",
-    message: f"Invalid use of '{token.text}'. Modules are automatically in strict mode.",
+    code: if enclosed { "TS1210" } else { "TS1215" },
+    message: if enclosed { f"Code contained in a class is evaluated in JavaScript's strict mode which does not allow this use of '{token.text}'. For more information, see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Strict_mode." } else { f"Invalid use of '{token.text}'. Modules are automatically in strict mode." },
     file: token.source.id,
     span: model.Span(start: token.start, end: token.end),
   )
 }
 
-pure bind_name(state: scanner.Cursor, token: scanner.Cursor) -> scanner.Cursor {
+pure written_name(state: scanner.Cursor, value: model.ValueExpression, start: Int) -> scanner.Cursor {
+  let name = reference_name(value)
+  return state unless value == .ReadName(name)
+  var token = state
+  token.text = name
+  token.start = start
+  token.end = start + name.byte_len()
   guard let problem = strict_name(token) else { return state }
   var s = state
+  s.deferred += [problem]
+  s
+}
+
+pure bind_name(state: scanner.Cursor, token: scanner.Cursor) -> scanner.Cursor {
+  var s = state
+  if !s.bound.is_empty() { s.bound += [token.text] }
+  guard let problem = strict_name(token) else { return s }
   s.deferred += [problem]
   s
 }
@@ -1566,18 +1906,33 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           }
           break
         }
-        let key = s.text
+        var key = s.text
         let key_token = s
-        s = module_export_name(s)
+        var computed: model.ValueExpression? = null
+        if key == "[" {
+          let inner = sequence(expect(s, "["), depth + 1)
+          s = inner.cursor
+          if inner.value is .Sequence(_, _) { s = unsupported_span(s, key_token.start, s.end, "comma expression in a destructuring key") }
+          s = expect_token(s, "]")
+          computed = inner.value
+          key = ""
+        } else if s.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric] {
+          s = scanner.scan(s)
+          if s.text != ":" { s = fail_token(s, "TS1005", "':' expected.") }
+        } else {
+          s = module_export_name(s)
+        }
+        if computed != null and s.text != ":" { s = fail_token(s, "TS1005", "':' expected.") }
         var target = model.NamePattern(key)
-        if s.text == ":" {
+        let renamed = s.text == ":"
+        if renamed {
           let nested = binding_pattern(expect(s, ":"), depth + 1)
           target = nested.pattern
           s = nested.cursor
         } else if ! identifier(key) {
           s = reject(s, false)
         } else {
-          s = bind_name(s, key_token)
+          s = bind_name(reserved_use(s, key_token), key_token)
         }
         var fallback: model.ValueExpression? = null
         if s.text == "=" {
@@ -1585,7 +1940,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           fallback = initial.value
           s = initial.cursor
         }
-        yield model.PatternProperty(key:, target:, fallback:)
+        yield model.PatternProperty(key:, target:, fallback:, computed:, renamed:)
         if s.text not in [",", "}"] { s = fail_token(s, "TS1005", "',' expected.") }
         break when s.text != ","
         s = expect(s, ",")
@@ -1614,6 +1969,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           }
           break
         }
+        if s.kind != .Word and s.text not in ["[", "{"] { s = fail_token(s, "TS1181", "Array element destructuring pattern expected."); break }
         let nested = binding_pattern(s, depth + 1)
         s = nested.cursor
         var fallback: model.ValueExpression? = null
@@ -1633,9 +1989,47 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
   ParsedPattern(binding_name(state), .NamePattern(state.text))
 }
 
-type BindingParameters = {cursor: scanner.Cursor, parameters: List[model.ParameterBinding]}
+type ParameterProperty = {name: Str, span: model.Span}
 
-pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false) -> BindingParameters {
+type BindingParameters = {cursor: scanner.Cursor, parameters: List[model.ParameterBinding], properties: List[ParameterProperty]}
+
+pure property_modifier_ahead(s: scanner.Cursor) -> Bool {
+  return false unless s.kind == .Word and s.text in property_modifiers
+  let after = scanner.scan(s)
+  after.kind == .Word or after.text in ["{", "["] or ellipsis_ahead(after)
+}
+
+pure property_modifier_sequence(state: scanner.Cursor, based: Bool) -> scanner.Cursor {
+  var s = state
+  var seen = []
+  while property_modifier_ahead(s) and s.diagnostics.is_empty() {
+    let word = s.text
+    let access = word in ["public", "private", "protected"]
+    var blocker = ""
+    for earlier in seen {
+      if blocker == "" and ((access and earlier in ["override", "readonly"]) or (word == "override" and earlier == "readonly")) { blocker = earlier }
+    }
+    let earlier_access = [earlier for earlier in seen if earlier in ["public", "private", "protected"]]
+    if access and !earlier_access.is_empty() {
+      s = postpone(s, s.start, s.end, "TS1028", "Accessibility modifier already seen.")
+    } else if word in seen {
+      s = postpone(s, s.start, s.end, "TS1030", f"'{word}' modifier already seen.")
+    } else if blocker != "" {
+      s = postpone(s, s.start, s.end, "TS1029", f"'{word}' modifier must precede '{blocker}' modifier.")
+    }
+    if word == "override" and !based { s = reject(s, false) }
+    seen += [word]
+    s = scanner.scan(s)
+  }
+  s
+}
+
+pure rest_position(state: scanner.Cursor, comma: scanner.Cursor, start: Int) -> scanner.Cursor {
+  if state.text == ")" { postpone(state, comma.start, comma.end, "TS1013", "A rest parameter or binding pattern may not have a trailing comma.") } else { postpone(state, start, start + 3, "TS1014", "A rest parameter must be last in a parameter list.") }
+}
+
+pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constructing = false, based = false) -> BindingParameters {
+  var properties = []
   var s = expect(state, "(")
   var first = true
   var optional = false
@@ -1643,13 +2037,20 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false) -> Bin
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
       let start = s.start
+      var spread_at = -1
       var kind = model.RequiredParameter
-      if s.text in ["public", "private", "protected", "readonly", "override"] {
-        let after = scanner.scan(s)
-        if after.kind == .Word or after.text in ["{", "["] { s = unsupported_construct(s, "parameter property") }
+      if s.text == "@" {
+        if arrow { s = reject(s, false); break }
+        let misplaced = decorator_list(s, depth + 1).cursor
+        s = postpone(misplaced, s.start, misplaced.previous_end, "TS1206", "Decorators are not valid here.")
       }
+      let property = property_modifier_ahead(s)
+      let property_mark = s.deferred.len()
+      if property { s = property_modifier_sequence(s, based) }
+      if property and arrow and s.text in ["{", "["] { s = reject(s, false) }
       if s.text == "." {
         kind = .RestParameter
+        spread_at = s.start
         s = ellipsis(s)
       }
       var target = model.NamePattern("this")
@@ -1664,8 +2065,20 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false) -> Bin
         s = bound.cursor
       }
       let name_end = s.previous_end
-      if s.text == "?" and kind == .RequiredParameter {
-        kind = .OptionalParameter
+      if property {
+        if !constructing {
+          s = postpone_at(s, property_mark, start, name_end, "TS2369", "A parameter property is only allowed in a constructor implementation.")
+        } else if kind == .RestParameter {
+          s = postpone_at(s, property_mark, start, name_end, "TS1317", "A parameter property cannot be declared using a rest parameter.")
+        } else if let .NamePattern(name) = target {
+          properties += [ParameterProperty(name:, span: model.Span(start:, end: name_end))]
+          if kind == .ThisParameter { s = reject(s, false) }
+        } else {
+          s = postpone_at(s, property_mark, start, name_end, "TS1187", "A parameter property may not be declared using a binding pattern.")
+        }
+      }
+      if s.text == "?" and kind in [model.RequiredParameter, model.RestParameter] {
+        if kind == .RestParameter { s = postpone(s, s.start, s.end, "TS1047", "A rest parameter cannot be optional.") } else { kind = .OptionalParameter }
         s = expect(s, "?")
       }
       var annotation: model.SignatureType? = null
@@ -1675,7 +2088,9 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false) -> Bin
         s = input.cursor
       }
       var fallback: model.ValueExpression? = null
-      if s.text == "=" and kind == .RequiredParameter {
+      if s.text == "=" and kind != .ThisParameter {
+        if kind == .RestParameter { s = postpone(s, name_start, name_end, "TS1048", "A rest parameter cannot have an initializer.") }
+        if kind == .OptionalParameter { s = postpone(s, name_start, name_end, "TS1015", "Parameter cannot have question mark and initializer.") }
         let initial = expression(expect(s, "="), depth: depth + 1)
         fallback = initial.value
         s = initial.cursor
@@ -1692,15 +2107,17 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false) -> Bin
         }
       }
       yield model.ParameterBinding(target:, kind:, annotation:, fallback:)
-      break when s.text != "," or kind == .RestParameter
+      break when s.text != ","
       first = false
+      let comma = s
       s = expect(s, ",")
+      if kind == .RestParameter { s = rest_position(s, comma, spread_at) }
     }
   }
-  BindingParameters(expect(s, ")"), parameters)
+  BindingParameters(cursor: expect(s, ")"), parameters:, properties:)
 }
 
-type ParsedFunctionValue = {cursor: scanner.Cursor, value: model.FunctionValue, bodiless: Bool, calls_super: Bool}
+type ParsedFunctionValue = {cursor: scanner.Cursor, value: model.FunctionValue, bodiless: Bool, body_start: Int, calls_super: Bool, properties: List[Str]}
 
 type ParsedArrowBody = {cursor: scanner.Cursor, body: model.ArrowBody}
 
@@ -1713,9 +2130,11 @@ pure arrow_body(state: scanner.Cursor, depth: Int, parameters: List[Str] = []) -
   if s.text == "{" {
     var inside = s
     inside.module_level = false
+    inside.static_block = false
     let block = function_block(inside, depth + 1, parameters)
     var after = expect(block.cursor, "}")
     after.module_level = s.module_level
+    after.static_block = s.static_block
     return ParsedArrowBody(after, .ArrowBlock(suite(block)))
   }
   let concise = expression(s, depth: depth + 1)
@@ -1728,15 +2147,17 @@ pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool) -> P
   let parameter = model.ParameterBinding(target: .NamePattern(state.text), kind: .RequiredParameter, annotation: null, fallback: null)
   var entry = binding_name(state)
   entry.async_context = if asynchronous { await_body } else { await_none }
+  entry.yield_context = yield_none
   let arrow = arrow_body(entry, depth, [state.text])
   var s = arrow.cursor
   s.async_context = state.async_context
+  s.yield_context = state.yield_context
   let value = model.FunctionValue(form: .ArrowForm, asynchronous:, name: "", type_parameters: [], parameters: [parameter], result: null, body: arrow.body, bare_parameter: !asynchronous)
   ParsedParameterArrow(cursor: s, value:)
 }
 
-pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, depth: Int, super_kind = super_outside, bodiless = false, asynchronous = false) -> ParsedFunctionValue {
-  let constructing = super_kind == super_base_constructor or super_kind == super_derived_constructor
+pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, depth: Int, super_kind = super_outside, bodiless = false, asynchronous = false, generator = false) -> ParsedFunctionValue {
+  let constructing = super_kind in [super_base_constructor, super_derived_constructor, super_null_constructor]
   var head = state
   if constructing and state.text == "<" { head = postpone(state, scanner.scan(state).start, scanner.scan(state).end, "TS1092", "Type parameters cannot appear on a constructor declaration.") }
   let generic = parse_type_parameters(head, depth: depth + 1)
@@ -1744,7 +2165,9 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   if form in [model.ExpressionForm, model.DeclarationForm] { entry.function_depth += 1 }
   if form == .MethodForm { entry.function_depth = if constructing { 1 } else { 0 } }
   entry.async_context = if asynchronous { await_parameters } else { await_none }
+  entry.yield_context = if generator { yield_parameters } else { yield_none }
   entry.module_level = false
+  entry.static_block = false
   entry.loop_depth = 0
   entry.labels = []
   entry.loop_labels = []
@@ -1752,14 +2175,15 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   if form != .ArrowForm {
     entry.super_kind = super_kind
     entry.super_calls = 0
-  } else if state.super_kind == super_derived_constructor {
+  } else if state.super_kind in [super_derived_constructor, super_null_constructor] {
     entry.super_kind = super_derived_member
   } else if state.super_kind == super_base_constructor {
     entry.super_kind = super_base_member
   }
-  let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm)
+  let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm, constructing:, based: super_kind == super_derived_constructor)
   var s = inputs.cursor
   s.async_context = if asynchronous { await_body } else { await_none }
+  s.yield_context = if generator { yield_body } else { yield_none }
   var result: model.SignatureType? = null
   if s.text == ":" {
     var annotation = expect(s, ":")
@@ -1770,6 +2194,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   }
   var body = model.ArrowBlock(model.inline([]))
   var absent = false
+  let {start: body_start, ..} = s
   let names = collect {
     for parameter in inputs.parameters { yield @model.pattern_names(parameter.target) }
   }
@@ -1779,8 +2204,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
     s = arrow.cursor
   } else if bodiless and s.text != "{" {
     absent = true
-  } else if form == .MethodForm and super_kind != super_object_member and s.text != "{" {
-    s = if (s.text == "}" or s.kind == .End or s.newline) and s.text != ";" { fail_span(s, s.previous_end - 1, s.previous_end, "TS1005", "'{' expected.") } else { fail_token(s, "TS1005", "'{' expected.") }
+    for property in inputs.properties { s = postpone(s, property.span.start, property.span.end, "TS2369", "A parameter property is only allowed in a constructor implementation.") }
   } else {
     let block = function_block(s, depth + 1, names)
     body = .ArrowBlock(suite(block))
@@ -1788,7 +2212,9 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   }
   s.function_depth = state.function_depth
   s.async_context = state.async_context
+  s.yield_context = state.yield_context
   s.module_level = state.module_level
+  s.static_block = state.static_block
   s.loop_depth = state.loop_depth
   s.labels = state.labels
   s.loop_labels = state.loop_labels
@@ -1796,7 +2222,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   s.super_kind = state.super_kind
   let calls = s.super_calls > 0
   if form != .ArrowForm { s.super_calls = state.super_calls }
-  ParsedFunctionValue(cursor: s, value: model.FunctionValue(form:, asynchronous:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:), bodiless: absent, calls_super: calls)
+  ParsedFunctionValue(cursor: s, value: model.FunctionValue(form:, asynchronous:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:, generator:), bodiless: absent, body_start:, calls_super: calls, properties: [property.name for property in inputs.properties])
 }
 
 pure parameter_start(s: scanner.Cursor) -> Bool {
@@ -1846,14 +2272,16 @@ pure break_starts(token: scanner.Cursor) -> List[Int] {
   }
 }
 
-pure template_value(state: scanner.Cursor, depth: Int) -> ParsedValue {
+type ParsedTemplate = {cursor: scanner.Cursor, head: model.TemplateText, spans: List[model.TemplateValueSpan]}
+
+pure template_value(state: scanner.Cursor, depth: Int, tagged = false) -> ParsedTemplate {
   var s = state
   var head = model.TemplateText(raw: "", cooked: "")
   var pending: model.ValueExpression? = null
   let spans = collect {
     while s.diagnostics.is_empty() {
-      let cooked = scanner.cook_template(s, tagged: false)
-      let text = cooked.value
+      let cooked = scanner.cook_template(s, tagged:)
+      let text = if tagged { cooked.value ?? "" } else { cooked.value }
       if text == null {
         s.diagnostics += cooked.diagnostics
         if s.diagnostics.is_empty() { s = reject(s, false) }
@@ -1874,7 +2302,7 @@ pure template_value(state: scanner.Cursor, depth: Int) -> ParsedValue {
       s = scanner.re_scan_template_token(s)
     }
   }
-  ParsedValue(cursor: s, value: .TemplateValue(head, spans))
+  ParsedTemplate(cursor: s, head:, spans:)
 }
 
 pure precedence(operator: model.BinaryOperator) -> Int {
@@ -1949,6 +2377,42 @@ pure operand_reference(value: model.ValueExpression) -> Bool {
   if let .ParenthesizedValue(inner) = value { return operand_reference(inner) }
   if let .NonNull(inner) = value { return operand_reference(inner) }
   value is .PropertyAccess(_, _) or value is .Indexed(_, _)
+}
+
+pure private_name(state: scanner.Cursor) -> scanner.Cursor {
+  let name = scanner.scan(state)
+  return reject(state, false) when name.kind != .Word or name.start != state.end or name.end - name.start != name.text.byte_len()
+  name
+}
+
+pure private_use(name: scanner.Cursor) -> scanner.Cursor {
+  return name unless name.diagnostics.is_empty()
+  var s = scanner.scan(name)
+  if s.class_depth == 0 { return unsupported_construct(name, "private name outside a class body, whose diagnostic depends on the type") }
+  s.private_uses += ["#" + name.text]
+  s
+}
+
+pure deletes_private(value: model.ValueExpression) -> Bool {
+  if let .PropertyAccess(_, member) = value { return member.starts_with("#") }
+  if let .ParenthesizedValue(inner) = value { return deletes_private(inner) }
+  if let .AsExpression(inner, _) = value { return deletes_private(inner) }
+  if let .NonNull(inner) = value { return deletes_private(inner) }
+  false
+}
+
+pure abstract_class_follows(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.text == "abstract"
+  let after = scanner.scan(state)
+  after.text == "class" and after.kind == .Word and !after.newline
+}
+
+pure reference_name(value: model.ValueExpression) -> Str {
+  if let .ReadName(name) = value { return name }
+  if let .AsExpression(inner, _) = value { return reference_name(inner) }
+  if let .ParenthesizedValue(inner) = value { return reference_name(inner) }
+  if let .NonNull(inner) = value { return reference_name(inner) }
+  ""
 }
 
 pure operator_text(s: scanner.Cursor) -> Str {
@@ -2052,9 +2516,16 @@ pure unary_value(value: model.ValueExpression) -> Bool {
 
 pure await_follows(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text == "await"
-  return true when state.async_context != await_none
+  return true when state.async_context not in [await_none, await_script]
   let after = scanner.scan(state)
   !after.newline and after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric]
+}
+
+pure yield_follows(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.text == "yield"
+  return true when state.yield_context != yield_none
+  let after = scanner.scan(state)
+  !after.newline and after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate]
 }
 
 pure async_method_follows(state: scanner.Cursor) -> Bool {
@@ -2073,20 +2544,49 @@ pure exact_number(text: Str) -> Bool {
 
 type ObjectKeyName = {name: Str, opaque: Bool}
 
+pure numeric_key(token: scanner.Cursor) -> ObjectKeyName {
+  let text = if rx"^[0-9]+\.[0-9]*0*$".matches(token.text) { rx"\.?0*$".replace(token.text, with: "") } else { token.text }
+  return ObjectKeyName("=" + text, false) when exact_number(text)
+  let folded = constants.fold(.Scalar(.NumberLiteral(token.text)), {})
+  if let number = folded.number { ObjectKeyName(f"={number}", false) } else { ObjectKeyName("", true) }
+}
+
+pure text_key(token: scanner.Cursor) -> ObjectKeyName {
+  let folded = constants.fold(.Scalar(.StringLiteral(token.text)), {})
+  if let text = folded.text { ObjectKeyName("=" + text, false) } else if "\\" in token.text { ObjectKeyName("", true) } else { ObjectKeyName("=" + token.text.byte_slice(1, token.text.byte_len() - 2), false) }
+}
+
 pure object_key_name(token: scanner.Cursor, computed: Bool) -> ObjectKeyName {
   var key = token
+  var sign = ""
   if computed {
     key = scanner.scan(token)
-    return ObjectKeyName("", true) when key.text in ["-", "+"]
+    if key.text in ["-", "+"] {
+      sign = key.text
+      key = scanner.scan(key)
+    }
     return ObjectKeyName("", false) unless scanner.scan(key).text == "]" and key.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.NoSubstitutionTemplate]
   }
-  return ObjectKeyName("=" + key.text, false) when key.kind == .Word
-  if key.kind in [scanner.Quoted, scanner.NoSubstitutionTemplate] {
-    return ObjectKeyName("", true) when "\\" in key.text
-    return ObjectKeyName("=" + key.text.byte_slice(1, key.text.byte_len() - 2), false)
+  if key.kind in [scanner.Integer, scanner.Numeric] {
+    let number = numeric_key(key)
+    return if sign == "-" and !number.opaque { ObjectKeyName("=-" + number.name.byte_slice(1, number.name.byte_len() - 1), false) } else { number }
   }
-  return ObjectKeyName("=" + key.text, false) when key.kind in [scanner.Integer, scanner.Numeric] and exact_number(key.text)
-  ObjectKeyName("", true)
+  return ObjectKeyName("", false) when sign != ""
+  if key.kind == .Word { ObjectKeyName("=" + key.text, false) } else { text_key(key) }
+}
+
+type KeyUse = {kind: Str, start: Int, end: Int}
+
+pure repeated_key(state: scanner.Cursor, earlier: KeyUse, kind: Str, key: scanner.Cursor) -> scanner.Cursor {
+  let accessors = earlier.kind in ["get", "set", "accessor"] and kind in ["get", "set"]
+  return state when accessors and earlier.kind != kind and earlier.kind != "accessor"
+  let method = earlier.kind == "method" or kind == "method"
+  var s = state
+  if method or accessors { s = postpone(s, earlier.start, earlier.end, "TS2300", f"Duplicate identifier '{key.text}'.") }
+  return postpone(s, key.start, key.end, "TS1118", "An object literal cannot have multiple get/set accessors with the same name.") when accessors
+  return postpone(s, key.start, key.end, "TS2300", f"Duplicate identifier '{key.text}'.") when earlier.kind == kind and method
+  return postpone(s, key.start, key.end, "TS1117", "An object literal cannot have multiple properties with the same name.") when earlier.kind == kind
+  postpone(s, key.start, key.end, "TS1119", "An object literal cannot have property and accessor with the same name.")
 }
 
 pure async_function_follows(state: scanner.Cursor) -> Bool {
@@ -2189,7 +2689,7 @@ pure type_arguments_extent(state: scanner.Cursor) -> Bool {
         atom = depth == 0 and levels.is_empty()
       }
     } else if s.text in ["(", "[", "{"] {
-      return false when base and atom and s.text != "["
+      return false when base and atom and s.text != "[" and !(previous == "import" and s.text == "(")
       depth += 1
     } else if s.text in [")", "]", "}"] {
       depth -= 1
@@ -2355,11 +2855,15 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let operand = expression(expect(s, "await"), minimum: unary_precedence, depth: depth + 1)
       value = .AwaitValue(operand.value)
       s = operand.cursor
-      s.module_await = true when keyword.async_context == await_module
-      if keyword.async_context == await_none {
+      s.module_await = true when keyword.async_context in [await_module, await_script]
+      if keyword.async_context == await_static {
+        s = postpone_at(s, mark, keyword.start, keyword.end, "TS18037", "'await' expression cannot be used inside a class static block.")
+      } else if keyword.async_context == await_none {
         s = postpone_at(s, mark, keyword.start, keyword.end, "TS1308", "'await' expressions are only allowed within async functions and at the top levels of modules.")
       } else if keyword.async_context == await_parameters {
         s = postpone_at(s, mark, keyword.start, keyword.end, "TS2524", "'await' expressions cannot be used in a parameter initializer.")
+      } else if keyword.async_context == await_script {
+        s = postpone_at(s, mark, keyword.start, keyword.end, "TS1375", "'await' expressions are only allowed at the top level of a file when that file is a module, but this file has no imports or exports. Consider adding an empty 'export {}' to make this file a module.")
       }
     }
   } else if (s.text == "+" or s.text == "-") and (spelled(s, "++") or spelled(s, "--")) {
@@ -2367,7 +2871,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let after = skip(s, 2)
     let operand = expression(after, minimum: unary_precedence, depth: depth + 1)
     value = .PrefixUpdate(operator, operand.value)
-    s = operand.cursor
+    s = written_name(operand.cursor, operand.value, after.start)
     if operand.value is .Update(_, _) {
       var postfix = s
       postfix.start = s.previous_end - 2
@@ -2375,6 +2879,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = reject(postfix, false)
     } else if optional_reference(operand.value) {
       s = postpone(s, after.start, s.previous_end, "TS2777", "The operand of an increment or decrement operator may not be an optional property access.")
+    } else if never_numeric(operand.value) {
+      s = postpone(s, after.start, s.previous_end, "TS2356", "An arithmetic operand must be of type 'any', 'number', 'bigint' or an enum type.")
     } else if !operand_reference(operand.value) {
       s = postpone(s, after.start, s.previous_end, "TS2357", "The operand of an increment or decrement operator must be a variable or a property access.")
     }
@@ -2393,7 +2899,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .DeleteValue(operand.value)
     let target = expect(s, "delete")
     s = operand.cursor
-    if operand.value is .ReadName(_) {
+    if deletes_private(operand.value) {
+      s = postpone(s, target.start, s.previous_end, "TS18011", "The operand of a 'delete' operator cannot be a private identifier.")
+    } else if operand.value is .ReadName(_) {
       s = postpone(s, target.start, s.previous_end, "TS1102", "'delete' cannot be called on an identifier in strict mode.")
     } else if !property_reference(operand.value) {
       let inner = unwrapped(s.source.text, target.start, s.previous_end)
@@ -2431,16 +2939,13 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .Construct(target.value, items)
   } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
     let template = template_value(s, depth)
-    value = template.value
+    value = .TemplateValue(template.head, template.spans)
     s = template.cursor
   } else if s.text == "{" {
     s = expect(s, "{")
     let multiline = s.newline
-    var prototype = false
     var spread_last = false
-    var plain_keys = []
-    var method_keys = []
-    var accessor_keys = []
+    var used_keys: Map[KeyUse] = {}
     var opaque_key = false
     let elements: List[model.ObjectElement] = collect {
       while s.diagnostics.is_empty() and s.text != "}" {
@@ -2475,14 +2980,12 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = expect(s, s.text)
         }
         let accessing = accessor_form != .MethodForm
+        let generator = s.text == "*" and !accessing
+        if generator { s = expect(s, "*") }
         let key_token = s
         var key = s.text
         var computed: model.ValueExpression? = null
         var literal = false
-        if key == "*" {
-          s = unsupported_construct(s, "generator method")
-          break
-        }
         if key == "[" {
           let outside = s.super_kind == super_outside
           var opening = expect(s, "[")
@@ -2495,23 +2998,22 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
             s = inner.cursor
           }
           if outside { s.super_kind = super_outside }
-          if s.text == "satisfies" { s = reject(s, false) }
           s = expect_token(s, "]")
           computed = inner.value
           key = ""
         } else if s.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric] {
           literal = true
           s = scanner.scan(s)
-        } else if s.kind == .Word and !identifier(s.text) {
+        } else if s.kind == .Word {
           s = scanner.scan(s)
-          if s.text not in [":", "(", "<", "?", "!"] { s = fail_token(s, "TS1005", "':' expected.") }
+          if s.text not in [":", "(", "<", "?", "!"] { s = if identifier(key_token.text) { reserved_use(s, key_token) } else { fail_token(s, "TS1005", "':' expected.") } }
         } else {
           s = name_token(s)
         }
         break unless s.diagnostics.is_empty()
         let known = object_key_name(key_token, computed != null)
         if known.opaque {
-          if opaque_key or !(plain_keys.is_empty() and method_keys.is_empty() and accessor_keys.is_empty()) { s = reject(s, false); break }
+          if opaque_key or !used_keys.is_empty() { s = reject(s, false); break }
           opaque_key = true
         } else if opaque_key and known.name != "" {
           s = reject(s, false)
@@ -2520,59 +3022,49 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         if s.text == "?" {
           s = postpone(s, s.start, s.end, "TS1162", "An object member cannot be declared optional.")
           s = scanner.scan(s)
-          if s.text not in [":", "(", "<"] { s = reject(s, false); break }
+          if s.text not in [":", "(", "<", ",", "}"] { s = reject(s, false); break }
         }
         if s.text == "!" and s.source.text.byte_at(s.end) != 61 {
           s = postpone(s, s.start, s.end, "TS1255", "A definite assignment assertion '!' is not permitted in this context.")
           s = scanner.scan(s)
-          if s.text not in [":", "(", "<"] { s = reject(s, false); break }
+          if s.text not in [":", "(", "<", ",", "}"] { s = reject(s, false); break }
         }
+        if generator and s.text not in ["(", "<"] { s = fail_token(s, "TS1005", "'(' expected."); break }
         if asynchronous and s.text not in ["(", "<"] {
           s = postpone(s, async_token.start, async_token.end, "TS1042", "'async' modifier cannot be used here.")
         }
         if accessing {
-          guard s.text == "(" else { s = reject(s, false); break }
-          let word = if accessor_form == .GetterForm { "get" } else { "set" }
-          if known.name != "" {
-            if known.name in plain_keys or known.name in method_keys or f"{word}={known.name}" in accessor_keys { s = reject(s, false); break }
-            accessor_keys += [f"{word}={known.name}"]
+          guard s.text in ["(", "<"] else { s = reject(s, false); break }
+          let kind = if accessor_form == .GetterForm { "get" } else { "set" }
+          if known.name in used_keys {
+            let earlier = used_keys[known.name]
+            s = repeated_key(s, earlier, kind, key_token)
+            if earlier.kind != kind and earlier.kind in ["get", "set"] { used_keys[known.name] = KeyUse("accessor", start: earlier.start, end: earlier.end) }
+          } else if known.name != "" {
+            used_keys[known.name] = KeyUse(kind, start: key_token.start, end: key_token.end)
           }
-          let first_parameter = scanner.scan(s)
-          let accessor = function_value(s, .MethodForm, key, depth + 1, super_kind: super_object_member)
+          let opening = s
+          let accessor = function_value(s, .MethodForm, key, depth + 1, super_kind: super_object_member, bodiless: true)
           let shaped = accessor.value
           s = accessor.cursor
-          let typed_this = !shaped.parameters.is_empty() and shaped.parameters[0].kind == .ThisParameter
-          let counted = if typed_this { shaped.parameters.len() - 1 } else { shaped.parameters.len() }
-          if accessor_form == .GetterForm and counted != 0 {
-            s = postpone(s, key_token.start, key_token.end, "TS1054", "A 'get' accessor cannot have parameters.")
-          } else if accessor_form == .SetterForm and !typed_this and counted != 1 {
-            s = postpone(s, key_token.start, key_token.end, "TS1049", "A 'set' accessor must have exactly one parameter.")
-          } else if typed_this and accessor_form == .GetterForm {
-            s = postpone(s, first_parameter.start, first_parameter.end, "TS2784", "'get' and 'set' accessors cannot declare 'this' parameters.")
-          } else if typed_this or !accessor_shaped(accessor_form, shaped) {
-            s = reject(s, false)
-            break
-          }
+          s = if accessor.bodiless { postpone(s, s.previous_end - 1, s.previous_end, "TS1005", "'{' expected.") } else { accessor_grammar(s, key_token, first_parameter(opening), shaped, accessor_form == .GetterForm) }
           yield model.ObjectElement(name: key, initializer: .FunctionExpression(model.FunctionValue(form: accessor_form, asynchronous: false, name: shaped.name, type_parameters: shaped.type_parameters, parameters: shaped.parameters, result: shaped.result, body: shaped.body)), computed:)
         } else if s.text in ["(", "<"] {
-          if known.name != "" {
-            if known.name in plain_keys or known.name in method_keys or accessor_named(accessor_keys, known.name) { s = reject(s, false); break }
-            method_keys += [known.name]
+          if known.name in used_keys {
+            let earlier = used_keys[known.name]
+            s = repeated_key(s, earlier, "method", key_token)
+          } else if known.name != "" {
+            used_keys[known.name] = KeyUse("method", start: key_token.start, end: key_token.end)
           }
-          let method = function_value(s, .MethodForm, key, depth + 1, super_kind: super_object_member, asynchronous:)
+          let method = function_value(s, .MethodForm, key, depth + 1, super_kind: super_object_member, asynchronous:, generator:)
           yield model.ObjectElement(name: key, initializer: .FunctionExpression(method.value), computed:)
           s = method.cursor
         } else if s.text == ":" {
-          if known.name != "" {
-            if known.name in method_keys or accessor_named(accessor_keys, known.name) { s = reject(s, false); break }
-            if known.name in plain_keys {
-              s = postpone(s, key_token.start, key_token.end, "TS1117", "An object literal cannot have multiple properties with the same name.")
-            }
-            plain_keys += [known.name]
-          }
-          if known.name == "=__proto__" and computed == null {
-            if prototype { s = reject(s, false); break }
-            prototype = true
+          if known.name in used_keys {
+            let earlier = used_keys[known.name]
+            s = repeated_key(s, earlier, "property", key_token)
+          } else if known.name != "" {
+            used_keys[known.name] = KeyUse("property", start: key_token.start, end: key_token.end)
           }
           if literal and key_token.kind != .Quoted and key_token.text.ends_with("n") {
             s = postpone(s, key_token.start, key_token.end, "TS1539", "A 'bigint' literal cannot be used as a property name.")
@@ -2586,12 +3078,20 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
             s = fail_token(s, "TS1005", "':' expected.")
             break
           }
-          if accessor_named(accessor_keys, known.name) { s = reject(s, false); break }
-          if known.name in plain_keys or known.name in method_keys {
-            s = postpone(s, key_token.start, key_token.end, "TS1117", "An object literal cannot have multiple properties with the same name.")
+          if known.name in used_keys {
+            let earlier = used_keys[known.name]
+            s = repeated_key(s, earlier, "property", key_token)
+          } else {
+            used_keys[known.name] = KeyUse("property", start: key_token.start, end: key_token.end)
           }
-          plain_keys += [known.name]
-          yield model.ObjectElement(name: key, initializer: null)
+          var fallback: model.ValueExpression? = null
+          if operator_text(s) == "=" {
+            s = postpone(s, s.start, s.end, "TS1312", "Did you mean to use a ':'? An '=' can only follow a property name when the containing object literal is part of a destructuring pattern.")
+            let initial = expression(expect(s, "="), depth: depth + 1)
+            fallback = initial.value
+            s = initial.cursor
+          }
+          yield model.ObjectElement(name: key, initializer: null, fallback:)
         }
         break when s.text != ","
         s = expect(s, ",")
@@ -2605,6 +3105,11 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     var spread_last = false
     let items = collect {
       while s.diagnostics.is_empty() and s.text != "]" {
+        if s.text == "," {
+          yield model.Omitted
+          s = expect(s, ",")
+          continue
+        }
         spread_last = s.text == "."
         let item = if spread_last { spread_operand(s, depth, "TS1109", "Expression expected.") } else { expression(s, depth: depth + 1) }
         yield item.value
@@ -2615,22 +3120,28 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
     value = .ArrayLiteral(items, model.Layout(multiline:, trailing: trailing_comma(s)))
     s = list_end(s, "]", spread_last)
-  } else if s.kind == .Word and s.text == "class" {
+  } else if s.text == "@" or (s.kind == .Word and s.text == "class") {
+    let decorated = decorator_list(s, depth + 1)
+    s = decorated.cursor
     let expressed = class_declaration(s, s.start, false, true, depth + 1)
-    value = .ClassExpression(expressed.name, model.ClassImplementation(exported: false, default_export: false, type_parameters: expressed.declaration.type_parameters, base: expressed.declaration.base, elements: expressed.declaration.elements))
+    value = .ClassExpression(expressed.name, model.ClassImplementation(exported: false, default_export: false, type_parameters: expressed.declaration.type_parameters, base: expressed.declaration.base, elements: expressed.declaration.elements, decorators: decorated.decorators))
     s = expect(expressed.cursor, "}")
   } else if s.text == "function" or async_function_follows(s) {
     let asynchronous = s.text == "async"
     if asynchronous { s = expect(s, "async") }
     s = expect(s, "function")
     var name = ""
-    if s.text == "*" {
-      s = unsupported_construct(s, "generator function")
-    } else if s.text != "(" and s.text != "<" {
+    let generator = s.text == "*"
+    if generator { s = expect(s, "*") }
+    if s.text != "(" and s.text != "<" {
       name = s.text
+      let outer = s.async_context
+      if asynchronous { s.async_context = await_body }
       s = binding_name(s)
+      s.async_context = outer
     }
-    let function = function_value(s, .ExpressionForm, name, depth + 1, asynchronous:)
+    s.bound = state.bound
+    let function = function_value(s, .ExpressionForm, name, depth + 1, asynchronous:, generator:)
     value = .FunctionExpression(function.value)
     s = function.cursor
   } else if minimum == 0 and async_arrow_follows(s, annotated) {
@@ -2655,6 +3166,71 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .FunctionExpression(single.value)
     s = single.cursor
     arrow_done = true
+  } else if minimum == 0 and yield_follows(s) {
+    let keyword = s
+    let after = scanner.scan(s)
+    s = after
+    if !after.newline and after.text == "*" {
+      let operand = expression(expect(after, "*"), depth: depth + 1)
+      value = .YieldValue(operand.value, true)
+      s = operand.cursor
+    } else if !after.newline and expression_start(after) {
+      let operand = expression(after, depth: depth + 1)
+      value = .YieldValue(operand.value, false)
+      s = operand.cursor
+    } else {
+      value = .YieldValue(null, false)
+    }
+    if keyword.yield_context == yield_none { s = postpone(s, keyword.start, keyword.end, "TS1163", "A 'yield' expression is only allowed in a generator body.") }
+    if keyword.yield_context == yield_parameters { s = postpone(s, keyword.start, s.previous_end, "TS2523", "'yield' expressions cannot be used in a parameter initializer.") }
+    arrow_done = true
+  } else if s.text == "#" {
+    let name = private_name(s)
+    value = .PrivateName("#" + name.text)
+    let outside = name.class_depth == 0 and name.diagnostics.is_empty() and scanner.scan(name).text == "in"
+    s = if outside { scanner.scan(postpone(name, name.start - 1, name.end, "TS18016", "Private identifiers are not allowed outside class bodies.")) } else { private_use(name) }
+    if s.text != "in" or minimum >= precedence(.InOperator) { s = reject(s, false) }
+  } else if s.text == "import" and s.kind == .Word {
+    let after = scanner.scan(s)
+    if after.text == "." {
+      s = expect(after, ".")
+      if s.text in ["source", "defer"] and s.kind == .Word {
+        let phase = s.text
+        s = scanner.scan(s)
+        if s.text == "(" {
+          let called = import_call(s, phase, depth, callee)
+          value = called.value
+          s = called.cursor
+        } else {
+          s = fail_token(s, "TS1005", "'(' expected.")
+        }
+      } else {
+        s = if s.text == "meta" and s.kind == .Word { scanner.scan(s) } else { reject(s, false) }
+        value = .ImportMeta
+      }
+    } else if after.text == "(" {
+      let called = import_call(after, "", depth, callee)
+      value = called.value
+      s = called.cursor
+    } else {
+      s = reject(after, false)
+    }
+  } else if operator_text(s) == "<" and !callee {
+    let opening = expect(s, "<")
+    var target: model.SignatureType = .NamedType(["const"], [])
+    if opening.text == "const" {
+      s = expect(opening, "const")
+    } else {
+      let assertion = signature_type(opening, depth + 1)
+      target = assertion.target
+      s = if assertion.cursor.diagnostics.is_empty() or opening.text == ">" { assertion.cursor } else { reject(opening, false) }
+    }
+    let operand = expression(expect(s, ">"), minimum: unary_precedence, depth: depth + 1)
+    value = .AsExpression(operand.value, target)
+    s = operand.cursor
+    if operator_text(s) == "**" {
+      s = fail_span(s, state.start, s.previous_end, "TS17007", "A type assertion expression is not allowed in the left-hand side of an exponentiation expression. Consider enclosing the expression in parentheses.")
+    }
   } else if s.text == "super" {
     let after = scanner.scan(s)
     if after.text not in ["(", ".", "["] {
@@ -2663,11 +3239,13 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let based = s.super_kind == super_base_member or s.super_kind == super_base_constructor
       if based {
         s = postpone(s, s.start, s.end, "TS2335", "'super' can only be referenced in a derived class.")
+      } else if s.super_kind == super_key {
+        s = postpone(s, s.start, s.end, "TS2466", "'super' cannot be referenced in a computed property name.")
+      } else if after.text == "(" and s.super_kind == super_null_constructor {
+        s = postpone(s, s.start, s.end, "TS17005", "A constructor cannot contain a 'super' call when its class extends 'null'.")
       } else if after.text == "(" and s.super_kind != super_derived_constructor {
         s = postpone(s, s.start, s.end, "TS2337", "Super calls are not permitted outside constructors or in nested functions inside constructors.")
-      } else if after.text != "(" and s.super_kind == super_key {
-        s = postpone(s, s.start, s.end, "TS2466", "'super' cannot be referenced in a computed property name.")
-      } else if after.text != "(" and s.super_kind == super_outside {
+      } else if s.super_kind == super_outside {
         s = postpone(s, s.start, s.end, "TS2660", "'super' can only be referenced in members of derived classes or object literal expressions.")
       }
       if after.text == "(" and s.super_kind == super_derived_constructor { s.super_calls += 1 }
@@ -2703,7 +3281,6 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = scanner.scan(s)
     }
   } else {
-    if s.text == "eval" and scanner.next_byte(s) != 46 { s = reject(s, false) }
     if s.text == "." { s = fail_token(s, "TS1109", "Expression expected.") }
     s = name_token(s)
   }
@@ -2712,14 +3289,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   var unary_end = -1
   var chain = chain_none
   while s.diagnostics.is_empty() and !arrow_done {
-    if s.text == "as" and !s.newline {
+    if s.text in ["as", "satisfies"] and s.kind == .Word and !s.newline {
       # tsrs parse_binary_expression_rest gives as the same precedence as instanceof.
       break when minimum >= precedence(.InstanceOf)
       if let .Binary(_, inner, _) = value { ceiling = precedence(inner) }
       if unary_value(value) and unary_end < 0 { unary_end = s.previous_end }
       level += 1
-      let keyword = expect(s, "as")
-      if keyword.text == "const" {
+      let keyword = expect(s, s.text)
+      if keyword.text == "const" and s.text == "as" {
         value = .AsExpression(value, .NamedType(["const"], []))
         s = expect(keyword, "const")
         chain = chain_none
@@ -2735,9 +3312,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     if text == "?." and (s.source.text.byte_at(s.end + 1) ?? -1) in [48, 49, 50, 51, 52, 53, 54, 55, 56, 57] { text = "?" }
     if minimum == 0 {
       if let operator = assignment_operator(text) {
-        if optional_reference(value) {
+        if value is .ArrayLiteral(_, _) or value is .ObjectLiteral(_, _) {
+          s = if operator == .Assign { assignment_pattern(s, state.start, value) } else { postpone(s, state.start, s.previous_end, "TS2364", "The left-hand side of an assignment expression must be a variable or a property access.") }
+          break unless s.diagnostics.is_empty()
+        } else if optional_reference(value) {
           s = postpone(s, state.start, s.previous_end, "TS2779", "The left-hand side of an assignment expression may not be an optional property access.")
-        } else if !(value is .ReadName(_) or value is .PropertyAccess(_, _) or value is .Indexed(_, _)) or (value is .ReadName(_) and state.text in ["this", "eval", "arguments"]) {
+        } else if value is .ReadName(_) {
+          s = written_name(s, value, state.start)
+        } else if value is .AsExpression(_, _) or !operand_reference(value) or reference_name(value) in ["eval", "arguments"] {
           s = reject(s, false)
           break
         }
@@ -2764,7 +3346,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         value = .OptionalCall(value, inputs.items)
         s = inputs.cursor
       } else if s.text == "[" {
-        let index = expression(expect(s, "["), depth: level)
+        s = expect(s, "[")
+        if s.text == "]" { s = fail_token(s, "TS1011", "An element access expression should take an argument."); break }
+        let index = expression(s, depth: level)
         value = .OptionalIndex(value, index.value)
         s = expect(index.cursor, "]")
       } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
@@ -2799,18 +3383,25 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let operator = if s.text == "+" { model.Increment } else { model.Decrement }
       if optional_reference(value) {
         s = postpone(s, state.start, s.previous_end, "TS2777", "The operand of an increment or decrement operator may not be an optional property access.")
+      } else if never_numeric(value) {
+        s = postpone(s, state.start, s.previous_end, "TS2356", "An arithmetic operand must be of type 'any', 'number', 'bigint' or an enum type.")
       } else if !operand_reference(value) {
         s = postpone(s, state.start, s.previous_end, "TS2357", "The operand of an increment or decrement operator must be a variable or a property access.")
       }
+      s = skip(written_name(s, value, state.start), 2)
       value = .Update(value, operator)
-      s = skip(s, 2)
       updated = true
       continue
     }
     if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
-      s = unsupported_construct(s, "tagged template")
-      break
+      if updated or value is .AsExpression(_, _) or level >= 48 { s = reject(s, false); break }
+      level += 1
+      let template = template_value(s, level, tagged: true)
+      value = .TaggedTemplate(value, template.head, template.spans)
+      s = template.cursor
+      continue
     }
+    break when s.text == "[" and minimum == decorator_precedence
     if value is .AsExpression(_, _) and s.text in [".", "(", "["] { s = reject(s, false); break }
     if updated and (s.text in [".", "(", "["] or (s.text == "!" and s.source.text.byte_at(s.end) != 61)) { s = reject(s, false); break }
     if s.text == "." {
@@ -2824,6 +3415,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       if chain != chain_none and s.text == "#" and scanner.scan(s).kind == .Word {
         s = fail_token(s, "TS18030", "An optional chain cannot contain private identifiers.")
         break
+      }
+      if s.text == "#" {
+        let name = private_name(s)
+        if value == .ReadName("super") { s = reject(s, false); break }
+        value = .PropertyAccess(value, "#" + name.text)
+        s = private_use(name)
+        level += 1
+        continue
       }
       if s.kind != .Word {
         s = if s.kind == .End or s.text in [")", "]", "}", ",", ";"] { fail_token(s, "TS1003", "Identifier expected.") } else { reject(s, false) }
@@ -2900,10 +3499,77 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   ParsedValue(s, value)
 }
 
-pure sequence(state: scanner.Cursor, depth: Int) -> ParsedValue {
-  var parsed = expression(state, depth:)
+pure pattern_targets(value: model.ValueExpression, defaulted: Bool) -> Int {
+  if let .Assignment(target, operator, _) = value {
+    return -1 when !defaulted or operator != .Assign or pattern_targets(target, false) < 0
+    return 0
+  }
+  if let .ArrayLiteral(items, layout) = value {
+    var total = 0
+    for index in range(items.len()) {
+      let item = items[index]
+      continue when item == .Omitted
+      var found = 0
+      if let .SpreadValue(inner) = item {
+        return -1 when index != items.len() - 1 or layout.trailing
+        found = pattern_targets(inner, false)
+      } else {
+        found = pattern_targets(item, true)
+      }
+      return -1 when found < 0
+      total += found
+    }
+    return total
+  }
+  if let .ObjectLiteral(elements, layout) = value {
+    var total = 0
+    for index in range(elements.len()) {
+      let element = elements[index]
+      guard let nested = element.initializer else {
+        return -1 when element.name in ["eval", "arguments"]
+        total += 1 when element.fallback != null
+        continue
+      }
+      var found = 0
+      if element.name == "" and element.computed == null {
+        found = -1
+        if let .SpreadValue(inner) = nested {
+          return -1 when index != elements.len() - 1 or layout.trailing or inner is .ArrayLiteral(_, _) or inner is .ObjectLiteral(_, _)
+          found = pattern_targets(inner, false)
+        }
+      } else {
+        found = pattern_targets(nested, true)
+      }
+      return -1 when found < 0
+      total += found
+    }
+    return total
+  }
+  return -1 when optional_reference(value) or !operand_reference(value) or reference_name(value) in ["eval", "arguments"]
+  0
+}
+
+pure assignment_pattern(state: scanner.Cursor, start: Int, value: model.ValueExpression) -> scanner.Cursor {
+  let defaults = pattern_targets(value, false)
+  return unsupported_span(state, start, state.previous_end, "destructuring target") when defaults < 0
+  let shorthand = [item for item in state.deferred if item.code == "TS1312" and item.span.start >= start]
+  return unsupported_span(state, start, state.previous_end, "shorthand default inside a destructuring default") when shorthand.len() != defaults
+  var s = state
+  s.deferred = [item for item in state.deferred if item.code not in ["TS1312", "TS1117"] or item.span.start < start]
+  s
+}
+
+pure import_call(opening: scanner.Cursor, phase: Str, depth: Int, callee: Bool) -> ParsedValue {
+  let inputs = argument_list(opening, depth + 1)
+  let spread = [item for item in inputs.items if item is .SpreadValue(_)]
+  let refused = callee or inputs.items.is_empty() or inputs.items.len() > 2 or !spread.is_empty()
+  ParsedValue(if refused { reject(inputs.cursor, false) } else { inputs.cursor }, .ImportCall(phase, inputs.items))
+}
+
+pure sequence(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedValue {
+  var parsed = expression(state, depth:, annotated:)
   while parsed.cursor.text == "," and parsed.cursor.diagnostics.is_empty() {
-    let next = expression(expect(parsed.cursor, ","), depth: depth + 1)
+    let next = expression(expect(parsed.cursor, ","), depth: depth + 1, annotated:)
     parsed = ParsedValue(next.cursor, .Sequence(parsed.value, next.value))
   }
   parsed
@@ -2911,15 +3577,21 @@ pure sequence(state: scanner.Cursor, depth: Int) -> ParsedValue {
 
 pure expression_statement(state: scanner.Cursor) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when state.text == "{"
-  expression(state)
+  sequence(state, 0)
 }
 
 type ParsedAlias = {cursor: scanner.Cursor, name: Str, declaration: model.AliasDeclaration}
 
+pure type_name(state: scanner.Cursor, code: Str, declaration: Str) -> scanner.Cursor {
+  let s = name_token(state)
+  return s unless state.text in predefined_types and state.text != "null"
+  postpone(s, state.start, state.end, code, f"{declaration} name cannot be '{state.text}'.")
+}
+
 pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
   var s = expect(state, "type")
   if s.newline { s = reject(s, false) }
-  let generic = parse_type_parameters(name_token(s), variance: true, constant: false, declaration: true)
+  let generic = parse_type_parameters(type_name(s, "TS2457", "Type alias"), variance: true, constant: false, declaration: true)
   let target = signature_type(expect(generic.cursor, "="), 0)
   let declaration = model.AliasDeclaration(exported, generic.parameters, target.target)
   ParsedAlias(cursor: target.cursor, name: s.text, declaration:)
@@ -2938,6 +3610,7 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
   var lexical = []
   var functions = []
   var vars = []
+  var signatures = []
   var labelled = false
   var defaulted = false
   let statements: List[model.FunctionStatement] = collect {
@@ -2950,10 +3623,8 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
             s = fail_token(head, "TS1109", "Expression expected.")
             continue
           }
-          let test = expression(head, depth: depth + 1, annotated: false)
-          s = test.cursor
-          if s.text == "," { s = reject(s, false) }
-          s = expect_token(s, ":")
+          let test = sequence(head, depth + 1, annotated: false)
+          s = expect_token(test.cursor, ":")
           yield .Case(test.value)
           continue
         }
@@ -2977,11 +3648,20 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
         continue
       }
       let start = s.start
+      let using = using_follows(s)
+      let using_at = s
+      let signature = s.kind == .Word and s.text == "declare" and scanner.scan(s).text == "function"
       let parsed = function_statement(s, depth)
       s = parsed.cursor
+      if switching and using {
+        let word = if using_at.text == "await" { "await using" } else { "using" }
+        s = postpone(s, start, s.previous_end, if word == "using" { "TS1547" } else { "TS1548" }, f"'{word}' declarations are not allowed in 'case' or 'default' clauses unless contained within a block.")
+      }
       for statement in parsed.statements {
         continue when statement is .Evaluate(_) or statement is .ReturnValue(_) or statement is .ReturnVoid or statement is .Reassign(_, _) or statement is .ThrowValue(_)
         for name in model.lexical_names(statement) {
+          continue when signature and name in signatures
+          if signature { signatures += [name] }
           if name in lexical or name in functions or name in vars or name in parameters or name in catching { s = redeclaration(s, start, name) }
           lexical += [name]
         }
@@ -3014,7 +3694,7 @@ pure branch(state: scanner.Cursor, depth: Int) -> Block {
     if named.kind == .Word and named.text not in ["extends", "implements"] { anchor = named }
     entry = postpone(state, anchor.start, anchor.end, "TS1156", "'class' declarations can only be declared inside a block.")
   }
-  if state.text in ["let", "const"] and state.kind == .Word {
+  if state.text in ["let", "const"] and lexical_or_var(state) and scanner.scan(state).text != "enum" {
     entry = postpone(state, state.start, state.end, "TS1156", f"'{state.text}' declarations can only be declared inside a block.")
   }
   let single = function_statement(entry, depth + 1)
@@ -3022,18 +3702,18 @@ pure branch(state: scanner.Cursor, depth: Int) -> Block {
 }
 
 pure if_statement(state: scanner.Cursor, depth: Int) -> Block {
-  let condition = expression(expect(expect(state, "if"), "("), depth: depth + 1)
-  let consequent = branch(expect(condition.cursor, ")"), depth)
+  let condition = sequence(expect(expect(state, "if"), "("), depth + 1)
+  var entry = expect(condition.cursor, ")")
+  if entry.text == ";" { entry = postpone(entry, entry.start, entry.end, "TS1313", "The body of an 'if' statement cannot be the empty statement.") }
+  let consequent = branch(entry, depth)
   return Block(consequent.cursor, [.Conditional(condition.value, suite(consequent))]) unless consequent.cursor.text == "else"
   let alternative = branch(expect(consequent.cursor, "else"), depth)
   Block(alternative.cursor, [.IfElse(condition.value, suite(consequent), suite(alternative))])
 }
 
 pure switch_statement(state: scanner.Cursor, depth: Int) -> Block {
-  let subject = expression(expect_token(expect(state, "switch"), "("), depth: depth + 1)
-  var s = subject.cursor
-  if s.text == "," { s = reject(s, false) }
-  s = expect_token(s, ")")
+  let subject = sequence(expect_token(expect(state, "switch"), "("), depth + 1)
+  var s = expect_token(subject.cursor, ")")
   if s.text != "{" { s = fail_token(s, "TS1005", "'{' expected.") }
   var entry = s
   entry.switch_depth += 1
@@ -3043,37 +3723,86 @@ pure switch_statement(state: scanner.Cursor, depth: Int) -> Block {
   Block(s, [.Switch(subject.value, body.statements)])
 }
 
-pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
+pure lexical_or_var(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word
+  return state.text in ["const", "var"] unless state.text == "let"
+  let next = scanner.scan(state)
+  (next.kind == .Word and next.text not in ["in", "instanceof"]) or next.text in ["[", "{"]
+}
+
+type DeclarationBinding = {cursor: scanner.Cursor, binding: model.VariableKind}
+
+pure declaration_binding(state: scanner.Cursor) -> DeclarationBinding {
   var binding = model.Let
   if state.text == "const" { binding = .Const }
   if state.text == "var" { binding = .Var }
-  var s = expect(state, state.text)
+  if state.text == "using" { binding = .Using }
+  if state.text == "await" { binding = .AwaitUsing }
+  var s = scanner.scan(state)
+  if binding == .AwaitUsing {
+    if state.async_context == await_none { s = postpone(s, state.start, state.end, "TS2852", "'await using' statements are only allowed within async functions and at the top levels of modules.") }
+    if state.async_context in [await_static, await_parameters] { s = reject(s, false) }
+    if state.async_context in [await_module, await_script] {
+      s.module_await = true
+      if s.script { s = postpone(s, state.start, state.end, "TS2853", "'await using' statements are only allowed at the top level of a file when that file is a module, but this file has no imports or exports. Consider adding an empty 'export {}' to make this file a module.") }
+    }
+    s = scanner.scan(s)
+  }
+  DeclarationBinding(s, binding)
+}
+
+pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
+  let declared = declaration_binding(state)
+  let binding = declared.binding
+  var s = declared.cursor
+  if s.text in [";", "}"] or s.kind == .End {
+    return Block(postpone(s, s.previous_end, s.previous_end, "TS1123", "Variable declaration list cannot be empty."), [])
+  }
   let declarators = collect {
     while s.diagnostics.is_empty() {
       let start = s.start
       let target = binding_pattern(s, depth + 1)
       s = target.cursor
+      if binding in [model.Using, model.AwaitUsing] and !(target.pattern is .NamePattern(_)) { s = postpone(s, start, s.previous_end, "TS1492", f"'{if binding == .Using { "using" } else { "await using" }}' declarations may not have binding patterns.") }
       var annotation: model.SignatureType? = null
+      let definite = s
+      let asserted = s.text == "!" and s.kind == .Punctuation and !s.newline and target.pattern is .NamePattern(_)
+      if asserted {
+        s = scanner.scan(s)
+        if s.text == "=" {
+          s = postpone(s, definite.start, definite.end, "TS1263", "Declarations with initializers cannot also have definite assignment assertions.")
+        } else if s.text != ":" {
+          s = postpone(s, definite.start, definite.end, "TS1264", "Declarations with definite assignment assertions must also have type annotations.")
+        }
+      }
       if s.text == ":" {
         let mark = s.deferred.len()
-        let declared = signature_type(expect(s, ":"), depth + 1)
-        annotation = declared.target
-        s = declared.cursor
-        if target.pattern is .NamePattern(_) { s = unique_binding(s, mark, declared.target, binding, start, target.cursor.previous_end) }
+        let typed = signature_type(expect(s, ":"), depth + 1)
+        annotation = typed.target
+        s = typed.cursor
+        if target.pattern is .NamePattern(_) { s = unique_binding(s, mark, typed.target, binding, start, target.cursor.previous_end) }
       }
       var initializer: model.ValueExpression? = null
       if s.text == "=" {
+        if asserted and annotation != null { s = postpone(s, definite.start, definite.end, "TS1263", "Declarations with initializers cannot also have definite assignment assertions.") }
         let initial = expression(expect(s, "="), depth: depth + 1)
         initializer = initial.value
         s = initial.cursor
-      } else if ! (target.pattern is .NamePattern(_)) {
+      } else if ! (target.pattern is .NamePattern(_) or binding in [model.Using, model.AwaitUsing]) {
         s = postpone(s, start, target.cursor.previous_end, "TS1182", "A destructuring declaration must have an initializer.")
+      } else if binding in [model.Using, model.AwaitUsing] and target.pattern is .NamePattern(_) {
+        s = postpone(s, start, target.cursor.previous_end, "TS1155", if binding == .Using { "'using' declarations must be initialized." } else { "'await using' declarations must be initialized." })
       } else if binding == .Const {
         s = postpone(s, start, target.cursor.previous_end, "TS1155", "'const' declarations must be initialized.")
       }
       yield model.Declarator(target: target.pattern, annotation:, initializer:)
       break when s.text != ","
+      let comma = s
       s = expect(s, ",")
+      if s.text in [";", "}"] or s.kind == .End {
+        s = postpone(s, comma.start, comma.end, "TS1009", "Trailing comma not allowed.")
+        break
+      }
     }
   }
   Block(s, [.Declaration(binding, declarators)])
@@ -3088,15 +3817,23 @@ pure loop_body(state: scanner.Cursor, depth: Int) -> Block {
   Block(s, body.statements, bare: body.bare, multiline: body.multiline)
 }
 
+pure with_statement(state: scanner.Cursor, depth: Int) -> Block {
+  return Block(unsupported_construct(state, "with statement in a file that suppresses errors"), []) when "@ts-ignore" in state.source.text
+  let strict = postpone(state, state.start, state.end, "TS1101", "'with' statements are not allowed in strict mode.")
+  let scope = sequence(expect_token(expect(strict, "with"), "("), depth + 1)
+  let body = branch(expect_token(scope.cursor, ")"), depth)
+  Block(body.cursor, [.NestedBlock(suite(body))])
+}
+
 pure while_statement(state: scanner.Cursor, depth: Int) -> Block {
-  let condition = expression(expect(expect(state, "while"), "("), depth: depth + 1)
+  let condition = sequence(expect(expect(state, "while"), "("), depth + 1)
   let body = loop_body(expect(condition.cursor, ")"), depth)
   Block(body.cursor, [.While(condition.value, suite(body))])
 }
 
 pure do_statement(state: scanner.Cursor, depth: Int) -> Block {
   let body = loop_body(expect(state, "do"), depth)
-  let condition = expression(expect(expect(body.cursor, "while"), "("), depth: depth + 1)
+  let condition = sequence(expect(expect(body.cursor, "while"), "("), depth + 1)
   var s = expect(condition.cursor, ")")
   if s.text == ";" { s = expect(s, ";") }
   Block(s, [.DoWhile(suite(body), condition.value)])
@@ -3110,11 +3847,14 @@ pure jump_statement(state: scanner.Cursor) -> Block {
     target = s.text
     s = name_token(s)
   }
-  if target == "" {
-    if state.loop_depth == 0 and (keyword == "continue" or state.switch_depth == 0) { s = postpone(s, state.start, s.previous_end, "TS1107", "Jump target cannot cross function boundary.") }
-  } else if target not in state.labels {
+  let unreached = if target != "" { target not in state.labels } else { state.loop_depth == 0 and (keyword == "continue" or state.switch_depth == 0) }
+  if unreached and !state.module_level {
     s = postpone(s, state.start, s.previous_end, "TS1107", "Jump target cannot cross function boundary.")
-  } else if keyword == "continue" and target not in state.loop_labels {
+  } else if unreached and target == "" {
+    s = if keyword == "continue" { postpone(s, state.start, s.previous_end, "TS1104", "A 'continue' statement can only be used within an enclosing iteration statement.") } else { postpone(s, state.start, s.previous_end, "TS1105", "A 'break' statement can only be used within an enclosing iteration or switch statement.") }
+  } else if unreached and keyword == "break" {
+    s = postpone(s, state.start, s.previous_end, "TS1116", "A 'break' statement can only jump to a label of an enclosing statement.")
+  } else if keyword == "continue" and target != "" and target not in state.loop_labels {
     s = postpone(s, state.start, s.previous_end, "TS1115", "A 'continue' statement can only jump to a label of an enclosing iteration statement.")
   }
   if s.text == ";" { s = expect(s, ";") }
@@ -3150,8 +3890,53 @@ pure labeled_statement(state: scanner.Cursor, depth: Int) -> Block {
   Block(after, [.Labeled(name, body.statements)])
 }
 
-pure head_kind(state: scanner.Cursor) -> Str {
+type HeadDeclaration = {cursor: scanner.Cursor, target: model.ForEachTarget}
+
+pure head_declaration(state: scanner.Cursor, kind: Str, depth: Int) -> HeadDeclaration {
+  let declared = declaration_binding(state)
+  let {start, ..} = declared.cursor
+  let pattern = binding_pattern(declared.cursor, depth + 1)
+  var s = pattern.cursor
+  let {previous_end: end, ..} = s
+  let using = declared.binding in [model.Using, model.AwaitUsing]
+  let word = if declared.binding == .Using { "using" } else { "await using" }
+  if using and !(pattern.pattern is .NamePattern(_)) { s = postpone(s, start, end, "TS1492", f"'{word}' declarations may not have binding patterns.") }
+  var typed = false
+  var initialized = false
+  var second: model.Span? = null
+  while s.diagnostics.is_empty() {
+    if s.text == ":" {
+      typed = typed or second == null
+      s = signature_type(expect(s, ":"), depth + 1).cursor
+    }
+    if s.text == "=" {
+      initialized = initialized or second == null
+      s = expression(expect(s, "="), minimum: if kind == "in" { precedence(.InOperator) } else { 0 }, depth: depth + 1).cursor
+    }
+    break when s.text != ","
+    let next = binding_pattern(expect(s, ","), depth + 1)
+    if second == null { second = model.Span(start: expect(s, ",").start, end: next.cursor.previous_end) }
+    s = next.cursor
+  }
+  let head = f"for...{kind}"
+  let iterates = kind == "of"
+  if let extra = second {
+    s = postpone(s, extra.start, extra.end, if iterates { "TS1188" } else { "TS1091" }, f"Only a single variable declaration is allowed in a '{head}' statement.")
+  } else if initialized {
+    s = postpone(s, start, end, if iterates { "TS1190" } else { "TS1189" }, f"The variable declaration of a '{head}' statement cannot have an initializer.")
+  } else if typed {
+    s = postpone(s, start, end, if iterates { "TS2483" } else { "TS2404" }, f"The left-hand side of a '{head}' statement cannot use a type annotation.")
+  }
+  if using and !iterates { s = postpone(s, state.start, s.previous_end, if word == "using" { "TS1493" } else { "TS1494" }, f"The left-hand side of a 'for...in' statement cannot be {if word == "using" { "a 'using'" } else { "an 'await using'" }} declaration.") }
+  HeadDeclaration(s, .Declared(declared.binding, pattern.pattern))
+}
+
+pure head_kind(state: scanner.Cursor, declares: Bool) -> Str {
   var t = state
+  if declares {
+    if t.text == "await" { t = scanner.scan(t) }
+    if scanner.scan(t).kind == .Word { t = skip(t, 2) }
+  }
   var nesting = 0
   while t.kind != .End and t.diagnostics.is_empty() {
     if t.text in ["(", "[", "{"] {
@@ -3173,42 +3958,64 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
   var awaiting = false
   if s.text == "await" {
     awaiting = true
+    if s.async_context == await_static { s = reject(s, false) }
     if s.async_context == await_none {
       s = postpone(s, s.start, s.end, "TS1103", "'for await' loops are only allowed within async functions and at the top levels of modules.")
     }
-    s.module_await = true when s.async_context == await_module
+    if s.async_context in [await_module, await_script] {
+      s.module_await = true
+      if s.script { s = postpone(s, s.start, s.end, "TS1431", "'for await' loops are only allowed at the top level of a file when that file is a module, but this file has no imports or exports. Consider adding an empty 'export {}' to make this file a module.") }
+    }
     s = expect(s, "await")
   }
   s = expect(s, "(")
-  let declares = s.kind == .Word and s.text in ["let", "const", "var"]
-  var binding = model.Let
-  if s.text == "const" { binding = .Const }
-  if s.text == "var" { binding = .Var }
-  let kind = head_kind(s)
+  let declares = using_follows(s, heading: true) or (s.kind == .Word and s.text in ["let", "const", "var"])
+  if declares {
+    let keyword = if s.text == "await" { scanner.scan(s) } else { s }
+    let first = scanner.scan(keyword)
+    let second = scanner.scan(first)
+    if first.text == "of" and second.kind == .Word and scanner.scan(second).text == ")" {
+      let source = expression(expect(postpone(first, keyword.end, keyword.end, "TS1123", "Variable declaration list cannot be empty."), "of"), depth: depth + 1)
+      let body = loop_body(expect(source.cursor, ")"), depth)
+      return Block(body.cursor, [.NestedBlock(suite(body))])
+    }
+  }
+  let kind = head_kind(s, declares)
   if awaiting and kind not in ["of", "in"] {
     s = if s.text == ";" { fail_token(s, "TS1005", "'of' expected.") } else { unsupported_construct(s, "for await head") }
   }
   if kind in ["of", "in"] {
     var target = model.Existing(.ReadName(""))
     if declares {
-      let pattern = binding_pattern(expect(s, s.text), depth + 1)
-      s = pattern.cursor
-      target = .Declared(binding, pattern.pattern)
+      let declared = head_declaration(s, kind, depth)
+      s = declared.cursor
+      target = declared.target
     } else {
       let head_start = s.start
+      if s.text == "async" and kind == "of" and !awaiting and scanner.scan(s).text == "of" { s = postpone(s, s.start, s.end, "TS1106", "The left-hand side of a 'for...of' statement may not be 'async'.") }
       let assigned = expression(s, minimum: precedence(.InOperator), depth: depth + 1)
       s = assigned.cursor
-      if optional_reference(assigned.value) {
+      if assigned.value is .ArrayLiteral(_, _) or assigned.value is .ObjectLiteral(_, _) {
+        s = if kind == "of" { assignment_pattern(s, head_start, assigned.value) } else { postpone(s, head_start, s.previous_end, "TS2491", "The left-hand side of a 'for...in' statement cannot be a destructuring pattern.") }
+      } else if optional_reference(assigned.value) {
         s = postpone(s, head_start, s.previous_end, if kind == "of" { "TS2781" } else { "TS2780" }, f"The left-hand side of a 'for...{kind}' statement may not be an optional property access.")
       } else if !operand_reference(assigned.value) {
-        s = unsupported_construct(s, "for head target")
+        s = if kind == "of" {
+          postpone(s, head_start, s.previous_end, "TS2487", "The left-hand side of a 'for...of' statement must be a variable or a property access.")
+        } else if assigned.value is .Apply(_, _) {
+          postpone(s, head_start, s.previous_end, "TS2406", "The left-hand side of a 'for...in' statement must be a variable or a property access.")
+        } else if assigned.value is .Scalar(_) or assigned.value == .ReadName("this") {
+          postpone(s, head_start, s.previous_end, "TS2405", "The left-hand side of a 'for...in' statement must be of type 'string' or 'any'.")
+        } else {
+          unsupported_construct(s, "for head target")
+        }
       }
       target = .Existing(assigned.value)
     }
     if awaiting and kind != "of" { s = fail_token(s, "TS1005", "'of' expected.") }
     let each = if awaiting { model.AwaitValues } else if kind == "of" { model.IterateValues } else { model.IterateKeys }
-    let source = expression(expect(s, kind), depth: depth + 1)
-    let body = loop_body(expect(source.cursor, ")"), depth)
+    let source = if kind == "in" { sequence(expect(s, kind), depth + 1) } else { expression(expect(s, kind), depth: depth + 1) }
+    let body = loop_body(expect_token(source.cursor, ")"), depth)
     s = body.cursor
     if let .Declared(declared, pattern) = target {
       let hoisted = model.hoisted_vars(body.statements)
@@ -3234,7 +4041,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
       init = .InitExpression(initial.value)
     }
   }
-  s = expect(s, ";")
+  s = expect_token(s, ";")
   var condition: model.ValueExpression? = null
   if s.text != ";" {
     let test = sequence(s, depth + 1)
@@ -3257,12 +4064,155 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
   Block(s, [.ForLoop(init, condition, update, suite(body))])
 }
 
-pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
+pure using_follows(state: scanner.Cursor, heading = false) -> Bool {
+  return false unless state.kind == .Word and state.text in ["using", "await"]
+  var s = scanner.scan(state)
+  if state.text == "await" {
+    return false when s.text != "using" or s.kind != .Word or s.newline
+    s = scanner.scan(s)
+  }
+  return false when s.newline
+  return true when s.text == "{"
+  return scanner.scan(s).text in ["=", ";", ":"] when heading and s.text == "of" and state.text == "using"
+  s.kind == .Word and s.text not in ["in", "instanceof", "as", "satisfies"]
+}
+
+type Decorated = {cursor: scanner.Cursor, decorators: List[model.ValueExpression]}
+
+pure decorator_list(state: scanner.Cursor, depth: Int) -> Decorated {
+  var s = state
+  let decorators = collect {
+    while s.text == "@" and s.diagnostics.is_empty() {
+      let parsed = expression(expect(s, "@"), minimum: decorator_precedence, depth: depth + 1)
+      s = parsed.cursor
+      yield parsed.value
+    }
+  }
+  Decorated(s, decorators)
+}
+
+type ParsedEnum = {cursor: scanner.Cursor, name: Str, members: List[model.EnumMember]}
+
+pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> ParsedEnum {
+  var s = if state.text == "const" { scanner.scan(state) } else { state }
+  s = expect(s, "enum")
+  let name = s.text
+  s = expect_token(binding_name(s), "{")
+  var known: Map[model.Folded] = {}
+  var next: Int? = 0
+  var settled = true
+  let members = collect {
+    while s.diagnostics.is_empty() and s.text != "}" {
+      let at = s
+      if at.kind in [scanner.Integer, scanner.Numeric] { s = postpone(s, at.start, at.end, "TS2452", "An enum member cannot have a numeric name.") }
+      let bracketed = at.text == "["
+      if !bracketed and at.kind not in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] { s = reject(s, false); break }
+      let inner = scanner.scan(at)
+      if bracketed and inner.kind == .NoSubstitutionTemplate { s = unsupported_construct(s, "template enum member name"); break }
+      let literal = bracketed and scanner.scan(inner).text == "]" and inner.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric]
+      let named = if literal { inner } else { at }
+      let member = if named.kind == .Quoted { constants.fold(.Scalar(.StringLiteral(named.text)), {}).text } else if bracketed { f"[{at.start}]" } else { at.text }
+      guard let key = member else { s = unsupported_construct(s, "escaped enum member name"); break }
+      if key in known { s = redeclaration(s, at.start, key) }
+      if bracketed {
+        if literal and named.kind in [scanner.Integer, scanner.Numeric] {
+          s = postpone(s, at.start, at.end, "TS2452", "An enum member cannot have a numeric name.")
+        } else if !literal {
+          s = postpone(s, at.start, at.end, "TS1164", "Computed property names are not allowed in enums.")
+        }
+        s = expect_token(expression(expect(s, "["), depth: depth + 1).cursor, "]")
+      } else {
+        s = scanner.scan(s)
+      }
+      var value = if let number = next { constants.whole(number) } else { constants.unfolded }
+      var initializer: model.ValueExpression? = null
+      if s.text == "=" {
+        var entry = expect(s, "=")
+        let context = entry.async_context
+        entry.async_context = await_none
+        let initial = expression(entry, depth: depth + 1)
+        s = initial.cursor
+        s.async_context = context
+        value = constants.fold(initial.value, known)
+        settled = value != constants.unfolded or !constants.constant_form(initial.value)
+        if !ambient and value.beyond { s = unsupported_span(s, at.start, s.previous_end, "enum constant that is not a small integer or a plain string") }
+        if value == constants.unfolded { initializer = initial.value }
+      } else if next == null and settled and !ambient {
+        s = postpone(s, at.start, at.end, "TS1061", "Enum member must have initializer.")
+      }
+      known[key] = value
+      known[f"{name}.{key}"] = value
+      next = null
+      if let number = value.number { next = number + 1 }
+      yield model.EnumMember(key:, value:, initializer:)
+      if s.text not in [",", "}"] { s = fail_token(s, "TS1005", "',' expected.") }
+      break when s.text != ","
+      s = expect(s, ",")
+    }
+  }
+  ParsedEnum(cursor: s, name:, members:)
+}
+
+pure overload_follows(state: scanner.Cursor, named: scanner.Cursor, exported: Bool) -> scanner.Cursor {
+  return state unless state.diagnostics.is_empty()
+  var next = state
+  let next_exported = next.text == "export"
+  if next_exported { next = scanner.scan(next) }
+  if async_function_follows(next) { next = scanner.scan(next) }
+  if next.text == "function" {
+    next = scanner.scan(next)
+    if next.text == "*" { next = scanner.scan(next) }
+    if next.text == named.text {
+      return if exported == next_exported { state } else { reject(state, false) }
+    }
+    let other = function_value(scanner.scan(next), .DeclarationForm, next.text, 1, bodiless: true)
+    if other.cursor.diagnostics.is_empty() and !other.bodiless and next.kind == .Word {
+      return postpone(state, next.start, next.end, "TS2389", f"Function implementation name must be '{named.text}'.")
+    }
+  }
+  postpone(state, named.start, named.end, "TS2391", "Function implementation is missing or not immediately following the declaration.")
+}
+
+pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> scanner.Cursor? {
+  return null unless state.text in ["declare", "export", "import", "namespace", "module"]
+  let next = scanner.scan(state)
+  if state.text == "import" {
+    return null when next.text in ["(", "."]
+    let entry = if import_equals_ahead(state) { entity_import(state, false).cursor } else { ambient_clause(state, depth + 1, .Quoted) }
+    return postpone(entry, state.start, entry.previous_end, "TS1232", "An import declaration can only be used at the top level of a namespace or module.")
+  }
+  if state.text == "export" and clause_ahead(state, next, true) {
+    let entry = ambient_clause(state, depth + 1, .Quoted)
+    return postpone(entry, state.start, entry.previous_end, "TS1258", "A default export must be at the top level of a file or module declaration.") when next.text == "default"
+    return postpone(entry, state.start, entry.previous_end, "TS1231", "An export assignment must be at the top level of a file or module declaration.") when next.text == "="
+    return postpone(entry, state.start, entry.previous_end, "TS1233", "An export declaration can only be used at the top level of a namespace or module.")
+  }
+  let ambient = state.text == "declare"
+  return null when ambient and (next.newline or !declaration_ahead(next))
+  let item = if state.text in ["namespace", "module"] { state } else { next }
+  let after = scanner.scan(item)
+  if (item.text == "global" and ambient) or (item.text in ["namespace", "module"] and after.kind == .Quoted and !after.newline) {
+    let entry = ambient_declaration(item, depth + 1).cursor
+    return postpone(entry, state.start, entry.previous_end, "TS1234", "An ambient module declaration is only allowed at the top level in a file.")
+  }
+  if namespace_ahead(item) {
+    let entry = if ambient { ambient_declaration(item, depth + 1).cursor } else { namespace_declaration(space_name(item), depth + 1).cursor }
+    return postpone(entry, state.start, entry.previous_end, "TS1235", "A namespace declaration is only allowed at the top level of a namespace or module.")
+  }
+  return misplaced_declaration(next, depth) when ambient and next.text == "import"
+  return null when item.start == state.start
+  let modified = scanner.scan(postpone(state, state.start, state.end, "TS1184", "Modifiers cannot appear here."))
+  if ambient { ambient_declaration(modified, depth + 1).cursor } else { function_statement(modified, depth + 1).cursor }
+}
+
+pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = state
   return if_statement(s, depth) when s.text == "if"
   if s.kind == .Word and identifier(s.text) and scanner.next_byte(s) == 58 { return labeled_statement(s, depth) }
   if s.kind == .Word {
+    let misplaced = misplaced_declaration(s, depth)
+    return Block(misplaced, [.EmptyStatement]) when misplaced != null
     return while_statement(s, depth) when s.text == "while"
     return do_statement(s, depth) when s.text == "do"
     return for_statement(s, depth) when s.text == "for"
@@ -3274,30 +4224,58 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
     let nested = function_block(s, depth + 1)
     return Block(expect(nested.cursor, "}"), [.NestedBlock(suite(nested))])
   }
-  if s.kind == .Word and s.text in ["debugger", "with"] {
-    return Block(unsupported_construct(s, f"{s.text} statement"), [])
-  }
-  if s.kind == .Word and s.text == "class" {
-    let local = class_declaration(s, s.start, false, false, depth + 1)
+  return Block(expect(s, ";"), [.EmptyStatement]) when s.text == ";"
+  return with_statement(s, depth) when s.kind == .Word and s.text == "with"
+  if (s.kind == .Word and s.text == "class") or abstract_class_follows(s) {
+    let abstract = s.text == "abstract"
+    let local = class_declaration(if abstract { scanner.scan(s) } else { s }, s.start, false, false, depth + 1, abstract:)
     return Block(expect(local.cursor, "}"), [.LocalClass(local.name, local.declaration)])
   }
   var statement = model.ReturnVoid
-  if s.text in ["const", "let", "var"] and s.kind == .Word {
+  if s.kind == .Word and (s.text == "enum" or (s.text == "const" and scanner.scan(s).text == "enum")) {
+    let declared = enum_declaration(s, depth, false)
+    let constant = s.text == "const"
+    s = expect_token(declared.cursor, "}")
+    return Block(s, [.EnumDeclaration(declared.name, declared.members, constant)])
+  }
+  if s.text == "@" {
+    let decorated = decorator_list(s, depth)
+    s = decorated.cursor
+    let abstract = abstract_class_follows(s)
+    if abstract { s = scanner.scan(s) }
+    if s.text != "class" {
+      return Block(reject(s, false), []) unless s.text in ["function", "enum", "interface", "var", "let", "const", "type", "namespace", "module", "async"]
+      return function_statement(postpone(s, state.start, state.start + 1, "TS1206", "Decorators are not valid here."), depth + 1, exported:)
+    }
+    let local = class_declaration(s, s.start, false, false, depth + 1, abstract:)
+    var declaration = local.declaration
+    declaration.decorators = decorated.decorators
+    return Block(expect(local.cursor, "}"), [.LocalClass(local.name, declaration)])
+  }
+  if lexical_or_var(s) or using_follows(s) {
     let declaration = variable_statement(s, depth)
     s = declaration.cursor
     return Block(expect(s, ";"), declaration.statements) when s.text == ";"
     return Block(s, declaration.statements) when s.newline or s.text == "}" or (s.kind == .End and s.function_depth == 0)
-    return Block(expect(s, ";"), declaration.statements)
+    return Block(fail_token(s, "TS1005", "',' expected."), [])
   }
   if s.text == "function" or async_function_follows(s) {
     let asynchronous = s.text == "async"
     if asynchronous { s = expect(s, "async") }
     s = expect(s, "function")
-    return Block(unsupported_construct(s, "generator function"), []) when s.text == "*"
+    let star = s
+    let generator = s.text == "*"
+    if generator { s = expect(s, "*") }
     let name = s.text
+    let named = s
     s = binding_name(s)
-    let function = function_value(s, .DeclarationForm, name, depth + 1, asynchronous:)
-    return Block(function.cursor, [.LocalFunction(function.value)])
+    let function = function_value(s, .DeclarationForm, name, depth + 1, bodiless: true, asynchronous:, generator:)
+    return Block(function.cursor, [.LocalFunction(function.value)]) unless function.bodiless
+    s = function.cursor
+    if generator { s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.") }
+    if s.text == ";" { s = expect(s, ";") } else if !s.newline and s.text != "}" and s.kind != .End { s = fail_token(s, "TS1005", "'{' expected.") }
+    if function.value.result == null { s = implicit_result(s, named.start, named.end) }
+    return Block(overload_follows(s, named, exported), [.OverloadSignature(name)])
   }
   if s.text == "try" {
     let body = function_block(expect(s, "try"), depth + 1)
@@ -3343,29 +4321,38 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
     statement = .LocalType(alias.name, alias.declaration)
   } else if s.text == "interface" and scanner.scan(s).kind == .Word and ! scanner.scan(s).newline {
     let name = scanner.scan(s).text
-    let header = parse_type_parameters(name_token(scanner.scan(s)), variance: true, constant: false, declaration: true)
+    let header = parse_type_parameters(type_name(scanner.scan(s), "TS2427", "Interface"), variance: true, constant: false, declaration: true)
     let parsed = interface_template(header, false)
     s = expect(parsed.cursor, "}")
     if let .TemplateInterface(template) = parsed.kind { statement = .LocalInterface(name, template) }
     return Block(s, [statement])
   } else if s.text in ["throw", "return"] {
     let keyword = s.text
+    if keyword == "return" and s.static_block { s = postpone(s, s.start, s.end, "TS18041", "A 'return' statement cannot be used inside a class static block.") }
     if keyword == "return" and s.module_level { s = postpone(s, s.start, s.end, "TS1108", "A 'return' statement can only be used within a function body.") }
     s = expect(s, keyword)
     if keyword == "return" and (s.newline or s.text in [";", "}"]) {
       statement = .ReturnVoid
     } else {
       if s.newline { s = reject(s, false); return Block(s, []) }
-      let result = expression(s, depth: depth + 1)
+      let result = sequence(s, depth + 1)
       s = result.cursor
       statement = if keyword == "throw" { .ThrowValue(result.value) } else { .ReturnValue(result.value) }
     }
   } else if s.kind == .Word and scanner.assignment_follows(s) {
     let target = s.text
-    if target in ["eval", "arguments"] { s = reject(s, false); return Block(s, []) }
-    let right = expression(expect(name_token(s), "="), depth: depth + 1)
+    let written = s
+    let right = expression(expect(written_name(name_token(s), .ReadName(target), s.start), "="), depth: depth + 1)
     s = right.cursor
     statement = .Reassign(target, right.value)
+    if s.text == "," {
+      let listed = expression_statement(written)
+      s = listed.cursor
+      statement = .Evaluate(listed.value)
+    }
+  } else if s.kind == .Word and s.text == "debugger" {
+    s = expect(s, "debugger")
+    statement = .Debugger
   } else {
     let call = expression_statement(s)
     s = call.cursor
@@ -3419,6 +4406,7 @@ pure modifier_rank(text: Str) -> Int {
   return 3 when text == "override"
   return 4 when text == "readonly"
   return 5 when text == "async"
+  return 6 when text == "accessor"
   0
 }
 
@@ -3441,22 +4429,40 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
   if s.text == "extends" {
     let keyword = s
     s = expect(s, "extends")
-    if s.text in ["{", "implements"] {
+    if s.text == "implements" or (s.text == "{" and !heritage_object(s)) {
       s = fail_span(s, keyword.end, keyword.end, "TS1097", "'extends' list cannot be empty.")
+    } else if s.text in ["void", "typeof", "delete", "+", "-", "!", "~", "++", "--"] {
+      s = fail_token(s, "TS1109", "Expression expected.")
     } else {
       let parsed = expression(s, minimum: 100, depth: depth + 1)
       s = parsed.cursor
       if s.text == "<" { s = erase_type_arguments(s, depth) }
-      if s.text in [",", "extends"] {
-        s = reject(s, false)
-      } else if s.text not in ["{", "implements"] {
+      while s.text == "," and s.diagnostics.is_empty() {
+        let another = scanner.scan(s)
+        if another.text == "implements" or (another.text == "{" and !heritage_object(another)) { s = fail_token(s, "TS1009", "Trailing comma not allowed."); break }
+        let extra = expression(another, minimum: 100, depth: depth + 1)
+        s = extra.cursor
+        if s.text == "<" { s = erase_type_arguments(s, depth) }
+        s = postpone(s, another.start, s.previous_end, "TS1174", "Classes can only extend a single class.")
+      }
+      while s.text == "extends" and s.diagnostics.is_empty() {
+        let again = s
+        let extra = expression(expect(s, "extends"), minimum: 100, depth: depth + 1)
+        s = extra.cursor
+        if s.text == "<" { s = erase_type_arguments(s, depth) }
+        s = postpone(s, again.start, again.end, "TS1172", "'extends' clause already seen.")
+      }
+      if s.text not in ["{", "implements"] {
         s = fail_token(s, "TS1005", "',' expected.")
       }
       base = parsed.value
     }
   }
-  if s.text == "implements" {
+  var implemented = false
+  while s.text == "implements" and s.diagnostics.is_empty() {
     let keyword = s
+    if implemented { s = postpone(s, s.start, s.end, "TS1175", "'implements' clause already seen.") }
+    implemented = true
     s = expect(s, "implements")
     if s.text == "{" {
       s = fail_span(s, keyword.end, keyword.end, "TS1097", "'implements' list cannot be empty.")
@@ -3465,17 +4471,80 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
         let parsed = signature_type(s, depth + 1, conditional: false)
         s = parsed.cursor
         break when s.text != ","
+        if scanner.scan(s).text in ["{", "extends"] { s = fail_token(s, "TS1009", "Trailing comma not allowed."); break }
         s = expect(s, ",")
       }
     }
-    if s.text == "extends" { s = reject(s, false) }
+    if s.text == "extends" and s.diagnostics.is_empty() {
+      let late = s
+      let parsed = expression(expect(s, "extends"), minimum: 100, depth: depth + 1)
+      s = if base == null { postpone(parsed.cursor, late.start, late.end, "TS1173", "'extends' clause must precede 'implements' clause.") } else { postpone(parsed.cursor, late.start, late.end, "TS1172", "'extends' clause already seen.") }
+      if s.text == "<" { s = erase_type_arguments(s, depth) }
+      if base == null { base = parsed.value }
+    }
   }
   Heritage(s, base)
 }
 
+enum AccessorRole { Plain, Getter, Setter }
+
+type PrivateMember = {name: Str, static: Bool, role: AccessorRole, span: model.Span}
+
+pure implicit_result(state: scanner.Cursor, start: Int, end: Int) -> scanner.Cursor {
+  postpone(state, start, end, "TS7010", f"'{state.source.text.byte_slice(start, end - start)}', which lacks return-type annotation, implicitly has an 'any' return type.")
+}
+
+pure missing_implementation(state: scanner.Cursor, name: Str, start: Int, end: Int) -> scanner.Cursor {
+  return postpone(state, start, end, "TS2390", "Constructor implementation is missing.") when name == "constructor"
+  postpone(state, start, end, "TS2391", "Function implementation is missing or not immediately following the declaration.")
+}
+
+pure private_scope(state: scanner.Cursor, members: List[PrivateMember]) -> scanner.Cursor {
+  var s = state
+  var declared: Map[PrivateMember] = {}
+  var paired: Set[Str] = set.empty()
+  for member in members {
+    if member.name not in declared {
+      declared[member.name] = member
+      continue
+    }
+    let earlier = declared[member.name]
+    let pair = member.role != .Plain and earlier.role != .Plain and member.role != earlier.role and member.name not in paired
+    if member.static != earlier.static {
+      s = postpone(s, earlier.span.start, earlier.span.end, "TS2804", f"Duplicate identifier '{member.name}'. Static and instance elements cannot share the same private name.")
+    } else if !pair {
+      s = postpone(s, earlier.span.start, earlier.span.end, "TS2300", f"Duplicate identifier '{member.name}'.")
+    }
+    paired = paired.add(member.name)
+  }
+  let open = [name for name in s.private_uses if name not in declared]
+  if s.class_depth <= 1 and !open.is_empty() { s = unsupported_construct(s, f"undeclared private name '{open[0]}'") }
+  s.private_uses = open
+  s
+}
+
+pure property_index(statements: List[model.FunctionStatement], derived: Bool) -> Int {
+  var index = 0
+  for statement in statements {
+    if let .Evaluate(value) = statement {
+      if derived {
+        if let .Apply(callee, _) = value { return index + 1 when callee == .ReadName("super") }
+      } else if let .Scalar(literal) = value {
+        return index unless literal is .StringLiteral(_)
+      } else {
+        return index
+      }
+    } else if !derived {
+      return index
+    }
+    index += 1
+  }
+  if derived { -1 } else { index }
+}
+
 type ParsedClass = {cursor: scanner.Cursor, name: Str, declaration: model.ClassImplementation}
 
-pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, default_export: Bool, depth: Int) -> ParsedClass {
+pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, default_export: Bool, depth: Int, abstract = false, ambient = false) -> ParsedClass {
   var s = expect(state, "class")
   var name = ""
   let heritage_first = s.text == "extends" or (s.text == "implements" and scanner.scan(s).kind == .Word)
@@ -3486,6 +4555,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       s = postpone(scanner.scan(s), named.start, named.end, "TS1213", f"Identifier expected. '{name}' is a reserved word in strict mode. Class definitions are automatically in strict mode.")
     } else {
       s = name_token(s)
+      if !s.bound.is_empty() { s.bound += [name] }
     }
   }
   if name == "" and !default_export {
@@ -3495,42 +4565,83 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   let heritage = class_heritage(generic.cursor, depth)
   s = expect_token(heritage.cursor, "{")
   let member_kind = if heritage.base == null { super_base_member } else { super_derived_member }
-  let constructor_kind = if heritage.base == null { super_base_constructor } else { super_derived_constructor }
+  let constructor_kind = if heritage.base == null { super_base_constructor } else if heritage.base == .Scalar(.NullLiteral) { super_null_constructor } else { super_derived_constructor }
   var pending = ""
   var pending_static = false
   var pending_start = 0
   var pending_end = 0
   var constructors: List[model.Span] = []
-  let elements: List[model.ClassElement] = collect {
+  let outer_uses = s.private_uses
+  s.private_uses = []
+  s.class_depth += 1
+  var private_names: List[PrivateMember] = []
+  var properties = []
+  var unterminated = false
+  let written_elements: List[model.ClassElement] = collect {
     while s.text != "}" and s.kind != .End and s.diagnostics.is_empty() {
       if s.text == ";" {
         s = expect(s, ";")
+        if !unterminated { yield model.ClassElement(name: .WrittenName(""), static: false, kind: .EmptyMember) }
+        unterminated = false
         continue
       }
-      s.super_kind = member_kind
+      unterminated = true
+      s.super_kind = state.super_kind
       var is_static = false
       var erased = false
-      var accessor = 0
+      var constant = false
+      var role: AccessorRole = .Plain
       var access_seen = false
       var overriding = false
       var async_at: model.Span? = null
       var highest = 0
       var seen = []
+      var abstract_at: model.Span? = null
+      var accessor_at: model.Span? = null
+      let decorated_at = s.start
+      let decorated = decorator_list(s, depth + 1)
+      let decorators = decorated.decorators
+      s = decorated.cursor
+      let decorated_end = s.previous_end
+      if s.super_kind == super_outside { s.super_kind = super_key }
+      let modifiers = s
       while modifies_member(s) and s.diagnostics.is_empty() {
         let word = s.text
-        if word == "static" and scanner.scan(s).text == "{" {
-          s = unsupported_construct(s, "static block")
-        } else if word == "abstract" {
-          s = unsupported_construct(s, "abstract class member")
-        } else if word == "accessor" {
-          s = unsupported_construct(s, "accessor field")
+        break when word == "static" and scanner.scan(s).text == "{"
+        if word == "abstract" {
+          if "abstract" in seen {
+            s = postpone(s, s.start, s.end, "TS1030", "'abstract' modifier already seen.")
+          } else if "override" in seen {
+            s = postpone(s, s.start, s.end, "TS1029", "'abstract' modifier must precede 'override' modifier.")
+          } else if "accessor" in seen {
+            s = postpone(s, s.start, s.end, "TS1029", "'abstract' modifier must precede 'accessor' modifier.")
+          } else {
+            for barred in ["static", "private", "async"] {
+              if barred in seen { s = postpone(s, s.start, s.end, "TS1243", f"'{barred}' modifier cannot be used with 'abstract' modifier.") }
+            }
+          }
+          if "declare" in seen { s = reject(s, false) }
+          abstract_at = model.Span(start: s.start, end: s.end)
+          seen += [word]
+          s = expect(s, word)
+        } else if word in stray_modifiers {
+          s = if word == "const" { constant = true; s } else if word == "export" and scanner.scan(s).text == "[" and index_ahead(scanner.scan(s)) { postpone(s, s.start, s.end, "TS1071", "'export' modifier cannot appear on an index signature.") } else if word == "export" { postpone(s, s.start, s.end, "TS1031", "'export' modifier cannot appear on class elements of this kind.") } else { postpone(s, s.start, s.end, "TS1274", f"'{word}' modifier can only appear on a type parameter of a class, interface or type alias") }
+          s = scanner.scan(s)
         } else if word in ["get", "set"] {
-          accessor = if word == "get" { 1 } else { 2 }
+          role = if word == "get" { .Getter } else { .Setter }
           s = expect(s, word)
           break
         } else {
           let rank = modifier_rank(word)
-          if rank == 1 and access_seen {
+          if "abstract" in seen and word in ["static", "async"] {
+            s = postpone(s, s.start, s.end, "TS1243", f"'{word}' modifier cannot be used with 'abstract' modifier.")
+          } else if "abstract" in seen and rank == 1 {
+            s = postpone(s, s.start, s.end, "TS1029", f"'{word}' modifier must precede 'abstract' modifier.")
+          } else if word == "accessor" and "readonly" in seen {
+            s = postpone(s, s.start, s.end, "TS1243", "'accessor' modifier cannot be used with 'readonly' modifier.")
+          } else if (word in ["readonly", "declare", "async"] and "accessor" in seen) or (word == "accessor" and ("declare" in seen or "async" in seen)) or (word == "declare" and "abstract" in seen) {
+            s = reject(s, false)
+          } else if rank == 1 and access_seen {
             s = postpone(s, s.start, s.end, "TS1028", "Accessibility modifier already seen.")
           } else if word == "static" and word in seen {
             s = fail_token(s, "TS1434", "Unexpected keyword or identifier.")
@@ -3548,25 +4659,91 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           if rank == 1 { access_seen = true }
           if word == "static" { is_static = true }
           if word == "declare" { erased = true }
+          if word == "accessor" { accessor_at = model.Span(start: s.start, end: s.end) }
           if word == "override" { overriding = true }
           if word == "async" { async_at = model.Span(start: s.start, end: s.end) }
           s = expect(s, word)
         }
       }
       break unless s.diagnostics.is_empty()
-      let at = s
+      if s.kind == .Word and s.text == "static" and scanner.scan(s).text == "{" {
+        if ambient { s = reject(s, false); break }
+        if !decorators.is_empty() { s = postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.") }
+        if !seen.is_empty() { s = postpone(s, modifiers.start, modifiers.end, "TS1184", "Modifiers cannot appear here.") }
+        if pending != "" {
+          s = missing_implementation(s, pending, pending_start, pending_end)
+          pending = ""
+        }
+        var inside = scanner.scan(s)
+        let outer = s
+        inside.super_kind = member_kind
+        inside.async_context = await_static
+        inside.yield_context = yield_none
+        inside.static_block = true
+        inside.module_level = false
+        inside.function_depth = 0
+        inside.loop_depth = 0
+        inside.switch_depth = 0
+        inside.labels = []
+        inside.loop_labels = []
+        let block = function_block(inside, depth + 1)
+        s = expect_token(block.cursor, "}")
+        s.async_context = outer.async_context
+        s.yield_context = outer.yield_context
+        s.static_block = outer.static_block
+        s.module_level = outer.module_level
+        s.function_depth = outer.function_depth
+        s.loop_depth = outer.loop_depth
+        s.switch_depth = outer.switch_depth
+        s.labels = outer.labels
+        s.loop_labels = outer.loop_labels
+        yield model.ClassElement(name: .WrittenName(""), static: true, kind: .StaticBlock(suite(block)))
+        unterminated = false
+        continue
+      }
+      if s.text == "[" and index_ahead(s) {
+        if role != .Plain or pending != "" { s = reject(s, false); break }
+        if !decorators.is_empty() { s = postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.") }
+        let misplaced = [modifier for modifier in seen if modifier not in ["static", "readonly"]]
+        if !misplaced.is_empty() { s = postpone(s, modifiers.start, modifiers.end, "TS1071", f"'{misplaced[0]}' modifier cannot appear on an index signature.") }
+        s = index_signature(s, false, depth + 1).cursor
+        if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "';' expected.") }
+        continue
+      }
+      if s.text == "@" and !seen.is_empty() {
+        let late = decorator_list(s, depth + 1)
+        s = postpone(late.cursor, s.start, late.cursor.previous_end, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
+      }
+      if s.text != "[" { s.super_kind = member_kind }
+      if s.text == "*" and role != .Plain { s = reject(s, false); break }
+      let generator = s.text == "*"
+      if generator { s = expect(s, "*") }
+      if constant { s = postpone(s, s.start, s.end, "TS1248", "A class member cannot have the 'const' keyword.") }
+      var at = s
       var element_name = model.WrittenName("")
       var written = ""
       if s.text == "[" {
         let computed = expression(expect(s, "["), depth: depth + 1)
         element_name = .ComputedName(computed.value)
         s = expect(computed.cursor, "]")
+        s.super_kind = member_kind
       } else if s.text == "#" {
-        s = unsupported_construct(s, "private name")
-        break
-      } else if s.text == "*" {
-        s = unsupported_construct(s, "generator method")
-        break
+        let hash = s
+        let named = private_name(s)
+        if !named.diagnostics.is_empty() { s = reject(hash, false); break }
+        written = "#" + named.text
+        element_name = .WrittenName(written)
+        s = scanner.scan(named)
+        for modifier in seen {
+          if modifier in ["public", "private", "protected"] {
+            s = postpone(s, modifiers.start, modifiers.end, "TS18010", "An accessibility modifier cannot be used with a private identifier.")
+          } else if modifier in ["abstract", "declare"] {
+            s = postpone(s, modifiers.start, modifiers.end, "TS18019", f"'{modifier}' modifier cannot be used with a private identifier.")
+          }
+        }
+        if written == "#constructor" { s = postpone(s, hash.start, named.end, "TS18012", "'#constructor' is a reserved word.") }
+        private_names += [PrivateMember(name: written, static: is_static, role:, span: model.Span(start: hash.start, end: named.end))]
+        at.end = named.end
       } else if s.kind == .Quoted and "\\" in s.text {
         s = unsupported_construct(s, "escaped member name")
         break
@@ -3574,6 +4751,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         written = s.text
         element_name = .WrittenName(s.text)
         s = scanner.scan(s)
+      } else if s.text == "@" or !decorators.is_empty() {
+        s = if s.text == "}" { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { reject(s, false) }
+        break
       } else {
         s = fail_token(s, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
         break
@@ -3592,16 +4772,39 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       if s.text == "(" or s.text == "<" {
         let named_constructor = written in ["constructor", "'constructor'", "\"constructor\""]
         if is_static and named_constructor { s = unsupported_construct(at, "static constructor") }
-        let building = !is_static and accessor == 0 and named_constructor
+        let building = !is_static and role == .Plain and named_constructor
+        if let marker = accessor_at { s = postpone(s, marker.start, marker.end, "TS1275", "'accessor' modifier can only appear on a property declaration.") }
+        if let marker = abstract_at {
+          if building {
+            s = postpone(s, marker.start, marker.end, "TS1242", "'abstract' modifier can only appear on a class, method, or property declaration.")
+          } else if !abstract {
+            s = postpone(s, marker.start, marker.end, "TS1244", "Abstract methods can only appear within an abstract class.")
+          }
+        }
         if erased { s = unsupported_construct(at, "declare modifier on a method") }
-        if accessor != 0 and named_constructor {
+        if role != .Plain and named_constructor {
           s = postpone(s, at.start, at.end, "TS1341", "Class constructor may not be an accessor.")
         }
         let mark = s.deferred.len()
-        let method = function_value(s, .MethodForm, written, depth + 1, super_kind: if building { constructor_kind } else { member_kind }, bodiless: accessor == 0, asynchronous: async_at != null and accessor == 0 and !building)
+        let opening = s
+        let method = function_value(s, .MethodForm, written, depth + 1, super_kind: if building { constructor_kind } else { member_kind }, bodiless: true, asynchronous: async_at != null and role == .Plain and !building, generator:)
         s = method.cursor
+        if !decorators.is_empty() and building {
+          s = postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.")
+        } else if !decorators.is_empty() and method.bodiless {
+          s = if role == .Plain { postpone(s, decorated_at, decorated_end, "TS1249", "A decorator can only decorate a method implementation, not an overload.") } else { reject(at, false) }
+        }
+        if ambient and s.diagnostics.is_empty() {
+          if !method.bodiless { s = postpone(s, method.body_start, method.body_start + 1, "TS1183", "An implementation cannot be declared in ambient contexts.") }
+          if generator or async_at != null { s = reject(at, false) }
+          continue unless method.bodiless
+          if !building and role == .Plain and method.value.result == null and "private" not in seen and !s.source.text.byte_slice(at.start, at.end - at.start).starts_with("#") { s = implicit_result(s, at.start, at.end) }
+          if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "';' expected.") }
+          continue
+        }
+        if building and generator { s = postpone_at(s, mark, at.start, at.end, "TS1368", "Class constructor may not be a generator.") }
         if let marker = async_at {
-          if accessor != 0 {
+          if role != .Plain {
             s = postpone_at(s, mark, marker.start, marker.end, "TS1042", "'async' modifier cannot be used here.")
           } else if building {
             s = postpone_at(s, mark, marker.start, marker.end, "TS1089", "'async' modifier cannot appear on a constructor declaration.")
@@ -3610,27 +4813,43 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         if building and constructor_kind == super_derived_constructor and !method.bodiless and !method.calls_super {
           s = postpone_at(s, mark, at.start, at.end, "TS2377", "Constructors for derived classes must contain a 'super' call.")
         }
-        let method_this = !method.value.parameters.is_empty() and method.value.parameters[0].kind == .ThisParameter
-        let method_counted = if method_this { method.value.parameters.len() - 1 } else { method.value.parameters.len() }
-        if accessor == 1 and method_counted != 0 {
-          s = postpone(s, at.start, at.end, "TS1054", "A 'get' accessor cannot have parameters.")
-        } else if accessor == 2 and !method_this and method_counted != 1 {
-          s = postpone(s, at.start, at.end, "TS1049", "A 'set' accessor must have exactly one parameter.")
-        } else if accessor != 0 and method_this {
-          s = unsupported_construct(at, "accessor this parameter")
+        if role != .Plain {
+          if !method.bodiless or abstract_at != null {
+            s = accessor_grammar(s, at, first_parameter(opening), method.value, role == .Getter)
+          } else {
+            let last = if s.text == ";" { s.start } else { s.previous_end - 1 }
+            s = postpone(s, last, last + 1, "TS1005", "'{' expected.")
+          }
         }
-        let tracked = written != "" and accessor == 0
+        if abstract_at != null {
+          if generator { s = reject(s, false) }
+          if !method.bodiless and role != .Plain {
+            s = postpone_at(s, mark, at.start, at.end, "TS1318", "An abstract accessor cannot have an implementation.")
+          } else if !method.bodiless {
+            s = postpone_at(s, mark, at.start, at.end, "TS1245", f"Method '{s.source.text.byte_slice(at.start, at.end - at.start)}' cannot have an implementation because it is marked abstract.")
+          }
+          if pending != "" and role == .Plain and written != pending {
+            s = missing_implementation(s, pending, pending_start, pending_end)
+            pending = ""
+          }
+          if pending != "" { s = reject(s, false) }
+          if method.bodiless and role == .Plain and method.value.result == null { s = implicit_result(s, at.start, at.end) }
+          if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "';' expected.") }
+          continue
+        }
+        let tracked = written != "" and role == .Plain
         let overload = method.bodiless
+        if overload and !building and role == .Plain and method.value.result == null { s = implicit_result(s, at.start, at.end) }
         let optional_signature = overload and optional
         if pending != "" and !optional_signature and !(overload and tracked and written == pending and is_static == pending_static) {
-          if !overload and tracked and written == pending {
+          if tracked and written == pending {
             if is_static != pending_static {
               s = postpone(s, at.start, at.end, if pending_static { "TS2387" } else { "TS2388" }, if pending_static { "Function overload must be static." } else { "Function overload must not be static." })
             }
-          } else if !overload and tracked {
+          } else if !overload and tracked and pending != "constructor" and written != "constructor" {
             s = postpone(s, at.start, at.end, "TS2389", f"Function implementation name must be '{pending}'.")
           } else {
-            s = postpone(s, pending_start, pending_end, "TS2391", "Function implementation is missing or not immediately following the declaration.")
+            s = missing_implementation(s, pending, pending_start, pending_end)
           }
           pending = ""
         }
@@ -3642,24 +4861,47 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         }
         if overload {
           if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "';' expected.") }
+        }
+        unterminated = overload
+        if overload {
+          continue
         } else if building {
           constructors += [model.Span(start: at.start, end: at.end)]
-          yield model.ClassElement(name: element_name, static: false, kind: .ConstructorBody(method.value))
-        } else if accessor == 1 {
-          yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value))
-        } else if accessor == 2 {
-          yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value))
+          var function = method.value
+          if !method.properties.is_empty() {
+            properties = method.properties
+            if let .ArrowBlock(body) = function.body {
+              let index = property_index(body.statements, heritage.base != null)
+              if index < 0 {
+                s = unsupported_span(s, at.start, at.end, "parameter property without a top-level super call")
+              } else {
+                let assigned = [model.Evaluate(.Assignment(.PropertyAccess(.ReadName("this"), property), .Assign, .ReadName(property))) for property in properties]
+                var filled = body
+                filled.statements = [@body.statements[..index], @assigned, @body.statements[index..]]
+                function.body = .ArrowBlock(filled)
+              }
+            }
+          }
+          yield model.ClassElement(name: element_name, static: false, kind: .ConstructorBody(function))
+        } else if role == .Getter {
+          yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value), decorators:)
+        } else if role == .Setter {
+          yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value), decorators:)
         } else {
-          yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value))
+          yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value), decorators:)
         }
       } else {
-        if accessor != 0 { s = fail_token(s, "TS1005", "'(' expected.") }
+        if role != .Plain or generator { s = fail_token(s, "TS1005", "'(' expected.") }
         if let marker = async_at { s = postpone(s, marker.start, marker.end, "TS1042", "'async' modifier cannot be used here.") }
+        if let marker = abstract_at {
+          if !abstract { s = postpone(s, marker.start, marker.end, "TS1253", "Abstract properties can only appear within an abstract class.") }
+          if s.text == "=" { s = postpone(s, at.start, at.end, "TS1267", f"Property '{s.source.text.byte_slice(at.start, at.end - at.start)}' cannot have an initializer because it is marked abstract.") }
+        }
         if written in ["'constructor'", "\"constructor\""] {
           s = postpone(s, at.start, at.end, "TS18006", "Classes may not have a field named 'constructor'.")
         }
         if pending != "" {
-          s = postpone(s, pending_start, pending_end, "TS2391", "Function implementation is missing or not immediately following the declaration.")
+          s = missing_implementation(s, pending, pending_start, pending_end)
           pending = ""
         }
         var typed = false
@@ -3676,14 +4918,22 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           }
         }
         var initial: model.ValueExpression? = null
+        if ambient and s.text == "=" and "readonly" in seen and !typed { s = reject(s, false) }
+        if (erased or ambient) and s.text == "=" {
+          let value = scanner.scan(s)
+          s = postpone(s, value.start, value.end, "TS1039", "Initializers are not allowed in ambient contexts.")
+        }
+        if !decorators.is_empty() and (erased or ambient or abstract_at != null) { s = postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.") }
         if s.text == "=" {
           var entry = expect(s, "=")
           entry.async_context = await_none
+          entry.yield_context = yield_none
           entry.function_depth = 0
           let value = expression(entry, depth: depth + 1)
           initial = value.value
           s = value.cursor
           s.async_context = state.async_context
+          s.yield_context = state.yield_context
           s.function_depth = state.function_depth
         }
         if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() {
@@ -3697,29 +4947,81 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = fail_token(s, "TS1005", "';' expected.")
           }
         }
-        if !erased { yield model.ClassElement(name: element_name, static: is_static, kind: .InitializedField(initial)) }
+        if !typed and initial == null and (ambient or abstract_at != null) and "private" not in seen and !s.source.text.byte_slice(at.start, at.end - at.start).starts_with("#") {
+          s = postpone(s, at.start, at.end, "TS7008", f"Member '{s.source.text.byte_slice(at.start, at.end - at.start)}' implicitly has an 'any' type.")
+        }
+        if !erased and abstract_at == null {
+          yield model.ClassElement(name: element_name, static: is_static, kind: if accessor_at == null { .InitializedField(initial) } else { .AccessorField(initial) }, decorators:)
+        }
       }
     }
   }
-  if pending != "" { s = postpone(s, pending_start, pending_end, "TS2391", "Function implementation is missing or not immediately following the declaration.") }
+  if pending != "" { s = missing_implementation(s, pending, pending_start, pending_end) }
   if constructors.len() > 1 {
     for span in constructors { s = postpone(s, span.start, span.end, "TS2392", "Multiple constructor implementations are not allowed.") }
   }
   if s.text != "}" { s = fail_token(s, "TS1005", "'}' expected.") }
+  let elements = [model.ClassElement(name: .WrittenName(property), static: false, kind: .InitializedField(null)) for property in properties] + written_elements
+  s = private_scope(s, private_names)
+  s.class_depth -= 1
+  s.private_uses = outer_uses + s.private_uses
   s.super_kind = state.super_kind
   s.async_context = state.async_context
   ParsedClass(cursor: s, name:, declaration: model.ClassImplementation(exported:, default_export:, type_parameters: generic.parameters, base: heritage.base, elements:))
 }
 
-type ModuleParsed = {cursor: scanner.Cursor, statements: List[model.Statement], has_default: Bool}
+pure defaulting(state: scanner.Cursor, form: scanner.DefaultForm, start: Int, span: model.Span) -> scanner.Cursor {
+  var s = state
+  s.defaults += [scanner.DefaultExport(form, start, span)]
+  s
+}
+
+pure default_conflict(form: scanner.DefaultForm, earlier: List[scanner.DefaultForm]) -> Bool {
+  match form {
+    scanner.TypeDefault => false
+    scanner.ClassDefault => scanner.ClassDefault in earlier or scanner.ValueDefault in earlier
+    scanner.FunctionDefault => scanner.ValueDefault in earlier
+    scanner.SpecifierDefault => scanner.SpecifierDefault in earlier or scanner.NameDefault in earlier
+    else => !earlier.is_empty()
+  }
+}
+
+pure settled_defaults(state: scanner.Cursor, statements: List[model.Statement]) -> scanner.Cursor {
+  let implementations = [stmt for stmt in statements if stmt.kind is .DefaultFunction(_) or (stmt.kind is .Implementation(_) and default_implementation(stmt.kind))].len()
+  let forms = [item.form for item in state.defaults]
+  let first = state.defaults[0].span
+  for index in range(forms.len()) {
+    return postpone(state, first.start, first.end, "TS2528", "A module cannot have multiple default exports.") when default_conflict(forms[index], forms[..index])
+  }
+  let values = [item for item in state.defaults if item.form != .TypeDefault]
+  let declared = [item for item in values if item.form != .FunctionDefault].len() + implementations
+  return state unless declared > 1
+  let at = if values[0].form in [scanner.ClassDefault, scanner.FunctionDefault] { values[0].span } else { model.Span(start: values[0].start, end: values[0].span.end) }
+  postpone(state, at.start, at.end, "TS2323", "Cannot redeclare exported variable 'default'.")
+}
+
+pure entity_expression(value: model.ValueExpression) -> Bool {
+  if let .PropertyAccess(inner, _) = value { return entity_expression(inner) }
+  value is .ReadName(_)
+}
+
+pure default_implementation(kind: model.Kind) -> Bool {
+  if let .Implementation(implementation) = kind { return implementation.default_export }
+  false
+}
+
+type ModuleParsed = {cursor: scanner.Cursor, statements: List[model.Statement]}
 
 type Conflict = {span: model.Span, name: Str}
 
-enum Role { Import, TypeImport, Lexical, Function, Var }
+enum Role { Import, TypeImport, Lexical, Enum, Function, Var }
 
 type Declared = {name: Str, role: Role, exported: Bool}
 
 pure statement_names(inner: model.FunctionStatement, exported: Bool) -> List[Declared] {
+  return [] when inner is .NamespaceDeclaration(_, _, _) or inner is .Erased(_, .Space)
+  if let .EnumDeclaration(name, _, _) = inner { return [Declared(name, .Enum, exported)] }
+  if let .EntityImport(name, _) = inner { return [Declared(name, .Lexical, exported)] }
   let lexical: List[Declared] = [Declared(name, .Lexical, exported) for name in model.lexical_names(inner)]
   let functions: List[Declared] = [Declared(name, .Function, exported) for name in model.declared_functions(inner)]
   let vars: List[Declared] = [Declared(name, .Var, exported) for name in model.hoisted_vars([inner])]
@@ -3739,7 +5041,7 @@ pure declared_names(stmt: model.Statement) -> List[Declared] {
   if kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ClassDeclared(_) { return [Declared(name, .Lexical, true)] }
   if let .AmbientVariable(binding, exported) = kind { return [Declared(name, if binding == .Var { .Var } else { .Lexical }, exported)] }
   return [Declared(name, .Lexical, false)] when kind is .Ambient(_)
-  if kind is .Implementation(_) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind == .Identity {
+  if kind is .Implementation(_) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind is .DefaultFunction(_) or kind == .Identity {
     return [Declared(name, .Function, true)]
   }
   []
@@ -3754,6 +5056,7 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
   var exported_vars: Set[Str] = set.empty()
   var local_vars: Set[Str] = set.empty()
   var watched: Set[Str] = set.empty()
+  var enums: Set[Str] = set.empty()
   for stmt in statements {
     let kind = stmt.kind
     let watching = kind is .ModuleStatement(_, _) or kind is .AmbientVariable(_, _) or kind is .Ambient(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .TypeOnly(.NamedImport)
@@ -3761,6 +5064,7 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
       let {name, role, ..} = declared
       let local = name in lexical or name in functions or name in vars
       var clash = name in values or local
+      continue when role == .Enum and name in enums
       if role == .TypeImport {
         clash = name in imports
       } else if role == .Import {
@@ -3775,7 +5079,8 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
       } else if role == .Import {
         imports = imports.add(name)
         values = values.add(name)
-      } else if role == .Lexical {
+      } else if role == .Lexical or role == .Enum {
+        if role == .Enum { enums = enums.add(name) }
         lexical = lexical.add(name)
       } else if role == .Function {
         functions = functions.add(name)
@@ -3827,121 +5132,604 @@ pure declaration_end(state: scanner.Cursor) -> scanner.Cursor {
   fail_token(state, "TS1005", "';' expected.")
 }
 
-pure global_block(state: scanner.Cursor) -> scanner.Cursor {
-  var s = expect(state, "{")
-  while s.diagnostics.is_empty() and s.text != "}" and s.kind != .End {
-    if s.text == "interface" and scanner.scan(s).kind == .Word and !scanner.scan(s).newline {
-      let header = parse_type_parameters(name_token(scanner.scan(s)), variance: true, constant: false, declaration: true)
-      s = expect(interface_template(header, false).cursor, "}")
-    } else if s.text == "type" and scanner.scan(s).kind == .Word {
-      s = declaration_end(type_alias(s, false).cursor)
-    } else if s.text in ["const", "let", "var"] {
-      let binding = if s.text == "const" { model.Const } else if s.text == "let" { model.Let } else { model.Var }
-      let site = expect(s, s.text)
-      let name = name_token(site)
-      if name.text != ":" {
-        let ended = declaration_end(name)
-        return if ended.diagnostics.is_empty() or name.text == "=" { reject(name, false) } else { ended }
-      }
-      let mark = name.deferred.len()
-      let annotation = signature_type(expect(name, ":"), 0)
-      return reject(annotation.cursor, false) when annotation.cursor.text == ","
-      s = declaration_end(unique_binding(annotation.cursor, mark, annotation.target, binding, site.start, site.end))
-    } else if s.text == "function" {
-      s = declaration_end(function_signature(name_token(expect(s, "function")), false).cursor)
-    } else {
-      s = reject(s, false)
+pure variable_kind(keyword: Str) -> model.VariableKind {
+  if keyword == "const" { .Const } else if keyword == "let" { .Let } else { .Var }
+}
+
+pure import_equals_ahead(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.text == "import"
+  let name = scanner.scan(state)
+  let after = scanner.scan(name)
+  return false unless name.kind == .Word
+  after.text == "=" or (name.text == "type" and after.kind == .Word and scanner.scan(after).text == "=")
+}
+
+pure namespace_ahead(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.text in ["namespace", "module"]
+  let name = scanner.scan(state)
+  name.kind == .Word and !name.newline
+}
+
+pure entity_import(state: scanner.Cursor, exported: Bool) -> Block {
+  let binding = expect(state, "import")
+  let name = binding.text
+  var s = name_token(binding)
+  if !exported { s = bind_name(s, binding) }
+  s = expect(s, "=")
+  return Block(reject(s, false), []) when s.kind != .Word or (s.text == "require" and scanner.scan(s).text == "(")
+  var path = [s.text]
+  s = name_token(s)
+  while s.text == "." and s.diagnostics.is_empty() {
+    s = expect(s, ".")
+    path += [s.text]
+    s = module_export_name(s)
+  }
+  Block(declaration_end(s), [.EntityImport(name, path)])
+}
+
+pure space_name(state: scanner.Cursor) -> scanner.Cursor {
+  let next = scanner.scan(state)
+  return next unless state.text == "module"
+  postpone(next, next.start, next.end, "TS1540", "A 'namespace' declaration should not be declared using the 'module' keyword. Please use the 'namespace' keyword instead.")
+}
+
+pure namespace_member(state: scanner.Cursor, depth: Int, exported: Bool) -> Block {
+  let next = scanner.scan(state)
+  if namespace_ahead(state) {
+    let nested = namespace_declaration(space_name(state), depth + 1)
+    var s = nested.cursor
+    for statement in nested.statements {
+      if model.instantiated(statement) { s.bound += [next.text] }
+    }
+    return Block(s, nested.statements)
+  }
+  if state.kind == .Word and state.text == "import" and next.kind == .Word and scanner.scan(next).text == "=" { return entity_import(state, exported) }
+  if state.kind == .Word and state.text == "declare" and next.kind == .Word and !next.newline {
+    return ambient_declaration(next, depth + 1) when declaration_ahead(next)
+  }
+  let parsed = function_statement(state, depth + 1, exported:)
+  for statement in parsed.statements {
+    if exported and !(statement is .Declaration(_, _) or statement is .LocalFunction(_) or statement is .LocalClass(_, _) or statement is .OverloadSignature(_) or statement is .EnumDeclaration(_, _, _) or statement is .LocalInterface(_, _) or statement is .LocalType(_, _)) {
+      return Block(reject(state, false), [])
     }
   }
-  s
+  parsed
+}
+
+pure literal_initializer(value: model.ValueExpression) -> Bool {
+  if let .Scalar(literal) = value { return literal != .NullLiteral }
+  if let .Unary(.Minus, .Scalar(.NumberLiteral(_))) = value { return true }
+  if let .TemplateValue(_, spans) = value { return spans.is_empty() }
+  constants.dotted(value).split(".").len() > 1
+}
+
+pure ambient_declarators(state: scanner.Cursor, depth: Int) -> Block {
+  let constant = state.text == "const"
+  let binding = variable_kind(state.text)
+  var s = scanner.scan(state)
+  if s.kind == .End or s.text == ";" { s = postpone(s, s.previous_end, s.previous_end, "TS1123", "Variable declaration list cannot be empty.") }
+  let names = collect {
+    while s.diagnostics.is_empty() and s.kind != .End and s.text != ";" {
+      let site = s
+      let target = binding_pattern(s, depth + 1)
+      s = target.cursor
+      yield @model.pattern_names(target.pattern)
+      var typed = false
+      if s.text == "!" and !s.newline and target.pattern is .NamePattern(_) { s = scanner.scan(postpone(s, s.start, s.end, "TS1255", "A definite assignment assertion '!' is not permitted in this context.")) }
+      if s.text == ":" {
+        let mark = s.deferred.len()
+        let annotation = signature_type(expect(s, ":"), depth + 1)
+        s = unique_binding(annotation.cursor, mark, annotation.target, binding, site.start, target.cursor.previous_end)
+        typed = true
+      }
+      if s.text == "=" {
+        let initial = scanner.scan(s)
+        let value = expression(initial, depth: depth + 1)
+        s = value.cursor
+        if typed or !constant {
+          s = postpone(s, initial.start, s.previous_end, "TS1039", "Initializers are not allowed in ambient contexts.")
+        } else if !literal_initializer(value.value) {
+          s = postpone(s, initial.start, s.previous_end, "TS1254", "A 'const' initializer in an ambient context must be a string or numeric literal or literal enum reference.")
+        }
+      } else if !typed {
+        if let .NamePattern(name) = target.pattern {
+          s = postpone(s, site.start, target.cursor.previous_end, "TS7005", f"Variable '{name}' implicitly has an 'any' type.")
+        } else {
+          s = reject(s, false)
+        }
+      }
+      break when s.text != ","
+      s = expect(s, ",")
+    }
+  }
+  if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline { s = fail_token(s, "TS1005", "',' expected.") }
+  Block(declaration_end(s), [.Erased(names, .Variables)])
+}
+
+pure ambient_function(state: scanner.Cursor, depth: Int, named = true) -> Block {
+  var s = state
+  if s.text == "async" {
+    s = postpone(s, s.start, s.end, "TS1040", "'async' modifier cannot be used in an ambient context.")
+    s = scanner.scan(s)
+  }
+  s = expect(s, "function")
+  if s.text == "*" {
+    s = postpone(s, s.start, s.end, "TS1221", "Generators are not allowed in an ambient context.")
+    s = scanner.scan(s)
+  }
+  let site = s
+  let anonymous = !named and s.text in ["(", "<"]
+  if !anonymous { s = binding_name(s) }
+  let signature = loose_signature(s, depth + 1)
+  s = signature.cursor
+  if s.text == "{" {
+    let opening = s
+    let body = function_block(s, depth + 1)
+    s = expect(postpone(body.cursor, opening.start, opening.end, "TS1183", "An implementation cannot be declared in ambient contexts."), "}")
+  } else {
+    if signature.implicit {
+      s = if anonymous { reject(s, false) } else { postpone(s, site.start, site.end, "TS7010", f"'{site.text}', which lacks return-type annotation, implicitly has an 'any' return type.") }
+    }
+    s = declaration_end(s)
+  }
+  Block(s, [.Erased(if anonymous { [] } else { [site.text] }, .Named)])
+}
+
+pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
+  var s = scanner.scan(state)
+  let name = s.text
+  if s.kind == .Quoted {
+    let quoted = s
+    s = scanner.scan(s)
+    if s.text == "with" and s.kind == .Word {
+      let head = expect(s, "with")
+      let attributes = signature_type(head, depth + 1)
+      s = attributes.cursor
+      s = postpone(s, head.start, s.previous_end, in_module + "TS1551", "Import attributes are not allowed on a module augmentation.")
+      if "*" not in quoted.text { s = postpone(s, quoted.start, quoted.end, in_script + "TS1550", "An ambient module declaration with import attributes must use a pattern name with an '*' character.") }
+      if !(attributes.target is .ObjectType(_)) { s = reject(head, false) }
+      if "readonly" in s.source.text.byte_slice(head.start, s.previous_end - head.start) and !ambient_source(s.source.name) { s = reject(head, false) }
+    }
+    return Block(declaration_end(s), [.Erased([], .Named)]) when s.text != "{"
+    let body = ambient_members(s, depth, .Quoted)
+    return Block(body.cursor, [.Erased([], .Named)])
+  }
+  if state.text == "module" { s = postpone(s, s.start, s.end, "TS1540", "A 'namespace' declaration should not be declared using the 'module' keyword. Please use the 'namespace' keyword instead.") }
+  s = name_token(s)
+  while s.text == "." and s.diagnostics.is_empty() { s = name_token(expect(s, ".")) }
+  let body = ambient_members(s, depth, .Inner)
+  Block(body.cursor, [.Erased(if body.values { [name] } else { [] }, .Space)])
+}
+
+enum Space { Inner, Quoted, Global }
+
+type AmbientMembers = {cursor: scanner.Cursor, values: Bool}
+
+pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> AmbientMembers {
+  return AmbientMembers(reject(state, false), false) when depth >= 48
+  var s = expect_token(state, "{")
+  var values = false
+  var executable = false
+  s.async_context = await_none
+  while s.diagnostics.is_empty() and s.text != "}" and s.kind != .End {
+    let start = s
+    let exported = s.kind == .Word and s.text == "export"
+    let head = if exported { scanner.scan(s) } else { s }
+    if clause_ahead(start, head, exported) {
+      s = ambient_clause(start, depth, space)
+      values = true
+      continue
+    }
+    var item = head
+    if item.kind == .Word and item.text == "declare" and declaration_ahead(scanner.scan(item)) and !scanner.scan(item).newline {
+      item = scanner.scan(postpone(item, item.start, item.end, "TS1038", "A 'declare' modifier cannot be used in an already ambient context."))
+    }
+    if item.text == "global" and declaration_ahead(item) and space == .Quoted {
+      s = ambient_members(scanner.scan(item), depth + 1, .Global).cursor
+    } else if declaration_ahead(item) {
+      let parsed = ambient_declaration(item, depth + 1)
+      s = parsed.cursor
+      for statement in parsed.statements {
+        if statement is .EntityImport(_, _) and exported { values = true }
+        if let .Erased(names, _) = statement { values = values or !names.is_empty() }
+      }
+    } else if exported {
+      s = reject(head, false)
+    } else {
+      if item.text == "await" { item.async_context = top_level_await(state) }
+      let mark = item.deferred.len()
+      let parsed = function_statement(item, depth + 1)
+      s = parsed.cursor
+      s.async_context = await_none
+      values = true
+      if let [.Declaration(binding, _)] = parsed.statements {
+        if binding in [model.Using, model.AwaitUsing] {
+          s.deferred = s.deferred[0..mark]
+          s = if binding == .Using { postpone(s, start.start, s.previous_end, "TS1545", "'using' declarations are not allowed in ambient contexts.") } else { postpone(s, start.start, s.previous_end, "TS1546", "'await using' declarations are not allowed in ambient contexts.") }
+          continue
+        }
+      }
+      if !executable { s = postpone_at(s, mark, start.start, s.previous_end, "TS1036", "Statements are not allowed in ambient contexts.") }
+      executable = true
+    }
+  }
+  s = expect_token(s, "}")
+  s.async_context = state.async_context
+  AmbientMembers(s, values)
+}
+
+pure clause_ahead(start: scanner.Cursor, head: scanner.Cursor, exported: Bool) -> Bool {
+  return head.text in ["{", "*", "=", "default"] or (head.text == "as" and scanner.scan(head).text == "namespace") or (head.text == "type" and scanner.scan(head).text in ["{", "*"]) when exported
+  start.kind == .Word and start.text == "import" and !(import_equals_ahead(start) and scanner.scan(scanner.scan(scanner.scan(start))).text != "require") and scanner.scan(start).text not in ["(", "."]
+}
+
+pure specifier_list(state: scanner.Cursor) -> scanner.Cursor {
+  var s = expect(state, "{")
+  while s.diagnostics.is_empty() and s.text != "}" {
+    if type_modifier(s) { s = scanner.scan(s) }
+    s = string_export_name(s)
+    if s.text == "as" { s = string_export_name(expect(s, "as")) }
+    break when s.text != ","
+    s = expect(s, ",")
+  }
+  expect_token(s, "}")
+}
+
+pure clause_source(state: scanner.Cursor) -> scanner.Cursor {
+  guard state.kind == .Quoted else { return fail_token(state, "TS1141", "String literal expected.") }
+  declaration_end(import_attributes(scanner.scan(state)).cursor)
+}
+
+pure ambient_clause(state: scanner.Cursor, depth: Int, space: Space) -> scanner.Cursor {
+  if space == .Global {
+    let inner = ambient_clause(state, depth, .Quoted)
+    return if state.text == "export" { postpone(inner, state.start, inner.previous_end, "TS2666", "Exports and export assignments are not permitted in module augmentations.") } else { postpone(inner, state.start, inner.previous_end, "TS2667", "Imports are not permitted in module augmentations. Consider moving them to the enclosing external module.") }
+  }
+  let quoted = space == .Quoted
+  let exported = state.text == "export"
+  var s = scanner.scan(state)
+  if exported and s.text == "default" {
+    let head = scanner.scan(s)
+    if head.text == "function" or async_function_follows(head) {
+      s = ambient_function(head, depth + 1, named: false).cursor
+    } else if head.text == "class" or abstract_class_follows(head) {
+      let abstract = head.text == "abstract"
+      s = expect(class_declaration(if abstract { scanner.scan(head) } else { head }, state.start, true, true, depth + 1, abstract:, ambient: true).cursor, "}")
+    } else if head.text == "interface" and scanner.scan(head).kind == .Word {
+      s = function_statement(head, depth + 1).cursor
+    } else {
+      let value = expression(head, depth: depth + 1)
+      s = declaration_end(value.cursor)
+      if !(value.value is .ReadName(_)) and constants.dotted(value.value) == "" { s = postpone(s, head.start, value.cursor.previous_end, "TS2714", "The expression of an export assignment must be an identifier or qualified name in an ambient context.") }
+    }
+    return if quoted { s } else { postpone(s, state.start, s.previous_end, "TS1319", "A default export can only be used in an ECMAScript-style module.") }
+  }
+  if exported and s.text == "=" {
+    let value = expression(expect(s, "="), depth: depth + 1)
+    s = declaration_end(value.cursor)
+    return if quoted { s } else { postpone(s, state.start, s.previous_end, "TS1063", "An export assignment cannot be used in a namespace.") }
+  }
+  if exported and s.text == "as" {
+    s = declaration_end(name_token(skip(s, 2)))
+    return postpone(s, state.start, s.previous_end, "TS1316", "Global module exports may only appear at top level.")
+  }
+  if s.text == "type" and (scanner.scan(s).text in ["{", "*"] or (scanner.scan(s).kind == .Word and scanner.scan(s).text != "from") or scanner.scan(scanner.scan(s)).text == "from") { s = scanner.scan(s) }
+  if exported {
+    var sourced = true
+    if s.text == "*" {
+      s = scanner.scan(s)
+      if s.text == "as" { s = string_export_name(expect(s, "as")) }
+    } else {
+      s = specifier_list(s)
+      sourced = s.text == "from"
+    }
+    let source = if sourced { scanner.scan(s) } else { s }
+    s = if sourced { clause_source(expect(s, "from")) } else { declaration_end(s) }
+    return s when quoted or !sourced
+    return postpone(s, source.start, source.end, "TS1194", "Export declarations are not permitted in a namespace.")
+  }
+  if import_equals_ahead(state) {
+    let module = scanner.scan(expect(expect(scanner.scan(s), "="), "require"))
+    s = declaration_end(expect_token(scanner.scan(module), ")"))
+    return s when quoted
+    return postpone(s, module.start, module.end, "TS1147", "Import declarations in a namespace cannot reference a module.")
+  }
+  if s.kind != .Quoted {
+    if s.kind == .Word {
+      s = name_token(s)
+      if s.text == "," { s = expect(s, ",") }
+    }
+    if s.text == "*" { s = name_token(expect(expect(s, "*"), "as")) } else if s.text == "{" { s = specifier_list(s) }
+    s = expect(s, "from")
+  }
+  let source = s
+  s = clause_source(s)
+  if quoted { s } else { postpone(s, source.start, source.end, "TS1147", "Import declarations in a namespace cannot reference a module.") }
+}
+
+pure declaration_ahead(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.diagnostics.is_empty()
+  let next = scanner.scan(state)
+  return true when state.text in ["const", "let", "var"] and (next.kind == .Word or next.text in ["{", "["] or (state.text != "let" and next.text == ";"))
+  return true when state.text in ["function", "class", "enum"] or async_function_follows(state) or abstract_class_follows(state)
+  return next.kind == .Word and !next.newline when state.text in ["interface", "type"]
+  return next.kind in [scanner.Word, scanner.Quoted] and !next.newline when state.text in ["namespace", "module"]
+  return next.text == "{" when state.text == "global"
+  state.text == "import" and import_equals_ahead(state)
+}
+
+pure ambient_declaration(state: scanner.Cursor, depth: Int) -> Block {
+  let mark = state.deferred.len()
+  var parsed = ambient_statement(state, depth)
+  if parsed.cursor.deferred.len() > mark {
+    parsed.cursor.deferred = [item for item in parsed.cursor.deferred if item.span.start < state.start or !reserved_code(item.code)]
+  }
+  parsed
+}
+
+pure reserved_code(code: Str) -> Bool {
+  code.split(":")[-1] in ["TS1212", "TS1213", "TS1214", "TS1262", "TS1359"]
+}
+
+pure ambient_statement(state: scanner.Cursor, depth: Int) -> Block {
+  let next = scanner.scan(state)
+  if state.text in ["interface", "type"] or (state.text == "const" and next.text == "enum") { return function_statement(state, depth + 1) }
+  return ambient_declarators(state, depth) when state.text in ["const", "let", "var"]
+  return ambient_function(state, depth) when state.text == "function" or async_function_follows(state)
+  return ambient_space(state, depth) when state.text in ["namespace", "module"]
+  if state.text == "global" {
+    let body = ambient_members(next, depth, .Global)
+    return Block(postpone(body.cursor, state.start, state.end, (if depth == 0 { in_script } else { "" }) + "TS2669", "Augmentations for the global scope can only be directly nested in external modules or ambient module declarations."), [.Erased([], .Named)])
+  }
+  return entity_import(state, true) when state.text == "import"
+  if state.text == "enum" {
+    let declared = enum_declaration(state, depth, true)
+    return Block(expect_token(declared.cursor, "}"), [.Erased([declared.name], .Named)])
+  }
+  let abstract = state.text == "abstract"
+  let declared = class_declaration(if abstract { next } else { state }, state.start, false, false, depth + 1, abstract:, ambient: true)
+  Block(expect_token(declared.cursor, "}"), [.Erased([declared.name], .Named)])
+}
+
+pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
+  return Block(reject(state, false), []) when depth >= 48
+  let name = state.text
+  var s = name_token(state)
+  if s.text == "." {
+    let inner = namespace_declaration(expect(s, "."), depth + 1)
+    if let .NamespaceDeclaration(nested, _, bound) = inner.statements.get(0) ?? model.EmptyStatement {
+      let own = if model.instantiated(inner.statements[0]) { [nested] } else { [] }
+      return Block(inner.cursor, [.NamespaceDeclaration(name, [model.NamespaceMember(exported: true, statement: inner.statements[0], dotted: true)], own + bound)])
+    }
+    return inner
+  }
+  s = expect_token(s, "{")
+  s.bound = [""]
+  s.module_level = true
+  s.async_context = await_none
+  s.yield_context = yield_none
+  s.super_kind = super_outside
+  s.function_depth = 0
+  s.loop_depth = 0
+  s.switch_depth = 0
+  s.labels = []
+  s.loop_labels = []
+  var written: List[model.Statement] = []
+  var signatures = []
+  let members: List[model.NamespaceMember] = collect {
+    while s.diagnostics.is_empty() and s.text != "}" {
+      let start = s.start
+      let exported = s.kind == .Word and s.text == "export"
+      let head = if exported { scanner.scan(s) } else { s }
+      if exported and (head.kind != .Word or head.text in ["default", "as"]) { s = reject(head, false); break }
+      let signature = head.text == "declare" and scanner.scan(head).text == "function"
+      let parsed = namespace_member(head, depth, exported)
+      s = parsed.cursor
+      for statement in parsed.statements {
+        if signature {
+          let names = model.lexical_names(statement)
+          continue when [own for own in names if own not in signatures].is_empty()
+          signatures += names
+        }
+        written += [model.Statement(kind: .ModuleStatement(exported, statement), span: model.Span(start:, end: s.previous_end), name: "", annotation: "", value: "", specifier: "")]
+        yield model.NamespaceMember(exported:, statement:)
+      }
+    }
+  }
+  let conflict = scope_conflict(written)
+  if conflict != null { s = redeclaration_at(s, conflict.span, conflict.name) }
+  let bound = s.bound[1..]
+  s = expect_token(s, "}")
+  s.bound = if state.bound.is_empty() { [] } else { state.bound + bound }
+  s.module_level = state.module_level
+  s.async_context = state.async_context
+  s.yield_context = state.yield_context
+  s.super_kind = state.super_kind
+  s.function_depth = state.function_depth
+  s.loop_depth = state.loop_depth
+  s.switch_depth = state.switch_depth
+  s.labels = state.labels
+  s.loop_labels = state.loop_labels
+  Block(s, [.NamespaceDeclaration(name, members, bound)])
 }
 
 pure module_candidate(state: scanner.Cursor) -> Bool {
-  return false when state.source.name.ends_with(".d.ts")
   var s = state
   if s.text == "export" { s = scanner.scan(s) }
   let after = scanner.scan(s)
+  return true when s.kind == .Word and s.text == "declare" and !after.newline and declaration_ahead(after)
+  return declaration_ahead(s) when ambient_source(state.source.name)
   if s.start != state.start {
-    return after.text not in ["function", "class", "abstract", "interface"] when s.text == "default"
-    return (s.kind == .Word and s.text in ["const", "let", "var", "function"]) or async_function_follows(s)
+    return after.text not in ["class", "abstract", "interface"] when s.text == "default"
+    return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "="
   }
-  return false when s.text in ["import", "class", "interface", "declare", "abstract", "enum"]
-  return false when s.text in ["namespace", "module"] and after.kind in [scanner.Word, scanner.Quoted] and !after.newline
+  return after.text in ["(", "."] or import_equals_ahead(s) when s.text == "import"
+  return false when s.text in ["class", "interface", "declare", "abstract"]
+  return false when s.text in ["namespace", "module"] and after.kind == .Quoted and !after.newline
   return false when s.text == "type" and after.kind == .Word
-  s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--", "/"]
+  s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--", "/", ";", "<", "#"]
 }
 
-pure module_statement(state: scanner.Cursor, has_default: Bool) -> ModuleParsed {
+pure module_statement(state: scanner.Cursor) -> ModuleParsed {
   var entry = state
-  entry.async_context = await_module
-  var parsed = module_body(entry, has_default)
+  entry.async_context = top_level_await(state)
+  var parsed = module_body(entry)
   parsed.cursor.async_context = state.async_context
   parsed
 }
 
-pure module_body(state: scanner.Cursor, has_default: Bool) -> ModuleParsed {
+pure declared_name(head: scanner.Cursor) -> Str {
+  let next = scanner.scan(head)
+  return "" when head.text == "global" or next.kind != .Word
+  if head.text == "abstract" or (head.text == "const" and next.text == "enum") { scanner.scan(next).text } else { next.text }
+}
+
+pure module_body(state: scanner.Cursor) -> ModuleParsed {
   let start = state.start
   var s = state
-  var kept = has_default
   let exporting = s.text == "export"
   if exporting { s = expect(s, "export") }
   let upcoming = scanner.scan(s)
-  if s.text == "let" and s.kind == .Word and upcoming.kind != .Word and upcoming.text not in ["[", "{"] {
-    return ModuleParsed(cursor: unsupported_construct(s, "'let' as an identifier"), statements: [], has_default: kept)
-  }
   if exporting and s.text == "default" {
-    if kept { return ModuleParsed(cursor: reject(s, false), statements: [], has_default: kept) }
-    kept = true
     let head = expect(s, "default")
-    if async_function_follows(head) {
-      return ModuleParsed(cursor: unsupported_construct(head, "async function"), statements: [], has_default: kept)
+    if head.text == "function" or async_function_follows(head) {
+      let asynchronous = head.text == "async"
+      s = expect(if asynchronous { expect(head, "async") } else { head }, "function")
+      let generator = s.text == "*"
+      if generator { s = expect(s, "*") }
+      var name = ""
+      if s.text not in ["(", "<"] {
+        name = s.text
+        s = binding_name(s)
+      }
+      let named = if name == "" { model.Span(start:, end: s.previous_end) } else { model.Span(start: s.previous_end - name.byte_len(), end: s.previous_end) }
+      let function = function_value(s, .DeclarationForm, name, 1, asynchronous:, generator:)
+      s = defaulting(function.cursor, .FunctionDefault, start, named)
+      let item = model.Statement(kind: .DefaultFunction(function.value), span: model.Span(start:, end: s.previous_end), name:, annotation: "", value: "", specifier: "")
+      return ModuleParsed(cursor: s, statements: [item])
     }
     let value = expression(head, depth: 0)
     s = value.cursor
     if s.diagnostics.is_empty() and s.text != ";" and !(s.kind == .End or s.newline or s.text == "}") { s = expect(s, ";") }
     if s.text == ";" and s.diagnostics.is_empty() { s = expect(s, ";") }
+    s = defaulting(s, if entity_expression(value.value) { scanner.NameDefault } else { scanner.ValueDefault }, start, if value.value is .ReadName(_) { model.Span(start: head.start, end: head.end) } else { model.Span(start:, end: s.previous_end) })
     let item = model.Statement(kind: .ExportDefault(value.value), span: model.Span(start:, end: s.previous_end), name: "default", annotation: "", value: "", specifier: "")
-    return ModuleParsed(cursor: s, statements: [item], has_default: kept)
+    return ModuleParsed(cursor: s, statements: [item])
+  }
+  if exporting and s.text == "=" {
+    let assigned = expression(expect(s, "="), depth: 0)
+    s = declaration_end(assigned.cursor)
+    return ModuleParsed(cursor: reject(state, false), statements: []) when s.source.name.ends_with(".cts") and s.diagnostics.is_empty()
+    if !model.declaration_file(s.source.name) { s = postpone(s, start, s.previous_end, "TS1203", "Export assignment cannot be used when targeting ECMAScript modules. Consider using 'export default' or another module format instead.") }
+    let item = model.Statement(kind: .ExportEquals, span: model.Span(start:, end: s.previous_end), name: "", annotation: "", value: "", specifier: "")
+    return ModuleParsed(cursor: s, statements: [item])
+  }
+  if import_equals_ahead(s) {
+    let marked = scanner.scan(s)
+    let erased = marked.text == "type" and scanner.scan(marked).text != "="
+    let binding = if erased { scanner.scan(marked) } else { marked }
+    let target = scanner.scan(scanner.scan(binding))
+    if target.text == "require" and scanner.scan(target).text == "(" {
+      let module = expect(expect(target, "require"), "(")
+      return ModuleParsed(cursor: reject(module, false), statements: []) when module.kind != .Quoted
+      s = declaration_end(expect(scanner.scan(module), ")"))
+      return ModuleParsed(cursor: reject(state, false), statements: []) when s.source.name.ends_with(".cts") and s.diagnostics.is_empty()
+      if !erased and !model.declaration_file(s.source.name) {
+        s = postpone(s, start, s.previous_end, "TS1202", "Import assignment cannot be used when targeting ECMAScript modules. Consider using 'import * as ns from \"mod\"', 'import {a} from \"mod\"', 'import d from \"mod\"', or another module format instead.")
+      }
+      let item = model.Statement(kind: .TypeOnly(if exporting { model.NamedExport } else { model.NamedImport }), span: model.Span(start:, end: s.previous_end), name: binding.text, annotation: "", value: "", specifier: module.text.byte_slice(1, module.text.byte_len() - 2))
+      return ModuleParsed(cursor: s, statements: [item])
+    }
+    let alias = entity_import(s, exporting)
+    s = alias.cursor
+    if erased { s = reject(marked, false) }
+    return ModuleParsed(cursor: s, statements: []) unless s.diagnostics.is_empty()
+    let item = model.Statement(kind: .ModuleStatement(exporting, alias.statements[0]), span: model.Span(start:, end: s.previous_end), name: binding.text, annotation: "", value: "", specifier: "")
+    return ModuleParsed(cursor: s, statements: [item])
+  }
+  let declares = s.kind == .Word and s.text == "declare" and !upcoming.newline and declaration_ahead(upcoming)
+  if declares or (ambient_source(s.source.name) and declaration_ahead(s)) {
+    let head = if declares { upcoming } else { s }
+    let parsed = ambient_declaration(head, 0)
+    s = parsed.cursor
+    return ModuleParsed(cursor: s, statements: []) unless s.diagnostics.is_empty()
+    var item = model.Statement(kind: .ModuleStatement(exporting, parsed.statements[0]), span: model.Span(start:, end: s.previous_end), name: declared_name(head), annotation: "", value: "", specifier: "")
+    if declares and head.text == "import" {
+      s = postpone(s, start, s.previous_end, "TS1079", "A 'declare' modifier cannot be used with an import declaration.")
+    }
+    if let .Erased(names, variables) = parsed.statements[0] {
+      if names.len() > 1 {
+        let items = collect {
+          for name in names {
+            item.name = name
+            item.kind = .ModuleStatement(exporting, .Erased([name], variables))
+            yield item
+          }
+        }
+        return ModuleParsed(cursor: s, statements: items)
+      }
+      if !names.is_empty() { item.name = names[0] }
+    }
+    return ModuleParsed(cursor: s, statements: [item])
+  }
+  if namespace_ahead(s) {
+    let name = scanner.scan(s).text
+    let parsed = namespace_declaration(space_name(s), 0)
+    s = parsed.cursor
+    return ModuleParsed(cursor: s, statements: []) unless s.diagnostics.is_empty()
+    let item = model.Statement(kind: .ModuleStatement(exporting, parsed.statements[0]), span: model.Span(start:, end: s.previous_end), name:, annotation: "", value: "", specifier: "")
+    return ModuleParsed(cursor: s, statements: [item])
   }
   let head = s
   var top = s
   top.module_level = true
-  let parsed = function_statement(top, 0)
+  let parsed = function_statement(top, 0, exported: exporting)
   s = parsed.cursor
   s.module_level = false
-  if !s.diagnostics.is_empty() { return ModuleParsed(cursor: s, statements: [], has_default: kept) }
-  if s.text == ";" and parsed.statements.len() == 1 and parsed.statements[0] is .Declaration(_, _) { s = expect(s, ";") }
-  if parsed.statements.len() != 1 { return ModuleParsed(cursor: reject(head, false), statements: [], has_default: kept) }
+  return ModuleParsed(cursor: s, statements: []) unless s.diagnostics.is_empty()
+  if parsed.statements.len() != 1 { return ModuleParsed(cursor: reject(head, false), statements: []) }
   let statement = parsed.statements[0]
-  if exporting and !(statement is .Declaration(_, _) or statement is .LocalFunction(_)) {
-    return ModuleParsed(cursor: reject(head, false), statements: [], has_default: kept)
+  if exporting and !(statement is .Declaration(_, _) or statement is .LocalFunction(_) or statement is .OverloadSignature(_) or statement is .EnumDeclaration(_, _, _)) {
+    return ModuleParsed(cursor: reject(head, false), statements: [])
+  }
+  if let .Declaration(binding, _) = statement {
+    if exporting and binding in [model.Using, model.AwaitUsing] { s = postpone(s, state.start, state.end, "TS1491", "'export' modifier cannot appear on a 'using' declaration.") }
   }
   let names = statement_names(statement, exporting)
   let first = if names.is_empty() { "" } else { names[0].name }
   let item = model.Statement(kind: .ModuleStatement(exporting, statement), span: model.Span(start:, end: s.previous_end), name: first, annotation: "", value: "", specifier: "")
-  ModuleParsed(cursor: s, statements: [item], has_default: kept)
+  ModuleParsed(cursor: s, statements: [item])
 }
 
-## Parse complete statements atomically. Imports share their statement span.
+## Parse complete statements atomically. Imports share their statement span. Whether await is a keyword at the top level depends on the file being a module, so a file that turns out to be a script is parsed again as one.
 export pure parse(source: model.Source) -> model.Parsed {
+  let assumed = parse_as(source, false)
+  return assumed when "await" not in source.text or (assumed.diagnostics.is_empty() and !assumed.module_await) or is_module(source, assumed.statements)
+  let script = parse_as(source, true)
+  if is_module(source, script.statements) or (!script.diagnostics.is_empty() and !assumed.diagnostics.is_empty()) { assumed } else { script }
+}
+
+pure is_module(source: model.Source, statements: List[model.Statement]) -> Bool {
+  source.name.ends_with(".mts") or "import.meta" in source.text or model.has_module_syntax(source.text, statements)
+}
+
+pure parse_as(source: model.Source, script: Bool) -> model.Parsed {
   var statements: List[model.Statement] = []
   var s = scanner.first(source)
-  var has_default = false
+  s.script = script
   var general_at = -1
   var fallback: List[model.Diagnostic] = []
   while true {
     var origin = s
-    var origin_default = has_default
     while s.kind != .End and s.diagnostics.is_empty() {
       origin = s
-      origin_default = has_default
       let start = s.start
-      if start == general_at {
-        let general = module_statement(s, has_default)
+      let declaring = if s.text == "export" { scanner.scan(s) } else { s }
+      if start == general_at or (declaring.text in ["const", "let", "function"] and declared_name(declaring) == "await") {
+        let general = module_statement(s)
         s = general.cursor
         break unless s.diagnostics.is_empty()
         statements += general.statements
-        has_default = general.has_default
         continue
       }
       var kind = model.Identity
@@ -3953,16 +5741,43 @@ export pure parse(source: model.Source) -> model.Parsed {
       var attributes = ""
       var single_quoted = false
       var trailing = false
+      var star_name = model.Span(start: 0, end: 0)
       var terminator = ";"
-      let exporting = s.text == "export"
+      var decorated = decorator_list(s, 0)
+      var decorated_default = false
+      s = decorated.cursor
+      var exporting = s.text == "export"
+      var phase = ""
       if exporting { s = expect(s, "export") }
-      if exporting and s.text == "default" and scanner.scan(s).text == "interface" {
-        if has_default { s = reject(s, false); break }
-        has_default = true
-        s = expect(s, "default")
+      if exporting and s.text == "import" and !import_equals_ahead(s) and scanner.scan(s).text not in ["(", "."] {
+        s = postpone(s, start, start + 6, "TS1191", "An import declaration cannot have modifiers.")
+        exporting = false
       }
-      if s.text == "declare" and scanner.scan(s).text == "interface" and !scanner.scan(s).newline { s = expect(s, "declare") }
-      let ambient_variable = exporting and source.name.ends_with(".d.ts") and s.text in ["const", "let", "var"]
+      let late = if exporting and s.text == "default" and scanner.scan(s).text == "@" { scanner.scan(s) } else { s }
+      if exporting and late.text == "@" {
+        let written = decorator_list(late, 0)
+        let after = written.cursor
+        decorated_default = s.text == "default"
+        s = after
+        if !decorated.decorators.is_empty() { s = postpone(s, late.start, after.previous_end, "TS8038", "Decorators may not appear after 'export' or 'export default' if they also appear before 'export'.") }
+        decorated = Decorated(after, decorated.decorators + written.decorators)
+        if after.text == "default" { s = postpone(s, late.start, after.previous_end, "TS1206", "Decorators are not valid here.") }
+        if decorated_default and s.text != "class" and !abstract_class_follows(s) { s = reject(s, false); break }
+      }
+      if !decorated.decorators.is_empty() {
+        let head = if exporting and s.text == "default" { scanner.scan(s) } else { s }
+        if !(head.text == "class" or abstract_class_follows(head)) {
+          if ambient_source(source.name) or !(exporting or head.text in ["function", "enum", "interface", "var", "let", "const", "type", "namespace", "module", "import", "export", "async"]) { s = reject(s, false); break }
+          s = postpone(s, start, start + 1, "TS1206", "Decorators are not valid here.")
+        }
+      }
+      if exporting and s.text == "default" and scanner.scan(s).text == "interface" {
+        let named = scanner.scan(scanner.scan(s))
+        s = expect(defaulting(s, .TypeDefault, start, model.Span(start: named.start, end: named.end)), "default")
+      }
+      let declared_type = if s.text == "declare" { scanner.scan(s) } else { s }
+      if s.text == "declare" and !declared_type.newline and (declared_type.text == "interface" or (declared_type.text == "type" and scanner.scan(declared_type).kind == .Word)) { s = expect(s, "declare") }
+      let ambient_variable = exporting and ambient_source(source.name) and s.text in ["const", "let", "var"]
       if (s.text == "declare" and !scanner.scan(s).newline) or ambient_variable {
         if ! ambient_variable { s = expect(s, "declare") }
         if s.text in ["const", "let", "var"] {
@@ -3973,13 +5788,13 @@ export pure parse(source: model.Source) -> model.Parsed {
           name = s.text
           let {start: name_start, end: name_end, ..} = s
           s = name_token(s)
-          if s.text == "=" and binding == .Const and source.name.ends_with(".d.ts") {
+          if s.text == "=" and binding == .Const and ambient_source(source.name) {
             s = expect(s, "=")
             let initializer = literal_type(s)
             if initializer == null or initializer == .NullLiteral { s = reject(s, false); break }
             kind = .AmbientInitializer(exporting, initializer)
             s = scanner.scan(s)
-          } else if !source.name.ends_with(".d.ts") {
+          } else if !ambient_source(source.name) {
             guard s.text == ":" else { s = reject(s, false); break }
             let modeled = annotation_list(expect(s, ":"))
             if binding == .Const and !exporting and modeled.cursor.diagnostics.is_empty() and (modeled.cursor.text == ";" or modeled.cursor.newline or modeled.cursor.kind == .End) {
@@ -3990,7 +5805,6 @@ export pure parse(source: model.Source) -> model.Parsed {
               let erased = signature_type(expect(s, ":"), 0)
               kind = .AmbientVariable(binding, exporting)
               s = unique_binding(erased.cursor, mark, erased.target, binding, name_start, name_end)
-              if s.text == "," { s = reject(s, false) }
             }
           } else {
             s = expect(s, ":")
@@ -4005,19 +5819,14 @@ export pure parse(source: model.Source) -> model.Parsed {
               s = unique_binding(target.cursor, mark, target.target, binding, name_start, name_end)
             }
           }
-        } else if s.text == "global" and scanner.scan(s).text == "{" and !source.name.ends_with(".d.ts") {
-          let block = global_block(expect(s, "global"))
-          kind = .AmbientGlobal
-          s = block
-          terminator = "}"
-        } else if s.text == "namespace" and source.name.ends_with(".d.ts") {
+        } else if s.text == "namespace" and ambient_source(source.name) {
           s = expect(s, "namespace")
           name = s.text
           let block = namespace_block(name_token(s))
           kind = .AmbientNamespace(model.Namespace(exported: exporting, body: block.body))
           s = block.cursor
           terminator = "}"
-        } else if s.text == "class" and source.name.ends_with(".d.ts") {
+        } else if s.text == "class" and ambient_source(source.name) {
           s = expect(s, "class")
           name = s.text
           let generic = parse_type_parameters(name_token(s), variance: true)
@@ -4034,12 +5843,12 @@ export pure parse(source: model.Source) -> model.Parsed {
         } else {
           s = reject(s, false)
         }
-      } else if exporting and s.text == "=" and source.name.ends_with(".d.ts") {
+      } else if exporting and s.text == "=" and ambient_source(source.name) {
         s = expect(s, "=")
         name = s.text
         kind = .ExportEquals
         s = name_token(s)
-      } else if s.text == "import" and source.name.ends_with(".d.ts") and is_import_alias(s) {
+      } else if s.text == "import" and ambient_source(source.name) and is_import_alias(s) {
         s = expect(s, "import")
         name = s.text
         s = expect(name_token(s), "=")
@@ -4056,7 +5865,7 @@ export pure parse(source: model.Source) -> model.Parsed {
         name = alias.name
         kind = .TypeAlias(alias.declaration)
         s = alias.cursor
-      } else if s.text == "let" and !source.name.ends_with(".d.ts") {
+      } else if s.text == "let" and !ambient_source(source.name) {
         s = expect(s, "let")
         name = s.text
         let escaped = s.end - s.start != name.byte_len()
@@ -4105,7 +5914,7 @@ export pure parse(source: model.Source) -> model.Parsed {
         }
         s = expect(s, "=")
         if s.kind == .Word and s.diagnostics.is_empty() {
-          if annotation != "" or escaped or name in ["eval", "arguments"] or source.name.ends_with(".d.ts") or s.end - s.start != s.text.byte_len() {
+          if annotation != "" or escaped or name in ["eval", "arguments"] or ambient_source(source.name) or s.end - s.start != s.text.byte_len() {
             s = reject(s, false)
           }
           var path = [s.text]
@@ -4152,8 +5961,8 @@ export pure parse(source: model.Source) -> model.Parsed {
         s = expect(s, "interface")
         if s.newline { s = reject(s, false); break }
         name = s.text
-        s = name_token(s)
-        if s.text == "<" and source.name.ends_with(".d.ts") {
+        s = type_name(s, "TS2427", "Interface")
+        if s.text == "<" and ambient_source(source.name) {
           var variance = model.Unspecified
           s = expect(s, "<")
           if s.text == "in" {
@@ -4181,7 +5990,7 @@ export pure parse(source: model.Source) -> model.Parsed {
           }
           kind = parsed.kind
           s = parsed.cursor
-        } else if source.name.ends_with(".d.ts") {
+        } else if ambient_source(source.name) {
           let parsed = with_fallback(ambient_interface(s, exporting), TypeParameters(cursor: s, parameters: []), exporting)
           kind = parsed.kind
           s = parsed.cursor
@@ -4192,38 +6001,43 @@ export pure parse(source: model.Source) -> model.Parsed {
         }
 
         terminator = "}"
-      } else if !source.name.ends_with(".d.ts") and (s.text == "class" or (exporting and s.text == "default" and scanner.scan(s).text == "class")) {
-        let default_export = s.text == "default"
+      } else if !ambient_source(source.name) and (s.text == "class" or abstract_class_follows(s) or (exporting and s.text == "default" and (scanner.scan(s).text == "class" or abstract_class_follows(scanner.scan(s))))) {
+        let default_export = decorated_default or s.text == "default"
         if default_export {
-          if has_default { s = reject(s, false); break }
-          has_default = true
-          s = expect(s, "default")
+          let word = if decorated_default { s } else { scanner.scan(s) }
+          let named = scanner.scan(if word.text == "abstract" { scanner.scan(word) } else { word })
+          s = defaulting(s, .ClassDefault, start, if named.text in ["{", "extends", "implements", "<"] { model.Span(start:, end: word.end) } else { model.Span(start: named.start, end: named.end) })
+          if !decorated_default { s = expect(s, "default") }
         }
         let outer = s.async_context
+        let abstract = s.text == "abstract"
+        if abstract { s = scanner.scan(s) }
         var inside = s
-        inside.async_context = await_module
-        let parsed = class_declaration(inside, start, exporting, default_export, 0)
+        inside.async_context = top_level_await(s)
+        let parsed = class_declaration(inside, start, exporting, default_export, 0, abstract:)
         name = parsed.name
-        kind = .ClassDeclared(parsed.declaration)
+        var declaration = parsed.declaration
+        declaration.decorators = decorated.decorators
+        declaration.exported_first = late.text == "@"
+        kind = .ClassDeclared(declaration)
         s = parsed.cursor
         s.async_context = outer
         terminator = "}"
       } else if exporting and s.text not in ["{", "*", "type"] {
         let default_export = s.text == "default"
         if default_export {
-          if has_default { s = reject(s, false); break }
-          has_default = true
-          s = expect(s, "default")
+          let named = scanner.scan(scanner.scan(s))
+          s = expect(defaulting(s, .FunctionDefault, start, model.Span(start: named.start, end: named.end)), "default")
         }
         s = expect(s, "function")
         name = s.text
         s = name_token(s)
-        let generic_candidate = !default_export and s.text == "<" and name not in ["eval", "arguments"] and !source.name.ends_with(".d.ts")
+        let generic_candidate = !default_export and s.text == "<" and name not in ["eval", "arguments"] and !ambient_source(source.name)
         var candidate = LegacyFunction(cursor: s, kind: .Identity, annotation: "", value: "")
         if generic_candidate { candidate = legacy_function(s) }
         let generic_failed = generic_candidate and !candidate.cursor.diagnostics.is_empty()
         if default_export or s.text == "(" or generic_failed {
-          if name in ["eval", "arguments"] or source.name.ends_with(".d.ts") { s = reject(s, false); break }
+          if name in ["eval", "arguments"] or ambient_source(source.name) { s = reject(s, false); break }
           let generic = parse_type_parameters(s)
           let inputs = parameter_list(generic.cursor, 0)
           var seen = []
@@ -4295,6 +6109,20 @@ export pure parse(source: model.Source) -> model.Parsed {
           s = expect(s, "import")
         }
 
+        if !exporting and import_phase(s) {
+          let head = s
+          phase = s.text
+          s = scanner.scan(s)
+          if phase == "source" and s.kind == .Quoted {
+            s = postpone(s, head.start, head.end, "TS18111", "A source phase import must specify a local binding.")
+          } else if phase == "source" and s.text in ["{", "*"] {
+            s = postpone(s, head.start, head.end, "TS18112", "Named and namespace imports are not allowed in a source phase import.")
+          } else if phase == "defer" and s.text == "{" {
+            s = postpone(s, head.start, head.end, "TS18059", "Named imports are not allowed in a deferred import.")
+          } else if phase == "defer" and s.kind == .Word {
+            s = postpone(s, head.start, head.end, "TS18058", "Default imports are not allowed in a deferred import.")
+          }
+        }
         let erased = s.text == "type"
         if erased { s = expect(s, "type") }
         if ! exporting and ! erased and s.kind == .Quoted {
@@ -4308,10 +6136,12 @@ export pure parse(source: model.Source) -> model.Parsed {
           if s.text == "as" {
             s = expect(s, "as")
             name = s.text
-            s = module_export_name(s)
+            star_name = model.Span(start: s.start, end: s.end)
+            s = string_export_name(s)
           }
         } else {
           var more = true
+          if !exporting { s.async_context = top_level_await(s) }
           if !exporting and s.text != "{" and s.text != "*" {
             let local = s.text
             s = name_token(s)
@@ -4325,13 +6155,13 @@ export pure parse(source: model.Source) -> model.Parsed {
             bindings += [Specifier(name: local, original: "*", kind: if erased { .TypeOnly(.NamedImport) } else { .NamespaceImport })]
             more = false
           }
-          if more { s = expect(s, "{") }
-          if more and exporting and ! erased and s.text == "}" {
-            kind = .ModuleMarker
-            name = ""
-          }
+          if more { s = expect_token(s, "{") }
+          let empty = more and s.text == "}"
+          if empty and exporting and !erased and scanner.scan(s).text != "from" { kind = .ModuleMarker }
+          if empty and kind != .ModuleMarker and bindings.is_empty() { kind = .TypeOnly(if exporting { model.NamedExport } else { model.NamedImport }) }
+          if empty { name = "" }
           let named: List[Specifier] = collect {
-            while more and s.diagnostics.is_empty() and kind != .ModuleMarker {
+            while more and !empty and s.diagnostics.is_empty() {
               var binding_kind = kind
               let modifier = type_modifier(s)
               if modifier {
@@ -4346,13 +6176,16 @@ export pure parse(source: model.Source) -> model.Parsed {
               var local_site = member
               var local = s.text
               var original = ""
-              s = module_export_name(s)
+              let token = s
+              if s.kind == .Quoted and !exporting and scanner.scan(s).text != "as" { s = fail_token(s, "TS1003", "Identifier expected.") }
+              s = string_export_name(s)
+              if s.text != "as" and !exporting and identifier(local) { s = reserved_use(s, token) }
               if s.text == "as" {
                 original = local
                 s = expect(s, "as")
                 local = s.text
                 local_site = model.Span(start: s.start, end: s.end)
-                s = if exporting { module_export_name(s) } else { name_token(s) }
+                s = if exporting { string_export_name(s) } else if s.kind == .Quoted { fail_token(s, "TS1003", "Identifier expected.") } else { name_token(s) }
               } else if !exporting and !identifier(local) {
                 s = reject(s, false)
               }
@@ -4361,7 +6194,7 @@ export pure parse(source: model.Source) -> model.Parsed {
                 binding_kind = .Import(model.ImportSite(member:, local: local_site))
               }
               if exporting and original == "" { original = local }
-              yield Specifier(name: local, original:, kind: binding_kind)
+              yield Specifier(name: local, original:, kind: binding_kind, named: local_site, at: member.start)
               break when s.text != "," or ! s.diagnostics.is_empty()
               s = scanner.scan(s)
               break when s.text == "}"
@@ -4372,6 +6205,7 @@ export pure parse(source: model.Source) -> model.Parsed {
           if more { s = expect(s, "}") }
         }
         if !exporting {
+          s.async_context = await_none
           for item in bindings {
             if item.name in ["eval", "arguments"] { s = reject(s, false) }
           }
@@ -4380,15 +6214,21 @@ export pure parse(source: model.Source) -> model.Parsed {
         if exporting and kind != .ModuleMarker and kind != .ExportAll and s.text != "from" {
           local_export = true
           for item in bindings {
-            if !identifier(item.original) or item.original in reserved_words { s = reject(s, false) }
+            if (item.original.byte_at(0) ?? 0) in [34, 39] {
+              s = fail_span(s, item.at, item.at + item.original.byte_len(), "TS1003", "Identifier expected.")
+            } else if !identifier(item.original) or item.original in reserved_words {
+              s = reject(s, false)
+            }
           }
-          bindings = [Specifier(name: item.name, original: item.original, kind: if item.kind == .Reexport { model.LocalExport } else { item.kind }) for item in bindings]
+          bindings = [Specifier(name: item.name, original: item.original, kind: if item.kind == .Reexport { model.LocalExport } else { item.kind }, named: item.named) for item in bindings]
         }
         if exporting {
           let defaults = [item for item in bindings if (item.kind == .Reexport or item.kind == .LocalExport) and item.name == "default"]
           if !defaults.is_empty() or (kind == .ExportAll and name == "default") {
-            if has_default or defaults.len() > 1 { s = reject(s, false); break }
-            has_default = true
+            for item in defaults {
+              if let named = item.named { s = defaulting(s, .SpecifierDefault, start, named) }
+            }
+            if defaults.is_empty() { s = defaulting(s, .SpecifierDefault, start, star_name) }
           }
         }
         if kind != .ModuleMarker and !local_export {
@@ -4396,7 +6236,7 @@ export pure parse(source: model.Source) -> model.Parsed {
           if s.kind == .Quoted and s.diagnostics.is_empty() {
             specifier = s.text.byte_slice(1, s.text.byte_len() - 2)
             single_quoted = s.text.starts_with("'")
-            if "\\" in specifier or "\"" in specifier { s = reject(s, false) } else { s = scanner.scan(s) }
+            if ("\\" in specifier and specifier.starts_with(".")) or "\"" in specifier { s = reject(s, false) } else { s = scanner.scan(s) }
             if s.diagnostics.is_empty() {
               let clause = import_attributes(s)
               s = clause.cursor
@@ -4473,13 +6313,13 @@ export pure parse(source: model.Source) -> model.Parsed {
           s = name_token(s)
         }
         s = expect(s, ")")
-      } else if s.kind == .Word and identifier(s.text) and (source.name.ends_with(".d.ts") or scanner.scan(s).text == "(") {
+      } else if s.kind == .Word and identifier(s.text) and (ambient_source(source.name) or scanner.scan(s).text == "(") {
         s = name_token(s)
         if s.text == "(" {
           s = expect(s, "(")
           let argument = decimal(s)
           if argument != null {
-            if source.name.ends_with(".d.ts") or name == "eval" { s = reject(s, false); break }
+            if ambient_source(source.name) or name == "eval" { s = reject(s, false); break }
             s = scanner.scan(s)
           }
           kind = .Invoke(argument)
@@ -4499,10 +6339,10 @@ export pure parse(source: model.Source) -> model.Parsed {
       if ! implicit { s = expect(s, terminator) }
       break unless s.diagnostics.is_empty()
       if bindings.is_empty() {
-        statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:)]
+        statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:, phase:)]
       } else {
         for binding in bindings {
-          statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:, single_quoted:, trailing:)]
+          statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:, single_quoted:, trailing:, phase:)]
         }
       }
     }
@@ -4516,18 +6356,25 @@ export pure parse(source: model.Source) -> model.Parsed {
     fallback = s.diagnostics
     general_at = origin.start
     s = origin
-    has_default = origin_default
   }
 
   if s.diagnostics.is_empty() {
+    if !s.defaults.is_empty() { s = settled_defaults(s, statements) }
     if let conflict = scope_conflict(statements) { s = redeclaration_at(s, conflict.span, conflict.name) }
   }
   var diagnostics = s.diagnostics
-  if diagnostics.is_empty() and !s.deferred.is_empty() {
+  let elsewhere = if is_module(source, statements) { in_script } else { in_module }
+  s.deferred = [item for item in s.deferred if !item.code.starts_with(elsewhere)]
+  if diagnostics.is_empty() and !s.deferred.is_empty() and !model.declaration_file(source.name) {
     var earliest = s.deferred[0]
     for item in s.deferred { if item.span.start < earliest.span.start { earliest = item } }
+    if earliest.code == "TS1215" and !model.has_module_syntax(source.text, statements) {
+      earliest.code = "TS1100"
+      earliest.message = f"Invalid use of '{source.text.byte_slice(earliest.span.start, earliest.span.end - earliest.span.start)}' in strict mode."
+    }
+    earliest.code = earliest.code.split(":")[-1]
     diagnostics = [earliest]
   }
   if !diagnostics.is_empty() { statements = [] }
-  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks, escaped_names: s.escaped_names, module_await: s.module_await)
+  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks, escaped_keywords: s.escaped_keywords, module_await: s.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] })
 }

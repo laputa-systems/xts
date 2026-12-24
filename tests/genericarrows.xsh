@@ -61,7 +61,6 @@ for row in [
   Printed(source: "const f = <T>\n(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
   Printed(source: "const f = <T>(x: T) =>\n x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
   Printed(source: "const f = < T >( x : T ) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
-  Printed(source: "const f = <T, T>(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
   Printed(source: "const f = <const T, const U>(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
   Printed(source: "const f = (<T>(x: T) => x)(1);\nexport {};\n", code: "const f = ((x) => x)(1);\nexport {};"),
   Printed(source: "const f = (<T>(x: T) => x) as any;\nexport {};\n", code: "const f = ((x) => x);\nexport {};"),
@@ -106,6 +105,7 @@ for row in [
   Printed(source: "type A<in T> = T;\nexport {};\n", code: "export {};"),
   Printed(source: "interface I { new <const T>(): I }\nexport {};\n", code: "export {};"),
   Printed(source: "interface I { <const T>(x: T): void }\nexport {};\n", code: "export {};"),
+  Printed(source: "type F = <const T>(x: T) => void;\nexport {};\n", code: "export {};"),
   Printed(source: "type F = new <const T>(x: T) => void;\nexport {};\n", code: "export {};"),
   Printed(source: "const f = [1].map(<T>(x: T) => x);\nexport {};\n", code: "const f = [1].map((x) => x);\nexport {};"),
   Printed(source: "const f = new Promise<number>(<T>(r: T) => {});\nexport {};\n", code: "const f = new Promise((r) => { });\nexport {};"),
@@ -172,6 +172,7 @@ for row in [
   Rejection(source: "const f = <T>(eval: T) => 1;\nexport {};\n", code: "TS1215", column: 15),
   Rejection(source: "const f = <T>(arguments: T) => 1;\nexport {};\n", code: "TS1215", column: 15),
   Rejection(source: "\"use strict\"; const f = <T>(eval: T) => 1;\nexport {};\n", code: "TS1215", column: 29),
+  Rejection(source: "type F = <in T>(x: T) => void;\nexport {};\n", code: "TS1274", column: 11),
   Rejection(source: "interface I<const T> {}\nexport {};\n", code: "TS1277", column: 13),
   Rejection(source: "type A<const T> = T;\nexport {};\n", code: "TS1277", column: 8),
   Rejection(source: "function f<in T>() {}\nexport {};\n", code: "TS1274", column: 12),
@@ -209,12 +210,8 @@ for row in [
 for source in [
   "const f = <T>(x: T)\n=> x;\nexport {};\n",
   "const f = <T>(x: T, x: T) => x;\nexport {};\n",
-  "const f = <>(x) => x;\nexport {};\n",
   "const f = <T>(x: T);\nexport {};\n",
   "const f = <T>(x: T) + 1;\nexport {};\n",
-  "const f = <T>(x);\nexport {};\n",
-  "const f = <number>x;\nexport {};\n",
-  "const f = <T>x;\nexport {};\n",
   "const f = <T extends>(x: T) => x;\nexport {};\n",
   "const f = <T,,>(x: T) => x;\nexport {};\n",
   "const f = <T U>(x: T) => x;\nexport {};\n",
@@ -225,35 +222,15 @@ for source in [
   "const f = <T>(x: T): => x;\nexport {};\n",
   "const f = <T>(x: T => x;\nexport {};\n",
   "const f = a || <T>(x: T) => x;\nexport {};\n",
-  "function* g() { const f = <T>(x: T) => yield x; }\nexport {};\n",
   "function f<const>() {}\nexport {};\n",
   "const f = async\n<T>(x: T) => x;\nexport {};\n",
   "const f = <T extends U ? 1 : 2, U>(x: T) => x;\nexport {};\n",
-  "const f = <T extends abstract new () => object>(c: T) => c;\nexport {};\n",
   "function g<out extends X>() {}\nexport {};\n",
   "function g<in extends X>() {}\nexport {};\n",
   "function g<const extends X>() {}\nexport {};\n",
   "class C<in in T> {}\nexport {};\n",
-  "type F = <const T>(x: T) => void;\nexport {};\n",
-  "type F = <in T>(x: T) => void;\nexport {};\n",
-  "type F = <out T>(x: T) => void;\nexport {};\n",
-  "declare class C<const T> {}\nexport {};\n",
   "a ?? <T>(x: T) => x;\nexport {};\n",
-  "const f = async <T>(x: T) => { yield x; };\nexport {};\n",
   "const f = <T>(super: T) => 1;\nexport {};\n",
-  "const f = <T>(yield: T) => 1;\nexport {};\n",
-  "const f = <T>(await: T) => 1;\nexport {};\n",
-  "const f = <T>(let: T) => 1;\nexport {};\n",
-  "const f = <T>(static: T) => 1;\nexport {};\n",
-  "const f = <let>(x: let) => x;\nexport {};\n",
-  "const f = <yield>(x: yield) => x;\nexport {};\n",
-  "const f = <await>(x: await) => x;\nexport {};\n",
-  "const f = <T>(x: T, ...r: T[], y: T) => x;\nexport {};\n",
-  "const f = <T>(x: T, ...r: T[],) => x;\nexport {};\n",
-  "const f = <T>(public x: T) => 1;\nexport {};\n",
-  "const f = <T>(readonly x: T) => 1;\nexport {};\n",
-  "const f = <T>(...x?: T[]) => x;\nexport {};\n",
-  "const f = <T>(x?: T = 1) => x;\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source
@@ -276,12 +253,11 @@ for text in [
 for text in [
   "declare class K<in T> {}",
   "declare class K<out T> { m<const U>(x: U): void }",
-  "export declare class K<in out T> {}",
 ] {
   let ambient = parser.parse(model.Source(id: model.FileId(0), name: "ambient.d.ts", text:))
   assert ambient.diagnostics.is_empty(), text
 }
-let misordered = parser.parse(model.Source(id: model.FileId(0), name: "ambient.d.ts", text: "declare class K<out in T> {}"))
+let misordered = parser.parse(model.Source(id: model.FileId(0), name: "ambient.ts", text: "declare class K<out in T> {}"))
 assert misordered.diagnostics[0].code == "TS1029", "misordered"
 
 print "generic arrow tests passed"

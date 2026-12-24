@@ -36,8 +36,8 @@ pure clause_kind(kind: model.Kind) -> Bool {
 }
 
 pure inert(kind: model.Kind) -> Bool {
-  return true when clause_kind(kind) or kind is .ExportFunction(_, _) or kind is .Implementation(_) or kind is .Overload(_) or kind is .TypeAlias(_) or kind is .Interface(_) or kind is .Generic(_) or kind is .AmbientInterface(_) or kind is .GenericInterface(_) or kind is .TemplateInterface(_)
-  if let .ModuleStatement(_, inner) = kind { return inner is .LocalFunction(_) or inner is .LocalType(_, _) or inner is .LocalInterface(_, _) or inner is .EmptyStatement }
+  return true when clause_kind(kind) or kind is .ExportFunction(_, _) or kind is .Implementation(_) or kind is .DefaultFunction(_) or kind is .Overload(_) or kind is .TypeAlias(_) or kind is .Interface(_) or kind is .Generic(_) or kind is .AmbientInterface(_) or kind is .GenericInterface(_) or kind is .TemplateInterface(_)
+  if let .ModuleStatement(_, inner) = kind { return inner is .LocalFunction(_) or inner is .LocalType(_, _) or inner is .LocalInterface(_, _) or inner is .EmptyStatement or inner is .OverloadSignature(_) }
   false
 }
 
@@ -107,6 +107,7 @@ pure live_edges(project: exports.Project, name: Str, free: Set[Str]) -> Edges {
     continue unless live
     return Edges([], f"{name} imports {stmt.specifier}, which is not a module of the project") when target not in project.sources
     return Edges([], f"{name} imports {stmt.specifier} with attributes") when stmt.attributes != ""
+    return Edges([], f"{name} imports {stmt.specifier} in the {stmt.phase} phase") when stmt.phase != ""
     return Edges([], f"{name} takes a namespace binding from {stmt.specifier}") when stmt.kind == .NamespaceImport or (stmt.kind == .ExportAll and stmt.name != "")
     targets += [target] unless target in targets
   }
@@ -132,6 +133,20 @@ pure visit(project: exports.Project, name: Str, walk: Walk, script_entry: Str) -
   guard let free = printer.free_names(file) else {
     state.problem = f"The names {name} reads are not decided"
     return state
+  }
+  for construct in ["import.meta", "import()"] {
+    if construct in free {
+      state.problem = f"{name} uses {construct}, whose meaning depends on the module it is written in"
+      return state
+    }
+  }
+  for stmt in file.statements {
+    if let .ModuleStatement(_, .Declaration(binding, _)) = stmt.kind {
+      if binding == .Using or binding == .AwaitUsing {
+        state.problem = f"{name} has a top-level using declaration, which a bundle would dispose after later modules"
+        return state
+      }
+    }
   }
   state.frees[name] = free
   let edges = live_edges(project, name, free)
@@ -268,7 +283,7 @@ pure owned_of(stmt: model.Statement) -> List[Str] {
 pure default_declaration(stmt: model.Statement) -> Bool {
   if let .Implementation(implementation) = stmt.kind { return implementation.default_export }
   if let .ClassDeclared(declaration) = stmt.kind { return declaration.default_export }
-  false
+  stmt.kind is .DefaultFunction(_)
 }
 
 pure default_target(project: exports.Project, file: model.Parsed, stmt: model.Statement, name: Str, slot: Str, entry: Bool, bound: Map[Target], kinds: Map[Str]) -> Chosen {
