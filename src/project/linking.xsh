@@ -16,7 +16,7 @@ type Built = {table: Map[Target], names: List[Str]}
 type Made = {built: Built, bound: Map[Target], aliases: List[Alias], slot: Str, problem: Str}
 type Chosen = {target: Target, problem: Str}
 type Edges = {targets: List[Str], problem: Str}
-type Walk = {order: List[Str], done: Set[Str], active: List[Str], problem: Str, syntax: Str}
+type Walk = {order: List[Str], done: Set[Str], active: List[Str], frees: Map[Set[Str]], problem: Str, syntax: Str}
 
 ## Whether a module specifier names a file by a path (., .., ./x or ../x) and not a package.
 export pure relative(specifier: Str) -> Bool {
@@ -66,8 +66,11 @@ pure imports_package(file: model.Parsed, free: Set[Str]) -> Bool {
   false
 }
 
-pure discover(files: Map[Str], entry: Str) -> Map[model.Parsed] {
+## The in-memory project an entry reaches: each source its relative specifiers name is parsed once, and .js and .wasm names in files are outside the sources. The entry has file slot 0.
+export pure discover(files: Map[Str], entry: Str) -> exports.Project {
   var sources: Map[model.Parsed] = {}
+  var outside: Map[Str] = {}
+  for key in files.keys() { outside[key] = "" when key.ends_with(".js") or key.ends_with(".wasm") }
   var pending = [entry]
   var cursor = 0
   while cursor < pending.len() {
@@ -81,7 +84,7 @@ pure discover(files: Map[Str], entry: Str) -> Map[model.Parsed] {
       pending += [target] unless target == ""
     }
   }
-  sources
+  exports.Project(sources:, outside:)
 }
 
 pure live_edges(project: exports.Project, name: Str, free: Set[Str]) -> Edges {
@@ -130,6 +133,7 @@ pure visit(project: exports.Project, name: Str, walk: Walk, script_entry: Str) -
     state.problem = f"The names {name} reads are not decided"
     return state
   }
+  state.frees[name] = free
   let edges = live_edges(project, name, free)
   if edges.problem != "" {
     state.problem = edges.problem
@@ -394,23 +398,19 @@ pure returned_targets(made: Made, name: Str) -> List[Target] {
 }
 
 ## Each module the entry reaches through imports that survive emit is emitted without its import and export syntax, in dependency order, so the bundle runs the modules in the order the imports did. The entry keeps its own exports, and what it re-exports becomes one export clause naming the bindings. Cycles, an anonymous default export, a default import under a name other than its module's, renamed and namespace bindings, two top-level names that collide, and a name that one module reads and another declares without an import are Unsupported.
-export pure link(files: Map[Str], entry: Str, format: Format, base: Str = "./") -> Linked {
-  let sources = discover(files, entry)
+export pure link(project: exports.Project, entry: Str, format: Format, base: Str = "./") -> Linked {
+  let sources = project.sources
   return stopped(f"{entry} is not a source of the project") when entry not in sources
-  var outside: Map[Str] = {}
-  for key in files.keys() { outside[key] = "" when key.ends_with(".js") or key.ends_with(".wasm") }
-  let project = exports.Project(sources:, outside:)
-  let walk = visit(project, entry, Walk(order: [], done: set.empty(), active: [], problem: "", syntax: ""), if format == .Iife { entry } else { "" })
+  let walk = visit(project, entry, Walk(order: [], done: set.empty(), active: [], frees: {}, problem: "", syntax: ""), if format == .Iife { entry } else { "" })
   return stopped(walk.problem) when walk.problem != ""
   return Linked(diagnostics: sources[walk.syntax].diagnostics, code: "") when walk.syntax != ""
   var tables: Map[Built] = {}
   var owners: Map[Str] = {}
   var modules: Map[Made] = {}
-  var frees: Map[Set[Str]] = {}
+  let frees = walk.frees
   var taken: Set[Str] = set.empty()
   for name in walk.order {
-    guard let free = printer.free_names(sources[name]) else { return stopped(f"The names {name} reads are not decided") }
-    for used in free { taken = taken.add(used) }
+    for used in frees[name] { taken = taken.add(used) }
     for used in printer.declared_names(sources[name]) { taken = taken.add(used) }
     for stmt in sources[name].statements { taken = taken.add(stmt.name) }
   }
@@ -419,9 +419,7 @@ export pure link(files: Map[Str], entry: Str, format: Format, base: Str = "./") 
   for index in range(walk.order.len()) {
     let name = walk.order[index]
     let file = sources[name]
-    guard let free = printer.free_names(file) else { return stopped(f"The names {name} reads are not decided") }
-    frees[name] = free
-    let made = build(project, name, free, tables, name == entry, fresh_name(taken, index))
+    let made = build(project, name, frees[name], tables, name == entry, fresh_name(taken, index))
     return stopped(made.problem) when made.problem != ""
     tables[name] = made.built
     modules[name] = made
@@ -432,7 +430,7 @@ export pure link(files: Map[Str], entry: Str, format: Format, base: Str = "./") 
     for declared in inner { own[name] = own[name].add(declared) }
     let imported = collect {
       for stmt in file.statements {
-        yield stmt.name when (stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport) and outside_import(project, name, stmt.specifier) and stmt.name in free
+        yield stmt.name when (stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport) and outside_import(project, name, stmt.specifier) and stmt.name in frees[name]
       }
     }
     for alias in made.aliases {

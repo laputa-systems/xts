@@ -41,12 +41,12 @@ for item in [
   Case(name: "outside-after-code", files: {"src/index.ts": "import { a } from './a';\nimport { w } from './glue.js';\nexport const z = [a, w];", "src/a.ts": "console.log(1);\nexport const a = 1;", "src/glue.js": ""}, code: "import { w } from './src/glue.js';\nconsole.log(1);\nconst a = 1;\nexport const z = [a, w];"),
   Case(name: "unused-import", files: {"src/index.ts": "import { a } from './a';\nexport const z = 1;", "src/a.ts": "export const a = 1;"}, code: "export const z = 1;"),
 ] {
-  let linked = linking.link(item.files, "src/index.ts", .Esm)
+  let linked = linking.link(linking.discover(item.files, "src/index.ts"), "src/index.ts", .Esm)
   assert linked.diagnostics.is_empty(), item.name
   assert linked.code == item.code, item.name
 }
 
-let aliased = linking.link({"src/index.ts": "const x = 1;\nexport { x as y };\nimport { z } from './z';\nexport { z };", "src/z.ts": "export const z = 1;"}, "src/index.ts", .Esm)
+let aliased = linking.link(linking.discover({"src/index.ts": "const x = 1;\nexport { x as y };\nimport { z } from './z';\nexport { z };", "src/z.ts": "export const z = 1;"}, "src/index.ts"), "src/index.ts", .Esm)
 assert aliased.diagnostics.is_empty()
 assert aliased.code == "const z = 1;\nconst x = 1;\nexport { x as y, z };"
 
@@ -85,7 +85,7 @@ for item in [
   Refusal(name: "directory", files: {"src/index.ts": "import { a } from '..';\nexport const z = a;"}, message: "src/index.ts imports .., which is not a module of the project"),
   Refusal(name: "attributes", files: {"src/index.ts": "import { a } from './a.json' with { type: 'json' };\nexport const z = a;", "src/a.json.ts": "export const a = 1;"}, message: "src/index.ts imports ./a.json with attributes"),
 ] {
-  let linked = linking.link(item.files, "src/index.ts", .Esm)
+  let linked = linking.link(linking.discover(item.files, "src/index.ts"), "src/index.ts", .Esm)
   assert linked.code == "", item.name
   assert linked.diagnostics.len() == 1, item.name
   assert linked.diagnostics[0].category == .Unsupported, item.name
@@ -102,7 +102,7 @@ for item in [
   Case(name: "iife-this-inside", files: {"src/index.ts": "class C { x = this; m() { return this; } }\nfunction f(a = this) { return () => this; }\nconst o = { m() { return this; } };\nconsole.log(new C(), f, o);\nexport {};"}, code: "(() => {\nclass C { x = this; m() { return this; } }\nfunction f(a = this) { return () => this; }\nconst o = { m() { return this; } };\nconsole.log(new C(), f, o);\n})();"),
   Case(name: "iife-async", files: {"src/index.ts": "import { f } from './a';\nf();", "src/a.ts": "export async function f() { await null; }"}, code: "(() => {\nasync function f() { await null; }\nf();\n})();"),
 ] {
-  let linked = linking.link(item.files, "src/index.ts", .Iife)
+  let linked = linking.link(linking.discover(item.files, "src/index.ts"), "src/index.ts", .Iife)
   assert linked.diagnostics.is_empty(), item.name
   assert linked.code == item.code, item.name
 }
@@ -118,26 +118,26 @@ for item in [
   Refusal(name: "iife-this-script", files: {"src/index.ts": "console.log(this);"}, message: "src/index.ts reads this outside any function or class, which an iife would make the global object"),
   Refusal(name: "iife-script-import", files: {"src/index.ts": "import './s';\nexport {};", "src/s.ts": "var a = 1;"}, message: "src/s.ts is a script, not a library module"),
 ] {
-  let linked = linking.link(item.files, "src/index.ts", .Iife)
+  let linked = linking.link(linking.discover(item.files, "src/index.ts"), "src/index.ts", .Iife)
   assert linked.code == "" and linked.diagnostics.len() == 1 and linked.diagnostics[0].message == item.message, item.name
 }
 
 ## A script is not a library module in an esm bundle.
-let esm_script = linking.link({"src/index.ts": "var a = 1;"}, "src/index.ts", .Esm)
+let esm_script = linking.link(linking.discover({"src/index.ts": "var a = 1;"}, "src/index.ts"), "src/index.ts", .Esm)
 assert esm_script.code == "" and esm_script.diagnostics[0].message == "src/index.ts is a script, not a library module"
 
 ## A syntax error in a linked module keeps its own diagnostic and category.
-let broken = linking.link({"src/index.ts": "import { a } from './a';\nexport const z = a;", "src/a.ts": "export const = ;"}, "src/index.ts", .Esm)
+let broken = linking.link(linking.discover({"src/index.ts": "import { a } from './a';\nexport const z = a;", "src/a.ts": "export const = ;"}, "src/index.ts"), "src/index.ts", .Esm)
 assert broken.code == "" and broken.diagnostics[0].category == .Syntax
 
 ## A module no live import reaches is neither read for errors nor included.
-let skipped = linking.link({"src/index.ts": "import { T } from './t';\nexport const z: T = 1;", "src/t.ts": "export const = ;"}, "src/index.ts", .Esm)
+let skipped = linking.link(linking.discover({"src/index.ts": "import { T } from './t';\nexport const z: T = 1;", "src/t.ts": "export const = ;"}, "src/index.ts"), "src/index.ts", .Esm)
 assert skipped.diagnostics.is_empty() and skipped.code == "export const z = 1;"
 print "linking tests pass"
 
 ## An outside file is written relative to the bundle's own directory, and a bundle outside the project root cannot name it.
-let above = linking.link({"src/index.ts": "import { w } from './glue.js';\nexport const z = w;", "src/glue.js": ""}, "src/index.ts", .Esm, "../")
+let above = linking.link(linking.discover({"src/index.ts": "import { w } from './glue.js';\nexport const z = w;", "src/glue.js": ""}, "src/index.ts"), "src/index.ts", .Esm, "../")
 assert above.diagnostics.is_empty()
 assert above.code == "import { w } from '../src/glue.js';\nexport const z = w;"
-let apart = linking.link({"src/index.ts": "import { w } from './glue.js';\nexport const z = w;", "src/glue.js": ""}, "src/index.ts", .Esm, "")
+let apart = linking.link(linking.discover({"src/index.ts": "import { w } from './glue.js';\nexport const z = w;", "src/glue.js": ""}, "src/index.ts"), "src/index.ts", .Esm, "")
 assert apart.code == "" and apart.diagnostics[0].message == "src/index.ts imports a file outside the bundle, which stays an import of the bundle, but the bundle is not written below the project root"
