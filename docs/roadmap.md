@@ -37,6 +37,14 @@ On Apple silicon with local XSH 5fa483a7, scanning dominated a fresh 64-group ch
 
 [Local builds](../README.md#use-a-local-xsh-build) qualify independently of release publication. [XSH #937](https://github.com/laputa-systems/xsh/pull/937) removed most validation cost for repeated map arguments. [XSH #939](https://github.com/laputa-systems/xsh/pull/939) reduced repeated publication work on the retained graph in local tests. The parsed-project control saw no material change. [XSH #942](https://github.com/laputa-systems/xsh/pull/942) reduced validation on [repeated optional record reads](../bench/field-read.xsh). Retaining extra interface bindings in XTS still failed to beat fresh checks. [Scanning ASCII by byte](https://github.com/laputa-systems/xts/commit/85d5f23) cut the 64-group Linux arm64 check from 630 to 250 ms mean CPU. At `1972ada` the same valid input still used about 5.6–6× the CPU of the Bun standalone and tsrs development builds. These subsystem observations leave the 0.8× product target open.
 
+### Frontend corpus campaign · 2026-12-24
+
+Goal: every case of the `emit`, `declaration`, `syntax`, `grammar` and `jsx` profiles in [baseline.tsv](../dev/corpus/baseline.tsv) passes in native XTS. The closing set is that file's case names, fixed by the pinned archive and by the [oracle digest](../dev/corpus/pins.json); a change to either is a new epoch, reviewed on its own. Performance work on the frontend waits until the set closes.
+
+The next unit is the first of these that is not empty in the output of the [score command](../README.md#score-the-frontend-against-microsofts-test-corpus): crashes and hangs, then `incorrect` emits, then the largest `unsupported` signature. Fix the general rule behind a signature, never a case. Commit the new baseline with the change that moved it. Park a signature after three attempts that do not move it, with a ticket that says what blocks it.
+
+Stop for the owner when a case needs a decision that changes what XTS emits, such as the `.js` suffix on relative specifiers or CommonJS output for `.cts` files.
+
 ### Content mapper admission (F2/F3)
 
 TypeScript 7.1 content mappers are explicitly in the Bun checker compatibility target (P7b/P8c below), not a parked tsc-only API or F4/F5 dependency. No implementation or qualification is claimed. Reserve the virtual-source and span-map contract in N0/N4 as those interfaces evolve; do not interrupt the current handoff or dispatch a competing checker worker. Admit the independent mapper lane when the relevant source/project interfaces are stable.

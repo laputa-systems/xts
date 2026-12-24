@@ -1,0 +1,25 @@
+{
+  "commit": "715a8bf8d11b6ffac48be74167ea8caefa09e7a7",
+  "archive_sha256": "b99296e570919e70675a3bfbf3379fa0a69399c99ff89841e58342eeda6de5e4",
+  "tsc_version": "Version 7.1.2",
+  "suites": [
+    "compiler",
+    "conformance"
+  ],
+  "flags": [
+    "--target",
+    "esnext",
+    "--module",
+    "esnext",
+    "--moduleResolution",
+    "bundler",
+    "--strict",
+    "--skipLibCheck",
+    "--removeComments",
+    "--jsx",
+    "preserve",
+    "--types",
+    ""
+  ],
+  "oracle_sha256": "35a2cfb37a19764b1f655013ecc5982ed1b48697db6480bb2a684437a4b6730f"
+}

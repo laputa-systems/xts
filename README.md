@@ -97,6 +97,22 @@ rg --files --hidden --no-ignore "$TSRS_SRC/testdata" -g '*.d.ts' -0 |
 
 The probe reports complete parses, unsupported files and other diagnostics separately. It rejects partial statement lists. Parsing a declaration file does not establish binding or type correctness.
 
+## Score the frontend against Microsoft's test corpus
+
+The corpus is every `.ts`, `.mts`, `.cts`, `.tsx` and declaration file of the `compiler` and `conformance` suites in the pinned [TypeScript archive](https://codeload.github.com/microsoft/TypeScript/tar.gz/715a8bf8d11b6ffac48be74167ea8caefa09e7a7), split at its `@filename` lines. The first command runs Microsoft 7.1.2 twice on each case, with the fixed flags in [pins.json](dev/corpus/pins.json) and not the options a test names, and checks the result against the pinned digest. The second emits each case with XTS and compares it.
+
+```sh
+node dev/corpus/oracle.mjs .work/tmp/ts.tgz .work/tmp/package/lib/tsc .work/tmp/corpus 4
+node dev/corpus/score.mjs .work/tmp/corpus .work/tmp/tinyspy-deps/node_modules/acorn/dist/acorn.mjs "$(command -v xsh)"
+```
+
+- `emit` holds sources without a syntax error: XTS must print tsc's tokens, or report an error tsc reports at the same position. The `.js` suffix XTS adds to a relative specifier is accepted; layout and comments are not compared.
+- `syntax` holds files with a syntax error: the first diagnostic must have tsc's code and position.
+- `grammar` holds the `TS1xxx` errors that only a check reports: XTS must report one of them.
+- `declaration` holds declaration files, which only have to parse, and `jsx` holds `.tsx` files.
+
+`unsupported` is a refusal and `incorrect` is a wrong answer. JavaScript inputs are not scored. The command fails when a case in [baseline.tsv](dev/corpus/baseline.tsv) stops passing, or when a refusal turns into a wrong answer. `--update` rewrites the baseline, in the commit that moved it. `--list PROFILE STATUS` prints the cases behind a count.
+
 ## Compare parsed recursive projects
 
 Generate the same project for each checker. Each group declares two eight-node cycles and assigns one root to the other. Use `valid` for matching payloads or `mismatch` for one incompatible leaf per group. Supported group counts are 1, 16 and 64.
