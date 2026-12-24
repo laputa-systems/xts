@@ -178,6 +178,9 @@ for row in [
   Located(source: "class A { \"constructor\" = 1 }", code: "TS18006", line: 1, column: 11),
   Located(source: "class A { 'constructor': number }", code: "TS18006", line: 1, column: 11),
   Located(source: "class A { static 'constructor' = 1 }", code: "TS18006", line: 1, column: 18),
+  Located(source: "class A extends B extends C { }", code: "TS1172", line: 1, column: 19),
+  Located(source: "class A implements B extends C { }", code: "TS1173", line: 1, column: 22),
+  Located(source: "class A extends B, C { }", code: "TS1174", line: 1, column: 20),
 ] {
   let failure = first_error(row.source)
   let want = if row.code in syntax_codes { model.Syntax } else { model.Semantic }
@@ -199,9 +202,6 @@ assert first_error("class A extends B { constructor() { } } class Z { ) }").code
 type Unsupported = {source: Str, construct: Str, start: Int, end: Int}
 for form in [
   Unsupported(source: "class A { declare m() { } }", construct: "declare modifier on a method", start: 18, end: 19),
-  Unsupported(source: "class A extends B, C { }", construct: "", start: 17, end: 18),
-  Unsupported(source: "class A implements B extends C { }", construct: "", start: 21, end: 28),
-  Unsupported(source: "class A extends B extends C { }", construct: "", start: 18, end: 25),
   Unsupported(source: "export default class A { } export default class B { }", construct: "", start: 34, end: 41),
 ] {
   let failure = first_error(form.source)

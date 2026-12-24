@@ -177,7 +177,6 @@ for source in [
   "export interface A<in T> {}",
   "export interface A<out T> {}",
   "export interface A<in out T> {}",
-  "export interface A<T, T> {}",
   "interface A {}\nexport {};",
   "export interface A { a: Promise<number> }",
   "export interface A { m<T extends keyof A>(k: T): A[T] }",
@@ -213,8 +212,6 @@ for source in [
   "export interface A<out T, in U> { a: T; b: U }",
   "export type A<out T,> = T;",
   "export interface A { [k]: number }",
-  "export interface string { }",
-  "export interface any { }",
   "export\ninterface A { a: number }",
   "export type T = typeof new;",
   "export type T = typeof super;",
@@ -260,6 +257,8 @@ for row in [
 type Rejection = {source: Str, code: Str, column: Int}
 for row in [
   Rejection(source: "export interface A { a }", code: "TS7008", column: 22),
+  Rejection(source: "export interface string { }", code: "TS2427", column: 18),
+  Rejection(source: "export interface any { }", code: "TS2427", column: 18),
   Rejection(source: "export interface A { a; b }", code: "TS7008", column: 22),
   Rejection(source: "export interface A { a?; }", code: "TS7008", column: 22),
   Rejection(source: "export interface A { m() }", code: "TS7010", column: 22),
@@ -499,36 +498,12 @@ for source in [
   "export interface A { 9007199254740993: number }",
   "export interface A { 0.0000001: number }",
   "export interface A { 1.00000000000000001: number }",
-  "export interface A { ['a']: number }",
-  "export interface A { get x() }",
-  "export type T = { a: number; a: string };",
-  "export type T = { -readonly [K in keyof B]: B[K] };",
-  "export interface A extends {} {}",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source
 }
 
-## Duplicate members are checker errors that this slice does not report, so the parse fails closed.
-for source in [
-  "export interface A { a: number; a: string }",
-  "export interface A { a: number; a: number }",
-  "export interface A { get x(): number; get x(): number }",
-  "export interface A { set x(v: number); set x(v: number) }",
-  "export interface A { get x(): number; x: number }",
-  "export interface A { m(): void; m: number }",
-  "export interface A { [k: string]: number; [k: string]: string }",
-  "export interface A { [k: string]: number; [j: string]: number }",
-  "export interface A { readonly a: number; a: number }",
-  "export interface A { a?: number; a: number }",
-  "export interface A { 'a': number; a: string }",
-  "export interface A { 1: number; '1': string }",
-  "export type T = { a: number; a: string };",
-  "export type T = { get x(): number; get x(): number };",
-] {
-  assert first_error(source).category == .Unsupported, source
-  assert emitted(source) == "emit error", source
-}
+## A getter with a setter, method overloads and index signatures with different keys are not duplicates.
 for source in [
   "export interface A { get x(): number; set x(v: number) }",
   "export interface A { m(): void; m(): void }",

@@ -61,7 +61,6 @@ for row in [
   Printed(source: "const f = <T>\n(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
   Printed(source: "const f = <T>(x: T) =>\n x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
   Printed(source: "const f = < T >( x : T ) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
-  Printed(source: "const f = <T, T>(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
   Printed(source: "const f = <const T, const U>(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
   Printed(source: "const f = (<T>(x: T) => x)(1);\nexport {};\n", code: "const f = ((x) => x)(1);\nexport {};"),
   Printed(source: "const f = (<T>(x: T) => x) as any;\nexport {};\n", code: "const f = ((x) => x);\nexport {};"),

@@ -44,6 +44,7 @@ export type Cursor = {
   template_breaks: List[Int],
   escaped_names: Bool,
   module_await: Bool,
+  infers: Bool = false,
   bound: List[Str],
 }
 

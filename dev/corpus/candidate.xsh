@@ -13,21 +13,22 @@ guard args.len() == 3 else {
   exit 2
 }
 let work = args[0]
-let first = args[1].parse_int()?
-let count = args[2].parse_int()?
+let first = args[1] as Int
+let count = args[2] as Int
 let entries = fp"{work}/cases.json".read_text()?
 let cases = json.decode(entries)?.require(List[Case])?
 for at in range(first, first + count) {
   let entry = cases[at]
   var parsed: Map[model.Parsed] = {}
-  var unreadable: List[Str] = []
-  for index in range(entry.units.len()) {
-    let unit = entry.units[index]
-    continue when unit.kind not in ["source", "jsx", "declaration"]
-    if let Ok(text) = fp"{work}/cases/{entry.id}/src/{unit.name}".read_text() {
-      parsed[unit.name] = parser.parse(model.Source(id: model.FileId(index), name: unit.name, text:))
-    } else {
-      unreadable += [unit.name]
+  let unreadable: List[Str] = collect {
+    for index in range(entry.units.len()) {
+      let unit = entry.units[index]
+      continue when unit.kind not in ["source", "jsx", "declaration"]
+      if let Ok(text) = fp"{work}/cases/{entry.id}/src/{unit.name}".read_text() {
+        parsed[unit.name] = parser.parse(model.Source(id: model.FileId(index), name: unit.name, text:))
+      } else {
+        yield unit.name
+      }
     }
   }
   let project = exports.Project(parsed)

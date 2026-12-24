@@ -20,6 +20,11 @@ pure declaration_file(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(9), name: "legacy.d.ts", text:))
 }
 
+pure reported(text: Str) -> Bool {
+  let parsed = declaration_file(text)
+  !parsed.diagnostics.is_empty() or !parsed.withheld.is_empty()
+}
+
 let arrows = parse("import { Ops, State } from './ops'\nlet reset = (s: State) => { s.ok = false\ns.n = 0; s.list = [] }\nlet get = (obj: State, k: string | number) =>\n Ops.read(obj, k)")
 assert arrows.diagnostics.is_empty() and arrows.statements.len() == 4
 if let .ArrowLet(arrow) = arrows.statements[3].kind {
@@ -71,7 +76,7 @@ if let .ArrowLet(arrow) = assertion_precedence.statements[0].kind {
   let target = model.UnionType([.NamedType(["A"], []), .NamedType(["B"], [])])
   assert arrow.body == .Concise(.Binary(.ReadName("x"), .StrictEqual, .AsExpression(.ReadName("y"), target)))
 } else { exit 1 }
-assert !declaration_file("export let f: F = (x) => x").diagnostics.is_empty()
+assert declaration_file("export let f: F = (x) => x").withheld[0].code == "TS1039"
 for invalid in [
   "f: = (x) => x", "f: F = (x:) => x", "f = (x, x: T) => x", "f = (arguments) => x",
   "f = (x): T\n=> x", "f = (x): => x", "f = (x) => x as", "f = (x) => x\nas T",
@@ -200,7 +205,7 @@ for invalid in [
 }
 assert printer.emit(parse("export let items = new Set<T>(value)"), false)?.code == "export let items = new Set(value);"
 assert printer.emit(parse("export let items = new Set<T>().clear()"), false)?.code == "export let items = new Set().clear();"
-assert !declaration_file("export let items = new Set<number>()").diagnostics.is_empty()
+assert reported("export let items = new Set<number>()")
 let constructors: Map[Str] = {
   "main.ts": "export let spies = new Set<SpyImpl>()\nexport let cache = new Map<string, SpyImpl>()",
   "tsconfig.json": p"tests/project/tsconfig.json".read_text()?,
@@ -344,7 +349,7 @@ if let .AmbientInterface(shape) = literals.statements[3].kind {
 } else { exit 1 }
 for bad in ["export const missing: ;", "export let a = 1;", "declare const b = null;", "export const c: 01;"] {
   let rejected = parser.parse(model.Source(id: model.FileId(4), name: "x.d.ts", text: bad))
-  assert ! rejected.diagnostics.is_empty() and rejected.statements.is_empty()
+  assert (!rejected.diagnostics.is_empty() and rejected.statements.is_empty()) or !rejected.withheld.is_empty(), bad
 }
 assert ! incomplete.diagnostics.is_empty() and incomplete.statements.is_empty()
 for invalid in ["export const x = 01;", "export { x as y, z as } from './lib';"] {
@@ -399,7 +404,8 @@ if let .AmbientInterface(values) = computed_fields.statements[0].kind {
 } else { exit 1 }
 for invalid in ["extends {}", "extends A,,B {}", "{ [k: string: number }", "{ [k.]: number }", "{ [k + a]: number }"] {
   let bad_env = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad " + invalid))
-  assert bad_env.statements.is_empty() and bad_env.diagnostics[0].category == .Unsupported
+  if invalid == "extends {}" { assert bad_env.withheld[0].code == "TS1097"; continue }
+  assert bad_env.statements.is_empty() and (bad_env.diagnostics[0].category == .Unsupported or bad_env.diagnostics[0].code == "TS1005"), invalid
 }
 for invalid in ["{ x?: }", "{ [k: string]: number | }", "{ [k]: }"] {
   let bad_env = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad " + invalid))
@@ -523,7 +529,8 @@ if let .AmbientClass(widget) = hierarchy.statements[1].kind {
 assert parse(class_text).diagnostics.is_empty()
 for invalid_class in ["C { p: }", "C { x y }", "C { private\np }", "C { constructor: T }", "C<T { }", "C {", "C { f(): }", "C extends {}", "C { static }", "C { f(): T {} }"] {
   let rejected = parser.parse(model.Source(id: model.FileId(6), name: "index.d.ts", text: class_text + " declare class " + invalid_class))
-  assert rejected.statements.is_empty() and (rejected.diagnostics[0].category == .Unsupported or rejected.diagnostics[0].code in ["TS1110", "TS1005"]), invalid_class
+  if invalid_class in ["C { private\np }", "C { static }"] { assert rejected.withheld[0].code == "TS7008"; continue }
+  assert rejected.statements.is_empty() and (rejected.diagnostics[0].category == .Unsupported or rejected.diagnostics[0].code in ["TS1110", "TS1005", "TS1434", "TS1097"]), invalid_class
 }
 let legacy = declaration_file("declare namespace legacy { const legacyValue: number; interface LegacyOptions { on: boolean } }\nexport = legacy;")
 assert legacy.diagnostics.is_empty() and legacy.statements.len() == 2
@@ -547,10 +554,13 @@ for declaration in ["export declare namespace Widget { const third: boolean }", 
   let checked = program.compile(files, .CheckedEmit)
   assert checked.artifacts.is_empty() and checked.diagnostics[0].category == .Unsupported
 }
-for malformed in ["declare namespace N {", "declare namespace N { const x: T y: U }", "declare namespace N { print(x) }", "export import A = B.;", "import A = require('b');", "export = ;"] {
+for malformed in ["declare namespace N {", "declare namespace N { const x: T y: U }", "export import A = B.;", "export = ;"] {
   let rejected = declaration_file("declare namespace Valid {} " + malformed)
   assert rejected.statements.is_empty() and ! rejected.diagnostics.is_empty()
 }
+assert declaration_file("declare namespace N { print(x) }").withheld[0].code == "TS1036"
+let required = declaration_file("import A = require('b');\nexport = A;")
+assert required.diagnostics.is_empty() and required.withheld.is_empty()
 
 let mapped = declaration_file("type PickKeys<A, B> = { [K in keyof A | keyof B]: K extends keyof B ? B[K] : K extends keyof A ? A[K] : never }")
 assert mapped.diagnostics.is_empty() and mapped.statements[0].name == "PickKeys"
@@ -560,7 +570,7 @@ let key = model.NamedType(["K"], [])
 if let .TypeAlias(alias) = mapped.statements[0].kind {
   assert !alias.exported and [parameter.name for parameter in alias.type_parameters] == ["A", "B"]
   let other = model.ConditionalType(key, .KeyOf(left), .IndexedAccess(left, key), .NamedType(["never"], []))
-  assert alias.target == .MappedType("K", .UnionType([.KeyOf(left), .KeyOf(right)]), .ConditionalType(key, .KeyOf(right), .IndexedAccess(right, key), other))
+  assert alias.target == .MappedType(model.Mapping(name: "K", keys: .UnionType([.KeyOf(left), .KeyOf(right)]), target: .ConditionalType(key, .KeyOf(right), .IndexedAccess(right, key), other)))
 } else { exit 1 }
 assert printer.emit(mapped, false) is Err(.Unsupported)
 let makers = parse(alias_source + "\nexport const count = 1;")
@@ -572,7 +582,7 @@ if let .TypeAlias(alias) = makers.statements[0].kind {
   let result = model.NamedType(["any"], [])
   let factory_type = model.ConstructorType([], [model.Parameter("args", .RestParameter, .ArrayType(result))], result, false)
   let choice = model.ConditionalType(.IndexedAccess(item, key), factory_type, key, .NamedType(["never"], []))
-  assert alias.target == .IndexedAccess(.MappedType("K", .KeyOf(item), choice), .KeyOf(item))
+  assert alias.target == .IndexedAccess(.MappedType(model.Mapping(name: "K", keys: .KeyOf(item), target: choice)), .KeyOf(item))
 } else { exit 1 }
 assert printer.emit(makers, false)? == printer.Output(code: "export const count = 1;", mappings: "AACA")
 assert printer.emit(parse(alias_source), false)? == printer.Output(code: "export {};", mappings: "AAAyG")
@@ -599,7 +609,7 @@ assert generic_class.diagnostics.is_empty() and generic_class.statements.len() =
 let bounded = model.TypeParameter(name: "K", constraint: .NamedType(["string"], []), fallback: null, modifiers: [])
 if let .TypeAlias(step) = generic_class.statements[0].kind {
   assert step.exported and step.type_parameters[1] == bounded
-  let added = model.MappedType("P", key, .NamedType(["V"], []))
+  let added = model.MappedType(model.Mapping(name: "P", keys: key, target: .NamedType(["V"], [])))
   assert step.target == .NamedType(["Box"], [.NamedType(["Add"], [.NamedType(["S"], []), added])])
 } else { exit 1 }
 if let .AmbientClass(box) = generic_class.statements[1].kind {
@@ -631,7 +641,7 @@ if let .TypeAlias(alias) = tuples.statements[2].kind {
   assert alias.target == .TupleType([])
 } else { exit 1 }
 for malformed in ["[A,,B]", "[...x?: A]", "[. . .B]", "[A", "[foo:]", "[...A?]"] {
-  assert !declaration_file(f"type X = {malformed}").diagnostics.is_empty()
+  assert reported(f"type X = {malformed}")
 }
 let combination = declaration_file("type X = | A & B | K & keyof A; type Y = & B")
 assert combination.diagnostics.is_empty()
@@ -642,7 +652,7 @@ if let .TypeAlias(alias) = combination.statements[1].kind {
   assert alias.target == .IntersectionType([right])
 } else { exit 1 }
 for malformed in ["A &", "&", "A && B", "A || B", "A & | B"] {
-  assert !declaration_file(f"type X = {malformed}").diagnostics.is_empty()
+  assert reported(f"type X = {malformed}")
 }
 let precedence = declaration_file("type X = keyof A[K] | B extends keyof.C ? A : B")
 if let .TypeAlias(alias) = precedence.statements[0].kind {
@@ -655,7 +665,7 @@ for invalid in ["A |", "{ [K in ]: T }", "{ [K in A]: }", "A[K", "A extends B ? 
   assert failed.statements.is_empty() and (failed.diagnostics[0].category == .Unsupported or failed.diagnostics[0].code in ["TS1110", "TS1005"]), invalid
 }
 for invalid in ["type\nX = A", "type X<K extends> = K", "type X<K => = K"] {
-  assert !declaration_file(invalid).diagnostics.is_empty()
+  assert reported(invalid)
 }
 let variance_file = declaration_file("""
 export interface B<out T> { f: (x: T) => void }
@@ -695,8 +705,8 @@ for bad_function in ["(x:) => T", "(x: T) = > T", "(x: T) =>", "(x: T): T", nest
   let invalid_function = declaration_file("interface Valid { x: T } interface Bad<out T> { f: " + bad_function + " }")
   assert invalid_function.statements.is_empty() and (invalid_function.diagnostics[0].category == .Unsupported or invalid_function.diagnostics[0].code in ["TS1110", "TS1005"]), bad_function
 }
-assert !declaration_file("interface Bad<out T> extends {}").diagnostics.is_empty()
-assert !declaration_file("interface Bad<out in T> { f: T }").diagnostics.is_empty()
+assert reported("interface Bad<out T> extends {}")
+assert reported("interface Bad<out in T> { f: T }")
 let objects = declaration_file("""
 export declare const nested: Box<{ outer: Box<{ value: null }> }, string>
 declare let plain: Box<A> | B
@@ -713,7 +723,7 @@ let outer = model.ObjectType([.TypedProperty("outer", false, inner)])
 assert objects.statements[0].kind == .AmbientTyped(.Const, true, .NamedType(["Box"], [outer, .NamedType(["string"], [])]))
 assert objects.statements[1].kind == .Ambient(model.Variable(.Let, false, [model.TypeRef(name: "Box", argument: "A"), model.TypeRef(name: "B", argument: "")]))
 if let .TypeAlias(unwrapped) = objects.statements[2].kind {
-  let infer = model.ObjectType([.TypedProperty("value", false, .InferType("U"))])
+  let infer = model.ObjectType([.TypedProperty("value", false, .InferType("U", null))])
   assert unwrapped.target == .ConditionalType(.NamedType(["T"], []), infer, .NamedType(["U"], []), .NamedType(["never"], []))
 } else { exit 1 }
 if let .AmbientInterface(api) = objects.statements[3].kind {
@@ -903,7 +913,7 @@ for operation in [program.Check, program.CheckedEmit, program.Bundle, program.Ch
   let rejected = program.compile(default_project, operation)
   assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
 }
-assert !declaration_file(default_source).diagnostics.is_empty()
+assert reported(default_source)
 for other in ["export { x as default } from './lib';", "export * as default from './lib';", "export { default } from './lib';"] {
   for conflict in [other + default_source, default_source + other] {
     let duplicate = parse(conflict)

@@ -59,6 +59,9 @@ export enum TupleMarker { FixedElement, OptionalElement, RestElement }
 ## Tuple elements preserve label, modifier and type in source order.
 export type TupleElement = {label: Str?, marker: TupleMarker, target: SignatureType}
 
+## A mapped type binds a name to each key. Each marker is empty or its written spelling, such as readonly, -readonly, ? or +?.
+export type Mapping = {name: Str, keys: SignatureType, target: SignatureType?, rename: SignatureType? = null, readonly: Str = "", optional: Str = ""}
+
 ## Declaration types retain operator nesting, union order and mapped bindings.
 export enum SignatureType {
   TypePredicate(Str, SignatureType),
@@ -68,7 +71,7 @@ export enum SignatureType {
   ConstructorType(List[TypeParameter], List[Parameter], SignatureType, Bool),
   ParenthesizedType(SignatureType),
   ObjectType(TypeMembers),
-  InferType(Str),
+  InferType(Str, SignatureType?),
   TypeOfImport(Str, List[Str], List[SignatureType]),
   TypeQuery(List[Str], List[SignatureType]),
   UniqueSymbol,
@@ -79,7 +82,7 @@ export enum SignatureType {
   ReadonlyType(SignatureType),
   UnionType(List[SignatureType]),
   IntersectionType(List[SignatureType]),
-  MappedType(Str, SignatureType, SignatureType),
+  MappedType(Mapping),
   ConditionalType(SignatureType, SignatureType, SignatureType, SignatureType),
   ThisType,
   LiteralTypeNode(LiteralType),
@@ -257,10 +260,16 @@ export type Suite = {statements: List[FunctionStatement], bare: Bool, multiline:
 ## Source spelling of a bracketed list. It is multiline when a line break follows the opening bracket, and trailing when a comma precedes the closing one.
 export type Layout = {multiline: Bool, trailing: Bool}
 
-## An enum member with its quoted name and its constant value as JavaScript writes them. Only a numeric member has a reverse mapping.
-export type EnumMember = {key: Str, value: Str, numeric: Bool}
+## A constant that is known to be one but whose value is not computed is beyond the evaluator. With no number, no text and no such mark, the expression is not a constant.
+export type Folded = {number: Int?, text: Str?, beyond: Bool = false}
 
-## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start. An overload signature is erased, and so is an enum marked constant. A namespace keeps its members and the names bound anywhere inside it. An entity import binds a name to a qualified name. An erased declaration keeps the variables it declares.
+## An enum member keeps its constant value. An initializer that is not a constant by itself is kept instead, and a member after one has neither. Textual marks an initializer written as a string, whose member has no reverse mapping.
+export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?, textual: Bool = false}
+
+## What an erased declaration declared: variables, a namespace, or a function, class or enum.
+export enum Erasure { Variables, Space, Named }
+
+## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start. An overload signature is erased, and so is an enum marked constant. A namespace keeps its members and the names bound anywhere inside it. An entity import binds a name to a qualified name. An erased declaration keeps the values it names.
 export enum FunctionStatement {
   Conditional(ValueExpression, Suite), ReturnValue(ValueExpression),
   ThrowValue(ValueExpression), Evaluate(ValueExpression),
@@ -274,7 +283,7 @@ export enum FunctionStatement {
   Switch(ValueExpression, List[FunctionStatement]), Case(ValueExpression), DefaultCase, NestedBlock(Suite),
   Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]), EmptyStatement,
   Debugger, OverloadSignature(Str), EnumDeclaration(Str, List[EnumMember], Bool),
-  NamespaceDeclaration(Str, List[NamespaceMember], List[Str]), EntityImport(Str, List[Str]), Erased(List[Str]),
+  NamespaceDeclaration(Str, List[NamespaceMember], List[Str]), EntityImport(Str, List[Str]), Erased(List[Str], Erasure),
 }
 
 ## One statement of a namespace body and whether the namespace exports it. The inner part of a dotted name is its only member.
@@ -283,7 +292,7 @@ export type NamespaceMember = {exported: Bool, statement: FunctionStatement, dot
 ## Whether a declaration makes its namespace exist when the program runs, as opposed to one that only holds types.
 export pure instantiated(statement: FunctionStatement) -> Bool {
   if let .NamespaceDeclaration(_, members, _) = statement { return [member for member in members if instantiated(member.statement) or (member.exported and member.statement is .EntityImport(_, _))] != [] }
-  !(statement is .LocalInterface(_, _) or statement is .LocalType(_, _) or statement is .EntityImport(_, _))
+  !(statement is .LocalInterface(_, _) or statement is .LocalType(_, _) or statement is .EntityImport(_, _) or statement is .EnumDeclaration(_, _, true) or statement is .Erased([], _))
 }
 
 ## A list written on one line without a trailing comma.
@@ -343,7 +352,7 @@ export type ArrowDeclaration = {
 }
 
 ## Statement forms accepted by the shared frontend. A module statement reuses the function-body forms for a declaration or a statement at the top level and carries its export modifier. A default or namespace import binds its name. A local export names the exported binding and keeps the local one in the value. An export default holds its expression, and a default function declaration its function, whose name is empty when it has none.
-export enum Kind { Identity, Import(ImportSite), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger(Span), ExportString(Span), ExportLet(Int), ArrowLet(ArrowDeclaration), ExportConstruction(List[Str], List[SignatureType]), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke(Int?), IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration), TemplateInterface(InterfaceTemplate), ExportFunction(Signature, FunctionBody), Overload(Signature), Implementation(FunctionImplementation), ClassDeclared(ClassImplementation), ModuleStatement(Bool, FunctionStatement), DefaultImport, NamespaceImport, LocalExport, ExportDefault(ValueExpression), AmbientVariable(VariableKind, Bool), AmbientGlobal, DefaultFunction(FunctionValue) }
+export enum Kind { Identity, Import(ImportSite), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger(Span), ExportString(Span), ExportLet(Int), ArrowLet(ArrowDeclaration), ExportConstruction(List[Str], List[SignatureType]), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke(Int?), IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration), TemplateInterface(InterfaceTemplate), ExportFunction(Signature, FunctionBody), Overload(Signature), Implementation(FunctionImplementation), ClassDeclared(ClassImplementation), ModuleStatement(Bool, FunctionStatement), DefaultImport, NamespaceImport, LocalExport, ExportDefault(ValueExpression), AmbientVariable(VariableKind, Bool), DefaultFunction(FunctionValue) }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }
@@ -354,8 +363,8 @@ export type Diagnostic = {category: Category, code: Str, message: Str, file: Fil
 ## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one, the quote that delimits its specifier, and whether its named list ends with a comma. Statements of one declaration share a span. An ambient variable and a global augmentation are erased and not modeled.
 export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false}
 
-## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve.
-export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_names: Bool = false, module_await: Bool = false}
+## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides.
+export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_names: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = []}
 
 ## Program-local symbol slot.
 export nominal type SymbolId = {generation: Int, index: Int}
@@ -391,6 +400,7 @@ export pure lexical_names(statement: FunctionStatement) -> List[Str] {
     if let .LocalClass(name, _) = statement { yield name }
     if let .EnumDeclaration(name, _, _) = statement { yield name }
     if let .EntityImport(name, _) = statement { yield name }
+    if let .Erased(names, _) = statement { yield @names }
     if let .NamespaceDeclaration(name, _, _) = statement { yield name when instantiated(statement) }
     if let .Declaration(binding, declarators) = statement {
       if binding != .Var {
@@ -404,6 +414,12 @@ export pure lexical_names(statement: FunctionStatement) -> List[Str] {
 export pure ambient_declaration(kind: Kind) -> Bool {
   return true when kind is .AmbientVariable(_, _) or kind is .Ambient(_) or kind is .AmbientTyped(_, _, _) or kind is .AmbientLiteral(_, _, _) or kind is .AmbientInitializer(_, _)
   kind is .AmbientClass(_) or kind is .AmbientNamespace(_) or kind is .Declare(_) or kind is .ImportEquals(_)
+}
+
+## Whether an ambient declaration names a value rather than only a type.
+export pure ambient_value(kind: Kind) -> Bool {
+  if let .AmbientNamespace(space) = kind { return [stmt for stmt in space.body if ambient_value(stmt.kind)] != [] }
+  ambient_declaration(kind) and !(kind is .ImportEquals(_))
 }
 
 ## The name a statement declares as a local function, or none.

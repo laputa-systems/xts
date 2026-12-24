@@ -1,8 +1,8 @@
 ##! Erase identity signatures and emit statement-level source mappings.
 use src.core.locations
 use src.core.model
+use src.emit.lowering
 use src.emit.names
-use src.emit.namespaces
 
 ## JavaScript and a source map v3 mappings field for one input.
 export type Output = {code: Str, mappings: Str}
@@ -218,7 +218,7 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
       references = references.add(root)
     } else if stmt.kind == .Print or stmt.kind is .Invoke(_) or stmt.kind == .IdentifierExpression {
       references = references.add(stmt.name)
-    } else if stmt.kind is .AmbientInterface(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind is .AmbientNamespace(_) or stmt.kind == .AmbientGlobal {
+    } else if stmt.kind is .AmbientInterface(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or (model.ambient_declaration(stmt.kind) and !(stmt.kind is .ImportEquals(_))) {
       inert = true
     } else if ! (stmt.kind is .TypeAlias(_) or stmt.kind is .Overload(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
       if !(stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind is .PrintInteger(_) or stmt.kind is .Declare(_) or stmt.kind is .Ambient(_)) {
@@ -704,23 +704,17 @@ pure block_code(suite: model.Suite) -> Result[Str, Failure] {
   Ok("{ " + code + "}")
 }
 
-pure enum_code(name: Str, members: List[model.EnumMember]) -> Str {
-  var code = f"(function ({name}) " + "{ "
-  for member in members {
-    code += if member.numeric { f"{name}[{name}[{member.key}] = {member.value}] = {member.key}; " } else { f"{name}[{member.key}] = {member.value}; " }
-  }
-  code + "})" + f"({name} || ({name} = " + "{}));"
+pure called_function(value: model.ValueExpression) -> model.ValueExpression {
+  if let .AsExpression(inner, _) = value { return called_function(inner) }
+  if let .NonNull(inner) = value { return called_function(inner) }
+  if let .Apply(.FunctionExpression(function), arguments) = value { return .Apply(.ParenthesizedValue(.FunctionExpression(function)), arguments) }
+  value
 }
 
 pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
   var code = ""
   for statement in body {
-    continue when statement is .Erased(_) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_)
-    if let .EnumDeclaration(name, members, constant) = statement {
-      return Err(Unsupported) when constant
-      code += f"let {name}; " + enum_code(name, members) + " "
-      continue
-    }
+    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_)
     if statement == .Debugger {
       code += "debugger; "
       continue
@@ -812,9 +806,10 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       code += "return " + expression_code(value)? + "; "
     } else if let .ThrowValue(value) = statement {
       code += "throw " + expression_code(value)? + "; "
-    } else if let .Evaluate(value) = statement {
+    } else if let .Evaluate(written) = statement {
+      let value = called_function(written)
       let text = expression_code(value)?
-      code += (if text.starts_with("{") or text.starts_with("function(") or text.starts_with("function*") or text.starts_with("function ") or text.starts_with("class ") { "(" + text + ")" } else { text }) + "; "
+      code += (if text.starts_with("{") or text.starts_with("function(") or text.starts_with("async function") or text.starts_with("function*") or text.starts_with("function ") or text.starts_with("class ") { "(" + text + ")" } else { text }) + "; "
     } else if let .Switch(subject, contents) = statement {
       code += "switch (" + expression_code(subject)? + ") " + block_code(model.inline(contents))? + " "
     } else if let .Case(test) = statement {
@@ -899,7 +894,7 @@ pure type_names(statements: List[model.Statement]) -> List[Str] {
   collect {
     for stmt in statements {
       let kind = stmt.kind
-      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) or kind is .ModuleStatement(_, .Erased(_)) {
+      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) or kind is .ModuleStatement(_, .Erased(_, _)) {
         yield stmt.name
       }
     }
@@ -976,7 +971,7 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
     return Ok("")
   }
   let live = [stmt for stmt in real if (!uses.complete or stmt.name in uses.names) and (imports.get(stmt.name) ?? true)]
-  return Err(Unsupported) when [stmt for stmt in live if stmt.name in locals or f"inlined {stmt.name}" in imports] != []
+  return Err(Unsupported) when [stmt for stmt in live if stmt.name in locals] != []
   let names = [binding_text(stmt) for stmt in live if stmt.kind is .Import(_)]
   let namespaces = [stmt.name for stmt in live if stmt.kind == .NamespaceImport]
   let parts = collect {
@@ -990,9 +985,9 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
   Ok("import " + parts.join(", ") + target)
 }
 
-## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax. The imports map holds what the project proves about an imported name or, as "export " and the exported name, a re-export from another module: a value (true) is kept and a type (false) is dropped with its import. A name without a proof still fails a re-export of an import closed. A key of "inlined " and a name marks an imported const enum, whose uses tsc replaces with values.
-export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}, rewrite: Bool = false) -> Result[Output, Failure] {
-  let emitted = emit_lines(file, linked, imports, .Whole, Slots("", {}, rewrite))?
+## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax.
+export pure emit(file: model.Parsed, linked: Bool, bindings: lowering.Bindings = lowering.Bindings(), rewrite: Bool = false) -> Result[Output, Failure] {
+  let emitted = emit_lines(file, linked, bindings, .Whole, Slots("", {}, rewrite))?
   Ok(Output(code: emitted.lines.join("\n"), mappings: emitted.segments.join(";")))
 }
 
@@ -1006,31 +1001,50 @@ export pure anonymous_definition(expression: model.ValueExpression) -> Bool {
 }
 
 ## The statements of a module for a bundle, in source order: an import of a package or of a file in slots.outside stays a line of its own, and an export of the entry stays as written. In another module a default export is named, or its expression is bound to slots.default_name, and an import of a name that the bundle binds is dropped.
-export pure emit_hoisted(file: model.Parsed, imports: Map[Bool], entry: Bool, slots: Slots) -> Result[List[Str], Failure] {
-  Ok(emit_lines(file, false, imports, if entry { .Entry } else { .Member }, slots)?.lines)
+export pure emit_hoisted(file: model.Parsed, bindings: lowering.Bindings, entry: Bool, slots: Slots) -> Result[List[Str], Failure] {
+  Ok(emit_lines(file, false, bindings, if entry { .Entry } else { .Member }, slots)?.lines)
 }
 
-pure emit_lines(source: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoist, slots: Slots) -> Result[Lines, Failure] {
+pure enum_reads(statements: List[model.Statement]) -> List[Str] {
+  collect {
+    for stmt in statements {
+      if let .ModuleStatement(_, .EnumDeclaration(_, members, false)) = stmt.kind {
+        let own = [member.key for member in members]
+        for member in members {
+          if let initial = member.initializer {
+            continue when initial is .PropertyAccess(.ReadName(_), _)
+            yield @[name for name in names.expression_names(initial) if name not in own]
+          }
+        }
+      }
+    }
+  }
+}
+
+pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings, hoist: Hoist, slots: Slots) -> Result[Lines, Failure] {
   var lines = []
   var segments = []
   var previous = locations.origin
   var mapped_line = 0
   var mapped_column = 0
   return Err(ParseErrors) when ! source.diagnostics.is_empty()
-  let scope = namespaces.module_scope(source.statements)
-  guard let lowered = namespaces.lower(source.statements, source.source.text) else { return Err(Unsupported) }
+  let scope = lowering.module_scope(source.statements)
+  let imports = bindings.values
+  guard let lowered = lowering.lower(source.statements, source.source.text, bindings) else { return Err(Unsupported) }
   var file = source
   file.statements = lowered
   return Err(Unsupported) when file.escaped_names and !model.declaration_file(file.source.name)
-  return Err(Unsupported) when [stmt for stmt in file.statements if stmt.kind == .AmbientGlobal] != [] and !has_module_syntax(file)
   var overload = null
   var module_seen = false
-  let locals = value_names(file.statements)
+  let locals = value_names(file.statements) + [stmt.name for stmt in file.statements if model.ambient_value(stmt.kind)]
   let shadowed = [stmt.name for stmt in file.statements if model.ambient_declaration(stmt.kind)]
   let imported = [stmt.name for stmt in file.statements if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport]
   let types = [name for name in type_names(file.statements) if name not in shadowed and name not in imported]
   let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports)]
-  let uses = function_references(live, linked)?
+  var uses = function_references(live, linked)?
+  for name in enum_reads(source.statements) { uses.names = uses.names.add(name) when name in imported and name not in bindings.erased }
+  let constant = [stmt.name for stmt in source.statements if stmt.kind is .ModuleStatement(_, .EnumDeclaration(_, _, true))] + bindings.erased
+  return Err(Unsupported) when [name for name in constant if name in uses.names] != []
   return Err(Unsupported) when linked and uses.decided
   return Err(Unsupported) when "import.meta" in uses.names and !has_module_syntax(file)
   return Err(Unsupported) when hoist != .Whole and file.source.text.starts_with("#!")
@@ -1076,7 +1090,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, imports: Map[Bool], hoist: H
     continue when stmt.kind is .Declare(_)
     continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_)
     continue when stmt.kind is .AmbientInterface(_) and !model.declaration_file(file.source.name)
-    continue when stmt.kind is .Ambient(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind == .AmbientGlobal or (stmt.kind is .AmbientNamespace(_) and !model.declaration_file(file.source.name))
+    continue when stmt.kind is .Ambient(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind is .AmbientTyped(_, _, _) or (stmt.kind is .AmbientNamespace(_) and !model.declaration_file(file.source.name))
     continue when stmt.kind is .TypeAlias(_) and !model.declaration_file(file.source.name)
     let {name, value, specifier: spec, ..} = stmt
     var code = ""
@@ -1096,22 +1110,16 @@ pure emit_lines(source: model.Parsed, linked: Bool, imports: Map[Bool], hoist: H
       code = class_code(name, declaration)?
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
       return Err(Unsupported) when linked
-      continue when statement is .OverloadSignature(_) or statement is .Erased(_)
+      continue when statement is .OverloadSignature(_) or statement is .Erased(_, _)
       let prefix = if exported { "export " } else { "" }
       if let .EntityImport(own, path) = statement {
         let used = !uses.complete or own in uses.names
-        let real = namespaces.entity_value(path, [scope])
+        let real = lowering.entity_value(path, [scope])
         let kept = (used or exported or !has_module_syntax(file)) and (real ?? true)
         return Err(Unsupported) when real == null and !used
         return Err(Unsupported) when !kept and path[0] in imported
         continue unless kept
         code = prefix + f"var {own} = " + path.join(".") + ";"
-      } else if let .EnumDeclaration(_, enumerated, constant) = statement {
-        if constant {
-          return Err(Unsupported) when !uses.complete or name in uses.names or !has_module_syntax(file)
-          continue
-        }
-        code = prefix + f"var {name}; " + enum_code(name, enumerated)
       } else {
         let body = statements_code([statement])?
         code = prefix + (if body.ends_with(" ") { body.byte_slice(0, body.byte_len() - 1) } else { body })

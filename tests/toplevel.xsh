@@ -203,6 +203,8 @@ for row in [
   Rejection(source: "function arguments() {}\nexport {};", code: "TS1215", column: 10),
   Rejection(source: "const [eval] = x;\nexport {};", code: "TS1215", column: 8),
   Rejection(source: "export function", code: "TS1003", column: 16),
+  Rejection(source: "let a b;", code: "TS1005", column: 7),
+  Rejection(source: "const a = 1 const b = 2;", code: "TS1005", column: 13),
   Rejection(source: "return 1;", code: "TS1108", column: 1),
   Rejection(source: "export const a = 1;\nreturn;", code: "TS1108", column: 21),
   Rejection(source: "export {};\nif (x) { return 1; }", code: "TS1108", column: 21),
@@ -215,8 +217,8 @@ for source in ["const = 1;", "let eval = 1;", "function arguments() {}"] {
 }
 for source in [
   "function f( {}", "export default;", "import a, from './x';", "import * ns from './x';", "import * as from './x';",
-  "const a = ;", "let a b;", "foo(;", "'use strict' 1", "export { a b };", "export { 1 };", "export { a as };",
-  "import a, b from './x';", "import {a}, b from './x';", "export default const a = 1;", "const a = 1 const b = 2;",
+  "const a = ;", "foo(;", "'use strict' 1", "export { a b };", "export { 1 };", "export { a as };",
+  "import a, b from './x';", "import {a}, b from './x';", "export default const a = 1;",
   "if (1) {", "a = 1 +;",
 ] {
   let failure = first_error(source)
