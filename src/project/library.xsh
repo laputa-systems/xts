@@ -29,7 +29,7 @@ export pure contained(name: Str) -> Bool {
   true
 }
 
-## Each name is a project-relative .ts path that is a module, or with scripts a classic script (no import or export), emitted file by file as tsc does. Declaration files, the other kind of file and other extensions are Unsupported. rewrite mirrors tsc's rewriteRelativeImportExtensions: a relative specifier that names a TypeScript source is written as its emit (.ts as .js, .mts as .mjs, .cts as .cjs, declaration files untouched), and a .tsx specifier is Unsupported, since its emit depends on the jsx option. Without it a specifier that has an extension is kept as written; an extensionless ./x is written ./x.js either way (XTS-16). forced mirrors moduleDetection force, under which a script is a module, so a script is then Unsupported.
+## Each name is a project-relative .ts path that is a module, or with scripts a classic script (no import or export), emitted file by file as tsc does. Declaration files, the other kind of file and other extensions are Unsupported. rewrite mirrors tsc's rewriteRelativeImportExtensions: a relative specifier that names a TypeScript source is written as its emit (.ts as .js, .mts as .mjs, .cts as .cjs, declaration files untouched), and a .tsx specifier is Unsupported, since its emit depends on the jsx option. Without it a specifier that has an extension is kept as written; an extensionless ./x is written ./x.js either way (XTS-21). forced mirrors moduleDetection force, under which a script is a module, so a script is then Unsupported.
 export pure transpile(files: Map[Str], names: List[Str], scripts: Bool = false, rewrite: Bool = false, forced: Bool = false) -> Outcome {
   var named: Map[model.Parsed] = {}
   for index in range(names.len()) {

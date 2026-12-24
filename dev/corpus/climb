@@ -1,0 +1,104 @@
+#!/bin/sh
+set -eu
+usage() {
+  cat >&2 <<'END'
+usage: dev/corpus/climb prepare          fetch the pinned inputs and build the oracle once per clone
+       dev/corpus/climb next [N]         list the next N units of work, most urgent first (default 5)
+       dev/corpus/climb score [OPTION]   score the corpus against dev/corpus/baseline.tsv; exit 1 on a lost case
+       dev/corpus/climb case CASE[#FILE] show one case: tsc's answer beside the answer of XTS
+       dev/corpus/climb why CASE[#FILE]  the same, naming the printer line that refused it
+       dev/corpus/climb try FILE...      ask tsc and XTS about files of your own
+       dev/corpus/climb check            type check, lint and run every local test
+       dev/corpus/climb guard [BASE]     exit 1 if this branch changed the evaluator, the oracle pins or the baseline
+END
+  exit 2
+}
+test $# -gt 0 || usage
+action=$1
+shift
+here=$(dirname "$0")
+cd "$here/../.."
+if test -z "${XTS_CLIMB_HOME:-}"; then
+  common=$(git rev-parse --path-format=absolute --git-common-dir)
+  XTS_CLIMB_HOME=$(dirname "$common")/.work/tmp/climb
+fi
+home=$XTS_CLIMB_HOME
+export TMPDIR="$PWD/.work/tmp" XSH_MODULE_PATH=.
+mkdir -p "$home" "$TMPDIR"
+tsc=$home/package/lib/tsc
+acorn=$home/acorn/package/dist/acorn.mjs
+
+fetch() {
+  if ! test -f "$home/$3" || ! printf '%s  %s\n' "$1" "$home/$3" | sha256sum -c - >/dev/null 2>&1; then
+    curl -fsSL --max-time 600 "$2" -o "$home/$3.part.$$"
+    printf '%s  %s\n' "$1" "$home/$3.part.$$" | sha256sum -c - >&2
+    mv "$home/$3.part.$$" "$home/$3"
+  fi
+}
+
+if test "$action" = prepare; then
+  system=$(uname -s)
+  machine=$(uname -m)
+  case "$system-$machine" in
+    Darwin-arm64) platform=darwin-arm64 digest=2b7fe05be9042551561fe37c9e5e9056d2dd44682593e236246a99c45698e673 ;;
+    Linux-aarch64|Linux-arm64) platform=linux-arm64 digest=4a04ab4ee5df406b2de7fa09e8c32bdb6992d759cb7d646e176e19bbd8f2d7ea ;;
+    Linux-x86_64) platform=linux-x64 digest=aebf2043dea481bfe914e5c5243c3cd988ab3b390a412340de0f96583938e866 ;;
+    *) echo "no pinned tsc for this platform" >&2; exit 1 ;;
+  esac
+  dev/acquire >/dev/null
+  registry=https://registry.npmjs.org
+  fetch "$digest" "$registry/@typescript/typescript-$platform/-/typescript-$platform-7.1.2.tgz" tsc.tgz
+  fetch 1ba033910f0e1ad8619193ab37c1319eaea004a103501f346585732f4bf1cba8 "$registry/acorn/-/acorn-8.19.2.tgz" acorn.tgz
+  fetch b99296e570919e70675a3bfbf3379fa0a69399c99ff89841e58342eeda6de5e4 https://codeload.github.com/microsoft/TypeScript/tar.gz/715a8bf8d11b6ffac48be74167ea8caefa09e7a7 ts.tgz
+  mkdir -p "$home/acorn"
+  tar -xzf "$home/tsc.tgz" -C "$home" package/lib
+  tar -xzf "$home/acorn.tgz" -C "$home/acorn" package
+  built=none
+  if test -f "$home/corpus/oracle.jsonl"; then
+    built=$(sha256sum "$home/corpus/oracle.jsonl")
+    built=${built%% *}
+  fi
+  if grep -qF "\"$built\"" dev/corpus/pins.json; then
+    echo "ready: $home"
+  else
+    node dev/corpus/oracle.mjs "$home/ts.tgz" "$tsc" "$home/corpus" 4
+  fi
+  exit
+fi
+
+if test "$action" = guard; then
+  base=$(git merge-base "${1:-origin/main}" HEAD)
+  tracked=$(git diff --name-only "$base" -- dev/corpus)
+  added=$(git ls-files --others --exclude-standard -- dev/corpus)
+  test -n "$tracked$added" || exit 0
+  printf 'only the integrator changes these, in a reviewed commit:\n%s\n%s\n' "$tracked" "$added" >&2
+  exit 1
+fi
+
+if ! test -f "$home/corpus/oracle.jsonl" || ! test -f "$acorn"; then
+  echo "run dev/corpus/climb prepare first" >&2
+  exit 1
+fi
+tools=$(dev/acquire --offline 2>/dev/null) || tools=$(dev/acquire)
+export PATH="$tools:$PATH"
+case "$action" in
+  next) node dev/corpus/score.mjs "$home/corpus" "$acorn" "$tools/xsh" --top 0 --next "${1:-5}" ;;
+  score) node dev/corpus/score.mjs "$home/corpus" "$acorn" "$tools/xsh" "$@" ;;
+  case|why|try) node dev/corpus/probe.mjs "$home/corpus" "$acorn" "$tools/xsh" "$tsc" "$TMPDIR" "$action" "$@" ;;
+  check)
+    xsht check src dev tests bench
+    xsht lint src dev tests bench
+    failed=0
+    for test in tests/*.xsh; do
+      test "$test" != tests/smoke.xsh || continue
+      if ! xsh "$test" >"$TMPDIR/check.out" 2>&1; then
+        echo "failed: $test"
+        cat "$TMPDIR/check.out"
+        failed=1
+      fi
+    done
+    test "$failed" -eq 0 && echo "all local tests pass"
+    exit "$failed"
+    ;;
+  *) usage ;;
+esac

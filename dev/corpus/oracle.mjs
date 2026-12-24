@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, relative } from 'node:path';
 import { pool, run, sha256 } from './lib.mjs';
+import { answer, kind } from './reference.mjs';
 
 const usage = 'usage: node dev/corpus/oracle.mjs ARCHIVE TSC WORK [JOBS]';
 const [archive, tsc, work, jobs = '4'] = process.argv.slice(2);
@@ -29,14 +30,6 @@ function walk(directory) {
   });
 }
 
-function kind(name) {
-  if (/\.d\.([^/]+\.)?[mc]?ts$/.test(name)) return 'declaration';
-  if (name.endsWith('.tsx')) return 'jsx';
-  if (/\.[mc]?ts$/.test(name)) return 'source';
-  if (/\.[mc]?jsx?$/.test(name)) return 'javascript';
-  return 'asset';
-}
-
 function split(id, bytes) {
   const text = bytes.toString('utf8');
   if (!/^\/\/\s*@filename\s*:/im.test(text)) return [{ name: posix.basename(id), data: bytes }];
@@ -61,8 +54,6 @@ const manifest = walk(suites).sort().map((path) => {
   return { id, units };
 });
 
-const position = /^(.*)\((\d+),(\d+)\): error (TS\d+): /;
-const flags = ['--ignoreConfig', '--pretty', 'false', ...pins.flags];
 const records = [];
 await pool(manifest, Number(jobs), async (entry) => {
   const home = join(cases, entry.id);
@@ -72,36 +63,7 @@ await pool(manifest, Number(jobs), async (entry) => {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, unit.data);
   }
-  const inputs = entry.units.filter((unit) => ['source', 'jsx', 'declaration'].includes(unit.kind)).map((unit) => unit.name);
-  const record = { id: entry.id, units: entry.units.map(({ name, kind }) => ({ name, kind })), failure: '' };
-  records.push(record);
-  if (inputs.length === 0) return;
-  const options = { cwd: join(home, 'src'), timeout: 60000 };
-  const syntax = await run(tsc, [...flags, '--noCheck', '--rootDir', '.', '--outDir', '../out', ...inputs.map((name) => './' + name)], options);
-  const collect = (text) => {
-    const found = {};
-    for (const line of text.split('\n')) {
-      const match = position.exec(line);
-      if (match) (found[posix.normalize(match[1])] ??= []).push(match[4] + '@' + match[2] + ':' + match[3]);
-    }
-    return found;
-  };
-  const syntactic = collect(syntax.stdout);
-  const clean = inputs.filter((name) => syntactic[name] === undefined);
-  const checked = clean.length === 0 ? { ...syntax, stdout: '' } : await run(tsc, [...flags, '--noEmit', '--rootDir', '.', ...clean.map((name) => './' + name)], options);
-  for (const [label, result] of [['emit', syntax], ['check', checked]]) {
-    if (result.expired || result.signal !== null || /^(panic|fatal error):/m.test(result.stderr)) record.failure ||= label + (result.expired ? ' timed out' : ' crashed');
-  }
-  const every = collect(checked.stdout);
-  const unchecked = Object.keys(syntactic).some((name) => every[name] !== undefined);
-  for (const unit of record.units) {
-    if (!inputs.includes(unit.name)) continue;
-    unit.syntax = syntactic[unit.name] ?? [];
-    unit.all = unit.syntax.length > 0 || unchecked ? null : every[unit.name] ?? [];
-    const output = join(home, 'out', unit.name.replace(/\.([mc]?)tsx?$/, unit.kind === 'jsx' ? '.jsx' : '.$1js'));
-    unit.code = unit.kind !== 'declaration' && existsSync(output) ? readFileSync(output, 'utf8') : null;
-  }
-  rmSync(join(home, 'out'), { recursive: true, force: true });
+  records.push(await answer(tsc, pins.flags, entry, home));
 });
 records.sort((a, b) => (a.id < b.id ? -1 : 1));
 const text = records.map((record) => JSON.stringify(record)).join('\n') + '\n';

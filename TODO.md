@@ -1,23 +1,5 @@
 Prefix: XTS
-Next: 20
-
-### XTS-5 · P4 · Class forms the class parser leaves Unsupported or unchecked
-
-- **Area:** Parser, printer
-- **Where:** src/parser/parser.xsh class_declaration, class_heritage, binding_parameters, decorator_list; verified against tsc 7.1.2
-- **Problem:** (1) Unsupported where tsc accepts them: a class expression under an assertion as an operand (`(class {} as any).x`), `super(...)` nested in another statement of a constructor with parameter properties, an escaped quoted member name (`"\x63onstructor"() {}`), a decorated class expression, `export @f class`, a decorator on a computed key, and a decorated class in a library bundle. (2) `m(): void; "m"() {}` raises a false TS2389, because the quoted name is not compared with the written one. (3) Unsupported where tsc has a code: `declare` on a method (TS1031), several base classes (TS1174), `extends` after `implements` (TS1173), a `this` parameter on a class accessor or an object setter (TS2784), a static `constructor` (TS1089), a class named `await` (TS1262), and decorators on a constructor, a parameter, a static block or a function. A constructor overload without an implementation reports TS2389 where tsc reports TS2390. (4) Accepted although tsc rejects them: a class redeclared in one scope (TS2300), an overload group that mixes optional and required signatures (TS2386), `declare x = 1` (TS1039), `readonly m() {}` (TS1024), `x!: number = 1` (TS1263), `set x(v = 1)` (TS1052), `super` in a computed key (TS2466), `static prototype = 1` (TS2699), `x = arguments` (TS2662), `arguments` in a static block (TS2815), a computed key of a type that cannot be one (TS1166), an import and a class of one name (TS2440), TS2564 uninitialised properties, TS4113, TS2749 and TS2304 heritage names, and the flow-sensitive forms of TS17009. (5) The `;` after a class declaration and between class elements is dropped where tsc keeps it (layout only), and the TS2784 span on an object getter covers `this` where tsc covers the whole parameter.
-- **Recommendation:** Fix the false TS2389 first, then report the syntactic codes in (3) and (4) by position. Leave the names and types in (4) to the binder and checker lanes.
-- **Fix with:** none
-- **Effort:** M
-
-### XTS-6 · P4 · Invalid destructuring assignments are Unsupported instead of reported
-
-- **Area:** Parser
-- **Where:** src/parser/parser.xsh pattern_targets, assignment_pattern; verified against tsc 7.1.2
-- **Problem:** Destructuring assignment and patterns in for heads parse and print as tsc does, but a pattern tsc rejects stops as Unsupported at its start instead of with tsc's code: TS2364 at an element that is not a target (`[x, 1]`, `[f()]`, `({ x: 1 })`) and at the whole pattern for `({ x }) = o`, TS2779 for `[x?.y]`, TS2462 at the `...` of a rest that is not last, TS1186 at the `=` of `[...x = 1]`, TS1013 at the trailing comma after a rest, TS2487 for `for ([x] = c of d)` and TS2630 for `[eval]`. A shorthand default inside the default of a destructuring element is Unsupported too, as is a comma expression as the computed key of a binding pattern (`let { [a, b]: x } = o`), which tsc prints with parentheses.
-- **Recommendation:** Make pattern_targets return the first invalid element with its code, once value expressions carry spans.
-- **Fix with:** none
-- **Effort:** S
+Next: 22
 
 ### XTS-7 · P3 · An exported function whose body starts with an assignment is rejected unless it is a setter
 
@@ -28,93 +10,12 @@ Next: 20
 - **Fix with:** none
 - **Effort:** M
 
-### XTS-8 · P4 · Literal and argument forms that differ from tsc
+### XTS-17 · P3 · Re-exports whose module the compile does not hold are refused
 
-- **Area:** Parser, printer
-- **Where:** src/parser/parser.xsh expression, list_end, spread_operand; verified against tsc 7.1.2
-- **Problem:** (1) `(...a)` that is not an arrow header reports TS1109 at the dots where tsc reports TS1005 `'=>' expected.` after the parenthesis. (2) A missing operand (`[...a = ]`, `[...(]`, `a + ;`) is Unsupported where tsc reports TS1109, and a leftover token (`[a b]`, `g(...a) ...b;`) where tsc reports TS1005. (3) A numeric literal with separators that tsc prints as a decimal value (fractions, exponents, more than 15 digits) and a binary or octal bigint fail closed at emit. `1 .toString()` (tsc prints `1..toString()`) and a token directly after a hexadecimal literal (`0x1g`, TS1005 in tsc) are Unsupported.
-- **Recommendation:** Map the parse errors to tsc codes with the other syntax error work.
-- **Fix with:** none
-- **Effort:** S
-
-### XTS-9 · P4 · Module-level forms the general statement path leaves Unsupported or different from tsc
-
-- **Area:** Parser, printer, linker
-- **Where:** src/parser/parser.xsh module_candidate, module_statement, fold_constant; src/emit/printer.xsh function_references; verified against tsc 7.1.2
-- **Problem:** (1) Unsupported where tsc accepts them: a `namespace` with values, `import x = require()`, `export { a as "default" }`, `for (using x of o)` and `using` in a switch case. (2) An enum is emitted only when every member folds to an integer or a string of its own enum: an initialiser that calls, reads another binding or folds to a fraction, a template initialiser, and two declarations of one enum are Unsupported. `export const enum`, `declare const enum` and any use of a const enum are Unsupported, as tsc inlines the values. (3) `export { a, b }` and `import a, { b } from` emit one statement per binding where tsc keeps one statement; the meaning is the same. (4) Unused named imports are elided only when the file has a general statement or a default or namespace import, so a file of fixture forms keeps them where tsc drops them. (5) `export { T }` and `export default T` of an imported binding fail closed at emit when the project cannot decide the type. (6) An identifier written with an escape (`\u0061`) fails closed at emit, where tsc keeps the escape. (7) Parse errors in a general statement are reported as Unsupported at the failing token where tsc has a code (TS1109, TS1005, TS1134), and `let = 1;`, `let;`, `let.x = 1;` and `let(1);` are Unsupported where tsc reports TS1212 in a script and TS1214 in a module. TS2695 (the left side of a comma has no effect) is not reported. (8) The layout of `switch`, `while`, `try`, `do` and labeled statements and the spacing of an anonymous `function ()` differ from tsc's printer. (9) Two fixture-form declarations of one name (`export const a = 1;` twice) or two named imports of one binding are left to the project check (TS2451, TS2300), so emit alone accepts them. (10) A line that starts with `declare` and a line break is Unsupported where tsc reads an expression statement.
-- **Recommendation:** Add namespaces with values and enum merging together, since both print as an immediately called function over a merged object. Const enum uses need the binder.
-- **Fix with:** none
-- **Effort:** M
-
-### XTS-10 · P4 · Async forms that the async slice leaves Unsupported or different from tsc
-
-- **Area:** Parser, printer
-- **Where:** src/parser/parser.xsh function_value, module_body, for_statement, class members; verified on the async slice against tsc 7.1.2
-- **Problem:** (1) `export default async function [f]() {}` reports TS1003 where tsc reports TS1005. (2) `await` or `async` used as an identifier (a parameter, variable or function named `await`, where tsc reports TS1359, TS1262 and TS1005) stays Unsupported at the name instead of the tsc code. (3) A non-async arrow whose only parameter is named `async` prints `(async) => 1` where tsc keeps `async => 1`; the meaning is the same. (4) `for await (x of g)` on an undeclared target is accepted where tsc reports TS2588 (a checker rule), and an unannotated single arrow parameter (`async x => x`) is accepted where tsc under strict reports TS7006. (5) Check, link and bundle report Unsupported for any file that contains an async function, a generator or a top-level await. (6) `readonly async m() {}` in a class is accepted where tsc reports TS1024, `async readonly m()` reports TS1029 where tsc reports TS1024, and an object literal whose method repeats a key (`{ a: 1, a() {} }`, TS1119) is Unsupported. (7) `export class C { static [await g()] = 1 }` is accepted where tsc reports TS1166 (a checker rule on the key's type).
-- **Recommendation:** Widen the identifier cases with the other reserved-word reports. Teach the linker to wrap top-level await only when the bundle format supports it.
-- **Fix with:** none
-- **Effort:** M
-
-### XTS-11 · P4 · Call type argument forms that the call type argument slice leaves Unsupported or different from tsc
-
-- **Area:** Parser
-- **Where:** src/parser/parser.xsh type_arguments_expression, type_arguments_extent, the postfix loop; verified on the call type argument slice against tsc 7.1.2
-- **Problem:** (1) A function type with an `asserts` predicate as a type argument (`f<(x: any) => asserts x>(1)`) is Unsupported where tsc accepts it. (2) The scan that decides whether a `<` opens type arguments stops at the first token a type cannot contain at its own nesting level (a statement keyword, a call, an operator, a second `<` beyond eight deep), so comparisons stay comparisons, including across templates and line breaks. Where a span still reads as type arguments (a `>` closes it and a token tsc accepts follows) the type grammar then parses it, and the form in (1) plus `a < !b > (c)`, `a < b! > (c)` (tsc reports TS17019 and erases to `a(c)`) are Unsupported; the earlier release printed those as comparisons, which tsc does not. A span of more than 4,000 tokens is treated as type arguments without a further look. (3) `(a as any) < b > (d)` prints `(a)(d)` where tsc drops the parentheses (the same paren elision as elsewhere). (4) `infer U` outside a conditional type's extends clause is accepted where tsc reports TS1338. (5) A call with type arguments is not decided by the checker: arity and untyped-call reports (TS2558, TS2347, TS2635) belong to the checker lane, and Check, link and bundle report Unsupported before they matter. (6) Three rare forms differ from tsc: `a < (b > (c))` is accepted as a comparison where tsc reports TS1005, `f<unique>(1)` is accepted as `f(1)` where tsc reports TS1110 (`unique` is read as a type name), and `super<T>(1)` reports TS1034 where tsc reports TS2754.
-- **Recommendation:** Read the predicate in the shared type grammar. Leave (5) to the checker lane.
-- **Fix with:** none
-- **Effort:** S
-
-### XTS-12 · P4 · Regular expression forms that the regular expression slice leaves Unsupported or different from tsc
-
-- **Area:** Parser
-- **Where:** src/parser/regexp.xsh validate, src/parser/parser.xsh primary expression; verified on the regular expression slice against tsc 7.1.2
-- **Problem:** (1) Patterns the validator does not decide are Unsupported where tsc accepts or diagnoses them: a character class under the `v` flag (nested classes, `--`, `&&`, `\q{}` strings, string properties), a group name written with an escape (`(?<\u0061>a)`) and a non-BMP character inside a class without the `u` flag (`/[😀-😁]/`). (2) The reports that depend on the compilation target (TS1501 for a flag newer than the target, and the named group and lookbehind target reports) are not made, because the parser knows no target; tsc's default target is esnext, so they matter only for a tsconfig with a lower target. (3) `/*/` is read as an unterminated comment and reports TS1010 where tsc reports TS1109 first, and `a / b / ;` is Unsupported where tsc reports TS1109 (both predate the slice). (4) Check, link and bundle report Unsupported for any file with a regular expression literal, because the checker lane does not type them.
-- **Recommendation:** Port the `v`-mode set grammar (the tsrs `regexp.rs` class set parser) and the escaped group name next, then thread the compilation target to the validator when the project path owns a tsconfig target. Leave (4) to the checker lane.
-- **Fix with:** none
-- **Effort:** S
-
-### XTS-13 · P4 · Interface and type member forms that the type members slice leaves Unsupported or different from tsc
-
-- **Area:** Parser
-- **Where:** src/parser/parser.xsh type_member, object_members, interface_template, parameter_list, parse_type_parameters; verified on the type members slice against tsc 7.1.2
-- **Problem:** (1) Rejected sources report a different code or position from tsc: `extends B[]` (TS1011), `extends B extends C` (TS1172), `implements` in an interface (TS1176), `<T extends>` (TS1110 where tsc reports TS1109), `a??` as a member (TS1131), `a: string?` (TS17019 where XTS reports TS1005), `set x(v)` (TS7032 at the member name where XTS reports TS7006 at the parameter), `typeof a.#x` (tsc reports its checker error first) and an end of file after trailing spaces (the position). (2) Forms tsc rejects that are Unsupported here: an untyped rest or `this` parameter, a member initializer (TS1246), the accessor shape errors (TS1049, TS1051, TS1054, TS1094, TS1095, TS1096, TS1098) and `export declare` followed by a line break (TS1128). (3) Forms tsc accepts that XTS reports Unsupported: numeric member names with an escape, hexadecimal, exponent, separator or leading-dot spelling (`0x1`, `1e3`, `1_0`, `.5`), computed names that are literals or expressions (`['a']`, `` [`a`] ``, `[1]`, `[-1]`, `[a?.b]`, `get [k](): number`), a property whose type is a generic function type (`m: <T>(x: T) => T`), a bigint name (TS1539 in tsc), mapped type modifiers (`+readonly`, `-?`), `typeof import('x').a` and `declare const x: unique symbol` in a `.ts` file. (4) An index signature key that names a type (`[k: Foo]`, `[k: A[0]]`) is accepted although tsc reports TS1268 when the name does not resolve to `string`, `number`, `symbol` or a template literal type; XTS decides only the syntactic forms (literals TS1337, arrays, tuples, functions, objects and keywords TS1268). Duplicate properties, methods, accessors and index signatures (TS2300, TS2374) are checker errors that XTS does not report; they fail closed as Unsupported. (5) Every interface that the checker does not model fails closed in Check, link and bundle, so type members parse and erase but are not yet checked.
-- **Recommendation:** Add the tsc codes in (1) and (2) by their positions, then the spellings in (3), which tsc's scanner already reads, resolve the key names in (4) and report the duplicates with the checker lane, and leave (5) to the checker lane, starting with optional and readonly properties.
-- **Fix with:** none
-- **Effort:** M
-
-### XTS-14 · P4 · Generic arrow forms that the generic arrows slice leaves Unsupported or different from tsc
-
-- **Area:** Parser
-- **Where:** src/parser/parser.xsh generic_arrow_follows, parse_type_parameters, binding_parameters; verified on the generic arrows slice against tsc 7.1.2
-- **Problem:** (1) An arrow in operand position (`a || <T>(x) => x`, `a ?? <T>(x) => x`) is Unsupported where tsc reports TS1005. (2) An arrow whose parameters have no annotation (`<T>(x) => x`, `(x?) => x`) is accepted where tsc reports TS7006 unless a contextual type exists, which XTS cannot see (the same limit as XTS-10 (6)). (3) A parameter list that tsc rejects before it reads `=>` is read as a type assertion by tsc and reports a different first code here: `<T>(1) => x` (TS1005 against TS1003), a rest parameter that is not last (TS1014), a trailing comma after a rest parameter (TS1013), `...x?` (TS1047) and `x?: T = 1` (TS1015) are Unsupported. (4) Reserved words as type parameter or parameter names (`<let>`, `<yield>`, `<await>`, a parameter named `yield`, `let`, `static`, `super`, `await`) are Unsupported or report different codes (TS1214, TS1359, TS1034). (5) Unsupported: duplicate parameter names (TS2300), `<const const T>` (TS1030 in tsc) and `type F = <const T>(x: T) => void` (a function type with a `const` type parameter), which tsc accepts. (6) `yield` in an arrow inside a generator (TS1163), `<T,,>`, `<T U>`, an arrow after a line break (`<T>(x: T)\n=> x`, TS1200) and `async\n<T>(x) => x` report Unsupported or a different code where tsc reports a syntax error. (7) Check, link and bundle report Unsupported for any file that contains a generic arrow. (8) An optional binding pattern parameter before a required one (`function f({ a }?: any, b: number) {}`) reports TS1016, where tsc reports TS2463 at the pattern first. Deferred reports surface in position order, as in tsc, so other pairs agree.
-- **Recommendation:** Add the reserved-word and rest-parameter reports by position.
-- **Fix with:** none
-- **Effort:** S
-
-### XTS-15 · P4 · Object literal key forms that the quoted keys slice leaves Unsupported or different from tsc
-
-- **Area:** Parser
-- **Where:** src/parser/parser.xsh object literal branch of `expression`, `object_key_name`, `async_method_follows`; verified on the quoted keys slice against tsc 7.1.2
-- **Problem:** (1) Duplicate detection resolves a key only for plain identifiers, strings without escapes, integers of up to 15 digits, decimals of up to 15 significant digits that print without an exponent, and a computed key holding one such literal. A key that tsc normalises otherwise (`'\\u0061'`, `0x10`, `1e3`, `[-1]`, `1.50`) is opaque, so a literal that holds one with any other key is Unsupported (tsc reports TS1117 or accepts). A method that collides with any key (TS1119) and a second `__proto__` setter (TS1117) are Unsupported too. (2) `{ a: }`, `{ [a]: }`, `{ []: 1 }` and `{ a? }` are Unsupported where tsc reports TS1109 or TS18004 with TS1162, and `async\n'a'() {}` where tsc reports TS1005. (3) A method or arrow with an untyped parameter (`[a](x) {}`, `'a': x => x`) is accepted where tsc reports TS7006, the limit of XTS-10 (6) and XTS-14 (2). (4) `{ [a, b]: 1 }` reports TS1171 where tsc lists TS2695 first, `{ \\u0061: 1 }` fails closed at emit where tsc keeps the escape, and `{ a?!: 1 }` is Unsupported where tsc reports TS1005. (5) Object literal `get` and `set` accessors with an identifier, keyword, quoted, numeric or computed key parse and emit as tsc does, with TS1054, TS1049 and TS1211 reported at tsc's positions; the accessor forms tsc rejects under other codes (a repeated or colliding key TS1117/TS1118/TS1119, an optional, rest, initialised or typed-result setter parameter TS1051/TS1053/TS1052/TS1095, accessor type parameters TS1094) are Unsupported.
-- **Recommendation:** Normalise the opaque keys as tsc does, then report TS1117 and TS1119 for them.
-- **Fix with:** none
-- **Effort:** S
-
-### XTS-16 · P4 · Ambient declaration and import attribute forms that the ambient slice leaves Unsupported or different from tsc
-
-- **Area:** Parser
-- **Where:** src/parser/parser.xsh `declare` branch of `parse`, `global_block`, `import_attributes`; verified on the ambient slice against tsc 7.1.2
-- **Problem:** (1) `declare let x;`, `declare const [a]: number[];` and `declare const x = 1;` are Unsupported (tsc accepts the last two and reports TS7005 for the first), as are an initializer or second `global` inside a `declare global` body. (2) A `declare module 'm'` whose module does not resolve is accepted where tsc reports TS2664. (3) A redeclaration of a declared name that tsc rejects for its type (TS2403, `declare var x: number; var x: string`) or kind (TS2384, `declare function f(): void; function f() {}`) is accepted, as is the same redeclaration of two plain declarations. (4) An erased name that is exported afterwards (`declare let x: number; export { x }`, `export default x`) fails closed at emit, where tsc keeps the export. (5) An attribute list that spans lines or holds a comment is Unsupported, where tsc keeps its layout (`with {\n  type: "json",\n}` prints `with { type: "json"\n}`) and its comments; `assert` (TS2880), and a value that is not a string (TS2858) are Unsupported. (6) An extensionless relative specifier still gains `.js`, where tsc keeps it as written; this is the owner decision, and the only cause that keeps 7 of the 46 Tier 1 files from token identity; the same rule wrongly turns `./` into `./.js`, `./sub/` into `./sub/.js` and `./data?raw` into `./data?raw.js`, which tsc keeps. (8) a prefix `+` or `-` over a parenthesised assertion that prints with the same sign (`-(-n as number)`, `+(++n as number)`) is Unsupported, as tsc prints `--n` (a decrement) and XTS emits tsc's text or nothing, and a parenthesised assertion around a literal as a `new` callee is Unsupported. A function expression under an assertion used as an operand or a member object (`(function () {} as any).call(1)`, `(function () {} as any)()`) fails closed at emit, as tsc's parentheses differ. (7) `declare global` and the erased variables are Unsupported to check, link and bundle, as the checker does not model their names.
-- **Recommendation:** Emit the exported erased names once emit knows the module's symbols; the specifier rewrite wants an owner decision, as it changes every extensionless import.
-- **Fix with:** none
-- **Effort:** S
-
-### XTS-17 · P3 · Re-export and script forms that the script and re-export slice leaves Unsupported or different from tsc
-
-- **Area:** Emitter
-- **Where:** src/emit/printer.xsh `erased_export`, `function_references`, the script prologue in `emit`; src/project/exports.xsh; verified on the script and re-export slice against tsc 7.1.2
-- **Problem:** (1) The project reads only relative specifiers (`./`, `../`, a `.ts` or `.js` suffix, or none, taken as `.ts`) among the sources of the same compile, and decides a name syntactically: a class, function, variable or default expression is a value and an interface, type alias or type-only export is a type. A `declare namespace`, an ambient class, a name that an ambient declaration shares with a type, `export * as ns`, a namespace import, a cycle, a package or `paths` specifier, a directory index and a `.tsx` or `.d.ts` sibling are not decided, so `export { name }` and `export default name` of such an import, and `export { name } from "./m"` of such a module, stay Unsupported where tsc keeps or erases them. (2) `export { name } from` is Unsupported alone, and in a compile when the project cannot decide its module, including a JSON, CSS or `.mts` module with attributes. Only a value (kept) or a type (erased) is emitted; a barrel that re-exports from a subdirectory needs that source in the same compile, which `program.directory` does not load for emit. (3) A type declared in the file with the same name as an ambient declaration (`declare const Q: number; interface Q {}; export { Q }`) is Unsupported, as tsc keeps the export and the file does not model the ambient value. (4) A script whose text mentions `await` is Unsupported, which refuses a comment or an escaped identifier too: top-level await outside a module is TS1375 (TS1431 for `for await`), the parser reports neither, and tsc still emits the file. (5) A comment before a script's first statement is dropped (tsc keeps it after the prologue), as everywhere else. (6) `export function f() {}` beside an `export class` is Unsupported.
-- **Recommendation:** Give the parser a module-ness result so a script with top-level await reports TS1375 and TS1431 and the `await` text check goes. Then move the export meanings into the checker's module symbols (enums, namespaces, `export =`, ambient merges, packages, `paths` and directory indexes) once the bulk checker is admitted, so a named re-export of a module outside the compile can be decided.
+- **Area:** Emitter, project
+- **Where:** src/emit/printer.xsh `erased_export`; src/project/exports.xsh
+- **Problem:** Whether `export { name }` of an import and `export { name } from "m"` print depends on what the module exports. The project decides it only for relative specifiers among the sources of the same compile, so a package, a `paths` specifier, an `export *` cycle and a JSON or CSS module are refused, where tsc keeps a name it cannot resolve. A barrel that re-exports from a subdirectory needs that source in the same compile, which `program.directory` does not load for emit. A comment before the first statement of a script is dropped, where tsc keeps it.
+- **Recommendation:** Let the caller say that a compile holds the whole program. A specifier that then does not resolve keeps its names, as in tsc, and the corpus runner can say it for every case.
 - **Fix with:** none
 - **Effort:** M
 
@@ -126,3 +27,75 @@ Next: 20
 - **Recommendation:** Hold until the bulk checker is admitted: then check the derived project and require the 0 and 10 diagnostics above, and add the option name table from tsc's declarations for TS5023 and TS5025. Rename bindings in the linker when a library needs a module that shares a name with the entry or reads a `let` export under another name, and link the repomod dashboard scripts.
 - **Fix with:** none
 - **Effort:** L
+
+### XTS-20 · P4 · Small sources that tsc 7.1.2 decides and XTS does not
+
+- **Area:** Parser, printer
+- **Where:** src/parser/parser.xsh, src/parser/regexp.xsh; compare each with `dev/corpus/climb try FILE`
+- **Problem:** The corpus does not hold every form. Each source below is followed by what tsc does with it; XTS refuses it unless the line says otherwise. Columns count from 1. In a file that contains `@ts-ignore`, `with` is refused too, because the parser does not model which report the comment hides. The checker, the linker and the bundler still refuse most of what the frontend now prints.
+  - `x = (class {} as any).x;` · accepted
+  - `class B {} class A extends B { constructor(private x: number) { if (1) { super(); } } }` · accepted
+  - `class C { "\x63onstructor"() {} }` · accepted
+  - `class C { m(): void; "m"() {} }` · accepted, XTS reports TS2389
+  - `class C { declare m() {} }` · TS1031 at 11
+  - `class C { static constructor() {} }` · accepted; `async` gives TS1089
+  - `class C { readonly m() {} }` · TS1024 at 11, XTS accepts it
+  - `class C { x!: number = 1 }` · TS1263 at 12, XTS accepts it
+  - `class C { public constructor(); }` · TS2390 at 11, XTS reports 18
+  - `class C { async readonly m() {} }` · TS1024 at 17, XTS reports TS1029
+  - `[x, 1] = [];` · TS2364 at the `1`
+  - `({ x }) = o;` · TS2364 at the pattern
+  - `[x?.y] = [];` · TS2779 at the element
+  - `[...x, b] = [];` · TS2462 at the `...` operand
+  - `[...x = 1] = [];` · TS1186 at the `=`
+  - `[...x,] = [];` · TS1013 at the comma
+  - `[eval] = [];` · TS2630 at the name
+  - `let { [a, b]: x } = o;` · TS2695, and prints
+  - `(...a);` · TS1005 at the `;`, XTS reports TS1109 at the dots
+  - `a + ;` · TS1109 at the `;`
+  - `[a b];` · TS1005 at the `b`
+  - `1 .toString();` · accepted
+  - `0b11n;` · accepted
+  - `0x1g;` · TS1005 at 4
+  - `x = { a: };` · TS1109 at the `}`
+  - `x = { []: 1 };` · TS1109 at the `]`
+  - `enum E { A = 1.5 }` · accepted
+  - `import { a, a } from "q"; a;` · TS2300 at 10, XTS accepts it
+  - `export default async function [f]() {}` · TS1005 at 31, XTS reports TS1003
+  - `a < (b > (c));` · TS1005, XTS accepts it
+  - `f<unique>(1);` · TS1110 at the `>`
+  - `interface I extends B[] {}` · TS1011 at 23
+  - `type T<U extends> = U;` · TS1109 at 17, XTS reports TS1110
+  - `interface I { a?? }` · TS1131 at 15, XTS reports TS1005
+  - `interface I { get x(a: number): any }` · TS1054 at 19
+  - `interface I { set x(v?: any) }` · TS1051 at 22
+  - `interface I { 0x1: any; 1e3: any; 1_0: any; .5: any }` · accepted
+  - `interface I { 1n: any }` · TS1539 at 15
+  - `interface I { [k: Foo]: any }` · TS1268 at 16, XTS accepts it
+  - `type T = -a;` · TS1110 at 10
+  - `a || <T>(x: T) => x;` · TS1005 at 23 with `let a: any; ` before it
+  - `function f<const const T>() {}` · accepted
+  - `const f = <T,,>(x: T) => x;` · TS1139 at 14
+  - `const f = <T U>(x: T) => x;` · TS1005 at 14
+  - `function f<in extends X>() {}` · TS1359 at 15
+  - `import d from "q" assert { type: "json" };` · TS2880 at 19
+  - `import d from "q" with { type: 1 };` · TS2858 at 32
+  - `-(-n as number);` · accepted
+  - `(function () {} as any)();` · accepted
+  - `new (1 as any)();` · accepted
+  - `/[[a]--[b]]/v;` · accepted
+  - `/[\q{ab}]/v;` · accepted
+  - `/(?<\u0061>a)/;` · accepted
+  - `/[😀-😁]/;` · TS1517 at 3
+- **Recommendation:** Take one after the corpus unit that touches the same function, and delete its line here.
+- **Fix with:** none
+- **Effort:** M
+
+### XTS-21 · P2 · Two emit choices need the owner
+
+- **Area:** Emitter
+- **Where:** src/emit/printer.xsh; dev/corpus/judge.mjs `difference`; dev/corpus/parked.tsv
+- **Problem:** (1) XTS adds `.js` to an extensionless relative specifier, and tsc keeps it as written. It is the only cause that keeps 7 of the 46 Tier 1 files from token identity, and it turns `./` into `./.js`, `./sub/` into `./sub/.js` and `./data?raw` into `./data?raw.js`. The evaluator accepts the suffix today. (2) tsc prints CommonJS for `.cts` files and XTS has no CommonJS printer. 76 corpus files wait for it and are parked.
+- **Recommendation:** Keep specifiers as written, and drop the tolerance from the evaluator in the same change. Decide `.cts` by whether Bun's transpiler, the product contract, ever prints CommonJS for a consumer of XTS.
+- **Fix with:** none
+- **Effort:** S
