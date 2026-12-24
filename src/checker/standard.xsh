@@ -2,7 +2,7 @@
 
 # Provenance: these rules are ports of tsrs (Apache-2.0, pinned at commit
 # 6afe14935b68a2d61e71cbeb7307605a4590d003); the XSH below is original.
-#   crates/tsrs_tsoptions/src/enummaps.rs: LIB_MAP, get_lib_file_name,
+#   crates/tsrs_tsoptions/src/enummaps.rs: LIB_MAP, LIBS, get_lib_file_name,
 #     TARGET_TO_LIB_MAP and get_default_lib_file_name.
 #   crates/tsrs_core/src/tspath/path.rs: to_file_name_lower_case.
 #   crates/tsrs_scanner/src/scanner.rs: iterate_comment_ranges and
@@ -10,7 +10,10 @@
 #   crates/tsrs_parser/src/parser_3.rs: get_comment_pragmas, extract_pragmas
 #     and process_pragmas_into_fields, the /// <reference lib="..." /> rule.
 #   crates/tsrs_compiler/src/filesparser.rs and fileloader.rs: lib reference
-#     directives become subtasks and the file walk visits them depth first.
+#     directives become subtasks, the file walk visits them depth first, and
+#     sort_libs and get_default_lib_file_priority rank the lib files.
+#   crates/tsrs_core/src/compileroptions.rs: get_emit_script_target and
+#     LATEST_STANDARD (ES2026), the default target when none is set.
 
 # tsc's LIB_MAP: a lib name to the file that defines it. es6 and es7 are
 # aliases, and the esnext.* fallbacks name an earlier release's file.
@@ -133,7 +136,32 @@ const lib_map: Map[Str] = {
   "decorators.legacy": "lib.decorators.legacy.d.ts",
 }
 
-## The default lib file tsc picks for a script target, as get_default_lib_file_name does. es6 and es2015 name lib.es6.d.ts (deliberately not lib.es2015.full.d.ts), esnext names lib.esnext.full.d.ts, and es5 or any other string names lib.d.ts: tsc rejects a target outside its option map and falls back to the default target, whose lib is lib.d.ts, so validating the target name is the caller's job. The comparison ignores case, as tsc's target option does.
+# LIB_MAP's keys in donor source order: LIBS is LIB_MAP.keys() as the donor
+# builds it. XSH Map.keys() is sorted, so the rank order must be spelled out.
+const lib_order = [
+  "es5", "es6", "es2015", "es7", "es2016", "es2017",
+  "es2018", "es2019", "es2020", "es2021", "es2022", "es2023",
+  "es2024", "es2025", "es2026", "esnext", "dom", "dom.iterable",
+  "dom.asynciterable", "webworker", "webworker.importscripts", "webworker.iterable", "webworker.asynciterable", "scripthost",
+  "es2015.core", "es2015.collection", "es2015.generator", "es2015.iterable", "es2015.promise", "es2015.proxy",
+  "es2015.reflect", "es2015.symbol", "es2015.symbol.wellknown", "es2016.array.include", "es2016.intl", "es2017.arraybuffer",
+  "es2017.date", "es2017.object", "es2017.sharedmemory", "es2017.string", "es2017.intl", "es2017.typedarrays",
+  "es2018.asyncgenerator", "es2018.asynciterable", "es2018.intl", "es2018.promise", "es2018.regexp", "es2019.array",
+  "es2019.object", "es2019.string", "es2019.symbol", "es2019.intl", "es2020.bigint", "es2020.date",
+  "es2020.promise", "es2020.sharedmemory", "es2020.string", "es2020.symbol.wellknown", "es2020.intl", "es2020.number",
+  "es2021.promise", "es2021.string", "es2021.weakref", "es2021.intl", "es2022.array", "es2022.error",
+  "es2022.intl", "es2022.object", "es2022.string", "es2022.regexp", "es2023.array", "es2023.collection",
+  "es2023.intl", "es2024.arraybuffer", "es2024.collection", "es2024.object", "es2024.promise", "es2024.regexp",
+  "es2024.sharedmemory", "es2024.string", "es2025.collection", "es2025.float16", "es2025.intl", "es2025.iterator",
+  "es2025.promise", "es2025.regexp", "es2026.array", "es2026.collection", "es2026.error", "es2026.iterator",
+  "es2026.json", "es2026.math", "es2026.typedarrays", "esnext.asynciterable", "esnext.symbol", "esnext.bigint",
+  "esnext.weakref", "esnext.object", "esnext.regexp", "esnext.string", "esnext.float16", "esnext.array",
+  "esnext.collection", "esnext.error", "esnext.typedarrays", "esnext.iterator", "esnext.promise", "esnext.date",
+  "esnext.decorators", "esnext.disposable", "esnext.intl", "esnext.modulesource", "esnext.sharedmemory", "esnext.temporal",
+  "decorators", "decorators.legacy",
+]
+
+## The default lib file tsc picks for a script target, as get_default_lib_file_name does. An absent target ("") is the default target ES2026, which get_emit_script_target gives a target-less configuration, so it names lib.es2026.full.d.ts as es2026 itself does. es6 and es2015 name lib.es6.d.ts (deliberately not lib.es2015.full.d.ts) and esnext names lib.esnext.full.d.ts. es5 and any other string name lib.d.ts, the donor's fallback arm for the targets below its table: tsc rejects an unknown target name when it reads the options, so validating the target is the caller's job. The comparison ignores case, as tsc's target option does.
 export pure default_lib(target: Str) -> Str {
   let name = target.lower()
   return "lib.esnext.full.d.ts" when name == "esnext"
@@ -149,6 +177,7 @@ export pure default_lib(target: Str) -> Str {
   return "lib.es2017.full.d.ts" when name == "es2017"
   return "lib.es2016.full.d.ts" when name == "es2016"
   return "lib.es6.d.ts" when name == "es6" or name == "es2015"
+  return "lib.es2026.full.d.ts" when name == ""
   "lib.d.ts"
 }
 
@@ -312,7 +341,7 @@ export type Closure = {files: List[Str], unresolved: List[Str]}
 
 # The depth-first walk of filesparser: visit a lib file, then its reference directives in source order, each before its next sibling. A lib file is visited once, so a cycle stops at the second sight of a file.
 pure expand(files: Map[Str], root: Str) -> Closure {
-  var order = []
+  var discovered = []
   var missing = []
   var seen: Set[Str] = set.empty()
   var pending = []
@@ -322,7 +351,7 @@ pure expand(files: Map[Str], root: Str) -> Closure {
     pending = pending[1..pending.len()]
     if name not in seen {
       seen = seen.add(name)
-      order += [name]
+      discovered += [name]
       var children = []
       for reference in references(files.get(name) ?? "") {
         let target = lib_file(reference)
@@ -335,7 +364,7 @@ pure expand(files: Map[Str], root: Str) -> Closure {
       pending = children + pending
     }
   }
-  Closure(files: order, unresolved: missing)
+  Closure(files: discovered, unresolved: missing)
 }
 
 ## The ordered, duplicate-free lib file names that root and its reference directives reach: the root, then each referenced lib and its own references before the next reference, as tsc's file loader visits lib subtasks. A reference whose name lib_file does not know, or whose lib file is not in files, is left out; unresolved names those. A root missing from files gives an empty list.
@@ -346,4 +375,33 @@ export pure closure(files: Map[Str], root: Str) -> List[Str] {
 ## The lib names closure leaves out, as written in the directive: each one naming a lib tsc does not know, or a lib file not in files, in the order the directives are read during the walk, once per directive.
 export pure unresolved(files: Map[Str], root: Str) -> List[Str] {
   expand(files, root).unresolved
+}
+
+# The rank get_default_lib_file_priority gives a file name: 0 for lib.d.ts and lib.es6.d.ts; else one more than the position in LIB_MAP's key order of the basename with its lib. prefix and .d.ts suffix removed; else len(LIBS) + 2. The donor reads the basename of a path inside the default library directory and gives every other path this last rank too, which is the rule for a bare file name here.
+pure lib_rank(file: Str) -> Int {
+  let leaf = file.split("/")[-1]
+  return 0 when leaf == "lib.d.ts" or leaf == "lib.es6.d.ts"
+  var name = leaf
+  if name.starts_with("lib.") { name = name.byte_slice(4, name.byte_len() - 4) }
+  if name.ends_with(".d.ts") { name = name.byte_slice(0, name.byte_len() - 5) }
+  var position = 0
+  for known in lib_order {
+    return position + 1 when known == name
+    position += 1
+  }
+  lib_order.len() + 2
+}
+
+## The lib file names in tsc's program order, as sort_libs orders them: lib.d.ts and lib.es6.d.ts first, then the files named by a lib name in LIB_MAP's key order, then every other name. Files of equal rank keep the order they arrive in, so discovery order settles ties, and a name that is not a lib file ranks with the others. Comparison is exact, as it is of the basename in tsc.
+export pure order(files: List[Str]) -> List[Str] {
+  var sorted = []
+  var ranks = []
+  for file in files {
+    let rank = lib_rank(file)
+    var at = sorted.len()
+    while at > 0 and ranks[at - 1] > rank { at -= 1 }
+    sorted = [@sorted[..at], file, @sorted[at..]]
+    ranks = [@ranks[..at], rank, @ranks[at..]]
+  }
+  sorted
 }

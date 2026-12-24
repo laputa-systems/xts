@@ -1,6 +1,6 @@
 use src.checker.standard
 
-# Target to default lib: es6 and es2015 name lib.es6.d.ts, esnext its own full lib, and es5 or an unknown target lib.d.ts.
+# Target to default lib: an absent target is the default target es2026 (lib.es2026.full.d.ts), es6 and es2015 name lib.es6.d.ts, esnext its own full lib, and es5 or an unknown target lib.d.ts.
 exit 1 unless standard.default_lib("es5") == "lib.d.ts"
 exit 2 unless standard.default_lib("es6") == "lib.es6.d.ts"
 exit 3 unless standard.default_lib("es2015") == "lib.es6.d.ts"
@@ -12,7 +12,12 @@ exit 8 unless standard.default_lib("ES2022") == "lib.es2022.full.d.ts"
 exit 9 unless standard.default_lib("es7") == "lib.d.ts"
 exit 10 unless standard.default_lib("es3") == "lib.d.ts"
 exit 11 unless standard.default_lib("unknown") == "lib.d.ts"
-exit 12 unless standard.default_lib("") == "lib.d.ts"
+exit 12 unless standard.default_lib("") == "lib.es2026.full.d.ts"
+exit 13 unless standard.default_lib("ES2015") == "lib.es6.d.ts"
+exit 14 unless standard.default_lib("es2025") == "lib.es2025.full.d.ts"
+exit 15 unless standard.default_lib("esnext") == "lib.esnext.full.d.ts"
+exit 16 unless standard.default_lib("ESNEXT") == "lib.esnext.full.d.ts"
+exit 17 unless standard.default_lib("es2016") == "lib.es2016.full.d.ts"
 
 # Lib name and lib file name resolution, case-insensitive, from tsc's LIB_MAP.
 exit 20 unless standard.lib_file("es2015.promise") == "lib.es2015.promise.d.ts"
@@ -138,5 +143,24 @@ exit 97 unless standard.closure(later, "lib.root.d.ts") == ["lib.root.d.ts"]
 # A root that is not in files expands to nothing.
 exit 98 unless standard.closure(graph, "lib.absent.d.ts") == []
 exit 99 unless standard.unresolved(graph, "lib.absent.d.ts") == []
+
+# Program order: lib.d.ts and lib.es6.d.ts first, then LIB_MAP key order, then the rest. Equal ranks keep input order.
+exit 110 unless standard.order(["lib.decorators.d.ts", "lib.es5.d.ts", "lib.d.ts", "lib.es6.d.ts", "lib.es2015.promise.d.ts", "other.ts"]) == ["lib.d.ts", "lib.es6.d.ts", "lib.es5.d.ts", "lib.es2015.promise.d.ts", "lib.decorators.d.ts", "other.ts"]
+exit 111 unless standard.order(["lib.es6.d.ts", "lib.d.ts"]) == ["lib.es6.d.ts", "lib.d.ts"]
+# LIB_MAP key order: es5, es6, es2015, es7, es2016, ..., es2026, esnext, dom, ..., decorators, decorators.legacy.
+exit 112 unless standard.order(["lib.es2016.d.ts", "lib.es5.d.ts", "lib.es2015.d.ts"]) == ["lib.es5.d.ts", "lib.es2015.d.ts", "lib.es2016.d.ts"]
+exit 113 unless standard.order(["lib.decorators.legacy.d.ts", "lib.decorators.d.ts", "lib.es2026.d.ts", "lib.es5.d.ts"]) == ["lib.es5.d.ts", "lib.es2026.d.ts", "lib.decorators.d.ts", "lib.decorators.legacy.d.ts"]
+exit 114 unless standard.order(["lib.es2015.proxy.d.ts", "lib.es2015.promise.d.ts"]) == ["lib.es2015.promise.d.ts", "lib.es2015.proxy.d.ts"]
+# Unknown names, full libs and names outside LIB_MAP rank last and keep their input order; the comparison is exact.
+exit 115 unless standard.order(["other.ts", "lib.unknown.d.ts", "lib.esnext.full.d.ts", "lib.es2015.full.d.ts", "lib.es5.d.ts"]) == ["lib.es5.d.ts", "other.ts", "lib.unknown.d.ts", "lib.esnext.full.d.ts", "lib.es2015.full.d.ts"]
+exit 116 unless standard.order(["lib.ES5.d.ts", "lib.es5.d.ts"]) == ["lib.es5.d.ts", "lib.ES5.d.ts"]
+# Duplicates and missing inputs stay as given. A path ranks by its basename.
+exit 117 unless standard.order(["lib.es5.d.ts", "lib.es5.d.ts", "other.ts", "other.ts"]) == ["lib.es5.d.ts", "lib.es5.d.ts", "other.ts", "other.ts"]
+exit 118 unless standard.order([]) == [] and standard.order(["other.ts"]) == ["other.ts"]
+exit 119 unless standard.order(["dir/lib.es5.d.ts", "lib.dom.d.ts"]) == ["dir/lib.es5.d.ts", "lib.dom.d.ts"]
+# Order applied to a closure is tsc's --listFiles order.
+exit 120 unless standard.order(standard.closure(graph, "lib.root.d.ts")) == ["lib.es5.d.ts", "lib.es2015.d.ts", "lib.dom.d.ts", "lib.es2015.core.d.ts", "lib.root.d.ts"]
+# A file named like lib.es6.d.ts or lib.d.ts is a rank-0 root on its own, not through LIB_MAP.
+exit 121 unless standard.order(["lib.esnext.full.d.ts", "lib.es6.d.ts", "lib.d.ts"]) == ["lib.es6.d.ts", "lib.d.ts", "lib.esnext.full.d.ts"]
 
 print "standard library tests passed"
