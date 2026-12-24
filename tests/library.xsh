@@ -114,6 +114,9 @@ fp"{generated_root}/src/build/d.json".write("{}\n")
 let reached = library.reachable(generated_root, "src/index.ts")?
 assert reached.outside.keys() == ["src/build/glue.js", "src/build/m.wasm"]
 assert reached.sources.keys() == ["src/index.ts", "src/sib.ts"]
+assert reached.sources["src/index.ts"].source.id == model.FileId(0)
+let absent = library.bundle(library.reachable(generated_root, "src/absent.ts")?, "src/absent.ts", .Iife)
+assert absent.units == [] and absent.diagnostics[0].message == "Expected a TypeScript source inside the project"
 let kept = library.bundle(reached, "src/index.ts", .Esm)
 assert kept.diagnostics.is_empty()
 assert kept.units[0].output.code == "import { w } from './src/build/glue.js';\nimport m from './src/build/m.wasm';\nconst s = 1;\nexport const z = [w, m, s];"

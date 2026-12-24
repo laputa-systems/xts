@@ -198,4 +198,16 @@ let trailing = scanner.scan(scan("abc  \r\n  "))
 assert trailing.kind == .End and trailing.newline and trailing.start == 9 and trailing.end == 9
 let invalid_suffix = scan("ab12\\u0021")
 assert invalid_suffix.text == "ab12" and scanner.scan(invalid_suffix).text == "\\"
+
+## The byte lookahead finds the token a full scan finds.
+for gap in ["", " ", "\t\u{b}\u{c}", "\n", "\r\n", "\u{a0}", "\u{2028}", "\u{2029}", "\u{feff}", "/* c */", "// c\n", " /* a */ // b\n /* c */ "] {
+  for next in ["", "=", "==", "===", "=>", ":", "(", "{", "[", ".5", "'s'", "β", "/"] {
+    let named = scan("a" + gap + next)
+    let after = scanner.scan(named)
+    assert named.text == "a" or gap == "", gap + next
+    continue when named.text != "a"
+    assert scanner.next_offset(named) == after.start, gap + next
+    assert scanner.assignment_follows(named) == (next == "="), gap + next
+  }
+}
 print "scanner tests passed"

@@ -1803,6 +1803,7 @@ pure parameter_start(s: scanner.Cursor) -> Bool {
   return s.text in [")", ".", "{", "["] unless s.kind == .Word
   # The bytes of ) , : = ? and of a second word, which a modifier leaves.
   let next = scanner.next_byte(s)
+  return s.text in ["public", "private", "protected", "readonly", "override"] when next in [91, 123]
   next in [41, 44, 58, 61, 63, 36, 92, 95] or (next >= 65 and next <= 90) or (next >= 97 and next <= 122) or next >= 128
 }
 
