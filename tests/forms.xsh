@@ -360,6 +360,9 @@ for row in [
   Rejection(source: "async function g(): Promise<void>;\nexport {};\n", code: "TS2391", start: 15),
   Rejection(source: "async function* g(): any; async function* g(a?: any) {}\nexport {};\n", code: "TS1222", start: 14),
   Rejection(source: "class C { constructor(readonly { 'a': x }: any) {} }\nexport {};\n", code: "TS1187", start: 22),
+  Rejection(source: "class A { [super.x]() {} }\nexport {};\n", code: "TS2466", start: 11),
+  Rejection(source: "var o = { [super.x]: 1 };\nexport {};\n", code: "TS2466", start: 11),
+  Rejection(source: "class B {}\nclass A extends B { constructor() { super(); () => { var obj = { [super()]() {} }; } } }\nexport {};\n", code: "TS2466", start: 77),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

@@ -88,8 +88,6 @@ const super_derived_constructor = 4
 
 const super_object_member = 5
 
-const super_key = 6
-
 const super_null_constructor = 7
 
 const type_arguments_none = 0
@@ -2148,10 +2146,19 @@ pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool) -> P
   var entry = binding_name(state)
   entry.async_context = if asynchronous { await_body } else { await_none }
   entry.yield_context = yield_none
+  entry.super_key_call = false
+  entry.super_key_property = state.super_key_property
+  if state.super_kind in [super_derived_constructor, super_null_constructor] {
+    entry.super_kind = super_derived_member
+  } else if state.super_kind == super_base_constructor {
+    entry.super_kind = super_base_member
+  }
   let arrow = arrow_body(entry, depth, [state.text])
   var s = arrow.cursor
   s.async_context = state.async_context
   s.yield_context = state.yield_context
+  s.super_key_call = state.super_key_call
+  s.super_key_property = state.super_key_property
   let value = model.FunctionValue(form: .ArrowForm, asynchronous:, name: "", type_parameters: [], parameters: [parameter], result: null, body: arrow.body, bare_parameter: !asynchronous)
   ParsedParameterArrow(cursor: s, value:)
 }
@@ -2175,10 +2182,16 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   if form != .ArrowForm {
     entry.super_kind = super_kind
     entry.super_calls = 0
-  } else if state.super_kind in [super_derived_constructor, super_null_constructor] {
-    entry.super_kind = super_derived_member
-  } else if state.super_kind == super_base_constructor {
-    entry.super_kind = super_base_member
+    entry.super_key_call = false
+    entry.super_key_property = false
+  } else {
+    entry.super_key_call = false
+    entry.super_key_property = state.super_key_property
+    if state.super_kind in [super_derived_constructor, super_null_constructor] {
+      entry.super_kind = super_derived_member
+    } else if state.super_kind == super_base_constructor {
+      entry.super_kind = super_base_member
+    }
   }
   let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm, constructing:, based: super_kind == super_derived_constructor)
   var s = inputs.cursor
@@ -2220,6 +2233,8 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   s.loop_labels = state.loop_labels
   s.switch_depth = state.switch_depth
   s.super_kind = state.super_kind
+  s.super_key_call = state.super_key_call
+  s.super_key_property = state.super_key_property
   let calls = s.super_calls > 0
   if form != .ArrowForm { s.super_calls = state.super_calls }
   ParsedFunctionValue(cursor: s, value: model.FunctionValue(form:, asynchronous:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:, generator:), bodiless: absent, body_start:, calls_super: calls, properties: [property.name for property in inputs.properties])
@@ -2987,9 +3002,11 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         var computed: model.ValueExpression? = null
         var literal = false
         if key == "[" {
-          let outside = s.super_kind == super_outside
+          let outer_call_key = s.super_key_call
+          let outer_property_key = s.super_key_property
           var opening = expect(s, "[")
-          if outside { opening.super_kind = super_key }
+          opening.super_key_call = true
+          opening.super_key_property = true
           let inner = sequence(opening, depth + 1)
           if inner.value is .Sequence(_, _) {
             let first = scanner.scan(key_token)
@@ -2997,7 +3014,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           } else {
             s = inner.cursor
           }
-          if outside { s.super_kind = super_outside }
+          s.super_key_call = outer_call_key
+          s.super_key_property = outer_property_key
           s = expect_token(s, "]")
           computed = inner.value
           key = ""
@@ -3236,19 +3254,24 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     if after.text not in ["(", ".", "["] {
       s = fail_token(after, "TS1034", "'super' must be followed by an argument list or member access.")
     } else {
-      let based = s.super_kind == super_base_member or s.super_kind == super_base_constructor
-      if based {
+      let called = after.text == "("
+      let constructor = s.super_kind in [super_base_constructor, super_derived_constructor, super_null_constructor]
+      let legal = constructor or (!called and s.super_kind in [super_base_member, super_derived_member, super_object_member])
+      if !legal {
+        let in_key = if called { s.super_key_call } else { s.super_key_property }
+        if in_key {
+          s = postpone(s, s.start, s.end, "TS2466", "'super' cannot be referenced in a computed property name.")
+        } else if called {
+          s = postpone(s, s.start, s.end, "TS2337", "Super calls are not permitted outside constructors or in nested functions inside constructors.")
+        } else {
+          s = postpone(s, s.start, s.end, "TS2660", "'super' can only be referenced in members of derived classes or object literal expressions.")
+        }
+      } else if s.super_kind == super_base_member or s.super_kind == super_base_constructor {
         s = postpone(s, s.start, s.end, "TS2335", "'super' can only be referenced in a derived class.")
-      } else if s.super_kind == super_key {
-        s = postpone(s, s.start, s.end, "TS2466", "'super' cannot be referenced in a computed property name.")
-      } else if after.text == "(" and s.super_kind == super_null_constructor {
+      } else if called and s.super_kind == super_null_constructor {
         s = postpone(s, s.start, s.end, "TS17005", "A constructor cannot contain a 'super' call when its class extends 'null'.")
-      } else if after.text == "(" and s.super_kind != super_derived_constructor {
-        s = postpone(s, s.start, s.end, "TS2337", "Super calls are not permitted outside constructors or in nested functions inside constructors.")
-      } else if s.super_kind == super_outside {
-        s = postpone(s, s.start, s.end, "TS2660", "'super' can only be referenced in members of derived classes or object literal expressions.")
       }
-      if after.text == "(" and s.super_kind == super_derived_constructor { s.super_calls += 1 }
+      if called and s.super_kind == super_derived_constructor { s.super_calls += 1 }
       s = expect(s, "super")
     }
   } else if s.text == "this" {
@@ -4587,6 +4610,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       }
       unterminated = true
       s.super_kind = state.super_kind
+      s.super_key_call = state.super_key_call
+      s.super_key_property = state.super_key_property
       var is_static = false
       var erased = false
       var constant = false
@@ -4603,7 +4628,6 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       let decorators = decorated.decorators
       s = decorated.cursor
       let decorated_end = s.previous_end
-      if s.super_kind == super_outside { s.super_kind = super_key }
       let modifiers = s
       while modifies_member(s) and s.diagnostics.is_empty() {
         let word = s.text
@@ -4677,6 +4701,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         var inside = scanner.scan(s)
         let outer = s
         inside.super_kind = member_kind
+        inside.super_key_call = false
+        inside.super_key_property = false
         inside.async_context = await_static
         inside.yield_context = yield_none
         inside.static_block = true
@@ -4688,6 +4714,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         inside.loop_labels = []
         let block = function_block(inside, depth + 1)
         s = expect_token(block.cursor, "}")
+        s.super_key_call = outer.super_key_call
+        s.super_key_property = outer.super_key_property
         s.async_context = outer.async_context
         s.yield_context = outer.yield_context
         s.static_block = outer.static_block
@@ -4723,9 +4751,16 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       var element_name = model.WrittenName("")
       var written = ""
       if s.text == "[" {
-        let computed = expression(expect(s, "["), depth: depth + 1)
+        let outer_call_key = s.super_key_call
+        let outer_property_key = s.super_key_property
+        var opening = expect(s, "[")
+        opening.super_key_call = true
+        opening.super_key_property = true
+        let computed = expression(opening, depth: depth + 1)
         element_name = .ComputedName(computed.value)
         s = expect(computed.cursor, "]")
+        s.super_key_call = outer_call_key
+        s.super_key_property = outer_property_key
         s.super_kind = member_kind
       } else if s.text == "#" {
         let hash = s
@@ -4925,16 +4960,22 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         }
         if !decorators.is_empty() and (erased or ambient or abstract_at != null) { s = postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.") }
         if s.text == "=" {
+          let outer_call_key = s.super_key_call
+          let outer_property_key = s.super_key_property
           var entry = expect(s, "=")
           entry.async_context = await_none
           entry.yield_context = yield_none
           entry.function_depth = 0
+          entry.super_key_call = false
+          entry.super_key_property = false
           let value = expression(entry, depth: depth + 1)
           initial = value.value
           s = value.cursor
           s.async_context = state.async_context
           s.yield_context = state.yield_context
           s.function_depth = state.function_depth
+          s.super_key_call = outer_call_key
+          s.super_key_property = outer_property_key
         }
         if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() {
           if initial != null {
@@ -4966,6 +5007,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   s.class_depth -= 1
   s.private_uses = outer_uses + s.private_uses
   s.super_kind = state.super_kind
+  s.super_key_call = state.super_key_call
+  s.super_key_property = state.super_key_property
   s.async_context = state.async_context
   ParsedClass(cursor: s, name:, declaration: model.ClassImplementation(exported:, default_export:, type_parameters: generic.parameters, base: heritage.base, elements:))
 }
