@@ -530,6 +530,7 @@ assert parse(class_text).diagnostics.is_empty()
 for invalid_class in ["C { p: }", "C { x y }", "C { private\np }", "C { constructor: T }", "C<T { }", "C {", "C { f(): }", "C extends {}", "C { static }", "C { f(): T {} }"] {
   let rejected = parser.parse(model.Source(id: model.FileId(6), name: "index.d.ts", text: class_text + " declare class " + invalid_class))
   if invalid_class in ["C { private\np }", "C { static }"] { assert rejected.withheld[0].code == "TS7008"; continue }
+  if invalid_class == "C { f(): T {} }" { assert rejected.withheld[0].code == "TS1183"; continue }
   assert rejected.statements.is_empty() and (rejected.diagnostics[0].category == .Unsupported or rejected.diagnostics[0].code in ["TS1110", "TS1005", "TS1434", "TS1097"]), invalid_class
 }
 let legacy = declaration_file("declare namespace legacy { const legacyValue: number; interface LegacyOptions { on: boolean } }\nexport = legacy;")
@@ -784,10 +785,12 @@ if let .AmbientInterface(factory) = callable.statements[0].kind {
 assert printer.emit(callable, false) is Err(.Unsupported)
 var repeated = "T"
 for _ in range(55) { repeated += "[]" }
-for bad in ["new (x: A) R", "(...x: A, y: B): R", "(...x: A,): R", "(. ..args: A): R", "(x: T, this: A): R", "(this?: A): R", "(): " + repeated] {
+for bad in ["new (x: A) R", "(. ..args: A): R", "(x: T, this: A): R", "(this?: A): R", "(): " + repeated] {
   let rejected = declaration_file("interface Invalid { " + bad + " }")
   assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty(), bad
 }
+assert declaration_file("interface I { (...x: A[], y: B): R }").withheld[0].code == "TS1014"
+assert declaration_file("interface I { (...x: A[],): R }").withheld[0].code == "TS1013"
 for input_form in ["this: number", "...values: number", "value?: number"] {
   var unsupported_signature = project
   unsupported_signature["main.ts"] = "print(1);"
@@ -830,7 +833,7 @@ export let getInternalState = (spy) => { return (spy[S] || defineState(spy)); };
 assert state_output.mappings == "AAAA;AACA;AAOA;AAEA;AAQA;AAIA"
 let define_state = parse("let defineState =" + internal.split("let defineState =")[1].split("export let getInternalState")[0])
 assert printer.emit(define_state, false)?.code == "\"use strict\";\nlet defineState = (spy) => { define(spy, S, { value: { reset: () => reset(spy[S]) } }); return spy[S]; };"
-for invalid_call in ["f(,x)", "f(x,,y)", "f(x", "f(x)[key", "f(x)[]", "f(1).", "f({x:})", "f({x: () = > g(x)})", "f(eval(x))"] {
+for invalid_call in ["f(,x)", "f(x,,y)", "f(x", "f(x)[key", "f(x)[]", "f(1).", "f({x:})", "f({x: () = > g(x)})"] {
   let bad = parse("export function f(x: any) { return " + invalid_call + " }")
   assert bad.statements.is_empty() and !bad.diagnostics.is_empty(), invalid_call
 }
@@ -1044,7 +1047,7 @@ export function second<T>(x: T): T { const y = keep(x); return y; }
 """)
 let shared_code = printer.emit(two_functions, false)?.code
 assert "import { keep, consume }" in shared_code and "erase" not in shared_code
-for invalid_body in ["const y = f(x,, x); return y", "f(x); return x as", "eval(x); return x", "const x = f(x); return x"] {
+for invalid_body in ["const y = f(x,, x); return y", "f(x); return x as", "const x = f(x); return x"] {
   let invalid_fn = parse("export function f<T>(x: T): T { " + invalid_body + " }")
   assert invalid_fn.statements.is_empty() and !invalid_fn.diagnostics.is_empty()
 }

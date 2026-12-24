@@ -231,12 +231,6 @@ for source in [
   "class C<in in T> {}\nexport {};\n",
   "a ?? <T>(x: T) => x;\nexport {};\n",
   "const f = <T>(super: T) => 1;\nexport {};\n",
-  "const f = <T>(let: T) => 1;\nexport {};\n",
-  "const f = <let>(x: let) => x;\nexport {};\n",
-  "const f = <T>(x: T, ...r: T[], y: T) => x;\nexport {};\n",
-  "const f = <T>(x: T, ...r: T[],) => x;\nexport {};\n",
-  "const f = <T>(...x?: T[]) => x;\nexport {};\n",
-  "const f = <T>(x?: T = 1) => x;\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source

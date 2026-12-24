@@ -198,7 +198,7 @@ pure value(source: model.ValueExpression, scope: Scope) -> model.ValueExpression
   if let .OptionalAccess(receiver, member) = source { return .OptionalAccess(value(receiver, scope), member) }
   if let .OptionalIndex(receiver, index) = source { return .OptionalIndex(value(receiver, scope), value(index, scope)) }
   if let .SpreadValue(inner) = source { return .SpreadValue(value(inner, scope)) }
-  if let .ImportCall(arguments) = source { return .ImportCall(values(arguments, scope)) }
+  if let .ImportCall(phase, arguments) = source { return .ImportCall(phase, values(arguments, scope)) }
   source
 }
 

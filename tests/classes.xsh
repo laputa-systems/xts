@@ -159,14 +159,6 @@ for row in [
   Located(source: "class A { get;\n set\n static\n}", code: "TS1005", line: 4, column: 1),
   Located(source: "class A { get\n x }", code: "TS1005", line: 2, column: 4),
   Located(source: "class A { get\n static\n x() {} }", code: "TS1005", line: 3, column: 2),
-  Located(source: "class A { get x(): number; }", code: "TS1005", line: 1, column: 26),
-  Located(source: "class A { set x(v: number); }", code: "TS1005", line: 1, column: 27),
-  Located(source: "class A { static get x(): number; static set x(v: number); }", code: "TS1005", line: 1, column: 33),
-  Located(source: "class A { get x(): number }", code: "TS1005", line: 1, column: 25),
-  Located(source: "class A { get x() }", code: "TS1005", line: 1, column: 17),
-  Located(source: "class A { get x(): number\n  y = 1 }", code: "TS1005", line: 1, column: 25),
-  Located(source: "class A {\n  get x(): number\n}", code: "TS1005", line: 2, column: 17),
-  Located(source: "class A { get x(): number\n; }", code: "TS1005", line: 2, column: 1),
   Located(source: "class A { get x(): number y }", code: "TS1005", line: 1, column: 27),
   Located(source: "class A { constructor = 1 }", code: "TS1005", line: 1, column: 23),
   Located(source: "class A { static constructor = 1 }", code: "TS1005", line: 1, column: 30),
@@ -187,6 +179,23 @@ for row in [
   assert failure.code == row.code and failure.category == want, row.source
   assert failure.span.start == offset(row.source, row.line, row.column), row.source
 }
+
+## An accessor without a body is a checker error at the last character of the accessor, so a later syntax error hides it.
+for row in [
+  Located(source: "class A { get x(): number; }", code: "TS1005", line: 1, column: 26),
+  Located(source: "class A { set x(v: number); }", code: "TS1005", line: 1, column: 27),
+  Located(source: "class A { static get x(): number; static set x(v: number); }", code: "TS1005", line: 1, column: 33),
+  Located(source: "class A { get x(): number }", code: "TS1005", line: 1, column: 25),
+  Located(source: "class A { get x() }", code: "TS1005", line: 1, column: 17),
+  Located(source: "class A { get x(): number\n  y = 1 }", code: "TS1005", line: 1, column: 25),
+  Located(source: "class A {\n  get x(): number\n}", code: "TS1005", line: 2, column: 17),
+  Located(source: "class A { get x(): number\n; }", code: "TS1005", line: 2, column: 1),
+] {
+  let failure = first_error(row.source)
+  assert failure.code == row.code and failure.category == .Semantic, row.source
+  assert failure.span.start == offset(row.source, row.line, row.column), row.source
+}
+assert first_error("class A { get x(): number; } class Z { ) }").code == "TS1068"
 
 ## A missing closing brace is reported where the file ends.
 for source in ["class A {", "class A { x", "class A { m() { }"] {

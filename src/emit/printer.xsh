@@ -77,7 +77,7 @@ pure new_needs_parentheses(value: model.ValueExpression) -> Bool {
   if let .Indexed(receiver, _) = value { return call_leads(receiver) }
   if let .NonNull(receiver) = value { return new_needs_parentheses(receiver) }
   if let .TaggedTemplate(tag, _, _) = value { return new_needs_parentheses(tag) }
-  value is .ImportCall(_)
+  value is .ImportCall(_, _)
 }
 
 pure tsx_specifier(spec: Str) -> Bool {
@@ -391,7 +391,7 @@ pure value_level(value: model.ValueExpression) -> Int {
   return 15 when value is .Negate(_) or value is .TypeOfValue(_) or value is .AwaitValue(_) or value is .Unary(_, _) or value is .PrefixUpdate(_, _) or value is .DeleteValue(_)
   return 16 when value is .Update(_, _)
   if let .Construct(_, arguments) = value { return if arguments == null { 17 } else { 18 } }
-  return 18 when value is .Apply(_, _) or value is .Indexed(_, _) or value is .PropertyAccess(_, _) or value is .OptionalAccess(_, _) or value is .OptionalIndex(_, _) or value is .OptionalCall(_, _) or value is .TaggedTemplate(_, _, _) or value is .ImportCall(_)
+  return 18 when value is .Apply(_, _) or value is .Indexed(_, _) or value is .PropertyAccess(_, _) or value is .OptionalAccess(_, _) or value is .OptionalIndex(_, _) or value is .OptionalCall(_, _) or value is .TaggedTemplate(_, _, _) or value is .ImportCall(_, _)
   20
 }
 
@@ -522,7 +522,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   return Ok("") when value == .Omitted
   return Ok("import.meta") when value == .ImportMeta
   if let .PrivateName(name) = value { return Ok(name) }
-  if let .ImportCall(arguments) = value { return Ok("import(" + [expression_code(arg)? for arg in arguments].join(", ") + ")") }
+  if let .ImportCall(phase, arguments) = value { return Ok((if phase == "" { "import(" } else { f"import.{phase}(" }) + [expression_code(arg)? for arg in arguments].join(", ") + ")") }
   if let .YieldValue(operand, delegated) = value {
     guard let inner = operand else { return Ok("yield") }
     return Ok((if delegated { "yield* " } else { "yield " }) + expression_code(inner)?)

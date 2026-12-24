@@ -57,7 +57,7 @@ export pure expression_names(value: model.ValueExpression) -> List[Str] {
     } else if let .TaggedTemplate(tag, _, spans) = value {
       yield @expression_names(tag)
       for span in spans { yield @expression_names(span.value) }
-    } else if let .ImportCall(arguments) = value {
+    } else if let .ImportCall(_, arguments) = value {
       yield "import()"
       for arg in arguments { yield @expression_names(arg) }
     }
