@@ -31,7 +31,7 @@ for at in range(first, first + count) {
       }
     }
   }
-  let project = exports.Project(parsed)
+  let project = exports.Project(parsed, whole: true)
   let rows: List[Row] = collect {
     for unit in entry.units {
       if unit.name in unreadable { yield Row(name: unit.name, code: "unreadable", start: 0, output: null) }

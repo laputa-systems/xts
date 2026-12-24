@@ -444,14 +444,15 @@ pure merged(name: Str, members: Members) -> Members {
 }
 
 ## Whether an entity name is a value (true) or only a type (false), from the members of the scopes around it, innermost first, or null when they do not decide.
-export pure entity_value(path: List[Str], scopes: List[Members]) -> Bool? {
+export pure entity_value(path: List[Str], scopes: List[Members], depth = 0) -> Bool? {
+  return null when depth > 16
   for scope in scopes {
     var found = null
     for member in scope {
       let item = member.statement
       if path[0] in object_names(item) + local_names(item) {
         continue when item is .NamespaceDeclaration(_, _, _) and path.len() > 1
-        return null when item is .EntityImport(_, _)
+        if let .EntityImport(_, target) = item { return entity_value([@target, @path[1..]], scopes, depth + 1) }
         return !(item is .EnumDeclaration(_, _, true)) when path.len() == 1 or item is .EnumDeclaration(_, _, _)
         return null
       }
@@ -573,10 +574,22 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
     }
   }
   inner = declared(inner, [member.statement for member in scopes[0] if member.exported] + [member.statement for member in members])
-  let needed: List[Str] = collect {
+  var needed: List[Str] = collect {
     for member in members {
       if ! (member.statement is .EntityImport(_, _)) {
         yield @names.block_names([statement(member.statement, inner)]) + model.declared_functions(member.statement)
+      }
+    }
+  }
+  var growing = true
+  while growing {
+    growing = false
+    for member in members {
+      if let .EntityImport(own, path) = member.statement {
+        if (member.exported or own in needed) and path[0] not in needed {
+          needed += [path[0]]
+          growing = true
+        }
       }
     }
   }

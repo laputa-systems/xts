@@ -1556,6 +1556,7 @@ pass	emit	compiler/abstractMethodNonConsecutiveDeclarations.ts#abstractMethodNon
 pass	emit	compiler/abstractPropertyBasics.ts#abstractPropertyBasics.ts
 pass	emit	compiler/abstractPropertyInConstructor.ts#abstractPropertyInConstructor.ts
 pass	emit	compiler/acceptSymbolAsWeakType.ts#acceptSymbolAsWeakType.ts
+pass	emit	compiler/acceptableAlias1.ts#acceptableAlias1.ts
 pass	emit	compiler/accessInstanceMemberFromStaticMethod01.ts#accessInstanceMemberFromStaticMethod01.ts
 pass	emit	compiler/accessOverriddenBaseClassMember1.ts#accessOverriddenBaseClassMember1.ts
 pass	emit	compiler/accessStaticMemberFromInstanceMethod01.ts#accessStaticMemberFromInstanceMethod01.ts
@@ -1575,6 +1576,7 @@ pass	emit	compiler/aliasAssignments.ts#aliasAssignments_moduleA.ts
 pass	emit	compiler/aliasBug.ts#aliasBug.ts
 pass	emit	compiler/aliasDoesNotDuplicateSignatures.ts#user.ts
 pass	emit	compiler/aliasInaccessibleModule.ts#aliasInaccessibleModule.ts
+pass	emit	compiler/aliasInaccessibleModule2.ts#aliasInaccessibleModule2.ts
 pass	emit	compiler/aliasInstantiationExpressionGenericIntersectionNoCrash1.ts#aliasInstantiationExpressionGenericIntersectionNoCrash1.ts
 pass	emit	compiler/aliasInstantiationExpressionGenericIntersectionNoCrash2.ts#aliasInstantiationExpressionGenericIntersectionNoCrash2.ts
 pass	emit	compiler/aliasOfGenericFunctionWithRestBehavedSameAsUnaliased.ts#aliasOfGenericFunctionWithRestBehavedSameAsUnaliased.ts
@@ -2580,16 +2582,22 @@ pass	emit	compiler/constructorTypeWithTypeParameters.ts#constructorTypeWithTypeP
 pass	emit	compiler/constructorWithCapturedSuper.ts#constructorWithCapturedSuper.ts
 pass	emit	compiler/constructorWithParameterPropertiesAndPrivateFields.es2015.ts#constructorWithParameterPropertiesAndPrivateFields.es2015.ts
 pass	emit	compiler/constructorWithSuperAndPrologue.es5.ts#constructorWithSuperAndPrologue.es5.ts
+pass	emit	compiler/contentMapperDeclarationEmit.ts#main.ts
 pass	emit	compiler/contentMapperFilteredDynamicImport.ts#main.ts
 pass	emit	compiler/contentMapperIncludeDeclarationFallback.ts#src/main.ts
+pass	emit	compiler/contentMapperModuleSuffixes.ts#main.ts
 pass	emit	compiler/contentMapperModuleSuffixes.ts#target.ts
 pass	emit	compiler/contentMapperModuleSuffixes.ts#target.web.ts
+pass	emit	compiler/contentMapperOutputExtensions.ts#main.ts
 pass	emit	compiler/contentMapperOutputExtensions.ts#typed.ts
 pass	emit	compiler/contentMapperOutputExtensionsCollision.ts#component.ts
 pass	emit	compiler/contentMapperOutputExtensionsImportHelpers.ts#main.ts
 pass	emit	compiler/contentMapperOutputExtensionsImportHelpersCompatible.ts#main.ts
 pass	emit	compiler/contentMapperOutputExtensionsImportHelpersFiltered.ts#main.ts
 pass	emit	compiler/contentMapperOutputExtensionsNoReverseResolution.ts#main.ts
+pass	emit	compiler/contentMapperOutputExtensionsOverlap.ts#main.ts
+pass	emit	compiler/contentMapperOutputExtensionsOverride.ts#main.ts
+pass	emit	compiler/contentMapperOutputExtensionsResolutionDependentRewrite.ts#src/main.ts
 pass	emit	compiler/contentMapperOutputExtensionsTypeOnlyUnsafeRewrite.ts#components.astro/index.ts
 pass	emit	compiler/contentMapperOutputExtensionsTypeOnlyUnsafeRewrite.ts#main.ts
 pass	emit	compiler/contentMapperOutputExtensionsTypeOnlyUnsafeRewrite.ts#native.ts/index.ts
@@ -3271,6 +3279,7 @@ pass	emit	compiler/declarationEmitTopLevelNodeFromCrossFile.ts#b.ts
 pass	emit	compiler/declarationEmitTopLevelNodeFromCrossFile2.ts#a.ts
 pass	emit	compiler/declarationEmitTransitiveImportOfHtmlDeclarationItem.ts#index.ts
 pass	emit	compiler/declarationEmitTransitiveImportOfHtmlDeclarationItem.ts#reexporter.ts
+pass	emit	compiler/declarationEmitTripleSlashReferenceAmbientModule.ts#usage1.ts
 pass	emit	compiler/declarationEmitTripleSlashReferenceAmbientModule.ts#usage2.ts
 pass	emit	compiler/declarationEmitTripleSlashReferenceAmbientModule.ts#usage3.ts
 pass	emit	compiler/declarationEmitTupleRestSignatureLeadingVariadic.ts#declarationEmitTupleRestSignatureLeadingVariadic.ts
@@ -3432,6 +3441,7 @@ pass	emit	compiler/defaultParameterTrailingComments.ts#defaultParameterTrailingC
 pass	emit	compiler/defaultPropsEmptyCurlyBecomesAnyForJs.ts#typed_component.ts
 pass	emit	compiler/defaultRootDirExternalFiles.ts#project/src/index.ts
 pass	emit	compiler/defaultRootDirInheritedInclude.ts#project/src/index.ts
+pass	emit	compiler/defaultTypesExcludeAmbientModuleImports.ts#main.mts
 pass	emit	compiler/defaultTypesExcludeAmbientPackages.ts#main.ts
 pass	emit	compiler/defaultTypesExcludeBaseLibraryReferences.ts#main.ts
 pass	emit	compiler/defaultTypesExcludeLibraryReferences.ts#main.ts
@@ -3988,6 +3998,7 @@ pass	emit	compiler/esModuleInteropPrettyErrorRelatedInformation.ts#index.ts
 pass	emit	compiler/esModuleInteropTslibHelpers.ts#file.ts
 pass	emit	compiler/esModuleInteropTslibHelpers.ts#file2.ts
 pass	emit	compiler/esModuleInteropTslibHelpers.ts#file3.ts
+pass	emit	compiler/esModuleInteropTslibHelpers.ts#file4.ts
 pass	emit	compiler/esModuleInteropUsesExportStarWhenDefaultPlusNames.ts#esModuleInteropUsesExportStarWhenDefaultPlusNames.ts
 pass	emit	compiler/esModuleInteropWithExportStar.ts#mjts.ts
 pass	emit	compiler/esModuleIntersectionCrash.ts#idx.ts
@@ -4660,6 +4671,7 @@ pass	emit	compiler/importElisionTypeofImportTypeQualifier.ts#a.ts
 pass	emit	compiler/importElisionTypeofImportTypeQualifier.ts#b.ts
 pass	emit	compiler/importElisionTypeofImportTypeQualifier.ts#c.ts
 pass	emit	compiler/importEqualsError45874.ts#index.ts
+pass	emit	compiler/importExportInternalComments.ts#index.ts
 pass	emit	compiler/importHelpersBundler.ts#main.ts
 pass	emit	compiler/importHelpersES6.ts#a.ts
 pass	emit	compiler/importHelpersInAmbientContext.ts#b.ts
@@ -5160,6 +5172,7 @@ pass	emit	compiler/isolatedModulesES6.ts#file1.ts
 pass	emit	compiler/isolatedModulesExportDeclarationType.ts#test1.ts
 pass	emit	compiler/isolatedModulesExportDeclarationType.ts#test2.ts
 pass	emit	compiler/isolatedModulesExportDeclarationType.ts#test3.ts
+pass	emit	compiler/isolatedModulesExportDeclarationType.ts#test4.ts
 pass	emit	compiler/isolatedModulesExportDeclarationType.ts#type.ts
 pass	emit	compiler/isolatedModulesExportImportUninstantiatedNamespace.ts#jsx.ts
 pass	emit	compiler/isolatedModulesExternalModuleForced.ts#file1.ts
@@ -5169,6 +5182,7 @@ pass	emit	compiler/isolatedModulesImportConstEnum.ts#file1.ts
 pass	emit	compiler/isolatedModulesImportConstEnum.ts#file2.ts
 pass	emit	compiler/isolatedModulesImportConstEnumTypeOnly.ts#enum.ts
 pass	emit	compiler/isolatedModulesImportConstEnumTypeOnly.ts#index.ts
+pass	emit	compiler/isolatedModulesImportExportElision.ts#file1.ts
 pass	emit	compiler/isolatedModulesNoEmitOnError.ts#file1.ts
 pass	emit	compiler/isolatedModulesNoExternalModule.ts#file1.ts
 pass	emit	compiler/isolatedModulesNoExternalModuleMultiple.ts#file1.ts
@@ -5729,12 +5743,14 @@ pass	emit	compiler/moduleResolutionWithSuffixes_threeLastIsBlank3.ts#index.ts
 pass	emit	compiler/moduleResolutionWithSuffixes_threeLastIsBlank4.ts#index.ts
 pass	emit	compiler/moduleResolutionWithSymlinks.ts#src/app.ts
 pass	emit	compiler/moduleResolutionWithSymlinks.ts#src/library-a/index.ts
+pass	emit	compiler/moduleResolutionWithSymlinks.ts#src/library-b/index.ts
 pass	emit	compiler/moduleResolutionWithSymlinks_notInNodeModules.ts#shared/abc.ts
 pass	emit	compiler/moduleResolutionWithSymlinks_notInNodeModules.ts#src/app.ts
 pass	emit	compiler/moduleResolutionWithSymlinks_preserveSymlinks.ts#app/app.ts
 pass	emit	compiler/moduleResolutionWithSymlinks_referenceTypes.ts#app.ts
 pass	emit	compiler/moduleResolutionWithSymlinks_withOutDir.ts#src/app.ts
 pass	emit	compiler/moduleResolutionWithSymlinks_withOutDir.ts#src/library-a/index.ts
+pass	emit	compiler/moduleResolutionWithSymlinks_withOutDir.ts#src/library-b/index.ts
 pass	emit	compiler/moduleResolution_automaticTypeDirectiveNames.ts#a.ts
 pass	emit	compiler/moduleResolution_classicPrefersTs.ts#dir1/dir2/a.ts
 pass	emit	compiler/moduleResolution_classicPrefersTs.ts#dir1/dir2/dir3/index.ts
@@ -6342,6 +6358,8 @@ pass	emit	compiler/pathMappingBasedModuleResolution5_node.ts#node_modules/file4.
 pass	emit	compiler/pathMappingBasedModuleResolution5_node.ts#root/folder1/file1.ts
 pass	emit	compiler/pathMappingBasedModuleResolution5_node.ts#root/folder2/file1.ts
 pass	emit	compiler/pathMappingBasedModuleResolution5_node.ts#root/generated/folder3/file2.ts
+pass	emit	compiler/pathMappingBasedModuleResolution6_classic.ts#root/generated/src/project/file3.ts
+pass	emit	compiler/pathMappingBasedModuleResolution6_node.ts#root/generated/src/project/file3.ts
 pass	emit	compiler/pathMappingBasedModuleResolution7_classic.ts#root/generated/src/project/file2.ts
 pass	emit	compiler/pathMappingBasedModuleResolution7_classic.ts#root/generated/src/templates/module2.ts
 pass	emit	compiler/pathMappingBasedModuleResolution7_node.ts#root/generated/src/project/file2.ts
@@ -7204,6 +7222,8 @@ pass	emit	compiler/systemJsForInNoException.ts#systemJsForInNoException.ts
 pass	emit	compiler/systemModule1.ts#systemModule1.ts
 pass	emit	compiler/systemModule11.ts#file1.ts
 pass	emit	compiler/systemModule11.ts#file2.ts
+pass	emit	compiler/systemModule11.ts#file3.ts
+pass	emit	compiler/systemModule11.ts#file4.ts
 pass	emit	compiler/systemModule11.ts#file5.ts
 pass	emit	compiler/systemModule13.ts#systemModule13.ts
 pass	emit	compiler/systemModule14.ts#systemModule14.ts
@@ -7211,7 +7231,9 @@ pass	emit	compiler/systemModule15.ts#file1.ts
 pass	emit	compiler/systemModule15.ts#file2.ts
 pass	emit	compiler/systemModule15.ts#file3.ts
 pass	emit	compiler/systemModule15.ts#file4.ts
+pass	emit	compiler/systemModule16.ts#systemModule16.ts
 pass	emit	compiler/systemModule17.ts#f1.ts
+pass	emit	compiler/systemModule17.ts#f2.ts
 pass	emit	compiler/systemModule18.ts#react.ts
 pass	emit	compiler/systemModule3.ts#file1.ts
 pass	emit	compiler/systemModule3.ts#file2.ts
@@ -8007,6 +8029,7 @@ pass	emit	conformance/ambient/ambientShorthand_duplicate.ts#user.ts
 pass	emit	conformance/ambient/ambientShorthand_merging.ts#user.ts
 pass	emit	conformance/ambient/ambientShorthand_reExport.ts#reExportAll.ts
 pass	emit	conformance/ambient/ambientShorthand_reExport.ts#reExportUser.ts
+pass	emit	conformance/ambient/ambientShorthand_reExport.ts#reExportX.ts
 pass	emit	conformance/async/asyncFunctionDeclarationParameterEvaluation.ts#asyncFunctionDeclarationParameterEvaluation.ts
 pass	emit	conformance/async/es2017/asyncArrowFunction/arrowFunctionWithParameterNameAsync_es2017.ts#arrowFunctionWithParameterNameAsync_es2017.ts
 pass	emit	conformance/async/es2017/asyncArrowFunction/asyncArrowFunction10_es2017.ts#asyncArrowFunction10_es2017.ts
@@ -10321,6 +10344,7 @@ pass	emit	conformance/externalModules/es6/es6modulekindWithES5Target5.ts#es6modu
 pass	emit	conformance/externalModules/es6/es6modulekindWithES5Target6.ts#es6modulekindWithES5Target6.ts
 pass	emit	conformance/externalModules/es6/es6modulekindWithES5Target7.ts#es6modulekindWithES5Target7.ts
 pass	emit	conformance/externalModules/es6/es6modulekindWithES5Target8.ts#es6modulekindWithES5Target8.ts
+pass	emit	conformance/externalModules/es6/es6modulekindWithES5Target9.ts#es6modulekindWithES5Target9.ts
 pass	emit	conformance/externalModules/esnext/esnextmodulekind.ts#esnextmodulekind.ts
 pass	emit	conformance/externalModules/esnext/esnextmodulekindWithES2015Target.ts#esnextmodulekindWithES2015Target.ts
 pass	emit	conformance/externalModules/esnext/esnextmodulekindWithES5Target.ts#esnextmodulekindWithES5Target.ts
@@ -10333,6 +10357,7 @@ pass	emit	conformance/externalModules/esnext/esnextmodulekindWithES5Target5.ts#e
 pass	emit	conformance/externalModules/esnext/esnextmodulekindWithES5Target6.ts#esnextmodulekindWithES5Target6.ts
 pass	emit	conformance/externalModules/esnext/esnextmodulekindWithES5Target7.ts#esnextmodulekindWithES5Target7.ts
 pass	emit	conformance/externalModules/esnext/esnextmodulekindWithES5Target8.ts#esnextmodulekindWithES5Target8.ts
+pass	emit	conformance/externalModules/esnext/esnextmodulekindWithES5Target9.ts#esnextmodulekindWithES5Target9.ts
 pass	emit	conformance/externalModules/esnext/exnextmodulekindExportClassNameWithObject.ts#exnextmodulekindExportClassNameWithObject.ts
 pass	emit	conformance/externalModules/exportAmbientClassNameWithObject.ts#exportAmbientClassNameWithObject.ts
 pass	emit	conformance/externalModules/exportAssignDottedName.ts#foo1.ts
@@ -10597,6 +10622,7 @@ pass	emit	conformance/externalModules/umd8.ts#a.ts
 pass	emit	conformance/externalModules/umd9.ts#a.ts
 pass	emit	conformance/externalModules/valuesMergingAcrossModules.ts#a.ts
 pass	emit	conformance/externalModules/valuesMergingAcrossModules.ts#b.ts
+pass	emit	conformance/externalModules/verbatimModuleSyntaxAmbientConstEnum.ts#b.ts
 pass	emit	conformance/externalModules/verbatimModuleSyntaxCompat.ts#verbatimModuleSyntaxCompat.ts
 pass	emit	conformance/externalModules/verbatimModuleSyntaxCompat2.ts#index.ts
 pass	emit	conformance/externalModules/verbatimModuleSyntaxCompat3.ts#index.ts
@@ -10703,12 +10729,15 @@ pass	emit	conformance/importSource/importSource10.ts#a.ts
 pass	emit	conformance/importSource/importSource10.ts#b.ts
 pass	emit	conformance/importSource/importSource13.ts#b.mts
 pass	emit	conformance/importSource/importSource14.ts#a.ts
+pass	emit	conformance/importSource/importSource16.ts#index.mts
 pass	emit	conformance/importSource/importSource17.ts#index.ts
 pass	emit	conformance/importSource/importSource18.ts#index.ts
+pass	emit	conformance/importSource/importSource19.ts#index.ts
 pass	emit	conformance/importSource/importSource2.ts#b.ts
 pass	emit	conformance/importSource/importSource2.ts#c.ts
 pass	emit	conformance/importSource/importSource2.ts#d.ts
 pass	emit	conformance/importSource/importSource2.ts#e.ts
+pass	emit	conformance/importSource/importSource20.ts#index.mts
 pass	emit	conformance/importSource/importSource21.ts#index.ts
 pass	emit	conformance/importSource/importSource3.ts#a.ts
 pass	emit	conformance/importSource/importSource3.ts#b.ts
@@ -10724,6 +10753,7 @@ pass	emit	conformance/importSource/importSource6.ts#a.ts
 pass	emit	conformance/importSource/importSource6.ts#b.ts
 pass	emit	conformance/importSource/importSource7.ts#b.ts
 pass	emit	conformance/importSource/importSource8.ts#b.ts
+pass	emit	conformance/importSource/importSource9.ts#b.ts
 pass	emit	conformance/importSource/importSource9.ts#c.ts
 pass	emit	conformance/importSource/importSource9.ts#d.ts
 pass	emit	conformance/importSource/importSource9.ts#e.ts
@@ -11063,6 +11093,8 @@ pass	emit	conformance/node/nodeModulesImportHelpersCollisions.ts#index.ts
 pass	emit	conformance/node/nodeModulesImportHelpersCollisions.ts#subfolder/index.ts
 pass	emit	conformance/node/nodeModulesImportHelpersCollisions2.ts#index.ts
 pass	emit	conformance/node/nodeModulesImportHelpersCollisions2.ts#subfolder/index.ts
+pass	emit	conformance/node/nodeModulesImportHelpersCollisions3.ts#index.ts
+pass	emit	conformance/node/nodeModulesImportHelpersCollisions3.ts#subfolder/index.ts
 pass	emit	conformance/node/nodeModulesImportMeta.ts#index.ts
 pass	emit	conformance/node/nodeModulesImportMeta.ts#subfolder/index.ts
 pass	emit	conformance/node/nodeModulesImportModeDeclarationEmit1.ts#index.ts
@@ -16088,8 +16120,6 @@ unsupported	declaration	conformance/parser/ecmascript6/Iterators/parserForOfStat
 unsupported	declaration	conformance/salsa/sourceFileMergeWithFunction.ts#types.d.ts
 unsupported	emit	compiler/ParameterList5.ts#ParameterList5.ts
 unsupported	emit	compiler/ParameterList6.ts#ParameterList6.ts
-unsupported	emit	compiler/acceptableAlias1.ts#acceptableAlias1.ts
-unsupported	emit	compiler/aliasInaccessibleModule2.ts#aliasInaccessibleModule2.ts
 unsupported	emit	compiler/aliasesInSystemModule2.ts#aliasesInSystemModule2.ts
 unsupported	emit	compiler/ambientClassOverloadForFunction.ts#ambientClassOverloadForFunction.ts
 unsupported	emit	compiler/ambientFundule.ts#ambientFundule.ts
@@ -16138,12 +16168,6 @@ unsupported	emit	compiler/constructorArgsErrors1.ts#constructorArgsErrors1.ts
 unsupported	emit	compiler/constructorArgsErrors2.ts#constructorArgsErrors2.ts
 unsupported	emit	compiler/constructorArgsErrors5.ts#constructorArgsErrors5.ts
 unsupported	emit	compiler/constructorOverloads7.ts#constructorOverloads7.ts
-unsupported	emit	compiler/contentMapperDeclarationEmit.ts#main.ts
-unsupported	emit	compiler/contentMapperModuleSuffixes.ts#main.ts
-unsupported	emit	compiler/contentMapperOutputExtensions.ts#main.ts
-unsupported	emit	compiler/contentMapperOutputExtensionsOverlap.ts#main.ts
-unsupported	emit	compiler/contentMapperOutputExtensionsOverride.ts#main.ts
-unsupported	emit	compiler/contentMapperOutputExtensionsResolutionDependentRewrite.ts#src/main.ts
 unsupported	emit	compiler/ctsFileInEsnextHelpers.ts#notmodule.cts
 unsupported	emit	compiler/declarationEmitCircularMergedExportAliases.ts#a.ts
 unsupported	emit	compiler/declarationEmitCircularMergedExportAliases.ts#b.ts
@@ -16151,13 +16175,11 @@ unsupported	emit	compiler/declarationEmitDestructuring2.ts#declarationEmitDestru
 unsupported	emit	compiler/declarationEmitExportAssignmentWithTypeExports.ts#reexport.ts
 unsupported	emit	compiler/declarationEmitHigherOrderRetainedGenerics.ts#declarationEmitHigherOrderRetainedGenerics.ts
 unsupported	emit	compiler/declarationEmitNameConflicts3.ts#declarationEmitNameConflicts3.ts
-unsupported	emit	compiler/declarationEmitTripleSlashReferenceAmbientModule.ts#usage1.ts
 unsupported	emit	compiler/declareAbstractModifierOrder.ts#classes.ts
 unsupported	emit	compiler/declareAlreadySeen.ts#declareAlreadySeen.ts
 unsupported	emit	compiler/declareIdentifierAsBeginningOfStatementExpression01.ts#declareIdentifierAsBeginningOfStatementExpression01.ts
 unsupported	emit	compiler/deeplyNestedConditionalTypes.ts#deeplyNestedConditionalTypes.ts
 unsupported	emit	compiler/defaultKeywordWithoutExport1.ts#defaultKeywordWithoutExport1.ts
-unsupported	emit	compiler/defaultTypesExcludeAmbientModuleImports.ts#main.mts
 unsupported	emit	compiler/downlevelLetConst1.ts#downlevelLetConst1.ts
 unsupported	emit	compiler/duplicateIdentifierBindingElementInParameterDeclaration1.ts#duplicateIdentifierBindingElementInParameterDeclaration1.ts
 unsupported	emit	compiler/duplicateIdentifierBindingElementInParameterDeclaration2.ts#duplicateIdentifierBindingElementInParameterDeclaration2.ts
@@ -16191,7 +16213,6 @@ unsupported	emit	compiler/es6ImportNamedImportWithExport.ts#client.ts
 unsupported	emit	compiler/es6ModuleInternalNamedImports.ts#es6ModuleInternalNamedImports.ts
 unsupported	emit	compiler/es6ModuleInternalNamedImports2.ts#es6ModuleInternalNamedImports2.ts
 unsupported	emit	compiler/esModuleInteropDefaultImports.ts#b.ts
-unsupported	emit	compiler/esModuleInteropTslibHelpers.ts#file4.ts
 unsupported	emit	compiler/excessPropertyCheckWithSpread.ts#excessPropertyCheckWithSpread.ts
 unsupported	emit	compiler/expandoFunctionContextualTypesNoValue.ts#expandoFunctionContextualTypesNoValue.ts
 unsupported	emit	compiler/exportAlreadySeen.ts#exportAlreadySeen.ts
@@ -16242,7 +16263,6 @@ unsupported	emit	compiler/importDeclWithExportModifier.ts#importDeclWithExportMo
 unsupported	emit	compiler/importDeclarationInModuleDeclaration1.ts#importDeclarationInModuleDeclaration1.ts
 unsupported	emit	compiler/importEqualsError45874.ts#globals.ts
 unsupported	emit	compiler/importExportInternalComments.ts#default.ts
-unsupported	emit	compiler/importExportInternalComments.ts#index.ts
 unsupported	emit	compiler/importHelpersVerbatimModuleSyntax.ts#main.cts
 unsupported	emit	compiler/importInsideModule.ts#importInsideModule_file2.ts
 unsupported	emit	compiler/importedEnumMemberMergedWithExportedAliasIsError.ts#alias.ts
@@ -16256,11 +16276,9 @@ unsupported	emit	compiler/indexWithoutParamType.ts#indexWithoutParamType.ts
 unsupported	emit	compiler/indexer2A.ts#indexer2A.ts
 unsupported	emit	compiler/indexerSignatureWithRestParam.ts#indexerSignatureWithRestParam.ts
 unsupported	emit	compiler/instantiateContextualTypes.ts#instantiateContextualTypes.ts
-unsupported	emit	compiler/isolatedModulesExportDeclarationType.ts#test4.ts
 unsupported	emit	compiler/isolatedModulesExportImportUninstantiatedNamespace.ts#factory.ts
 unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum1.ts
 unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum2.ts
-unsupported	emit	compiler/isolatedModulesImportExportElision.ts#file1.ts
 unsupported	emit	compiler/isolatedModulesMergedImportAlias.ts#a.ts
 unsupported	emit	compiler/isolatedModulesSketchyAliasLocalMerge.ts#bad.ts
 unsupported	emit	compiler/jsdocInTypeScript.ts#jsdocInTypeScript.ts
@@ -16284,8 +16302,6 @@ unsupported	emit	compiler/moduleElementsInWrongContext3.ts#moduleElementsInWrong
 unsupported	emit	compiler/moduleNodeDefaultImports.ts#mod.cts
 unsupported	emit	compiler/modulePreserve4.ts#f.cts
 unsupported	emit	compiler/modulePreserveImportHelpers.ts#b.cts
-unsupported	emit	compiler/moduleResolutionWithSymlinks.ts#src/library-b/index.ts
-unsupported	emit	compiler/moduleResolutionWithSymlinks_withOutDir.ts#src/library-b/index.ts
 unsupported	emit	compiler/moduleSharesNameWithImportDeclarationInsideIt3.ts#moduleSharesNameWithImportDeclarationInsideIt3.ts
 unsupported	emit	compiler/moduleSharesNameWithImportDeclarationInsideIt5.ts#moduleSharesNameWithImportDeclarationInsideIt5.ts
 unsupported	emit	compiler/multipleExports.ts#multipleExports.ts
@@ -16311,8 +16327,6 @@ unsupported	emit	compiler/overloadModifiersMustAgree.ts#overloadModifiersMustAgr
 unsupported	emit	compiler/overshifts.ts#overshifts.ts
 unsupported	emit	compiler/paramterDestrcuturingDeclaration.ts#paramterDestrcuturingDeclaration.ts
 unsupported	emit	compiler/parseGenericArrowRatherThanLeftShift.ts#parseGenericArrowRatherThanLeftShift.ts
-unsupported	emit	compiler/pathMappingBasedModuleResolution6_classic.ts#root/generated/src/project/file3.ts
-unsupported	emit	compiler/pathMappingBasedModuleResolution6_node.ts#root/generated/src/project/file3.ts
 unsupported	emit	compiler/privacyGloImportParseErrors.ts#privacyGloImportParseErrors.ts
 unsupported	emit	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.ts
 unsupported	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithExport.ts#privacyTopLevelAmbientExternalModuleImportWithExport_core.ts
@@ -16346,10 +16360,6 @@ unsupported	emit	compiler/sourceMap-StringLiteralWithNewLine.ts#sourceMap-String
 unsupported	emit	compiler/sourceMapValidationEnums.ts#sourceMapValidationEnums.ts
 unsupported	emit	compiler/strictModeReservedWord.ts#strictModeReservedWord.ts
 unsupported	emit	compiler/strictOptionalProperties1.ts#strictOptionalProperties1.ts
-unsupported	emit	compiler/systemModule11.ts#file3.ts
-unsupported	emit	compiler/systemModule11.ts#file4.ts
-unsupported	emit	compiler/systemModule16.ts#systemModule16.ts
-unsupported	emit	compiler/systemModule17.ts#f2.ts
 unsupported	emit	compiler/targetTypeCastTest.ts#targetTypeCastTest.ts
 unsupported	emit	compiler/targetTypeTest1.ts#targetTypeTest1.ts
 unsupported	emit	compiler/throwWithoutNewLine2.ts#throwWithoutNewLine2.ts
@@ -16365,7 +16375,6 @@ unsupported	emit	compiler/varBlock.ts#varBlock.ts
 unsupported	emit	compiler/withExportDecl.ts#withExportDecl.ts
 unsupported	emit	compiler/withImportDecl.ts#withImportDecl_1.ts
 unsupported	emit	compiler/withStatementInternalComments.ts#withStatementInternalComments.ts
-unsupported	emit	conformance/ambient/ambientShorthand_reExport.ts#reExportX.ts
 unsupported	emit	conformance/async/es5/asyncClass_es5.ts#asyncClass_es5.ts
 unsupported	emit	conformance/async/es5/asyncEnum_es5.ts#asyncEnum_es5.ts
 unsupported	emit	conformance/async/es5/asyncInterface_es5.ts#asyncInterface_es5.ts
@@ -16479,8 +16488,6 @@ unsupported	emit	conformance/expressions/objectLiterals/objectLiteralGettersAndS
 unsupported	emit	conformance/expressions/optionalChaining/elementAccessChain/elementAccessChain.3.ts#elementAccessChain.3.ts
 unsupported	emit	conformance/expressions/optionalChaining/propertyAccessChain/propertyAccessChain.3.ts#propertyAccessChain.3.ts
 unsupported	emit	conformance/externalModules/asiPreventsParsingAsAmbientExternalModule01.ts#asiPreventsParsingAsAmbientExternalModule01.ts
-unsupported	emit	conformance/externalModules/es6/es6modulekindWithES5Target9.ts#es6modulekindWithES5Target9.ts
-unsupported	emit	conformance/externalModules/esnext/esnextmodulekindWithES5Target9.ts#esnextmodulekindWithES5Target9.ts
 unsupported	emit	conformance/externalModules/exportNonInitializedVariablesCommonJS.ts#exportNonInitializedVariablesCommonJS.ts
 unsupported	emit	conformance/externalModules/exportNonInitializedVariablesES6.ts#exportNonInitializedVariablesES6.ts
 unsupported	emit	conformance/externalModules/exportNonInitializedVariablesSystem.ts#exportNonInitializedVariablesSystem.ts
@@ -16500,7 +16507,6 @@ unsupported	emit	conformance/externalModules/typeOnly/importSpecifiers1.ts#g.ts
 unsupported	emit	conformance/externalModules/typeOnly/typeOnlyESMImportFromCJS.ts#common.cts
 unsupported	emit	conformance/externalModules/umd-errors.ts#err5.ts
 unsupported	emit	conformance/externalModules/valuesMergingAcrossModules.ts#c.ts
-unsupported	emit	conformance/externalModules/verbatimModuleSyntaxAmbientConstEnum.ts#b.ts
 unsupported	emit	conformance/externalModules/verbatimModuleSyntaxInternalImportEquals.ts#verbatimModuleSyntaxInternalImportEquals.ts
 unsupported	emit	conformance/functions/functionNameConflicts.ts#functionNameConflicts.ts
 unsupported	emit	conformance/functions/functionOverloadErrors.ts#functionOverloadErrors.ts
@@ -16510,12 +16516,8 @@ unsupported	emit	conformance/importAttributes/importAttributes6.ts#mod.mts
 unsupported	emit	conformance/importDefer/importMetaPropertyInvalidInCall.ts#b.ts
 unsupported	emit	conformance/importSource/importSource13.ts#c.cts
 unsupported	emit	conformance/importSource/importSource14.ts#b.cts
-unsupported	emit	conformance/importSource/importSource16.ts#index.mts
-unsupported	emit	conformance/importSource/importSource19.ts#index.ts
-unsupported	emit	conformance/importSource/importSource20.ts#index.mts
 unsupported	emit	conformance/importSource/importSource3.ts#h.ts
 unsupported	emit	conformance/importSource/importSource5.ts#f.ts
-unsupported	emit	conformance/importSource/importSource9.ts#b.ts
 unsupported	emit	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface01.ts#asiPreventsParsingAsInterface01.ts
 unsupported	emit	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface04.ts#asiPreventsParsingAsInterface04.ts
 unsupported	emit	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface05.ts#asiPreventsParsingAsInterface05.ts
@@ -16552,8 +16554,6 @@ unsupported	emit	conformance/node/nodeModulesForbidenSyntax.ts#subfolder2/anothe
 unsupported	emit	conformance/node/nodeModulesForbidenSyntax.ts#subfolder2/index.cts
 unsupported	emit	conformance/node/nodeModulesImportAssertions.ts#otherc.cts
 unsupported	emit	conformance/node/nodeModulesImportAttributes.ts#otherc.cts
-unsupported	emit	conformance/node/nodeModulesImportHelpersCollisions3.ts#index.ts
-unsupported	emit	conformance/node/nodeModulesImportHelpersCollisions3.ts#subfolder/index.ts
 unsupported	emit	conformance/node/nodeModulesImportResolutionIntoExport.ts#index.cts
 unsupported	emit	conformance/node/nodeModulesImportResolutionNoCycle.ts#index.cts
 unsupported	emit	conformance/node/nodeModulesJson.ts#loosey.cts
