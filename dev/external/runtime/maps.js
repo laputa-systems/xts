@@ -62,7 +62,8 @@ function sourcePattern(code) {
   if ((match = /^export function (\w+)\(/.exec(code))) return new RegExp('^export\\s+function\\s+' + escape(match[1]) + '\\b');
   if (/^export default class (?:extends\b|\{)/.test(code)) return /^export\s+default\s+class\b/;
   if ((match = /^(export )?(default )?class (\w+)/.exec(code))) return new RegExp('^(?:export\\s+(?:default\\s+)?)?(?:abstract\\s+)?class\\s+' + escape(match[3]) + '\\b');
-  if ((match = /^(?:export )?var (\w+); \(function \(\1\) /.exec(code))) return new RegExp('^(?:export\\s+)?enum\\s+' + escape(match[1]) + '\\b');
+  if ((match = /^(?:export )?var (\w+);$/.exec(code))) return new RegExp('^(?:export\\s+)?(?:var|(?:const\\s+)?enum|namespace)\\s+' + escape(match[1]) + '\\b');
+  if ((match = /^\(function ?\((\w+)\) .*\(\1 \|\| \(\1 = \{\}\)\);$/.exec(code))) return new RegExp('^(?:export\\s+)?(?:(?:const\\s+)?enum|namespace)\\s+' + escape(match[1]) + '\\b');
   if ((match = /^(?:export )?(async )?function\* (\w+)\(/.exec(code))) return new RegExp('^(?:export\\s+)?' + (match[1] ? 'async\\s+' : '') + 'function\\s*\\*\\s*' + escape(match[2]) + '\\b');
   if ((match = /^(export )?(?:let|const|var) (\w+)/.exec(code))) return new RegExp('^(?:export\\s+)?(?:let|const|var)\\s+' + escape(match[2]) + '\\b');
   if (/^(?:export )?(?:let|const|var) /.test(code)) return /^(?:export\s+)?(?:let|const|var)\s*[{[]/;
@@ -125,8 +126,9 @@ if (check({code: '"use strict";\nf(1);', source: 'f(1);'}, 'AAAA;AAAA') !== '') 
 if (check({code: '#!x\n"use strict";\nf(1);', source: '#!x\nf(1);'}, 'AAAA;AAAA;AACA') !== '') throw new Error('synthetic shebang rejected');
 if (check({code: 'f(1);\n"use strict";', source: 'f(1);\ng(2);'}, 'AAAA;AAAA') === '') throw new Error('late prologue accepted');
 if (check({code: '"use strict";\nf(1);', source: 'g();\nf(1);'}, 'AACA;AAAA') === '') throw new Error('moved prologue accepted');
-if (check({code: 'var E; (function (E) { })(E || (E = {}));', source: 'enum E { }'}, 'AAAA') !== '') throw new Error('enum rejected');
-if (check({code: 'var E; (function (E) { })(E || (E = {}));', source: 'enum F { }'}, 'AAAA') === '') throw new Error('enum of another name accepted');
+if (check({code: 'var E;\n(function (E) { })(E || (E = {}));', source: 'enum E { }'}, 'AAAA;AAAA') !== '') throw new Error('enum rejected');
+if (check({code: 'var E;\n(function (E) { })(E || (E = {}));', source: 'enum F { }'}, 'AAAA;AAAA') === '') throw new Error('enum of another name accepted');
+if (check({code: 'var E;\n(function (E) { })(E || (E = {}));', source: 'enum E { }\nenum F { }'}, 'AAAA;AACA') === '') throw new Error('enum body of another name accepted');
 if (check({code: 'function* g() { }', source: 'function g() { }'}, 'AAAA') === '') throw new Error('generator over a plain function accepted');
 const repeated = 'const a = 1;\nf(1);\nf(2);\nexport {};';
 if (check({code: repeated, source: repeated}, 'AAAA;AACA;AAAA;AAEA') === '') throw new Error('repeated head accepted');
