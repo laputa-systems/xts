@@ -92,6 +92,7 @@ function judge(record, unit, row, bytes) {
   }
   if (!syntax && grammar.length > 0 && unit.kind !== 'jsx') {
     if (refused(row.code)) verdicts.push(['grammar', 'unsupported', row.message + ' at ' + word]);
+    else if (at !== '' && !grammar.includes(at) && unit.all.includes(at)) verdicts.push(['grammar', 'unsupported', 'another error first | ' + row.code]);
     else verdicts.push(['grammar', grammar.includes(at) ? 'pass' : 'incorrect', grammar[0].split('@')[0] + ' | ' + (at === '' ? 'accepted' : row.code)]);
   }
   return verdicts;
@@ -122,6 +123,8 @@ function controls() {
     [status({ output: 'import "./b.js";' }, { ...unit, code: 'import "./b";' }), 'pass'],
     [status({ output: 'f("./b.jsx");' }, { ...unit, code: 'f("./b");' }), 'incorrect'],
     [judge(record, unit, row, source)[1][1], 'incorrect'],
+    [judge(record, { ...unit, all: ['TS2300@1:5', 'TS1100@1:5'] }, { ...row, code: 'TS2300', start: 4 }, source)[1][1], 'unsupported'],
+    [judge(record, unit, { ...row, code: 'TS2300', start: 4 }, source)[1][1], 'incorrect'],
   ];
   const wrong = expected.findIndex(([found, wanted]) => found !== wanted);
   if (wrong !== -1) throw new Error('control ' + wrong + ' gave ' + expected[wrong][0]);
