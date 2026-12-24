@@ -2,7 +2,7 @@
 use src.core.model
 
 ## Absent means the module does not declare the name, and Unknown means the sources do not decide it.
-export enum Meaning { Value, Type, Unknown, Absent }
+export enum Meaning { Value, Inlined, Type, Unknown, Absent }
 
 ## The parsed sources by file name, and the project-relative names of files that are not sources (outside), such as generated modules. A relative specifier that names no source, or one the module resolver would decide differently, is not resolved.
 export type Project = {sources: Map[model.Parsed], outside: Map[Str] = {}}
@@ -13,7 +13,8 @@ pure meaning_rank(found: Meaning, next: Meaning) -> Meaning {
   return next when found == .Absent
   return found when next == .Absent
   return .Unknown when found == .Unknown or next == .Unknown
-  if found == .Value or next == .Value { .Value } else { .Type }
+  return .Value when found == .Value or next == .Value
+  if found == .Inlined or next == .Inlined { .Inlined } else { .Type }
 }
 
 pure written_default(file: model.Parsed, stmt: model.Statement) -> Bool {
@@ -28,6 +29,11 @@ pure value_name(stmt: model.Statement, name: Str) -> Bool {
   return stmt.name == name when stmt.kind is .Constant(_) or stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportMemberCall(_, _) or stmt.kind is .ExportConstruction(_, _)
   return stmt.name == name when stmt.kind is .ExportLet(_) or stmt.kind is .ArrowLet(_) or stmt.kind is .ClassDeclared(_) or stmt.kind is .Implementation(_) or stmt.kind is .ExportFunction(_, _)
   return stmt.name == name when stmt.kind is .ExportSetter(_) or stmt.kind is .ExportProcedure(_) or stmt.kind is .DefaultFunction(_) or stmt.kind == .Identity
+  false
+}
+
+pure inlined_enum(stmt: model.Statement) -> Bool {
+  if let .ModuleStatement(_, inner) = stmt.kind { return inner is .EnumDeclaration(_, _, true) }
   false
 }
 
@@ -56,7 +62,7 @@ export pure literal_of(importer: Str, specifier: Str) -> Str {
 ## The project-relative .ts name that a relative specifier written in importer names, or an empty name for a package specifier, a path above the project root or a declaration file.
 export pure path_of(importer: Str, specifier: Str) -> Str {
   var path = literal_of(importer, specifier)
-  return "" when path == "" or path.ends_with(".d.ts")
+  return "" when path == "" or model.declaration_file(path)
   if path.ends_with(".js") {
     path = path.byte_slice(0, path.byte_len() - 3) + ".ts"
   } else if !path.ends_with(".ts") {
@@ -82,7 +88,7 @@ pure local_meaning(project: Project, file: model.Parsed, local: Str, depth: Int)
   var found: Meaning = .Absent
   for stmt in file.statements {
     if value_name(stmt, local) {
-      found = meaning_rank(found, .Value)
+      found = meaning_rank(found, if inlined_enum(stmt) { .Inlined } else { .Value })
     } else if type_name(stmt, local) {
       found = meaning_rank(found, .Type)
     } else if stmt.name == local and stmt.kind == .TypeOnly(.NamedImport) {
@@ -113,7 +119,8 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
   }
   return if name == "default" { .Value } else { .Absent } when kind is .DefaultFunction(_)
   if let .ModuleStatement(exported, _) = kind {
-    return if exported and value_name(stmt, name) { .Value } else { .Absent }
+    return .Absent unless exported and value_name(stmt, name)
+    return if inlined_enum(stmt) { .Inlined } else { .Value }
   }
   if let .ArrowLet(arrow) = kind { return if arrow.exported and stmt.name == name { .Value } else { .Absent } }
   if let .ExportDefault(value) = kind {
@@ -141,8 +148,7 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
     return if stmt.name == name { .Type } else { .Absent }
   }
   if kind is .TypeOnly(_) {
-    return .Unknown when kind == .TypeOnly(.StarExport)
-    return if kind == .TypeOnly(.NamedExport) and stmt.name == name { .Type } else { .Absent }
+    return if (kind == .TypeOnly(.NamedExport) or kind == .TypeOnly(.StarExport)) and stmt.name == name { .Type } else { .Absent }
   }
   if kind == .LocalExport { return if stmt.name == name { local_meaning(project, file, stmt.value, depth + 1) } else { .Absent } }
   if kind == .Reexport {
@@ -164,6 +170,7 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
 export pure exported_meaning(project: Project, module: Str, name: Str, depth = 0) -> Meaning {
   return .Unknown when depth > depth_limit
   guard let file = project.sources.get(module) else { return .Unknown }
+  return .Unknown unless file.diagnostics.is_empty()
   var found: Meaning = .Absent
   for stmt in file.statements {
     found = meaning_rank(found, statement_meaning(project, file, stmt, name, depth))
@@ -174,32 +181,50 @@ export pure exported_meaning(project: Project, module: Str, name: Str, depth = 0
       let target = resolved(project, module, stmt.specifier)
       return .Unknown when target == ""
       found = meaning_rank(found, exported_meaning(project, target, name, depth + 1))
+    } else if stmt.kind == .TypeOnly(.StarExport) and stmt.name == "" {
+      let target = resolved(project, module, stmt.specifier)
+      return .Unknown when target == ""
+      let reached = exported_meaning(project, target, name, depth + 1)
+      found = meaning_rank(found, if reached == .Absent or reached == .Unknown { reached } else { .Type })
     }
   }
   found
 }
 
-## Which names the file re-exports are values (true) or only types (false), where the project proves it. An imported name is keyed by its local name and a re-export from another module by "export " and its exported name.
-export pure proven_bindings(project: Project, file: model.Parsed) -> Map[Bool] {
-  let exported = collect {
-    for stmt in file.statements {
-      if let .ExportDefault(value) = stmt.kind {
-        if let .ReadName(local) = value { yield local }
-      } else if stmt.kind == .LocalExport {
-        yield stmt.value
-      }
-    }
+pure inlines_enum(project: Project, module: Str, depth = 0) -> Bool {
+  return true when depth > depth_limit
+  guard let file = project.sources.get(module) else { return false }
+  for stmt in file.statements {
+    return true when stmt.kind is .ModuleStatement(true, _) and inlined_enum(stmt)
+    if stmt.kind == .LocalExport or stmt.kind == .Reexport { return true when statement_meaning(project, file, stmt, stmt.name, depth) == .Inlined }
+    if stmt.kind == .ExportAll { return true when inlines_enum(project, resolved(project, module, stmt.specifier), depth + 1) }
   }
+  false
+}
+
+## Which names the file imports or re-exports are values (true) or only types (false), where the project proves it. An imported name is keyed by its local name and a re-export from another module by "export " and its exported name.
+export pure proven_bindings(project: Project, file: model.Parsed) -> Map[Bool] {
   var proven: Map[Bool] = {}
   for stmt in file.statements {
-    let imported = stmt.name in exported and (stmt.kind is .Import(_) or stmt.kind == .DefaultImport)
-    continue unless imported or stmt.kind == .Reexport
+    let imported = stmt.kind is .Import(_) or stmt.kind == .DefaultImport
+    continue unless imported or stmt.kind == .Reexport or stmt.kind == .NamespaceImport
     let target = resolved(project, file.source.name, stmt.specifier)
     continue when target == ""
+    if stmt.kind == .NamespaceImport {
+      proven[stmt.name] = true
+      if inlines_enum(project, target) { proven[f"inlined {stmt.name}"] = true }
+      continue
+    }
     let original = if stmt.kind == .DefaultImport { "default" } else if stmt.value != "" { stmt.value } else { stmt.name }
     let key = if imported { stmt.name } else { "export " + stmt.name }
     let found = exported_meaning(project, target, original)
-    if found == .Value { proven[key] = true } else if found == .Type { proven[key] = false }
+    if found == .Inlined and imported {
+      proven[f"inlined {key}"] = true
+    } else if found == .Value {
+      proven[key] = true
+    } else if found == .Type {
+      proven[key] = false
+    }
   }
   proven
 }

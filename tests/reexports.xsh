@@ -11,7 +11,6 @@ let outside: Map[Str] = {"main.ts": "import {I} from \"../M.ts\";\nexport {I};",
 let unresolved: List[Map[Str]] = [
   {"main.ts": "import {a} from \"./Missing.ts\";\nexport {a};"},
   {"main.ts": "import {a} from \"./A.ts\";\nexport {a};", "A.ts": "import {a as b} from \"./B.ts\";\nexport {b as a};", "B.ts": "import {a as b} from \"./A.ts\";\nexport {b as a};"},
-  {"main.ts": "import * as ns from \"./M.ts\";\nexport {ns};", "M.ts": "export const a = 1;"},
   {"main.ts": "import {a} from \"./M.ts\";\nexport {a};", "M.ts": "export const b = 1;"},
   {"main.ts": "import {a} from \"./R.ts\";\nexport {a};", "R.ts": "export * from \"./Missing.ts\";"},
   {"main.ts": "declare const Q: number;\ninterface Q {}\nexport { Q };"},
@@ -69,6 +68,8 @@ for row in [
   Case({"main.ts": "import {I} from \"./M.ts\";\nexport {I};", "M.ts": shapes}, "export {};"),
   Case({"main.ts": "import {I, Opt} from \"./M.ts\";\nexport {I, Opt};", "M.ts": shapes}, "export {};"),
   Case({"main.ts": "import {I as J} from \"./M.ts\";\nexport {J as K};", "M.ts": shapes}, "export {};"),
+  Case({"main.ts": "import * as ns from \"./M.ts\";\nexport {ns};", "M.ts": "export const a = 1;"}, "import * as ns from \"./M.ts\";\nexport { ns };"),
+  Case({"main.ts": "import { A } from \"./M.ts\";\nA;\nexport {};", "M.ts": "export type * from \"./N.ts\";", "N.ts": "export class A {}"}, "A;\nexport {};"),
   Case({"main.ts": "import {v} from \"./M.ts\";\nexport {v};", "M.ts": shapes}, "import { v } from \"./M.ts\";\nexport { v };"),
   Case({"main.ts": "import {v as w} from \"./M.ts\";\nexport {w as default};", "M.ts": shapes}, "import { v as w } from \"./M.ts\";\nexport { w as default };"),
   Case({"main.ts": "import M, {I} from \"./M.ts\";\nexport {M, I};", "M.ts": shapes}, "import M from \"./M.ts\";\nexport { M };"),
@@ -136,7 +137,7 @@ assert program.compile(suffixed, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(bare, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(outside, .Emit).diagnostics[0].category == .Unsupported
 
-## A name the sources do not decide fails closed: an unresolved module, a cycle, a namespace import, a name no source exports, an `export *` in a module that cannot be followed, an ambient declaration that a type of the same name merges with (in the file or in the module it re-exports from), and a re-export from a module that is missing, is a directory index or a declaration file, or is reached by an extensionless specifier of one.
+## A name the sources do not decide fails closed: an unresolved module, a cycle, a name no source exports, an `export *` in a module that cannot be followed, an ambient declaration that a type of the same name merges with (in the file or in the module it re-exports from), and a re-export from a module that is missing, is a directory index or a declaration file, or is reached by an extensionless specifier of one.
 for files in unresolved {
   let result = program.compile(files, .Emit)
   assert result.artifacts.is_empty() and result.diagnostics[0].category == .Unsupported, files["main.ts"]

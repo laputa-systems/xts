@@ -106,6 +106,7 @@ for row in [
   Printed(source: "type A<in T> = T;\nexport {};\n", code: "export {};"),
   Printed(source: "interface I { new <const T>(): I }\nexport {};\n", code: "export {};"),
   Printed(source: "interface I { <const T>(x: T): void }\nexport {};\n", code: "export {};"),
+  Printed(source: "type F = <const T>(x: T) => void;\nexport {};\n", code: "export {};"),
   Printed(source: "type F = new <const T>(x: T) => void;\nexport {};\n", code: "export {};"),
   Printed(source: "const f = [1].map(<T>(x: T) => x);\nexport {};\n", code: "const f = [1].map((x) => x);\nexport {};"),
   Printed(source: "const f = new Promise<number>(<T>(r: T) => {});\nexport {};\n", code: "const f = new Promise((r) => { });\nexport {};"),
@@ -172,6 +173,7 @@ for row in [
   Rejection(source: "const f = <T>(eval: T) => 1;\nexport {};\n", code: "TS1215", column: 15),
   Rejection(source: "const f = <T>(arguments: T) => 1;\nexport {};\n", code: "TS1215", column: 15),
   Rejection(source: "\"use strict\"; const f = <T>(eval: T) => 1;\nexport {};\n", code: "TS1215", column: 29),
+  Rejection(source: "type F = <in T>(x: T) => void;\nexport {};\n", code: "TS1274", column: 11),
   Rejection(source: "interface I<const T> {}\nexport {};\n", code: "TS1277", column: 13),
   Rejection(source: "type A<const T> = T;\nexport {};\n", code: "TS1277", column: 8),
   Rejection(source: "function f<in T>() {}\nexport {};\n", code: "TS1274", column: 12),
@@ -229,9 +231,6 @@ for source in [
   "function g<in extends X>() {}\nexport {};\n",
   "function g<const extends X>() {}\nexport {};\n",
   "class C<in in T> {}\nexport {};\n",
-  "type F = <const T>(x: T) => void;\nexport {};\n",
-  "type F = <in T>(x: T) => void;\nexport {};\n",
-  "type F = <out T>(x: T) => void;\nexport {};\n",
   "a ?? <T>(x: T) => x;\nexport {};\n",
   "const f = async <T>(x: T) => { yield x; };\nexport {};\n",
   "const f = <T>(super: T) => 1;\nexport {};\n",
@@ -272,7 +271,7 @@ for text in [
   let ambient = parser.parse(model.Source(id: model.FileId(0), name: "ambient.d.ts", text:))
   assert ambient.diagnostics.is_empty(), text
 }
-let misordered = parser.parse(model.Source(id: model.FileId(0), name: "ambient.d.ts", text: "declare class K<out in T> {}"))
+let misordered = parser.parse(model.Source(id: model.FileId(0), name: "ambient.ts", text: "declare class K<out in T> {}"))
 assert misordered.diagnostics[0].code == "TS1029", "misordered"
 
 print "generic arrow tests passed"

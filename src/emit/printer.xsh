@@ -300,25 +300,25 @@ pure decimal_integer(code: Str) -> Bool {
   return false when code == ""
   for index in range(code.byte_len()) {
     let byte = code.byte_at(index) ?? 0
-    return false unless (byte >= 48 and byte <= 57) or byte == 95
+    return false unless (byte >= 48 and byte <= 57) or (byte == 95 and index > 0)
   }
   true
+}
+
+pure call_leads(value: model.ValueExpression) -> Bool {
+  if let core = assertion_inner(value) { return false when core is .Construct(_, _) or optional_chain(core) }
+  new_needs_parentheses(value)
 }
 
 pure new_needs_parentheses(value: model.ValueExpression) -> Bool {
   if let core = assertion_inner(value) { return new_needs_parentheses(core) }
   return true when value is .Apply(_, _)
   if let .Construct(_, arguments) = value { return arguments == null }
-  if let .PropertyAccess(receiver, _) = value { return new_needs_parentheses(receiver) }
-  if let .Indexed(receiver, _) = value { return new_needs_parentheses(receiver) }
+  if let .PropertyAccess(receiver, _) = value { return call_leads(receiver) }
+  if let .Indexed(receiver, _) = value { return call_leads(receiver) }
   if let .NonNull(receiver) = value { return new_needs_parentheses(receiver) }
   if let .TaggedTemplate(tag, _, _) = value { return new_needs_parentheses(tag) }
   value is .ImportCall(_)
-}
-
-pure declaration_specifier(spec: Str) -> Bool {
-  let name = spec.split("/")[-1]
-  name.ends_with(".d.mts") or name.ends_with(".d.cts") or (name.ends_with(".ts") and ".d." in name)
 }
 
 pure tsx_specifier(spec: Str) -> Bool {
@@ -326,7 +326,7 @@ pure tsx_specifier(spec: Str) -> Bool {
 }
 
 pure source_extension_rewritten(spec: Str) -> Str {
-  return spec when !local_specifier(spec) or declaration_specifier(spec)
+  return spec when !local_specifier(spec) or model.declaration_file(spec)
   for pair in [[".mts", ".mjs"], [".cts", ".cjs"], [".ts", ".js"]] {
     return spec.byte_slice(0, spec.byte_len() - pair[0].byte_len()) + pair[1] when spec.ends_with(pair[0])
   }
@@ -690,6 +690,7 @@ pure operand_code(value: model.ValueExpression, operator: model.BinaryOperator, 
     }
     return Ok(if operator == .Exponent { code } else { "(" + code + ")" })
   }
+  if left_side and operator == .Exponent and erased(value) is .PrefixUpdate(_, _) { return Ok("(" + expression_code(value)? + ")") }
   expression_code(value)
 }
 
@@ -828,7 +829,7 @@ pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
       for property in properties {
         var text = property.key
         if let key = property.computed { text = "[" + expression_code(key)? + "]" }
-        if property.target != .NamePattern(text) { text += ": " + pattern_code(property.target)? }
+        if property.renamed or property.target != .NamePattern(text) { text += ": " + pattern_code(property.target)? }
         if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
         yield text
       }
@@ -906,6 +907,7 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
     label = "[" + expression_code(key)? + "]"
   }
   let prefix = decorator_code(element.decorators)? + (if element.static { "static " } else { "" })
+  return Ok("; ") when element.kind == .EmptyMember
   if let .StaticBlock(suite) = element.kind { return Ok("static " + block_code(suite)? + " ") }
   if let .AccessorField(initial) = element.kind {
     let head = prefix + "accessor " + label
@@ -925,7 +927,12 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
 
 pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str, Failure] {
   var code = decorator_code(declaration.decorators)? + (if declaration.default_export { "export default class" } else if declaration.exported { "export class" } else { "class" })
-  if name != "" { code += " " + name }
+  let members_decorated = ![element for element in declaration.elements if !element.decorators.is_empty()].is_empty()
+  if name != "" {
+    code += " " + name
+  } else if declaration.default_export and declaration.decorators.is_empty() and members_decorated {
+    code += " default_1"
+  }
   if let base = declaration.base { code += " extends " + expression_code(base)? }
   code += " { "
   for element in declaration.elements { code += element_code(element)? }
@@ -1062,7 +1069,7 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
     } else if let .ContinueTo(label) = statement {
       code += f"continue {label}; "
     } else if let .Labeled(label, labeled) = statement {
-      code += f"{label}: " + (if labeled.is_empty() { "; " } else { statements_code(labeled)? })
+      code += f"{label}: " + (if statements_code(labeled)? == "" { "; " } else { statements_code(labeled)? })
     } else {
       return Err(Unsupported)
     }
@@ -1109,25 +1116,9 @@ pure line_breaks(code: Str) -> Int {
   code.split("\n").len() + code.split("\u{2028}").len() + code.split("\u{2029}").len() - 3
 }
 
-pure word_at(text: Str, at: Int, word: List[Int]) -> Bool {
-  var offset = 0
-  for byte in word {
-    return false when text.byte_at(at + offset) != byte
-    offset += 1
-  }
-  true
-}
-
-## A file is a module when it has an import or an export statement, and otherwise a script.
+## A file is a module when it has an import or an export statement or is an .mts file, and otherwise a script.
 export pure has_module_syntax(file: model.Parsed) -> Bool {
-  let text = file.source.text
-  for stmt in file.statements {
-    if let .ClassDeclared(declaration) = stmt.kind { return true when declaration.exported }
-    let next = text.byte_at(stmt.span.start + 6) ?? -1
-    return true when word_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116]) and !identifier_byte(next)
-    return true when word_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116]) and !(stmt.kind is .ModuleStatement(_, _)) and !identifier_byte(next)
-  }
-  false
+  file.source.name.ends_with(".mts") or model.has_module_syntax(file.source.text, file.statements)
 }
 
 pure leads_with_strict(statements: List[model.Statement]) -> Result[Bool, Failure] {
@@ -1143,10 +1134,6 @@ pure leads_with_strict(statements: List[model.Statement]) -> Result[Bool, Failur
     }
   }
   Ok(false)
-}
-
-pure identifier_byte(byte: Int) -> Bool {
-  byte >= 128 or (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte in [36, 95]
 }
 
 pure type_names(statements: List[model.Statement]) -> List[Str] {
@@ -1177,7 +1164,7 @@ pure clause_kind(kind: model.Kind) -> Bool {
 }
 
 pure binding_text(stmt: model.Statement) -> Str {
-  if stmt.value != "" and stmt.value != stmt.name { f"{stmt.value} as {stmt.name}" } else { stmt.name }
+  if stmt.value != "" and (stmt.value != stmt.name or stmt.kind is .Import(_)) { f"{stmt.value} as {stmt.name}" } else { stmt.name }
 }
 
 pure named_list(names: List[Str], trailing: Bool) -> Str {
@@ -1229,7 +1216,8 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
     return Err(Unsupported) when [stmt for stmt in real if !(stmt.kind is .Import(_))] != []
     return Ok("")
   }
-  let live = [stmt for stmt in real if !uses.complete or stmt.name in uses.names]
+  let live = [stmt for stmt in real if (!uses.complete or stmt.name in uses.names) and (imports.get(stmt.name) ?? true)]
+  return Err(Unsupported) when [stmt for stmt in live if stmt.name in locals or f"inlined {stmt.name}" in imports] != []
   let names = [binding_text(stmt) for stmt in live if stmt.kind is .Import(_)]
   let namespaces = [stmt.name for stmt in live if stmt.kind == .NamespaceImport]
   let parts = collect {
@@ -1243,7 +1231,7 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
   Ok("import " + parts.join(", ") + target)
 }
 
-## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax. The imports map holds what the project proves about an imported name or, as "export " and the exported name, a re-export from another module: a value (true) is kept and a type (false) is dropped with its import. A name without a proof still fails a re-export of an import closed.
+## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax. The imports map holds what the project proves about an imported name or, as "export " and the exported name, a re-export from another module: a value (true) is kept and a type (false) is dropped with its import. A name without a proof still fails a re-export of an import closed. A key of "inlined " and a name marks an imported const enum, whose uses tsc replaces with values.
 export pure emit(file: model.Parsed, linked: Bool, imports: Map[Bool] = {}, rewrite: Bool = false) -> Result[Output, Failure] {
   let emitted = emit_lines(file, linked, imports, .Whole, Slots("", {}, rewrite))?
   Ok(Output(code: emitted.lines.join("\n"), mappings: emitted.segments.join(";")))
@@ -1270,24 +1258,26 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
   var mapped_line = 0
   var mapped_column = 0
   return Err(ParseErrors) when ! file.diagnostics.is_empty()
-  return Err(Unsupported) when file.escaped_names and !file.source.name.ends_with(".d.ts")
+  return Err(Unsupported) when file.escaped_names and !model.declaration_file(file.source.name)
   return Err(Unsupported) when [stmt for stmt in file.statements if stmt.kind == .AmbientGlobal] != [] and !has_module_syntax(file)
   var overload = null
   var module_seen = false
   let locals = value_names(file.statements)
   let shadowed = [stmt.name for stmt in file.statements if model.ambient_declaration(stmt.kind)]
-  let types = [name for name in type_names(file.statements) if name not in shadowed]
+  let imported = [stmt.name for stmt in file.statements if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport]
+  let types = [name for name in type_names(file.statements) if name not in shadowed and name not in imported]
   let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports)]
   let uses = function_references(live, linked)?
   return Err(Unsupported) when linked and uses.decided
   return Err(Unsupported) when "import.meta" in uses.names and !has_module_syntax(file)
   return Err(Unsupported) when hoist != .Whole and file.source.text.starts_with("#!")
-  if !linked and !file.source.name.ends_with(".d.ts") {
+  if !linked and !model.declaration_file(file.source.name) {
     if file.source.text.starts_with("#!") {
       lines += [file.source.text.split("\n")[0].replace("\r", with: "")]
       segments += ["AAAA"]
     }
     let script = !has_module_syntax(file)
+    return Err(Unsupported) when !script and file.source.name.ends_with(".cts")
     return Err(Unsupported) when script and "await" in file.source.text
     let leads = leads_with_strict(file.statements)?
     if script and !leads and hoist == .Whole {
@@ -1322,9 +1312,9 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
     }
     continue when stmt.kind is .Declare(_)
     continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_)
-    continue when stmt.kind is .AmbientInterface(_) and !file.source.name.ends_with(".d.ts")
-    continue when stmt.kind is .Ambient(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind == .AmbientGlobal or (stmt.kind is .AmbientNamespace(_) and !file.source.name.ends_with(".d.ts"))
-    continue when stmt.kind is .TypeAlias(_) and !file.source.name.ends_with(".d.ts")
+    continue when stmt.kind is .AmbientInterface(_) and !model.declaration_file(file.source.name)
+    continue when stmt.kind is .Ambient(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind == .AmbientGlobal or (stmt.kind is .AmbientNamespace(_) and !model.declaration_file(file.source.name))
+    continue when stmt.kind is .TypeAlias(_) and !model.declaration_file(file.source.name)
     let {name, value, specifier: spec, ..} = stmt
     var code = ""
     if clause_kind(stmt.kind) {
@@ -1377,7 +1367,7 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
       return Err(Unsupported) when linked
       code = "export " + setter_code(name, setter)
     } else if let .Invoke(argument) = stmt.kind {
-      return Err(Unsupported) when linked or file.source.name.ends_with(".d.ts")
+      return Err(Unsupported) when linked or model.declaration_file(file.source.name)
       code = invocation(name, argument)
     } else if let .ExportProcedure(statements) = stmt.kind {
       return Err(Unsupported) when linked
@@ -1414,7 +1404,9 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
       return Err(Unsupported)
     }
 
-    return Err(Unsupported) when hoist != .Whole and code.starts_with("@")
+    if let .ClassDeclared(declaration) = stmt.kind {
+      return Err(Unsupported) when hoist != .Whole and !declaration.decorators.is_empty()
+    }
     if hoist == .Member and !clause_kind(stmt.kind) {
       if code.starts_with("export default ") {
         return Err(Unsupported) when stmt.name == ""
@@ -1426,6 +1418,9 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
     guard let point = locations.locate(file.source.text, stmt.span, previous) else { return Err(InvalidSpan) }
     lines += [code]
     if code.starts_with("import ") or code.starts_with("export ") { module_seen = true }
+    if let .ClassDeclared(declaration) = stmt.kind {
+      if declaration.exported { module_seen = true }
+    }
     segments += ["AA" + vlq(point.line - mapped_line) + vlq(point.column - mapped_column)]
     previous = point
     mapped_line = point.line
@@ -1445,7 +1440,7 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
   }
 
   return Err(Unsupported) when overload != null
-  if hoist == .Whole and !linked and !file.source.name.ends_with(".d.ts") and !module_seen and has_module_syntax(file) {
+  if hoist == .Whole and !linked and !model.declaration_file(file.source.name) and !module_seen and has_module_syntax(file) {
     let text = file.source.text
     guard let point = locations.locate(text, model.Span(start: text.byte_len(), end: text.byte_len()), previous) else { return Err(InvalidSpan) }
     lines += ["export {};"]

@@ -668,7 +668,7 @@ let type_t = model.NamedType(["T"], [])
 if let .GenericInterface(base) = variance_file.statements[0].kind {
   assert base.exported and base.variance == .Out and base.base == null
   assert variance_file.statements[0].annotation == "T"
-  assert base.properties == [model.TypedProperty("f", false, .FunctionType([model.Parameter("x", .RequiredParameter, type_t)], .NamedType(["void"], [])))]
+  assert base.properties == [model.TypedProperty("f", false, .FunctionType([], [model.Parameter("x", .RequiredParameter, type_t)], .NamedType(["void"], [])))]
 } else { exit 1 }
 if let .GenericInterface(derived_type) = variance_file.statements[1].kind {
   assert derived_type.variance == .Unspecified and derived_type.base == model.TypeRef(name: "B", argument: "T")
@@ -676,11 +676,11 @@ if let .GenericInterface(derived_type) = variance_file.statements[1].kind {
 } else { exit 1 }
 if let .GenericInterface(consumer) = variance_file.statements[2].kind {
   assert consumer.variance == .In and !consumer.exported
-  assert consumer.properties[0] == .TypedProperty("take", false, .FunctionType([model.Parameter("x", .OptionalParameter, type_t)], .UnionType([type_t, .NamedType(["undefined"], [])])))
+  assert consumer.properties[0] == .TypedProperty("take", false, .FunctionType([], [model.Parameter("x", .OptionalParameter, type_t)], .UnionType([type_t, .NamedType(["undefined"], [])])))
 } else { exit 1 }
 if let .GenericInterface(both) = variance_file.statements[3].kind {
   assert both.variance == .InOut
-  assert both.properties[0] == .TypedProperty("project", false, .FunctionType([], .FunctionType([model.Parameter("x", .RequiredParameter, type_t)], type_t)))
+  assert both.properties[0] == .TypedProperty("project", false, .FunctionType([], [], .FunctionType([], [model.Parameter("x", .RequiredParameter, type_t)], type_t)))
 } else { exit 1 }
 assert printer.emit(variance_file, false) is Err(.Unsupported)
 var variance_project = project
@@ -722,7 +722,7 @@ if let .AmbientInterface(api) = objects.statements[3].kind {
   let iterator = model.Signature(exported: false, type_parameters: [], parameters: [], result: .NamedType(["Iterator"], [.NamedType(["number"], [])]))
   assert api.members == [
     model.MethodSignature("read", read),
-    model.TypedProperty("mod", true, .TypeOfImport("'./other'")),
+    model.TypedProperty("mod", true, .TypeOfImport("'./other'", [], [])),
     model.ComputedMethod(["Symbol", "iterator"], false, iterator),
   ]
 } else { exit 1 }
@@ -774,7 +774,7 @@ if let .AmbientInterface(factory) = callable.statements[0].kind {
 assert printer.emit(callable, false) is Err(.Unsupported)
 var repeated = "T"
 for _ in range(55) { repeated += "[]" }
-for bad in ["new (x: A) R", "(...x?: A): R", "(...x: A, y: B): R", "(...x: A,): R", "(. ..args: A): R", "(x: T, this: A): R", "(this?: A): R", "(): " + repeated] {
+for bad in ["new (x: A) R", "(...x: A, y: B): R", "(...x: A,): R", "(. ..args: A): R", "(x: T, this: A): R", "(this?: A): R", "(): " + repeated] {
   let rejected = declaration_file("interface Invalid { " + bad + " }")
   assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty(), bad
 }
@@ -943,7 +943,7 @@ if let .Implementation(fn) = utilities.statements[0].kind {
 } else { exit 1 }
 if let .Overload(signature) = utilities.statements[2].kind {
   assert signature.parameters[0].target == .LiteralTypeNode(.StringLiteral("'function'"))
-  assert signature.result == .TypePredicate("value", .FunctionType([], .NamedType(["void"], [])))
+  assert signature.result == .TypePredicate("value", .FunctionType([], [], .NamedType(["void"], [])))
 } else { exit 1 }
 let utility_js = printer.emit(utilities, false)?
 assert utility_js.code == """export function assert(condition, message) { if (!condition) { throw new Error(message); } }

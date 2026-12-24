@@ -242,8 +242,8 @@ for row in [
   Form(source: "q;\nexport {};\n", code: "q;\nexport {};"),
   Form(source: "{ using w = f(); }\nexport {};\n", code: "{ using w = f(); }\nexport {};"),
   Form(source: "@f @f.g(1) class A { @f x = 1; @f() m() { } @f static y = 1; @(f.x) get z() { return 1; } @f accessor w = 2; @f #p = 1; @f async *g() { } }\nexport {};\n", code: "@f @f.g(1) class A { @f x = 1; @f() m() { } @f static y = 1; @(f.x) get z() { return 1; } @f accessor w = 2; @f #p = 1; @f async *g() { } }\nexport {};"),
-  Form(source: "@f export class A { }\nexport {};\n", code: "@f export class A { }\nexport {};"),
-  Form(source: "@f export default class A { }\nexport {};\n", code: "@f export default class A { }\nexport {};"),
+  Form(source: "@f export class A { }\nexport {};\n", code: "@f export class A { }"),
+  Form(source: "@f export default class A { }\nexport {};\n", code: "@f export default class A { }"),
   Form(source: "function g2() { @f class L { } return L; }\nexport {};\n", code: "function g2() { @f class L { } return L; }\nexport {};"),
   Form(source: "@f\nclass A {\n @f\n m() { }\n}\nexport {};\n", code: "@f class A { @f m() { } }\nexport {};"),
   Form(source: "export * from \"q\";\nexport {};\n", code: "export * from \"q\";"),
@@ -447,6 +447,53 @@ for source in [
   } else {
     assert parsed.diagnostics[0].category == .Unsupported, source
   }
+}
+
+for row in [
+  Form(source: "class A { ; m() { }; x = 1; }\nexport {};", code: "class A { ; m() { } ; x = 1; }\nexport {};"),
+  Form(source: "class A { static { }; get a() { return 1; }; }\nexport {};", code: "class A { static { } ; get a() { return 1; } ; }\nexport {};"),
+  Form(source: "const v = { a: 1 }; const { a: a } = v;\nexport {};", code: "const v = { a: 1 };\nconst { a: a } = v;\nexport {};"),
+  Form(source: "type F = <T>(x: T) => x is T & string;\nexport {};", code: "export {};"),
+  Form(source: "type F = ({ a }: { a: any }, [b]: any[], ...c: any[]) => void;\nexport {};", code: "export {};"),
+  Form(source: "type F = (x: unknown) => asserts x is string;\nexport {};", code: "export {};"),
+  Form(source: "type T = typeof import(\"node:fs\").a.b;\nexport {};", code: "export {};"),
+  Form(source: "declare const o: any; new (o.a() as any).b();\nexport {};", code: "new (o.a().b)();\nexport {};"),
+  Form(source: "declare const o: any; new (new o() as any).b();\nexport {};", code: "new new o().b();\nexport {};"),
+  Form(source: "let x = 1; ++x ** 2;\nexport {};", code: "let x = 1;\n(++x) ** 2;\nexport {};"),
+  Form(source: "class A { #a = 1; m() { let b: typeof this.#a; } }\nexport {};", code: "class A { #a = 1; m() { let b; } }\nexport {};"),
+  Form(source: "class A { m() { return 1; } } class B extends A { m() { return class { [super.m()]() { } }; } }\nexport {};", code: "class A { m() { return 1; } }\nclass B extends A { m() { return class { [super.m()]() { } }; } }\nexport {};"),
+  Form(source: "function f(cb: (x: any) => x is string) { } f((x): x is string => true);\nexport {};", code: "function f(cb) { }\nf((x) => true);\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## The first error of each source is tsc's, at tsc's position.
+type Refusal = {source: Str, code: Str, start: Int}
+for row in [
+  Refusal(source: "{ continue; }\nexport {};", code: "TS1104", start: 2),
+  Refusal(source: "if (1) { break; }\nexport {};", code: "TS1105", start: 9),
+  Refusal(source: "a: { () => { break a; } }\nexport {};", code: "TS1107", start: 13),
+  Refusal(source: "while (1) { function f() { continue; } }\nexport {};", code: "TS1107", start: 27),
+  Refusal(source: "class A { constructor(); }\nexport {};", code: "TS2390", start: 10),
+  Refusal(source: "class A { const x = 1; }\nexport {};", code: "TS1248", start: 16),
+  Refusal(source: "class A { export x = 1; }\nexport {};", code: "TS1031", start: 10),
+  Refusal(source: "class A { in x = 1; }\nexport {};", code: "TS1274", start: 10),
+  Refusal(source: "class A { declare x = 1; }\nexport {};", code: "TS1039", start: 22),
+  Refusal(source: "class A { #a = 1; static #a = 2; }\nexport {};", code: "TS2804", start: 10),
+  Refusal(source: "let a, ;\nexport {};", code: "TS1009", start: 5),
+  Refusal(source: "interface A { } interface B { } class C implements A implements B { }\nexport {};", code: "TS1175", start: 53),
+  Refusal(source: "interface A { } interface B implements A { }\nexport {};", code: "TS1176", start: 28),
+  Refusal(source: "type F = (...x) => void;\nexport {};", code: "TS7019", start: 10),
+  Refusal(source: "class A extends null { constructor() { super(); } }\nexport {};", code: "TS17005", start: 39),
+  Refusal(source: "class A { } class B extends A { [(super(), \"a\")]() { } }\nexport {};", code: "TS2466", start: 34),
+  Refusal(source: "class A { m() { let arguments = 1; } }\nexport {};", code: "TS1210", start: 20),
+  Refusal(source: "let eval = 1;\nexport {};", code: "TS1215", start: 4),
+] {
+  let parsed = parse(row.source)
+  assert !parsed.diagnostics.is_empty(), row.source
+  assert parsed.diagnostics[0].code == row.code and parsed.diagnostics[0].span.start == row.start, row.source
 }
 
 print "form tests passed"

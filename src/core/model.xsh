@@ -64,12 +64,12 @@ export enum SignatureType {
   TypePredicate(Str, SignatureType),
   Assertion(Str, SignatureType?),
   NamedType(List[Str], List[SignatureType]),
-  FunctionType(List[Parameter], SignatureType),
+  FunctionType(List[TypeParameter], List[Parameter], SignatureType),
   ConstructorType(List[TypeParameter], List[Parameter], SignatureType, Bool),
   ParenthesizedType(SignatureType),
   ObjectType(TypeMembers),
   InferType(Str),
-  TypeOfImport(Str),
+  TypeOfImport(Str, List[Str], List[SignatureType]),
   TypeQuery(List[Str], List[SignatureType]),
   UniqueSymbol,
   KeyOf(SignatureType),
@@ -182,8 +182,8 @@ export enum BinaryOperator {
 ## A missing initializer denotes a shorthand property reading the same name. An empty name marks a spread element whose operand is the initializer. A shorthand in an assignment pattern may have a fallback. A name is the key's written spelling, quotes included, or empty when a computed key holds the expression.
 export type ObjectElement = {name: Str, initializer: ValueExpression?, computed: ValueExpression? = null, fallback: ValueExpression? = null}
 
-## A shorthand property binds the key itself; a rename binds the pattern after the colon. The key is its written spelling, quotes included, or empty when a computed key holds the expression.
-export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpression?, computed: ValueExpression? = null}
+## A shorthand property binds the key itself; a rename binds the pattern after the colon, which may repeat the key. The key is its written spelling, quotes included, or empty when a computed key holds the expression.
+export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpression?, computed: ValueExpression? = null, renamed: Bool = false}
 
 ## An elision has no target. A default applies when the source element is undefined.
 export type PatternElement = {target: Pattern?, fallback: ValueExpression?}
@@ -293,7 +293,7 @@ export pure bare(statements: List[FunctionStatement]) -> Suite {
 export enum ElementName { WrittenName(Str), ComputedName(ValueExpression) }
 
 ## A field keeps its optional initializer. A method, accessor or constructor shares the function body representation.
-export enum ElementKind { InitializedField(ValueExpression?), InstanceMethod(FunctionValue), GetAccessor(FunctionValue), SetAccessor(FunctionValue), ConstructorBody(FunctionValue), AccessorField(ValueExpression?), StaticBlock(Suite) }
+export enum ElementKind { InitializedField(ValueExpression?), InstanceMethod(FunctionValue), GetAccessor(FunctionValue), SetAccessor(FunctionValue), ConstructorBody(FunctionValue), AccessorField(ValueExpression?), StaticBlock(Suite), EmptyMember }
 
 ## Type annotations, modifiers other than static, and overload signatures are erased, so an element keeps only what JavaScript runs.
 export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = []}
@@ -444,6 +444,35 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
       }
     }
   }
+}
+
+## Whether a file name is a declaration file's, including one for another extension such as file.d.css.ts.
+export pure declaration_file(name: Str) -> Bool {
+  let base = name.split("/")[-1]
+  base.ends_with(".d.ts") or base.ends_with(".d.mts") or base.ends_with(".d.cts") or (base.ends_with(".ts") and ".d." in base)
+}
+
+pure identifier_byte(byte: Int) -> Bool {
+  byte >= 128 or (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte in [36, 95]
+}
+
+pure keyword_at(text: Str, at: Int, word: List[Int]) -> Bool {
+  var offset = 0
+  for byte in word {
+    return false when text.byte_at(at + offset) != byte
+    offset += 1
+  }
+  !identifier_byte(text.byte_at(at + offset) ?? -1)
+}
+
+## Whether any statement of a source is an import or an export.
+export pure has_module_syntax(text: Str, statements: List[Statement]) -> Bool {
+  for stmt in statements {
+    if let .ClassDeclared(declaration) = stmt.kind { return true when declaration.exported }
+    return true when keyword_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116])
+    return true when keyword_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116]) and !(stmt.kind is .ModuleStatement(_, _))
+  }
+  false
 }
 
 ## Names bound by a pattern in source order, including rest targets.

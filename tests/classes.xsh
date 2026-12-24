@@ -64,7 +64,7 @@ for row in [
   Print(source: "class A { m(a = 1, { b }: any, ...c: number[]) { } }", code: "\"use strict\";\nclass A { m(a = 1, { b }, ...c) { } }"),
   Print(source: "class A { static() { } get() { } set() { } async() { } readonly = 1; declare = 2; static static() { } }", code: "\"use strict\";\nclass A { static() { } get() { } set() { } async() { } readonly = 1; declare = 2; static static() { } }"),
   Print(source: "class A extends a.b { } class B extends (C) { } class D extends f() { }", code: "\"use strict\";\nclass A extends a.b { }\nclass B extends (C) { }\nclass D extends f() { }"),
-  Print(source: "class A { ;; x = 1;; }", code: "\"use strict\";\nclass A { x = 1; }"),
+  Print(source: "class A { ;; x = 1;; }", code: "\"use strict\";\nclass A { ; ; x = 1; ; }"),
   Print(source: "class A { get\n foo() { return 1 } }", code: "\"use strict\";\nclass A { get foo() { return 1; } }"),
   Print(source: "class A { set\n x(v) { } }", code: "\"use strict\";\nclass A { set x(v) { } }"),
   Print(source: "class A { static\n get\n x() { return 1 } }", code: "\"use strict\";\nclass A { static get x() { return 1; } }"),

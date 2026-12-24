@@ -467,6 +467,7 @@ assert required.statements[0].kind is .Interface(_)
 ## An untyped parameter, a member without a type and a method without a return type are implicit any, which tsc reports under strict.
 for row in [
   Rejection(source: "export interface A { m(x): void }", code: "TS7006", column: 24),
+  Rejection(source: "export interface A { m(...x): void }", code: "TS7019", column: 24),
   Rejection(source: "export interface A { a }", code: "TS7008", column: 22),
   Rejection(source: "export interface A { m() }", code: "TS7010", column: 22),
 ] {
@@ -499,7 +500,6 @@ for source in [
   "export interface A { 0.0000001: number }",
   "export interface A { 1.00000000000000001: number }",
   "export interface A { ['a']: number }",
-  "export interface A { m(...x): void }",
   "export interface A { get x() }",
   "export type T = { a: number; a: string };",
   "export type T = { -readonly [K in keyof B]: B[K] };",
