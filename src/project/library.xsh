@@ -43,10 +43,13 @@ export pure transpile(files: Map[Str], names: List[Str], scripts: Bool = false, 
     return unsupported(named[name].source.id, "A module is not a script") when scripts and printer.has_module_syntax(named[name])
     return unsupported(named[name].source.id, "A script is a module under moduleDetection force") when scripts and forced
   }
-  let project = exports.Project(sources: named)
+  emitted(exports.Project(sources: named), names, rewrite)
+}
+
+pure emitted(project: exports.Project, names: List[Str], rewrite: Bool) -> Outcome {
   let units: List[Emitted] = collect {
     for name in names {
-      let parsed = named[name]
+      let parsed = project.sources[name]
       let result = printer.emit(parsed, false, exports.proven_bindings(project, parsed), rewrite)
       return unsupported(parsed.source.id, "Unsupported emission") when result is Err(_)
       guard let output = result else { return unsupported(parsed.source.id, "Unsupported emission") }
@@ -57,40 +60,45 @@ export pure transpile(files: Map[Str], names: List[Str], scripts: Bool = false, 
 }
 
 ## base is the path from the directory the bundle is written to up to the project root, such as ./ or ../../, and is empty where the bundle is not written below the root: an import of a file outside the sources is written as base and the file's path from the root. A library entry that imports only packages is emitted alone as a module, with its package imports kept. One that imports or re-exports local modules, or any entry bundled as an iife, is linked with them into one bundle (see linking.link), and anything the linker cannot follow is Unsupported.
-export pure bundle(files: Map[Str], entry: Str, format: linking.Format, base: Str = "./") -> Outcome {
-  let parsed = parser.parse(model.Source(id: model.FileId(0), name: entry, text: files.get(entry) ?? ""))
-  let local = [stmt for stmt in parsed.statements if linking.relative(stmt.specifier)]
-  return transpile(files, [entry]) when local.is_empty() and format == .Esm
-  return unsupported(parsed.source.id, "Expected a TypeScript source inside the project") when !contained(entry) or !entry.ends_with(".ts") or entry.ends_with(".d.ts")
-  let linked = linking.link(files, entry, format, base)
+export pure bundle(project: exports.Project, entry: Str, format: linking.Format, base: Str = "./") -> Outcome {
+  return unsupported(model.FileId(0), "Expected a TypeScript source inside the project") when !contained(entry) or !entry.ends_with(".ts") or entry.ends_with(".d.ts") or entry not in project.sources
+  let parsed = project.sources[entry]
+  if format == .Esm and [stmt for stmt in parsed.statements if linking.relative(stmt.specifier)].is_empty() {
+    return failed(parsed.diagnostics) unless parsed.diagnostics.is_empty()
+    return unsupported(parsed.source.id, "A script is not a library module") unless printer.has_module_syntax(parsed)
+    return emitted(project, [entry], false)
+  }
+  let linked = linking.link(project, entry, format, base)
   return failed(linked.diagnostics) unless linked.diagnostics.is_empty()
   Outcome(diagnostics: [], units: [Emitted(name: entry.byte_slice(0, entry.byte_len() - 3), output: printer.Output(code: linked.code, mappings: ""))])
 }
 
-## The entry and every project source its relative specifiers name, read from root. A relative specifier that names an existing .js or .wasm file, such as a generated module, is listed with empty text as a file outside the sources. A specifier that names no readable file is left out for the linker to report.
-export proc reachable(root: Path, entry: Str) [fs, error] -> Result[Map[Str], Error] {
-  var files: Map[Str] = {}
+## The entry and every project source its relative specifiers name, read from root and parsed once. The entry has file slot 0. A relative specifier that names an existing .js or .wasm file, such as a generated module, is listed as a file outside the sources. A specifier that names no readable file is left out for the linker to report.
+export proc reachable(root: Path, entry: Str) [fs, error] -> Result[exports.Project, Error] {
+  var sources: Map[model.Parsed] = {}
+  var outside: Map[Str] = {}
   var pending = [entry]
   var cursor = 0
   while cursor < pending.len() {
     let name = pending[cursor]
     cursor += 1
-    continue when name in files or !contained(name)
+    continue when name in sources or !contained(name)
     let input = fp"{root}/{name}"
     continue unless input.exists() and !input.is_symlink() and input.is_file()
     let text = input.read_text()?
-    files[name] = text
-    for stmt in parser.parse(model.Source(id: model.FileId(0), name:, text:)).statements {
+    let parsed = parser.parse(model.Source(id: model.FileId(index: sources.len()), name:, text:))
+    sources[name] = parsed
+    for stmt in parsed.statements {
       let target = exports.path_of(name, stmt.specifier)
       pending += [target] unless target == ""
       let literal = exports.literal_of(name, stmt.specifier)
-      continue when literal == "" or !(literal.ends_with(".js") or literal.ends_with(".wasm")) or literal in files or !contained(literal)
+      continue when literal == "" or !(literal.ends_with(".js") or literal.ends_with(".wasm")) or literal in outside or !contained(literal)
       continue when target != "" and fp"{root}/{target}".exists()
       let beside = fp"{root}/{literal}"
-      files[literal] = "" when beside.exists() and !beside.is_symlink() and beside.is_file()
+      outside[literal] = "" when beside.exists() and !beside.is_symlink() and beside.is_file()
     }
   }
-  Ok(files)
+  Ok(exports.Project(sources:, outside:))
 }
 
 ## Write each emit to OUT/NAME.js and report how many files were written.

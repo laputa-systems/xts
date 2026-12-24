@@ -614,6 +614,35 @@ export pure scan(state: Cursor) -> Cursor {
   s
 }
 
+## The offset of the token after the current one, or the end of the text.
+export pure next_offset(state: Cursor) -> Int {
+  let text = state.source.text
+  var at = state.end
+  while at < text.byte_len() {
+    let byte = text.byte_at(at) ?? -1
+    if byte == 47 or byte >= 128 {
+      var gap = state
+      gap.end = at
+      return trivia(gap).end
+    }
+    break unless byte == 32 or (byte >= 9 and byte <= 13)
+    at += 1
+  }
+  at
+}
+
+## The first byte of the token after the current one, or -1 at the end of the text.
+export pure next_byte(state: Cursor) -> Int {
+  state.source.text.byte_at(next_offset(state)) ?? -1
+}
+
+## Whether a plain = follows, not ==, === or =>.
+export pure assignment_follows(state: Cursor) -> Bool {
+  let at = next_offset(state)
+  let text = state.source.text
+  text.byte_at(at) == 61 and (text.byte_at(at + 1) ?? -1) not in [61, 62]
+}
+
 ## Clear the diagnostic buffer after the caller consumes state.diagnostics.
 export pure drain(state: Cursor) -> Cursor {
   var s = state

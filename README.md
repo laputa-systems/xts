@@ -23,7 +23,7 @@ xsh src/xts.xsh -- check tests/multiple
 xsh src/xts.xsh -- bundle --check tests/multiple
 ```
 
-[tools.toml](tools.toml) locks the per-platform pair at 6c3cd5e9 and Buildlib at c92aedf9. The offline command verifies sizes and SHA-256 before use. The conformance profile runs the local suite, including negative controls. Performance runs small correctness probes only. Native sources, tests and benchmarks must pass `xsht lint --runless`. The Go reference and Bun runs are development-only.
+[tools.toml](tools.toml) locks the per-platform pair at be6de066 and Buildlib at c92aedf9. The offline command verifies sizes and SHA-256 before use. The conformance profile runs the local suite, including negative controls. Performance runs small correctness probes only. Native sources, tests and benchmarks must pass `xsht lint --runless`. The Go reference and Bun runs are development-only.
 
 The CLI accepts `check PROJECT`, `emit [--check] PROJECT` and `bundle [--check] PROJECT`. Ordinary emit and bundle skip checking. Checked failures publish no artifacts. Check and bundle start at main.ts, use the bundler/noLib tsconfig and probe sibling .ts files for extensionless and .js imports. Checking imported identity functions requires ambient.d.ts. Standalone checked scripts can declare their own inputs. Standalone emit reads the directory's non-declaration TypeScript files independently. Each emitted line is a JSON object with code, digest and serialized source map v3. Bundle writes linked JavaScript. Statement starts use UTF-16 columns.
 
@@ -56,7 +56,7 @@ This uses XSH’s default host build directory. Adjust `pair` if you override Ca
 
 ## Independent execution
 
-Use the macOS arm64 interim Bun release and the Microsoft 7.1.2 package pinned at 715a8bf8 in an isolated fixture environment. The reference profile verifies both executable digests, denies network access, supplies a print host, runs both artifacts and compares diagnostics with `bun check --no-script` and `tsc --noEmit`. Each oracle gets [minimal global declarations](tests/globals.d.ts) to satisfy its noLib prerequisites. XTS loads the ambient function declaration and models the two primitive types directly.
+Use the macOS arm64 interim Bun release and the Microsoft 7.1.2 package pinned at 715a8bf8 in an isolated fixture environment. The reference profile verifies both executable digests, denies network access, supplies a print host, runs both artifacts and compares diagnostics with `bun check --no-script` and `tsc --noEmit`. Each oracle gets [minimal global declarations](tests/globals.d.ts) to satisfy its noLib prerequisites. XTS loads the ambient function declaration and models the two primitive types directly. Run the profile from an ordinary shell or with a cleared environment (`env -i`): Bun prints diagnostics in another format when it detects a coding agent, and every comparison of its errors then fails.
 
 ```sh
 curl -fsSL https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.1.2.tgz -o .work/tmp/tsc.tgz

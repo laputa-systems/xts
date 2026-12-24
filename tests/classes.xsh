@@ -208,6 +208,8 @@ for form in [
   Unsupported(source: "class A { static { } }", construct: "static block", start: 10, end: 16),
   Unsupported(source: "class A { constructor(private x: number) { } }", construct: "parameter property", start: 22, end: 29),
   Unsupported(source: "class A { constructor(readonly x: number) { } }", construct: "parameter property", start: 22, end: 30),
+  Unsupported(source: "const f = (public {a}) => 1;", construct: "parameter property", start: 11, end: 17),
+  Unsupported(source: "const f = (readonly [a]) => 1;", construct: "parameter property", start: 11, end: 19),
   Unsupported(source: "class A { declare m() { } }", construct: "declare modifier on a method", start: 18, end: 19),
   Unsupported(source: "class A extends B, C { }", construct: "", start: 17, end: 18),
   Unsupported(source: "class A implements B extends C { }", construct: "", start: 21, end: 28),

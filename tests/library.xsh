@@ -20,24 +20,24 @@ assert [item.name for item in both.units] == ["src/index", "test/index_test"]
 assert both.units[0].output.code == "export default function mitt(all) { all = all || new Map(); }"
 assert both.units[1].output.code == "import mitt from '..';\nimport { spy } from 'sinon';\nconst a = spy();\nmitt(new Map());\na.calledOnce;"
 
-let bundled = library.bundle(files, "test/index_test.ts", .Esm)
+let bundled = library.bundle(linking.discover(files, "test/index_test.ts"), "test/index_test.ts", .Esm)
 assert bundled.diagnostics.is_empty() == false
 assert bundled.diagnostics[0].category == .Unsupported
-let alone = library.bundle(files, "src/index.ts", .Esm)
+let alone = library.bundle(linking.discover(files, "src/index.ts"), "src/index.ts", .Esm)
 assert alone.diagnostics.is_empty() and alone.units[0].output.code == both.units[0].output.code
-let linked = library.bundle(files, "src/local.ts", .Esm)
+let linked = library.bundle(linking.discover(files, "src/local.ts"), "src/local.ts", .Esm)
 assert linked.diagnostics[0].category == .Unsupported and linked.units == []
-let joined = library.bundle({"src/index.ts": "import { x } from './other';\nexport const y = x + 1;", "src/other.ts": "export const x = 1;"}, "src/index.ts", .Esm)
+let joined = library.bundle(linking.discover({"src/index.ts": "import { x } from './other';\nexport const y = x + 1;", "src/other.ts": "export const x = 1;"}, "src/index.ts"), "src/index.ts", .Esm)
 assert joined.diagnostics.is_empty() and joined.units.len() == 1
 assert joined.units[0].name == "src/index" and joined.units[0].output.code == "const x = 1;\nexport const y = x + 1;"
-let wrapped = library.bundle({"src/index.ts": "console.log(1);\nexport {};"}, "src/index.ts", .Iife)
+let wrapped = library.bundle(linking.discover({"src/index.ts": "console.log(1);\nexport {};"}, "src/index.ts"), "src/index.ts", .Iife)
 assert wrapped.diagnostics.is_empty() and wrapped.units[0].name == "src/index" and wrapped.units[0].output.code == "(() => {\nconsole.log(1);\n})();"
-let outside = library.bundle({"index.d.ts": "import { x } from './other';\nexport const y = x;", "other.ts": "export const x = 1;"}, "index.d.ts", .Esm)
+let outside = library.bundle(linking.discover({"index.d.ts": "import { x } from './other';\nexport const y = x;", "other.ts": "export const x = 1;"}, "index.d.ts"), "index.d.ts", .Esm)
 assert outside.units == [] and outside.diagnostics[0].category == .Unsupported
 
 let broken = library.transpile(files, ["src/index.ts", "src/broken.ts"])
 assert broken.units == [] and broken.diagnostics[0].category == .Syntax
-let script = library.bundle(files, "src/script.ts", .Esm)
+let script = library.bundle(linking.discover(files, "src/script.ts"), "src/script.ts", .Esm)
 assert script.units == [] and script.diagnostics[0].category == .Unsupported
 assert library.transpile(files, ["src/script.ts"]).diagnostics[0].category == .Unsupported
 for name in ["src/importer.ts", "src/imported.ts"] {
@@ -52,7 +52,7 @@ let modular = library.transpile(files, ["src/index.ts"], true)
 assert modular.units == [] and modular.diagnostics[0].message == "A module is not a script"
 let mixed = library.transpile(files, ["src/script.ts", "src/index.ts"], true)
 assert mixed.units == [] and mixed.diagnostics[0].category == .Unsupported
-assert library.bundle(files, "src/script.ts", .Esm).units == []
+assert library.bundle(linking.discover(files, "src/script.ts"), "src/script.ts", .Esm).units == []
 
 ## Specifiers are kept as written, as tsc does, unless rewriteRelativeImportExtensions is mirrored: then a relative one that names a TypeScript source is written as its emit, a declaration file is untouched, and .tsx is Unsupported because jsx decides its emit.
 const specifier_source = "import './a.ts';\nimport '../b.ts';\nimport './c.mts';\nimport './d.cts';\nimport './f.d.ts';\nimport './g.d.mts';\nimport './h.d.cts';\nimport './i.d.css.ts';\nimport './j';\nimport '../k';\nimport 'pkg/l.ts';"
@@ -78,7 +78,7 @@ for source in ["import './e.tsx';", "export * from './e.tsx';"] {
 let forced_script = library.transpile(files, ["src/script.ts"], true, forced: true)
 assert forced_script.units == [] and forced_script.diagnostics[0].message == "A script is a module under moduleDetection force"
 for name in ["src/importer.ts", "src/imported.ts"] {
-  assert library.bundle(files, name, .Esm).units == [] and library.bundle(files, name, .Esm).diagnostics[0].category == .Unsupported, name
+  assert library.bundle(linking.discover(files, name), name, .Esm).units == [] and library.bundle(linking.discover(files, name), name, .Esm).diagnostics[0].category == .Unsupported, name
 }
 for name in ["../escape.ts", "/etc/x.ts", "src/../src/index.ts", "./src/index.ts", "src\\index.ts", ""] {
   assert library.contained(name) == false, name
@@ -112,8 +112,11 @@ fp"{generated_root}/src/build/glue.js".write("export const w = 1;\n")
 fp"{generated_root}/src/build/m.wasm".write("\n")
 fp"{generated_root}/src/build/d.json".write("{}\n")
 let reached = library.reachable(generated_root, "src/index.ts")?
-assert "src/build/glue.js" in reached and "src/build/m.wasm" in reached and "src/sib.ts" in reached
-assert "src/sib.js" not in reached
+assert reached.outside.keys() == ["src/build/glue.js", "src/build/m.wasm"]
+assert reached.sources.keys() == ["src/index.ts", "src/sib.ts"]
+assert reached.sources["src/index.ts"].source.id == model.FileId(0)
+let absent = library.bundle(library.reachable(generated_root, "src/absent.ts")?, "src/absent.ts", .Iife)
+assert absent.units == [] and absent.diagnostics[0].message == "Expected a TypeScript source inside the project"
 let kept = library.bundle(reached, "src/index.ts", .Esm)
 assert kept.diagnostics.is_empty()
 assert kept.units[0].output.code == "import { w } from './src/build/glue.js';\nimport m from './src/build/m.wasm';\nconst s = 1;\nexport const z = [w, m, s];"

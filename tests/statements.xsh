@@ -78,13 +78,20 @@ for row in [
   Row(source: "function f() { const C = class { }; return C; }\nexport {};\n", code: "function f() { const C = class { }; return C; }\nexport {};"),
   Row(source: "function f() { let a = 1, b = 2; { const c = 3; } return a + b; }\nexport {};\n", code: "function f() { let a = 1, b = 2; { const c = 3; } return a + b; }\nexport {};"),
   Row(source: "export function f<T>(x: T): T { return\nx; }", code: "export function f(x) { return; x; }"),
+  Row(source: "x => x;\nexport {};\n", code: "x => x;\nexport {};"),
+  Row(source: "function f() { x => x }\nexport {};\n", code: "function f() { x => x; }\nexport {};"),
+  Row(source: "a == b;\na === b;\nexport {};\n", code: "a == b;\na === b;\nexport {};"),
+  Row(source: "a // c\n  = 1;\na /* c */ = 2;\nexport {};\n", code: "a = 1;\na = 2;\nexport {};"),
+  Row(source: "function g() { eval.x = 1; }\nexport {};\n", code: "function g() { eval.x = 1; }\nexport {};"),
+  Row(source: "a.x = [];\na.x = 0x10;\nthis.y = true;\nexport {};\n", code: "a.x = [];\na.x = 0x10;\nthis.y = true;\nexport {};"),
+  Row(source: "const y = (a /* c */ , b) => ((a)) ? (b) : c => d;\nexport {};\n", code: "const y = (a, b) => ((a)) ? (b) : c => d;\nexport {};"),
 ] {
   assert parse(row.source).diagnostics.is_empty(), row.source
   assert emitted(row.source) == row.code, row.source
 }
 
-## Forms the statement parser still rejects stay rejected: a statement-level comma, `satisfies`, `import.meta`, `import()` and an unparenthesised single-parameter arrow.
-for source in ["a, b;", "a satisfies T;", "import.meta;", "x => x;", "import('m');"] {
+## Forms the statement parser still rejects stay rejected: a statement-level comma, `satisfies`, `import.meta` and `import()`.
+for source in ["a, b;", "a satisfies T;", "import.meta;", "import('m');"] {
   assert parse(source).diagnostics.is_empty() == false or emitted(source) == "emit error", source
 }
 ## Parentheses tsc removes around an assertion differently, and an identifier escape tsc keeps, fail closed at emit.
