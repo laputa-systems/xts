@@ -12,7 +12,9 @@ export enum Kind { Word, Integer, Numeric, Quoted, TemplateHead, TemplateMiddle,
 ## Saving this value marks the cursor. Restoring it rewinds diagnostics, directives and deferred
 ## diagnostics too. Deferred diagnostics are checker grammar errors that surface only when the
 ## parse finds no syntax error. The function depth counts enclosing non-arrow function bodies and the loop depth the enclosing loops in the current function.
-## The async context is 0 where await is not a keyword, 1 in an async function body, 2 in its parameters and 3 at the top level of a module statement.
+## The async context is 0 where await is not a keyword, 1 in an async function body, 2 in its parameters, 3 at the top level of a module statement and 4 in a class static block.
+## The yield context is 1 in a generator's body, 2 in its parameters and 0 elsewhere.
+## The class depth counts enclosing class bodies, and the private uses are the names read in them that no closed class declares.
 ## Module await is set once an await expression or for await loop is parsed at the top level of a module statement.
 ## Template breaks collect the offsets that start a line inside value templates.
 export type Cursor = {
@@ -28,6 +30,10 @@ export type Cursor = {
   deferred: List[model.Diagnostic],
   function_depth: Int,
   async_context: Int,
+  yield_context: Int,
+  static_block: Bool,
+  class_depth: Int,
+  private_uses: List[Str],
   module_level: Bool,
   loop_depth: Int,
   labels: List[Str],
@@ -652,7 +658,7 @@ export pure drain(state: Cursor) -> Cursor {
 
 ## Return the first significant token or EOF.
 export pure first(source: model.Source) -> Cursor {
-  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, async_context: 0, module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], escaped_names: false, module_await: false))
+  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, async_context: 0, yield_context: 0, static_block: false, class_depth: 0, private_uses: [], module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], escaped_names: false, module_await: false))
 }
 
 ## In expression context a single type closer may begin a shift or comparison.

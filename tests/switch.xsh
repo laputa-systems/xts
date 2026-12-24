@@ -115,13 +115,6 @@ assert first_error(shell("switch a { }")).message == "'(' expected."
 let duplicate_then_syntax = first_error(shell("switch (a) { default: f(); default: f() } return ("))
 assert duplicate_then_syntax.category != .Semantic
 
-## A comma in the head or a label is valid TypeScript that XTS does not parse yet, so it is rejected at the comma.
-for row in [Rejection(source: "switch (a, b) { }", code: "unsupported", column: 10), Rejection(source: "switch (a) { case 1, 2: }", code: "unsupported", column: 20)] {
-  let failure = first_error(shell(row.source))
-  assert failure.category == .Unsupported and failure.message == "Unsupported syntax", row.source
-  assert failure.span.start == prefix.byte_len() + row.column - 1, row.source
-}
-
 ## The case block is one lexical scope and var declarations hoist through it, as in a function body.
 for source in [
   "switch (a) { case 1: let x = 1; case 2: let x = 2 }",

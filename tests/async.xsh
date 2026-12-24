@@ -105,15 +105,10 @@ for row in [
   assert parse(row.source).statements.is_empty() and emitted(row.source) == "emit error", row.source
 }
 
-## Async generators, `export default async function`, and `await` or `async` used as names stay Unsupported.
+## `await` used as a name stays Unsupported.
 for source in [
-  "export async function* f() {}",
-  "export default async function f() {}",
-  "export class C { async *g() {} }",
-  "export const o = { async *g() {} };",
   "async function f(await: number) {}\nexport { f };",
   "const await = 1;\nexport {};",
-  "export const f = async function* () {};",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source

@@ -12,7 +12,6 @@ let unresolved: List[Map[Str]] = [
   {"main.ts": "import {a} from \"./Missing.ts\";\nexport {a};"},
   {"main.ts": "import {a} from \"./A.ts\";\nexport {a};", "A.ts": "import {a as b} from \"./B.ts\";\nexport {b as a};", "B.ts": "import {a as b} from \"./A.ts\";\nexport {b as a};"},
   {"main.ts": "import * as ns from \"./M.ts\";\nexport {ns};", "M.ts": "export const a = 1;"},
-  {"main.ts": "import {a} from \"./M.ts\";\nexport {a};", "M.ts": "export enum a { X }"},
   {"main.ts": "import {a} from \"./M.ts\";\nexport {a};", "M.ts": "export const b = 1;"},
   {"main.ts": "import {a} from \"./R.ts\";\nexport {a};", "R.ts": "export * from \"./Missing.ts\";"},
   {"main.ts": "declare const Q: number;\ninterface Q {}\nexport { Q };"},
@@ -94,6 +93,7 @@ for row in [
   Case({"main.ts": "export { I } from \"./M.ts\";", "M.ts": shapes}, "export {};"),
   Case({"main.ts": "export { I as J, v } from \"./M.ts\";", "M.ts": shapes}, "export { v } from \"./M.ts\";"),
   Case({"main.ts": "export { v } from \"./M.ts\";", "M.ts": shapes}, "export { v } from \"./M.ts\";"),
+  Case({"main.ts": "import { a } from \"./M.ts\";\nexport { a };", "M.ts": "export enum a { X }"}, "import { a } from \"./M.ts\";\nexport { a };"),
   Case({"main.ts": "export { default } from \"./M.ts\";", "M.ts": shapes}, "export { default } from \"./M.ts\";"),
   Case({"main.ts": "export { default } from \"./M.ts\";", "M.ts": "export default interface Z {}"}, "export {};"),
   Case({"main.ts": "export { default as Z } from \"./M.ts\";\nexport const k = 1;", "M.ts": "export default interface Z {}"}, "export const k = 1;"),
@@ -136,7 +136,7 @@ assert program.compile(suffixed, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(bare, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(outside, .Emit).diagnostics[0].category == .Unsupported
 
-## A name the sources do not decide fails closed: an unresolved module, a cycle, a namespace import, an enum, a name no source exports, an `export *` in a module that cannot be followed, an ambient declaration that a type of the same name merges with (in the file or in the module it re-exports from), and a re-export from a module that is missing, is a directory index or a declaration file, or is reached by an extensionless specifier of one.
+## A name the sources do not decide fails closed: an unresolved module, a cycle, a namespace import, a name no source exports, an `export *` in a module that cannot be followed, an ambient declaration that a type of the same name merges with (in the file or in the module it re-exports from), and a re-export from a module that is missing, is a directory index or a declaration file, or is reached by an extensionless specifier of one.
 for files in unresolved {
   let result = program.compile(files, .Emit)
   assert result.artifacts.is_empty() and result.diagnostics[0].category == .Unsupported, files["main.ts"]

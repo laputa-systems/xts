@@ -27,7 +27,7 @@ pure value_name(stmt: model.Statement, name: Str) -> Bool {
   }
   return stmt.name == name when stmt.kind is .Constant(_) or stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportMemberCall(_, _) or stmt.kind is .ExportConstruction(_, _)
   return stmt.name == name when stmt.kind is .ExportLet(_) or stmt.kind is .ArrowLet(_) or stmt.kind is .ClassDeclared(_) or stmt.kind is .Implementation(_) or stmt.kind is .ExportFunction(_, _)
-  return stmt.name == name when stmt.kind is .ExportSetter(_) or stmt.kind is .ExportProcedure(_) or stmt.kind == .Identity
+  return stmt.name == name when stmt.kind is .ExportSetter(_) or stmt.kind is .ExportProcedure(_) or stmt.kind is .DefaultFunction(_) or stmt.kind == .Identity
   false
 }
 
@@ -111,6 +111,7 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
     return if name == "default" { .Value } else { .Absent } when implementation.default_export
     return if stmt.name == name { .Value } else { .Absent }
   }
+  return if name == "default" { .Value } else { .Absent } when kind is .DefaultFunction(_)
   if let .ModuleStatement(exported, _) = kind {
     return if exported and value_name(stmt, name) { .Value } else { .Absent }
   }

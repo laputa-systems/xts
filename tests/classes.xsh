@@ -198,18 +198,6 @@ assert first_error("class A extends B { constructor() { } } class Z { ) }").code
 ## Constructs XTS does not parse yet stop at the construct, even where tsc accepts them.
 type Unsupported = {source: Str, construct: Str, start: Int, end: Int}
 for form in [
-  Unsupported(source: "class A { #x = 1 }", construct: "private name", start: 10, end: 11),
-  Unsupported(source: "class A { m() { return this.#x } }", construct: "", start: 28, end: 29),
-  Unsupported(source: "class A { async *g() { } }", construct: "generator method", start: 16, end: 17),
-  Unsupported(source: "class A { *g() { } }", construct: "generator method", start: 10, end: 11),
-  Unsupported(source: "abstract class A { }", construct: "", start: 0, end: 8),
-  Unsupported(source: "class A { abstract m(): void }", construct: "abstract class member", start: 10, end: 18),
-  Unsupported(source: "class A { accessor x = 1 }", construct: "accessor field", start: 10, end: 18),
-  Unsupported(source: "class A { static { } }", construct: "static block", start: 10, end: 16),
-  Unsupported(source: "class A { constructor(private x: number) { } }", construct: "parameter property", start: 22, end: 29),
-  Unsupported(source: "class A { constructor(readonly x: number) { } }", construct: "parameter property", start: 22, end: 30),
-  Unsupported(source: "const f = (public {a}) => 1;", construct: "parameter property", start: 11, end: 17),
-  Unsupported(source: "const f = (readonly [a]) => 1;", construct: "parameter property", start: 11, end: 19),
   Unsupported(source: "class A { declare m() { } }", construct: "declare modifier on a method", start: 18, end: 19),
   Unsupported(source: "class A extends B, C { }", construct: "", start: 17, end: 18),
   Unsupported(source: "class A implements B extends C { }", construct: "", start: 21, end: 28),

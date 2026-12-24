@@ -106,15 +106,13 @@ if let .Implementation(host) = methods.statements[0].kind {
 assert emitted(shell("return { m<T extends object, U = T>(x: T, y?: U): U { return y }, n() {}, o(this: Host, a = 1, ...r: any[]) { return r } }")) == "export default function host() { return { m(x, y) { return y; }, n() { }, o(a = 1, ...r) { return r; } }; }"
 assert emitted(shell("return { on: (e: string) => e, off: function (e) { return e }, run() { return this } }")) == "export default function host() { return { on: (e) => e, off: function(e) { return e; }, run() { return this; } }; }"
 for rejected in [
-  "return { async *g() {} }", "return { *g() {} }",
   "return { m<T>(x: T) }", "return { m(x, y }",
 ] {
   let failure = parse(shell(rejected))
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, rejected
   assert failure.diagnostics[0].category == .Unsupported and failure.diagnostics[0].code == "unsupported", rejected
 }
-assert first_error(shell("return { async *g() {} }")).span == model.Span(start: 48, end: 49)
-assert first_error(shell("return { *g() {} }")).span == model.Span(start: 42, end: 43)
+assert emitted(shell("return { *g() {} }")) == "export default function host() { return { *g() { } }; }"
 assert emitted(shell("return { 'quoted'() {} }")) == "export default function host() { return { 'quoted'() { } }; }"
 assert emitted(shell("return { [key]() {} }")) == "export default function host() { return { [key]() { } }; }"
 let duplicate = first_error(shell("return { m(x, x) {} }"))
@@ -143,15 +141,12 @@ let shadowed = emitted("import { pick, other } from './lib'; export function hos
 assert shadowed == "import { other } from './lib.js';\nexport function host() { function pick() { return 1; } return other(pick()); }"
 assert emitted(shell("function outer() { function inner() { return 1 } return inner } return outer")) == "export default function host() { function outer() { function inner() { return 1; } return inner; } return outer; }"
 assert emitted(shell("return twice(2); function twice(n: number) { return n }")) == "export default function host() { return twice(2); function twice(n) { return n; } }"
-for rejected in ["function* g() {}", "async function* g() {}", "function () {}", "function g()"] {
+for rejected in ["function () {}", "function g()"] {
   let failure = parse(shell(rejected))
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, rejected
 }
-let generator = first_error(shell("function* g() {}"))
-assert generator.category == .Unsupported and generator.message == "Unsupported syntax: generator function" and generator.span == model.Span(start: 41, end: 42)
-for generated in ["return function* () {}", "return function* named() {}", "function* g() {} return g"] {
-  let failure = first_error(shell(generated))
-  assert failure.category == .Unsupported and failure.message == "Unsupported syntax: generator function", generated
+for generated in ["return function*() { }", "return function* named() { }", "function* g() { } return g"] {
+  assert generated in emitted(shell(generated)), generated
 }
 let redeclared = first_error(shell("let g = 1; function g() {}"))
 assert redeclared.category == .Unsupported and redeclared.code == "unsupported" and redeclared.message == "Unsupported syntax: redeclaration of 'g'"
@@ -202,7 +197,7 @@ assert emitted(shell("let [first, ,] = list, other: number = 1")) == "export def
 assert emitted(shell("return items.map(([, r]) => r)")) == "export default function host() { return items.map(([, r]) => r); }"
 assert emitted(shell("return (({ id, tags: [head] }: Row, ...others) => id)")) == "export default function host() { return (({ id, tags: [head] }, ...others) => id); }"
 assert emitted(shell("return { move({ x, y }: Point = origin, [a, b]: Pair) { return x } }")) == "export default function host() { return { move({ x, y } = origin, [a, b]) { return x; } }; }"
-assert first_error(shell("const { [key]: z } = o")).category == .Unsupported
+assert emitted(shell("const { [key]: z } = o")) == "export default function host() { const { [key]: z } = o; }"
 let scoped_import = emitted("import { a, b, c } from './lib'; export function host(o: any) { const { b } = o; let [c, d = a] = o; return b }")
 assert scoped_import == "import { a } from './lib.js';\nexport function host(o) { const { b } = o; let [c, d = a] = o; return b; }"
 let parameter_shadow = emitted("import { id } from './lib'; export function host(o: any) { return o.map(([id]) => id) }")

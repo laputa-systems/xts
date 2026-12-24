@@ -503,7 +503,6 @@ for source in [
   "export interface A { get x() }",
   "export type T = { a: number; a: string };",
   "export type T = { -readonly [K in keyof B]: B[K] };",
-  "export type T = { a: abstract new () => A };",
   "export interface A extends {} {}",
 ] {
   assert first_error(source).category == .Unsupported, source

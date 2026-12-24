@@ -90,10 +90,9 @@ for row in [
   assert emitted(row.source) == row.code, row.source
 }
 
-## Forms the statement parser still rejects stay rejected: a statement-level comma, `satisfies`, `import.meta` and `import()`.
-for source in ["a, b;", "a satisfies T;", "import.meta;", "import('m');"] {
-  assert parse(source).diagnostics.is_empty() == false or emitted(source) == "emit error", source
-}
+## import.meta alone makes a file a module in tsc, which the statement syntax does not show, so a file with no import or export fails closed.
+assert emitted("import.meta;") == "emit error"
+
 ## Parentheses tsc removes around an assertion differently, and an identifier escape tsc keeps, fail closed at emit.
 for source in ["(function () {} as any) || a;\nexport {};\n", "(function () {} as any)();\nexport {};\n", "x = (function () {} as any).x;\nexport {};\n", "(function () {} as any) + 1;\nexport {};\n", "\\u0061;\nexport {};\n", "var \\u0061 = 1;\nexport {};\n", "x.\\u0061;\nexport {};\n"] {
   assert emitted(source) == "emit error", source

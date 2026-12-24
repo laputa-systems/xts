@@ -140,10 +140,9 @@ assert first_error(shell("a?.b++")).message == "The operand of an increment or d
 assert first_error(shell("return new a?.b()")).message == "Invalid optional chain from new expression. Did you mean to call 'a()'?"
 assert first_error(shell("a?.b = 1; return (")).category != .Semantic
 
-## A non-null assertion or a parenthesis ends the chain, so a template after it is a tag XTS does not parse, not TS1358.
+## A non-null assertion or a parenthesis ends the chain, so a template after it is a tag, not TS1358.
 for source in ["return a?.b!`x`", "return a?.b!!`x`", "return (a?.b)`x`"] {
-  let failure = first_error(shell(source))
-  assert failure.category == .Unsupported and failure.code == "unsupported", source
+  assert parse(shell(source)).diagnostics.is_empty(), source
 }
 
 print "optional chain tests passed"

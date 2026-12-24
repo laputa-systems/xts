@@ -132,7 +132,7 @@ for row in [
   assert emitted(row.source) == "emit error", row.source
 }
 
-## Forms this slice cannot decide stay Unsupported: untyped, destructured and multiple declarators, initializers, `assert` clauses, attribute values that are not plain strings, attribute lists that span lines or hold a comment (tsc keeps their layout and comments), dynamic `import()`, and every redeclaration of an erased name.
+## Forms this slice cannot decide stay Unsupported: untyped and destructured declarators, initializers, `assert` clauses, attribute values that are not plain strings, attribute lists that span lines or hold a comment (tsc keeps their layout and comments), and every redeclaration of an erased name.
 for source in [
   "import d from \"./a.json\" with {\n  type: \"json\",\n};\nexport const x = d;\n",
   "import d from \"./a.json\" with { type: \"json\",\nb: \"c\" };\nexport const x = d;\n",
@@ -146,7 +146,6 @@ for source in [
   "import data from \"./a.json\" with { type: 1 };\nexport const x = data;\n",
   "import data from \"./a.json\" with { type: \"json\" + \"\" };\nexport const x = data;\n",
   "import data from \"./a.json\" with { type: `json` };\nexport const x = data;\n",
-  "import(\"./a.json\", { with: { type: \"json\" } });\nexport {};\n",
   "declare global { interface }\nexport {};\n",
   "declare global { var a: number;\nexport {};\n",
   "declare const x: number = 1;\nexport {};\n",
@@ -158,19 +157,13 @@ for source in [
   "export default declare const x: number;\n",
   "declare using x: number;\nexport {};\n",
   "declare global { global { } }\nexport {};\n",
-  "declare global { class C {} }\nexport {};\n",
-  "declare global { namespace N {} }\nexport {};\n",
-  "declare global { export const a: number; }\nexport {};\n",
   "declare global { declare var a: number; }\nexport {};\n",
-  "declare global { let x: number, y: string; }\nexport {};\n",
   "declare global { interface I { a: number } export {} }\nexport {};\n",
   "declare\nglobal { var a: number; }\nexport {};\n",
   "declare let x;\nexport {};\n",
   "declare var a, b;\nexport {};\n",
-  "declare let x: number, y: string;\nexport {};\n",
   "declare const [a]: number[];\nexport {};\n",
   "declare const x = 1;\nexport {};\n",
-  "declare global { var a: number; };\nexport {};\n",
   "declare let x: number;\nlet x = 1;\nexport { x };\n",
   "declare let x: number;\nexport let x = 1;\n",
   "declare const x: number;\nexport const x = 1;\n",

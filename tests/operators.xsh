@@ -215,7 +215,6 @@ for form in [
   Unsupported(source: "return a ?? b || c", construct: "mixed ?? with || or &&", start: 47, end: 49),
   Unsupported(source: "return a || b ?? c", construct: "mixed ?? with || or &&", start: 47, end: 49),
   Unsupported(source: "return a ?? b && c", construct: "mixed ?? with || or &&", start: 42, end: 44),
-  Unsupported(source: "for ([a] of o) { }", construct: "for head target", start: 42, end: 44),
 ] {
   let failure = first_error(shell(form.source))
   assert failure.category == .Unsupported and failure.message == f"Unsupported syntax: {form.construct}", form.source
@@ -224,7 +223,6 @@ for form in [
 
 ## Heads that tsc reports as TS1188, TS1189 or TS2483 are rejected at the first token the grammar cannot place.
 for form in [
-  Unsupported(source: "for (const x of o, a) { }", construct: "", start: 50, end: 51),
   Unsupported(source: "for (let x, y of o) { }", construct: "", start: 43, end: 44),
   Unsupported(source: "for (var x = 1 in o) { }", construct: "", start: 44, end: 45),
   Unsupported(source: "for (let i: number of o) { }", construct: "", start: 43, end: 44),

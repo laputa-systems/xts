@@ -110,7 +110,6 @@ for row in [
 
 ## tsc prints a prefixed bigint as a lowercase decimal value that XTS does not compute, so emit fails closed.
 for source in [
-  "return 0x1Fn;",
   "return 0b1n;",
   "return 0o7n;",
 ] {

@@ -1,0 +1,5 @@
+enum [[0,"Mid",6,8,"level-x",9,"a",5],{"0":"Low","5":"Mid","6":"High","8":"Mask","Low":0,"Mid":5,"High":6,"Mask":8,"Name":"level-x"}]
+point [{"origin":"grid","x":4,"y":2},6,"grid"]
+widget ["<6>",9]
+scoped "different"
+log ["method method render","getter getter area","field field size","class class Widget","base grid","point 4 2 undefined","body","close second","close first","object","close slow"]

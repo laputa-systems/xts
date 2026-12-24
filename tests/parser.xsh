@@ -111,7 +111,7 @@ if let .Implementation(fn) = precedence_example.statements[0].kind {
 let grouped = parse("import { sink, Item, fallback } from './lib'; let call = (item: Item) => { if ((item || fallback) && !item.done) { sink.use(item.data.key) } }")
 assert printer.emit(grouped, false)?.code == """import { sink, fallback } from './lib.js';
 let call = (item) => { if ((item || fallback) && !item.done) { sink.use(item.data.key); } };"""
-for bad_test in ["a & & b", "a |/**/| b", "a ! = b", "a = == b", "a &&", "a || (b", "a.", "a?.", "!"] {
+for bad_test in ["a & & b", "a |/**/| b", "a = == b", "a &&", "a || (b", "a.", "a?.", "!"] {
   let failure = parse("let check = (a: any, b: any) => { if (" + bad_test + ") { a.run(b) } }")
   assert failure.statements.is_empty() and !failure.diagnostics.is_empty(), bad_test
 }
@@ -520,7 +520,7 @@ if let .AmbientClass(widget) = hierarchy.statements[1].kind {
   assert [member.name for member in widget.members] == ["first", "second", "name"]
   assert [member.static for member in widget.members] == [true, true, false]
 } else { exit 1 }
-assert ! parse(class_text).diagnostics.is_empty()
+assert parse(class_text).diagnostics.is_empty()
 for invalid_class in ["C { p: }", "C { x y }", "C { private\np }", "C { constructor: T }", "C<T { }", "C {", "C { f(): }", "C extends {}", "C { static }", "C { f(): T {} }"] {
   let rejected = parser.parse(model.Source(id: model.FileId(6), name: "index.d.ts", text: class_text + " declare class " + invalid_class))
   assert rejected.statements.is_empty() and (rejected.diagnostics[0].category == .Unsupported or rejected.diagnostics[0].code in ["TS1110", "TS1005"]), invalid_class
@@ -540,7 +540,7 @@ assert shim.statements[0].kind == .ImportEquals(model.ImportAlias(true, ["Legacy
 for declaration in ["export declare namespace Widget { const third: boolean }", "export = legacy;", "import Local = Legacy.Options;"] {
   let ambient = declaration_file(declaration)
   assert ambient.diagnostics.is_empty() and printer.emit(ambient, false) is Err(.Unsupported)
-  assert ! parse(declaration).diagnostics.is_empty()
+  assert parse(declaration).diagnostics.is_empty() == declaration.starts_with("export declare"), declaration
   var files = project
   files["main.ts"] = ""
   files["ambient.d.ts"] = declaration
@@ -570,7 +570,7 @@ if let .TypeAlias(alias) = makers.statements[0].kind {
   assert alias.exported and alias.type_parameters == [model.TypeParameter(name: "T", constraint: null, fallback: null, modifiers: [])]
   let item = model.NamedType(["T"], [])
   let result = model.NamedType(["any"], [])
-  let factory_type = model.ConstructorType([], [model.Parameter("args", .RestParameter, .ArrayType(result))], result)
+  let factory_type = model.ConstructorType([], [model.Parameter("args", .RestParameter, .ArrayType(result))], result, false)
   let choice = model.ConditionalType(.IndexedAccess(item, key), factory_type, key, .NamedType(["never"], []))
   assert alias.target == .IndexedAccess(.MappedType("K", .KeyOf(item), choice), .KeyOf(item))
 } else { exit 1 }
@@ -580,7 +580,7 @@ assert printer.emit(parse(alias_source + "\nexport {};"), false)? == printer.Out
 let generic_constructor = parse("type Maker = new <A>(input: A) => Box<A>")
 if let .TypeAlias(alias) = generic_constructor.statements[0].kind {
   let parameter = model.TypeParameter(name: "A", constraint: null, fallback: null, modifiers: [])
-  assert alias.target == .ConstructorType([parameter], [model.Parameter("input", .RequiredParameter, left)], .NamedType(["Box"], [left]))
+  assert alias.target == .ConstructorType([parameter], [model.Parameter("input", .RequiredParameter, left)], .NamedType(["Box"], [left]), false)
 } else { exit 1 }
 var nested_constructor = "R"
 for _ in range(55) { nested_constructor = "new () => " + nested_constructor }
@@ -924,7 +924,7 @@ let continuation = parse("export default function f(x: any) { x = get\n(x); retu
 assert printer.emit(continuation, false)?.code == "export default function f(x) { x = get(x); return x; }"
 assert printer.emit(parse("export function f(x: any): any; export default function f(x: any) { return x }"), false) is Err(.Unsupported)
 for invalid in [
-  "function () {}", "function *f() {}", "function f<T>(x: T): T;", "function f(x: T, x?: T) {}",
+  "function f<T>(x: T): T;", "function f(x: T, x?: T) {}",
   "function f<T extends>(x: T) {}", "function f() {} export default function g() {}",
   "function f() { type\nAlias = T }", "function f() { type X = }", "function f() { type T = X return x }",
   "function f() { type X = A | ; }", "function f() { x = }", "function f() { x = y = }",

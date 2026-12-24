@@ -209,12 +209,8 @@ for row in [
 for source in [
   "const f = <T>(x: T)\n=> x;\nexport {};\n",
   "const f = <T>(x: T, x: T) => x;\nexport {};\n",
-  "const f = <>(x) => x;\nexport {};\n",
   "const f = <T>(x: T);\nexport {};\n",
   "const f = <T>(x: T) + 1;\nexport {};\n",
-  "const f = <T>(x);\nexport {};\n",
-  "const f = <number>x;\nexport {};\n",
-  "const f = <T>x;\nexport {};\n",
   "const f = <T extends>(x: T) => x;\nexport {};\n",
   "const f = <T,,>(x: T) => x;\nexport {};\n",
   "const f = <T U>(x: T) => x;\nexport {};\n",
@@ -229,7 +225,6 @@ for source in [
   "function f<const>() {}\nexport {};\n",
   "const f = async\n<T>(x: T) => x;\nexport {};\n",
   "const f = <T extends U ? 1 : 2, U>(x: T) => x;\nexport {};\n",
-  "const f = <T extends abstract new () => object>(c: T) => c;\nexport {};\n",
   "function g<out extends X>() {}\nexport {};\n",
   "function g<in extends X>() {}\nexport {};\n",
   "function g<const extends X>() {}\nexport {};\n",
@@ -237,7 +232,6 @@ for source in [
   "type F = <const T>(x: T) => void;\nexport {};\n",
   "type F = <in T>(x: T) => void;\nexport {};\n",
   "type F = <out T>(x: T) => void;\nexport {};\n",
-  "declare class C<const T> {}\nexport {};\n",
   "a ?? <T>(x: T) => x;\nexport {};\n",
   "const f = async <T>(x: T) => { yield x; };\nexport {};\n",
   "const f = <T>(super: T) => 1;\nexport {};\n",
@@ -250,8 +244,6 @@ for source in [
   "const f = <await>(x: await) => x;\nexport {};\n",
   "const f = <T>(x: T, ...r: T[], y: T) => x;\nexport {};\n",
   "const f = <T>(x: T, ...r: T[],) => x;\nexport {};\n",
-  "const f = <T>(public x: T) => 1;\nexport {};\n",
-  "const f = <T>(readonly x: T) => 1;\nexport {};\n",
   "const f = <T>(...x?: T[]) => x;\nexport {};\n",
   "const f = <T>(x?: T = 1) => x;\nexport {};\n",
 ] {
@@ -276,7 +268,6 @@ for text in [
 for text in [
   "declare class K<in T> {}",
   "declare class K<out T> { m<const U>(x: U): void }",
-  "export declare class K<in out T> {}",
 ] {
   let ambient = parser.parse(model.Source(id: model.FileId(0), name: "ambient.d.ts", text:))
   assert ambient.diagnostics.is_empty(), text
