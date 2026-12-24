@@ -599,6 +599,8 @@ for row in [
   Form(source: "for (using of = null;;) break;\nexport {};\n", code: "for (using of = null; ; ) break;\nexport {};"),
   Form(source: "using [a] = null;\nexport {};\n", code: "using[a] = null;\nexport {};"),
   Form(source: "var o = { get 0.0() { return ''; }, set 0(n) { } };\nexport {};\n", code: "var o = { get 0.0() { return ''; }, set 0(n) { } };\nexport {};"),
+  Form(source: "namespace N { export interface I { } }\nimport II = N.I;\nexport { II };\n", code: "export {};"),
+  Form(source: "namespace M {\n  namespace N {\n    class C { }\n  }\n  import R = N;\n  export import X = R;\n}\n", code: "\"use strict\";\nvar M;\n(function(M) { let N; (function(N) { class C { } })(N || (N = {})); var R = N; M.X = R; })(M || (M = {}));"),
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
