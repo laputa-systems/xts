@@ -163,4 +163,52 @@ exit 120 unless standard.order(standard.closure(graph, "lib.root.d.ts")) == ["li
 # A file named like lib.es6.d.ts or lib.d.ts is a rank-0 root on its own, not through LIB_MAP.
 exit 121 unless standard.order(["lib.esnext.full.d.ts", "lib.es6.d.ts", "lib.d.ts"]) == ["lib.es6.d.ts", "lib.d.ts", "lib.esnext.full.d.ts"]
 
+# Load a lib directory: every lib.*.d.ts there, then default_lib(target)'s closure in order(closure) order.
+let libs = fs.tempdir()?
+libs.write(p"lib.d.ts", "/// <reference lib=\"es2015.core\" />\n/// <reference lib=\"es5\" />\n/// <reference lib=\"nope\" />\ndeclare var x: number;\n")
+libs.write(p"lib.es5.d.ts", "/// <reference lib=\"es2015.core\" />\ndeclare var s: number;\n")
+libs.write(p"lib.es2015.core.d.ts", "declare var c: number;\n")
+libs.write(p"lib.es2015.collection.d.ts", "declare var u: number;\n")
+libs.write(p"library.d.ts", "declare var not_lib: number;\n")
+libs.write(p"tsc", "binary\n")
+let lib_dir = libs.host_path()?
+let loaded = standard.load(lib_dir, "es5")?
+# The root and two libs are loaded; the unreferenced lib.es2015.collection, library.d.ts and tsc are not, and the unknown nope is ignored.
+exit 122 unless loaded.len() == 3
+assert [source.name for source in loaded] == ["lib.d.ts", "lib.es5.d.ts", "lib.es2015.core.d.ts"]
+assert [source.id.index for source in loaded] == [0, 1, 2]
+assert loaded[0].text == "/// <reference lib=\"es2015.core\" />\n/// <reference lib=\"es5\" />\n/// <reference lib=\"nope\" />\ndeclare var x: number;\n"
+assert loaded[1].text == "/// <reference lib=\"es2015.core\" />\ndeclare var s: number;\n"
+assert loaded[2].text == "declare var c: number;\n"
+# The same closure in discovery order puts es2015.core before es5; load gives tsc's program order.
+const lib_texts: Map[Str] = {
+  "lib.d.ts": "/// <reference lib=\"es2015.core\" />\n/// <reference lib=\"es5\" />\n",
+  "lib.es5.d.ts": "/// <reference lib=\"es2015.core\" />\n",
+  "lib.es2015.core.d.ts": "",
+}
+assert standard.closure(lib_texts, "lib.d.ts") == ["lib.d.ts", "lib.es2015.core.d.ts", "lib.es5.d.ts"]
+# A target whose default lib root the directory lacks names the root and the directory.
+var root_error = ""
+if let Err(problem) = standard.load(lib_dir, "") { root_error = problem.message }
+exit 123 unless root_error == f"Missing default lib lib.es2026.full.d.ts in {lib_dir}"
+var es6_error = ""
+if let Err(problem) = standard.load(lib_dir, "es6") { es6_error = problem.message }
+exit 124 unless es6_error == f"Missing default lib lib.es6.d.ts in {lib_dir}"
+# A referenced lib file the directory lacks names that file.
+libs.write(p"lib.es5.d.ts", "/// <reference lib=\"es2015.promise\" />\ndeclare var s: number;\n")
+var file_error = ""
+if let Err(problem) = standard.load(lib_dir, "es5") { file_error = problem.message }
+exit 125 unless file_error == f"Missing lib file lib.es2015.promise.d.ts in {lib_dir}"
+libs.close()
+# An empty or absent directory has no root and fails naming it, without panicking.
+let bare = fs.tempdir()?
+let bare_dir = bare.host_path()?
+var bare_error = ""
+if let Err(problem) = standard.load(bare_dir, "es5") { bare_error = problem.message }
+exit 126 unless bare_error == f"Missing default lib lib.d.ts in {bare_dir}"
+var absent_error = ""
+if let Err(problem) = standard.load(fp"{bare_dir}/absent", "es5") { absent_error = problem.message }
+exit 127 unless absent_error == f"Missing default lib lib.d.ts in {bare_dir}/absent"
+bare.close()
+
 print "standard library tests passed"

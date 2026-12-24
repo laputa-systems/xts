@@ -1,4 +1,5 @@
 ##! Select standard library files and expand a lib's reference closure.
+use src.core.model
 
 # Provenance: these rules are ports of tsrs (Apache-2.0, pinned at commit
 # 6afe14935b68a2d61e71cbeb7307605a4590d003); the XSH below is original.
@@ -404,4 +405,27 @@ export pure order(files: List[Str]) -> List[Str] {
     ranks = [@ranks[..at], rank, @ranks[at..]]
   }
   sorted
+}
+
+## Read a lib directory into sources: every lib file (lib.d.ts and lib.*.d.ts) there, then the default_lib root for target and its closure in order(closure) order, each source named by its lib file name and given the next file slot. A missing root or a referenced lib file the directory does not hold is an Error naming it; a reference lib_file does not know is ignored.
+export proc load(directory: Path, target: Str) [fs, error] -> Result[List[model.Source], Error] {
+  let root = default_lib(target)
+  var files: Map[Str] = {}
+  for item in directory.glob("lib*.d.ts")? {
+    let path = f"{item}"
+    let name = path.split("/")[-1]
+    continue unless name.starts_with("lib.")
+    files[name] = item.read_text()?
+  }
+  return Err(error.failure(f"Missing default lib {root} in {directory}")) when root not in files
+  for reference in unresolved(files, root) {
+    if let file = lib_file(reference) {
+      return Err(error.failure(f"Missing lib file {file} in {directory}"))
+    }
+  }
+  var sources: List[model.Source] = []
+  for name in order(closure(files, root)) {
+    sources += [model.Source(id: model.FileId(index: sources.len()), name:, text: files.get(name) ?? "")]
+  }
+  Ok(sources)
 }
