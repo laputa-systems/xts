@@ -3002,8 +3002,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         var computed: model.ValueExpression? = null
         var literal = false
         if key == "[" {
-          let outer_call_key = s.super_key_call
-          let outer_property_key = s.super_key_property
+          let {super_key_call: outer_call_key, super_key_property: outer_property_key, ..} = s
           var opening = expect(s, "[")
           opening.super_key_call = true
           opening.super_key_property = true
@@ -4751,8 +4750,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       var element_name = model.WrittenName("")
       var written = ""
       if s.text == "[" {
-        let outer_call_key = s.super_key_call
-        let outer_property_key = s.super_key_property
+        let {super_key_call: outer_call_key, super_key_property: outer_property_key, ..} = s
         var opening = expect(s, "[")
         opening.super_key_call = true
         opening.super_key_property = true
@@ -4960,8 +4958,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         }
         if !decorators.is_empty() and (erased or ambient or abstract_at != null) { s = postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.") }
         if s.text == "=" {
-          let outer_call_key = s.super_key_call
-          let outer_property_key = s.super_key_property
+          let {super_key_call: outer_call_key, super_key_property: outer_property_key, ..} = s
           var entry = expect(s, "=")
           entry.async_context = await_none
           entry.yield_context = yield_none
