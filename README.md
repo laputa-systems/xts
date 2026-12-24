@@ -107,7 +107,7 @@ dev/corpus/climb next
 dev/corpus/climb score
 ```
 
-The inputs and the oracle go to `.work/tmp/climb` of the primary checkout, so every worktree of a clone shares them. `climb case CASE#FILE` shows one case with both answers, `climb why` also names the printer line that refused it, `climb try FILE` asks tsc and XTS about a file of your own, `climb check` runs the type check, the lint and the local tests, and `climb guard` fails when a branch changed anything under `dev/corpus`. A score takes about 30 s and four processes, so run at most two at once on one host.
+The inputs and the oracle go to `.work/tmp/climb` of the primary checkout, so every worktree of a clone shares them. `climb case CASE#FILE` shows one case with both answers, `climb why` also names the printer line that refused it, `climb try FILE` asks tsc and XTS about a file of your own, `climb check` runs the type check, the lint and every test of the conformance profile, and `climb guard` fails when a branch changed anything under `dev/corpus`. A score takes about 30 s and four processes, so run at most two at once on one host.
 
 - `emit` holds sources without a syntax error: XTS must print tsc's tokens, or report an error tsc reports at the same position. The `.js` suffix XTS adds to a relative specifier is accepted; layout and comments are not compared.
 - `syntax` holds files with a syntax error: the first diagnostic must have tsc's code and position.

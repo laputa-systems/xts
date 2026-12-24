@@ -8,7 +8,7 @@ usage: dev/corpus/climb prepare          fetch the pinned inputs and build the o
        dev/corpus/climb case CASE[#FILE] show one case: tsc's answer beside the answer of XTS
        dev/corpus/climb why CASE[#FILE]  the same, naming the printer line that refused it
        dev/corpus/climb try FILE...      ask tsc and XTS about files of your own
-       dev/corpus/climb check            type check, lint and run every local test
+       dev/corpus/climb check            type check, lint and run every test of the conformance profile
        dev/corpus/climb guard [BASE]     exit 1 if this branch changed the evaluator, the oracle pins or the baseline
 END
   exit 2
@@ -30,9 +30,13 @@ acorn=$home/acorn/package/dist/acorn.mjs
 
 fetch() {
   if ! test -f "$home/$3" || ! printf '%s  %s\n' "$1" "$home/$3" | sha256sum -c - >/dev/null 2>&1; then
-    curl -fsSL --max-time 600 "$2" -o "$home/$3.part.$$"
-    printf '%s  %s\n' "$1" "$home/$3.part.$$" | sha256sum -c - >&2
-    mv "$home/$3.part.$$" "$home/$3"
+    part=$home/$3.part.$$
+    trap 'rm -f "$part"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    curl -fsSL --max-time 600 "$2" -o "$part"
+    printf '%s  %s\n' "$1" "$part" | sha256sum -c - >&2
+    mv "$part" "$home/$3"
   fi
 }
 
@@ -88,9 +92,14 @@ case "$action" in
   check)
     xsht check src dev tests bench
     xsht lint src dev tests bench
+    xsht lint --runless src bench tests
     failed=0
-    for test in tests/*.xsh; do
-      test "$test" != tests/smoke.xsh || continue
+    for test in dev/controls.xsh dev/smoke.xsh tests/*.xsh tests/install/test.xsh; do
+      case "$test" in tests/smoke.xsh|tests/diagnostic_output.xsh) continue ;; esac
+      if ! grep -qF "\"$test\"" buildlib.toml; then
+        echo "not in buildlib.toml, so CI does not run it: $test"
+        failed=1
+      fi
       if ! xsh "$test" >"$TMPDIR/check.out" 2>&1; then
         echo "failed: $test"
         cat "$TMPDIR/check.out"
