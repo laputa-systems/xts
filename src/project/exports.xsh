@@ -39,6 +39,7 @@ pure inlined_enum(stmt: model.Statement) -> Bool {
 
 pure type_name(stmt: model.Statement, name: Str) -> Bool {
   return false unless stmt.name == name
+  if let .ModuleStatement(_, inner) = stmt.kind { return !model.instantiated(inner) }
   stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .GenericInterface(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .TypeAlias(_)
 }
 
@@ -87,7 +88,9 @@ pure local_meaning(project: Project, file: model.Parsed, local: Str, depth: Int)
   return .Unknown when depth > depth_limit
   var found: Meaning = .Absent
   for stmt in file.statements {
-    if value_name(stmt, local) {
+    if stmt.kind is .ModuleStatement(_, .EntityImport(_, _)) and stmt.name == local {
+      found = .Unknown
+    } else if value_name(stmt, local) {
       found = meaning_rank(found, if inlined_enum(stmt) { .Inlined } else { .Value })
     } else if type_name(stmt, local) {
       found = meaning_rank(found, .Type)
@@ -119,6 +122,8 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
   }
   return if name == "default" { .Value } else { .Absent } when kind is .DefaultFunction(_)
   if let .ModuleStatement(exported, _) = kind {
+    return .Type when exported and type_name(stmt, name)
+    return .Unknown when exported and stmt.name == name and kind is .ModuleStatement(_, .EntityImport(_, _))
     return .Absent unless exported and value_name(stmt, name)
     return if inlined_enum(stmt) { .Inlined } else { .Value }
   }

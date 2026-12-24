@@ -158,7 +158,6 @@ assert emitted("import { b } from './x';\nexport function f(a: any) { for (const
 for source in [
   "function f() {}\nfunction f() {}\nexport {};",
   "let a = 1;\nlet a = 2;\nexport {};",
-  "namespace N {}\nexport {};",
   "export default 1;\nexport default 2;",
   "export { default };",
   "export const a = 1\n[1].forEach(f)",

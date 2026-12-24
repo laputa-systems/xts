@@ -330,11 +330,12 @@ for repeated in [shell("return { get x() {} }"), shell("const {a};"), shell("fun
 }
 
 ## Operands, arrows and scoped declarations that the grammar or checker would reject never print as JavaScript.
-for operand in ["return 1++", "this++", "o.g()++", "return `a`++"] {
+for operand in ["return 1++", "this++", "o.g()++"] {
   let failure = first_error(shell(operand))
   assert failure.code == "TS2357" and failure.category == .Semantic, operand
   assert failure.message == "The operand of an increment or decrement operator must be a variable or a property access.", operand
 }
+assert first_error(shell("return `a`++")).code == "TS2356"
 assert first_error(shell("return 1++")).span == model.Span(start: 40, end: 41)
 assert first_error(shell("this++")).span == model.Span(start: 33, end: 37)
 assert first_error(shell("o.g()++")).span == model.Span(start: 33, end: 38)

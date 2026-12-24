@@ -1,6 +1,8 @@
 ##! Erase identity signatures and emit statement-level source mappings.
 use src.core.locations
 use src.core.model
+use src.emit.names
+use src.emit.namespaces
 
 ## JavaScript and a source map v3 mappings field for one input.
 export type Output = {code: Str, mappings: Str}
@@ -42,249 +44,6 @@ pure procedure_body(statements: List[model.BodyStatement]) -> Str {
     }
   }
   code + "}"
-}
-
-pure expression_names(value: model.ValueExpression) -> List[Str] {
-  if let .ReadName(name) = value { return [name] }
-  if let .AsExpression(inner, _) = value { return expression_names(inner) }
-  if let .Negate(input) = value { return expression_names(input) }
-  if let .TypeOfValue(input) = value { return expression_names(input) }
-  if let .AwaitValue(input) = value { return expression_names(input) }
-  if let .Binary(left, _, right) = value { return expression_names(left) + expression_names(right) }
-  if let .PropertyAccess(receiver, _) = value { return expression_names(receiver) }
-  if let .ParenthesizedValue(inner) = value { return expression_names(inner) }
-  if let .Indexed(receiver, index) = value { return expression_names(receiver) + expression_names(index) }
-  if let .NonNull(inner) = value { return expression_names(inner) }
-  if let .DeleteValue(inner) = value { return expression_names(inner) }
-  if let .Update(inner, _) = value { return expression_names(inner) }
-  if let .PrefixUpdate(_, inner) = value { return expression_names(inner) }
-  if let .Unary(_, inner) = value { return expression_names(inner) }
-  if let .Sequence(left, right) = value { return expression_names(left) + expression_names(right) }
-  if let .Assignment(target, _, right) = value { return expression_names(target) + expression_names(right) }
-  if let .Ternary(test, consequent, alternate) = value {
-    return [@expression_names(test), @expression_names(consequent), @expression_names(alternate)]
-  }
-  if let .TemplateValue(_, spans) = value { return collect { for span in spans { yield @expression_names(span.value) } } }
-  if let .FunctionExpression(function) = value { return function_names(function) }
-  return ["import.meta"] when value == .ImportMeta
-  return [] when value is .PrivateName(_)
-  if let .YieldValue(operand, _) = value { return if operand == null { [] } else { expression_names(operand) } }
-  if let .ClassExpression(name, declaration) = value { return [used for used in class_names(declaration) if used != name] }
-  collect {
-    if let .ArrayLiteral(items, _) = value {
-      for item in items { yield @expression_names(item) }
-    } else if let .ObjectLiteral(elements, _) = value {
-      for element in elements {
-        let nested = element.initializer
-        if let key = element.computed { yield @expression_names(key) }
-        if nested == null { yield element.name } else { yield @expression_names(nested) }
-        if let fallback = element.fallback { yield @expression_names(fallback) }
-      }
-    } else if let .Construct(callee, arguments) = value {
-      yield @expression_names(callee)
-      for arg in arguments ?? [] { yield @expression_names(arg) }
-    } else if let .Apply(callee, arguments) = value {
-      yield @expression_names(callee)
-      for arg in arguments { yield @expression_names(arg) }
-    } else if let .OptionalCall(callee, arguments) = value {
-      yield @expression_names(callee)
-      for arg in arguments { yield @expression_names(arg) }
-    } else if let .OptionalAccess(receiver, _) = value {
-      yield @expression_names(receiver)
-    } else if let .OptionalIndex(receiver, index) = value {
-      yield @expression_names(receiver)
-      yield @expression_names(index)
-    } else if let .SpreadValue(inner) = value {
-      yield @expression_names(inner)
-    } else if let .TaggedTemplate(tag, _, spans) = value {
-      yield @expression_names(tag)
-      for span in spans { yield @expression_names(span.value) }
-    } else if let .ImportCall(arguments) = value {
-      yield "import()"
-      for arg in arguments { yield @expression_names(arg) }
-    }
-  }
-}
-
-pure pattern_references(pattern: model.Pattern) -> List[Str] {
-  collect {
-    if let .ObjectPattern(properties, rest, _) = pattern {
-      for property in properties {
-        if let key = property.computed { yield @expression_names(key) }
-        yield @pattern_references(property.target)
-        if let fallback = property.fallback { yield @expression_names(fallback) }
-      }
-      if let tail = rest { yield @pattern_references(tail) }
-    } else if let .ArrayPattern(elements, rest, _) = pattern {
-      for element in elements {
-        if let target = element.target { yield @pattern_references(target) }
-        if let fallback = element.fallback { yield @expression_names(fallback) }
-      }
-      if let tail = rest { yield @pattern_references(tail) }
-    }
-  }
-}
-
-pure function_names(function: model.FunctionValue) -> List[Str] {
-  let bound = collect {
-    yield function.name when function.form == .ExpressionForm and function.name != ""
-    yield "this" when function.form != .ArrowForm
-    for parameter in function.parameters { yield @model.pattern_names(parameter.target) }
-    if let .ArrowBlock(suite) = function.body { yield @model.hoisted_vars(suite.statements) }
-  }
-  let referenced = collect {
-    for parameter in function.parameters {
-      yield @pattern_references(parameter.target)
-      if let fallback = parameter.fallback { yield @expression_names(fallback) }
-    }
-    yield @match function.body {
-      model.Concise(value) => expression_names(value)
-      model.ArrowBlock(suite) => block_names(suite.statements)
-    }
-  }
-  [name for name in referenced if name not in bound]
-}
-
-pure class_names(declaration: model.ClassImplementation) -> List[Str] {
-  collect {
-    if let base = declaration.base { yield @expression_names(base) }
-    for decorator in declaration.decorators { yield @expression_names(decorator) }
-    for element in declaration.elements {
-      for decorator in element.decorators { yield @expression_names(decorator) }
-      if let .ComputedName(key) = element.name { yield @expression_names(key) }
-      if let .InitializedField(initial) = element.kind {
-        if let value = initial { yield @[name for name in expression_names(value) if name != "this"] }
-      } else if let .AccessorField(initial) = element.kind {
-        if let value = initial { yield @[name for name in expression_names(value) if name != "this"] }
-      } else if let .StaticBlock(suite) = element.kind {
-        let hoisted = model.hoisted_vars(suite.statements)
-        yield @[name for name in block_names(suite.statements) if name != "this" and name not in hoisted]
-      } else if let .InstanceMethod(function) = element.kind {
-        yield @function_names(function)
-      } else if let .GetAccessor(function) = element.kind {
-        yield @function_names(function)
-      } else if let .SetAccessor(function) = element.kind {
-        yield @function_names(function)
-      } else if let .ConstructorBody(function) = element.kind {
-        yield @function_names(function)
-      }
-    }
-  }
-}
-
-pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
-  let declared = collect {
-    for statement in body {
-      if let .Declaration(_, declarators) = statement {
-        for declarator in declarators { yield @model.pattern_names(declarator.target) }
-      } else if let .LocalFunction(function) = statement {
-        yield function.name
-      } else if let .LocalClass(name, _) = statement {
-        yield name
-      } else if let .EnumDeclaration(name, _, _) = statement {
-        yield name
-      }
-    }
-  }
-  let referenced = collect {
-    for statement in body {
-      if let .Reassign(target, right) = statement {
-        yield target
-        yield @expression_names(right)
-        continue
-      }
-      if let .Conditional(condition, nested) = statement {
-        yield @expression_names(condition)
-        yield @block_names(nested.statements)
-      } else if let .IfElse(condition, consequent, alternative) = statement {
-        yield @expression_names(condition)
-        yield @block_names(consequent.statements)
-        yield @block_names(alternative.statements)
-      } else if let .Declaration(_, declarators) = statement {
-        for declarator in declarators {
-          yield @pattern_references(declarator.target)
-          if let initializer = declarator.initializer { yield @expression_names(initializer) }
-        }
-      } else if let .LocalFunction(function) = statement {
-        yield @function_names(function)
-      } else if let .LocalClass(_, declaration) = statement {
-        yield @class_names(declaration)
-      } else if let .While(condition, contents) = statement {
-        yield @expression_names(condition)
-        yield @block_names(contents.statements)
-      } else if let .DoWhile(contents, condition) = statement {
-        yield @block_names(contents.statements)
-        yield @expression_names(condition)
-      } else if let .ForLoop(init, test, step, contents) = statement {
-        let scoped = collect {
-          if let clause = init {
-            if let .InitDeclaration(binding, declarators) = clause {
-              for declarator in declarators { yield @model.pattern_names(declarator.target) when binding != .Var }
-            }
-          }
-        }
-        let inner = collect {
-          if let clause = init {
-            if let .InitDeclaration(_, declarators) = clause {
-              for declarator in declarators {
-                yield @pattern_references(declarator.target)
-                if let initializer = declarator.initializer { yield @expression_names(initializer) }
-              }
-            } else if let .InitExpression(value) = clause {
-              yield @expression_names(value)
-            }
-          }
-          if let check = test { yield @expression_names(check) }
-          if let advance = step { yield @expression_names(advance) }
-          yield @block_names(contents.statements)
-        }
-        yield @[name for name in inner if name not in scoped]
-      } else if let .ForEach(_, target, source, contents) = statement {
-        let scoped = collect {
-          if let .Declared(binding, pattern) = target {
-            yield @model.pattern_names(pattern) when binding != .Var
-          }
-        }
-        let inner = collect {
-          if let .Declared(_, pattern) = target {
-            yield @pattern_references(pattern)
-          } else if let .Existing(value) = target {
-            yield @expression_names(value)
-          }
-          yield @block_names(contents.statements)
-        }
-        yield @expression_names(source)
-        yield @[name for name in inner if name not in scoped]
-      } else if let .Try(attempt, handler, cleanup) = statement {
-        yield @block_names(attempt.statements)
-        if let clause = handler {
-          var bound = []
-          if let binding = clause.binding {
-            bound = model.pattern_names(binding)
-            yield @pattern_references(binding)
-          }
-          yield @[name for name in block_names(clause.body.statements) if name not in bound]
-        }
-        if let final = cleanup { yield @block_names(final.statements) }
-      } else if let .ReturnValue(value) = statement {
-        yield @expression_names(value)
-      } else if let .ThrowValue(value) = statement {
-        yield @expression_names(value)
-      } else if let .Evaluate(value) = statement {
-        yield @expression_names(value)
-      } else if let .Switch(subject, contents) = statement {
-        yield @expression_names(subject)
-        yield @block_names(contents)
-      } else if let .Case(test) = statement {
-        yield @expression_names(test)
-      } else if let .NestedBlock(contents) = statement {
-        yield @block_names(contents.statements)
-      } else if let .Labeled(_, labeled) = statement {
-        yield @block_names(labeled)
-      }
-    }
-  }
-  [name for name in referenced if name not in declared]
 }
 
 pure optional_chain(value: model.ValueExpression) -> Bool {
@@ -400,7 +159,7 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
         if let name = action.binding { locals += [name] }
       }
       for action in body.actions {
-        for ref in expression_names(action.call) {
+        for ref in names.expression_names(action.call) {
           if ref not in locals { references = references.add(ref) }
         }
       }
@@ -408,18 +167,18 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
     } else if let .Implementation(implementation) = stmt.kind {
       found = true
       let locals = [p.name for p in implementation.parameters if p.kind != .ThisParameter] + model.hoisted_vars(implementation.body.statements)
-      for ref in block_names(implementation.body.statements) {
+      for ref in names.block_names(implementation.body.statements) {
         if ref not in locals { references = references.add(ref) }
       }
     } else if let .ClassDeclared(declaration) = stmt.kind {
       found = true
-      for ref in class_names(declaration) { references = references.add(ref) }
+      for ref in names.class_names(declaration) { references = references.add(ref) }
     } else if let .ArrowLet(arrow) = stmt.kind {
       found = true
       let locals = [p.name for p in arrow.parameters]
       let names = match arrow.body {
-        model.Concise(value) => expression_names(value)
-        model.ArrowBlock(suite) => block_names(suite.statements)
+        model.Concise(value) => names.expression_names(value)
+        model.ArrowBlock(suite) => names.block_names(suite.statements)
       }
       let hoisted = match arrow.body {
         model.Concise(_) => []
@@ -441,13 +200,13 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
       found = true
       plain = plain or !exported
-      for ref in block_names([statement]) { references = references.add(ref) }
+      for ref in names.block_names([statement]) { references = references.add(ref) }
     } else if let .ExportDefault(value) = stmt.kind {
       found = true
-      for ref in expression_names(value) { references = references.add(ref) }
+      for ref in names.expression_names(value) { references = references.add(ref) }
     } else if let .DefaultFunction(function) = stmt.kind {
       found = true
-      for ref in function_names(function) { references = references.add(ref) unless ref == stmt.name }
+      for ref in names.function_names(function) { references = references.add(ref) unless ref == stmt.name }
     } else if stmt.kind == .LocalExport {
       found = true
       references = references.add(stmt.value)
@@ -956,7 +715,7 @@ pure enum_code(name: Str, members: List[model.EnumMember]) -> Str {
 pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
   var code = ""
   for statement in body {
-    continue when statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_)
+    continue when statement is .Erased(_) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_)
     if let .EnumDeclaration(name, members, constant) = statement {
       return Err(Unsupported) when constant
       code += f"let {name}; " + enum_code(name, members) + " "
@@ -1140,7 +899,7 @@ pure type_names(statements: List[model.Statement]) -> List[Str] {
   collect {
     for stmt in statements {
       let kind = stmt.kind
-      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) {
+      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) or kind is .ModuleStatement(_, .Erased(_)) {
         yield stmt.name
       }
     }
@@ -1251,13 +1010,17 @@ export pure emit_hoisted(file: model.Parsed, imports: Map[Bool], entry: Bool, sl
   Ok(emit_lines(file, false, imports, if entry { .Entry } else { .Member }, slots)?.lines)
 }
 
-pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoist, slots: Slots) -> Result[Lines, Failure] {
+pure emit_lines(source: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoist, slots: Slots) -> Result[Lines, Failure] {
   var lines = []
   var segments = []
   var previous = locations.origin
   var mapped_line = 0
   var mapped_column = 0
-  return Err(ParseErrors) when ! file.diagnostics.is_empty()
+  return Err(ParseErrors) when ! source.diagnostics.is_empty()
+  let scope = namespaces.module_scope(source.statements)
+  guard let lowered = namespaces.lower(source.statements, source.source.text) else { return Err(Unsupported) }
+  var file = source
+  file.statements = lowered
   return Err(Unsupported) when file.escaped_names and !model.declaration_file(file.source.name)
   return Err(Unsupported) when [stmt for stmt in file.statements if stmt.kind == .AmbientGlobal] != [] and !has_module_syntax(file)
   var overload = null
@@ -1333,9 +1096,17 @@ pure emit_lines(file: model.Parsed, linked: Bool, imports: Map[Bool], hoist: Hoi
       code = class_code(name, declaration)?
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
       return Err(Unsupported) when linked
-      continue when statement is .OverloadSignature(_)
+      continue when statement is .OverloadSignature(_) or statement is .Erased(_)
       let prefix = if exported { "export " } else { "" }
-      if let .EnumDeclaration(_, enumerated, constant) = statement {
+      if let .EntityImport(own, path) = statement {
+        let used = !uses.complete or own in uses.names
+        let real = namespaces.entity_value(path, [scope])
+        let kept = (used or exported or !has_module_syntax(file)) and (real ?? true)
+        return Err(Unsupported) when real == null and !used
+        return Err(Unsupported) when !kept and path[0] in imported
+        continue unless kept
+        code = prefix + f"var {own} = " + path.join(".") + ";"
+      } else if let .EnumDeclaration(_, enumerated, constant) = statement {
         if constant {
           return Err(Unsupported) when !uses.complete or name in uses.names or !has_module_syntax(file)
           continue

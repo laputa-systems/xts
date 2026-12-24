@@ -369,7 +369,6 @@ for row in [
 
 ## Forms whose meaning XTS does not follow fail closed instead of printing a guess.
 for source in [
-  "namespace N { export const x = 1; }\nexport {};\n",
   "with (a) { }\nexport {};\n",
   "export { a as \"str\" };\nexport {};\n",
   "(this as any) = 1;\nexport {};\n",
@@ -415,7 +414,6 @@ for source in [
   "enum E { A = `t` }\nexport {};\n",
   "const enum E { A } f(E.A);\nexport {};\n",
   "export const enum E { A }\nexport {};\n",
-  "enum E { A } enum E { B = 1 }\nexport {};\n",
   "enum E { A } const E = 1;\nexport {};\n",
   "enum E { A = 9007199254740993 }\nexport {};\n",
   "enum E { A = 1e3, B = 0x10 }\nexport {};\n",
@@ -463,6 +461,27 @@ for row in [
   Form(source: "class A { #a = 1; m() { let b: typeof this.#a; } }\nexport {};", code: "class A { #a = 1; m() { let b; } }\nexport {};"),
   Form(source: "class A { m() { return 1; } } class B extends A { m() { return class { [super.m()]() { } }; } }\nexport {};", code: "class A { m() { return 1; } }\nclass B extends A { m() { return class { [super.m()]() { } }; } }\nexport {};"),
   Form(source: "function f(cb: (x: any) => x is string) { } f((x): x is string => true);\nexport {};", code: "function f(cb) { }\nf((x) => true);\nexport {};"),
+  Form(source: "namespace N { export const x = 1; }\nexport {};", code: "var N;\n(function(N) { N.x = 1; })(N || (N = {}));\nexport {};"),
+  Form(source: "namespace N { export let x = 1, y = x; x = y; }\nf(N.x);\nexport {};", code: "var N;\n(function(N) { N.x = 1, N.y = N.x; N.x = N.y; })(N || (N = {}));\nf(N.x);\nexport {};"),
+  Form(source: "export namespace N { export function f() { return g(); } export function g() { return f; } }", code: "export var N;\n(function(N) { function f() { return g(); } N.f = f; function g() { return f; } N.g = g; })(N || (N = {}));"),
+  Form(source: "namespace A.B.C { export const x = 1; }\nexport {};", code: "var A;\n(function(A) { var B; (function(B) { var C; (function(C) { C.x = 1; })(C = B.C || (B.C = {})); })(B = A.B || (A.B = {})); })(A || (A = {}));\nexport {};"),
+  Form(source: "namespace N { export class C { } export class D extends C { } }\nexport {};", code: "var N;\n(function(N) { class C { } N.C = C; class D extends C { } N.D = D; })(N || (N = {}));\nexport {};"),
+  Form(source: "namespace N { const N = 1; export const y = N; }\nexport {};", code: "var N;\n(function(N_1) { const N = 1; N_1.y = N; })(N || (N = {}));\nexport {};"),
+  Form(source: "namespace N { export const x = 1; function q(x: any) { return x; } export const z = x; }\nexport {};", code: "var N;\n(function(N) { N.x = 1; function q(x) { return x; } N.z = N.x; })(N || (N = {}));\nexport {};"),
+  Form(source: "namespace N { export const x = 1; } namespace N { export const y = x; }\nexport {};", code: "var N;\n(function(N) { N.x = 1; })(N || (N = {}));\n(function(N) { N.y = N.x; })(N || (N = {}));\nexport {};"),
+  Form(source: "namespace N { export enum E { A } } namespace N { export const e = E.A; }\nexport {};", code: "var N;\n(function(N) { let E; (function(E) { E[E[\"A\"] = 0] = \"A\"; })(E = N.E || (N.E = {})); })(N || (N = {}));\n(function(N) { N.e = N.E.A; })(N || (N = {}));\nexport {};"),
+  Form(source: "namespace T { export type A = 1; interface B { } }\nexport {};", code: "export {};"),
+  Form(source: "class C { } namespace C { export const x = 1; }\nexport {};", code: "class C { }\n(function(C) { C.x = 1; })(C || (C = {}));\nexport {};"),
+  Form(source: "function C() { } namespace C { export const x = 1; }\nexport {};", code: "function C() { }\n(function(C) { C.x = 1; })(C || (C = {}));\nexport {};"),
+  Form(source: "namespace N { export const x = 1; }\nimport y = N.x;\nf(y);\nexport {};", code: "var N;\n(function(N) { N.x = 1; })(N || (N = {}));\nvar y = N.x;\nf(y);\nexport {};"),
+  Form(source: "namespace N { export const x = 1; }\nimport y = N.x;\nexport {};", code: "var N;\n(function(N) { N.x = 1; })(N || (N = {}));\nexport {};"),
+  Form(source: "namespace N { export const x = 1; }\nexport import y = N.x;", code: "var N;\n(function(N) { N.x = 1; })(N || (N = {}));\nexport var y = N.x;"),
+  Form(source: "namespace N { export type T = 1; }\nimport t = N.T;\nlet v: t;\nexport {};", code: "let v;\nexport {};"),
+  Form(source: "import type fs = require(\"node:fs\");\nexport {};", code: "export {};"),
+  Form(source: "namespace A { export const x = 1; namespace B { export const x = 2; f(x); } f(x); }\nexport {};", code: "var A;\n(function(A) { A.x = 1; let B; (function(B) { B.x = 2; f(B.x); })(B || (B = {})); f(A.x); })(A || (A = {}));\nexport {};"),
+  Form(source: "enum E { A } enum E { B = 1 }\nexport {};", code: "var E; (function (E) { E[E[\"A\"] = 0] = \"A\"; })(E || (E = {}));\n(function(E) { E[E[\"B\"] = 1] = \"B\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A } enum E { B }\nexport {};", code: "var E; (function (E) { E[E[\"A\"] = 0] = \"A\"; })(E || (E = {}));\n(function(E) { E[E[\"B\"] = 0] = \"B\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = 1 } enum E { A = 2 }\nexport {};", code: "var E; (function (E) { E[E[\"A\"] = 1] = \"A\"; })(E || (E = {}));\n(function(E) { E[E[\"A\"] = 2] = \"A\"; })(E || (E = {}));\nexport {};"),
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
@@ -490,6 +509,15 @@ for row in [
   Refusal(source: "class A { } class B extends A { [(super(), \"a\")]() { } }\nexport {};", code: "TS2466", start: 34),
   Refusal(source: "class A { m() { let arguments = 1; } }\nexport {};", code: "TS1210", start: 20),
   Refusal(source: "let eval = 1;\nexport {};", code: "TS1215", start: 4),
+  Refusal(source: "import fs = require(\"node:fs\");\nfs;", code: "TS1202", start: 0),
+  Refusal(source: "const q = 1;\nexport = q;", code: "TS1203", start: 13),
+  Refusal(source: "/x/++;\nexport {};", code: "TS2356", start: 0),
+  Refusal(source: "(function () { })++;\nexport {};", code: "TS2356", start: 0),
+  Refusal(source: "`a`++;\nexport {};", code: "TS2356", start: 0),
+  Refusal(source: "++/x/;\nexport {};", code: "TS2356", start: 2),
+  Refusal(source: "(1)++;\nexport {};", code: "TS2357", start: 0),
+  Refusal(source: "(null)++;\nexport {};", code: "TS2357", start: 0),
+  Refusal(source: "('a')++;\nexport {};", code: "TS2356", start: 0),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

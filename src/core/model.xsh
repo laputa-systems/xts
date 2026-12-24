@@ -260,7 +260,7 @@ export type Layout = {multiline: Bool, trailing: Bool}
 ## An enum member with its quoted name and its constant value as JavaScript writes them. Only a numeric member has a reverse mapping.
 export type EnumMember = {key: Str, value: Str, numeric: Bool}
 
-## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start. An overload signature is erased, and so is an enum marked constant.
+## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start. An overload signature is erased, and so is an enum marked constant. A namespace keeps its members and the names bound anywhere inside it. An entity import binds a name to a qualified name. An erased declaration keeps the variables it declares.
 export enum FunctionStatement {
   Conditional(ValueExpression, Suite), ReturnValue(ValueExpression),
   ThrowValue(ValueExpression), Evaluate(ValueExpression),
@@ -274,6 +274,16 @@ export enum FunctionStatement {
   Switch(ValueExpression, List[FunctionStatement]), Case(ValueExpression), DefaultCase, NestedBlock(Suite),
   Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]), EmptyStatement,
   Debugger, OverloadSignature(Str), EnumDeclaration(Str, List[EnumMember], Bool),
+  NamespaceDeclaration(Str, List[NamespaceMember], List[Str]), EntityImport(Str, List[Str]), Erased(List[Str]),
+}
+
+## One statement of a namespace body and whether the namespace exports it. The inner part of a dotted name is its only member.
+export type NamespaceMember = {exported: Bool, statement: FunctionStatement, dotted: Bool = false}
+
+## Whether a declaration makes its namespace exist when the program runs, as opposed to one that only holds types.
+export pure instantiated(statement: FunctionStatement) -> Bool {
+  if let .NamespaceDeclaration(_, members, _) = statement { return [member for member in members if instantiated(member.statement) or (member.exported and member.statement is .EntityImport(_, _))] != [] }
+  !(statement is .LocalInterface(_, _) or statement is .LocalType(_, _) or statement is .EntityImport(_, _))
 }
 
 ## A list written on one line without a trailing comma.
@@ -380,6 +390,8 @@ export pure lexical_names(statement: FunctionStatement) -> List[Str] {
   collect {
     if let .LocalClass(name, _) = statement { yield name }
     if let .EnumDeclaration(name, _, _) = statement { yield name }
+    if let .EntityImport(name, _) = statement { yield name }
+    if let .NamespaceDeclaration(name, _, _) = statement { yield name when instantiated(statement) }
     if let .Declaration(binding, declarators) = statement {
       if binding != .Var {
         for declarator in declarators { yield @pattern_names(declarator.target) }

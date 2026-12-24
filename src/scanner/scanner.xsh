@@ -44,6 +44,7 @@ export type Cursor = {
   template_breaks: List[Int],
   escaped_names: Bool,
   module_await: Bool,
+  bound: List[Str],
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.
@@ -658,7 +659,7 @@ export pure drain(state: Cursor) -> Cursor {
 
 ## Return the first significant token or EOF.
 export pure first(source: model.Source) -> Cursor {
-  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, async_context: 0, yield_context: 0, static_block: false, class_depth: 0, private_uses: [], module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], escaped_names: false, module_await: false))
+  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, async_context: 0, yield_context: 0, static_block: false, class_depth: 0, private_uses: [], module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], escaped_names: false, module_await: false, bound: []))
 }
 
 ## In expression context a single type closer may begin a shift or comparison.

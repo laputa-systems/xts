@@ -924,12 +924,17 @@ pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
     if let .ImportedType(module, path, arguments) = parsed.target { return ParsedType(parsed.cursor, .TypeOfImport(module, path, arguments)) }
     return parsed
   }
-  return unique_symbol(state) when state.kind == .Word and state.text == "unique" and state.diagnostics.is_empty()
+  return unique_symbol(state) when state.kind == .Word and state.text == "unique" and state.diagnostics.is_empty() and scanner.scan(state).text != "."
   if state.kind == .End or (state.kind == .Punctuation and state.text in [")", "]", "}", ";", ",", "=", ">", ":", "?"] and state.diagnostics.is_empty()) {
     return ParsedType(fail_token(state, "TS1110", "Type expected."), .ObjectType([]))
   }
   if state.text == "void" { return ParsedType(expect(state, "void"), .NamedType(["void"], [])) }
-  return ParsedType(expect(state, "this"), .ThisType) when state.text == "this"
+  if state.text == "this" {
+    let after = expect(state, "this")
+    return ParsedType(after, .ThisType) when after.text != "is" or after.newline
+    let narrowed = signature_type(expect(after, "is"), depth + 1)
+    return ParsedType(narrowed.cursor, .TypePredicate("this", narrowed.target))
+  }
   var path = [state.text]
   var s = name_token(state)
   while s.text == "." and s.diagnostics.is_empty() {
@@ -1001,6 +1006,13 @@ pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = fal
   return ParsedType(s, types[0]) when ! leading and types.len() == 1
   return ParsedType(s, .IntersectionType(types)) when intersection
   ParsedType(s, .UnionType(types))
+}
+
+pure never_numeric(value: model.ValueExpression) -> Bool {
+  if let .ParenthesizedValue(inner) = value { return never_numeric(inner) }
+  if value is .RegularExpression(_) { return true }
+  if let .Scalar(literal) = value { return !(literal is .NumberLiteral(_) or literal == .NullLiteral) }
+  value is .ObjectLiteral(_, _) or value is .ArrayLiteral(_, _) or value is .FunctionExpression(_) or value is .ClassExpression(_, _) or value is .TemplateValue(_, _)
 }
 
 pure ambient_source(name: Str) -> Bool { name.ends_with(".d.ts") }
@@ -1608,8 +1620,9 @@ pure strict_name(token: scanner.Cursor) -> model.Diagnostic? {
 }
 
 pure bind_name(state: scanner.Cursor, token: scanner.Cursor) -> scanner.Cursor {
-  guard let problem = strict_name(token) else { return state }
   var s = state
+  if !s.bound.is_empty() { s.bound += [token.text] }
+  guard let problem = strict_name(token) else { return s }
   s.deferred += [problem]
   s
 }
@@ -2586,6 +2599,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = reject(postfix, false)
     } else if optional_reference(operand.value) {
       s = postpone(s, after.start, s.previous_end, "TS2777", "The operand of an increment or decrement operator may not be an optional property access.")
+    } else if never_numeric(operand.value) {
+      s = postpone(s, after.start, s.previous_end, "TS2356", "An arithmetic operand must be of type 'any', 'number', 'bigint' or an enum type.")
     } else if !operand_reference(operand.value) {
       s = postpone(s, after.start, s.previous_end, "TS2357", "The operand of an increment or decrement operator must be a variable or a property access.")
     }
@@ -2853,6 +2868,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       name = s.text
       s = binding_name(s)
     }
+    s.bound = state.bound
     let function = function_value(s, .ExpressionForm, name, depth + 1, asynchronous:, generator:)
     value = .FunctionExpression(function.value)
     s = function.cursor
@@ -3081,6 +3097,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let operator = if s.text == "+" { model.Increment } else { model.Decrement }
       if optional_reference(value) {
         s = postpone(s, state.start, s.previous_end, "TS2777", "The operand of an increment or decrement operator may not be an optional property access.")
+      } else if never_numeric(value) {
+        s = postpone(s, state.start, s.previous_end, "TS2356", "An arithmetic operand must be of type 'any', 'number', 'bigint' or an enum type.")
       } else if !operand_reference(value) {
         s = postpone(s, state.start, s.previous_end, "TS2357", "The operand of an increment or decrement operator must be a variable or a property access.")
       }
@@ -4169,6 +4187,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       s = postpone(scanner.scan(s), named.start, named.end, "TS1213", f"Identifier expected. '{name}' is a reserved word in strict mode. Class definitions are automatically in strict mode.")
     } else {
       s = name_token(s)
+      if !s.bound.is_empty() { s.bound += [name] }
     }
   }
   if name == "" and !default_export {
@@ -4199,7 +4218,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         continue
       }
       unterminated = true
-      s.super_kind = if state.super_kind == super_outside { super_key } else { state.super_kind }
+      s.super_kind = state.super_kind
       var is_static = false
       var erased = false
       var constant = false
@@ -4214,6 +4233,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       let decorated = decorator_list(s, depth + 1)
       let decorators = decorated.decorators
       s = decorated.cursor
+      if s.super_kind == super_outside { s.super_kind = super_key }
       let modifiers = s
       while modifies_member(s) and s.diagnostics.is_empty() {
         let word = s.text
@@ -4568,11 +4588,14 @@ type ModuleParsed = {cursor: scanner.Cursor, statements: List[model.Statement], 
 
 type Conflict = {span: model.Span, name: Str}
 
-enum Role { Import, TypeImport, Lexical, Function, Var }
+enum Role { Import, TypeImport, Lexical, Enum, Function, Var }
 
 type Declared = {name: Str, role: Role, exported: Bool}
 
 pure statement_names(inner: model.FunctionStatement, exported: Bool) -> List[Declared] {
+  return [] when inner is .NamespaceDeclaration(_, _, _)
+  if let .EnumDeclaration(name, _, _) = inner { return [Declared(name, .Enum, exported)] }
+  if let .EntityImport(name, _) = inner { return [Declared(name, .Lexical, exported)] }
   let lexical: List[Declared] = [Declared(name, .Lexical, exported) for name in model.lexical_names(inner)]
   let functions: List[Declared] = [Declared(name, .Function, exported) for name in model.declared_functions(inner)]
   let vars: List[Declared] = [Declared(name, .Var, exported) for name in model.hoisted_vars([inner])]
@@ -4607,6 +4630,7 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
   var exported_vars: Set[Str] = set.empty()
   var local_vars: Set[Str] = set.empty()
   var watched: Set[Str] = set.empty()
+  var enums: Set[Str] = set.empty()
   for stmt in statements {
     let kind = stmt.kind
     let watching = kind is .ModuleStatement(_, _) or kind is .AmbientVariable(_, _) or kind is .Ambient(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .TypeOnly(.NamedImport)
@@ -4614,6 +4638,7 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
       let {name, role, ..} = declared
       let local = name in lexical or name in functions or name in vars
       var clash = name in values or local
+      continue when role == .Enum and name in enums
       if role == .TypeImport {
         clash = name in imports
       } else if role == .Import {
@@ -4628,7 +4653,8 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
       } else if role == .Import {
         imports = imports.add(name)
         values = values.add(name)
-      } else if role == .Lexical {
+      } else if role == .Lexical or role == .Enum {
+        if role == .Enum { enums = enums.add(name) }
         lexical = lexical.add(name)
       } else if role == .Function {
         functions = functions.add(name)
@@ -4758,6 +4784,131 @@ pure ambient_block(state: scanner.Cursor) -> scanner.Cursor {
   s
 }
 
+pure import_equals_ahead(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.text == "import"
+  let name = scanner.scan(state)
+  let after = scanner.scan(name)
+  return false unless name.kind == .Word
+  after.text == "=" or (name.text == "type" and after.kind == .Word and scanner.scan(after).text == "=")
+}
+
+pure namespace_ahead(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.text in ["namespace", "module"]
+  let name = scanner.scan(state)
+  name.kind == .Word and !name.newline
+}
+
+pure erased_member(state: scanner.Cursor) -> Block {
+  var s = state
+  if s.text in ["const", "let", "var"] and s.kind == .Word and scanner.scan(s).text != "enum" {
+    let parsed = ambient_variables(scanner.scan(s), false, variable_kind(s.text))
+    return Block(declaration_end(parsed.cursor), [.Erased([item.name for item in parsed.items])])
+  }
+  if s.text == "function" {
+    s = declaration_end(function_signature(name_token(expect(s, "function")), false).cursor)
+    return Block(s, [.Erased([])])
+  }
+  if ambient_shape(s) and s.text not in ["module", "namespace"] { return Block(expect(ambient_braced(s, false).cursor, "}"), [.Erased([])]) }
+  Block(reject(s, false), [])
+}
+
+pure entity_import(state: scanner.Cursor, exported: Bool) -> Block {
+  let binding = expect(state, "import")
+  let name = binding.text
+  var s = name_token(binding)
+  if !exported { s = bind_name(s, binding) }
+  s = expect(s, "=")
+  return Block(reject(s, false), []) when s.kind != .Word or (s.text == "require" and scanner.scan(s).text == "(")
+  var path = [s.text]
+  s = name_token(s)
+  while s.text == "." and s.diagnostics.is_empty() {
+    s = expect(s, ".")
+    path += [s.text]
+    s = module_export_name(s)
+  }
+  Block(declaration_end(s), [.EntityImport(name, path)])
+}
+
+pure namespace_member(state: scanner.Cursor, depth: Int, exported: Bool) -> Block {
+  let next = scanner.scan(state)
+  if namespace_ahead(state) {
+    let nested = namespace_declaration(next, depth + 1)
+    var s = nested.cursor
+    for statement in nested.statements {
+      if model.instantiated(statement) { s.bound += [next.text] }
+    }
+    return Block(s, nested.statements)
+  }
+  if state.kind == .Word and state.text == "import" and next.kind == .Word and scanner.scan(next).text == "=" { return entity_import(state, exported) }
+  if state.kind == .Word and state.text == "declare" and next.kind == .Word and !next.newline {
+    return erased_member(next) unless next.text in ["interface", "type"]
+    return function_statement(next, depth + 1, exported:)
+  }
+  let parsed = function_statement(state, depth + 1, exported:)
+  for statement in parsed.statements {
+    return Block(reject(state, false), []) when statement is .EnumDeclaration(_, _, true)
+    if exported and !(statement is .Declaration(_, _) or statement is .LocalFunction(_) or statement is .LocalClass(_, _) or statement is .OverloadSignature(_) or statement is .EnumDeclaration(_, _, _) or statement is .LocalInterface(_, _) or statement is .LocalType(_, _)) {
+      return Block(reject(state, false), [])
+    }
+  }
+  parsed
+}
+
+pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
+  return Block(reject(state, false), []) when depth >= 48
+  let name = state.text
+  var s = name_token(state)
+  if s.text == "." {
+    let inner = namespace_declaration(expect(s, "."), depth + 1)
+    if let .NamespaceDeclaration(nested, _, bound) = inner.statements.get(0) ?? model.EmptyStatement {
+      let own = if model.instantiated(inner.statements[0]) { [nested] } else { [] }
+      return Block(inner.cursor, [.NamespaceDeclaration(name, [model.NamespaceMember(exported: true, statement: inner.statements[0], dotted: true)], own + bound)])
+    }
+    return inner
+  }
+  s = expect_token(s, "{")
+  s.bound = [""]
+  s.module_level = true
+  s.async_context = await_none
+  s.yield_context = yield_none
+  s.super_kind = super_outside
+  s.function_depth = 0
+  s.loop_depth = 0
+  s.switch_depth = 0
+  s.labels = []
+  s.loop_labels = []
+  var written: List[model.Statement] = []
+  let members: List[model.NamespaceMember] = collect {
+    while s.diagnostics.is_empty() and s.text != "}" {
+      let start = s.start
+      let exported = s.kind == .Word and s.text == "export"
+      let head = if exported { scanner.scan(s) } else { s }
+      if exported and (head.kind != .Word or head.text in ["default", "as"]) { s = reject(head, false); break }
+      let parsed = namespace_member(head, depth, exported)
+      s = parsed.cursor
+      for statement in parsed.statements {
+        written += [model.Statement(kind: .ModuleStatement(exported, statement), span: model.Span(start:, end: s.previous_end), name: "", annotation: "", value: "", specifier: "")]
+        yield model.NamespaceMember(exported:, statement:)
+      }
+    }
+  }
+  let conflict = scope_conflict(written)
+  if conflict != null { s = redeclaration_at(s, conflict.span, conflict.name) }
+  let bound = s.bound[1..]
+  s = expect_token(s, "}")
+  s.bound = if state.bound.is_empty() { [] } else { state.bound + bound }
+  s.module_level = state.module_level
+  s.async_context = state.async_context
+  s.yield_context = state.yield_context
+  s.super_kind = state.super_kind
+  s.function_depth = state.function_depth
+  s.loop_depth = state.loop_depth
+  s.switch_depth = state.switch_depth
+  s.labels = state.labels
+  s.loop_labels = state.loop_labels
+  Block(s, [.NamespaceDeclaration(name, members, bound)])
+}
+
 pure module_candidate(state: scanner.Cursor) -> Bool {
   return false when ambient_source(state.source.name)
   var s = state
@@ -4765,11 +4916,11 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   let after = scanner.scan(s)
   if s.start != state.start {
     return after.text not in ["class", "abstract", "interface"] when s.text == "default"
-    return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or async_function_follows(s)
+    return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "="
   }
-  return after.text in ["(", "."] when s.text == "import"
+  return after.text in ["(", "."] or import_equals_ahead(s) when s.text == "import"
   return false when s.text in ["class", "interface", "declare", "abstract"]
-  return false when s.text in ["namespace", "module"] and after.kind in [scanner.Word, scanner.Quoted] and !after.newline
+  return false when s.text in ["namespace", "module"] and after.kind == .Quoted and !after.newline
   return false when s.text == "type" and after.kind == .Word
   s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--", "/", ";", "<"]
 }
@@ -4816,6 +4967,45 @@ pure module_body(state: scanner.Cursor, has_default: Bool) -> ModuleParsed {
     if s.diagnostics.is_empty() and s.text != ";" and !(s.kind == .End or s.newline or s.text == "}") { s = expect(s, ";") }
     if s.text == ";" and s.diagnostics.is_empty() { s = expect(s, ";") }
     let item = model.Statement(kind: .ExportDefault(value.value), span: model.Span(start:, end: s.previous_end), name: "default", annotation: "", value: "", specifier: "")
+    return ModuleParsed(cursor: s, statements: [item], has_default: kept)
+  }
+  if exporting and s.text == "=" {
+    let assigned = expression(expect(s, "="), depth: 0)
+    s = declaration_end(assigned.cursor)
+    return ModuleParsed(cursor: reject(state, false), statements: [], has_default: kept) when s.source.name.ends_with(".cts") and s.diagnostics.is_empty()
+    s = postpone(s, start, s.previous_end, "TS1203", "Export assignment cannot be used when targeting ECMAScript modules. Consider using 'export default' or another module format instead.")
+    let item = model.Statement(kind: .ExportEquals, span: model.Span(start:, end: s.previous_end), name: "", annotation: "", value: "", specifier: "")
+    return ModuleParsed(cursor: s, statements: [item], has_default: kept)
+  }
+  if import_equals_ahead(s) {
+    let marked = scanner.scan(s)
+    let erased = marked.text == "type" and scanner.scan(marked).text != "="
+    let binding = if erased { scanner.scan(marked) } else { marked }
+    let target = scanner.scan(scanner.scan(binding))
+    if target.text == "require" and scanner.scan(target).text == "(" {
+      let module = expect(expect(target, "require"), "(")
+      return ModuleParsed(cursor: reject(module, false), statements: [], has_default: kept) when module.kind != .Quoted
+      s = declaration_end(expect(scanner.scan(module), ")"))
+      return ModuleParsed(cursor: reject(state, false), statements: [], has_default: kept) when s.source.name.ends_with(".cts") and s.diagnostics.is_empty()
+      if !erased {
+        s = postpone(s, start, s.previous_end, "TS1202", "Import assignment cannot be used when targeting ECMAScript modules. Consider using 'import * as ns from \"mod\"', 'import {a} from \"mod\"', 'import d from \"mod\"', or another module format instead.")
+      }
+      let item = model.Statement(kind: .TypeOnly(if exporting { model.NamedExport } else { model.NamedImport }), span: model.Span(start:, end: s.previous_end), name: binding.text, annotation: "", value: "", specifier: module.text.byte_slice(1, module.text.byte_len() - 2))
+      return ModuleParsed(cursor: s, statements: [item], has_default: kept)
+    }
+    let alias = entity_import(s, exporting)
+    s = alias.cursor
+    if erased { s = reject(marked, false) }
+    if !s.diagnostics.is_empty() { return ModuleParsed(cursor: s, statements: [], has_default: kept) }
+    let item = model.Statement(kind: .ModuleStatement(exporting, alias.statements[0]), span: model.Span(start:, end: s.previous_end), name: binding.text, annotation: "", value: "", specifier: "")
+    return ModuleParsed(cursor: s, statements: [item], has_default: kept)
+  }
+  if namespace_ahead(s) {
+    let name = scanner.scan(s).text
+    let parsed = namespace_declaration(scanner.scan(s), 0)
+    s = parsed.cursor
+    if !s.diagnostics.is_empty() { return ModuleParsed(cursor: s, statements: [], has_default: kept) }
+    let item = model.Statement(kind: .ModuleStatement(exporting, parsed.statements[0]), span: model.Span(start:, end: s.previous_end), name:, annotation: "", value: "", specifier: "")
     return ModuleParsed(cursor: s, statements: [item], has_default: kept)
   }
   let head = s

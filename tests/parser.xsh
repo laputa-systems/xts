@@ -540,7 +540,7 @@ assert shim.statements[0].kind == .ImportEquals(model.ImportAlias(true, ["Legacy
 for declaration in ["export declare namespace Widget { const third: boolean }", "export = legacy;", "import Local = Legacy.Options;"] {
   let ambient = declaration_file(declaration)
   assert ambient.diagnostics.is_empty() and printer.emit(ambient, false) is Err(.Unsupported)
-  assert parse(declaration).diagnostics.is_empty() == declaration.starts_with("export declare"), declaration
+  assert parse(declaration).diagnostics.is_empty() == !declaration.starts_with("export ="), declaration
   var files = project
   files["main.ts"] = ""
   files["ambient.d.ts"] = declaration
