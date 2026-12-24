@@ -78,10 +78,6 @@ await pool(manifest, Number(jobs), async (entry) => {
   if (inputs.length === 0) return;
   const options = { cwd: join(home, 'src'), timeout: 60000 };
   const syntax = await run(tsc, [...flags, '--noCheck', '--rootDir', '.', '--outDir', '../out', ...inputs.map((name) => './' + name)], options);
-  const checked = await run(tsc, [...flags, '--noEmit', '--rootDir', '.', ...inputs.map((name) => './' + name)], options);
-  for (const [label, result] of [['emit', syntax], ['check', checked]]) {
-    if (result.expired || result.signal !== null || /^(panic|fatal error):/m.test(result.stderr)) record.failure ||= label + (result.expired ? ' timed out' : ' crashed');
-  }
   const collect = (text) => {
     const found = {};
     for (const line of text.split('\n')) {
@@ -91,11 +87,17 @@ await pool(manifest, Number(jobs), async (entry) => {
     return found;
   };
   const syntactic = collect(syntax.stdout);
+  const clean = inputs.filter((name) => syntactic[name] === undefined);
+  const checked = clean.length === 0 ? { ...syntax, stdout: '' } : await run(tsc, [...flags, '--noEmit', '--rootDir', '.', ...clean.map((name) => './' + name)], options);
+  for (const [label, result] of [['emit', syntax], ['check', checked]]) {
+    if (result.expired || result.signal !== null || /^(panic|fatal error):/m.test(result.stderr)) record.failure ||= label + (result.expired ? ' timed out' : ' crashed');
+  }
   const every = collect(checked.stdout);
+  const unchecked = Object.keys(syntactic).some((name) => every[name] !== undefined);
   for (const unit of record.units) {
     if (!inputs.includes(unit.name)) continue;
     unit.syntax = syntactic[unit.name] ?? [];
-    unit.all = every[unit.name] ?? [];
+    unit.all = unit.syntax.length > 0 || unchecked ? null : every[unit.name] ?? [];
     const output = join(home, 'out', unit.name.replace(/\.([mc]?)tsx?$/, unit.kind === 'jsx' ? '.jsx' : '.$1js'));
     unit.code = unit.kind !== 'declaration' && existsSync(output) ? readFileSync(output, 'utf8') : null;
   }

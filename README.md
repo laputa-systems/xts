@@ -111,7 +111,7 @@ node dev/corpus/score.mjs .work/tmp/corpus .work/tmp/tinyspy-deps/node_modules/a
 - `grammar` holds the `TS1xxx` errors that only a check reports: XTS must report one of them.
 - `declaration` holds declaration files, which only have to parse, and `jsx` holds `.tsx` files.
 
-`unsupported` is a refusal and `incorrect` is a wrong answer. JavaScript inputs are not scored. The command fails when a case in [baseline.tsv](dev/corpus/baseline.tsv) stops passing, or when a refusal turns into a wrong answer. `--update` rewrites the baseline, in the commit that moved it. `--list PROFILE STATUS` prints the cases behind a count.
+`unsupported` is a refusal and `incorrect` is a wrong answer. JavaScript inputs are not scored. `reference-failure` is a case tsc gave no answer for: it checks no file of a program that has a syntax error. The command fails when a case in [baseline.tsv](dev/corpus/baseline.tsv) stops passing, or when a refusal turns into a wrong answer. `--update` rewrites the baseline, in the commit that moved it. `--list PROFILE STATUS` prints the cases behind a count.
 
 ## Compare parsed recursive projects
 

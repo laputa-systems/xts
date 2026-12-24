@@ -78,11 +78,12 @@ function judge(record, unit, row, bytes) {
   if (row.code === 'crashed' || row.code === 'hung') return [[profile, row.code, row.message]];
   const at = row.code === '' || refused(row.code) ? '' : row.code + '@' + locate(bytes, row.start);
   const word = bytes.subarray(row.start).toString('utf8').match(/^(?:[\w$]+|[^\s\w])/)?.[0] ?? 'end';
-  const grammar = unit.all.filter((entry) => /^TS1[0-9]{3}@/.test(entry));
+  const grammar = (unit.all ?? []).filter((entry) => /^TS1[0-9]{3}@/.test(entry));
   const verdicts = [];
   if (refused(row.code)) verdicts.push([profile, 'unsupported', row.message + ' at ' + word]);
   else if (syntax) verdicts.push([profile, at === unit.syntax[0] ? 'pass' : 'incorrect', unit.syntax[0].split('@')[0] + ' | ' + (at === '' ? 'accepted' : row.code)]);
-  else if (at !== '') verdicts.push([profile, unit.all.includes(at) ? 'pass' : 'incorrect', 'accepted | ' + row.code]);
+  else if (at !== '' && unit.all === null) verdicts.push([profile, 'reference-failure', 'tsc did not check it']);
+  else if (at !== '') verdicts.push([profile, unit.all.includes(at) ? 'pass' : 'incorrect', (unit.all[0] ?? 'accepted').split('@')[0] + ' | ' + row.code]);
   else if (unit.kind === 'declaration') verdicts.push([profile, 'pass', '']);
   else if (unit.code === null) verdicts.push([profile, 'reference-failure', 'no output']);
   else {
@@ -113,6 +114,7 @@ function controls() {
     [status({ code: 'unsupported' }), 'unsupported'],
     [status({ code: 'TS1100', start: 4 }), 'pass'],
     [status({ code: 'TS1100', start: 5 }), 'incorrect'],
+    [status({ code: 'TS1100', start: 4 }, { ...unit, all: null }), 'reference-failure'],
     [status({}, broken), 'incorrect'],
     [status({ code: 'TS1005', start: 11 }, broken), 'pass'],
     [status({ code: 'TS1005', start: 12 }, broken), 'incorrect'],
