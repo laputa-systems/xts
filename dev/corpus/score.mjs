@@ -66,6 +66,8 @@ const started = await run(xsh, ['dev/corpus/candidate.xsh', '--', work, '0', '0'
 if (started.code !== 0) throw new Error('the candidate runner does not start: ' + started.stderr);
 await pool(chunks, 4, evaluate);
 
+const settled = (status) => status === 'pass' || status === 'rejected';
+const rank = (status) => (status === 'pass' ? 2 : status === 'rejected' ? 1 : 0);
 const verdicts = new Map();
 const signatures = new Map();
 const totals = {};
@@ -79,11 +81,11 @@ for (const record of oracle) {
       const id = profile + '\t' + record.id + '#' + unit.name;
       verdicts.set(id, status);
       (totals[profile] ??= {})[status] = (totals[profile][status] ?? 0) + 1;
-      if (status === 'pass') continue;
+      if (list !== null && list[0] === profile && list[1] === status) console.log(record.id + '#' + unit.name + '\t' + detail.replace(/\s+/g, ' ').slice(0, 200));
+      if (settled(status)) continue;
       const key = profile + ' ' + status + ': ' + detail.replace(/\s+/g, ' ').slice(0, 150);
       if (!signatures.has(key)) signatures.set(key, []);
       signatures.get(key).push(record.id + '#' + unit.name);
-      if (list !== null && list[0] === profile && list[1] === status) console.log(record.id + '#' + unit.name + '\t' + detail.replace(/\s+/g, ' ').slice(0, 200));
     }
   }
 }
@@ -107,9 +109,9 @@ if (next > 0) {
 
 const current = [...verdicts].map(([id, status]) => status + '\t' + id).sort();
 const previous = new Map(existsSync(baselinePath) ? lines(baselinePath).map((line) => [line.slice(line.indexOf('\t') + 1), line.slice(0, line.indexOf('\t'))]) : []);
-const lost = [...previous].filter(([id, status]) => status === 'pass' && verdicts.get(id) !== 'pass').map(([id]) => id);
+const lost = [...previous].filter(([id, status]) => rank(verdicts.get(id)) < rank(status)).map(([id]) => id);
 const worse = [...previous].filter(([id, status]) => status === 'unsupported' && ['incorrect', 'crashed', 'hung', 'missing', undefined].includes(verdicts.get(id))).map(([id]) => id);
-const gained = [...verdicts].filter(([id, status]) => status === 'pass' && previous.get(id) !== 'pass').length;
+const gained = [...verdicts].filter(([id, status]) => rank(status) > rank(previous.get(id))).length;
 console.log('controls ' + checked + '; gained ' + gained + ', lost ' + lost.length + ', refusals that became wrong ' + worse.length);
 for (const id of [...lost, ...worse].slice(0, 40)) console.log('regressed: ' + id + ' ' + (verdicts.get(id) ?? 'missing'));
 if (update) writeFileSync(baselinePath, current.join('\n') + '\n');
