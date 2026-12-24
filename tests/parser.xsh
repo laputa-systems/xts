@@ -929,7 +929,7 @@ for invalid in [
   "function f() { type\nAlias = T }", "function f() { type X = }", "function f() { type T = X return x }",
   "function f() { type X = A | ; }", "function f() { x = }", "function f() { x = y = }",
   "function f() { eval = x }", "function f() { arguments = x }", "function f() { x = = y }",
-  "function f() { x = y return x }", "function f() { x => x }",
+  "function f() { x = y return x }",
   "function f<T>(eval: T) {}", "function f<T>(arguments: T) {}", "function f<T>(x: T, ...x: T[]) {}",
 ] {
   let bad = parse("type Earlier = A; export default " + invalid)

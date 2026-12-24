@@ -171,12 +171,6 @@ export type Iteration = {binding: VariableKind, name: Str, iterable: Str}
 ## Ordered statements in a zero-parameter procedure.
 export enum BodyStatement { MethodCall(Str, Str), ForOf(Iteration, List[BodyStatement]) }
 
-## An empty array initializer allocates a fresh array on each assignment.
-export enum AssignedLiteral { EmptyArray, Boolean(Bool), Integer(Int) }
-
-## A property assignment in a function or arrow block.
-export type PropertyWrite = {receiver: Str, member: Str, value: AssignedLiteral}
-
 ## Binary operators admitted by the source expression parser.
 export enum BinaryOperator {
   LogicalOr, LogicalAnd, StrictEqual, NotEqual, StrictNotEqual, InstanceOf, UnsignedShiftRight, InOperator,
@@ -227,7 +221,7 @@ export type CatchClause = {binding: Pattern?, body: Suite}
 export enum ValueExpression {
   ReadName(Str), AsExpression(ValueExpression, SignatureType), Negate(ValueExpression), TypeOfValue(ValueExpression),
   Scalar(LiteralType), PropertyAccess(ValueExpression, Str), ParenthesizedValue(ValueExpression),
-  Binary(ValueExpression, BinaryOperator, ValueExpression), Write(PropertyWrite),
+  Binary(ValueExpression, BinaryOperator, ValueExpression),
   ObjectLiteral(List[ObjectElement], Layout),
   Indexed(ValueExpression, ValueExpression), Construct(ValueExpression, List[ValueExpression]?), Apply(ValueExpression, List[ValueExpression]),
   ArrayLiteral(List[ValueExpression], Layout), NonNull(ValueExpression), FunctionExpression(FunctionValue),

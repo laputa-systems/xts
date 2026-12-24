@@ -71,7 +71,6 @@ pure expression_names(value: model.ValueExpression) -> List[Str] {
   if let .TemplateValue(_, spans) = value { return collect { for span in spans { yield @expression_names(span.value) } } }
   if let .FunctionExpression(function) = value { return function_names(function) }
   if let .ClassExpression(name, declaration) = value { return [used for used in class_names(declaration) if used != name] }
-  if let .Write(write) = value { return [write.receiver] }
   collect {
     if let .ArrayLiteral(items, _) = value {
       for item in items { yield @expression_names(item) }
@@ -602,7 +601,7 @@ pure value_level(value: model.ValueExpression) -> Int {
   if let .AsExpression(inner, _) = value { return value_level(inner) }
   if let .NonNull(inner) = value { return value_level(inner) }
   return 0 when value is .Sequence(_, _)
-  return 1 when value is .Assignment(_, _, _) or value is .Write(_)
+  return 1 when value is .Assignment(_, _, _)
   if let .FunctionExpression(function) = value { return if function.form == .ArrowForm { 1 } else { 20 } }
   return 2 when value is .Ternary(_, _, _)
   return 15 when value is .Negate(_) or value is .TypeOfValue(_) or value is .AwaitValue(_) or value is .Unary(_, _) or value is .PrefixUpdate(_, _) or value is .DeleteValue(_)
@@ -700,14 +699,6 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
       model.NullLiteral => "null"
     }
     return Ok(code)
-  }
-  if let .Write(write) = value {
-    let assigned = match write.value {
-      model.EmptyArray => "[]"
-      model.Boolean(flag) => f"{flag}"
-      model.Integer(number) => f"{number}"
-    }
-    return Ok(f"{write.receiver}.{write.member} = {assigned}")
   }
   if let .PropertyAccess(receiver, member) = value {
     let target = child_code(receiver, 18)?

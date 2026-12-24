@@ -1799,8 +1799,16 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   ParsedFunctionValue(cursor: s, value: model.FunctionValue(form:, asynchronous:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:), bodiless: absent, calls_super: calls)
 }
 
+pure parameter_start(s: scanner.Cursor) -> Bool {
+  return s.text in [")", ".", "{", "["] unless s.kind == .Word
+  # The bytes of ) , : = ? and of a second word, which a modifier leaves.
+  let next = scanner.next_byte(s)
+  next in [41, 44, 58, 61, 63, 36, 92, 95] or (next >= 65 and next <= 90) or (next >= 97 and next <= 122) or next >= 128
+}
+
 pure arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
   var s = scanner.scan(state)
+  return false unless parameter_start(s)
   var nesting = 1
   while nesting > 0 and s.kind != .End and s.diagnostics.is_empty() {
     return false when s.kind in [scanner.TemplateHead, scanner.TemplateMiddle, scanner.TemplateTail]
@@ -2694,7 +2702,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = scanner.scan(s)
     }
   } else {
-    if s.text == "eval" { s = reject(s, false) }
+    if s.text == "eval" and scanner.next_byte(s) != 46 { s = reject(s, false) }
     if s.text == "." { s = fail_token(s, "TS1109", "Expression expected.") }
     s = name_token(s)
   }
@@ -2902,31 +2910,6 @@ pure sequence(state: scanner.Cursor, depth: Int) -> ParsedValue {
 
 pure expression_statement(state: scanner.Cursor) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when state.text == "{"
-  var s = state
-  let receiver = s.text
-  if state.kind == .Word and scanner.scan(state).text == "." {
-    s = expect(name_token(s), ".")
-    let member = s.text
-    s = name_token(s)
-    if s.text == "=" {
-      s = expect(s, "=")
-      var value = model.EmptyArray
-      var literal = true
-      if s.text == "[" and scanner.scan(s).text == "]" {
-        s = expect(expect(s, "["), "]")
-      } else if s.text in ["true", "false"] {
-        value = .Boolean(s.text == "true")
-        s = expect(s, s.text)
-      } else if let number = decimal(s) {
-        value = .Integer(number)
-        s = scanner.scan(s)
-      } else {
-        literal = false
-      }
-      let ends = s.kind == .End or s.newline or s.text in [";", "}"]
-      return ParsedValue(s, .Write(model.PropertyWrite(receiver:, member:, value:))) when literal and ends
-    }
-  }
   expression(state)
 }
 
@@ -3277,7 +3260,7 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = state
   return if_statement(s, depth) when s.text == "if"
-  if s.kind == .Word and identifier(s.text) and scanner.scan(s).text == ":" { return labeled_statement(s, depth) }
+  if s.kind == .Word and identifier(s.text) and scanner.next_byte(s) == 58 { return labeled_statement(s, depth) }
   if s.kind == .Word {
     return while_statement(s, depth) when s.text == "while"
     return do_statement(s, depth) when s.text == "do"
@@ -3376,7 +3359,7 @@ pure function_statement(state: scanner.Cursor, depth: Int) -> Block {
       s = result.cursor
       statement = if keyword == "throw" { .ThrowValue(result.value) } else { .ReturnValue(result.value) }
     }
-  } else if s.kind == .Word and scanner.scan(s).text == "=" {
+  } else if s.kind == .Word and scanner.assignment_follows(s) {
     let target = s.text
     if target in ["eval", "arguments"] { s = reject(s, false); return Block(s, []) }
     let right = expression(expect(name_token(s), "="), depth: depth + 1)
