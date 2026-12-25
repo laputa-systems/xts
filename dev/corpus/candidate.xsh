@@ -7,6 +7,7 @@ use src.project.exports
 type CorpusUnit = {name: Str, kind: Str}
 type Case = {id: Str, units: List[CorpusUnit]}
 type Row = {name: Str, code: Str, start: Int, output: Str?, message: Str = ""}
+type Manifest = {type: Str?}
 
 guard args.len() == 3 else {
   print "usage: xsh dev/corpus/candidate.xsh -- WORK FIRST COUNT"
@@ -31,7 +32,21 @@ for at in range(first, first + count) {
       }
     }
   }
-  let project = exports.Project(parsed, whole: true)
+  var esm_packages: List[Str] = []
+  for unit in entry.units {
+    continue unless unit.kind == "asset" and unit.name.ends_with("/package.json") and "node_modules/" in unit.name
+    if let Ok(text) = fp"{work}/cases/{entry.id}/src/{unit.name}".read_text() {
+      if let Ok(decoded) = json.decode(text) {
+        if let Ok(manifest) = decoded.require(Manifest) {
+          if let kind = manifest.type {
+            if kind == "module" { esm_packages += [unit.name.byte_slice(0, unit.name.byte_len() - "/package.json".byte_len())] }
+          }
+        }
+      }
+    }
+  }
+  let project = exports.Project(parsed, whole: true, esm_packages:)
+  let defaults = exports.default_diagnostics(project)
   let rows: List[Row] = collect {
     for unit in entry.units {
       if unit.name in unreadable { yield Row(name: unit.name, code: "unreadable", start: 0, output: null) }
@@ -42,11 +57,23 @@ for at in range(first, first + count) {
       } else if unit.kind == "declaration" {
         yield Row(name: unit.name, code: "", start: 0, output: null)
       } else if let Ok(output) = printer.emit(file, false, exports.proven_bindings(project, file)) {
-        if file.checks.is_empty() {
-          yield Row(name: unit.name, code: "", start: 0, output: output.code)
-        } else {
-          yield Row(name: unit.name, code: file.checks[0].code, start: file.checks[0].span.start, output: output.code, message: file.checks[0].message)
+        var code = ""
+        var start = 0
+        var message = ""
+        if !file.checks.is_empty() {
+          code = file.checks[0].code
+          start = file.checks[0].span.start
+          message = file.checks[0].message
         }
+        for item in defaults {
+          continue unless item.unit == unit.name
+          if code == "" or item.start < start {
+            code = item.code
+            start = item.start
+            message = item.message
+          }
+        }
+        yield Row(name: unit.name, code:, start:, output: output.code, message:)
       } else if !file.checks.is_empty() {
         yield Row(name: unit.name, code: file.checks[0].code, start: file.checks[0].span.start, output: null, message: file.checks[0].message)
       } else {

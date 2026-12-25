@@ -8,7 +8,6 @@ incorrect	emit	conformance/externalModules/typeOnly/importEquals1.ts#d.ts
 incorrect	emit	conformance/externalModules/typeOnly/importEquals1.ts#f.ts
 incorrect	emit	conformance/externalModules/verbatimModuleSyntaxAmbientConstEnum.ts#a.ts
 incorrect	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression10.ts#fileTs.ts
-incorrect	grammar	compiler/allowSyntheticDefaultImports3.ts#a.ts
 incorrect	grammar	compiler/ambientEnum1.ts#ambientEnum1.ts
 incorrect	grammar	compiler/assertsPredicateParameterMismatch.ts#assertsPredicateParameterMismatch.ts
 incorrect	grammar	compiler/asyncFunctionReturnNonPromiseThenable.ts#asyncFunctionReturnNonPromiseThenable.ts
@@ -37,14 +36,6 @@ incorrect	grammar	compiler/duplicateObjectLiteralProperty_computedName2.ts#dupli
 incorrect	grammar	compiler/duplicateObjectLiteralProperty_computedName3.ts#b.ts
 incorrect	grammar	compiler/emitDecoratorMetadata_object.ts#emitDecoratorMetadata_object.ts
 incorrect	grammar	compiler/emitDecoratorMetadata_restArgs.ts#emitDecoratorMetadata_restArgs.ts
-incorrect	grammar	compiler/es6ImportDefaultBindingFollowedWithNamedImportDts.ts#client.ts
-incorrect	grammar	compiler/es6ImportDefaultBindingFollowedWithNamedImportInEs5.ts#es6ImportDefaultBindingFollowedWithNamedImportInEs5_1.ts
-incorrect	grammar	compiler/es6ImportDefaultBindingFollowedWithNamespaceBinding.ts#es6ImportDefaultBindingFollowedWithNamespaceBinding_1.ts
-incorrect	grammar	compiler/es6ImportDefaultBindingFollowedWithNamespaceBindingDts.ts#client.ts
-incorrect	grammar	compiler/es6ImportDefaultBindingFollowedWithNamespaceBindingInEs5.ts#es6ImportDefaultBindingFollowedWithNamespaceBindingInEs5_1.ts
-incorrect	grammar	compiler/es6ImportDefaultBindingNoDefaultProperty.ts#es6ImportDefaultBindingNoDefaultProperty_1.ts
-incorrect	grammar	compiler/esmModeDeclarationFileWithExportAssignment.ts#main.mts
-incorrect	grammar	compiler/esmNoSynthesizedDefault.ts#index.ts
 incorrect	grammar	compiler/genericIndexTypeHasSensibleErrorMessage.ts#genericIndexTypeHasSensibleErrorMessage.ts
 incorrect	grammar	compiler/importUsedAsTypeWithErrors.ts#main.ts
 incorrect	grammar	compiler/isolatedDeclarationLazySymbols.ts#isolatedDeclarationLazySymbols.ts
@@ -60,9 +51,7 @@ incorrect	grammar	compiler/metadataOfUnionWithNull.ts#metadataOfUnionWithNull.ts
 incorrect	grammar	compiler/metadataReferencedWithinFilteredUnion.ts#Class2.ts
 incorrect	grammar	compiler/noTypeToStringRecursion.ts#noTypeToStringRecursion.ts
 incorrect	grammar	compiler/noTypeToStringStackOverflow.ts#noTypeToStringStackOverflow.ts
-incorrect	grammar	compiler/nodeNextCjsNamespaceImportDefault1.ts#src/foo.mts
 incorrect	grammar	compiler/parameterInitializerBeforeDestructuringEmit.ts#parameterInitializerBeforeDestructuringEmit.ts
-incorrect	grammar	compiler/patternAmbientModuleResolvedEmptyModule.ts#src/main.ts
 incorrect	grammar	compiler/potentiallyUncalledDecorators.ts#potentiallyUncalledDecorators.ts
 incorrect	grammar	compiler/selfReferencingFile.ts#selfReferencingFile.ts
 incorrect	grammar	compiler/selfReferencingFile3.ts#selfReferencingFile3.ts
@@ -119,7 +108,6 @@ incorrect	grammar	conformance/es6/computedProperties/computedPropertyNames12_ES6
 incorrect	grammar	conformance/es6/decorators/class/accessor/decoratorOnClassAccessor1.es6.ts#decoratorOnClassAccessor1.es6.ts
 incorrect	grammar	conformance/es6/decorators/class/method/decoratorOnClassMethod1.es6.ts#decoratorOnClassMethod1.es6.ts
 incorrect	grammar	conformance/es6/decorators/class/property/decoratorOnClassProperty1.es6.ts#decoratorOnClassProperty1.es6.ts
-incorrect	grammar	conformance/es6/modules/exportStar.ts#main.ts
 incorrect	grammar	conformance/es6/yieldExpressions/generatorOverloads3.ts#generatorOverloads3.ts
 incorrect	grammar	conformance/esDecorators/esDecorators-arguments.ts#esDecorators-arguments.ts
 incorrect	grammar	conformance/esDecorators/esDecorators-decoratorExpression.1.ts#esDecorators-decoratorExpression.1.ts
@@ -167,7 +155,6 @@ incorrect	grammar	conformance/externalModules/typeOnlyMerge2.ts#d.ts
 incorrect	grammar	conformance/functions/functionWithUseStrictAndSimpleParameterList.ts#functionWithUseStrictAndSimpleParameterList.ts
 incorrect	grammar	conformance/functions/functionWithUseStrictAndSimpleParameterList_es2016.ts#functionWithUseStrictAndSimpleParameterList_es2016.ts
 incorrect	grammar	conformance/moduleResolution/resolutionModeCache.ts#index.ts
-incorrect	grammar	conformance/node/nodeModulesCjsFormatFileAlwaysHasDefault.ts#index.ts
 incorrect	grammar	conformance/node/nodeModulesImportAttributesModeDeclarationEmit1.ts#index.ts
 incorrect	grammar	conformance/node/nodeModulesImportAttributesModeDeclarationEmit2.ts#index.ts
 incorrect	grammar	conformance/node/nodeModulesImportAttributesModeDeclarationEmitErrors.ts#index.ts
@@ -14164,6 +14151,7 @@ pass	grammar	compiler/aliasWithInterfaceExportAssignmentUsedInVarInitializer.ts#
 pass	grammar	compiler/aliasWithInterfaceExportAssignmentUsedInVarInitializer.ts#aliasWithInterfaceExportAssignmentUsedInVarInitializer_1.ts
 pass	grammar	compiler/aliasesInSystemModule1.ts#aliasesInSystemModule1.ts
 pass	grammar	compiler/allowSyntheticDefaultImports10.ts#a.ts
+pass	grammar	compiler/allowSyntheticDefaultImports3.ts#a.ts
 pass	grammar	compiler/alwaysStrict.ts#alwaysStrict.ts
 pass	grammar	compiler/alwaysStrictES6.ts#alwaysStrictES6.ts
 pass	grammar	compiler/alwaysStrictModule.ts#alwaysStrictModule.ts
@@ -14351,9 +14339,15 @@ pass	grammar	compiler/es6ExportAssignment.ts#es6ExportAssignment.ts
 pass	grammar	compiler/es6ExportAssignment2.ts#a.ts
 pass	grammar	compiler/es6ExportEquals.ts#es6ExportEquals.ts
 pass	grammar	compiler/es6ExportEqualsInterop.ts#main.ts
+pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamedImportDts.ts#client.ts
+pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamedImportInEs5.ts#es6ImportDefaultBindingFollowedWithNamedImportInEs5_1.ts
+pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamespaceBinding.ts#es6ImportDefaultBindingFollowedWithNamespaceBinding_1.ts
 pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamespaceBinding1WithExport.ts#client.ts
+pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamespaceBindingDts.ts#client.ts
+pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamespaceBindingInEs5.ts#es6ImportDefaultBindingFollowedWithNamespaceBindingInEs5_1.ts
 pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamespaceBindingWithExport.ts#client.ts
 pass	grammar	compiler/es6ImportDefaultBindingInEs5.ts#es6ImportDefaultBindingInEs5_0.ts
+pass	grammar	compiler/es6ImportDefaultBindingNoDefaultProperty.ts#es6ImportDefaultBindingNoDefaultProperty_1.ts
 pass	grammar	compiler/es6ImportDefaultBindingWithExport.ts#client.ts
 pass	grammar	compiler/es6ImportEqualsDeclaration.ts#client.ts
 pass	grammar	compiler/es6ImportEqualsDeclaration.ts#server.ts
@@ -14367,6 +14361,8 @@ pass	grammar	compiler/es6ImportNamedImportNoNamedExports.ts#es6ImportNamedImport
 pass	grammar	compiler/es6ImportWithoutFromClauseWithExport.ts#client.ts
 pass	grammar	compiler/esModuleInteropDefaultImports.ts#a.ts
 pass	grammar	compiler/escapedIdentifiers.ts#escapedIdentifiers.ts
+pass	grammar	compiler/esmModeDeclarationFileWithExportAssignment.ts#main.mts
+pass	grammar	compiler/esmNoSynthesizedDefault.ts#index.ts
 pass	grammar	compiler/experimentalDecoratorMetadataUnresolvedTypeObjectInEmit.ts#usage.ts
 pass	grammar	compiler/exportAssignClassAndModule.ts#exportAssignClassAndModule_0.ts
 pass	grammar	compiler/exportAssignClassAndModule.ts#exportAssignClassAndModule_1.ts
@@ -14588,6 +14584,7 @@ pass	grammar	compiler/noEmitHelpers2.ts#noEmitHelpers2.ts
 pass	grammar	compiler/noFlakyExportEqualsWithOtherExportsCheckOrder.ts#mm.ts
 pass	grammar	compiler/noImplicitAnyDestructuringVarDeclaration.ts#noImplicitAnyDestructuringVarDeclaration.ts
 pass	grammar	compiler/noRepeatedPropertyNames.ts#noRepeatedPropertyNames.ts
+pass	grammar	compiler/nodeNextCjsNamespaceImportDefault1.ts#src/foo.mts
 pass	grammar	compiler/nodeResolution1.ts#b.ts
 pass	grammar	compiler/nodeResolution2.ts#b.ts
 pass	grammar	compiler/nodeResolution3.ts#a.ts
@@ -14604,6 +14601,7 @@ pass	grammar	compiler/objectTypeWithOptionalProperty1.ts#objectTypeWithOptionalP
 pass	grammar	compiler/optionalArgsWithDefaultValues.ts#optionalArgsWithDefaultValues.ts
 pass	grammar	compiler/optionalSetterParam.ts#optionalSetterParam.ts
 pass	grammar	compiler/parameterDecoratorsEmitCrash.ts#parameterDecoratorsEmitCrash.ts
+pass	grammar	compiler/patternAmbientModuleResolvedEmptyModule.ts#src/main.ts
 pass	grammar	compiler/privacyCannotNameAccessorDeclFile.ts#privacyCannotNameAccessorDeclFile_consumer.ts
 pass	grammar	compiler/privacyCannotNameAccessorDeclFile.ts#privacyCannotNameAccessorDeclFile_exporter.ts
 pass	grammar	compiler/privacyCannotNameVarTypeDeclFile.ts#privacyCannotNameVarTypeDeclFile_consumer.ts
@@ -14866,6 +14864,7 @@ pass	grammar	conformance/es6/functionDeclarations/FunctionDeclaration3_es6.ts#Fu
 pass	grammar	conformance/es6/functionDeclarations/FunctionDeclaration4_es6.ts#FunctionDeclaration4_es6.ts
 pass	grammar	conformance/es6/functionDeclarations/FunctionDeclaration5_es6.ts#FunctionDeclaration5_es6.ts
 pass	grammar	conformance/es6/functionDeclarations/FunctionDeclaration8_es6.ts#FunctionDeclaration8_es6.ts
+pass	grammar	conformance/es6/modules/exportStar.ts#main.ts
 pass	grammar	conformance/es6/modules/exportsAndImports4-es6.ts#t2.ts
 pass	grammar	conformance/es6/modules/exportsAndImports4-es6.ts#t3.ts
 pass	grammar	conformance/es6/modules/exportsAndImports4.ts#t2.ts
@@ -15054,6 +15053,7 @@ pass	grammar	conformance/moduleResolution/packageJsonMain_isNonRecursive.ts#a.ts
 pass	grammar	conformance/moduleResolution/untypedModuleImport.ts#b.ts
 pass	grammar	conformance/node/nodeModules1.ts#index.mts
 pass	grammar	conformance/node/nodeModules1.ts#index.ts
+pass	grammar	conformance/node/nodeModulesCjsFormatFileAlwaysHasDefault.ts#index.ts
 pass	grammar	conformance/node/nodeModulesExportAssignments.ts#index.ts
 pass	grammar	conformance/node/nodeModulesExportAssignments.ts#subfolder/index.ts
 pass	grammar	conformance/node/nodeModulesImportAssignments.ts#file.ts
