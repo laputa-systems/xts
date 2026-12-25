@@ -3087,7 +3087,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = scanner.scan(s)
           if s.text not in [":", "(", "<", "?", "!"] { s = if identifier(key_token.text) { reserved_use(s, key_token) } else { fail_token(s, "TS1005", "':' expected.") } }
         } else {
-          s = name_token(s)
+          s = if generator { fail_token(s, "TS1003", "Identifier expected.") } else { name_token(s) }
         }
         break unless s.diagnostics.is_empty()
         let known = object_key_name(key_token, computed != null)
@@ -6375,7 +6375,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
                 s = expect(s, "as")
                 local = s.text
                 local_site = model.Span(start: s.start, end: s.end)
-                s = if exporting { string_export_name(s) } else if s.kind == .Quoted { fail_token(s, "TS1003", "Identifier expected.") } else { name_token(s) }
+                s = if exporting { string_export_name(s) } else if s.kind != .Word { fail_token(s, "TS1003", "Identifier expected.") } else { name_token(s) }
               } else if !exporting and !identifier(local) {
                 s = reject(s, false)
               }

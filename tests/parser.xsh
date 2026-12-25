@@ -1177,6 +1177,20 @@ assert prefix_of_update.diagnostics[0].span == model.Span(start: 6, end: 8)
 let guarded_this_assignment = parse("(this as any) = 1;\nexport {};\n")
 assert guarded_this_assignment.statements.is_empty() and guarded_this_assignment.diagnostics.len() == 1
 assert guarded_this_assignment.diagnostics[0].category == .Unsupported
+let generator_missing_name = parse("var v = { *() { } }\nexport {};\n")
+assert generator_missing_name.statements.is_empty() and generator_missing_name.diagnostics.len() == 1
+assert generator_missing_name.diagnostics[0].code == "TS1003" and generator_missing_name.diagnostics[0].message == "Identifier expected."
+assert generator_missing_name.diagnostics[0].span == model.Span(start: 11, end: 12)
+let import_alias_number = parse("import { foo as 0n } from './x';\n")
+assert import_alias_number.statements.is_empty() and import_alias_number.diagnostics.len() == 1
+assert import_alias_number.diagnostics[0].code == "TS1003" and import_alias_number.diagnostics[0].message == "Identifier expected."
+assert import_alias_number.diagnostics[0].span == model.Span(start: 16, end: 18)
+let guarded_plain_object_paren = parse("var v = { () { } }\nexport {};\n")
+assert guarded_plain_object_paren.statements.is_empty() and guarded_plain_object_paren.diagnostics.len() == 1
+assert guarded_plain_object_paren.diagnostics[0].category == .Unsupported
+let guarded_import_alias_default = parse("import { foo as default } from './x';\n")
+assert guarded_import_alias_default.statements.is_empty() and guarded_import_alias_default.diagnostics.len() == 1
+assert guarded_import_alias_default.diagnostics[0].category == .Unsupported
 let type_assertion_word = parse("let a = (<unknown function foo() {});\nexport {};\n")
 assert type_assertion_word.statements.is_empty() and type_assertion_word.diagnostics.len() == 1
 assert type_assertion_word.diagnostics[0].code == "TS1005" and type_assertion_word.diagnostics[0].message == "'>' expected."
