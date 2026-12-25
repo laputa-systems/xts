@@ -142,10 +142,27 @@ pure reject(state: scanner.Cursor, syntax: Bool) -> scanner.Cursor {
   s
 }
 
+pure escaped_keyword(state: scanner.Cursor) -> scanner.Cursor {
+  return state unless state.diagnostics.is_empty()
+  var s = state
+  s.diagnostics += [
+    model.Diagnostic(
+      category: .Syntax,
+      code: "TS1260",
+      message: "Keywords cannot contain escape characters.",
+      file: s.source.id,
+      span: model.Span(start: s.start, end: s.end),
+    ),
+  ]
+  s
+}
+
 pure expect(state: scanner.Cursor, expected: Str) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
-  if state.text != expected or state.end - state.start != expected.byte_len() { return reject(state, false) }
-  scanner.scan(state)
+  return reject(state, false) when state.text != expected
+  return scanner.scan(state) when state.end - state.start == expected.byte_len()
+  return reject(state, false) unless state.kind == .Word
+  scanner.scan(escaped_keyword(state))
 }
 
 pure expect_token(state: scanner.Cursor, expected: Str) -> scanner.Cursor {
@@ -1034,6 +1051,10 @@ pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   return template_type(state, depth) when state.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]
   let literal = literal_type(state)
   return ParsedType(scanner.scan(state), .LiteralTypeNode(literal)) when literal != null
+  if state.diagnostics.is_empty() and state.kind == .Word and state.text in ["true", "false", "null"] and !exact_word(state) {
+    let bare: model.LiteralType = if state.text == "null" { .NullLiteral } else { .BooleanLiteral(state.text == "true") }
+    return ParsedType(scanner.scan(escaped_keyword(state)), .LiteralTypeNode(bare))
+  }
   return ParsedType(scanner.scan(state), .LiteralTypeNode(.NumberLiteral(state.text))) when state.kind == .Numeric and state.diagnostics.is_empty()
   if state.text == "-" and state.kind == .Punctuation {
     let digits = scanner.scan(state)
@@ -1082,6 +1103,9 @@ pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
     return ParsedType(after, .ThisType) when after.text != "is" or after.newline
     let narrowed = signature_type(expect(after, "is"), depth + 1)
     return ParsedType(narrowed.cursor, .TypePredicate("this", narrowed.target))
+  }
+  if state.diagnostics.is_empty() and state.kind == .Word and state.text in predefined_types and !exact_word(state) {
+    return ParsedType(scanner.scan(escaped_keyword(state)), .NamedType([state.text], []))
   }
   var path = [state.text]
   var s = if state.text == "await" { module_export_name(state) } else { name_token(state) }
@@ -3185,8 +3209,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     s = single.cursor
     arrow_done = true
   } else if minimum == 0 and yield_follows(s) {
-    let keyword = s
-    let after = scanner.scan(s)
+    let keyword = if exact_word(s) { s } else { escaped_keyword(s) }
+    let after = scanner.scan(keyword)
     s = after
     if !after.newline and after.text == "*" {
       let operand = expression(expect(after, "*"), depth: depth + 1)
@@ -3283,6 +3307,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let nested = sequence(expect(s, "("), depth + 1)
     value = .ParenthesizedValue(nested.value)
     s = expect(nested.cursor, ")")
+  } else if s.diagnostics.is_empty() and s.kind == .Word and s.text in ["true", "false", "null"] and !exact_word(s) {
+    value = .Scalar(if s.text == "null" { .NullLiteral } else { .BooleanLiteral(s.text == "true") })
+    s = scanner.scan(escaped_keyword(s))
   } else if let literal = literal_type(s) {
     if "\n" in s.text or "\r" in s.text { s = reject(s, false) }
     value = .Scalar(literal)
@@ -3497,6 +3524,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       continue
     }
     guard let operator = binary_operator(s, text) else { break }
+    break when s.newline and s.kind == .Word and !exact_word(s)
     let priority = precedence(operator)
     break when priority <= minimum
     break when priority > ceiling or (priority == ceiling and operator == .Exponent)
@@ -3761,7 +3789,8 @@ pure declaration_binding(state: scanner.Cursor) -> DeclarationBinding {
   if state.text == "var" { binding = .Var }
   if state.text == "using" { binding = .Using }
   if state.text == "await" { binding = .AwaitUsing }
-  var s = scanner.scan(state)
+  let keyword = if state.kind == .Word and state.text in ["const", "var", "let", "using", "await"] and !exact_word(state) { escaped_keyword(state) } else { state }
+  var s = scanner.scan(keyword)
   if binding == .AwaitUsing {
     if state.async_context == await_none { s = postpone(s, state.start, state.end, "TS2852", "'await using' statements are only allowed within async functions and at the top levels of modules.") }
     if state.async_context in [await_static, await_parameters] { s = reject(s, false) }
@@ -5209,7 +5238,8 @@ pure entity_import(state: scanner.Cursor, exported: Bool) -> Block {
 }
 
 pure space_name(state: scanner.Cursor) -> scanner.Cursor {
-  let next = scanner.scan(state)
+  let keyword = if exact_word(state) { state } else { escaped_keyword(state) }
+  let next = scanner.scan(keyword)
   return next unless state.text == "module"
   postpone(next, next.start, next.end, "TS1540", "A 'namespace' declaration should not be declared using the 'module' keyword. Please use the 'namespace' keyword instead.")
 }

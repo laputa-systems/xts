@@ -13760,6 +13760,7 @@ pass	syntax	compiler/staticModifierAlreadySeen.ts#staticModifierAlreadySeen.ts
 pass	syntax	compiler/superAccess2.ts#superAccess2.ts
 pass	syntax	compiler/superErrors.ts#superErrors.ts
 pass	syntax	compiler/superInLambdas.ts#superInLambdas.ts
+pass	syntax	compiler/switchStatementsWithMultipleDefaults.ts#switchStatementsWithMultipleDefaults.ts
 pass	syntax	compiler/taggedTemplatesWithIncompleteNoSubstitutionTemplate1.ts#taggedTemplatesWithIncompleteNoSubstitutionTemplate1.ts
 pass	syntax	compiler/taggedTemplatesWithIncompleteNoSubstitutionTemplate2.ts#taggedTemplatesWithIncompleteNoSubstitutionTemplate2.ts
 pass	syntax	compiler/templateLiteralEscapeSequence.ts#templateLiteralEscapeSequence.ts
@@ -14044,6 +14045,10 @@ pass	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral6.ts#scannerNum
 pass	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral9.ts#scannerNumericLiteral9.ts
 pass	syntax	conformance/scanner/ecmascript5/scannerS7.8.3_A6.1_T1.ts#scannerS7.8.3_A6.1_T1.ts
 pass	syntax	conformance/scanner/ecmascript5/scannerS7.8.4_A7.1_T4.ts#scannerS7.8.4_A7.1_T4.ts
+pass	syntax	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword1.ts#scannerUnicodeEscapeInKeyword1.ts
+pass	syntax	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#c.ts
+pass	syntax	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#file1.ts
+pass	syntax	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#file2.ts
 pass	syntax	conformance/types/members/objectTypeWithStringNamedNumericProperty.ts#objectTypeWithStringNamedNumericProperty.ts
 pass	syntax	conformance/types/objectTypeLiteral/methodSignatures/objectTypesWithOptionalProperties2.ts#objectTypesWithOptionalProperties2.ts
 pass	syntax	conformance/types/objectTypeLiteral/objectTypeLiteralSyntax2.ts#objectTypeLiteralSyntax2.ts
@@ -17354,7 +17359,6 @@ unsupported	syntax	compiler/sourceMapUnclosedBlock.ts#sourceMapUnclosedBlock.ts
 unsupported	syntax	compiler/staticClassProps.ts#staticClassProps.ts
 unsupported	syntax	compiler/staticsInAFunction.ts#staticsInAFunction.ts
 unsupported	syntax	compiler/staticsInConstructorBodies.ts#staticsInConstructorBodies.ts
-unsupported	syntax	compiler/switchStatementsWithMultipleDefaults.ts#switchStatementsWithMultipleDefaults.ts
 unsupported	syntax	compiler/taggedTemplatesWithIncompleteTemplateExpressions1.ts#taggedTemplatesWithIncompleteTemplateExpressions1.ts
 unsupported	syntax	compiler/taggedTemplatesWithIncompleteTemplateExpressions2.ts#taggedTemplatesWithIncompleteTemplateExpressions2.ts
 unsupported	syntax	compiler/taggedTemplatesWithIncompleteTemplateExpressions3.ts#taggedTemplatesWithIncompleteTemplateExpressions3.ts
@@ -17547,10 +17551,6 @@ unsupported	syntax	conformance/parser/ecmascript5/parserRealSource9.ts#parserRea
 unsupported	syntax	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName30.ts#parserComputedPropertyName30.ts
 unsupported	syntax	conformance/scanner/ecmascript5/scannerStringLiterals.ts#scannerStringLiterals.ts
 unsupported	syntax	conformance/scanner/ecmascript5/scannerUnexpectedNullCharacter1.ts#scannerUnexpectedNullCharacter1.ts
-unsupported	syntax	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword1.ts#scannerUnicodeEscapeInKeyword1.ts
-unsupported	syntax	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#c.ts
-unsupported	syntax	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#file1.ts
-unsupported	syntax	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#file2.ts
 unsupported	syntax	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#g.ts
 unsupported	syntax	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#h.ts
 unsupported	syntax	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#i.ts
