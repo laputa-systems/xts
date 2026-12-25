@@ -2374,6 +2374,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
           s = postpone_at(s, property_mark, start, name_end, "TS2369", "A parameter property is only allowed in a constructor implementation.")
         } else if kind == .RestParameter {
           s = postpone_at(s, property_mark, start, name_end, "TS1317", "A parameter property cannot be declared using a rest parameter.")
+          if let .NamePattern(name) = target { properties += [ParameterProperty(name:, span: model.Span(start:, end: name_end))] }
         } else if let .NamePattern(name) = target {
           properties += [ParameterProperty(name:, span: model.Span(start:, end: name_end))]
           if kind == .ThisParameter { s = reject(s, false) }

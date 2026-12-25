@@ -1251,6 +1251,16 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## A rest parameter property reports TS1317 and still declares the field and the constructor assignment.
+for row in [
+  ModifierForm(source: "class C { constructor(public ...args: string[]) {} }\nexport {};\n", printed: "class C { args; constructor(...args) { this.args = args; } }\nexport {};", error: "TS1317"),
+  ModifierForm(source: "class C { x = 1; constructor(public ...rest: string[]) {} }\nexport {};\n", printed: "class C { rest; x = 1; constructor(...rest) { this.rest = rest; } }\nexport {};", error: "TS1317"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## A stray export modifier in a block, label, if body or class element is reported by the checker and kept in written position when printed.
 type ModifierForm = {source: Str, printed: Str, error: Str}
 for row in [
