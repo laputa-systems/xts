@@ -7027,6 +7027,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
         } else {
           kind = .IdentifierExpression
         }
+      } else if s.text in ["}", ")", "."] {
+        s = fail_token(s, "TS1128", "Declaration or statement expected.")
+      } else if s.text == "=" {
+        let after_block = s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125
+        s = if after_block { fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.") } else { fail_token(s, "TS1128", "Declaration or statement expected.") }
       } else {
         s = reject(s, false)
       }
