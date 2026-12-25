@@ -7013,16 +7013,26 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
         yield model.NamespaceMember(exported: true, statement: .ExportAssignment(assigned.value))
         continue
       }
-      if exported and (head.text == "{" or (head.text == "type" and scanner.scan(head).text == "{")) {
+      if exported and (head.text == "{" or head.text == "*" or (head.text == "type" and scanner.scan(head).text in ["{", "*"])) {
         var t = head
         if t.text == "type" { t = scanner.scan(t) }
-        let listed = scanner.scan(t).text != "}"
-        t = specifier_list(t)
+        var listed = true
+        if t.text == "*" {
+          t = scanner.scan(t)
+          if t.text == "as" { t = string_export_name(expect(t, "as")) }
+        } else {
+          listed = scanner.scan(t).text != "}"
+          t = specifier_list(t)
+        }
         if t.text == "from" {
           let source = expect(t, "from")
-          guard source.kind == .Quoted else { s = reject(source, false); break }
-          s = clause_source(source)
-          s = postpone(s, source.start, source.end, "TS1194", "Export declarations are not permitted in a namespace.")
+          if source.kind == .Quoted {
+            s = clause_source(source)
+            s = postpone(s, source.start, source.end, "TS1194", "Export declarations are not permitted in a namespace.")
+          } else {
+            s = declaration_end(scanner.scan(source))
+            s = postpone(s, source.start, source.end, "TS1141", "String literal expected.")
+          }
           yield model.NamespaceMember(exported: true, statement: .ExportClause(true))
         } else {
           s = declaration_end(t)
