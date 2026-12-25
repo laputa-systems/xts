@@ -218,7 +218,7 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
       references = references.add(root)
     } else if stmt.kind == .Print or stmt.kind is .Invoke(_) or stmt.kind == .IdentifierExpression {
       references = references.add(stmt.name)
-    } else if stmt.kind is .AmbientInterface(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or (model.ambient_declaration(stmt.kind) and !(stmt.kind is .ImportEquals(_))) {
+    } else if stmt.kind is .AmbientInterface(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind == .NamespaceExport or (model.ambient_declaration(stmt.kind) and !(stmt.kind is .ImportEquals(_))) {
       inert = true
     } else if ! (stmt.kind is .TypeAlias(_) or stmt.kind is .Overload(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
       if !(stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind is .PrintInteger(_) or stmt.kind is .Declare(_) or stmt.kind is .Ambient(_)) {
@@ -1177,6 +1177,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     continue when stmt.kind is .AmbientInterface(_) and !model.declaration_file(file.source.name)
     continue when stmt.kind is .Ambient(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind is .AmbientTyped(_, _, _) or (stmt.kind is .AmbientNamespace(_) and !model.declaration_file(file.source.name))
     continue when stmt.kind is .TypeAlias(_) and !model.declaration_file(file.source.name)
+    continue when stmt.kind == .NamespaceExport
     let {name, value, specifier: spec, ..} = stmt
     var code = ""
     if clause_kind(stmt.kind) {

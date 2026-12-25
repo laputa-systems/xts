@@ -5620,6 +5620,31 @@ pure ambient_statement(state: scanner.Cursor, depth: Int) -> Block {
   Block(expect_token(declared.cursor, "}"), [.Erased([declared.name], .Named)])
 }
 
+type NamespaceExportTail = {cursor: scanner.Cursor, name: Str}
+
+pure namespace_export_tail(state: scanner.Cursor) -> NamespaceExportTail {
+  var s = expect(state, "as")
+  s = expect(s, "namespace")
+  let site = s
+  var name = ""
+  if s.diagnostics.is_empty() {
+    if s.kind != .Word {
+      s = fail_token(s, "TS1003", "Identifier expected.")
+    } else if !identifier(s.text) {
+      s = fail_token(s, "TS1359", f"Identifier expected. '{s.text}' is a reserved word that cannot be used here.")
+    } else {
+      name = s.text
+      s = scanner.scan(s)
+      s = reserved_use(s, site)
+    }
+  }
+  if s.diagnostics.is_empty() and s.text != ";" and !s.newline and s.kind != .End and s.text != "}" {
+    s = fail_token(s, "TS1005", "';' expected.")
+  }
+  if s.diagnostics.is_empty() and s.text == ";" { s = expect(s, ";") }
+  NamespaceExportTail(cursor: s, name:)
+}
+
 pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   let name = state.text
@@ -5650,6 +5675,15 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
       let start = s.start
       let exported = s.kind == .Word and s.text == "export"
       let head = if exported { scanner.scan(s) } else { s }
+      if exported and head.kind == .Word and head.text == "as" and scanner.scan(head).text == "namespace" {
+        let parsed = namespace_export_tail(head)
+        s = parsed.cursor
+        break unless s.diagnostics.is_empty()
+        s = postpone(s, start, s.previous_end, "TS1316", "Global module exports may only appear at top level.")
+        written += [model.Statement(kind: .NamespaceExport, span: model.Span(start:, end: s.previous_end), name: parsed.name, annotation: "", value: "", specifier: "")]
+        yield model.NamespaceMember(exported: true, statement: .Erased([], .Named))
+        continue
+      }
       if exported and (head.kind != .Word or head.text in ["default", "as"]) { s = reject(head, false); break }
       let signature = head.text == "declare" and scanner.scan(head).text == "function"
       let parsed = namespace_member(head, depth, exported)
@@ -5842,6 +5876,11 @@ pure is_module(source: model.Source, statements: List[model.Statement]) -> Bool 
   source.name.ends_with(".mts") or "import.meta" in source.text or model.has_module_syntax(source.text, statements)
 }
 
+pure external_module(source: model.Source, statements: List[model.Statement]) -> Bool {
+  if !model.declaration_file(source.name) and (source.name.ends_with(".mts") or source.name.ends_with(".cts")) { return true }
+  "import.meta" in source.text or model.has_module_syntax(source.text, statements)
+}
+
 pure parse_as(source: model.Source, script: Bool) -> model.Parsed {
   var statements: List[model.Statement] = []
   var s = scanner.first(source)
@@ -5875,12 +5914,26 @@ pure parse_as(source: model.Source, script: Bool) -> model.Parsed {
       var decorated = decorator_list(s, 0)
       var decorated_default = false
       s = decorated.cursor
+      var modified = !decorated.decorators.is_empty()
+      if s.text == "declare" and !scanner.scan(s).newline and scanner.scan(s).text == "export" and scanner.scan(scanner.scan(s)).text == "as" and scanner.scan(scanner.scan(scanner.scan(s))).text == "namespace" {
+        modified = true
+        s = expect(s, "declare")
+      }
       var exporting = s.text == "export"
       var phase = ""
       if exporting { s = expect(s, "export") }
       if exporting and s.text == "import" and !import_equals_ahead(s) and scanner.scan(s).text not in ["(", "."] {
         s = postpone(s, start, start + 6, "TS1191", "An import declaration cannot have modifiers.")
         exporting = false
+      }
+      if exporting and s.text == "as" and scanner.scan(s).text == "namespace" {
+        let parsed = namespace_export_tail(s)
+        s = parsed.cursor
+        break unless s.diagnostics.is_empty()
+        let span = model.Span(start:, end: s.previous_end)
+        if modified { s = postpone(s, start, span.end, "TS1184", "Modifiers cannot appear here.") }
+        statements += [model.Statement(kind: .NamespaceExport, span:, name: parsed.name, annotation: "", value: "", specifier: "")]
+        continue
       }
       let late = if exporting and s.text == "default" and scanner.scan(s).text == "@" { scanner.scan(s) } else { s }
       if exporting and late.text == "@" {
@@ -6495,6 +6548,18 @@ pure parse_as(source: model.Source, script: Bool) -> model.Parsed {
   if s.diagnostics.is_empty() {
     if !s.defaults.is_empty() { s = settled_defaults(s, statements) }
     if let conflict = scope_conflict(statements) { s = redeclaration_at(s, conflict.span, conflict.name) }
+  }
+  if s.diagnostics.is_empty() {
+    let external = external_module(source, statements)
+    for stmt in statements {
+      if stmt.kind == .NamespaceExport {
+        if !external {
+          s = postpone(s, stmt.span.start, stmt.span.end, "TS1314", "Global module exports may only appear in module files.")
+        } else if !model.declaration_file(source.name) {
+          s = postpone(s, stmt.span.start, stmt.span.end, "TS1315", "Global module exports may only appear in declaration files.")
+        }
+      }
+    }
   }
   var diagnostics = s.diagnostics
   let elsewhere = if is_module(source, statements) { in_script } else { in_module }

@@ -198,6 +198,7 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
     return exported_meaning(project, target, if stmt.value != "" { stmt.value } else { name }, depth + 1)
   }
   if kind == .ExportAll { return if stmt.name != "" and stmt.name == name { .Unknown } else { .Absent } }
+  return .Absent when kind == .NamespaceExport
   if model.ambient_declaration(kind) or kind == .ExportEquals {
     return if stmt.name == name or kind == .ExportEquals { .Unknown } else { .Absent }
   }
@@ -323,7 +324,7 @@ pure global_meanings(project: Project, skipped: Str) -> Map[Meaning] {
 pure declared_names(file: model.Parsed) -> List[Str] {
   collect {
     for stmt in file.statements {
-      continue when stmt.kind == .LocalExport or stmt.kind == .Reexport or stmt.kind is .ExportAll or stmt.kind is .ExportDefault(_)
+      continue when stmt.kind == .LocalExport or stmt.kind == .Reexport or stmt.kind is .ExportAll or stmt.kind is .ExportDefault(_) or stmt.kind == .NamespaceExport
       continue when stmt.kind is .TypeOnly(.NamedExport) or stmt.kind is .TypeOnly(.StarExport) or stmt.kind == .ModuleMarker or stmt.kind == .SideEffectImport
       yield stmt.name when stmt.name != ""
       if let .ModuleStatement(_, inner) = stmt.kind {
