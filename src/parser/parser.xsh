@@ -5208,7 +5208,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
   if s.kind == .Word and identifier(s.text) and scanner.next_byte(s) == 58 { return labeled_statement(s, depth) }
   if s.kind == .Word {
     let misplaced = misplaced_declaration(s, depth)
-    return Block(misplaced, [.EmptyStatement]) when misplaced != null
+    return Block(misplaced, [.Erased([], .Named)]) when misplaced != null
     return Block(fail_token(s, "TS1005", "'try' expected."), []) when s.text == "catch" or s.text == "finally"
     return while_statement(s, depth) when s.text == "while"
     return do_statement(s, depth) when s.text == "do"

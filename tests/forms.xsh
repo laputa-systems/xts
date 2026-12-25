@@ -1176,6 +1176,16 @@ for row in [
   assert parsed.diagnostics[0].code == row.code and parsed.diagnostics[0].span.start == row.start, row.source
 }
 
+## A declaration misplaced in a block is erased while the checker reports TS1235.
+for row in [
+  Form(source: "function f() { namespace M { } }\nexport {};\n", code: "function f() { }\nexport {};"),
+  Form(source: "function f() { declare namespace M { } return 1; }\nexport {};\n", code: "function f() { return 1; }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1235", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## An entity import alias rooted in a require import keeps its value form while the checker reports TS1202.
 for row in [
   Form(source: "import x = require(\"foo\");\nimport y = x;\ny.m.foo();\nexport {};\n", code: "var y = x;\ny.m.foo();\nexport {};"),
