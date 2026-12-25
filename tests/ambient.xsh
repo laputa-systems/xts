@@ -160,7 +160,6 @@ for source in [
   "import data from \"./a.json\" with { type: `json` };\nexport const x = data;\n",
   "declare export const x: number;\n",
   "export default declare const x: number;\n",
-  "declare using x: number;\nexport {};\n",
   "declare\nglobal { var a: number; }\nexport {};\n",
   "export declare var x: number;\nvar x = 1;\nexport {};\n",
   "declare var x: number;\nexport var x = 1;\n",

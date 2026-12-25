@@ -5157,7 +5157,8 @@ pure declaration_binding(state: scanner.Cursor) -> DeclarationBinding {
   var s = scanner.scan(keyword)
   if binding == .AwaitUsing {
     if state.async_context == await_none { s = postpone(s, state.start, state.end, "TS2852", "'await using' statements are only allowed within async functions and at the top levels of modules.") }
-    if state.async_context in [await_static, await_parameters] { s = reject(s, false) }
+    if state.async_context == await_static { s = postpone(s, state.start, state.end, "TS18054", "'await using' statements cannot be used inside a class static block.") }
+    if state.async_context == await_parameters { s = reject(s, false) }
     if state.async_context in [await_module, await_script] {
       s.module_await = true
       if s.script { s = postpone(s, state.start, state.end, "TS2853", "'await using' statements are only allowed at the top level of a file when that file is a module, but this file has no imports or exports. Consider adding an empty 'export {}' to make this file a module.") }
@@ -7443,7 +7444,7 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   return declaration_ahead(s) when ambient_source(state.source.name)
   if s.start != state.start {
     return after.text not in ["class", "abstract", "interface"] when s.text == "default"
-    return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "=" or (s.text == "export" and scanner.scan(s).text == "=")
+    return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or (s.text == "await" and using_follows(s)) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "=" or (s.text == "export" and scanner.scan(s).text == "=")
   }
   return after.text in ["(", "."] or import_equals_ahead(s) when s.text == "import"
   return false when s.text in ["class", "interface", "abstract"]
@@ -7588,7 +7589,8 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
     return ModuleParsed(cursor: reject(head, false), statements: [])
   }
   if let .Declaration(binding, _) = statement {
-    if exporting and binding in [model.Using, model.AwaitUsing] { s = postpone(s, state.start, state.end, "TS1491", "'export' modifier cannot appear on a 'using' declaration.") }
+    if exporting and binding == .Using { s = postpone(s, state.start, state.end, "TS1491", "'export' modifier cannot appear on a 'using' declaration.") }
+    if exporting and binding == .AwaitUsing { s = postpone(s, state.start, state.end, "TS1495", "'export' modifier cannot appear on an 'await using' declaration.") }
   }
   let names = statement_names(statement, exporting)
   let first = if names.is_empty() { "" } else { names[0].name }
@@ -7909,7 +7911,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       }
       let ambient_variable = exporting and ambient_source(source.name) and s.text in ["const", "let", "var"]
       let declare_next = scanner.scan(s)
-      if (s.text == "declare" and !declare_next.newline and (declaration_ahead(declare_next) or declare_next.text in ["export", "using"])) or ambient_variable {
+      if (s.text == "declare" and !declare_next.newline and (declaration_ahead(declare_next) or declare_next.text in ["export", "using"] or (declare_next.text == "await" and using_follows(declare_next)))) or ambient_variable {
+        let {start: declare_start, end: declare_end, ..} = s
         if ! ambient_variable { s = expect(s, "declare") }
         if s.text in ["const", "let", "var"] {
           var binding = model.Const
@@ -7977,6 +7980,23 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           s = parsed.cursor
           s.ambient_depth -= 1
           if name != "" and parsed.signature.parameters.is_empty() and name not in s.zero_functions { s.zero_functions += [name] }
+        } else if using_follows(s) {
+          let declared = variable_statement(s, 0)
+          s = declared.cursor
+          var awaited = false
+          if let [.Declaration(binding, _)] = declared.statements { awaited = binding == .AwaitUsing }
+          let bound: List[Str] = collect {
+            if let [.Declaration(_, targets)] = declared.statements {
+              for target in targets {
+                if let .NamePattern(named) = target.target { yield named }
+              }
+            }
+          }
+          let noun = if awaited { "an 'await using'" } else { "a 'using'" }
+          let code = if awaited { "TS1495" } else { "TS1491" }
+          s = postpone(s, declare_start, declare_end, code, f"'declare' modifier cannot appear on {noun} declaration.")
+          kind = .ModuleStatement(false, .Erased(bound, .Named))
+          if !bound.is_empty() { name = bound[0] }
         } else {
           s = reject(s, false)
         }
