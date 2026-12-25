@@ -6761,6 +6761,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
             s = postpone(s, head.start, head.end, "TS18058", "Default imports are not allowed in a deferred import.")
           }
         }
+        let type_mark = s
         let erased = s.text == "type"
         if erased { s = expect(s, "type") }
         if ! exporting and ! erased and s.kind == .Quoted {
@@ -6779,13 +6780,18 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
           }
         } else {
           var more = true
+          var default_binding = false
           if !exporting { s.async_context = top_level_await(s) }
           if !exporting and s.text != "{" and s.text != "*" {
             let local = s.text
             let local_site = model.Span(start: s.start, end: s.end)
             s = name_token(s)
+            default_binding = true
             bindings += [Specifier(name: local, original: "default", kind: if erased { .TypeOnly(.NamedImport) } else { .DefaultImport }, named: local_site)]
             if s.text == "," { s = expect(s, ",") } else { more = false }
+          }
+          if erased and default_binding and more and (s.text == "*" or s.text == "{") {
+            s = postpone(s, type_mark.start, type_mark.end, "TS1363", "A type-only import can specify a default import or named bindings, but not both.")
           }
           if more and !exporting and s.text == "*" {
             s = expect(s, "*")

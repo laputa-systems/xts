@@ -391,6 +391,8 @@ for row in [
   Rejection(source: "if (a) type T = number;\nexport {};\n", code: "TS1156", start: 12),
   Rejection(source: "if (a) interface I { }\nexport {};\n", code: "TS1156", start: 17),
   Rejection(source: "if (a) using u = null;\nexport {};\n", code: "TS1156", start: 7),
+  Rejection(source: "import type A, { B } from \"m\";\n", code: "TS1363", start: 7),
+  Rejection(source: "import type A, * as B from \"m\";\n", code: "TS1363", start: 7),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
