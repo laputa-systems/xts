@@ -1996,6 +1996,82 @@ export pure typings_casing_diagnostics(project: Project) -> List[TypingsCasingDi
   }
 }
 
+## A bare import type whose resolved module does not refer to a type.
+export type ImportTypeDiagnostic = {unit: Str, code: Str, start: Int, message: Str}
+
+pure local_type_symbol(file: model.Parsed, name: Str) -> Bool {
+  for stmt in file.statements {
+    if let .ModuleStatement(_, inner) = stmt.kind {
+      if let .EnumDeclaration(own, _, _) = inner { return true when own == name }
+      continue
+    }
+    continue unless stmt.name == name
+    let kind = stmt.kind
+    return true when kind is .ClassDeclared(_) or kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind is .AmbientClass(_)
+  }
+  false
+}
+
+pure local_value_symbol(file: model.Parsed, name: Str) -> Bool {
+  for stmt in file.statements {
+    if let .ModuleStatement(_, inner) = stmt.kind {
+      if let .NamespaceDeclaration(own, _, _) = inner { return true when own == name }
+      if let .Declaration(_, declarators) = inner {
+        for declarator in declarators { return true when name in model.pattern_names(declarator.target) }
+      }
+      if let .LocalFunction(function) = inner { return true when function.name == name }
+      continue
+    }
+    continue unless stmt.name == name
+    let kind = stmt.kind
+    return true when kind is .Constant(_) or kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ExportMemberCall(_, _) or kind is .ExportConstruction(_, _) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind is .Implementation(_) or kind is .Overload(_) or kind is .DefaultFunction(_) or kind is .Declare(_) or kind is .Ambient(_) or kind is .AmbientTyped(_, _, _) or kind is .AmbientLiteral(_, _, _) or kind is .AmbientInitializer(_, _) or kind is .AmbientVariable(_, _) or kind is .AmbientNamespace(_)
+  }
+  false
+}
+
+pure export_target_type(project: Project, target: Str) -> Bool? {
+  guard let file = project.sources.get(target) else { return null }
+  return null unless file.diagnostics.is_empty()
+  var equals: model.Statement? = null
+  for stmt in file.statements {
+    if stmt.kind == .ExportEquals { equals = stmt }
+  }
+  if let eq = equals {
+    let name = eq.name
+    return null when name == "" or "." in name or "(" in name
+    return true when local_type_symbol(file, name)
+    return false when local_value_symbol(file, name)
+    return null
+  }
+  return null when script(file)
+  false
+}
+
+## Bare import types whose resolved module positively refers to no type, with the offset of the `import` keyword.
+export pure import_type_diagnostics(project: Project) -> List[ImportTypeDiagnostic] {
+  var files: Map[Str] = {}
+  if !project.manifests.is_empty() {
+    files["tsconfig.json"] = "{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"noLib\":true}}"
+    for unit in project.sources.keys() { files[unit] = "" }
+    for {key: path, value} in project.manifests { files[path] = value }
+  }
+  collect {
+    for unit in project.sources.keys() |> sort {
+      continue when model.declaration_file(unit)
+      let file = project.sources[unit]
+      continue unless file.diagnostics.is_empty()
+      for site in file.import_types {
+        continue when site.specifier == ""
+        let target = resolve_target(project, files, unit, site.specifier, resolver.TypesImport)
+        continue when target == ""
+        guard let typed = export_target_type(project, target) else { continue }
+        continue when typed
+        yield ImportTypeDiagnostic(unit:, code: "TS1340", start: site.start, message: f"Module '{site.specifier}' does not refer to a type, but is used as a type here. Did you mean 'typeof import('{site.specifier}')'?")
+      }
+    }
+  }
+}
+
 ## What the project decides about the names of one file.
 export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bindings {
   var values: Map[Bool] = {}

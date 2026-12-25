@@ -73,6 +73,7 @@ export type Cursor = {
   zero_functions: List[Str] = [],
   index_named_spans: List[model.Span] = [],
   index_named_names: List[Str] = [],
+  import_types: List[model.ImportTypeSite] = [],
   known: Map[model.Folded] = {},
   super_key_call: Bool = false,
   super_key_property: Bool = false,

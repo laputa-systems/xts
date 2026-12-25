@@ -149,4 +149,52 @@ for row in [
   assert typings_case_report(row.files) == row.expected, row.name
 }
 
+pure import_type_report(files: List[TypeFile]) -> List[Str] {
+  var parsed: Map[model.Parsed] = {}
+  var texts: Map[Str] = {}
+  var at = 0
+  for file in files {
+    let {name, text, ..} = file
+    texts[name] = text
+    parsed[name] = parser.parse(model.Source(id: model.FileId(at), name:, text:), checking: true)
+    at += 1
+  }
+  let diagnostics = exports.import_type_diagnostics(exports.Project(parsed, whole: true))
+  collect {
+    for item in diagnostics {
+      let text = texts.get(item.unit) ?? ""
+      let at_pos = locations.locate(text, model.Span(start: item.start, end: item.start + 1)) ?? locations.origin
+      yield f"{item.unit}@{item.start} {at_pos.line + 1}:{at_pos.column + 1}: {item.code} {item.message}"
+    }
+  }
+}
+
+var default_message = "TS1340 Module './test' does not refer to a type, but is used as a type here. Did you mean 'typeof import('./test')'?"
+var import_main = TypeFile(name: "main.ts", text: "export const a: import(\"./test\") = null;\n")
+for row in [
+  TypeCase(name: "import type target named interface", files: [import_main, TypeFile(name: "test.ts", text: "export interface T { value: string }\n")], expected: ["main.ts@16 1:17: " + default_message]),
+  TypeCase(name: "import type target named const", files: [import_main, TypeFile(name: "test.ts", text: "export const v = 1;\n")], expected: ["main.ts@16 1:17: " + default_message]),
+  TypeCase(name: "import type target default class", files: [import_main, TypeFile(name: "test.ts", text: "export default class T {}\n")], expected: ["main.ts@16 1:17: " + default_message]),
+  TypeCase(name: "import type target export equals interface", files: [import_main, TypeFile(name: "test.ts", text: "interface P {}\nexport = P;\n")], expected: []),
+  TypeCase(name: "import type target export equals class", files: [import_main, TypeFile(name: "test.ts", text: "class P {}\nexport = P;\n")], expected: []),
+  TypeCase(name: "import type target export equals enum", files: [import_main, TypeFile(name: "test.ts", text: "enum P { A }\nexport = P;\n")], expected: []),
+  TypeCase(name: "import type target export equals alias", files: [import_main, TypeFile(name: "test.ts", text: "type P = number;\nexport = P;\n")], expected: []),
+  TypeCase(name: "import type target export equals merged interface", files: [import_main, TypeFile(name: "test.ts", text: "interface P {}\nconst P = 1;\nexport = P;\n")], expected: []),
+  TypeCase(name: "import type target export equals merged namespace", files: [import_main, TypeFile(name: "test.ts", text: "namespace P { export const x = 1; }\ninterface P {}\nexport = P;\n")], expected: []),
+  TypeCase(name: "import type target export equals namespace", files: [import_main, TypeFile(name: "test.ts", text: "namespace P { export const x = 1; }\nexport = P;\n")], expected: ["main.ts@16 1:17: " + default_message]),
+  TypeCase(name: "import type target export equals const", files: [import_main, TypeFile(name: "test.ts", text: "const P = 1;\nexport = P;\n")], expected: ["main.ts@16 1:17: " + default_message]),
+  TypeCase(name: "import type target export equals function", files: [import_main, TypeFile(name: "test.ts", text: "function P(): void {}\nexport = P;\n")], expected: ["main.ts@16 1:17: " + default_message]),
+  TypeCase(name: "import type target script", files: [import_main, TypeFile(name: "test.ts", text: "const P = 1;\n")], expected: []),
+  TypeCase(name: "import type target unresolved", files: [import_main], expected: []),
+  TypeCase(name: "import type typeof query", files: [TypeFile(name: "main.ts", text: "export const a: typeof import(\"./test\") = null;\n"), TypeFile(name: "test.ts", text: "export interface T {}\n")], expected: []),
+  TypeCase(name: "import type qualified", files: [TypeFile(name: "main.ts", text: "export const a: import(\"./test\").T = null;\n"), TypeFile(name: "test.ts", text: "export interface T {}\n")], expected: []),
+  TypeCase(name: "import type declaration importer", files: [TypeFile(name: "main.d.ts", text: "export const a: import(\"./test\");\n"), TypeFile(name: "test.ts", text: "export interface T {}\n")], expected: []),
+  TypeCase(name: "import type two sites", files: [TypeFile(name: "main.ts", text: "export const a: import(\"./a\") = null;\nexport const b: import(\"./b\") = null;\n"), TypeFile(name: "a.ts", text: "export const a = 1;\n"), TypeFile(name: "b.ts", text: "export const b = 1;\n")], expected: [
+    "main.ts@16 1:17: TS1340 Module './a' does not refer to a type, but is used as a type here. Did you mean 'typeof import('./a')'?",
+    "main.ts@54 2:17: TS1340 Module './b' does not refer to a type, but is used as a type here. Did you mean 'typeof import('./b')'?",
+  ]),
+] {
+  assert import_type_report(row.files) == row.expected, row.name
+}
+
 print "name tests passed"
