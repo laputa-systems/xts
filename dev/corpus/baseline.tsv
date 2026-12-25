@@ -2952,6 +2952,8 @@ pass	emit	compiler/declarationEmitCastReusesTypeNode1.ts#declarationEmitCastReus
 pass	emit	compiler/declarationEmitCastReusesTypeNode2.ts#declarationEmitCastReusesTypeNode2.ts
 pass	emit	compiler/declarationEmitCastReusesTypeNode3.ts#declarationEmitCastReusesTypeNode3.ts
 pass	emit	compiler/declarationEmitCastReusesTypeNode5.ts#declarationEmitCastReusesTypeNode5.ts
+pass	emit	compiler/declarationEmitCircularMergedExportAliases.ts#a.ts
+pass	emit	compiler/declarationEmitCircularMergedExportAliases.ts#b.ts
 pass	emit	compiler/declarationEmitCircularMergedExportAliases.ts#index.ts
 pass	emit	compiler/declarationEmitClassInherritsAny.ts#declarationEmitClassInherritsAny.ts
 pass	emit	compiler/declarationEmitClassMemberNameConflict.ts#declarationEmitClassMemberNameConflict.ts
@@ -3051,6 +3053,7 @@ pass	emit	compiler/declarationEmitExportAssignedNamespaceNoTripleSlashTypesRefer
 pass	emit	compiler/declarationEmitExportAssignment.ts#utils.ts
 pass	emit	compiler/declarationEmitExportAssignmentWithTypeExports.ts#defaultImport.ts
 pass	emit	compiler/declarationEmitExportAssignmentWithTypeExports.ts#namedDefaultImport.ts
+pass	emit	compiler/declarationEmitExportAssignmentWithTypeExports.ts#reexport.ts
 pass	emit	compiler/declarationEmitExportAssignmentWithTypeExports.ts#reexportImport.ts
 pass	emit	compiler/declarationEmitExportDeclaration.ts#index.ts
 pass	emit	compiler/declarationEmitExportDeclaration.ts#utils.ts
@@ -3983,6 +3986,7 @@ pass	emit	compiler/esDecoratorExtendsNull.ts#esDecoratorExtendsNull.ts
 pass	emit	compiler/esDecoratorsClassFieldsCrash.ts#esDecoratorsClassFieldsCrash.ts
 pass	emit	compiler/esDecoratorsPropertyAccessSameNameAsClass.ts#esDecoratorsPropertyAccessSameNameAsClass.ts
 pass	emit	compiler/esModuleInterop.ts#mjts.ts
+pass	emit	compiler/esModuleInteropDefaultImports.ts#b.ts
 pass	emit	compiler/esModuleInteropDefaultImports.ts#mod.ts
 pass	emit	compiler/esModuleInteropDefaultMemberMustBeSyntacticallyDefaultExport.ts#index.ts
 pass	emit	compiler/esModuleInteropEnablesSyntheticDefaultImports.ts#a.ts
@@ -6732,6 +6736,7 @@ pass	emit	compiler/reexportMissingDefault6.ts#a.ts
 pass	emit	compiler/reexportMissingDefault6.ts#b.ts
 pass	emit	compiler/reexportMissingDefault7.ts#a.ts
 pass	emit	compiler/reexportMissingDefault7.ts#b.ts
+pass	emit	compiler/reexportMissingDefault8.ts#a.ts
 pass	emit	compiler/reexportNameAliasedAndHoisted.ts#gridview.ts
 pass	emit	compiler/reexportNameAliasedAndHoisted.ts#index.ts
 pass	emit	compiler/reexportWrittenCorrectlyInDeclaration.ts#Test.ts
@@ -16269,10 +16274,7 @@ unsupported	emit	compiler/constructorArgsErrors2.ts#constructorArgsErrors2.ts
 unsupported	emit	compiler/constructorArgsErrors5.ts#constructorArgsErrors5.ts
 unsupported	emit	compiler/constructorOverloads7.ts#constructorOverloads7.ts
 unsupported	emit	compiler/ctsFileInEsnextHelpers.ts#notmodule.cts
-unsupported	emit	compiler/declarationEmitCircularMergedExportAliases.ts#a.ts
-unsupported	emit	compiler/declarationEmitCircularMergedExportAliases.ts#b.ts
 unsupported	emit	compiler/declarationEmitDestructuring2.ts#declarationEmitDestructuring2.ts
-unsupported	emit	compiler/declarationEmitExportAssignmentWithTypeExports.ts#reexport.ts
 unsupported	emit	compiler/declarationEmitHigherOrderRetainedGenerics.ts#declarationEmitHigherOrderRetainedGenerics.ts
 unsupported	emit	compiler/declarationEmitNameConflicts3.ts#declarationEmitNameConflicts3.ts
 unsupported	emit	compiler/declareAbstractModifierOrder.ts#classes.ts
@@ -16308,7 +16310,6 @@ unsupported	emit	compiler/es6ImportNamedImportMergeErrors.ts#es6ImportNamedImpor
 unsupported	emit	compiler/es6ImportNamedImportWithExport.ts#client.ts
 unsupported	emit	compiler/es6ModuleInternalNamedImports.ts#es6ModuleInternalNamedImports.ts
 unsupported	emit	compiler/es6ModuleInternalNamedImports2.ts#es6ModuleInternalNamedImports2.ts
-unsupported	emit	compiler/esModuleInteropDefaultImports.ts#b.ts
 unsupported	emit	compiler/excessPropertyCheckWithSpread.ts#excessPropertyCheckWithSpread.ts
 unsupported	emit	compiler/expandoFunctionContextualTypesNoValue.ts#expandoFunctionContextualTypesNoValue.ts
 unsupported	emit	compiler/exportAlreadySeen.ts#exportAlreadySeen.ts
@@ -16417,7 +16418,6 @@ unsupported	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithoutExpor
 unsupported	emit	compiler/quotedModuleNameMustBeAmbient.ts#quotedModuleNameMustBeAmbient.ts
 unsupported	emit	compiler/recursiveSpecializationOfSignatures.ts#recursiveSpecializationOfSignatures.ts
 unsupported	emit	compiler/redeclareParameterInCatchBlock.ts#redeclareParameterInCatchBlock.ts
-unsupported	emit	compiler/reexportMissingDefault8.ts#a.ts
 unsupported	emit	compiler/regexInvalidUtf8WithUnicodeFlag.ts#regexInvalidUtf8WithUnicodeFlag.ts
 unsupported	emit	compiler/renamingDestructuredPropertyInFunctionType.ts#renamingDestructuredPropertyInFunctionType.ts
 unsupported	emit	compiler/restParameterWithBindingPattern3.ts#restParameterWithBindingPattern3.ts

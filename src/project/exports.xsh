@@ -208,7 +208,7 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
 
 ## The meaning of one exported name, with "default" for the default export. A star re-export contributes every name except the default.
 export pure exported_meaning(project: Project, module: Str, name: Str, depth = 0) -> Meaning {
-  return .Unknown when depth > depth_limit
+  return .Absent when depth > depth_limit
   guard let file = project.sources.get(module) else { return .Unknown }
   return .Unknown unless file.diagnostics.is_empty()
   var found: Meaning = .Absent
@@ -368,7 +368,7 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
       var found = exported_meaning(project, target, original)
       if found == .Absent and (original.byte_at(0) ?? 0) in [34, 39] { found = exported_meaning(project, target, original.byte_slice(1, original.byte_len() - 2)) }
       yield stmt.name when found == .Inlined and imported
-      if found == .Value or found == .Absent {
+      if found == .Value or found == .Absent or found == .Unknown {
         values[key] = true
       } else if found == .Type or found == .Inlined {
         values[key] = false

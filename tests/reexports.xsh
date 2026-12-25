@@ -203,4 +203,14 @@ for row in [
   assert printed == row.code, row.files["main.ts"]
 }
 
+## A re-export of a circular merged type alias is dropped as tsc drops it, while a circular alias with no type meaning and an `export =` target keep their names as written.
+for row in [
+  Whole({"main.ts": "export { B as A } from \"./b.ts\";\nexport declare namespace A { export type FromA = number; }\nexport const v = 1;", "b.ts": "export { A as B } from \"./main.ts\";\nexport declare namespace B { export type FromB = string; }"}, "export const v = 1;"),
+  Whole({"main.ts": "export { B as A } from \"./b.ts\";\nexport const v = 1;", "b.ts": "export { A as B } from \"./main.ts\";"}, "export { B as A } from \"./b.ts\";\nexport const v = 1;"),
+  Whole({"main.ts": "export { default } from \"./M.ts\";", "M.ts": "const m = 1;\nexport = m;"}, "export { default } from \"./M.ts\";"),
+] {
+  let printed = whole_emit(row.files)
+  assert printed == row.code, row.files["main.ts"]
+}
+
 print "re-export tests passed"
