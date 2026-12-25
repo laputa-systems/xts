@@ -424,6 +424,7 @@ for row in [
   Rejection(source: "class A { constructor(public static a: number) { } }\nexport {};\n", code: "TS1090", start: 29),
   Rejection(source: "class A { constructor(export a: number) { } }\nexport {};\n", code: "TS1090", start: 22),
   Rejection(source: "class A { constructor(declare p) { } }\nexport {};\n", code: "TS1090", start: 22),
+  Rejection(source: "class A { m(override x: number) {} }\nexport {};\n", code: "TS2369", start: 12),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

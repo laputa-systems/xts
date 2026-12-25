@@ -2388,7 +2388,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       while s.diagnostics.is_empty() {
         if property_modifier_ahead(s) {
           property = true
-          s = property_modifier_sequence(s, based)
+          s = property_modifier_sequence(s, based or !constructing)
         } else if misplaced_parameter_modifier(s) {
           s = scanner.scan(postpone(s, s.start, s.end, "TS1090", f"'{s.text}' modifier cannot appear on a parameter."))
         } else { break }
