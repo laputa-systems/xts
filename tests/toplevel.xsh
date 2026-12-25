@@ -138,9 +138,9 @@ for source in [
   assert emitted(source) == "export {};", source
 }
 
-## An export of an imported binding is not emitted without a project that decides whether the binding is a type.
+## A local export of an imported binding keeps the import and the export as written without a project, while a default export of an import is not emitted without one that decides whether the binding is a type.
+assert emitted("import { a } from './x';\nexport { a };") == "import { a } from './x.js';\nexport { a };"
 for source in [
-  "import { a } from './x';\nexport { a };",
   "import a from './x';\nexport default a;",
 ] {
   assert parse(source).diagnostics.is_empty(), source

@@ -356,7 +356,7 @@ for invalid in ["export const x = 01;", "export { x as y, z as } from './lib';"]
   assert ! parse(invalid).diagnostics.is_empty()
 }
 let undeclared_export = parse("export { x };")
-assert undeclared_export.diagnostics.is_empty() and printer.emit(undeclared_export, false) is Err(.Unsupported)
+assert undeclared_export.diagnostics.is_empty() and printer.emit(undeclared_export, false)?.code == "export { x };"
 
 let stars = parse("export * from './data'; export * as ns from 'pkg';")
 assert stars.diagnostics.is_empty() and stars.statements.len() == 2

@@ -964,7 +964,6 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
     return Err(Unsupported) when linked and !live.is_empty()
     for stmt in live {
       return Err(Unsupported) when stmt.kind == .Reexport and "export " + stmt.name not in imports
-      return Err(Unsupported) when stmt.kind == .LocalExport and stmt.value not in locals and !(imports.get(stmt.value) ?? false)
     }
     return Ok("") when live.is_empty()
     return Ok("export " + named_list([binding_text(stmt) for stmt in live], head.trailing) + (if head.kind == .Reexport { target } else { ";" }))

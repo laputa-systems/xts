@@ -4110,8 +4110,10 @@ pass	emit	compiler/exportInterfaceClassAndValueWithDuplicatesInImportList.ts#exp
 pass	emit	compiler/exportObjectRest.ts#exportObjectRest.ts
 pass	emit	compiler/exportPrivateType.ts#exportPrivateType.ts
 pass	emit	compiler/exportRedeclarationTypeAliases.ts#exportRedeclarationTypeAliases.ts
+pass	emit	compiler/exportSpecifierForAGlobal.ts#b.ts
 pass	emit	compiler/exportSpecifierReferencingOuterDeclaration1.ts#exportSpecifierReferencingOuterDeclaration1.ts
 pass	emit	compiler/exportSpecifierReferencingOuterDeclaration2.ts#exportSpecifierReferencingOuterDeclaration2_A.ts
+pass	emit	compiler/exportSpecifierReferencingOuterDeclaration2.ts#exportSpecifierReferencingOuterDeclaration2_B.ts
 pass	emit	compiler/exportSpecifierReferencingOuterDeclaration3.ts#exportSpecifierReferencingOuterDeclaration3.ts
 pass	emit	compiler/exportSpecifierReferencingOuterDeclaration4.ts#exportSpecifierReferencingOuterDeclaration2_A.ts
 pass	emit	compiler/exportSpecifierReferencingOuterDeclaration4.ts#exportSpecifierReferencingOuterDeclaration2_B.ts
@@ -4567,6 +4569,7 @@ pass	emit	compiler/globalThisDeclarationEmit.ts#index.ts
 pass	emit	compiler/globalThisDeclarationEmit.ts#variable.ts
 pass	emit	compiler/globalThisDeclarationEmit2.ts#index.ts
 pass	emit	compiler/globalThisDeclarationEmit2.ts#variable.ts
+pass	emit	compiler/globalThisDeclarationEmit3.ts#index.ts
 pass	emit	compiler/globalThisDeclarationEmit3.ts#variable.ts
 pass	emit	compiler/grammarAmbiguities1.ts#grammarAmbiguities1.ts
 pass	emit	compiler/heritageClauseTypeReferenceTypes.ts#heritageClauseTypeReferenceTypes.ts
@@ -6582,6 +6585,11 @@ pass	emit	compiler/raiseErrorOnParameterProperty.ts#raiseErrorOnParameterPropert
 pass	emit	compiler/ramdaToolsNoInfinite.ts#ramdaToolsNoInfinite.ts
 pass	emit	compiler/ramdaToolsNoInfinite2.ts#ramdaToolsNoInfinite2.ts
 pass	emit	compiler/randomSemicolons1.ts#randomSemicolons1.ts
+pass	emit	compiler/reExportGlobalDeclaration1.ts#file2.ts
+pass	emit	compiler/reExportGlobalDeclaration2.ts#file2.ts
+pass	emit	compiler/reExportGlobalDeclaration3.ts#file2.ts
+pass	emit	compiler/reExportGlobalDeclaration4.ts#file2.ts
+pass	emit	compiler/reExportUndefined1.ts#a.ts
 pass	emit	compiler/reExportUndefined2.ts#a.ts
 pass	emit	compiler/reachabilityCheckWithEmptyDefault.ts#reachabilityCheckWithEmptyDefault.ts
 pass	emit	compiler/reachabilityChecks1.ts#reachabilityChecks1.ts
@@ -9520,8 +9528,10 @@ pass	emit	conformance/es6/modules/exportsAndImports2-es6.ts#t3.ts
 pass	emit	conformance/es6/modules/exportsAndImports2.ts#t1.ts
 pass	emit	conformance/es6/modules/exportsAndImports2.ts#t2.ts
 pass	emit	conformance/es6/modules/exportsAndImports2.ts#t3.ts
+pass	emit	conformance/es6/modules/exportsAndImports3-es6.ts#t1.ts
 pass	emit	conformance/es6/modules/exportsAndImports3-es6.ts#t2.ts
 pass	emit	conformance/es6/modules/exportsAndImports3-es6.ts#t3.ts
+pass	emit	conformance/es6/modules/exportsAndImports3.ts#t1.ts
 pass	emit	conformance/es6/modules/exportsAndImports3.ts#t2.ts
 pass	emit	conformance/es6/modules/exportsAndImports3.ts#t3.ts
 pass	emit	conformance/es6/modules/exportsAndImports4-es6.ts#t1.ts
@@ -10370,6 +10380,7 @@ pass	emit	conformance/externalModules/exportClassNameWithObjectCommonJS.ts#expor
 pass	emit	conformance/externalModules/exportClassNameWithObjectSystem.ts#exportClassNameWithObjectSystem.ts
 pass	emit	conformance/externalModules/exportClassNameWithObjectUMD.ts#exportClassNameWithObjectUMD.ts
 pass	emit	conformance/externalModules/exportDefaultClassNameWithObject.ts#exportDefaultClassNameWithObject.ts
+pass	emit	conformance/externalModules/exportNonLocalDeclarations.ts#exportNonLocalDeclarations.ts
 pass	emit	conformance/externalModules/exportTypeMergedWithExportStarAsNamespace.ts#Something.ts
 pass	emit	conformance/externalModules/exportTypeMergedWithExportStarAsNamespace.ts#prelude.ts
 pass	emit	conformance/externalModules/exportTypeMergedWithExportStarAsNamespace.ts#usage.ts
@@ -16239,8 +16250,6 @@ unsupported	emit	compiler/exportDefaultParenthesizeES6.ts#classexpr.ts
 unsupported	emit	compiler/exportDefaultTypeAndFunctionOverloads.ts#exportDefaultTypeAndFunctionOverloads.ts
 unsupported	emit	compiler/exportInterfaceClassAndValue.ts#exportInterfaceClassAndValue.ts
 unsupported	emit	compiler/exportSameNameFuncVar.ts#exportSameNameFuncVar.ts
-unsupported	emit	compiler/exportSpecifierForAGlobal.ts#b.ts
-unsupported	emit	compiler/exportSpecifierReferencingOuterDeclaration2.ts#exportSpecifierReferencingOuterDeclaration2_B.ts
 unsupported	emit	compiler/fakeInfinity2.ts#fakeInfinity2.ts
 unsupported	emit	compiler/fakeInfinity3.ts#fakeInfinity3.ts
 unsupported	emit	compiler/fileWithNextLine2.ts#fileWithNextLine2.ts
@@ -16250,7 +16259,6 @@ unsupported	emit	compiler/functionCall15.ts#functionCall15.ts
 unsupported	emit	compiler/functionCall18.ts#functionCall18.ts
 unsupported	emit	compiler/functionParameterArityMismatch.ts#functionParameterArityMismatch.ts
 unsupported	emit	compiler/functionsWithModifiersInBlocks1.ts#functionsWithModifiersInBlocks1.ts
-unsupported	emit	compiler/globalThisDeclarationEmit3.ts#index.ts
 unsupported	emit	compiler/impliedNodeFormatEmit1.ts#c.cts
 unsupported	emit	compiler/impliedNodeFormatEmit1.ts#i.cts
 unsupported	emit	compiler/impliedNodeFormatEmit2.ts#c.cts
@@ -16338,11 +16346,6 @@ unsupported	emit	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.t
 unsupported	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithExport.ts#privacyTopLevelAmbientExternalModuleImportWithExport_core.ts
 unsupported	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithoutExport.ts#privacyTopLevelAmbientExternalModuleImportWithoutExport_core.ts
 unsupported	emit	compiler/quotedModuleNameMustBeAmbient.ts#quotedModuleNameMustBeAmbient.ts
-unsupported	emit	compiler/reExportGlobalDeclaration1.ts#file2.ts
-unsupported	emit	compiler/reExportGlobalDeclaration2.ts#file2.ts
-unsupported	emit	compiler/reExportGlobalDeclaration3.ts#file2.ts
-unsupported	emit	compiler/reExportGlobalDeclaration4.ts#file2.ts
-unsupported	emit	compiler/reExportUndefined1.ts#a.ts
 unsupported	emit	compiler/readonlyAssignmentInSubclassOfClassExpression.ts#readonlyAssignmentInSubclassOfClassExpression.ts
 unsupported	emit	compiler/recursiveSpecializationOfSignatures.ts#recursiveSpecializationOfSignatures.ts
 unsupported	emit	compiler/redeclareParameterInCatchBlock.ts#redeclareParameterInCatchBlock.ts
@@ -16474,8 +16477,6 @@ unsupported	emit	conformance/es6/for-ofStatements/for-of53.ts#for-of53.ts
 unsupported	emit	conformance/es6/for-ofStatements/for-of54.ts#for-of54.ts
 unsupported	emit	conformance/es6/moduleExportsSystem/topLevelVarHoistingCommonJS.ts#topLevelVarHoistingCommonJS.ts
 unsupported	emit	conformance/es6/modules/defaultExportWithOverloads01.ts#defaultExportWithOverloads01.ts
-unsupported	emit	conformance/es6/modules/exportsAndImports3-es6.ts#t1.ts
-unsupported	emit	conformance/es6/modules/exportsAndImports3.ts#t1.ts
 unsupported	emit	conformance/es6/templates/taggedTemplateStringsWithTagNamedDeclare.ts#taggedTemplateStringsWithTagNamedDeclare.ts
 unsupported	emit	conformance/es6/templates/taggedTemplateStringsWithTagNamedDeclareES6.ts#taggedTemplateStringsWithTagNamedDeclareES6.ts
 unsupported	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates10.ts#unicodeExtendedEscapesInTemplates10.ts
@@ -16498,7 +16499,6 @@ unsupported	emit	conformance/externalModules/exportNonInitializedVariablesCommon
 unsupported	emit	conformance/externalModules/exportNonInitializedVariablesES6.ts#exportNonInitializedVariablesES6.ts
 unsupported	emit	conformance/externalModules/exportNonInitializedVariablesSystem.ts#exportNonInitializedVariablesSystem.ts
 unsupported	emit	conformance/externalModules/exportNonInitializedVariablesUMD.ts#exportNonInitializedVariablesUMD.ts
-unsupported	emit	conformance/externalModules/exportNonLocalDeclarations.ts#exportNonLocalDeclarations.ts
 unsupported	emit	conformance/externalModules/importNonStringLiteral.ts#vs/foo_0.ts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts

@@ -282,6 +282,10 @@ for row in [
   Form(source: "enum E { A = 'a' + 1 }\nexport {};\n", code: "var E;\n(function(E) { E[\"A\"] = \"a1\"; })(E || (E = {}));\nexport {};"),
   Form(source: "function h<const T>(x: abstract new () => T) {}\nexport {};\n", code: "function h(x) { }\nexport {};"),
   Form(source: "let f = <T extends abstract new () => object>(x: T) => x\nexport {};\n", code: "let f = (x) => x;\nexport {};"),
+  Form(source: "export { a as \"str\" };\nexport {};\n", code: "export { a as \"str\" };"),
+  Form(source: "export { a as 'x y', b };\nexport {};\n", code: "export { a as 'x y', b };"),
+  Form(source: "export { undefined };\n", code: "export { undefined };"),
+  Form(source: "export { X };\n", code: "export { X };"),
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
@@ -371,7 +375,6 @@ for row in [
 
 ## Forms whose meaning XTS does not follow fail closed instead of printing a guess.
 for source in [
-  "export { a as \"str\" };\nexport {};\n",
   "(this as any) = 1;\nexport {};\n",
   "(eval) = 1;\nexport {};\n",
   "class A { get *x() { } }\nexport {};\n",
@@ -410,7 +413,6 @@ for source in [
   "enum E { A = 9007199254740993 }\nexport {};\n",
   "enum E { A = 1e3, B = 0x10 }\nexport {};\n",
   "@f function fz() { }\nexport {};\n",
-  "export { a as 'x y', b };\nexport {};\n",
   "export { a as \"default\" };\nexport {};\n",
   "export { \"a\" as z } from \"q\";\nexport {};\n",
   "type T6 = -a;\nexport {};\n",
