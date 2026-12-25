@@ -475,6 +475,7 @@ pure statement(source: model.FunctionStatement, scope: Scope) -> model.FunctionS
   if let .LocalClass(name, declaration) = source { return .LocalClass(name, class_body(declaration, scope)) }
   if let .While(condition, body) = source { return .While(value(condition, scope), suite(body, scope)) }
   if let .DoWhile(body, condition) = source { return .DoWhile(suite(body, scope), value(condition, scope)) }
+  if let .With(condition, body) = source { return .With(value(condition, scope), suite(body, scope)) }
   if let .NamespaceDeclaration(name, members, bound) = source {
     let inner = hidden(scope, bound)
     return .NamespaceDeclaration(name, [model.NamespaceMember(exported: member.exported, statement: statement(member.statement, inner), dotted: member.dotted) for member in members], bound)

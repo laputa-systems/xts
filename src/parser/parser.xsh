@@ -4366,7 +4366,7 @@ pure with_statement(state: scanner.Cursor, depth: Int) -> Block {
   let strict = postpone(state, state.start, state.end, "TS1101", "'with' statements are not allowed in strict mode.")
   let scope = sequence(expect_token(expect(strict, "with"), "("), depth + 1)
   let body = branch(expect_token(scope.cursor, ")"), depth)
-  Block(body.cursor, [.NestedBlock(suite(body))])
+  Block(body.cursor, [.With(scope.value, suite(body))])
 }
 
 pure while_statement(state: scanner.Cursor, depth: Int) -> Block {

@@ -1134,6 +1134,17 @@ for row in [
   assert parsed.diagnostics[0].code == row.code and parsed.diagnostics[0].span.start == row.start, row.source
 }
 
+## A strict-mode `with` statement emits its condition and body while the checker reports TS1101.
+for row in [
+  Form(source: "with (x) { y; }\nexport {};\n", code: "with (x) { y; }\nexport {};"),
+  Form(source: "with (a, b) x;\nexport {};\n", code: "with (a, b) x;\nexport {};"),
+  Form(source: "function f() { with (1) {} }\nexport {};\n", code: "function f() { with (1) { } }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1101", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A global namespace export parses in a declaration file and erases from emit.
 for row in [
   Form(source: "export as namespace R;\n", code: ""),

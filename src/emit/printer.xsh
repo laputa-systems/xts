@@ -891,6 +891,10 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       code += "while (" + expression_code(condition)? + ") " + block_code(contents)? + " "
       continue
     }
+    if let .With(condition, contents) = statement {
+      code += "with (" + expression_code(condition)? + ") " + block_code(contents)? + " "
+      continue
+    }
     if let .DoWhile(contents, condition) = statement {
       code += "do " + block_code(contents)? + " while (" + expression_code(condition)? + "); "
       continue
