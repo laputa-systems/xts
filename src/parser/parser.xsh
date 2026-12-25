@@ -6625,6 +6625,14 @@ pure namespace_member(state: scanner.Cursor, depth: Int, exported: Bool) -> Bloc
   if let after = module_element_modifier(state) { return namespace_member(after, depth, exported) }
   if let after = async_declaration_modifier(state) { return namespace_member(after, depth, exported) }
   let next = scanner.scan(state)
+  if state.kind == .Word and state.text == "export" and exported {
+    let marked = scanner.scan(postpone(state, state.start, state.end, "TS1030", "'export' modifier already seen."))
+    return namespace_member(marked, depth, true)
+  }
+  if state.kind == .Word and state.text == "declare" and next.kind == .Word and !next.newline and next.text == "declare" {
+    let marked = scanner.scan(postpone(state, next.start, next.end, "TS1030", "'declare' modifier already seen."))
+    return ambient_declaration(scanner.scan(marked), depth + 1)
+  }
   if namespace_ahead(state) {
     let nested = namespace_declaration(space_name(state), depth + 1)
     var s = nested.cursor
@@ -6764,7 +6772,11 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
   while s.diagnostics.is_empty() and s.text != "}" and s.kind != .End {
     let start = s
     let exported = s.kind == .Word and s.text == "export"
-    let head = if exported { scanner.scan(s) } else { s }
+    var head = if exported { scanner.scan(s) } else { s }
+    if exported and head.kind == .Word and head.text == "export" and !head.newline {
+      s = postpone(s, head.start, head.end, "TS1030", "'export' modifier already seen.")
+      head = scanner.scan(scanner.scan(s))
+    }
     if clause_ahead(start, head, exported) {
       s = ambient_clause(start, depth, space)
       values = true
@@ -7469,6 +7481,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       var export_modifier = false
       var phase = ""
       if exporting { s = expect(s, "export") }
+      if exporting and s.kind == .Word and s.text == "export" and scanner.scan(s).text != "=" {
+        s = scanner.scan(postpone(s, s.start, s.end, "TS1030", "'export' modifier already seen."))
+      }
       if exporting and s.text == "import" and !import_equals_ahead(s) and scanner.scan(s).text not in ["(", "."] {
         s = postpone(s, start, start + 6, "TS1191", "An import declaration cannot have modifiers.")
         exporting = false

@@ -1284,6 +1284,19 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## A repeated modifier is erased with its declaration while the checker reports TS1030.
+type RepeatedModifier = {source: Str, start: Int, output: Str}
+for row in [
+  RepeatedModifier(source: "namespace M { export export var x = 1; }\nexport {};\n", start: 21, output: "var M;\n(function (M) { M.x = 1; })(M || (M = {}));\nexport {};"),
+  RepeatedModifier(source: "namespace M { declare declare var x; }\nexport {};\n", start: 22, output: "var M;\n(function (M) { })(M || (M = {}));\nexport {};"),
+  RepeatedModifier(source: "export export interface I {}\n", start: 7, output: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == "TS1030" and parsed.checks[0].span.start == row.start, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.output, row.source } else { assert false, row.source }
+}
+
 ## An entity import alias rooted in a require import keeps its value form while the checker reports TS1202.
 for row in [
   Form(source: "import x = require(\"foo\");\nimport y = x;\ny.m.foo();\nexport {};\n", code: "var y = x;\ny.m.foo();\nexport {};"),
