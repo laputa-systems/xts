@@ -5268,7 +5268,8 @@ pure entity_import(state: scanner.Cursor, exported: Bool) -> Block {
   var s = name_token(binding)
   if !exported { s = bind_name(s, binding) }
   s = expect(s, "=")
-  return Block(reject(s, false), []) when s.kind != .Word or (s.text == "require" and scanner.scan(s).text == "(")
+  return Block(fail_token(s, "TS1003", "Identifier expected."), []) when s.kind not in [scanner.Word, scanner.End]
+  return Block(reject(s, false), []) when s.text == "require" and scanner.scan(s).text == "("
   var path = [s.text]
   s = name_token(s)
   while s.text == "." and s.diagnostics.is_empty() {
