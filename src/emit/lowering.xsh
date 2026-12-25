@@ -67,8 +67,7 @@ pure settled_members(name: Str, members: List[model.EnumMember], scope: Scope) -
       found = constants.fold(written, inner.known)
       initializer = if found == constants.unfolded { value(written, inner) } else { null }
     } else if found == constants.unfolded {
-      guard let number = next else { return null }
-      found = constants.whole(number)
+      if let number = next { found = constants.whole(number) }
     }
     return null when found.beyond
     let textual = if let written = member.initializer { constants.string_form(written, strings) } else { false }
@@ -102,7 +101,7 @@ export pure declared(outer: Scope, items: List[model.FunctionStatement]) -> Scop
     for item in items {
       if let .EnumDeclaration(name, members, constant) = item {
         guard let settled = settled_members(name, members, scope) else { continue }
-        for member in settled { scope.known[f"{name}.{member.key}"] = member.value when member.initializer == null }
+        for member in settled { scope.known[f"{name}.{member.key}"] = member.value when member.initializer == null and member.value != constants.unfolded }
         if constant and name not in scope.inlined { scope.inlined += [name] }
       } else if let .Declaration(.Const, constants_of) = item {
         for declarator in constants_of {
@@ -171,7 +170,10 @@ pure value(source: model.ValueExpression, scope: Scope) -> model.ValueExpression
   if let .ReadName(name) = source { return if name in scope.spaces { member_of(scope.spaces[name], name) } else { source } }
   if !scope.inlined.is_empty() {
     let path = constants.dotted(source)
-    if path in scope.known and [owner for owner in scope.inlined if path.starts_with(owner + ".")] != [] { return folded_value(scope.known[path]) }
+    if path in scope.known and [owner for owner in scope.inlined if path.starts_with(owner + ".")] != [] {
+      let found = scope.known[path]
+      return folded_value(found) when found != constants.unfolded and !found.beyond
+    }
   }
   if let .AsExpression(inner, target) = source { return .AsExpression(value(inner, scope), target) }
   if let .Negate(inner) = source { return .Negate(value(inner, scope)) }
@@ -413,7 +415,13 @@ pure enum_call(name: Str, members: List[model.EnumMember], container: Str) -> mo
   let body = collect {
     for member in members {
       let key = folded_value(model.Folded(number: null, text: member.key))
-      let result = member.initializer ?? folded_value(member.value)
+      let result = if let written = member.initializer {
+        written
+      } else if member.value == constants.unfolded {
+        .Unary(.VoidOperator, .Scalar(.NumberLiteral("0")))
+      } else {
+        folded_value(member.value)
+      }
       let stored = assign(.Indexed(.ReadName(name), key), result)
       yield model.Evaluate(if member.textual or member.value.text != null { stored } else { assign(.Indexed(.ReadName(name), stored), key) })
     }
@@ -698,12 +706,14 @@ pure folded_constant(stmt: model.Statement, scope: Scope) -> model.Statement? {
       let path = [root, @[segment.name for segment in segments]].join(".")
       if path in scope.known and [owner for owner in scope.inlined if path.starts_with(owner + ".")] != [] {
         let found = scope.known[path]
-        var next = stmt
-        next.value = literal_text(found)
-        var changed = call
-        changed.argument = if found.number != null { model.NumericArgument } else { model.QuotedArgument }
-        next.kind = .Constant(changed)
-        return next
+        if found != constants.unfolded and !found.beyond {
+          var next = stmt
+          next.value = literal_text(found)
+          var changed = call
+          changed.argument = if found.number != null { model.NumericArgument } else { model.QuotedArgument }
+          next.kind = .Constant(changed)
+          return next
+        }
       }
     }
   }

@@ -2525,6 +2525,7 @@ pass	emit	compiler/constDeclarations-useBeforeDefinition2.ts#file1.ts
 pass	emit	compiler/constDeclarations-useBeforeDefinition2.ts#file2.ts
 pass	emit	compiler/constDeclarations.ts#constDeclarations.ts
 pass	emit	compiler/constDeclarations2.ts#constDeclarations2.ts
+pass	emit	compiler/constEnumBadPropertyNames.ts#constEnumBadPropertyNames.ts
 pass	emit	compiler/constEnumDeclarations.ts#constEnumDeclarations.ts
 pass	emit	compiler/constEnumInEmbeddedStatements.ts#constEnumInEmbeddedStatements.ts
 pass	emit	compiler/constEnumInitializerTypeErasure.ts#constEnumInitializerTypeErasure.ts
@@ -2550,6 +2551,7 @@ pass	emit	compiler/constEnumPreserveEmitNamedExport2.ts#b.ts
 pass	emit	compiler/constEnumPreserveEmitReexport.ts#ConstEnum.ts
 pass	emit	compiler/constEnumPreserveEmitReexport.ts#ImportExport.ts
 pass	emit	compiler/constEnumPreserveEmitReexport.ts#ReExport.ts
+pass	emit	compiler/constEnumSyntheticNodesComments.ts#constEnumSyntheticNodesComments.ts
 pass	emit	compiler/constIndexedAccess.ts#constIndexedAccess.ts
 pass	emit	compiler/constWithNonNull.ts#constWithNonNull.ts
 pass	emit	compiler/constantEnumAssert.ts#constantEnumAssert.ts
@@ -8604,7 +8606,9 @@ pass	emit	conformance/constEnums/constEnum2.ts#constEnum2.ts
 pass	emit	conformance/constEnums/constEnum3.ts#constEnum3.ts
 pass	emit	conformance/constEnums/constEnum4.ts#constEnum4.ts
 pass	emit	conformance/constEnums/constEnumInNamespace.ts#constEnumInNamespace.ts
+pass	emit	conformance/constEnums/constEnumNoObjectPrototypePropertyAccess.ts#constEnumNoObjectPrototypePropertyAccess.ts
 pass	emit	conformance/constEnums/constEnumPropertyAccess1.ts#constEnumPropertyAccess1.ts
+pass	emit	conformance/constEnums/constEnumPropertyAccess2.ts#constEnumPropertyAccess2.ts
 pass	emit	conformance/constEnums/constEnumPropertyAccess3.ts#constEnumPropertyAccess3.ts
 pass	emit	conformance/constEnums/importElisionConstEnumMerge1.ts#enum.ts
 pass	emit	conformance/controlFlow/constLocalsInFunctionExpressions.ts#constLocalsInFunctionExpressions.ts
@@ -12719,6 +12723,7 @@ pass	grammar	compiler/emptyTypeArgumentListWithNew.ts#emptyTypeArgumentListWithN
 pass	grammar	compiler/enumDeclarationEmitInitializerHasImport.ts#consumer.ts
 pass	grammar	compiler/enumFromExternalModule.ts#enumFromExternalModule_1.ts
 pass	grammar	compiler/enumNoInitializerFollowsNonLiteralInitializer.ts#bad.ts
+pass	grammar	compiler/enumWithComputedMember.ts#enumWithComputedMember.ts
 pass	grammar	compiler/erasableSyntaxOnlyJS.ts#index.ts
 pass	grammar	compiler/errorForConflictingExportEqualsValue.ts#a.ts
 pass	grammar	compiler/errorInUnnamedClassExpression.ts#errorInUnnamedClassExpression.ts
@@ -14489,6 +14494,7 @@ rejected	emit	compiler/enumFromExternalModule.ts#enumFromExternalModule_1.ts
 rejected	emit	compiler/enumIdentifierLiterals.ts#enumIdentifierLiterals.ts
 rejected	emit	compiler/enumNoInitializerFollowsNonLiteralInitializer.ts#bad.ts
 rejected	emit	compiler/enumWithBigint.ts#enumWithBigint.ts
+rejected	emit	compiler/enumWithComputedMember.ts#enumWithComputedMember.ts
 rejected	emit	compiler/erasableSyntaxOnlyJS.ts#index.ts
 rejected	emit	compiler/errorForConflictingExportEqualsValue.ts#a.ts
 rejected	emit	compiler/errorInUnnamedClassExpression.ts#errorInUnnamedClassExpression.ts
@@ -16295,9 +16301,7 @@ unsupported	emit	compiler/conflictingDeclarationsImportFromNamespace1.ts#index.t
 unsupported	emit	compiler/conflictingDeclarationsImportFromNamespace2.ts#index.ts
 unsupported	emit	compiler/conflictingTypeAnnotatedVar.ts#conflictingTypeAnnotatedVar.ts
 unsupported	emit	compiler/constDeclarationShadowedByVarDeclaration.ts#constDeclarationShadowedByVarDeclaration.ts
-unsupported	emit	compiler/constEnumBadPropertyNames.ts#constEnumBadPropertyNames.ts
 unsupported	emit	compiler/constEnumErrors.ts#constEnumErrors.ts
-unsupported	emit	compiler/constEnumSyntheticNodesComments.ts#constEnumSyntheticNodesComments.ts
 unsupported	emit	compiler/constEnumToStringNoComments.ts#constEnumToStringNoComments.ts
 unsupported	emit	compiler/constEnumToStringWithComments.ts#constEnumToStringWithComments.ts
 unsupported	emit	compiler/constEnums.ts#constEnums.ts
@@ -16327,7 +16331,6 @@ unsupported	emit	compiler/enumAutoIncrementValue.ts#a.ts
 unsupported	emit	compiler/enumExponentiationInt64Boundary.ts#enumExponentiationInt64Boundary.ts
 unsupported	emit	compiler/enumGenericTypeClash.ts#enumGenericTypeClash.ts
 unsupported	emit	compiler/enumNaNValues.ts#enumNaNValues.ts
-unsupported	emit	compiler/enumWithComputedMember.ts#enumWithComputedMember.ts
 unsupported	emit	compiler/enumWithQuotedElementName1.ts#enumWithQuotedElementName1.ts
 unsupported	emit	compiler/enumWithUnicodeEscape1.ts#enumWithUnicodeEscape1.ts
 unsupported	emit	compiler/erasableSyntaxOnly.ts#commonjs.cts
@@ -16525,8 +16528,6 @@ unsupported	emit	conformance/classes/members/privateNames/privateNamesNotAllowed
 unsupported	emit	conformance/classes/propertyMemberDeclarations/autoAccessorDisallowedModifiers.ts#autoAccessorDisallowedModifiers.ts
 unsupported	emit	conformance/classes/propertyMemberDeclarations/derivedUninitializedPropertyDeclaration.ts#derivedUninitializedPropertyDeclaration.ts
 unsupported	emit	conformance/classes/propertyMemberDeclarations/staticPropertyNameConflicts.ts#staticPropertyNameConflicts.ts
-unsupported	emit	conformance/constEnums/constEnumNoObjectPrototypePropertyAccess.ts#constEnumNoObjectPrototypePropertyAccess.ts
-unsupported	emit	conformance/constEnums/constEnumPropertyAccess2.ts#constEnumPropertyAccess2.ts
 unsupported	emit	conformance/controlFlow/dependentDestructuredVariablesReferenceInDeclaration1.ts#dependentDestructuredVariablesReferenceInDeclaration1.ts
 unsupported	emit	conformance/decorators/decoratorMetadata-jsdoc.ts#decoratorMetadata-jsdoc.ts
 unsupported	emit	conformance/decorators/invalid/decoratorOnEnum.ts#decoratorOnEnum.ts
@@ -16753,7 +16754,6 @@ unsupported	grammar	compiler/declareFileExportAssignmentWithVarFromVariableState
 unsupported	grammar	compiler/defaultKeywordWithoutExport1.ts#defaultKeywordWithoutExport1.ts
 unsupported	grammar	compiler/downlevelLetConst1.ts#downlevelLetConst1.ts
 unsupported	grammar	compiler/duplicateIdentifierChecks.ts#duplicateIdentifierChecks.ts
-unsupported	grammar	compiler/enumWithComputedMember.ts#enumWithComputedMember.ts
 unsupported	grammar	compiler/erasableSyntaxOnly.ts#commonjs.cts
 unsupported	grammar	compiler/es5-asyncFunctionWithStatements.ts#es5-asyncFunctionWithStatements.ts
 unsupported	grammar	compiler/es5ModuleInternalNamedImports.ts#es5ModuleInternalNamedImports.ts

@@ -97,6 +97,123 @@ pure folded_text(value: model.Folded) -> Str {
   value.text ?? ""
 }
 
+pure hex_value(raw: Str, at: Int) -> Int? {
+  let byte = raw.byte_at(at) ?? -1
+  return byte - 48 when byte >= 48 and byte <= 57
+  return byte - 55 when byte >= 65 and byte <= 70
+  return byte - 87 when byte >= 97 and byte <= 102
+  null
+}
+
+pure hex_digits(number: Int, width: Int) -> Str {
+  let alphabet = "0123456789abcdef"
+  var text = ""
+  var left = number
+  for _ in range(width) {
+    text = alphabet.byte_slice(left % 16, 1) + text
+    left /= 16
+  }
+  text
+}
+
+pure code_point_text(point: Int) -> Str? {
+  return null when point < 0 or point > 1114111
+  let encoded = if point > 65535 {
+    let rest = point - 65536
+    "\\u" + hex_digits(55296 + rest / 1024, 4) + "\\u" + hex_digits(56320 + rest % 1024, 4)
+  } else {
+    "\\u" + hex_digits(point, 4)
+  }
+  guard let decoded = json.decode("\"" + encoded + "\"") else { return null }
+  guard let value = decoded.require(Str) else { return null }
+  value
+}
+
+pure scalar_text(text: Str, at: Int) -> Str {
+  let byte = text.byte_at(at) ?? -1
+  return "" when byte < 0
+  return text.byte_slice(at, 1) when byte < 128
+  return text.byte_slice(at, 2) when byte < 224
+  return text.byte_slice(at, 3) when byte < 240
+  text.byte_slice(at, 4)
+}
+
+pure decoded_string(raw: Str) -> Str? {
+  let stop = raw.byte_len() - 1
+  var index = 1
+  var part = 1
+  var text = ""
+  while index < stop {
+    let byte = raw.byte_at(index) ?? -1
+    if byte != 92 { index += 1; continue }
+    text += raw.byte_slice(part, index - part)
+    index += 1
+    guard index < stop else { return null }
+    let escape = raw.byte_at(index) ?? -1
+    index += 1
+    if escape == 10 or escape == 13 {
+      if escape == 13 and index < stop and raw.byte_at(index) == 10 { index += 1 }
+    } else if escape == 98 {
+      text += "\u{8}"
+    } else if escape == 102 {
+      text += "\u{c}"
+    } else if escape == 110 {
+      text += "\n"
+    } else if escape == 114 {
+      text += "\r"
+    } else if escape == 116 {
+      text += "\t"
+    } else if escape == 118 {
+      text += "\u{b}"
+    } else if escape == 48 {
+      if index < stop {
+        let next = raw.byte_at(index) ?? 48
+        return null when next >= 48 and next <= 57
+      }
+      text += "\u{0}"
+    } else if escape in [120, 117] {
+      var point = 0
+      if escape == 120 {
+        return null when index + 2 > stop
+        for step in range(2) {
+          guard let digit = hex_value(raw, index + step) else { return null }
+          point = point * 16 + digit
+        }
+        index += 2
+      } else if index < stop and raw.byte_at(index) == 123 {
+        index += 1
+        var digits = 0
+        while index < stop and raw.byte_at(index) != 125 {
+          guard let digit = hex_value(raw, index) else { return null }
+          point = point * 16 + digit
+          digits += 1
+          return null when digits > 6 or point > 1114111
+          index += 1
+        }
+        return null when digits == 0 or index >= stop
+        index += 1
+      } else {
+        return null when index + 4 > stop
+        for step in range(4) {
+          guard let digit = hex_value(raw, index + step) else { return null }
+          point = point * 16 + digit
+        }
+        index += 4
+      }
+      guard let decoded = code_point_text(point) else { return null }
+      text += decoded
+    } else {
+      return null when escape >= 49 and escape <= 57
+      index -= 1
+      let single = scalar_text(raw, index)
+      index += single.byte_len()
+      text += single
+    }
+    part = index
+  }
+  text + raw.byte_slice(part, stop - part)
+}
+
 ## The dotted path of a name and its members, where a member may be written as a quoted index, or an empty string for any other expression.
 export pure dotted(value: model.ValueExpression) -> Str {
   if let .ReadName(name) = value { return name }
@@ -106,7 +223,9 @@ export pure dotted(value: model.ValueExpression) -> Str {
   }
   if let .Indexed(receiver, .Scalar(.StringLiteral(raw))) = value {
     let path = dotted(receiver)
-    return if path == "" { "" } else { f"{path}." + raw.byte_slice(1, raw.byte_len() - 2) }
+    return "" when path == ""
+    guard let key = decoded_string(raw) else { return "" }
+    return f"{path}.{key}"
   }
   if let .Indexed(receiver, .TemplateValue(head, spans)) = value {
     let path = dotted(receiver)

@@ -4220,7 +4220,8 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
         s = initial.cursor
         s.async_context = context
         value = constants.fold(initial.value, known)
-        settled = value != constants.unfolded or !constants.constant_form(initial.value)
+        let path = constants.dotted(initial.value)
+        settled = value != constants.unfolded or !constants.constant_form(initial.value) or (path in known and known[path] == constants.unfolded)
         if !ambient and value.beyond { s = unsupported_span(s, at.start, s.previous_end, "enum constant that is not a small integer or a plain string") }
         if value == constants.unfolded { initializer = initial.value }
       } else if next == null and settled and !ambient {
