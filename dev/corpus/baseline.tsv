@@ -2254,6 +2254,7 @@ pass	emit	compiler/circularlySimplifyingConditionalTypesNoCrash.ts#circularlySim
 pass	emit	compiler/classAccessorInitializationInferenceWithElementAccess1.ts#classAccessorInitializationInferenceWithElementAccess1.ts
 pass	emit	compiler/classAttributeInferenceTemplate.ts#classAttributeInferenceTemplate.ts
 pass	emit	compiler/classBlockScoping.ts#classBlockScoping.ts
+pass	emit	compiler/classCannotExtendVar.ts#classCannotExtendVar.ts
 pass	emit	compiler/classCircularityDiagnostics.ts#classCircularityDiagnostics.ts
 pass	emit	compiler/classDeclarationBlockScoping1.ts#classDeclarationBlockScoping1.ts
 pass	emit	compiler/classDeclarationBlockScoping2.ts#classDeclarationBlockScoping2.ts
@@ -3404,6 +3405,7 @@ pass	emit	compiler/declarationEmitMonorepoBaseUrl.ts#packages/compiler-sfc/src/i
 pass	emit	compiler/declarationEmitMultipleComputedNamesSameDomain.ts#declarationEmitMultipleComputedNamesSameDomain.ts
 pass	emit	compiler/declarationEmitNameConflicts.ts#declarationEmit_nameConflicts_0.ts
 pass	emit	compiler/declarationEmitNameConflicts2.ts#declarationEmitNameConflicts2.ts
+pass	emit	compiler/declarationEmitNameConflicts3.ts#declarationEmitNameConflicts3.ts
 pass	emit	compiler/declarationEmitNameConflictsWithAlias.ts#declarationEmitNameConflictsWithAlias.ts
 pass	emit	compiler/declarationEmitNamespaceMergedWithInterfaceNestedFunction.ts#declarationEmitNamespaceMergedWithInterfaceNestedFunction.ts
 pass	emit	compiler/declarationEmitNestedAnonymousMappedType.ts#declarationEmitNestedAnonymousMappedType.ts
@@ -3970,6 +3972,8 @@ pass	emit	compiler/duplicateStringNamedProperty1.ts#duplicateStringNamedProperty
 pass	emit	compiler/duplicateTypeParameters1.ts#duplicateTypeParameters1.ts
 pass	emit	compiler/duplicateTypeParameters2.ts#duplicateTypeParameters2.ts
 pass	emit	compiler/duplicateTypeParameters3.ts#duplicateTypeParameters3.ts
+pass	emit	compiler/duplicateVarAndImport.ts#duplicateVarAndImport.ts
+pass	emit	compiler/duplicateVarAndImport2.ts#duplicateVarAndImport2.ts
 pass	emit	compiler/duplicateVariableDeclaration1.ts#duplicateVariableDeclaration1.ts
 pass	emit	compiler/duplicateVariablesByScope.ts#duplicateVariablesByScope.ts
 pass	emit	compiler/duplicateVariablesWithAny.ts#duplicateVariablesWithAny.ts
@@ -5138,6 +5142,7 @@ pass	emit	compiler/importAliasTypeOnlyExport.ts#a.ts
 pass	emit	compiler/importAliasWithDottedName.ts#importAliasWithDottedName.ts
 pass	emit	compiler/importAnImport.ts#importAnImport.ts
 pass	emit	compiler/importAndVariableDeclarationConflict2.ts#importAndVariableDeclarationConflict2.ts
+pass	emit	compiler/importAndVariableDeclarationConflict4.ts#importAndVariableDeclarationConflict4.ts
 pass	emit	compiler/importAsBaseClass.ts#importAsBaseClass_0.ts
 pass	emit	compiler/importAsBaseClass.ts#importAsBaseClass_1.ts
 pass	emit	compiler/importAttributeArbitraryExtension.ts#bar.ts
@@ -5881,7 +5886,9 @@ pass	emit	compiler/legacyDecoratorAbstractPropertyDefine.ts#legacyDecoratorAbstr
 pass	emit	compiler/legacyDecoratorClassWithoutModifiers.ts#legacyDecoratorClassWithoutModifiers.ts
 pass	emit	compiler/legacyDecoratorsEnumAccessSameNameAsClass.ts#legacyDecoratorsEnumAccessSameNameAsClass.ts
 pass	emit	compiler/legacyDecoratorsSingleAccessor.ts#legacyDecoratorsSingleAccessor.ts
+pass	emit	compiler/letAsIdentifier.ts#letAsIdentifier.ts
 pass	emit	compiler/letAsIdentifier2.ts#letAsIdentifier2.ts
+pass	emit	compiler/letAsIdentifierInStrictMode.ts#letAsIdentifierInStrictMode.ts
 pass	emit	compiler/letConstInCaseClauses.ts#letConstInCaseClauses.ts
 pass	emit	compiler/letConstMatchingParameterNames.ts#letConstMatchingParameterNames.ts
 pass	emit	compiler/letDeclarations-access.ts#letDeclarations-access.ts
@@ -6069,6 +6076,7 @@ pass	emit	compiler/methodInAmbientClass1.ts#methodInAmbientClass1.ts
 pass	emit	compiler/methodOfObjectLiteralInGenericCallCheckOrder.ts#methodOfObjectLiteralInGenericCallCheckOrder.ts
 pass	emit	compiler/methodSignatureDeclarationEmit1.ts#methodSignatureDeclarationEmit1.ts
 pass	emit	compiler/methodSignatureHandledDeclarationKindForSymbol.ts#methodSignatureHandledDeclarationKindForSymbol.ts
+pass	emit	compiler/mismatchedClassConstructorVariable.ts#mismatchedClassConstructorVariable.ts
 pass	emit	compiler/mismatchedExplicitTypeParameterAndArgumentType.ts#mismatchedExplicitTypeParameterAndArgumentType.ts
 pass	emit	compiler/mismatchedGenericArguments1.ts#mismatchedGenericArguments1.ts
 pass	emit	compiler/missingCommaInTemplateStringsArray.ts#missingCommaInTemplateStringsArray.ts
@@ -6253,6 +6261,7 @@ pass	emit	compiler/moduleDeclarationExportStarShadowingGlobalIsNameable.ts#index
 pass	emit	compiler/moduleDeclarationExportStarShadowingGlobalIsNameable.ts#model/account.ts
 pass	emit	compiler/moduleDeclarationExportStarShadowingGlobalIsNameable.ts#model/index.ts
 pass	emit	compiler/moduleDetectionIsolatedModulesCjsFileScope.ts#filename.mts
+pass	emit	compiler/moduleDuplicateIdentifiers.ts#moduleDuplicateIdentifiers.ts
 pass	emit	compiler/moduleExportNonStructured.ts#index.mts
 pass	emit	compiler/moduleExports1.ts#moduleExports1.ts
 pass	emit	compiler/moduleExportsUnaryExpression.ts#moduleExportsUnaryExpression.ts
@@ -7171,10 +7180,12 @@ pass	emit	compiler/privacyInterfaceExtendsClauseDeclFile.ts#privacyInterfaceExte
 pass	emit	compiler/privacyInterfaceExtendsClauseDeclFile.ts#privacyInterfaceExtendsClauseDeclFile_externalModule.ts
 pass	emit	compiler/privacyLocalInternalReferenceImportWithExport.ts#privacyLocalInternalReferenceImportWithExport.ts
 pass	emit	compiler/privacyLocalInternalReferenceImportWithoutExport.ts#privacyLocalInternalReferenceImportWithoutExport.ts
+pass	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithExport.ts#privacyTopLevelAmbientExternalModuleImportWithExport_core.ts
 pass	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithExport.ts#privacyTopLevelAmbientExternalModuleImportWithExport_require.ts
 pass	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithExport.ts#privacyTopLevelAmbientExternalModuleImportWithExport_require1.ts
 pass	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithExport.ts#privacyTopLevelAmbientExternalModuleImportWithExport_require2.ts
 pass	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithExport.ts#privacyTopLevelAmbientExternalModuleImportWithExport_require3.ts
+pass	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithoutExport.ts#privacyTopLevelAmbientExternalModuleImportWithoutExport_core.ts
 pass	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithoutExport.ts#privacyTopLevelAmbientExternalModuleImportWithoutExport_require.ts
 pass	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithoutExport.ts#privacyTopLevelAmbientExternalModuleImportWithoutExport_require1.ts
 pass	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithoutExport.ts#privacyTopLevelAmbientExternalModuleImportWithoutExport_require2.ts
@@ -7632,6 +7643,7 @@ pass	emit	compiler/setterBeforeGetter.ts#setterBeforeGetter.ts
 pass	emit	compiler/setterWithReturn.ts#setterWithReturn.ts
 pass	emit	compiler/settingsSimpleTest.ts#settingsSimpleTest.ts
 pass	emit	compiler/shadowPrivateMembers.ts#shadowPrivateMembers.ts
+pass	emit	compiler/shadowedFunctionScopedVariablesByBlockScopedOnes.ts#shadowedFunctionScopedVariablesByBlockScopedOnes.ts
 pass	emit	compiler/shadowedReservedCompilerDeclarationsWithNoEmit.ts#shadowedReservedCompilerDeclarationsWithNoEmit.ts
 pass	emit	compiler/shadowingViaLocalValue.ts#shadowingViaLocalValue.ts
 pass	emit	compiler/shadowingViaLocalValueOrBindingElement.ts#shadowingViaLocalValueOrBindingElement.ts
@@ -7872,6 +7884,7 @@ pass	emit	compiler/strictModeEvalOrArgumentsInClassName.ts#classDeclarations.ts
 pass	emit	compiler/strictModeEvalOrArgumentsInClassName.ts#classExpression.ts
 pass	emit	compiler/strictModeEvalOrArgumentsInNonStrictScript.ts#strictModeEvalOrArgumentsInNonStrictScript.ts
 pass	emit	compiler/strictModeInConstructor.ts#strictModeInConstructor.ts
+pass	emit	compiler/strictModeReservedWord.ts#strictModeReservedWord.ts
 pass	emit	compiler/strictModeReservedWord2.ts#strictModeReservedWord2.ts
 pass	emit	compiler/strictModeReservedWordInClassDeclaration.ts#strictModeReservedWordInClassDeclaration.ts
 pass	emit	compiler/strictModeReservedWordInDestructuring.ts#strictModeReservedWordInDestructuring.ts
@@ -7884,6 +7897,7 @@ pass	emit	compiler/strictNullEmptyDestructuring.ts#strictNullEmptyDestructuring.
 pass	emit	compiler/strictNullLogicalAndOr.ts#strictNullLogicalAndOr.ts
 pass	emit	compiler/strictNullNotNullIndexTypeNoLib.ts#strictNullNotNullIndexTypeNoLib.ts
 pass	emit	compiler/strictNullNotNullIndexTypeShouldWork.ts#strictNullNotNullIndexTypeShouldWork.ts
+pass	emit	compiler/strictOptionalProperties1.ts#strictOptionalProperties1.ts
 pass	emit	compiler/strictOptionalProperties2.ts#strictOptionalProperties2.ts
 pass	emit	compiler/strictSubtypeAndNarrowing.ts#strictSubtypeAndNarrowing.ts
 pass	emit	compiler/strictSupertypeConcat.ts#strictSupertypeConcat.ts
@@ -8765,6 +8779,7 @@ pass	emit	compiler/valueOfTypedArray.ts#valueOfTypedArray.ts
 pass	emit	compiler/varArgParamTypeCheck.ts#varArgParamTypeCheck.ts
 pass	emit	compiler/varArgsOnConstructorTypes.ts#varArgsOnConstructorTypes.ts
 pass	emit	compiler/varAsID.ts#varAsID.ts
+pass	emit	compiler/varBlock.ts#varBlock.ts
 pass	emit	compiler/varInFunctionInVarInitializer.ts#varInFunctionInVarInitializer.ts
 pass	emit	compiler/varNameConflictsWithImportInDifferentPartOfModule.ts#varNameConflictsWithImportInDifferentPartOfModule.ts
 pass	emit	compiler/vararg.ts#vararg.ts
@@ -8842,7 +8857,9 @@ pass	emit	compiler/widenToAny2.ts#widenToAny2.ts
 pass	emit	compiler/widenedTypes.ts#widenedTypes.ts
 pass	emit	compiler/widenedTypes1.ts#widenedTypes1.ts
 pass	emit	compiler/wideningWithTopLevelTypeParameter.ts#wideningWithTopLevelTypeParameter.ts
+pass	emit	compiler/withExportDecl.ts#withExportDecl.ts
 pass	emit	compiler/withImportDecl.ts#withImportDecl_0.ts
+pass	emit	compiler/withImportDecl.ts#withImportDecl_1.ts
 pass	emit	compiler/workerGlobalMessageHandlerThis.ts#workerGlobalMessageHandlerThis.ts
 pass	emit	compiler/workerImplementationHandlerThis.ts#workerImplementationHandlerThis.ts
 pass	emit	compiler/workerSubtypeHandlerThis.ts#workerSubtypeHandlerThis.ts
@@ -9557,6 +9574,7 @@ pass	emit	conformance/controlFlow/definiteAssignmentAssertionsWithObjectShortHan
 pass	emit	conformance/controlFlow/dependentDestructuredVariables.ts#dependentDestructuredVariables.ts
 pass	emit	conformance/controlFlow/dependentDestructuredVariablesFromNestedPatterns.ts#dependentDestructuredVariablesFromNestedPatterns.ts
 pass	emit	conformance/controlFlow/dependentDestructuredVariablesNoCrash1.ts#dependentDestructuredVariablesNoCrash1.ts
+pass	emit	conformance/controlFlow/dependentDestructuredVariablesReferenceInDeclaration1.ts#dependentDestructuredVariablesReferenceInDeclaration1.ts
 pass	emit	conformance/controlFlow/dependentDestructuredVariablesWithExport.ts#dependentDestructuredVariablesWithExport.ts
 pass	emit	conformance/controlFlow/exhaustiveSwitchStatements1.ts#exhaustiveSwitchStatements1.ts
 pass	emit	conformance/controlFlow/neverReturningFunctions1.ts#neverReturningFunctions1.ts
@@ -13629,6 +13647,8 @@ pass	emit	conformance/types/specifyingTypes/typeQueries/circularTypeofWithVarOrF
 pass	emit	conformance/types/specifyingTypes/typeQueries/recursiveTypesWithTypeof.ts#recursiveTypesWithTypeof.ts
 pass	emit	conformance/types/specifyingTypes/typeQueries/typeQueryOnClass.ts#typeQueryOnClass.ts
 pass	emit	conformance/types/specifyingTypes/typeQueries/typeQueryWithReservedWords.ts#typeQueryWithReservedWords.ts
+pass	emit	conformance/types/specifyingTypes/typeQueries/typeofANonExportedType.ts#typeofANonExportedType.ts
+pass	emit	conformance/types/specifyingTypes/typeQueries/typeofAnExportedType.ts#typeofAnExportedType.ts
 pass	emit	conformance/types/specifyingTypes/typeQueries/typeofClass2.ts#typeofClass2.ts
 pass	emit	conformance/types/specifyingTypes/typeQueries/typeofClassWithPrivates.ts#typeofClassWithPrivates.ts
 pass	emit	conformance/types/specifyingTypes/typeQueries/typeofModuleWithoutExports.ts#typeofModuleWithoutExports.ts
@@ -14339,8 +14359,10 @@ pass	grammar	compiler/es6ExportAssignment.ts#es6ExportAssignment.ts
 pass	grammar	compiler/es6ExportAssignment2.ts#a.ts
 pass	grammar	compiler/es6ExportEquals.ts#es6ExportEquals.ts
 pass	grammar	compiler/es6ExportEqualsInterop.ts#main.ts
+pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamedImport1WithExport.ts#client.ts
 pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamedImportDts.ts#client.ts
 pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamedImportInEs5.ts#es6ImportDefaultBindingFollowedWithNamedImportInEs5_1.ts
+pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamedImportWithExport.ts#client.ts
 pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamespaceBinding.ts#es6ImportDefaultBindingFollowedWithNamespaceBinding_1.ts
 pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamespaceBinding1WithExport.ts#client.ts
 pass	grammar	compiler/es6ImportDefaultBindingFollowedWithNamespaceBindingDts.ts#client.ts
@@ -14358,6 +14380,7 @@ pass	grammar	compiler/es6ImportNameSpaceImportWithExport.ts#client.ts
 pass	grammar	compiler/es6ImportNamedImportInExportAssignment.ts#es6ImportNamedImportInExportAssignment_1.ts
 pass	grammar	compiler/es6ImportNamedImportInIndirectExportAssignment.ts#es6ImportNamedImportInIndirectExportAssignment_1.ts
 pass	grammar	compiler/es6ImportNamedImportNoNamedExports.ts#es6ImportNamedImportNoNamedExports_0.ts
+pass	grammar	compiler/es6ImportNamedImportWithExport.ts#client.ts
 pass	grammar	compiler/es6ImportWithoutFromClauseWithExport.ts#client.ts
 pass	grammar	compiler/esModuleInteropDefaultImports.ts#a.ts
 pass	grammar	compiler/escapedIdentifiers.ts#escapedIdentifiers.ts
@@ -14518,7 +14541,9 @@ pass	grammar	compiler/isolatedModules_resolveJsonModule.ts#a.ts
 pass	grammar	compiler/lastPropertyInLiteralWins.ts#lastPropertyInLiteralWins.ts
 pass	grammar	compiler/legacyDecoratorAbstractComputedProperty.ts#legacyDecoratorAbstractComputedProperty.ts
 pass	grammar	compiler/legacyDecoratorAbstractPropertyDefine.ts#legacyDecoratorAbstractPropertyDefine.ts
+pass	grammar	compiler/letAsIdentifier.ts#letAsIdentifier.ts
 pass	grammar	compiler/letAsIdentifier2.ts#letAsIdentifier2.ts
+pass	grammar	compiler/letAsIdentifierInStrictMode.ts#letAsIdentifierInStrictMode.ts
 pass	grammar	compiler/letDeclarations-invalidContexts.ts#letDeclarations-invalidContexts.ts
 pass	grammar	compiler/letDeclarations-scopes.ts#letDeclarations-scopes.ts
 pass	grammar	compiler/letDeclarations-validContexts.ts#letDeclarations-validContexts.ts
@@ -14614,6 +14639,8 @@ pass	grammar	compiler/privacyFunctionCannotNameParameterTypeDeclFile.ts#privacyF
 pass	grammar	compiler/privacyFunctionCannotNameParameterTypeDeclFile.ts#privacyFunctionCannotNameParameterTypeDeclFile_exporter.ts
 pass	grammar	compiler/privacyFunctionCannotNameReturnTypeDeclFile.ts#privacyFunctionReturnTypeDeclFile_consumer.ts
 pass	grammar	compiler/privacyFunctionCannotNameReturnTypeDeclFile.ts#privacyFunctionReturnTypeDeclFile_exporter.ts
+pass	grammar	compiler/privacyTopLevelAmbientExternalModuleImportWithExport.ts#privacyTopLevelAmbientExternalModuleImportWithExport_core.ts
+pass	grammar	compiler/privacyTopLevelAmbientExternalModuleImportWithoutExport.ts#privacyTopLevelAmbientExternalModuleImportWithoutExport_core.ts
 pass	grammar	compiler/propertyIdentityWithPrivacyMismatch.ts#propertyIdentityWithPrivacyMismatch_1.ts
 pass	grammar	compiler/recursiveExportAssignmentAndFindAliasedType1.ts#recursiveExportAssignmentAndFindAliasedType1_moduleA.ts
 pass	grammar	compiler/recursiveExportAssignmentAndFindAliasedType1.ts#recursiveExportAssignmentAndFindAliasedType1_moduleB.ts
@@ -14691,6 +14718,7 @@ pass	grammar	compiler/standaloneBreak.ts#standaloneBreak.ts
 pass	grammar	compiler/staticInstanceResolution3.ts#staticInstanceResolution3_1.ts
 pass	grammar	compiler/staticInstanceResolution5.ts#staticInstanceResolution5_1.ts
 pass	grammar	compiler/staticMustPrecedePublic.ts#staticMustPrecedePublic.ts
+pass	grammar	compiler/strictModeReservedWord.ts#strictModeReservedWord.ts
 pass	grammar	compiler/strictModeReservedWord2.ts#strictModeReservedWord2.ts
 pass	grammar	compiler/strictModeReservedWordInClassDeclaration.ts#strictModeReservedWordInClassDeclaration.ts
 pass	grammar	compiler/strictModeReservedWordInDestructuring.ts#strictModeReservedWordInDestructuring.ts
@@ -15859,6 +15887,8 @@ rejected	emit	compiler/es6ExportAssignment.ts#es6ExportAssignment.ts
 rejected	emit	compiler/es6ExportAssignment2.ts#a.ts
 rejected	emit	compiler/es6ExportEquals.ts#es6ExportEquals.ts
 rejected	emit	compiler/es6ExportEqualsInterop.ts#main.ts
+rejected	emit	compiler/es6ImportDefaultBindingFollowedWithNamedImport1WithExport.ts#client.ts
+rejected	emit	compiler/es6ImportDefaultBindingFollowedWithNamedImportWithExport.ts#client.ts
 rejected	emit	compiler/es6ImportDefaultBindingFollowedWithNamespaceBinding1WithExport.ts#client.ts
 rejected	emit	compiler/es6ImportDefaultBindingFollowedWithNamespaceBindingWithExport.ts#client.ts
 rejected	emit	compiler/es6ImportDefaultBindingInEs5.ts#es6ImportDefaultBindingInEs5_0.ts
@@ -15871,6 +15901,7 @@ rejected	emit	compiler/es6ImportNameSpaceImportWithExport.ts#client.ts
 rejected	emit	compiler/es6ImportNamedImportInExportAssignment.ts#es6ImportNamedImportInExportAssignment_1.ts
 rejected	emit	compiler/es6ImportNamedImportInIndirectExportAssignment.ts#es6ImportNamedImportInIndirectExportAssignment_1.ts
 rejected	emit	compiler/es6ImportNamedImportNoNamedExports.ts#es6ImportNamedImportNoNamedExports_0.ts
+rejected	emit	compiler/es6ImportNamedImportWithExport.ts#client.ts
 rejected	emit	compiler/es6ImportWithoutFromClauseWithExport.ts#client.ts
 rejected	emit	compiler/esModuleInteropDefaultImports.ts#a.ts
 rejected	emit	compiler/experimentalDecoratorMetadataUnresolvedTypeObjectInEmit.ts#usage.ts
@@ -16264,7 +16295,6 @@ unsupported	emit	compiler/bom-utf16le.ts#bom-utf16le.ts
 unsupported	emit	compiler/callOverloads2.ts#callOverloads2.ts
 unsupported	emit	compiler/catchClauseWithInitializer1.ts#catchClauseWithInitializer1.ts
 unsupported	emit	compiler/checkChildrenAlwaysChecked.ts#exportAssignmentInNamespace.ts
-unsupported	emit	compiler/classCannotExtendVar.ts#classCannotExtendVar.ts
 unsupported	emit	compiler/classOverloadForFunction.ts#classOverloadForFunction.ts
 unsupported	emit	compiler/classStaticPropertyAccess.ts#classStaticPropertyAccess.ts
 unsupported	emit	compiler/collisionArgumentsFunction.ts#collisionArgumentsFunction.ts
@@ -16284,7 +16314,6 @@ unsupported	emit	compiler/constructorArgsErrors5.ts#constructorArgsErrors5.ts
 unsupported	emit	compiler/constructorOverloads7.ts#constructorOverloads7.ts
 unsupported	emit	compiler/ctsFileInEsnextHelpers.ts#notmodule.cts
 unsupported	emit	compiler/declarationEmitHigherOrderRetainedGenerics.ts#declarationEmitHigherOrderRetainedGenerics.ts
-unsupported	emit	compiler/declarationEmitNameConflicts3.ts#declarationEmitNameConflicts3.ts
 unsupported	emit	compiler/declareAbstractModifierOrder.ts#classes.ts
 unsupported	emit	compiler/declareAlreadySeen.ts#declareAlreadySeen.ts
 unsupported	emit	compiler/declareIdentifierAsBeginningOfStatementExpression01.ts#declareIdentifierAsBeginningOfStatementExpression01.ts
@@ -16294,8 +16323,6 @@ unsupported	emit	compiler/downlevelLetConst1.ts#downlevelLetConst1.ts
 unsupported	emit	compiler/duplicateIdentifierEnum.ts#duplicateIdentifierEnum_A.ts
 unsupported	emit	compiler/duplicateIdentifierInCatchBlock.ts#duplicateIdentifierInCatchBlock.ts
 unsupported	emit	compiler/duplicateSymbolsExportMatching.ts#duplicateSymbolsExportMatching.ts
-unsupported	emit	compiler/duplicateVarAndImport.ts#duplicateVarAndImport.ts
-unsupported	emit	compiler/duplicateVarAndImport2.ts#duplicateVarAndImport2.ts
 unsupported	emit	compiler/elidedEmbeddedStatementsReplacedWithSemicolon.ts#elidedEmbeddedStatementsReplacedWithSemicolon.ts
 unsupported	emit	compiler/enumAutoIncrementValue.ts#a.ts
 unsupported	emit	compiler/enumExponentiationInt64Boundary.ts#enumExponentiationInt64Boundary.ts
@@ -16306,12 +16333,9 @@ unsupported	emit	compiler/enumWithUnicodeEscape1.ts#enumWithUnicodeEscape1.ts
 unsupported	emit	compiler/erasableSyntaxOnly.ts#commonjs.cts
 unsupported	emit	compiler/es5ModuleInternalNamedImports.ts#es5ModuleInternalNamedImports.ts
 unsupported	emit	compiler/es6ImportDefaultBindingFollowedWithNamedImport1InEs5.ts#es6ImportDefaultBindingFollowedWithNamedImport1InEs5_1.ts
-unsupported	emit	compiler/es6ImportDefaultBindingFollowedWithNamedImport1WithExport.ts#client.ts
-unsupported	emit	compiler/es6ImportDefaultBindingFollowedWithNamedImportWithExport.ts#client.ts
 unsupported	emit	compiler/es6ImportDefaultBindingMergeErrors.ts#es6ImportDefaultBindingMergeErrors_1.ts
 unsupported	emit	compiler/es6ImportNameSpaceImportMergeErrors.ts#es6ImportNameSpaceImportMergeErrors_1.ts
 unsupported	emit	compiler/es6ImportNamedImportMergeErrors.ts#es6ImportNamedImportMergeErrors_1.ts
-unsupported	emit	compiler/es6ImportNamedImportWithExport.ts#client.ts
 unsupported	emit	compiler/es6ModuleInternalNamedImports.ts#es6ModuleInternalNamedImports.ts
 unsupported	emit	compiler/es6ModuleInternalNamedImports2.ts#es6ModuleInternalNamedImports2.ts
 unsupported	emit	compiler/excessPropertyCheckWithSpread.ts#excessPropertyCheckWithSpread.ts
@@ -16345,7 +16369,6 @@ unsupported	emit	compiler/impliedNodeFormatEmit4.ts#c.cts
 unsupported	emit	compiler/impliedNodeFormatEmit4.ts#i.cts
 unsupported	emit	compiler/importAndVariableDeclarationConflict1.ts#importAndVariableDeclarationConflict1.ts
 unsupported	emit	compiler/importAndVariableDeclarationConflict3.ts#importAndVariableDeclarationConflict3.ts
-unsupported	emit	compiler/importAndVariableDeclarationConflict4.ts#importAndVariableDeclarationConflict4.ts
 unsupported	emit	compiler/importAssertionNonstring.ts#mod.mts
 unsupported	emit	compiler/importAttributeValueCheckOrder.ts#importAttributeValueCheckOrder.ts
 unsupported	emit	compiler/importAttributesWithValueComments.ts#b.ts
@@ -16369,19 +16392,15 @@ unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum1.ts
 unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum2.ts
 unsupported	emit	compiler/isolatedModulesSketchyAliasLocalMerge.ts#bad.ts
 unsupported	emit	compiler/letAndVarRedeclaration.ts#letAndVarRedeclaration.ts
-unsupported	emit	compiler/letAsIdentifier.ts#letAsIdentifier.ts
-unsupported	emit	compiler/letAsIdentifierInStrictMode.ts#letAsIdentifierInStrictMode.ts
 unsupported	emit	compiler/letDeclarations-scopes-duplicates.ts#letDeclarations-scopes-duplicates.ts
 unsupported	emit	compiler/malformedDestructuringAssignmentTransformVariants.ts#malformedDestructuringAssignmentTransformVariants.ts
 unsupported	emit	compiler/malformedObjectDestructuringAssignmentESDecorators.ts#malformedObjectDestructuringAssignmentESDecorators.ts
-unsupported	emit	compiler/mismatchedClassConstructorVariable.ts#mismatchedClassConstructorVariable.ts
 unsupported	emit	compiler/misspelledNewMetaProperty.ts#misspelledNewMetaProperty.ts
 unsupported	emit	compiler/modifierOnParameter1.ts#modifierOnParameter1.ts
 unsupported	emit	compiler/moduleAugmentationGlobal6_1.ts#moduleAugmentationGlobal6_1.ts
 unsupported	emit	compiler/moduleAugmentationGlobal7_1.ts#moduleAugmentationGlobal7_1.ts
 unsupported	emit	compiler/moduleAugmentationGlobal8_1.ts#moduleAugmentationGlobal8_1.ts
 unsupported	emit	compiler/moduleDeclarationsInNonScopeBlock.ts#moduleDeclarationsInNonScopeBlock.ts
-unsupported	emit	compiler/moduleDuplicateIdentifiers.ts#moduleDuplicateIdentifiers.ts
 unsupported	emit	compiler/moduleElementsInWrongContext.ts#moduleElementsInWrongContext.ts
 unsupported	emit	compiler/moduleElementsInWrongContext2.ts#moduleElementsInWrongContext2.ts
 unsupported	emit	compiler/moduleElementsInWrongContext3.ts#moduleElementsInWrongContext3.ts
@@ -16413,8 +16432,6 @@ unsupported	emit	compiler/paramterDestrcuturingDeclaration.ts#paramterDestrcutur
 unsupported	emit	compiler/parseGenericArrowRatherThanLeftShift.ts#parseGenericArrowRatherThanLeftShift.ts
 unsupported	emit	compiler/privacyGloImportParseErrors.ts#privacyGloImportParseErrors.ts
 unsupported	emit	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.ts
-unsupported	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithExport.ts#privacyTopLevelAmbientExternalModuleImportWithExport_core.ts
-unsupported	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithoutExport.ts#privacyTopLevelAmbientExternalModuleImportWithoutExport_core.ts
 unsupported	emit	compiler/quotedModuleNameMustBeAmbient.ts#quotedModuleNameMustBeAmbient.ts
 unsupported	emit	compiler/recursiveSpecializationOfSignatures.ts#recursiveSpecializationOfSignatures.ts
 unsupported	emit	compiler/redeclareParameterInCatchBlock.ts#redeclareParameterInCatchBlock.ts
@@ -16423,12 +16440,9 @@ unsupported	emit	compiler/renamingDestructuredPropertyInFunctionType.ts#renaming
 unsupported	emit	compiler/restParameterWithBindingPattern3.ts#restParameterWithBindingPattern3.ts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#index.cts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#specifier.cts
-unsupported	emit	compiler/shadowedFunctionScopedVariablesByBlockScopedOnes.ts#shadowedFunctionScopedVariablesByBlockScopedOnes.ts
 unsupported	emit	compiler/sourceMap-LineBreaks.ts#sourceMap-LineBreaks.ts
 unsupported	emit	compiler/sourceMap-StringLiteralWithNewLine.ts#sourceMap-StringLiteralWithNewLine.ts
 unsupported	emit	compiler/sourceMapValidationEnums.ts#sourceMapValidationEnums.ts
-unsupported	emit	compiler/strictModeReservedWord.ts#strictModeReservedWord.ts
-unsupported	emit	compiler/strictOptionalProperties1.ts#strictOptionalProperties1.ts
 unsupported	emit	compiler/targetTypeCastTest.ts#targetTypeCastTest.ts
 unsupported	emit	compiler/targetTypeTest1.ts#targetTypeTest1.ts
 unsupported	emit	compiler/throwWithoutNewLine2.ts#throwWithoutNewLine2.ts
@@ -16439,9 +16453,6 @@ unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEx
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape2.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape3.ts
 unsupported	emit	compiler/varAndFunctionShareName.ts#varAndFunctionShareName.ts
-unsupported	emit	compiler/varBlock.ts#varBlock.ts
-unsupported	emit	compiler/withExportDecl.ts#withExportDecl.ts
-unsupported	emit	compiler/withImportDecl.ts#withImportDecl_1.ts
 unsupported	emit	compiler/withStatementInternalComments.ts#withStatementInternalComments.ts
 unsupported	emit	conformance/async/es5/asyncClass_es5.ts#asyncClass_es5.ts
 unsupported	emit	conformance/async/es5/asyncEnum_es5.ts#asyncEnum_es5.ts
@@ -16491,7 +16502,6 @@ unsupported	emit	conformance/classes/members/privateNames/privateNamesNotAllowed
 unsupported	emit	conformance/classes/propertyMemberDeclarations/autoAccessorDisallowedModifiers.ts#autoAccessorDisallowedModifiers.ts
 unsupported	emit	conformance/classes/propertyMemberDeclarations/derivedUninitializedPropertyDeclaration.ts#derivedUninitializedPropertyDeclaration.ts
 unsupported	emit	conformance/classes/propertyMemberDeclarations/staticPropertyNameConflicts.ts#staticPropertyNameConflicts.ts
-unsupported	emit	conformance/controlFlow/dependentDestructuredVariablesReferenceInDeclaration1.ts#dependentDestructuredVariablesReferenceInDeclaration1.ts
 unsupported	emit	conformance/decorators/decoratorMetadata-jsdoc.ts#decoratorMetadata-jsdoc.ts
 unsupported	emit	conformance/decorators/invalid/decoratorOnEnum.ts#decoratorOnEnum.ts
 unsupported	emit	conformance/decorators/invalid/decoratorOnFunctionDeclaration.ts#decoratorOnFunctionDeclaration.ts
@@ -16677,8 +16687,6 @@ unsupported	emit	conformance/types/objectTypeLiteral/propertySignatures/numericS
 unsupported	emit	conformance/types/rest/objectRestNegative.ts#objectRestNegative.ts
 unsupported	emit	conformance/types/rest/objectRestPropertyMustBeLast.ts#objectRestPropertyMustBeLast.ts
 unsupported	emit	conformance/types/rest/restElementMustBeLast.ts#restElementMustBeLast.ts
-unsupported	emit	conformance/types/specifyingTypes/typeQueries/typeofANonExportedType.ts#typeofANonExportedType.ts
-unsupported	emit	conformance/types/specifyingTypes/typeQueries/typeofAnExportedType.ts#typeofAnExportedType.ts
 unsupported	emit	conformance/types/tuple/named/namedTupleMembers.ts#namedTupleMembers.ts
 unsupported	emit	conformance/types/tuple/named/namedTupleMembersErrors.ts#namedTupleMembersErrors.ts
 unsupported	emit	conformance/types/tuple/restTupleElements1.ts#restTupleElements1.ts
@@ -16717,9 +16725,6 @@ unsupported	grammar	compiler/erasableSyntaxOnly.ts#commonjs.cts
 unsupported	grammar	compiler/es5-asyncFunctionWithStatements.ts#es5-asyncFunctionWithStatements.ts
 unsupported	grammar	compiler/es5ModuleInternalNamedImports.ts#es5ModuleInternalNamedImports.ts
 unsupported	grammar	compiler/es6ClassTest.ts#es6ClassTest.ts
-unsupported	grammar	compiler/es6ImportDefaultBindingFollowedWithNamedImport1WithExport.ts#client.ts
-unsupported	grammar	compiler/es6ImportDefaultBindingFollowedWithNamedImportWithExport.ts#client.ts
-unsupported	grammar	compiler/es6ImportNamedImportWithExport.ts#client.ts
 unsupported	grammar	compiler/es6ModuleInternalNamedImports.ts#es6ModuleInternalNamedImports.ts
 unsupported	grammar	compiler/es6ModuleInternalNamedImports2.ts#es6ModuleInternalNamedImports2.ts
 unsupported	grammar	compiler/exportAlreadySeen.ts#exportAlreadySeen.ts
@@ -16754,8 +16759,6 @@ unsupported	grammar	compiler/indexTypeCheck.ts#indexTypeCheck.ts
 unsupported	grammar	compiler/indexWithoutParamType.ts#indexWithoutParamType.ts
 unsupported	grammar	compiler/indexerSignatureWithRestParam.ts#indexerSignatureWithRestParam.ts
 unsupported	grammar	compiler/isolatedDeclarationErrorsClasses.ts#isolatedDeclarationErrorsClasses.ts
-unsupported	grammar	compiler/letAsIdentifier.ts#letAsIdentifier.ts
-unsupported	grammar	compiler/letAsIdentifierInStrictMode.ts#letAsIdentifierInStrictMode.ts
 unsupported	grammar	compiler/malformedDestructuringAssignmentTransformVariants.ts#malformedDestructuringAssignmentTransformVariants.ts
 unsupported	grammar	compiler/malformedObjectDestructuringAssignmentESDecorators.ts#malformedObjectDestructuringAssignmentESDecorators.ts
 unsupported	grammar	compiler/modifierOnParameter1.ts#modifierOnParameter1.ts
@@ -16769,11 +16772,8 @@ unsupported	grammar	compiler/objectLiteralMemberWithoutBlock1.ts#objectLiteralMe
 unsupported	grammar	compiler/parserConstructorDeclaration12.ts#parserConstructorDeclaration12.ts
 unsupported	grammar	compiler/privacyGloImportParseErrors.ts#privacyGloImportParseErrors.ts
 unsupported	grammar	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.ts
-unsupported	grammar	compiler/privacyTopLevelAmbientExternalModuleImportWithExport.ts#privacyTopLevelAmbientExternalModuleImportWithExport_core.ts
-unsupported	grammar	compiler/privacyTopLevelAmbientExternalModuleImportWithoutExport.ts#privacyTopLevelAmbientExternalModuleImportWithoutExport_core.ts
 unsupported	grammar	compiler/quotedModuleNameMustBeAmbient.ts#quotedModuleNameMustBeAmbient.ts
 unsupported	grammar	compiler/restParameterWithBindingPattern3.ts#restParameterWithBindingPattern3.ts
-unsupported	grammar	compiler/strictModeReservedWord.ts#strictModeReservedWord.ts
 unsupported	grammar	compiler/throwWithoutNewLine2.ts#throwWithoutNewLine2.ts
 unsupported	grammar	compiler/varBlock.ts#varBlock.ts
 unsupported	grammar	compiler/withImportDecl.ts#withImportDecl_1.ts

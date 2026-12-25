@@ -58,6 +58,7 @@ for row in [
   Row(source: "const o = { get 1n() { return 1; } };\nexport {};\n", code: "const o = { get 1n() { return 1; } };\nexport {};"),
   Row(source: "const o = { 1n() { return 1; } };\nexport {};\n", code: "const o = { 1n() { return 1; } };\nexport {};"),
   Row(source: "const o = { set 1n(v) {} };\nexport {};\n", code: "const o = { set 1n(v) { } };\nexport {};"),
+  Row(source: "function f() { class C {} class C {} }\nexport {};\n", code: "function f() { class C { } class C { } }\nexport {};"),
 ] {
   assert parse(row.source).diagnostics.is_empty(), row.source
   assert emitted(row.source) == row.code, row.source
@@ -92,7 +93,6 @@ for source in [
   "const o = { set a(v = 1) {} };\nexport {};\n",
   "const o = { set a(v): void {} };\nexport {};\n",
   "const o = { get a<T>() { return 1; } };\nexport {};\n",
-  "function f() { class C {} class C {} }\nexport {};\n",
   "const o = { set a(this: any, v) {} };\nexport {};\n",
   "const o = { set a(this: any) {} };\nexport {};\n",
   "class C { get a(this: C) { return 1; } }\nexport {};\n",
