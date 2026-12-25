@@ -566,6 +566,14 @@ for malformed in ["declare namespace N {", "declare namespace N { const x: T y: 
 assert declaration_file("declare namespace N { print(x) }").withheld[0].code == "TS1036"
 let required = declaration_file("import A = require('b');\nexport = A;")
 assert required.diagnostics.is_empty() and required.withheld.is_empty()
+let cts_export = parser.parse(model.Source(id: model.FileId(9), name: "other.d.cts", text: "declare function foo(): void;\nexport = foo;"))
+assert cts_export.diagnostics.is_empty() and cts_export.withheld.is_empty() and cts_export.statements.len() == 2
+assert cts_export.statements[1].kind == .ExportEquals
+let cts_import = parser.parse(model.Source(id: model.FileId(9), name: "commonjs.d.cts", text: "import foo = require(\"./other.cjs\");\nexport = foo;"))
+assert cts_import.diagnostics.is_empty() and cts_import.withheld.is_empty() and cts_import.statements.len() == 2
+assert cts_import.statements[0].kind is .TypeOnly(_) and cts_import.statements[1].kind == .ExportEquals
+let cts_source = parser.parse(model.Source(id: model.FileId(9), name: "other.cts", text: "export = foo;"))
+assert cts_source.statements.is_empty() and cts_source.diagnostics.len() == 1 and cts_source.diagnostics[0].category == .Unsupported
 
 let mapped = declaration_file("type PickKeys<A, B> = { [K in keyof A | keyof B]: K extends keyof B ? B[K] : K extends keyof A ? A[K] : never }")
 assert mapped.diagnostics.is_empty() and mapped.statements[0].name == "PickKeys"

@@ -1120,4 +1120,13 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## Declaration files with CommonJS export or require assignments parse in `.d.cts`.
+for row in [
+  "declare function foo(): void;\nexport = foo;\n",
+  "import foo = require(\"./other.cjs\");\nexport = foo;\n",
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.d.cts", text: row))
+  assert parsed.diagnostics.is_empty(), row
+}
+
 print "form tests passed"
