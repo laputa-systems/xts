@@ -1105,6 +1105,10 @@ for row in [
   assert failed.diagnostics[0].code == "TS1005" and failed.diagnostics[0].message == row.message, row.source
   assert failed.diagnostics[0].span == model.Span(start: row.start, end: row.start + 1), row.source
 }
+let reserved_class_name = parse("class void {}")
+assert reserved_class_name.statements.is_empty() and reserved_class_name.diagnostics.len() == 1
+assert reserved_class_name.diagnostics[0].code == "TS1005" and reserved_class_name.diagnostics[0].message == "'{' expected."
+assert reserved_class_name.diagnostics[0].span == model.Span(start: 6, end: 10)
 let unclosed_object = parse("var v = { a")
 assert unclosed_object.statements.is_empty() and unclosed_object.diagnostics.len() == 1
 assert unclosed_object.diagnostics[0].code == "TS1005" and unclosed_object.diagnostics[0].message == "'}' expected."

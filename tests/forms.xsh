@@ -1050,6 +1050,10 @@ for row in [
   Refusal(source: "var v = { a + }\nexport {};\n", code: "TS1005", start: 12),
   Refusal(source: "var v = { a satisfies x }\nexport {};\n", code: "TS1005", start: 12),
   Refusal(source: "var v = { a\nexport {};\n", code: "TS1005", start: 12),
+  Refusal(source: "class void {}\nexport {};\n", code: "TS1005", start: 6),
+  Refusal(source: "class function {}\nexport {};\n", code: "TS1005", start: 6),
+  Refusal(source: "export default class void {}\nexport {};\n", code: "TS1005", start: 21),
+  Refusal(source: "let x = class void {};\nexport {};\n", code: "TS1005", start: 14),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

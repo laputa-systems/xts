@@ -4644,6 +4644,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
     let named = s
     if name in strict_reserved {
       s = postpone(scanner.scan(s), named.start, named.end, "TS1213", f"Identifier expected. '{name}' is a reserved word in strict mode. Class definitions are automatically in strict mode.")
+    } else if !identifier(name) {
+      s = fail_token(named, "TS1005", "'{' expected.")
     } else {
       s = name_token(s)
       if !s.bound.is_empty() { s.bound += [name] }
