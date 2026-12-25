@@ -123,6 +123,8 @@ const well_known_symbols = [
   "match", "matchAll", "metadata", "replace", "search", "species", "split", "toPrimitive", "toStringTag", "unscopables",
 ]
 
+const expression_continuations = [";", "}", ")", "]", ",", "=", "(", "[", ".", "?.", "+", "-", "*", "/", "%", "**", "<", ">", "<=", ">=", "<<", ">>", ">>>", "==", "===", "!=", "!==", "&", "|", "^", "&&", "||", "??", "?", ":", "=>", "!", "~", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "&=", "|=", "^=", "&&=", "||=", "??="]
+
 const parameter_keywords = ["break", "case", "catch", "class", "continue", "debugger", "delete", "do", "else", "extends", "finally", "for", "function", "if", "instanceof", "return", "super", "switch", "throw", "try", "var", "enum", "with", "while"]
 
 pure identifier(name: Str) -> Bool {
@@ -2895,6 +2897,15 @@ pure abstract_class_follows(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text == "abstract"
   let after = scanner.scan(state)
   after.text == "class" and after.kind == .Word and !after.newline
+}
+
+pure abstract_statement_error(state: scanner.Cursor) -> Bool {
+  let after = scanner.scan(state)
+  return false when after.newline or after.kind == .End
+  return false when after.text in expression_continuations
+  return false when after.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]
+  return false when after.kind == .Word and after.text in ["class", "function", "var", "let", "const", "interface", "type", "namespace", "module", "enum", "export", "abstract", "async", "import", "declare", "using", "await", "yield", "instanceof", "in", "as", "satisfies"]
+  true
 }
 
 pure abstract_declare_class_follows(state: scanner.Cursor) -> Bool {
@@ -5825,9 +5836,11 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
     s = expect(s, "debugger")
     statement = .Debugger
   } else {
+    let at = s
     let call = expression_statement(s)
     s = call.cursor
     statement = .Evaluate(call.value)
+    if call.value is .ReadName("abstract") and abstract_statement_error(at) { s = fail_span(s, at.start, at.end, "TS1434", "Unexpected keyword or identifier.") }
   }
   if s.text == ";" or (!s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
     let bare = if let .Evaluate(.ReadName(_)) = statement { true } else { false }
@@ -8353,6 +8366,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         } else {
           kind = .IdentifierExpression
         }
+      } else if !exporting and s.kind == .Word and s.text == "abstract" and abstract_statement_error(s) {
+        s = fail_token(s, "TS1434", "Unexpected keyword or identifier.")
       } else if s.text in ["}", ")", "."] {
         s = fail_token(s, "TS1128", "Declaration or statement expected.")
       } else if s.text == "=" {

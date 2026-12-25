@@ -1209,6 +1209,8 @@ for row in [
   Refusal(source: "var f: { <- };\n", code: "TS1139", start: 10),
   Refusal(source: "function f<1>() {}\nexport {};\n", code: "TS1139", start: 11),
   Refusal(source: "type T<,> = 1;\nexport {};\n", code: "TS1139", start: 7),
+  Refusal(source: "abstract @dec class C13 {}\n", code: "TS1434", start: 0),
+  Refusal(source: "abstract 1;\nexport {};\n", code: "TS1434", start: 0),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

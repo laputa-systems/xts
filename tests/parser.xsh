@@ -1428,6 +1428,18 @@ assert type_param_trailing.diagnostics.is_empty() and !type_param_trailing.state
 let type_param_eof = parse("type T<")
 assert type_param_eof.statements.is_empty() and type_param_eof.diagnostics.len() == 1
 assert type_param_eof.diagnostics[0].category == .Unsupported
+let abstract_decorator = parse("abstract @dec class C13 {}\n")
+assert abstract_decorator.statements.is_empty() and abstract_decorator.diagnostics.len() == 1
+assert abstract_decorator.diagnostics[0].code == "TS1434" and abstract_decorator.diagnostics[0].message == "Unexpected keyword or identifier."
+assert abstract_decorator.diagnostics[0].span == model.Span(start: 0, end: 8)
+let abstract_literal = parse("function g() { abstract 1; }\nexport {};\n")
+assert abstract_literal.statements.is_empty() and abstract_literal.diagnostics.len() == 1
+assert abstract_literal.diagnostics[0].code == "TS1434" and abstract_literal.diagnostics[0].span == model.Span(start: 15, end: 23)
+let abstract_assignment = parse("abstract = 1;\nexport {};\n")
+assert abstract_assignment.statements.is_empty() and abstract_assignment.diagnostics.len() == 1
+assert abstract_assignment.diagnostics[0].category == .Unsupported
+let abstract_call = parse("abstract (1);\nexport {};\n")
+assert abstract_call.diagnostics.is_empty() and !abstract_call.statements.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
