@@ -1250,6 +1250,33 @@ pure import_type_resolution_mode(text: Str, start: Int, end: Int) -> QuotedAttri
 
 pure imported_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   let spec = expect_syntax(expect(state, "import"), "(")
+  if spec.kind != .Quoted and spec.diagnostics.is_empty() {
+    let argument = signature_type(spec, depth + 1)
+    var tail = expect_token(argument.cursor, ")")
+    tail = postpone(tail, spec.start, spec.end, "TS1141", "String literal expected.")
+    let path = collect {
+      while tail.text == "." and tail.diagnostics.is_empty() {
+        tail = expect(tail, ".")
+        if tail.kind != .Word { tail = reject(tail, false) }
+        yield tail.text
+        tail = scanner.scan(tail)
+      }
+    }
+    let arguments = collect {
+      if tail.text == "<" and !tail.newline {
+        tail = expect(tail, "<")
+        while tail.diagnostics.is_empty() {
+          let nested = signature_type(tail, depth + 1)
+          yield nested.target
+          tail = nested.cursor
+          break unless tail.text == ","
+          tail = expect(tail, ",")
+        }
+        tail = expect(tail, ">")
+      }
+    }
+    return ParsedType(tail, .ImportedType(spec.text, path, arguments))
+  }
   return ParsedType(reject(spec, false), .ObjectType([])) when spec.kind != .Quoted or !spec.diagnostics.is_empty()
   var s = scanner.scan(spec)
   if s.text == "," {

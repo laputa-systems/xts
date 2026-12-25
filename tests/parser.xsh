@@ -763,10 +763,12 @@ let computed = declaration_file("type Iterable = { [Symbol.iterator](): this }")
 assert computed.diagnostics.is_empty() and computed.statements.len() == 1
 var nested_method = "string"
 for _ in range(55) { nested_method = "{ get(): " + nested_method + " }" }
-for bad in ["{ x: infer }", "{ f(x: ): void }", "{ mod: typeof import(other) }", "{ [Symbol.](): A }", "Box<{ x: A y: B }>", nested_method] {
+for bad in ["{ x: infer }", "{ f(x: ): void }", "{ [Symbol.](): A }", "Box<{ x: A y: B }>", nested_method] {
   let rejected = declaration_file(f"declare const ok: string; declare const bad: {bad};")
   assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty(), bad
 }
+let import_other = declaration_file("declare const ok: string; declare const bad: { mod: typeof import(other) };")
+assert import_other.diagnostics.is_empty() and import_other.withheld[0].code == "TS1141"
 let callable = declaration_file("""
 interface Factory {
   <A extends any[], R>(spy: Impl<A, R>): State<A, R>

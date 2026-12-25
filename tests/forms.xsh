@@ -1501,6 +1501,16 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An import type with a non-string argument erases while the checker reports TS1141 at the argument.
+for row in [
+  Form(source: "export const x: import(Foo).Bar = undefined as any;\n", code: "export const x = undefined;"),
+  Form(source: "type T = import(import(\"./a\").Bar).Baz;\n", code: "\"use strict\";"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1141", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A namespace star export with a non-string source erases while the checker reports TS1141 at the source.
 for row in [
   Form(source: "namespace Bbb { export class SomeType { } export * from Aaa; }\nexport {};\n", code: "var Bbb;\n(function (Bbb) { class SomeType { } Bbb.SomeType = SomeType; })(Bbb || (Bbb = {}));\nexport {};"),
