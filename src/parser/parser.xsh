@@ -5319,10 +5319,12 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       }
       if written == "constructor" and s.text not in ["(", "<"] { s = fail_token(s, "TS1005", "'(' expected.") }
       var optional = false
+      var definite: model.Span? = null
       if s.text == "?" {
         optional = true
         s = expect(s, "?")
       } else if s.text == "!" {
+        definite = model.Span(start: s.start, end: s.end)
         s = expect(s, "!")
       }
       if s.text == "(" or s.text == "<" {
@@ -5496,6 +5498,15 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           s.function_depth = state.function_depth
           s.super_key_call = outer_call_key
           s.super_key_property = outer_property_key
+        }
+        if let mark = definite {
+          if initial != null {
+            s = postpone(s, mark.start, mark.end, "TS1263", "Declarations with initializers cannot also have definite assignment assertions.")
+          } else if !typed {
+            s = postpone(s, mark.start, mark.end, "TS1264", "Declarations with definite assignment assertions must also have type annotations.")
+          } else if ambient or erased or is_static or abstract_at != null {
+            s = postpone(s, mark.start, mark.end, "TS1255", "A definite assignment assertion '!' is not permitted in this context.")
+          }
         }
         if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() {
           if initial != null {

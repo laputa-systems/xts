@@ -393,6 +393,9 @@ for row in [
   Rejection(source: "if (a) using u = null;\nexport {};\n", code: "TS1156", start: 7),
   Rejection(source: "import type A, { B } from \"m\";\n", code: "TS1363", start: 7),
   Rejection(source: "import type A, * as B from \"m\";\n", code: "TS1363", start: 7),
+  Rejection(source: "class C { p!; }\n", code: "TS1264", start: 11),
+  Rejection(source: "class C { p! = 1; }\n", code: "TS1263", start: 11),
+  Rejection(source: "class C { static p!: number; }\n", code: "TS1255", start: 18),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
