@@ -446,6 +446,28 @@ pure local_meaning(project: Project, file: model.Parsed, local: Str, depth: Int)
   found
 }
 
+pure require_alias(file: model.Parsed, name: Str) -> Bool {
+  for stmt in file.statements {
+    continue unless stmt.name == name and stmt.kind is .TypeOnly(.NamedImport)
+    let written = file.source.text.byte_slice(stmt.span.start, stmt.span.end - stmt.span.start)
+    return false when written.starts_with("import type ") or written.starts_with("export import type ")
+    return "= require(" in written
+  }
+  false
+}
+
+pure export_equals_meaning(project: Project, file: model.Parsed, depth: Int) -> Meaning {
+  return .Unknown when depth > depth_limit
+  for stmt in file.statements {
+    continue unless stmt.kind == .ExportEquals
+    return .Unknown when stmt.name == ""
+    let root = stmt.name.split(".")[0]
+    return .Value when require_alias(file, root)
+    return local_meaning(project, file, root, depth + 1)
+  }
+  .Absent
+}
+
 ## The meaning of name as exported by one statement of file.
 export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.Statement, name: Str, depth: Int) -> Meaning {
   let kind = stmt.kind
@@ -508,8 +530,12 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
   }
   if kind == .ExportAll { return if stmt.name != "" and stmt.name == name { .Unknown } else { .Absent } }
   return .Absent when kind == .NamespaceExport
-  if model.ambient_declaration(kind) or kind == .ExportEquals {
-    return if stmt.name == name or kind == .ExportEquals { .Unknown } else { .Absent }
+  if kind == .ExportEquals {
+    return .Absent unless name == "default" or name == "*"
+    return export_equals_meaning(project, file, depth)
+  }
+  if model.ambient_declaration(kind) {
+    return if stmt.name == name { .Unknown } else { .Absent }
   }
   return .Absent when kind is .Import(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .SideEffectImport or kind == .ModuleMarker
   return .Absent when kind is .Constant(_) or kind == .Print or kind is .PrintInteger(_) or kind is .Invoke(_) or kind == .IdentifierExpression
@@ -922,7 +948,7 @@ pure global_meanings(project: Project, skipped: Str) -> Map[Meaning] {
 pure declared_names(file: model.Parsed) -> List[Str] {
   collect {
     for stmt in file.statements {
-      continue when stmt.kind == .LocalExport or stmt.kind == .Reexport or stmt.kind is .ExportAll or stmt.kind is .ExportDefault(_) or stmt.kind == .NamespaceExport
+      continue when stmt.kind == .LocalExport or stmt.kind == .Reexport or stmt.kind is .ExportAll or stmt.kind is .ExportDefault(_) or stmt.kind == .NamespaceExport or stmt.kind == .ExportEquals
       continue when stmt.kind is .TypeOnly(.NamedExport) or stmt.kind is .TypeOnly(.StarExport) or stmt.kind == .ModuleMarker or stmt.kind == .SideEffectImport
       yield stmt.name when stmt.name != ""
       if let .ModuleStatement(_, inner) = stmt.kind {
@@ -955,7 +981,11 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
         scope = lowering.aliased(scope, imported_scope(project, file, stmt, 0), stmt.name, stmt.name)
       }
 
-      continue when typed or stmt.kind == .NamespaceImport
+      if stmt.kind == .NamespaceImport {
+        if exported_meaning(project, target, "*") == .Type { values[stmt.name] = false }
+        continue
+      }
+      continue when typed
 
       let original = if stmt.kind == .DefaultImport {
         "default"
