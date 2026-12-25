@@ -641,8 +641,9 @@ pure member_name(state: scanner.Cursor) -> MemberName {
   MemberName(reject(s, false), "")
 }
 
-pure member_key(state: scanner.Cursor) -> MemberName {
+pure member_key(state: scanner.Cursor, type_literal = false) -> MemberName {
   return member_name(state) unless state.text == "[" and state.kind == .Punctuation
+  let opening = state
   var s = expect(state, "[")
   let quoted = member_name(s)
   if s.kind != .Word and s.diagnostics.is_empty() and quoted.cursor.text == "]" and quoted.cursor.diagnostics.is_empty() { return MemberName(expect(quoted.cursor, "]"), quoted.name) }
@@ -654,6 +655,13 @@ pure member_key(state: scanner.Cursor) -> MemberName {
       yield s.text
       s = name_token(s)
     }
+  }
+  if s.diagnostics.is_empty() and s.text == "=" {
+    let rest = expression(expect(s, "="), depth: 0)
+    s = rest.cursor
+    let code = if type_literal { "TS1170" } else { "TS1169" }
+    let message = if type_literal { "A computed property name in a type literal must refer to an expression whose type is a literal type or a 'unique symbol' type." } else { "A computed property name in an interface must refer to an expression whose type is a literal type or a 'unique symbol' type." }
+    s = postpone(s, opening.start, opening.end, code, message)
   }
   MemberName(expect(s, "]"), "", path)
 }
@@ -771,7 +779,7 @@ pure type_member_start(state: scanner.Cursor) -> Bool {
   s.text in ["(", "<", "?", ":", ",", ";", "}"] or s.kind == .End or s.newline
 }
 
-pure type_member(state: scanner.Cursor, depth: Int) -> ParsedMembers {
+pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> ParsedMembers {
   var s = state
   if s.text == "#" { return ParsedMembers(fail_token(s, "TS18016", "Private identifiers are not allowed outside class bodies."), []) }
   if ! type_member_start(s) { return ParsedMembers(fail_token(s, "TS1131", "Property or signature expected."), []) }
@@ -806,7 +814,7 @@ pure type_member(state: scanner.Cursor, depth: Int) -> ParsedMembers {
   if accessor_ahead(s) {
     let getter = s.text == "get"
     let site = scanner.scan(s)
-    let named = member_key(site)
+    let named = member_key(site, type_literal)
     let signature = loose_signature(named.cursor, depth + 1)
     var t = signature.cursor
     let value = signature.signature
@@ -826,7 +834,7 @@ pure type_member(state: scanner.Cursor, depth: Int) -> ParsedMembers {
   var name = ""
   let name_start = s.start
   var name_end = s.end
-  let key = member_key(s)
+  let key = member_key(s, type_literal)
   path = key.path
   name = key.name
   s = key.cursor
@@ -957,7 +965,7 @@ pure object_members(state: scanner.Cursor, depth: Int, literal = true) -> Object
     while s.diagnostics.is_empty() and s.text != "}" {
       if s.kind == .End { s = fail_token(s, "TS1005", "'}' expected."); break }
       let start = s.start
-      let parsed = type_member(s, depth)
+      let parsed = type_member(s, depth, literal)
       s = parsed.cursor
       for member in parsed.members {
         spans += [parsed.named ?? model.Span(start:, end: s.previous_end)]
@@ -7760,7 +7768,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         if !(head.text == "class" or abstract_class_follows(head)) {
           if ambient_source(source.name) or !(exporting or head.text in ["function", "enum", "interface", "var", "let", "const", "type", "namespace", "module", "import", "export", "async"]) { s = reject(s, false); break }
           s = postpone(s, start, start + 1, "TS1206", "Decorators are not valid here.")
-          if !exporting and head.text in ["function", "enum", "var", "let", "const", "namespace", "module"] {
+          if !exporting and (head.text in ["function", "enum", "var", "let", "const", "namespace", "module"] or (head.text == "import" and import_equals_ahead(s))) {
             let parsed = module_statement(s)
             s = parsed.cursor
             break unless s.diagnostics.is_empty()

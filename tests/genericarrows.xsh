@@ -211,7 +211,6 @@ for row in [
 
 ## Forms the grammar accepts or rejects but this slice cannot decide stay Unsupported.
 for source in [
-  "const f = <T>(x: T)\n=> x;\nexport {};\n",
   "const f = <T>(x: T);\nexport {};\n",
   "const f = <T>(x: T) + 1;\nexport {};\n",
   "const f = <T extends>(x: T) => x;\nexport {};\n",
@@ -232,6 +231,11 @@ for source in [
   assert emitted(source) == "emit error", source
 }
 type SyntaxRejection = {source: Str, column: Int}
+
+## A generic arrow after a line terminator prints as tsc prints it while the checker reports TS1200.
+let late_generic_arrow = parser.parse(model.Source(id: model.FileId(0), name: "arrows.ts", text: "const f = <T>(x: T)\n=> x;\nexport {};\n"), checking: true)
+assert late_generic_arrow.diagnostics.is_empty() and late_generic_arrow.checks.len() == 1 and late_generic_arrow.checks[0].code == "TS1200"
+if let Ok(output) = printer.emit(late_generic_arrow, false) { assert output.code == "const f = (x) => x;\nexport {};" } else { assert false }
 
 ## Reserved words as type parameter names report TS1359 at the name.
 for row in [
