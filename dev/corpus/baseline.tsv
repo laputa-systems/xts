@@ -4,7 +4,6 @@ incorrect	emit	compiler/classExtendsNullValuedIdentifier.ts#classExtendsNullValu
 incorrect	emit	compiler/constEnumNoPreserveDeclarationReexport.ts#usages.ts
 incorrect	emit	compiler/duplicateVarsAcrossFileBoundaries.ts#duplicateVarsAcrossFileBoundaries_4.ts
 incorrect	emit	compiler/erasableSyntaxOnly.ts#index.ts
-incorrect	emit	compiler/forwardRefInEnum.ts#forwardRefInEnum.ts
 incorrect	emit	compiler/incorrectClassOverloadChain.ts#incorrectClassOverloadChain.ts
 incorrect	emit	compiler/interfacedecl.ts#interfacedecl.ts
 incorrect	emit	compiler/interfacedeclWithIndexerErrors.ts#interfacedeclWithIndexerErrors.ts
@@ -4316,6 +4315,7 @@ pass	emit	compiler/forOfTransformsExpression.ts#forOfTransformsExpression.ts
 pass	emit	compiler/formatToPartsFractionalSecond.ts#formatToPartsFractionalSecond.ts
 pass	emit	compiler/forwardDeclaredCommonTypes01.ts#forwardDeclaredCommonTypes01.ts
 pass	emit	compiler/forwardRefInClassProperties.ts#forwardRefInClassProperties.ts
+pass	emit	compiler/forwardRefInEnum.ts#forwardRefInEnum.ts
 pass	emit	compiler/forwardRefInTypeDeclaration.ts#forwardRefInTypeDeclaration.ts
 pass	emit	compiler/freshLiteralInference.ts#freshLiteralInference.ts
 pass	emit	compiler/freshLiteralTypesInIntersections.ts#freshLiteralTypesInIntersections.ts
