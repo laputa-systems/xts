@@ -962,6 +962,8 @@ export default function tweak(type: any) {
 }
 """)
 assert printer.emit(contextual_type, false)?.code == "export default function tweak(type) { type = type || fallback(); return type; }"
+let newline_type = parse("export default function f() { type\nAlias = T }")
+assert printer.emit(newline_type, false)?.code == "export default function f() { type; Alias = T; }"
 let continuation = parse("export default function f(x: any) { x = get\n(x); return x }")
 assert printer.emit(continuation, false)?.code == "export default function f(x) { x = get(x); return x; }"
 assert printer.emit(parse("export function f(x: any): any; export default function f(x: any) { return x }"), false) is Err(.Unsupported)

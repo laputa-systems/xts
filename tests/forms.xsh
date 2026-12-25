@@ -448,7 +448,6 @@ for source in [
   "class A { y = 1; constructor(protected override x: number) { } }\nexport {};\n",
   "class A { m() { return this.#y; } }\nexport {};\n",
   "class A { #x = 1; m() { return a + #x in o; } }\nexport {};\n",
-  "abstract\nclass A { }\nexport {};\n",
   "class A { accessor readonly x = 1; }\nexport {};\n",
   "[a, 1] = o;\nexport {};\n",
   "[f()] = o;\nexport {};\n",
@@ -2009,6 +2008,28 @@ for row in [
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS2566", row.source
   assert parsed.checks[0].span.start == row.start, row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Contextual declaration keywords followed by a line break start expression statements instead of declarations.
+for row in [
+  Form(source: "abstract\nclass A { }\nexport {};\n", code: "abstract;\nclass A { }\nexport {};"),
+  Form(source: "var type;\nvar string;\nvar Foo;\ntype\nFoo = string;\n", code: "\"use strict\";\nvar type;\nvar string;\nvar Foo;\ntype;\nFoo = string;"),
+  Form(source: "let module = 10;\nmodule in {}\n", code: "\"use strict\";\nlet module = 10;\nmodule in {};"),
+  Form(source: "function f() { type\nAlias = T }\nexport {};\n", code: "function f() { type; Alias = T; }\nexport {};"),
+  Form(source: "abstract interface I {}\nexport {};\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+for row in [
+  Form(source: "var interface: number, I: string;\ninterface\nI\n{}\n", code: "TS1212"),
+  Form(source: "abstract interface I {}\nexport {};\n", code: "TS1242"),
+  Form(source: "abstract\nclass NonAbstractClass {\n  abstract s();\n}\n", code: "TS1244"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.code, row.source
 }
 
 print "form tests passed"

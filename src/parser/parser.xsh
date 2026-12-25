@@ -7738,7 +7738,8 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
     return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or (s.text == "await" and using_follows(s)) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "=" or (s.text == "export" and scanner.scan(s).text == "=")
   }
   return after.text in ["(", "."] or import_equals_ahead(s) when s.text == "import"
-  return false when s.text in ["class", "abstract"]
+  return false when s.text == "class"
+  return false when s.text == "abstract" and !after.newline
   return false when s.text == "interface" and !after.newline
   return false when s.text == "type" and after.kind == .Word and !after.newline
   s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--", "/", ";", "<", "#"]
@@ -8171,6 +8172,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         s = postpone(s, start, start + 6, "TS1191", "An import declaration cannot have modifiers.")
         exporting = false
         export_modifier = true
+      }
+      if !exporting and s.text == "abstract" and scanner.scan(s).text == "interface" and !scanner.scan(s).newline {
+        let marked = scanner.scan(postpone(s, s.start, s.end, "TS1242", "'abstract' modifier can only appear on a class, method, or property declaration."))
+        s = marked
+        continue
       }
       if exporting and s.text == "as" and scanner.scan(s).text == "namespace" {
         let parsed = namespace_export_tail(s)
