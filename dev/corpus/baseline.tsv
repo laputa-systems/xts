@@ -16,7 +16,6 @@ incorrect	grammar	compiler/decoratorMetadataWithConstructorType.ts#decoratorMeta
 incorrect	grammar	compiler/decoratorRestNoCrash1.ts#decoratorRestNoCrash1.ts
 incorrect	grammar	compiler/emitDecoratorMetadata_object.ts#emitDecoratorMetadata_object.ts
 incorrect	grammar	compiler/emitDecoratorMetadata_restArgs.ts#emitDecoratorMetadata_restArgs.ts
-incorrect	grammar	compiler/importUsedAsTypeWithErrors.ts#main.ts
 incorrect	grammar	compiler/legacyDecoratorsSingleAccessor.ts#legacyDecoratorsSingleAccessor.ts
 incorrect	grammar	compiler/metadataOfClassFromAlias.ts#testA.ts
 incorrect	grammar	compiler/metadataOfClassFromAlias.ts#testB.ts
@@ -62,7 +61,6 @@ incorrect	grammar	conformance/es6/decorators/class/method/decoratorOnClassMethod
 incorrect	grammar	conformance/es6/decorators/class/property/decoratorOnClassProperty1.es6.ts#decoratorOnClassProperty1.es6.ts
 incorrect	grammar	conformance/esDecorators/esDecorators-arguments.ts#esDecorators-arguments.ts
 incorrect	grammar	conformance/expressions/typeSatisfaction/typeSatisfaction_errorLocations1.ts#typeSatisfaction_errorLocations1.ts
-incorrect	grammar	conformance/typings/typingsLookup3.ts#a.ts
 incorrect	syntax	compiler/ClassDeclaration26.ts#ClassDeclaration26.ts
 incorrect	syntax	compiler/classMemberWithMissingIdentifier.ts#classMemberWithMissingIdentifier.ts
 incorrect	syntax	compiler/classMemberWithMissingIdentifier2.ts#classMemberWithMissingIdentifier2.ts
@@ -15013,6 +15011,7 @@ pass	grammar	compiler/importNonExportedMember8.ts#a.ts
 pass	grammar	compiler/importNonExportedMember9.ts#a.ts
 pass	grammar	compiler/importShadowsGlobalName.ts#Bar.ts
 pass	grammar	compiler/importShadowsGlobalName.ts#Foo.ts
+pass	grammar	compiler/importUsedAsTypeWithErrors.ts#main.ts
 pass	grammar	compiler/importUsedInExtendsList1.ts#importUsedInExtendsList1_1.ts
 pass	grammar	compiler/import_reference-exported-alias.ts#file1.ts
 pass	grammar	compiler/import_reference-exported-alias.ts#file2.ts
@@ -16001,6 +16000,7 @@ pass	grammar	conformance/types/typeParameters/typeArgumentLists/instantiationExp
 pass	grammar	conformance/types/typeParameters/typeParameterLists/typeParameterConstModifiers.ts#typeParameterConstModifiers.ts
 pass	grammar	conformance/types/uniqueSymbol/uniqueSymbolsErrors.ts#uniqueSymbolsErrors.ts
 pass	grammar	conformance/types/uniqueSymbol/uniqueSymbolsPropertyNames.ts#uniqueSymbolsPropertyNames.ts
+pass	grammar	conformance/typings/typingsLookup3.ts#a.ts
 pass	jsx	compiler/argumentsSpreadRestIterables.tsx#argumentsSpreadRestIterables.tsx
 pass	jsx	compiler/asyncJsxArgumentsAttributeName.ts#test.tsx
 pass	jsx	compiler/booleanLiteralsContextuallyTypedFromUnion.tsx#booleanLiteralsContextuallyTypedFromUnion.tsx
