@@ -5963,6 +5963,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         s = fail_token(s, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
         break
       }
+      let element_span = model.Span(start: at.start, end: s.previous_end)
       if overriding and heritage.base == null and name != "" {
         s = postpone(s, at.start, at.end, "TS4112", f"This member cannot have an 'override' modifier because its containing class '{name}' does not extend another class.")
       }
@@ -6107,6 +6108,11 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         }
       } else {
         if role != .Plain or generator { s = fail_token(s, "TS1005", "'(' expected.") }
+        if let .ComputedName(computed_name) = element_name {
+          if !mapped_type_property(computed_name) and !computed_key_literal(computed_name) and !computed_key_entity(computed_name) {
+            s = postpone(s, element_span.start, element_span.end, "TS1166", "A computed property name in a class property declaration must have a simple literal type or a 'unique symbol' type.")
+          }
+        }
         if let marker = async_at { s = postpone(s, marker.start, marker.end, "TS1042", "'async' modifier cannot be used here.") }
         if let marker = abstract_at {
           if !abstract { s = postpone(s, marker.start, marker.end, "TS1253", "Abstract properties can only appear within an abstract class.") }
@@ -6229,6 +6235,30 @@ pure settled_defaults(state: scanner.Cursor, statements: List[model.Statement]) 
   return state unless declared > 1
   let at = if values[0].form in [scanner.ClassDefault, scanner.FunctionDefault] { values[0].span } else { model.Span(start: values[0].start, end: values[0].span.end) }
   postpone(state, at.start, at.end, "TS2323", "Cannot redeclare exported variable 'default'.")
+}
+
+pure mapped_type_property(value: model.ValueExpression) -> Bool {
+  if let .Binary(_, .InOperator, _) = value { return true }
+  false
+}
+
+pure computed_key_literal(value: model.ValueExpression) -> Bool {
+  if let .Scalar(.StringLiteral(_)) = value { return true }
+  if let .Scalar(.NumberLiteral(raw)) = value { return !raw.lower().ends_with("n") }
+  if let .TemplateValue(_, spans) = value { return spans.is_empty() }
+  if let .Unary(operator, inner) = value {
+    if operator == .Plus or operator == .Minus {
+      if let .Scalar(.NumberLiteral(raw)) = inner { return !raw.lower().ends_with("n") }
+    }
+  }
+  false
+}
+
+pure computed_key_entity(value: model.ValueExpression) -> Bool {
+  if let .ReadName(name) = value { return name != "this" and name != "super" }
+  if let .PropertyAccess(inner, member) = value { return !member.is_empty() and !member.starts_with("#") and computed_key_entity(inner) }
+  if let .OptionalAccess(inner, member) = value { return !member.is_empty() and !member.starts_with("#") and computed_key_entity(inner) }
+  false
 }
 
 pure entity_expression(value: model.ValueExpression) -> Bool {
