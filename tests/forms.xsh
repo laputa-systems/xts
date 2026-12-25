@@ -1411,6 +1411,17 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A namespace export clause erases while the checker reports TS1194; a non-empty clause keeps the namespace instantiated.
+for row in [
+  Form(source: "namespace M { export {}; }\nexport {};\n", code: "export {};"),
+  Form(source: "namespace M { export var v = 0; export { v as w }; }\nexport {};\n", code: "var M;\n(function (M) { M.v = 0; })(M || (M = {}));\nexport {};"),
+  Form(source: "namespace M { export var v = 0; }\nnamespace M { export { v as w }; }\nexport {};\n", code: "var M;\n(function (M) { M.v = 0; })(M || (M = {}));\n(function (M) { })(M || (M = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1194", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A global namespace export parses in a declaration file and erases from emit.
 for row in [
   Form(source: "export as namespace R;\n", code: ""),

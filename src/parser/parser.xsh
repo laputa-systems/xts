@@ -7013,6 +7013,24 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
         yield model.NamespaceMember(exported: true, statement: .ExportAssignment(assigned.value))
         continue
       }
+      if exported and (head.text == "{" or (head.text == "type" and scanner.scan(head).text == "{")) {
+        var t = head
+        if t.text == "type" { t = scanner.scan(t) }
+        let listed = scanner.scan(t).text != "}"
+        t = specifier_list(t)
+        if t.text == "from" {
+          let source = expect(t, "from")
+          guard source.kind == .Quoted else { s = reject(source, false); break }
+          s = clause_source(source)
+          s = postpone(s, source.start, source.end, "TS1194", "Export declarations are not permitted in a namespace.")
+          yield model.NamespaceMember(exported: true, statement: .ExportClause(true))
+        } else {
+          s = declaration_end(t)
+          s = postpone(s, start, s.previous_end, "TS1194", "Export declarations are not permitted in a namespace.")
+          yield model.NamespaceMember(exported: true, statement: .ExportClause(listed))
+        }
+        continue
+      }
       if exported and (head.kind != .Word or head.text in ["default", "as"]) { s = reject(head, false); break }
       let signature = head.text == "declare" and scanner.scan(head).text == "function"
       let parsed = namespace_member(head, depth, exported)
