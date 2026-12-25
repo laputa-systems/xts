@@ -1,6 +1,8 @@
 use src.checker.suggest
 use src.core.locations
 use src.core.model
+use src.parser.parser
+use src.project.exports
 use src.project.program
 
 pure report(text: Str, diagnostics: List[model.Diagnostic]) -> List[Str] {
@@ -51,6 +53,63 @@ for row in [
   Row(name: "print argument present", source: "const count = 1;\nprint(count);\n", expected: []),
 ] {
   assert check_with_print(row.source) == row.expected, row.name
+}
+
+
+type TypeFile = {name: Str, text: Str}
+type TypeCase = {name: Str, files: List[TypeFile], expected: List[Str]}
+
+pure type_only_report(files: List[TypeFile]) -> List[Str] {
+  var parsed: Map[model.Parsed] = {}
+  var texts: Map[Str] = {}
+  var at = 0
+  for file in files {
+    let {name, text, ..} = file
+    texts[name] = text
+    parsed[name] = parser.parse(model.Source(id: model.FileId(at), name:, text:), checking: true)
+    at += 1
+  }
+  let diagnostics = exports.type_only_diagnostics(exports.Project(parsed, whole: true))
+  collect {
+    for item in diagnostics {
+      let text = texts.get(item.unit) ?? ""
+      let at_pos = locations.locate(text, model.Span(start: item.start, end: item.start + 1)) ?? locations.origin
+      yield f"{item.unit}@{item.start} {at_pos.line + 1}:{at_pos.column + 1}: {item.code} {item.message}"
+    }
+  }
+}
+
+for row in [
+  TypeCase(name: "named type import value use", files: [TypeFile(name: "b.ts", text: "export const A = 1;\n"), TypeFile(name: "main.ts", text: "import type { A } from \"./b\";\nA;\n")], expected: ["main.ts@30 2:1: TS1361 'A' cannot be used as a value because it was imported using 'import type'."]),
+  TypeCase(name: "inline type specifier", files: [TypeFile(name: "b.ts", text: "export const A = 1;\n"), TypeFile(name: "main.ts", text: "import { type A } from \"./b\";\nA;\n")], expected: ["main.ts@30 2:1: TS1361 'A' cannot be used as a value because it was imported using 'import type'."]),
+  TypeCase(name: "default type import new and shorthand", files: [TypeFile(name: "b.ts", text: "export default class A {}\n"), TypeFile(name: "main.ts", text: "import type A from \"./b\";\nnew A();\nlet b = { A };\n")], expected: ["main.ts@30 2:5: TS1361 'A' cannot be used as a value because it was imported using 'import type'.", "main.ts@45 3:11: TS1361 'A' cannot be used as a value because it was imported using 'import type'."]),
+  TypeCase(name: "namespace type import member", files: [TypeFile(name: "b.ts", text: "export const Value = 1;\n"), TypeFile(name: "main.ts", text: "import type * as ns from \"./b\";\nns.Value;\n")], expected: ["main.ts@32 2:1: TS1361 'ns' cannot be used as a value because it was imported using 'import type'."]),
+  TypeCase(name: "type import equals", files: [TypeFile(name: "b.ts", text: "export const A = 1;\n"), TypeFile(name: "main.ts", text: "import type X = require(\"./b\");\nX.A;\n")], expected: ["main.ts@32 2:1: TS1361 'X' cannot be used as a value because it was imported using 'import type'."]),
+  TypeCase(name: "import type equals identifier named type", files: [TypeFile(name: "b.ts", text: "class B {}\nexport = B;\n"), TypeFile(name: "main.ts", text: "import type = require(\"./b\");\nvoid type;\n")], expected: []),
+  TypeCase(name: "export type chain", files: [TypeFile(name: "a.ts", text: "export class A {}\n"), TypeFile(name: "b.ts", text: "export type { A } from \"./a\";\n"), TypeFile(name: "main.ts", text: "import { A } from \"./b\";\nnew A();\n")], expected: ["main.ts@29 2:5: TS1362 'A' cannot be used as a value because it was exported using 'export type'."]),
+  TypeCase(name: "export type star and namespace", files: [TypeFile(name: "a.ts", text: "export class A {}\n"), TypeFile(name: "b.ts", text: "export type * from \"./a\";\nexport type * as ns from \"./a\";\n"), TypeFile(name: "main.ts", text: "import { A, ns } from \"./b\";\nA;\nns.A;\n")], expected: ["main.ts@29 2:1: TS1362 'A' cannot be used as a value because it was exported using 'export type'.", "main.ts@32 3:1: TS1362 'ns' cannot be used as a value because it was exported using 'export type'."]),
+  TypeCase(name: "value wins over type star", files: [TypeFile(name: "a.ts", text: "export class A {}\n"), TypeFile(name: "b.ts", text: "export type * from \"./a\";\nexport { A } from \"./a\";\n"), TypeFile(name: "main.ts", text: "import { A } from \"./b\";\nnew A();\n")], expected: []),
+  TypeCase(name: "plain star wins over type star", files: [TypeFile(name: "a.ts", text: "export class A {}\n"), TypeFile(name: "b.ts", text: "export type * from \"./a\";\nexport * from \"./a\";\n"), TypeFile(name: "main.ts", text: "import { A } from \"./b\";\nnew A();\n")], expected: []),
+  TypeCase(name: "export type star then plain star chain", files: [TypeFile(name: "a.ts", text: "export class A {}\n"), TypeFile(name: "b.ts", text: "export type * from \"./a\";\n"), TypeFile(name: "c.ts", text: "export * from \"./b\";\n"), TypeFile(name: "main.ts", text: "import { A } from \"./c\";\nlet x: A = new A();\n")], expected: ["main.ts@40 2:16: TS1362 'A' cannot be used as a value because it was exported using 'export type'."]),
+  TypeCase(name: "local re-export of type import", files: [TypeFile(name: "b.ts", text: "export const A = 1;\n"), TypeFile(name: "mid.ts", text: "import type { A } from \"./b\";\nexport { A as Z };\n"), TypeFile(name: "main.ts", text: "import { Z } from \"./mid\";\nZ;\n")], expected: ["main.ts@27 2:1: TS1361 'Z' cannot be used as a value because it was imported using 'import type'."]),
+  TypeCase(name: "default export of type import", files: [TypeFile(name: "a.ts", text: "export class A {}\n"), TypeFile(name: "b.ts", text: "import type * as types from \"./a\";\nexport default types;\n"), TypeFile(name: "main.ts", text: "import types from \"./b\";\nnew types.A();\n")], expected: ["main.ts@29 2:5: TS1361 'types' cannot be used as a value because it was imported using 'import type'."]),
+  TypeCase(name: "export equals of type import", files: [TypeFile(name: "a.ts", text: "export class A {}\n"), TypeFile(name: "b.ts", text: "import type * as types from \"./a\";\nexport = types;\n"), TypeFile(name: "main.ts", text: "import * as types from \"./b\";\nnew types.A();\n")], expected: ["main.ts@34 2:5: TS1361 'types' cannot be used as a value because it was imported using 'import type'."]),
+  TypeCase(name: "declaration initializer and class uses", files: [TypeFile(name: "b.ts", text: "export class A {}\n"), TypeFile(name: "main.ts", text: "import type { A } from \"./b\";\nlet x: A = new A();\nconst o = { [A]: 0 };\nclass C extends A {}\nclass D { [A]() {} }\n")], expected: ["main.ts@45 2:16: TS1361 'A' cannot be used as a value because it was imported using 'import type'.", "main.ts@63 3:14: TS1361 'A' cannot be used as a value because it was imported using 'import type'.", "main.ts@88 4:17: TS1361 'A' cannot be used as a value because it was imported using 'import type'.", "main.ts@104 5:12: TS1361 'A' cannot be used as a value because it was imported using 'import type'."]),
+  TypeCase(name: "object shorthand and computed keys", files: [TypeFile(name: "b.ts", text: "export const A = 1;\n"), TypeFile(name: "main.ts", text: "import type { A } from \"./b\";\nconst o = { A };\nconst p = { A: 1 };\nconst q = { [A]: 0 };\n")], expected: ["main.ts@42 2:13: TS1361 'A' cannot be used as a value because it was imported using 'import type'.", "main.ts@80 4:14: TS1361 'A' cannot be used as a value because it was imported using 'import type'."]),
+  TypeCase(name: "typeof value and type query", files: [TypeFile(name: "b.ts", text: "export const A = 1;\n"), TypeFile(name: "main.ts", text: "import type { A } from \"./b\";\nlet x = typeof A;\ntype T = typeof A;\n")], expected: ["main.ts@45 2:16: TS1361 'A' cannot be used as a value because it was imported using 'import type'."]),
+  TypeCase(name: "type positions and abstract computed names", files: [TypeFile(name: "b.ts", text: "export const A = 1;\n"), TypeFile(name: "main.ts", text: "import type { A } from \"./b\";\nlet x: A;\ntype T = A;\ninterface Q extends A { [A]: any; }\ntype L = { [A]: any };\nabstract class F { abstract [A](): void; }\nclass G { declare [A]: any; }\ndeclare class H { [A]: any; }\n")], expected: []),
+  TypeCase(name: "local value shadow", files: [TypeFile(name: "b.ts", text: "export const A = 1;\n"), TypeFile(name: "main.ts", text: "import type { A } from \"./b\";\nconst A = 2;\nA;\n")], expected: []),
+  TypeCase(name: "normal import shadowed by local value", files: [TypeFile(name: "a.ts", text: "export class A {}\n"), TypeFile(name: "b.ts", text: "export type { A } from \"./a\";\n"), TypeFile(name: "main.ts", text: "import { A } from \"./b\";\nconst A = 1;\nA;\n")], expected: []),
+  TypeCase(name: "unresolved named and default type imports", files: [TypeFile(name: "main.ts", text: "import type { A } from \"./missing\";\nA;\nimport type B from \"./missing\";\nB;\n")], expected: ["main.ts@36 2:1: TS1361 'A' cannot be used as a value because it was imported using 'import type'."]),
+  TypeCase(name: "namespace import of type-only module", files: [TypeFile(name: "values.ts", text: "export const c = 10;\n"), TypeFile(name: "types.ts", text: "export type * from \"./values\";\n"), TypeFile(name: "main.ts", text: "import * as types from \"./types\";\ntypes.c;\nconsole.log(types.c);\n")], expected: []),
+  TypeCase(name: "declaration file skipped", files: [TypeFile(name: "b.ts", text: "export const A = 1;\n"), TypeFile(name: "main.d.ts", text: "import type { A } from \"./b\";\nA;\n")], expected: []),
+  TypeCase(name: "export type alias declaration is not alias taint", files: [TypeFile(name: "b.ts", text: "export type A = number;\n"), TypeFile(name: "main.ts", text: "import { A } from \"./b\";\nnew A();\n")], expected: []),
+  TypeCase(name: "type star does not taint real declaration", files: [TypeFile(name: "a.ts", text: "export class A {}\n"), TypeFile(name: "b.ts", text: "export type * from \"./a\";\nexport class A {}\n"), TypeFile(name: "main.ts", text: "import { A } from \"./b\";\nnew A();\n")], expected: []),
+  TypeCase(name: "reexport and default export of local type import", files: [TypeFile(name: "b.ts", text: "export const A = 1;\n"), TypeFile(name: "main.ts", text: "import type { A } from \"./b\";\nexport { A };\nexport default A;\n")], expected: []),
+  TypeCase(name: "property access and key not alias", files: [TypeFile(name: "b.ts", text: "export const A = 1;\n"), TypeFile(name: "main.ts", text: "import type { A } from \"./b\";\nconst o = { A: 1, A() {} };\nconst p = value.A;\n")], expected: []),
+  TypeCase(name: "nested object and spread", files: [TypeFile(name: "b.ts", text: "export const A = 1;\n"), TypeFile(name: "main.ts", text: "import type { A } from \"./b\";\nconst o = { x: { A }, ...A };\n")], expected: ["main.ts@47 2:18: TS1361 'A' cannot be used as a value because it was imported using 'import type'.", "main.ts@55 2:26: TS1361 'A' cannot be used as a value because it was imported using 'import type'."]),
+] {
+  assert type_only_report(row.files) == row.expected, row.name
 }
 
 print "name tests passed"
