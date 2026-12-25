@@ -3790,14 +3790,25 @@ pure branch(state: scanner.Cursor, depth: Int) -> Block {
   }
   return Block(unsupported_construct(state, "function declaration as a branch statement"), []) when state.text == "function"
   var entry = state
-  if state.text == "class" and state.kind == .Word {
-    let named = scanner.scan(state)
-    var anchor = state
+  if state.kind == .Word and (state.text == "class" or abstract_class_follows(state)) {
+    let word = if state.text == "abstract" { scanner.scan(state) } else { state }
+    let named = scanner.scan(word)
+    var anchor = word
     if named.kind == .Word and named.text not in ["extends", "implements"] { anchor = named }
     entry = postpone(state, anchor.start, anchor.end, "TS1156", "'class' declarations can only be declared inside a block.")
   }
   if state.text in ["let", "const"] and lexical_or_var(state) and scanner.scan(state).text != "enum" {
     entry = postpone(state, state.start, state.end, "TS1156", f"'{state.text}' declarations can only be declared inside a block.")
+  }
+  if state.text in ["type", "interface"] and state.kind == .Word {
+    let name = scanner.scan(state)
+    if name.kind == .Word and !name.newline {
+      entry = postpone(state, name.start, name.end, "TS1156", f"'{state.text}' declarations can only be declared inside a block.")
+    }
+  }
+  if using_follows(state) {
+    let word = if state.text == "await" { "await using" } else { "using" }
+    entry = postpone(state, state.start, state.end, "TS1156", f"'{word}' declarations can only be declared inside a block.")
   }
   let single = function_statement(entry, depth + 1)
   Block(single.cursor, single.statements, bare: single.statements.len() <= 1)
@@ -3975,8 +3986,16 @@ pure labeled_statement(state: scanner.Cursor, depth: Int) -> Block {
   let name = state.text
   var s = skip(state, 2)
   if name in state.labels { s = postpone(s, state.start, state.end, "TS1114", f"Duplicate label '{name}'.") }
-  if s.kind == .Word and (s.text in ["let", "const", "var", "function", "class"] or (s.text == "type" and scanner.scan(s).kind == .Word)) {
-    s = postpone(s, state.start, state.end, "TS1344", "A label is not allowed here.")
+  if s.kind == .Word {
+    let next = scanner.scan(s)
+    var declaration = s.text in ["let", "const", "var", "function", "class", "export"]
+    if s.text in ["namespace", "module", "interface", "abstract"] and declaration_ahead(s) { declaration = true }
+    if s.text == "type" and next.kind == .Word { declaration = true }
+    if s.text == "enum" and next.kind == .Word { declaration = true }
+    if s.text in ["using", "await"] and using_follows(s) { declaration = true }
+    if s.text == "import" and next.text not in ["(", "."] { declaration = true }
+    if s.text == "declare" and !next.newline and declaration_ahead(next) { declaration = true }
+    if declaration { s = postpone(s, state.start, state.end, "TS1344", "A label is not allowed here.") }
   }
   var entry = s
   entry.labels += [name]

@@ -388,6 +388,9 @@ for row in [
   Rejection(source: "@dec export as namespace R;\n", code: "TS1184", start: 0),
   Rejection(source: "export as namespace await;\nexport {};\n", code: "TS1315", start: 0),
   Rejection(source: "export as namespace let;\nexport {};\n", code: "TS1315", start: 0),
+  Rejection(source: "if (a) type T = number;\nexport {};\n", code: "TS1156", start: 12),
+  Rejection(source: "if (a) interface I { }\nexport {};\n", code: "TS1156", start: 17),
+  Rejection(source: "if (a) using u = null;\nexport {};\n", code: "TS1156", start: 7),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

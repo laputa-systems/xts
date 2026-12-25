@@ -16,12 +16,6 @@ incorrect	grammar	compiler/checkOrderAwaitedCycle.ts#a.ts
 incorrect	grammar	compiler/constantEnumAssert.ts#constantEnumAssert.ts
 incorrect	grammar	compiler/controlFlowAliasedDiscriminants.ts#controlFlowAliasedDiscriminants.ts
 incorrect	grammar	compiler/crashInYieldStarInAsyncFunction.ts#crashInYieldStarInAsyncFunction.ts
-incorrect	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#anonymousClassDeclaration.ts
-incorrect	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#anonymousClassExpression.ts
-incorrect	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#implements.ts
-incorrect	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#interface.ts
-incorrect	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#namedClassExpression.ts
-incorrect	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#typeArgument.ts
 incorrect	grammar	compiler/declarationEmitIndexTypeNotFound.ts#declarationEmitIndexTypeNotFound.ts
 incorrect	grammar	compiler/decoratorMetadataConditionalType.ts#decoratorMetadataConditionalType.ts
 incorrect	grammar	compiler/decoratorMetadataNoStrictNull.ts#decoratorMetadataNoStrictNull.ts
@@ -58,8 +52,6 @@ incorrect	grammar	compiler/selfReferencingFile3.ts#selfReferencingFile3.ts
 incorrect	grammar	compiler/strictModeEvalOrArgumentsInClassName.ts#classDeclarations.ts
 incorrect	grammar	compiler/strictModeEvalOrArgumentsInClassName.ts#classExpression.ts
 incorrect	grammar	compiler/strictModeEvalOrArgumentsInNonStrictScript.ts#strictModeEvalOrArgumentsInNonStrictScript.ts
-incorrect	grammar	compiler/typeAliasDeclarationEmit3.ts#typeAliasDeclarationEmit3.ts
-incorrect	grammar	compiler/typeInterfaceDeclarationsInBlockStatements1.ts#typeInterfaceDeclarationsInBlockStatements1.ts
 incorrect	grammar	compiler/typePredicateInLoop.ts#typePredicateInLoop.ts
 incorrect	grammar	compiler/typePredicateParameterMismatch.ts#typePredicateParameterMismatch.ts
 incorrect	grammar	compiler/unresolvableSelfReferencingAwaitedUnion.ts#unresolvableSelfReferencingAwaitedUnion.ts
@@ -163,8 +155,6 @@ incorrect	grammar	conformance/node/nodeModulesImportModeDeclarationEmit1.ts#inde
 incorrect	grammar	conformance/node/nodeModulesImportModeDeclarationEmit2.ts#index.ts
 incorrect	grammar	conformance/node/nodeModulesImportModeDeclarationEmitErrors1.ts#index.ts
 incorrect	grammar	conformance/node/nodeModulesImportTypeModeDeclarationEmitErrors1.ts#index.ts
-incorrect	grammar	conformance/statements/VariableStatements/usingDeclarations/awaitUsingDeclarations.10.ts#awaitUsingDeclarations.10.ts
-incorrect	grammar	conformance/statements/VariableStatements/usingDeclarations/usingDeclarations.10.ts#usingDeclarations.10.ts
 incorrect	grammar	conformance/types/specifyingTypes/typeReferences/genericTypeReferenceWithoutTypeArgument.ts#genericTypeReferenceWithoutTypeArgument.ts
 incorrect	grammar	conformance/types/specifyingTypes/typeReferences/genericTypeReferenceWithoutTypeArgument2.ts#genericTypeReferenceWithoutTypeArgument2.ts
 incorrect	grammar	conformance/typings/typingsLookup3.ts#a.ts
@@ -14300,6 +14290,12 @@ pass	grammar	compiler/declarationEmitDestructuringParameterProperties2.ts#declar
 pass	grammar	compiler/declarationEmitExportAssignment.ts#index.ts
 pass	grammar	compiler/declarationEmitExportAssignmentWithTypeExports.ts#importEquals.ts
 pass	grammar	compiler/declarationEmitImportInExportAssignmentModule.ts#declarationEmitImportInExportAssignmentModule.ts
+pass	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#anonymousClassDeclaration.ts
+pass	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#anonymousClassExpression.ts
+pass	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#implements.ts
+pass	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#interface.ts
+pass	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#namedClassExpression.ts
+pass	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#typeArgument.ts
 pass	grammar	compiler/declarationEmitInferredDefaultExportType2.ts#declarationEmitInferredDefaultExportType2.ts
 pass	grammar	compiler/declarationEmitNameConflicts.ts#declarationEmit_nameConflicts_0.ts
 pass	grammar	compiler/declarationEmitNameConflicts.ts#declarationEmit_nameConflicts_1.ts
@@ -14734,7 +14730,9 @@ pass	grammar	compiler/systemModule10_ES5.ts#systemModule10_ES5.ts
 pass	grammar	compiler/systemModule18.ts#index.ts
 pass	grammar	compiler/systemModule2.ts#systemModule2.ts
 pass	grammar	compiler/systemModule9.ts#systemModule9.ts
+pass	grammar	compiler/typeAliasDeclarationEmit3.ts#typeAliasDeclarationEmit3.ts
 pass	grammar	compiler/typeCheckObjectCreationExpressionWithUndefinedCallResolutionData.ts#file2.ts
+pass	grammar	compiler/typeInterfaceDeclarationsInBlockStatements1.ts#typeInterfaceDeclarationsInBlockStatements1.ts
 pass	grammar	compiler/typeOnlyExportAsIfBody.ts#typeOnlyExportAsIfBody.ts
 pass	grammar	compiler/typeUsedAsValueError2.ts#helloInterface.ts
 pass	grammar	compiler/typeUsedAsValueError2.ts#helloNamespace.ts
@@ -15301,6 +15299,7 @@ pass	grammar	conformance/salsa/constructorNameInAccessor.ts#constructorNameInAcc
 pass	grammar	conformance/salsa/constructorNameInGenerator.ts#constructorNameInGenerator.ts
 pass	grammar	conformance/salsa/moduleExportAlias.ts#a.ts
 pass	grammar	conformance/scanner/ecmascript5/scanner10.1.1-8gs.ts#scanner10.1.1-8gs.ts
+pass	grammar	conformance/statements/VariableStatements/usingDeclarations/awaitUsingDeclarations.10.ts#awaitUsingDeclarations.10.ts
 pass	grammar	conformance/statements/VariableStatements/usingDeclarations/awaitUsingDeclarations.16.ts#awaitUsingDeclarations.16.ts
 pass	grammar	conformance/statements/VariableStatements/usingDeclarations/awaitUsingDeclarations.17.ts#awaitUsingDeclarations.17.ts
 pass	grammar	conformance/statements/VariableStatements/usingDeclarations/awaitUsingDeclarations.5.ts#awaitUsingDeclarations.5.ts
@@ -15311,6 +15310,7 @@ pass	grammar	conformance/statements/VariableStatements/usingDeclarations/awaitUs
 pass	grammar	conformance/statements/VariableStatements/usingDeclarations/awaitUsingDeclarationsInForIn.ts#awaitUsingDeclarationsInForIn.ts
 pass	grammar	conformance/statements/VariableStatements/usingDeclarations/awaitUsingDeclarationsInForOf.3.ts#awaitUsingDeclarationsInForOf.3.ts
 pass	grammar	conformance/statements/VariableStatements/usingDeclarations/awaitUsingDeclarationsInForOf.5.ts#awaitUsingDeclarationsInForOf.5.ts
+pass	grammar	conformance/statements/VariableStatements/usingDeclarations/usingDeclarations.10.ts#usingDeclarations.10.ts
 pass	grammar	conformance/statements/VariableStatements/usingDeclarations/usingDeclarations.16.ts#usingDeclarations.16.ts
 pass	grammar	conformance/statements/VariableStatements/usingDeclarations/usingDeclarations.17.ts#usingDeclarations.17.ts
 pass	grammar	conformance/statements/VariableStatements/usingDeclarations/usingDeclarations.5.ts#usingDeclarations.5.ts
