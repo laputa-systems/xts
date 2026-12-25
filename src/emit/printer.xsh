@@ -851,13 +851,13 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
   return Ok("; ") when element.kind == .EmptyMember
   if let .StaticBlock(suite) = element.kind { return Ok("static " + block_code(suite)? + " ") }
   if let .AccessorField(initial) = element.kind {
-    let head = (decorator_code(element.decorators)? + (if element.static { "static " } else { "" })) + "accessor " + label
+    let head = decorator_code(element.decorators)? + (if element.static { "static " } else { "" }) + "accessor " + label
     if let value = initial { return Ok(head + " = " + expression_code(value)? + "; ") }
     return Ok(head + "; ")
   }
   if let .InitializedField(initial) = element.kind {
-    if let value = initial { return Ok((decorator_code(element.decorators)? + (if element.static { "static " } else { "" })) + label + " = " + expression_code(value)? + "; ") }
-    return Ok((decorator_code(element.decorators)? + (if element.static { "static " } else { "" })) + label + "; ")
+    if let value = initial { return Ok(decorator_code(element.decorators)? + (if element.static { "static " } else { "" }) + label + " = " + expression_code(value)? + "; ") }
+    return Ok(decorator_code(element.decorators)? + (if element.static { "static " } else { "" }) + label + "; ")
   }
   if let .InstanceMethod(function) = element.kind { return Ok(prefix + (if function.generator { "*" } else { "" }) + label + method_tail(function)? + " ") }
   if let .GetAccessor(function) = element.kind { return Ok(prefix + "get " + label + method_tail(function)? + " ") }
@@ -877,6 +877,9 @@ pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str
     code += " default_1"
   }
   if let base = declaration.base { code += " extends " + expression_code(base)? }
+  for part in declaration.heritage {
+    code += (if part.kind == .Comma { ", " } else { " extends " }) + expression_code(part.value)?
+  }
   code += " { "
   for element in declaration.elements { code += element_code(element)? }
   Ok(code + "}")

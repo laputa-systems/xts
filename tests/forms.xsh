@@ -1214,6 +1214,17 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An extra class base after a comma or a second extends clause is reported by the checker and printed in place.
+for row in [
+  Form(source: "class C extends A, B { }\nexport {};\n", code: "class C extends A, B { }\nexport {};"),
+  Form(source: "class C extends A extends B { }\nexport {};\n", code: "class C extends A extends B { }\nexport {};"),
+  Form(source: "class C implements I { }\nclass D extends A, B { }\nexport {};\n", code: "class C { }\nclass D extends A, B { }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## An export assignment is erased from ESNext output while the checker reports TS1203, and a name it references keeps its import.
 for row in [
   Form(source: "import { foo } from \"m\";\nexport = foo;\n", code: "import { foo } from \"m\";"),

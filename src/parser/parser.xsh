@@ -3752,7 +3752,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let decorated = decorator_list(s, depth + 1)
     s = decorated.cursor
     let expressed = class_declaration(s, s.start, false, true, depth + 1)
-    value = .ClassExpression(expressed.name, model.ClassImplementation(exported: false, default_export: false, type_parameters: expressed.declaration.type_parameters, base: expressed.declaration.base, elements: expressed.declaration.elements, decorators: decorated.decorators))
+    value = .ClassExpression(expressed.name, model.ClassImplementation(exported: false, default_export: false, type_parameters: expressed.declaration.type_parameters, base: expressed.declaration.base, elements: expressed.declaration.elements, decorators: decorated.decorators, heritage: expressed.declaration.heritage))
     s = expect(expressed.cursor, "}")
   } else if s.text == "function" or async_function_follows(s) {
     let asynchronous = s.text == "async"
@@ -5140,11 +5140,12 @@ pure erase_type_arguments(state: scanner.Cursor, depth: Int) -> scanner.Cursor {
   expect(s, ">")
 }
 
-type Heritage = {cursor: scanner.Cursor, base: model.ValueExpression?}
+type Heritage = {cursor: scanner.Cursor, base: model.ValueExpression?, rest: List[model.HeritagePart]}
 
 pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
   var s = state
   var base: model.ValueExpression? = null
+  var rest: List[model.HeritagePart] = []
   if s.text == "extends" {
     let keyword = s
     s = expect(s, "extends")
@@ -5162,6 +5163,7 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
         let extra = expression(another, minimum: 100, depth: depth + 1)
         s = extra.cursor
         if s.text == "<" { s = erase_type_arguments(s, depth) }
+        rest += [model.HeritagePart(.Comma, extra.value)]
         s = postpone(s, another.start, s.previous_end, "TS1174", "Classes can only extend a single class.")
       }
       while s.text == "extends" and s.diagnostics.is_empty() {
@@ -5169,6 +5171,7 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
         let extra = expression(expect(s, "extends"), minimum: 100, depth: depth + 1)
         s = extra.cursor
         if s.text == "<" { s = erase_type_arguments(s, depth) }
+        rest += [model.HeritagePart(.Extends, extra.value)]
         s = postpone(s, again.start, again.end, "TS1172", "'extends' clause already seen.")
       }
       if s.text not in ["{", "implements"] {
@@ -5199,10 +5202,10 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
       let parsed = expression(expect(s, "extends"), minimum: 100, depth: depth + 1)
       s = if base == null { postpone(parsed.cursor, late.start, late.end, "TS1173", "'extends' clause must precede 'implements' clause.") } else { postpone(parsed.cursor, late.start, late.end, "TS1172", "'extends' clause already seen.") }
       if s.text == "<" { s = erase_type_arguments(s, depth) }
-      if base == null { base = parsed.value }
+      if base == null { base = parsed.value } else { rest += [model.HeritagePart(.Extends, parsed.value)] }
     }
   }
-  Heritage(s, base)
+  Heritage(s, base, rest)
 }
 
 enum AccessorRole { Plain, Getter, Setter }
@@ -5730,7 +5733,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   s.super_key_call = state.super_key_call
   s.super_key_property = state.super_key_property
   s.async_context = state.async_context
-  ParsedClass(cursor: s, name:, declaration: model.ClassImplementation(exported:, default_export:, type_parameters: generic.parameters, base: heritage.base, elements:))
+  ParsedClass(cursor: s, name:, declaration: model.ClassImplementation(exported:, default_export:, type_parameters: generic.parameters, base: heritage.base, elements:, heritage: heritage.rest))
 }
 
 pure defaulting(state: scanner.Cursor, form: scanner.DefaultForm, start: Int, span: model.Span) -> scanner.Cursor {

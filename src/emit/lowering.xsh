@@ -373,6 +373,7 @@ pure function_body(function: model.FunctionValue, scope: Scope) -> model.Functio
 pure class_body(declaration: model.ClassImplementation, scope: Scope) -> model.ClassImplementation {
   var next = declaration
   next.base = optional_value(declaration.base, scope)
+  next.heritage = [model.HeritagePart(part.kind, value(part.value, scope)) for part in declaration.heritage]
   next.decorators = values(declaration.decorators, scope)
   next.elements = collect {
     for element in declaration.elements {

@@ -324,8 +324,14 @@ export enum ElementName { WrittenName(Str), ComputedName(ValueExpression) }
 ## A field keeps its optional initializer. A method, accessor or constructor shares the function body representation.
 export enum ElementKind { InitializedField(ValueExpression?), InstanceMethod(FunctionValue), GetAccessor(FunctionValue), SetAccessor(FunctionValue), ConstructorBody(FunctionValue), AccessorField(ValueExpression?), StaticBlock(Suite), EmptyMember }
 
-## Type annotations, modifiers other than static, and overload signatures are erased, so an element keeps only what JavaScript runs.
+## Type annotations, modifiers other than static, and overload signatures are erased, so an element keeps only what JavaScript runs. An async modifier written before static is kept in written order.
 export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], async_first: Bool = false}
+
+## A later base is written after a comma or as another extends clause.
+export enum HeritageKind { Extends, Comma }
+
+## A later base of an invalid class heritage, which the checker rejects but the printer keeps.
+export type HeritagePart = {kind: HeritageKind, value: ValueExpression}
 
 ## A source class declaration. The name is empty only for an anonymous default export.
 export type ClassImplementation = {
@@ -336,6 +342,7 @@ export type ClassImplementation = {
   elements: List[ClassElement],
   decorators: List[ValueExpression] = [],
   exported_first: Bool = false,
+  heritage: List[HeritagePart] = [],
 }
 
 ## A named function with a block body may be the module's default export.
