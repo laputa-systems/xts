@@ -1033,6 +1033,10 @@ for row in [
   Refusal(source: "function f(a {\n}\nexport {};\n", code: "TS1005", start: 13),
   Refusal(source: "function f(a, {\n}\n", code: "TS1005", start: 18),
   Refusal(source: "class C { constructor(...public rest: string[]) {} }\nexport {};\n", code: "TS1005", start: 32),
+  Refusal(source: "var { while } = { while: 1 };\nexport {};\n", code: "TS1005", start: 12),
+  Refusal(source: "function a({while}) { }\nexport {};\n", code: "TS1005", start: 17),
+  Refusal(source: "export default function getThing( { return 'thing'; }\n", code: "TS1005", start: 43),
+  Refusal(source: "export function getHtml({\n    return  \" string\"\n}\n", code: "TS1005", start: 38),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

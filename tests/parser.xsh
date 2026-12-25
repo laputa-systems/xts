@@ -1093,6 +1093,8 @@ for row in [
   MissingToken(source: "function boo {}", start: 13, message: "'(' expected."),
   MissingToken(source: "function f(a {", start: 13, message: "')' expected."),
   MissingToken(source: "function identity<T>(arg: T: T {", start: 27, message: "')' expected."),
+  MissingToken(source: "var { while } = o", start: 12, message: "':' expected."),
+  MissingToken(source: "function a({while})", start: 17, message: "':' expected."),
 ] {
   let failed = parse(row.source)
   assert failed.statements.is_empty() and failed.diagnostics.len() == 1, row.source

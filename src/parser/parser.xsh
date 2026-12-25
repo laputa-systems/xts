@@ -1975,7 +1975,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           target = nested.pattern
           s = nested.cursor
         } else if ! identifier(key) {
-          s = reject(s, false)
+          s = fail_token(s, "TS1005", "':' expected.")
         } else {
           s = bind_name(reserved_use(s, key_token), key_token)
         }
