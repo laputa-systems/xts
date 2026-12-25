@@ -1093,6 +1093,7 @@ for row in [
   Refusal(source: "export default function getThing( { return 'thing'; }\n", code: "TS1005", start: 43),
   Refusal(source: "export function getHtml({\n    return  \" string\"\n}\n", code: "TS1005", start: 38),
   Refusal(source: "var v = { a; }\nexport {};\n", code: "TS1005", start: 11),
+  Refusal(source: "var v = C[];\nexport {};\n", code: "TS1011", start: 10),
   Refusal(source: "var v = { a b }\nexport {};\n", code: "TS1005", start: 12),
   Refusal(source: "var v = { a.b }\nexport {};\n", code: "TS1005", start: 11),
   Refusal(source: "var v = { a + }\nexport {};\n", code: "TS1005", start: 12),
