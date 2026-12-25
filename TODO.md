@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 24
+Next: 25
 
 ### XTS-7 · P3 · An exported function whose body starts with an assignment is rejected unless it is a setter
 
@@ -117,3 +117,12 @@ Next: 24
 - **Recommendation:** Park until the checker has a binder symbol table with type-only alias taint and a check-only diagnostic channel separate from no-check emit (a second row or field in `candidate.xsh` and `judge.mjs`). Then record value-use identifier spans in the parser model, resolve alias chains across project modules, report TS1361 or TS1362 at the identifier start for value positions only (not type positions, `typeof` type queries, `implements`, interface `extends`, or type-valid computed property names), and leave merged local values, local re-exports and `export default` of a type-only import alone. The 54 probes and findings are in `.work/tmp/scout-typeonly/NOTES.md`; the 32 rows are recorded in `dev/corpus/parked.tsv`. TS1192 ("Module ... has no default export") is a separate 13-row grammar signature.
 - **Fix with:** none
 - **Effort:** L
+
+### XTS-24 · P4 · Escaped identifiers print decoded, and TS1451 is missing
+
+- **Area:** Emitter, parser, model
+- **Where:** src/emit/printer.xsh `escaped_keywords` refusal; src/parser/parser.xsh `scan_word`; src/core/model.xsh
+- **Problem:** `scan_word` flags a word whose decoded text is a keyword, and the printer refuses the whole file while that flag is set. Retiring the refusal turns three tsc-accepted units `incorrect` (`conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#a.ts`, `#e.ts`): XTS prints decoded names (`in`, `default`, `class`) where tsc keeps the raw spelling (`\u{69}n`, `def\u0061ult`, `\u0063lass`), one class-field-name position diverges, and `#e.ts` needs TS1451 (`'#a'` as a bare field value) which XTS does not report. The measured removal patch is `.work/tmp/escaped-keywords-removal.patch` in the primary checkout (scratch).
+- **Recommendation:** Carry the raw spelling of an escaped identifier name through the model and print it verbatim; add TS1451 for a private name in expression position; then delete the `escaped_keywords` flag, the printer refusal and its scanner setter together.
+- **Fix with:** none
+- **Effort:** M
