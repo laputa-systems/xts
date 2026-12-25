@@ -213,6 +213,11 @@ for row in [
   Rejection(source: "export { a b };", code: "TS1005", column: 12),
   Rejection(source: "export { 1 };", code: "TS1003", column: 10),
   Rejection(source: "export { a as };", code: "TS1003", column: 15),
+  Rejection(source: "export default;", code: "TS1109", column: 15),
+  Rejection(source: "const a = ;", code: "TS1109", column: 11),
+  Rejection(source: "foo(;", code: "TS1005", column: 5),
+  Rejection(source: "a = 1 +;", code: "TS1109", column: 8),
+  Rejection(source: "return", code: "TS1108", column: 1),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -221,10 +226,8 @@ for source in ["const = 1;", "let eval = 1;", "function arguments() {}"] {
   assert !parse(source).diagnostics.is_empty() and parse(source).statements.is_empty(), source
 }
 for source in [
-  "export default;", "import * as from './x';",
-  "const a = ;", "foo(;", "'use strict' 1",
+  "import * as from './x';", "'use strict' 1",
   "import {a}, b from './x';",
-  "a = 1 +;",
 ] {
   let failure = first_error(source)
   assert failure.category == .Unsupported, source

@@ -192,6 +192,10 @@ for row in [
   Rejection(source: "x = new ++a;\nexport {};\n", code: "TS1109", column: 9),
   Rejection(source: "const o = { e: () => { };\nexport {};\n", code: "TS1005", column: 25),
   Rejection(source: "const o = { e: () => {}.x };\nexport {};\n", code: "TS1005", column: 24),
+  Rejection(source: "new (;\nexport {};\n", code: "TS1109", column: 6),
+  Rejection(source: "new a(;\nexport {};\n", code: "TS1005", column: 7),
+  Rejection(source: "const o = { e: () = > 1 };\nexport {};\n", code: "TS1109", column: 17),
+  Rejection(source: "const o = { e: () => };\nexport {};\n", code: "TS1109", column: 22),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -202,12 +206,8 @@ for row in [
 ## Forms this slice cannot decide stay Unsupported.
 for source in [
   "new .a;\nexport {};\n",
-  "new (;\nexport {};\n",
-  "new a(;\nexport {};\n",
   "x = new a<T>...b;\nexport {};\n",
-  "const o = { e: () = > 1 };\nexport {};\n",
   "const o = { e: ()\n=> 1 };\nexport {};\n",
-  "const o = { e: () => };\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source

@@ -418,7 +418,9 @@ assert first_error(shell("delete x; with (a) {}")).code == "TS1102"
 assert first_error(shell("const x; let y = ;")).span == model.Span(start: 50, end: 51)
 assert first_error(shell("const x; const [...r, q] = o")).code == "TS1155"
 assert first_error(shell("return 1++; const x")).code == "TS2357"
-assert first_error("export let g = () => new.target; let y = ;").category == .Unsupported
+let missing_assignment = first_error("export let g = () => new.target; let y = ;")
+assert missing_assignment.category == .Syntax and missing_assignment.code == "TS1109"
+assert missing_assignment.span == model.Span(start: 41, end: 42)
 
 ## A template with line breaks emits one mapping segment per generated line, so later statements keep their positions.
 pure map_of(text: Str) -> printer.Output {

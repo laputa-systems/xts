@@ -150,6 +150,8 @@ for row in [
   Rejection(source: "const o = { default };\nexport {};\n", code: "TS1005", column: 21),
   Rejection(source: "const o = { async\n'a'() {} };\nexport {};\n", code: "TS1005", column: 19),
   Rejection(source: "const o = { async\n[a]() {} };\nexport {};\n", code: "TS1005", column: 19),
+  Rejection(source: "const o = { 'a': };\nexport {};\n", code: "TS1109", column: 18),
+  Rejection(source: "const o = { [a]: };\nexport {};\n", code: "TS1109", column: 18),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -159,8 +161,6 @@ for row in [
 
 ## Forms this slice cannot decide stay Unsupported: keys that may collide after unescaping or numeric conversion, and a few malformed members that tsc reports as syntax errors.
 for source in [
-  "const o = { 'a': };\nexport {};\n",
-  "const o = { [a]: };\nexport {};\n",
   "const o = { []: 1 };\nexport {};\n",
   "const o = { '__\\u0070roto__': 1, __proto__: 2 };\nexport {};\n",
   "const o = { 0x10: 1, 1e3: 2, 1.5: 3, .5: 4 };\nexport {};\n",

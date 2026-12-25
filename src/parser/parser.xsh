@@ -2893,8 +2893,17 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
   var spread_last = false
   let items = collect {
     while s.text != ")" and s.diagnostics.is_empty() {
+      break when s.kind == .End
       if s.text == "," {
         s = fail_token(s, "TS1135", "Argument expression expected.")
+        break
+      }
+      if s.text == "}" {
+        s = fail_token(s, "TS1135", "Argument expression expected.")
+        break
+      }
+      if s.text == ";" {
+        s = fail_token(s, "TS1005", "')' expected.")
         break
       }
       if s.kind == .Word and s.text in reserved_words and !reserved_expression_start(s) {
@@ -2910,6 +2919,34 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
     }
   }
   Arguments(list_end(s, ")", spread_last), items)
+}
+
+pure for_head_paren(state: scanner.Cursor) -> Bool {
+  let text = state.source.text
+  var at = state.start - 2
+  while at >= 0 and (text.byte_at(at) ?? -1) in [32, 9] { at -= 1 }
+  at >= 2 and text.byte_slice(at - 2, 3) == "for"
+}
+
+pure merge_marker(state: scanner.Cursor) -> Bool {
+  let text = state.source.text
+  state.kind == .Punctuation and state.start + 7 <= text.byte_len() and text.byte_slice(state.start, 7) == "<<<<<<<"
+}
+
+pure missing_expression(state: scanner.Cursor, minimum: Int) -> Bool {
+  return false when state.source.name.ends_with(".tsx")
+  let text = state.source.text
+  return minimum != unary_precedence when state.kind == .End
+  let before = if state.start > 0 { text.byte_at(state.start - 1) ?? -1 } else { -1 }
+  match state.text {
+    ";" => before != 62
+    ")" => !(before == 40 and scanner.scan(state).text in ["{", ":"] and !for_head_paren(state))
+    "=" => minimum == precedence(.ShiftRight)
+    "}" => true
+    ">" => before != 61
+    "|" => true
+    else => false
+  }
 }
 
 pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false) -> ParsedValue {
@@ -3190,6 +3227,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           continue
         }
         spread_last = s.text == "."
+        if s.text == ")" or s.text == "}" {
+          s = fail_token(s, "TS1137", "Expression or comma expected.")
+          break
+        }
         let item = if spread_last { spread_operand(s, depth, "TS1109", "Expression expected.") } else { expression(s, depth: depth + 1) }
         yield item.value
         s = item.cursor
@@ -3385,7 +3426,13 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
   } else {
     if s.text == "." or (s.kind == .Word and s.text in reserved_words) { s = fail_token(s, "TS1109", "Expression expected.") }
-    s = name_token(s)
+    if merge_marker(s) {
+      s = if minimum == 0 { fail_token(s, "TS1185", "Merge conflict marker encountered.") } else { reject(s, false) }
+    } else if missing_expression(s, minimum) {
+      s = fail_token(s, "TS1109", "Expression expected.")
+    } else {
+      s = name_token(s)
+    }
   }
   var level = depth
   var ceiling = unary_precedence
@@ -4445,7 +4492,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
     if keyword == "return" and s.static_block { s = postpone(s, s.start, s.end, "TS18041", "A 'return' statement cannot be used inside a class static block.") }
     if keyword == "return" and s.module_level { s = postpone(s, s.start, s.end, "TS1108", "A 'return' statement can only be used within a function body.") }
     s = expect(s, keyword)
-    if keyword == "return" and (s.newline or s.text in [";", "}"]) {
+    if keyword == "return" and (s.newline or s.kind == .End or s.text in [";", "}"]) {
       statement = .ReturnVoid
     } else {
       if s.newline { s = reject(s, false); return Block(s, []) }
