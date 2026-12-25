@@ -679,4 +679,33 @@ var deep_changed_files = deep_changed.files
 deep_changed_files["tsconfig.json"] = config
 assert resolver.resolve(deep_changed_files, deep_importer, "#x").name == deep_prefix + "src/near.js"
 deep_fixture.close()
+
+# Library options: a separate reader for target, lib and noLib. Absent options take their defaults, other options and top-level fields are ignored, and a non-map root or a wrong-typed option is null.
+guard let absent_options = resolver.library_options("{\"strict\":true,\"files\":[\"a.ts\"]}") else { exit 110 }
+assert absent_options.target == "" and absent_options.lib == [] and absent_options.no_lib == false
+guard let empty_options = resolver.library_options("{\"compilerOptions\":{}}") else { exit 111 }
+assert empty_options.target == "" and empty_options.lib == [] and empty_options.no_lib == false
+guard let target_case = resolver.library_options("{\"compilerOptions\":{\"target\":\"ES2022\"}}") else { exit 112 }
+assert target_case.target == "ES2022" and target_case.lib == [] and target_case.no_lib == false
+guard let listed_options = resolver.library_options("{\"compilerOptions\":{\"lib\":[\"es5\",\"dom\",\"ES2015.Promise\"]}}") else { exit 113 }
+assert listed_options.target == "" and listed_options.lib == ["es5", "dom", "ES2015.Promise"] and listed_options.no_lib == false
+guard let empty_lib_options = resolver.library_options("{\"compilerOptions\":{\"lib\":[]}}") else { exit 114 }
+assert empty_lib_options.lib == []
+guard let no_lib_true = resolver.library_options("{\"compilerOptions\":{\"noLib\":true}}") else { exit 115 }
+assert no_lib_true.no_lib and no_lib_true.target == "" and no_lib_true.lib == []
+guard let no_lib_false = resolver.library_options("{\"compilerOptions\":{\"noLib\":false}}") else { exit 116 }
+assert no_lib_false.no_lib == false
+guard let ignored_options = resolver.library_options("{\"compilerOptions\":{\"strict\":true,\"module\":\"esnext\",\"target\":\"es5\",\"lib\":[\"es2015\"],\"noLib\":false},\"files\":[\"a.ts\"]}") else { exit 117 }
+assert ignored_options.target == "es5" and ignored_options.lib == ["es2015"] and ignored_options.no_lib == false
+guard let jsonc_options = resolver.library_options("{/* config */ \"compilerOptions\": {\"target\": \"es5\", \"lib\": [\"es5\",], \"noLib\": true,},}") else { exit 118 }
+assert jsonc_options.target == "es5" and jsonc_options.lib == ["es5"] and jsonc_options.no_lib
+for invalid_options in [
+  "", "{", "{\"compilerOptions\":", "[]", "null", "\"es5\"", "42",
+  "{\"compilerOptions\":[]}", "{\"compilerOptions\":null}", "{\"compilerOptions\":\"es5\"}",
+  "{\"compilerOptions\":{\"target\":5}}", "{\"compilerOptions\":{\"target\":null}}",
+  "{\"compilerOptions\":{\"lib\":\"es5\"}}", "{\"compilerOptions\":{\"lib\":[\"es5\",1]}}", "{\"compilerOptions\":{\"lib\":null}}",
+  "{\"compilerOptions\":{\"noLib\":\"true\"}}", "{\"compilerOptions\":{\"noLib\":1}}", "{\"compilerOptions\":{\"noLib\":null}}",
+] {
+  assert resolver.library_options(invalid_options) == null, invalid_options
+}
 print "resolve tests passed"

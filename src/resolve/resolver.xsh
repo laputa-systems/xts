@@ -378,6 +378,36 @@ export pure project_roots(text: Str) -> List[Str]? {
   config.roots
 }
 
+## The compiler options that choose standard library files.
+export type LibraryOptions = {target: Str, lib: List[Str], no_lib: Bool}
+
+## The library options of a configuration, null when it is not valid JSON with comments or one of these options has the wrong type. Absent options take their defaults: no target (""), an empty lib list and no_lib false. Other options and top-level fields are passed over; this reader selects libraries and does not validate a configuration.
+export pure library_options(text: Str) -> LibraryOptions? {
+  guard let value = json.decode(jsonc(text)) else { return null }
+  guard let fields = value.require(Map[Any]) else { return null }
+  var options: Map[Any] = {}
+  if "compilerOptions" in fields {
+    guard let declared = (fields.get("compilerOptions") ?? null).require(Map[Any]) else { return null }
+    options = declared
+  }
+  var script_target = ""
+  if "target" in options {
+    guard let name = (options.get("target") ?? null).require(Str) else { return null }
+    script_target = name
+  }
+  var lib = []
+  if "lib" in options {
+    guard let names = (options.get("lib") ?? null).require(List[Str]) else { return null }
+    lib = names
+  }
+  var no_lib = false
+  if "noLib" in options {
+    guard let flag = (options.get("noLib") ?? null).require(Bool) else { return null }
+    no_lib = flag
+  }
+  LibraryOptions(target: script_target, lib:, no_lib:)
+}
+
 pure target(text: Str, section: Str, key: Str, mode: ResolutionMode, skipped: Set[Str]) -> Target {
   if section == "imports" {
     return Target("", Unsupported) when key == "#" or key.starts_with("#/") or "*" in key or "%" in key or ! safe(key)

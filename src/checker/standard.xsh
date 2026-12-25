@@ -1,5 +1,6 @@
 ##! Select standard library files and expand a lib's reference closure.
 use src.core.model
+use src.resolve.resolver
 
 # Provenance: these rules are ports of tsrs (Apache-2.0, pinned at commit
 # 6afe14935b68a2d61e71cbeb7307605a4590d003); the XSH below is original.
@@ -407,9 +408,47 @@ export pure order(files: List[Str]) -> List[Str] {
   sorted
 }
 
-## Read a lib directory into sources: every lib file (lib.d.ts and lib.*.d.ts) there, then the default_lib root for target and its closure in order(closure) order, each source named by its lib file name and given the next file slot. A missing root or a referenced lib file the directory does not hold is an Error naming it; a reference lib_file does not know is ignored.
-export proc load(directory: Path, target: Str) [fs, error] -> Result[List[model.Source], Error] {
-  let root = default_lib(target)
+## The lib file names a configuration's library options select, as tsc's file loader picks them. no_lib selects nothing. An explicit lib selects the union of each named lib's reference closure; an unknown name is an error naming it lowercased, as tsc reports it. An empty lib selects the default lib for the target. A selected root or a referenced lib file that files does not hold is an error naming the file; a reference lib_file does not know is ignored. The selected files are deduplicated and returned in tsc's program order, order().
+export pure select(files: Map[Str], options: resolver.LibraryOptions) -> Result[List[Str], Str] {
+  return Ok([]) when options.no_lib
+  let from_default = options.lib.is_empty()
+  let roots = collect {
+    yield default_lib(options.target) when from_default
+    for entry in options.lib {
+      guard let file = lib_file(entry) else { return Err(f"Unknown lib name {entry.lower()}") }
+      yield file
+    }
+  }
+  for root in roots {
+    if let problem = check_root(files, root, from_default) { return Err(problem) }
+  }
+  var seen: Set[Str] = set.empty()
+  let found = collect {
+    for root in roots {
+      for name in closure(files, root) {
+        continue when name in seen
+        seen = seen.add(name)
+        yield name
+      }
+    }
+  }
+  Ok(order(found))
+}
+
+# Why a root or its closure cannot be selected from files, or null when it can: a root files does not hold, named as a missing default lib when it was the target's default, or a referenced lib file that lib_file knows but files does not hold. A reference lib_file does not know is ignored.
+pure check_root(files: Map[Str], root: Str, from_default: Bool) -> Str? {
+  return f"Missing default lib {root}" when root not in files and from_default
+  return f"Missing lib file {root}" when root not in files
+  for reference in unresolved(files, root) {
+    if let file = lib_file(reference) {
+      return f"Missing lib file {file}"
+    }
+  }
+  null
+}
+
+## Read a lib directory into sources: every lib file (lib.d.ts and lib.*.d.ts) there, then the lib files the options select in order(select) order, each source named by its lib file name and given the next file slot. A missing default lib, missing selected lib file or unknown explicit lib name is an Error naming it and the directory; a reference lib_file does not know is ignored.
+export proc load_options(directory: Path, options: resolver.LibraryOptions) [fs, error] -> Result[List[model.Source], Error] {
   var files: Map[Str] = {}
   for item in directory.glob("lib*.d.ts")? {
     let path = f"{item}"
@@ -417,15 +456,15 @@ export proc load(directory: Path, target: Str) [fs, error] -> Result[List[model.
     continue unless name.starts_with("lib.")
     files[name] = item.read_text()?
   }
-  return Err(error.failure(f"Missing default lib {root} in {directory}")) when root not in files
-  for reference in unresolved(files, root) {
-    if let file = lib_file(reference) {
-      return Err(error.failure(f"Missing lib file {file} in {directory}"))
-    }
-  }
+  let selected = select(files, options) ?? { |reason| return Err(error.failure(f"{reason} in {directory}")) }
   var sources: List[model.Source] = []
-  for name in order(closure(files, root)) {
+  for name in selected {
     sources += [model.Source(id: model.FileId(index: sources.len()), name:, text: files.get(name) ?? "")]
   }
   Ok(sources)
+}
+
+## Read a lib directory into sources: every lib file (lib.d.ts and lib.*.d.ts) there, then the default_lib root for target and its closure in order(closure) order, each source named by its lib file name and given the next file slot. A missing root or a referenced lib file the directory does not hold is an Error naming it; a reference lib_file does not know is ignored.
+export proc load(directory: Path, target: Str) [fs, error] -> Result[List[model.Source], Error] {
+  load_options(directory, resolver.LibraryOptions(target:, lib: [], no_lib: false))
 }
