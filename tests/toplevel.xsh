@@ -45,7 +45,11 @@ for row in [
   Row(source: "const x = 1;\nexport {};", code: "const x = 1;\nexport {};"),
   Row(source: "type T = 1;\nexport {};", code: "export {};"),
   Row(source: "var a = 1;\nvar a = 2;\nexport { a };", code: "var a = 1;\nvar a = 2;\nexport { a };"),
+  Row(source: "function f() {}\nfunction f() {}\nexport {};", code: "function f() { }\nfunction f() { }\nexport {};"),
+  Row(source: "function f() {}\nexport function f() {}", code: "function f() { }\nexport function f() { }"),
+  Row(source: "export const a = 1;\nfunction f() {}\nfunction f() {}", code: "export const a = 1;\nfunction f() { }\nfunction f() { }"),
   Row(source: "var a = [1];\nexport const a = 1;", code: "var a = [1];\nexport const a = 1;"),
+  Row(source: "export let a = 1;\nvar a = 1;", code: "export let a = 1;\nvar a = 1;"),
   Row(source: "throw new Error('x');\nexport {};", code: "throw new Error('x');\nexport {};"),
   Row(source: "declare const o: any;\nif (o) { o.f(); }\nfor (const k of o) { k(); }\nexport {};", code: "if (o) { o.f(); }\nfor (const k of o) { k(); }\nexport {};"),
   Row(source: "declare function f(): void;\ndeclare const o: any;\nf();\no.b = 1;\nvoid f();\n'use strict';\no.c++;\nexport {};", code: "f();\no.b = 1;\nvoid f();\n'use strict';\no.c++;\nexport {};"),
@@ -152,7 +156,6 @@ assert emitted("import { b } from './x';\nexport function f(a: any) { for (const
 ## tsc 7.1.2 reports no diagnostic for a binding named eval or arguments in an import, but a module is strict, so the emitted JavaScript would be a SyntaxError; XTS fails closed.
 ## These parse but have no emit: a repeated declaration tsc reports (TS2393, TS2451), a bare name, an overload, an empty statement and TypeScript-only forms.
 for source in [
-  "function f() {}\nfunction f() {}\nexport {};",
   "let a = 1;\nlet a = 2;\nexport {};",
   "export default 1;\nexport default 2;",
   "export { default };",
@@ -163,9 +166,6 @@ for source in [
   "export const a = 1;\nfunction a() {}",
   "function f() {}\nexport const f = 1;",
   "var a = 1;\nexport var a = 2;",
-  "export let a = 1;\nvar a = 1;",
-  "function f() {}\nexport function f() {}",
-  "export const a = 1;\nfunction f() {}\nfunction f() {}",
   "import a from './x';\nimport a from './y';\nexport {};",
   "import a, * as a from './x';\nexport {};",
   "import * as n from './x';\nimport * as n from './y';\nexport {};",

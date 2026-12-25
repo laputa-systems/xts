@@ -266,8 +266,8 @@ export type Folded = {number: Int?, text: Str?, beyond: Bool = false}
 ## An enum member keeps its constant value. An initializer that is not a constant by itself is kept instead, and a member after one has neither. Textual marks an initializer written as a string, whose member has no reverse mapping.
 export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?, textual: Bool = false}
 
-## What an erased declaration declared: variables, a namespace, or a function, class or enum.
-export enum Erasure { Variables, Space, Named }
+## What an erased declaration declared: variables, a namespace, a function, or a named class or enum.
+export enum Erasure { Variables, Space, Named, Function }
 
 ## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start. An overload signature is erased, and so is an enum marked constant. A namespace keeps its members and the names bound anywhere inside it. An entity import binds a name to a qualified name. An erased declaration keeps the values it names.
 export enum FunctionStatement {
