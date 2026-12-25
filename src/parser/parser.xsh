@@ -2883,6 +2883,14 @@ pure abstract_class_follows(state: scanner.Cursor) -> Bool {
   after.text == "class" and after.kind == .Word and !after.newline
 }
 
+pure abstract_declare_class_follows(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.text == "abstract"
+  let next = scanner.scan(state)
+  return false when next.newline or next.text != "declare"
+  let after = scanner.scan(next)
+  after.kind == .Word and after.text == "class" and !after.newline
+}
+
 pure reference_name(value: model.ValueExpression) -> Str {
   if let .ReadName(name) = value { return name }
   if let .AsExpression(inner, _) = value { return reference_name(inner) }
@@ -7063,7 +7071,7 @@ pure declaration_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.diagnostics.is_empty()
   let next = scanner.scan(state)
   return true when state.text in ["const", "let", "var"] and (next.kind == .Word or next.text in ["{", "["] or (state.text != "let" and next.text == ";"))
-  return true when state.text in ["function", "class", "enum"] or async_function_follows(state) or abstract_class_follows(state)
+  return true when state.text in ["function", "class", "enum"] or async_function_follows(state) or abstract_class_follows(state) or abstract_declare_class_follows(state)
   return next.kind == .Word and !next.newline when state.text in ["interface", "type"]
   return next.kind in [scanner.Word, scanner.Quoted] and !next.newline when state.text in ["namespace", "module"]
   return next.text == "{" when state.text == "global"
@@ -7099,7 +7107,11 @@ pure ambient_statement(state: scanner.Cursor, depth: Int) -> Block {
     return Block(expect_token(declared.cursor, "}"), [.Erased([declared.name], .Named)])
   }
   let abstract = state.text == "abstract"
-  let declared = class_declaration(if abstract { next } else { state }, state.start, false, false, depth + 1, abstract:, ambient: true)
+  var class_at = if abstract { next } else { state }
+  if abstract and next.kind == .Word and next.text == "declare" and !next.newline and scanner.scan(next).text == "class" {
+    class_at = scanner.scan(postpone(next, next.start, next.end, "TS1029", "'declare' modifier must precede 'abstract' modifier."))
+  }
+  let declared = class_declaration(class_at, state.start, false, false, depth + 1, abstract:, ambient: true)
   Block(expect_token(declared.cursor, "}"), [.Erased([declared.name], .Named)])
 }
 
@@ -7287,6 +7299,7 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   if s.text == "export" { s = scanner.scan(s) }
   let after = scanner.scan(s)
   return true when s.kind == .Word and s.text == "declare" and !after.newline and declaration_ahead(after)
+  return true when abstract_declare_class_follows(s)
   return true when ambient_source(state.source.name) and s.start != state.start and s.kind == .Word and s.text == "default"
   return declaration_ahead(s) when ambient_source(state.source.name)
   if s.start != state.start {
@@ -7390,7 +7403,7 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
     return ModuleParsed(cursor: fail_token(scanner.scan(upcoming), "TS1142", "Line break not permitted here."), statements: [])
   }
   let declares = s.kind == .Word and s.text == "declare" and !upcoming.newline and declaration_ahead(upcoming)
-  if declares or (ambient_source(s.source.name) and declaration_ahead(s)) {
+  if declares or abstract_declare_class_follows(s) or (ambient_source(s.source.name) and declaration_ahead(s)) {
     let head = if declares { upcoming } else { s }
     let parsed = ambient_declaration(head, 0)
     s = parsed.cursor
