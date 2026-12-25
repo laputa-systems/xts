@@ -148,7 +148,7 @@ if let .ForLoop(init, condition, update, nested) = counted[0] {
   assert same_statements(nested.statements, [.Evaluate(.Assignment(name("a"), .AddAssign, name("i")))])
 } else { exit 1 }
 let iteration = body("for (const k in o) { a++ }")
-assert same_statements(iteration, [.ForEach(.IterateKeys, .Declared(.Const, .NamePattern("k")), name("o"), model.inline([.Evaluate(.Update(name("a"), .Increment))]))])
+assert same_statements(iteration, [.ForEach(.IterateKeys, .Declared(.Const, [model.Declarator(target: .NamePattern("k"), annotation: null, initializer: null)]), name("o"), model.inline([.Evaluate(.Update(name("a"), .Increment))]))])
 let iteration_values = body("for (a of o) b++")
 assert same_statements(iteration_values, [.ForEach(.IterateValues, .Existing(name("a")), name("o"), model.bare([.Evaluate(.Update(name("b"), .Increment))]))])
 assert same_statements(body("while (a) { break }"), [.While(name("a"), model.inline([.Break]))])

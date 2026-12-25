@@ -2100,10 +2100,12 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       let start = s.start
       var spread_at = -1
       var kind = model.RequiredParameter
+      var decorators: List[model.ValueExpression] = []
       if s.text == "@" {
         if arrow { s = reject(s, false); break }
-        let misplaced = decorator_list(s, depth + 1).cursor
-        s = postpone(misplaced, s.start, misplaced.previous_end, "TS1206", "Decorators are not valid here.")
+        let decorated = decorator_list(s, depth + 1)
+        decorators = decorated.decorators
+        s = postpone(decorated.cursor, s.start, decorated.cursor.previous_end, "TS1206", "Decorators are not valid here.")
       }
       let property = property_modifier_ahead(s)
       let property_mark = s.deferred.len()
@@ -2162,7 +2164,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       } else if optional and kind == .RequiredParameter and fallback == null {
         s = postpone(s, name_start, name_end, "TS1016", "A required parameter cannot follow an optional parameter.")
       }
-      yield model.ParameterBinding(target:, kind:, annotation:, fallback:)
+      yield model.ParameterBinding(target:, kind:, annotation:, fallback:, decorators:)
       break when s.text != ","
       first = false
       let comma = s
@@ -4524,40 +4526,53 @@ type HeadDeclaration = {cursor: scanner.Cursor, target: model.ForEachTarget}
 pure head_declaration(state: scanner.Cursor, kind: Str, depth: Int) -> HeadDeclaration {
   let declared = declaration_binding(state)
   let {start, ..} = declared.cursor
-  let pattern = binding_pattern(declared.cursor, depth + 1)
-  var s = pattern.cursor
-  let {previous_end: end, ..} = s
+  var s = declared.cursor
   let using = declared.binding in [model.Using, model.AwaitUsing]
   let word = if declared.binding == .Using { "using" } else { "await using" }
-  if using and !(pattern.pattern is .NamePattern(_)) { s = postpone(s, start, end, "TS1492", f"'{word}' declarations may not have binding patterns.") }
   var typed = false
   var initialized = false
   var second: model.Span? = null
+  var declarators: List[model.Declarator] = []
+  let initial = binding_pattern(s, depth + 1)
+  s = initial.cursor
+  var pattern = initial.pattern
+  var first_end = s.previous_end
   while s.diagnostics.is_empty() {
+    let end = s.previous_end
+    if using and declarators.is_empty() and !(pattern is .NamePattern(_)) { s = postpone(s, start, end, "TS1492", f"'{word}' declarations may not have binding patterns.") }
+    var annotation: model.SignatureType? = null
     if s.text == ":" {
       typed = typed or second == null
-      s = signature_type(expect(s, ":"), depth + 1).cursor
+      let parsed = signature_type(expect(s, ":"), depth + 1)
+      annotation = parsed.target
+      s = parsed.cursor
     }
+    var initializer: model.ValueExpression? = null
     if s.text == "=" {
       initialized = initialized or second == null
-      s = expression(expect(s, "="), minimum: if kind == "in" { precedence(.InOperator) } else { 0 }, depth: depth + 1).cursor
+      let parsed = expression(expect(s, "="), minimum: if kind == "in" { precedence(.InOperator) } else { 0 }, depth: depth + 1)
+      initializer = parsed.value
+      s = parsed.cursor
     }
+    declarators += [model.Declarator(target: pattern, annotation:, initializer:)]
     break when s.text != ","
-    let next = binding_pattern(expect(s, ","), depth + 1)
-    if second == null { second = model.Span(start: expect(s, ",").start, end: next.cursor.previous_end) }
+    let after = expect(s, ",")
+    let next = binding_pattern(after, depth + 1)
+    if second == null { second = model.Span(start: after.start, end: next.cursor.previous_end) }
     s = next.cursor
+    pattern = next.pattern
   }
   let head = f"for...{kind}"
   let iterates = kind == "of"
   if let extra = second {
     s = postpone(s, extra.start, extra.end, if iterates { "TS1188" } else { "TS1091" }, f"Only a single variable declaration is allowed in a '{head}' statement.")
   } else if initialized {
-    s = postpone(s, start, end, if iterates { "TS1190" } else { "TS1189" }, f"The variable declaration of a '{head}' statement cannot have an initializer.")
+    s = postpone(s, start, first_end, if iterates { "TS1190" } else { "TS1189" }, f"The variable declaration of a '{head}' statement cannot have an initializer.")
   } else if typed {
-    s = postpone(s, start, end, if iterates { "TS2483" } else { "TS2404" }, f"The left-hand side of a '{head}' statement cannot use a type annotation.")
+    s = postpone(s, start, first_end, if iterates { "TS2483" } else { "TS2404" }, f"The left-hand side of a '{head}' statement cannot use a type annotation.")
   }
   if using and !iterates { s = postpone(s, state.start, s.previous_end, if word == "using" { "TS1493" } else { "TS1494" }, f"The left-hand side of a 'for...in' statement cannot be {if word == "using" { "a 'using'" } else { "an 'await using'" }} declaration.") }
-  HeadDeclaration(s, .Declared(declared.binding, pattern.pattern))
+  HeadDeclaration(s, .Declared(declared.binding, declarators))
 }
 
 pure head_kind(state: scanner.Cursor, declares: Bool) -> Str {
@@ -4606,7 +4621,9 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
     if first.text == "of" and second.kind == .Word and scanner.scan(second).text == ")" {
       let source = expression(expect(postpone(first, keyword.end, keyword.end, "TS1123", "Variable declaration list cannot be empty."), "of"), depth: depth + 1)
       let body = loop_body(expect(source.cursor, ")"), depth)
-      return Block(body.cursor, [.NestedBlock(suite(body))])
+      let binding = if keyword.text == "var" { model.Var } else if keyword.text == "const" { model.Const } else if keyword.text == "let" { model.Let } else if s.text == "await" { model.AwaitUsing } else { model.Using }
+      let each = if awaiting { model.AwaitValues } else { model.IterateValues }
+      return Block(body.cursor, [.ForEach(each, .Declared(binding, []), source.value, suite(body))])
     }
   }
   let kind = head_kind(s, declares)

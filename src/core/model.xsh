@@ -195,7 +195,7 @@ export type PatternElement = {target: Pattern?, fallback: ValueExpression?}
 export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?, Bool), ArrayPattern(List[PatternElement], Pattern?, Bool) }
 
 ## Parameters bind a pattern. The receiver parameter binds the name this and is erased.
-export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?}
+export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?, decorators: List[ValueExpression] = []}
 
 ## Methods, object literal accessors, function expressions, arrows and local declarations share one body representation.
 export enum FunctionForm { MethodForm, GetterForm, SetterForm, ExpressionForm, ArrowForm, DeclarationForm }
@@ -262,7 +262,7 @@ export enum ForInit { InitDeclaration(VariableKind, List[Declarator]), InitExpre
 export enum ForEachKind { IterateValues, IterateKeys, AwaitValues }
 
 ## The loop variable is declared by the head or assigned from an existing reference.
-export enum ForEachTarget { Declared(VariableKind, Pattern), Existing(ValueExpression) }
+export enum ForEachTarget { Declared(VariableKind, List[Declarator]), Existing(ValueExpression) }
 
 ## A statement list as the source spelled it. A bare body is one statement without braces. A braced body is multiline when a line break follows its opening brace.
 export type Suite = {statements: List[FunctionStatement], bare: Bool, multiline: Bool}
@@ -474,8 +474,8 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
         }
         yield @hoisted_vars(body.statements)
       } else if let .ForEach(_, target, _, body) = statement {
-        if let .Declared(binding, pattern) = target {
-          yield @pattern_names(pattern) when binding == .Var
+        if let .Declared(binding, declarators) = target {
+          if binding == .Var { for declarator in declarators { yield @pattern_names(declarator.target) } }
         }
         yield @hoisted_vars(body.statements)
       } else if let .Try(body, handler, cleanup) = statement {

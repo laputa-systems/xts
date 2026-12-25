@@ -1142,6 +1142,37 @@ for row in [
   assert parsed.diagnostics[0].code == row.code and parsed.diagnostics[0].span.start == row.start, row.source
 }
 
+## An entity import alias rooted in a require import keeps its value form while the checker reports TS1202.
+for row in [
+  Form(source: "import x = require(\"foo\");\nimport y = x;\ny.m.foo();\nexport {};\n", code: "var y = x;\ny.m.foo();\nexport {};"),
+  Form(source: "import x = require(\"foo\");\nimport y = x;\nexport {};\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1202", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A parameter decorator prints before its parameter while the checker reports TS1206.
+for row in [
+  Form(source: "declare const dec: any;\nclass C { method(@dec p: number) {} }\nexport {};\n", code: "class C { method(@dec p) { } }\nexport {};"),
+  Form(source: "class C { constructor(@a @b(1) x: any) {} }\nexport {};\n", code: "class C { constructor(@a @b(1) x) { } }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1206", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A for-in or for-of head keeps its whole declaration list while the checker reports the head error.
+for row in [
+  Form(source: "for (var a, b of X) {}\nexport {};\n", code: "for (var a, b of X) { }\nexport {};"),
+  Form(source: "for (const a = 1 of X) {}\nexport {};\n", code: "for (const a = 1 of X) { }\nexport {};"),
+  Form(source: "for (var of X) {}\nexport {};\n", code: "for (var  of X) { }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## An export assignment is erased from ESNext output while the checker reports TS1203, and a name it references keeps its import.
 for row in [
   Form(source: "import { foo } from \"m\";\nexport = foo;\n", code: "import { foo } from \"m\";"),

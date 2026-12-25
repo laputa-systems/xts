@@ -263,13 +263,18 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
         yield @[name for name in inner if name not in scoped]
       } else if let .ForEach(_, target, source, contents) = statement {
         let scoped = collect {
-          if let .Declared(binding, pattern) = target {
-            yield @model.pattern_names(pattern) when binding != .Var
+          if let .Declared(binding, declarators) = target {
+            if binding != .Var {
+              for declarator in declarators { yield @model.pattern_names(declarator.target) }
+            }
           }
         }
         let inner = collect {
-          if let .Declared(_, pattern) = target {
-            yield @pattern_references(pattern)
+          if let .Declared(_, declarators) = target {
+            for declarator in declarators {
+              yield @pattern_references(declarator.target)
+              if let initializer = declarator.initializer { yield @expression_names(initializer) }
+            }
           } else if let .Existing(value) = target {
             yield @expression_names(value)
           }

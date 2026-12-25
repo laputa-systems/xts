@@ -776,8 +776,10 @@ pure binding_parameter_code(inputs: List[model.ParameterBinding]) -> Result[Str,
   let parameters = collect {
     for input in inputs {
       continue when input.kind == .ThisParameter
-      var text = pattern_code(input.target)?
-      if input.kind == .RestParameter { text = "..." + text }
+      var text = ""
+      for decorator in input.decorators { text += "@" + expression_code(decorator)? + " " }
+      if input.kind == .RestParameter { text += "..." }
+      text += pattern_code(input.target)?
       if let fallback = input.fallback { text += " = " + expression_code(fallback)? }
       yield text
     }
@@ -920,8 +922,8 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
     }
     if let .ForEach(kind, target, source, contents) = statement {
       var head = ""
-      if let .Declared(binding, pattern) = target {
-        head = variable_keyword(binding) + " " + pattern_code(pattern)?
+      if let .Declared(binding, declarators) = target {
+        head = declaration_code(binding, declarators)?
       } else if let .Existing(value) = target {
         head = expression_code(value)?
       }
@@ -1124,6 +1126,12 @@ pure leads_with_strict(statements: List[model.Statement]) -> Result[Bool, Failur
   Ok(false)
 }
 
+pure require_import(source: model.Parsed, stmt: model.Statement) -> Bool {
+  let written = source.source.text.byte_slice(stmt.span.start, stmt.span.end - stmt.span.start)
+  return false when written.starts_with("import type ") or written.starts_with("export import type ")
+  "= require(" in written
+}
+
 pure entity_proven(path: List[Str], bindings: lowering.Bindings, scope: lowering.Members) -> Bool? {
   if let Ok(proven) = bindings.values.get("entity " + path.join(".")) { return proven }
   lowering.entity_value(path, [scope])
@@ -1276,7 +1284,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let scope = lowering.module_scope(source.statements)
   let jsx = jsx_factory_config(source.source.text)
   let imports = bindings.values
-  let typed_imports = [stmt.name for stmt in source.statements if stmt.kind is .TypeOnly(.NamedImport)]
+  let typed_imports = [stmt.name for stmt in source.statements if stmt.kind is .TypeOnly(.NamedImport) and !require_import(source, stmt)]
   for stmt in source.statements {
     if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
       return Err(Unsupported) when path[0] in typed_imports
