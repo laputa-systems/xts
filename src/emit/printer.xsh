@@ -1493,6 +1493,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       return Err(Unsupported) when linked
       continue
     } else if stmt.kind == .SideEffectImport {
+      continue when stmt.phase != ""
       return Err(Unsupported) when linked
       if hoist != .Whole and local_specifier(spec) and spec not in slots.outside {
         return Err(Unsupported) when stmt.attributes != ""

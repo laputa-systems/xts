@@ -1333,6 +1333,19 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## A side-effect import with a defer or source phase is erased, while a binding keeps the phase in the printed import.
+for row in [
+  ModifierForm(source: "import source \"./a.js\";\nexport {};\n", printed: "export {};", error: "TS18111"),
+  ModifierForm(source: "import defer \"./a.js\";\nexport {};\n", printed: "export {};", error: ""),
+  ModifierForm(source: "import defer foo from \"./a\";\nfoo();\nimport defer \"./a.js\";\n", printed: "import defer foo from \"./a.js\";\nfoo();", error: "TS18058"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  let codes = if parsed.checks.is_empty() { "" } else { parsed.checks[0].code }
+  assert codes == row.error and parsed.checks.len() <= 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## An async modifier on a class or enum and a static modifier on a namespace member are reported by the checker and kept in the printed declaration.
 for row in [
   ModifierForm(source: "async class C { }\nexport {};\n", printed: "async class C { }\nexport {};", error: "TS1042"),
