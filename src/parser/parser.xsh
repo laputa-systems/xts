@@ -6792,21 +6792,43 @@ pure unquoted_attribute(token: scanner.Cursor) -> Str {
   raw
 }
 
+pure comment_free(text: Str, start: Int, end: Int, allowed: List[model.Span]) -> Bool {
+  var at = start
+  while at < end {
+    var covered = false
+    for span in allowed {
+      if at >= span.start and at < span.end {
+        at = span.end
+        covered = true
+        break
+      }
+    }
+    continue when covered
+    let pair = text.byte_slice(at, if at + 2 <= end { 2 } else { 1 })
+    return false when pair == "/*" or pair == "//"
+    at += 1
+  }
+  true
+}
+
 pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
   return ImportAttributes(cursor: state, text: "", start: 0, resolution: no_resolution()) when state.text != "with" and !(state.text == "assert" and !state.newline)
   return ImportAttributes(cursor: fail_token(state, "TS2880", "Import assertions have been replaced by import attributes. Use 'with' instead of 'assert'."), text: "", start: 0, resolution: no_resolution()) when state.text == "assert"
   let head = expect(state, "with")
   var s = expect_token(head, "{")
   var resolution = no_resolution()
+  var value_spans: List[model.Span] = []
   let entries = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
       guard s.kind == .Word or s.kind == .Quoted else { s = fail_token(s, "TS1478", "Identifier or string literal expected."); break }
       let key = s.text
       let key_name = unquoted_attribute(s)
-      s = expect_token(scanner.scan(s), ":")
+      let colon = scanner.scan(s)
+      s = expect_token(colon, ":")
       guard s.diagnostics.is_empty() else { break }
       guard s.kind == .Quoted else { s = reject(s, false); break }
       let value = s
+      value_spans += [model.Span(start: colon.end, end: value.start)]
       if !resolution.present and key_name == "resolution-mode" {
         resolution = ResolutionAttribute(present: true, value: unquoted_attribute(value), span: model.Span(start: value.start, end: value.end))
       }
@@ -6820,7 +6842,7 @@ pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
   let close = s
   s = expect_token(s, "}")
   let inside = close.source.text.byte_slice(head.start, close.end - head.start)
-  if s.diagnostics.is_empty() and ("\n" in inside or "\r" in inside or "/*" in inside or "//" in inside) { s = reject(head, false) }
+  if s.diagnostics.is_empty() and ("\n" in inside or "\r" in inside or !comment_free(close.source.text, head.start, close.end, value_spans)) { s = reject(head, false) }
   let text = if entries.is_empty() { " with {" + "}" } else { " with {" + " " + entries.join(", ") + " " + "}" }
   ImportAttributes(cursor: s, text:, start: state.start, resolution:)
 }
