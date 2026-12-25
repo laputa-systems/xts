@@ -357,9 +357,67 @@ pure resolve_entity(project: Project, file: model.Parsed, path: List[Str], bare:
   result
 }
 
+pure local_namespace_merged(file: model.Parsed, name: Str) -> Bool {
+  for stmt in file.statements {
+    if let .ModuleStatement(_, .NamespaceDeclaration(own, _, _)) = stmt.kind {
+      if own == name {
+        if let .ModuleStatement(_, inner) = stmt.kind { return !model.instantiated(inner) }
+      }
+    }
+  }
+  false
+}
+
+pure local_const_enum(file: model.Parsed, name: Str) -> Bool {
+  for stmt in file.statements {
+    if let .ModuleStatement(_, .EnumDeclaration(own, _, constant)) = stmt.kind {
+      return true when own == name and constant
+    }
+  }
+  false
+}
+
+pure exported_const_enum(project: Project, module: Str, name: Str, depth: Int) -> Bool {
+  return false when depth > depth_limit
+  guard let file = project.sources.get(module) else { return false }
+  return false unless file.diagnostics.is_empty()
+  for stmt in file.statements {
+    if let .ModuleStatement(exported, inner) = stmt.kind {
+      continue unless exported
+      if let .EnumDeclaration(own, _, constant) = inner {
+        return constant when own == name
+      }
+      continue
+    }
+    if stmt.kind == .LocalExport and stmt.name == name {
+      return true when local_const_enum(file, stmt.value)
+      for other in file.statements {
+        if other.name == stmt.value and (other.kind is .Import(_) or other.kind == .DefaultImport) {
+          let target = resolved(project, module, other.specifier)
+          return false when target == ""
+          let original = if other.kind == .DefaultImport { "default" } else if other.value != "" { other.value } else { other.name }
+          return true when exported_const_enum(project, target, original, depth + 1)
+        }
+      }
+    } else if stmt.kind == .Reexport and stmt.name == name {
+      let original = if stmt.value != "" { stmt.value } else { name }
+      let target = resolved(project, module, stmt.specifier)
+      if target != "" and exported_const_enum(project, target, original, depth + 1) { return true }
+    }
+  }
+  for stmt in file.statements {
+    if stmt.kind == .ExportAll and stmt.name == "" {
+      let target = resolved(project, module, stmt.specifier)
+      return true when target != "" and exported_const_enum(project, target, name, depth + 1)
+    }
+  }
+  false
+}
+
 pure local_meaning(project: Project, file: model.Parsed, local: Str, depth: Int) -> Meaning {
   return .Unknown when depth > depth_limit
   var found: Meaning = .Absent
+  let merged_namespace = local_namespace_merged(file, local)
   for stmt in file.statements {
     if stmt.kind is .ModuleStatement(_, .EntityImport(_, _)) and stmt.name == local {
       found = entity_meaning(file, stmt)
@@ -372,7 +430,9 @@ pure local_meaning(project: Project, file: model.Parsed, local: Str, depth: Int)
     } else if stmt.name == local and (stmt.kind is .Import(_) or stmt.kind == .DefaultImport) {
       let target = resolved(project, file.source.name, stmt.specifier)
       let original = if stmt.kind == .DefaultImport { "default" } else if stmt.value != "" { stmt.value } else { local }
-      found = meaning_rank(found, if target == "" { .Unknown } else { exported_meaning(project, target, original, depth + 1) })
+      var imported: Meaning = if target == "" { .Unknown } else { exported_meaning(project, target, original, depth + 1) }
+      if merged_namespace and target != "" and exported_const_enum(project, target, original, depth + 1) { imported = .Value }
+      found = meaning_rank(found, imported)
     } else if stmt.name == local and model.ambient_value(stmt.kind) {
       found = meaning_rank(found, .Value)
     } else if stmt.name == local and stmt.kind == .NamespaceImport {
@@ -621,6 +681,9 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
       } else if found == .Type or found == .Inlined {
         values[key] = false
       }
+      if imported and found == .Value and exported_const_enum(project, target, original, 0) {
+        values["inline alias " + stmt.name] = true
+      }
     }
   }
   let outside = collect {
@@ -650,6 +713,18 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
         values[key] = true
       } else if resolution.target == .OnlyType {
         values[key] = false
+      }
+    }
+  }
+  for stmt in file.statements {
+    if let .ModuleStatement(_, .NamespaceDeclaration(own, _, _)) = stmt.kind {
+      continue unless local_namespace_merged(file, own)
+      for alias in file.statements {
+        continue unless alias.name == own and (alias.kind is .Import(_) or alias.kind == .DefaultImport)
+        let target = resolved(project, file.source.name, alias.specifier)
+        continue when target == ""
+        let original = if alias.kind == .DefaultImport { "default" } else if alias.value != "" { alias.value } else { alias.name }
+        if exported_const_enum(project, target, original, 0) { values["kept specifier " + own] = true }
       }
     }
   }
