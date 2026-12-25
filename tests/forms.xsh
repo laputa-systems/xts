@@ -629,6 +629,8 @@ for row in [
   Form(source: "namespace M {\n  namespace N {\n    class C { }\n  }\n  import R = N;\n  export import X = R;\n}\n", code: "\"use strict\";\nvar M;\n(function(M) { let N; (function(N) { class C { } })(N || (N = {})); var R = N; M.X = R; })(M || (M = {}));"),
   Form(source: "const enum E { A = 1, B = \"w\" as string }\nexport const v = E.A;\nexport {};\n", code: "export const v = 1;"),
   Form(source: "const enum D { d = 10, e = 1 + f(), g = 2 }\nexport {};\n", code: "export {};"),
+  Form(source: "const v: Color = Color.Green;\nconst v2: ConstColor = ConstColor.Green;\nenum Color { Red, Green, Blue }\nconst enum ConstColor { Red, Green, Blue }\nexport {};\n", code: "const v = Color.Green;\nconst v2 = 1;\nvar Color;\n(function(Color) { Color[Color[\"Red\"] = 0] = \"Red\"; Color[Color[\"Green\"] = 1] = \"Green\"; Color[Color[\"Blue\"] = 2] = \"Blue\"; })(Color || (Color = {}));\nexport {};"),
+  Form(source: "const enum S { Type = \"Type\" }\nconst v = S.Type;\nexport {};\n", code: "const v = \"Type\";\nexport {};"),
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source

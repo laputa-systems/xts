@@ -40,6 +40,10 @@ pure folded_value(found: model.Folded) -> model.ValueExpression {
   .Scalar(.StringLiteral("\"" + (found.text ?? "") + "\""))
 }
 
+pure literal_text(found: model.Folded) -> Str {
+  if let number = found.number { f"{number}" } else { "\"" + (found.text ?? "") + "\"" }
+}
+
 pure settled_members(name: Str, members: List[model.EnumMember], scope: Scope) -> List[model.EnumMember]? {
   var inner = hidden(scope, [name, @[member.key for member in members]])
   for path in scope.known.keys() {
@@ -681,6 +685,24 @@ pure settled_body(body: model.ArrowBody, bound: List[Str], scope: Scope) -> mode
   }
 }
 
+pure folded_constant(stmt: model.Statement, scope: Scope) -> model.Statement? {
+  if let .Constant(call) = stmt.kind {
+    if let .Access(root, segments) = call.argument {
+      let path = [root, @[segment.name for segment in segments]].join(".")
+      if path in scope.known and [owner for owner in scope.inlined if path.starts_with(owner + ".")] != [] {
+        let found = scope.known[path]
+        var next = stmt
+        next.value = literal_text(found)
+        var changed = call
+        changed.argument = if found.number != null { model.NumericArgument } else { model.QuotedArgument }
+        next.kind = .Constant(changed)
+        return next
+      }
+    }
+  }
+  null
+}
+
 pure module_statement(stmt: model.Statement, scope: Scope, text: Str) -> model.Statement? {
   return stmt when idle(scope)
   var next = stmt
@@ -701,6 +723,8 @@ pure module_statement(stmt: model.Statement, scope: Scope, text: Str) -> model.S
     let bound = [parameter.name for parameter in implementation.parameters] + model.hoisted_vars(implementation.body.statements)
     changed.body = suite(implementation.body, hidden(scope, bound))
     next.kind = .Implementation(changed)
+  } else if let folded = folded_constant(stmt, scope) {
+    next = folded
   } else if !(model.ambient_declaration(stmt.kind) or stmt.kind is .TypeAlias(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .TypeOnly(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .GenericInterface(_)) or stmt.kind is .ImportEquals(_) {
     let written = text.byte_slice(stmt.span.start, stmt.span.end - stmt.span.start)
     return null when [path for path in scope.inlined if path + "." in written or path + "[" in written] != []
