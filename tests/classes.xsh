@@ -138,6 +138,9 @@ for row in [
   Rejection(source: "class A extends {}", code: "TS1097", column: 16),
   Rejection(source: "class A implements {}", code: "TS1097", column: 19),
   Rejection(source: "class A extends a ? B : C {}", code: "TS1005", column: 19),
+  Rejection(source: "class void {}", code: "TS1005", column: 7),
+  Rejection(source: "class function {}", code: "TS1005", column: 7),
+  Rejection(source: "export default class void {}", code: "TS1005", column: 22),
   Rejection(source: "class A { static override x = 1 }", code: "TS4112", column: 27),
   Rejection(source: "class A { static override m() {} }", code: "TS4112", column: 27),
 ] {

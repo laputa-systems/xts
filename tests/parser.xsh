@@ -1099,12 +1099,25 @@ for row in [
   MissingToken(source: "var v = { a b }", start: 12, message: "',' expected."),
   MissingToken(source: "var v = { a.b }", start: 11, message: "',' expected."),
   MissingToken(source: "var v = { a + }", start: 12, message: "',' expected."),
+  MissingToken(source: "import * n from './x';", start: 9, message: "'as' expected."),
+  MissingToken(source: "import { a b } from './x';", start: 11, message: "',' expected."),
+  MissingToken(source: "export { a b };", start: 11, message: "',' expected."),
 ] {
   let failed = parse(row.source)
   assert failed.statements.is_empty() and failed.diagnostics.len() == 1, row.source
   assert failed.diagnostics[0].code == "TS1005" and failed.diagnostics[0].message == row.message, row.source
   assert failed.diagnostics[0].span == model.Span(start: row.start, end: row.start + 1), row.source
 }
+let unclosed_block = parse("if (true) {")
+assert unclosed_block.statements.is_empty() and unclosed_block.diagnostics.len() == 1
+assert unclosed_block.diagnostics[0].code == "TS1005" and unclosed_block.diagnostics[0].message == "'}' expected."
+assert unclosed_block.diagnostics[0].span == model.Span(start: 11, end: 11)
+let missing_then = parse("if (x)")
+assert missing_then.diagnostics[0].category == .Unsupported
+let reserved_class_name = parse("class void {}")
+assert reserved_class_name.statements.is_empty() and reserved_class_name.diagnostics.len() == 1
+assert reserved_class_name.diagnostics[0].code == "TS1005" and reserved_class_name.diagnostics[0].message == "'{' expected."
+assert reserved_class_name.diagnostics[0].span == model.Span(start: 6, end: 10)
 let unclosed_object = parse("var v = { a")
 assert unclosed_object.statements.is_empty() and unclosed_object.diagnostics.len() == 1
 assert unclosed_object.diagnostics[0].code == "TS1005" and unclosed_object.diagnostics[0].message == "'}' expected."

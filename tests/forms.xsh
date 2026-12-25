@@ -835,6 +835,9 @@ for row in [
   Refusal(source: "const f = <yield>(x: yield) => x;\nexport {};\n", code: "TS1214", start: 11),
   Refusal(source: "import a, from './x';", code: "TS1005", start: 10),
   Refusal(source: "import a, b from './x';", code: "TS1005", start: 10),
+  Refusal(source: "import * n from './x';", code: "TS1005", start: 9),
+  Refusal(source: "import { a b } from './x';", code: "TS1005", start: 11),
+  Refusal(source: "export { a b };", code: "TS1005", start: 11),
   Refusal(source: "export default class A { } export default class B { }", code: "TS2528", start: 21),
   Refusal(source: "export function f() { let implements = 1; }", code: "TS1214", start: 26),
   Refusal(source: "export function f() { let interface = 1; }", code: "TS1214", start: 26),
@@ -1050,6 +1053,12 @@ for row in [
   Refusal(source: "var v = { a + }\nexport {};\n", code: "TS1005", start: 12),
   Refusal(source: "var v = { a satisfies x }\nexport {};\n", code: "TS1005", start: 12),
   Refusal(source: "var v = { a\nexport {};\n", code: "TS1005", start: 12),
+  Refusal(source: "class void {}\nexport {};\n", code: "TS1005", start: 6),
+  Refusal(source: "class function {}\nexport {};\n", code: "TS1005", start: 6),
+  Refusal(source: "export default class void {}\nexport {};\n", code: "TS1005", start: 21),
+  Refusal(source: "let x = class void {};\nexport {};\n", code: "TS1005", start: 14),
+  Refusal(source: "if (true) {", code: "TS1005", start: 11),
+  Refusal(source: "const f = <T>(x: T) => {;\nexport {};\n", code: "TS1005", start: 37),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

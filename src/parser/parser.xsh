@@ -3702,7 +3702,7 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
   var labelled = false
   var defaulted = false
   let statements: List[model.FunctionStatement] = collect {
-    while s.text != "}" and s.diagnostics.is_empty() {
+    while s.text != "}" and s.kind != .End and s.diagnostics.is_empty() {
       if switching {
         if s.kind == .Word and s.text == "case" {
           labelled = true
@@ -3765,6 +3765,7 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
       yield @parsed.statements
     }
   }
+  if s.kind == .End and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "'}' expected.") }
   Block(s, statements, multiline:)
 }
 
@@ -4644,6 +4645,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
     let named = s
     if name in strict_reserved {
       s = postpone(scanner.scan(s), named.start, named.end, "TS1213", f"Identifier expected. '{name}' is a reserved word in strict mode. Class definitions are automatically in strict mode.")
+    } else if !identifier(name) {
+      s = fail_token(named, "TS1005", "'{' expected.")
     } else {
       s = name_token(s)
       if !s.bound.is_empty() { s.bound += [name] }
@@ -6259,7 +6262,12 @@ pure parse_as(source: model.Source, script: Bool) -> model.Parsed {
             if s.text == "," { s = expect(s, ",") } else { more = false }
           }
           if more and !exporting and s.text == "*" {
-            s = expect(expect(s, "*"), "as")
+            s = expect(s, "*")
+            if s.kind == .Word and s.text != "as" and s.diagnostics.is_empty() {
+              s = fail_token(s, "TS1005", "'as' expected.")
+            } else {
+              s = expect(s, "as")
+            }
             let local = s.text
             s = name_token(s)
             bindings += [Specifier(name: local, original: "*", kind: if erased { .TypeOnly(.NamedImport) } else { .NamespaceImport })]
@@ -6312,7 +6320,7 @@ pure parse_as(source: model.Source, script: Bool) -> model.Parsed {
           }
           bindings += named
           trailing = more and trailing_comma(s)
-          if more { s = expect(s, "}") }
+          if more { s = if s.kind == .Word and s.text != "}" and s.diagnostics.is_empty() { fail_token(s, "TS1005", "',' expected.") } else { expect(s, "}") } }
         }
         if !exporting {
           s.async_context = await_none

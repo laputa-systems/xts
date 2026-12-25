@@ -13758,6 +13758,7 @@ pass	syntax	compiler/disallowUnerasableAssertion.ts#disallowUnerasableAssertion.
 pass	syntax	compiler/errorRecoveryInClassDeclaration.ts#errorRecoveryInClassDeclaration.ts
 pass	syntax	compiler/es6ClassTest9.ts#es6ClassTest9.ts
 pass	syntax	compiler/exponentiationWithErasedUnaryExpression.ts#invalid.ts
+pass	syntax	compiler/exportInFunction.ts#exportInFunction.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#base.d.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#boolean.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#number.ts
@@ -13782,6 +13783,7 @@ pass	syntax	compiler/malformedObjectDestructuringAssignmentClassFields.ts#malfor
 pass	syntax	compiler/malformedSuperDestructuringInDecoratedClassStaticBlock.ts#malformedSuperDestructuringInDecoratedClassStaticBlock.ts
 pass	syntax	compiler/manyCompilerErrorsInTheTwoFiles.ts#a.ts
 pass	syntax	compiler/missingArgument1.ts#missingArgument1.ts
+pass	syntax	compiler/missingCloseBrace.ts#missingCloseBrace.ts
 pass	syntax	compiler/missingCloseBraceInObjectLiteral.ts#missingCloseBraceInObjectLiteral.ts
 pass	syntax	compiler/missingCloseBracketInArray.ts#missingCloseBracketInArray.ts
 pass	syntax	compiler/missingCloseParenStatements.ts#missingCloseParenStatements.ts
@@ -13805,12 +13807,14 @@ pass	syntax	compiler/parse1.ts#parse1.ts
 pass	syntax	compiler/parseBigInt.ts#parseBigInt.ts
 pass	syntax	compiler/parseErrorDoubleCommaInCall.ts#parseErrorDoubleCommaInCall.ts
 pass	syntax	compiler/parseErrorInHeritageClause1.ts#parseErrorInHeritageClause1.ts
+pass	syntax	compiler/prettyContextNotDebugAssertion.ts#index.ts
 pass	syntax	compiler/reachabilityChecksNoCrash1.ts#reachabilityChecksNoCrash1.ts
 pass	syntax	compiler/restArgMissingName.ts#restArgMissingName.ts
 pass	syntax	compiler/restParamModifier.ts#restParamModifier.ts
 pass	syntax	compiler/shebang.ts#shebang.ts
 pass	syntax	compiler/shebangError.ts#shebangError.ts
 pass	syntax	compiler/slashBeforeVariableDeclaration1.ts#slashBeforeVariableDeclaration1.ts
+pass	syntax	compiler/sourceMapUnclosedBlock.ts#sourceMapUnclosedBlock.ts
 pass	syntax	compiler/staticModifierAlreadySeen.ts#staticModifierAlreadySeen.ts
 pass	syntax	compiler/staticsInAFunction.ts#staticsInAFunction.ts
 pass	syntax	compiler/superAccess2.ts#superAccess2.ts
@@ -13820,6 +13824,8 @@ pass	syntax	compiler/switchStatementsWithMultipleDefaults.ts#switchStatementsWit
 pass	syntax	compiler/taggedTemplatesWithIncompleteNoSubstitutionTemplate1.ts#taggedTemplatesWithIncompleteNoSubstitutionTemplate1.ts
 pass	syntax	compiler/taggedTemplatesWithIncompleteNoSubstitutionTemplate2.ts#taggedTemplatesWithIncompleteNoSubstitutionTemplate2.ts
 pass	syntax	compiler/templateLiteralEscapeSequence.ts#templateLiteralEscapeSequence.ts
+pass	syntax	compiler/unclosedExportClause01.ts#t4.ts
+pass	syntax	compiler/unclosedExportClause02.ts#t4.ts
 pass	syntax	compiler/unexpectedStatementBlockTerminator.ts#unexpectedStatementBlockTerminator.ts
 pass	syntax	compiler/unicodeEscapesInNames02.ts#astralAsSurrogatePair.ts
 pass	syntax	compiler/unicodeIdentifierName2.ts#unicodeIdentifierName2.ts
@@ -13850,6 +13856,7 @@ pass	syntax	conformance/classes/classDeclarations/classHeritageSpecification/cla
 pass	syntax	conformance/classes/classDeclarations/classHeritageSpecification/classExtendingPrimitive2.ts#classExtendingPrimitive2.ts
 pass	syntax	conformance/classes/classDeclarations/classHeritageSpecification/classExtendsEveryObjectType.ts#classExtendsEveryObjectType.ts
 pass	syntax	conformance/classes/classDeclarations/classHeritageSpecification/classExtendsEveryObjectType2.ts#classExtendsEveryObjectType2.ts
+pass	syntax	conformance/classes/classDeclarations/classWithPredefinedTypesAsNames2.ts#classWithPredefinedTypesAsNames2.ts
 pass	syntax	conformance/classes/classStaticBlock/classStaticBlock26.ts#classStaticBlock26.ts
 pass	syntax	conformance/classes/indexMemberDeclarations/privateIndexer2.ts#privateIndexer2.ts
 pass	syntax	conformance/classes/members/accessibility/privateInstanceMemberAccessibility.ts#privateInstanceMemberAccessibility.ts
@@ -13923,6 +13930,9 @@ pass	syntax	conformance/expressions/unaryOperators/deleteOperator/deleteOperator
 pass	syntax	conformance/expressions/unaryOperators/negateOperator/negateOperatorInvalidOperations.ts#negateOperatorInvalidOperations.ts
 pass	syntax	conformance/expressions/unaryOperators/typeofOperator/typeofOperatorInvalidOperations.ts#typeofOperatorInvalidOperations.ts
 pass	syntax	conformance/expressions/unaryOperators/voidOperator/voidOperatorInvalidOperations.ts#voidOperatorInvalidOperations.ts
+pass	syntax	conformance/externalModules/invalidSyntaxNamespaceImportWithCommonjs.ts#1.ts
+pass	syntax	conformance/externalModules/invalidSyntaxNamespaceImportWithSystem.ts#1.ts
+pass	syntax	conformance/externalModules/typeOnly/importSpecifiers1.ts#d.ts
 pass	syntax	conformance/importAssertion/importAssertion4.ts#importAssertion4.ts
 pass	syntax	conformance/importAttributes/importAttributes10.ts#b.ts
 pass	syntax	conformance/importAttributes/importAttributes4.ts#importAttributes4.ts
@@ -14144,6 +14154,7 @@ pass	syntax	conformance/types/members/objectTypeWithStringNamedNumericProperty.t
 pass	syntax	conformance/types/objectTypeLiteral/methodSignatures/objectTypesWithOptionalProperties2.ts#objectTypesWithOptionalProperties2.ts
 pass	syntax	conformance/types/objectTypeLiteral/objectTypeLiteralSyntax2.ts#objectTypeLiteralSyntax2.ts
 pass	syntax	conformance/types/objectTypeLiteral/propertySignatures/stringNamedPropertyDuplicates.ts#stringNamedPropertyDuplicates.ts
+pass	syntax	conformance/types/specifyingTypes/predefinedTypes/objectTypesWithPredefinedTypesAsName2.ts#objectTypesWithPredefinedTypesAsName2.ts
 pass	syntax	conformance/types/specifyingTypes/typeQueries/invalidTypeOfTarget.ts#invalidTypeOfTarget.ts
 reference-failure	emit	compiler/requireOfJsonFileWithComputedPropertyName.ts#file1.ts
 reference-failure	emit	compiler/requireOfJsonFileWithErrors.ts#file1.ts
@@ -17352,7 +17363,6 @@ unsupported	syntax	compiler/errorRecoveryWithDotFollowedByNamespaceKeyword.ts#er
 unsupported	syntax	compiler/es6ImportNamedImportIdentifiersParsing.ts#es6ImportNamedImportIdentifiersParsing.ts
 unsupported	syntax	compiler/es6ImportNamedImportParsingError.ts#es6ImportNamedImportParsingError_1.ts
 unsupported	syntax	compiler/es6ImportParseErrors.ts#es6ImportParseErrors.ts
-unsupported	syntax	compiler/exportInFunction.ts#exportInFunction.ts
 unsupported	syntax	compiler/expressionWithJSDocTypeArguments.ts#expressionWithJSDocTypeArguments.ts
 unsupported	syntax	compiler/extension.ts#extension.ts
 unsupported	syntax	compiler/externModule.ts#externModule.ts
@@ -17372,7 +17382,6 @@ unsupported	syntax	compiler/innerModExport2.ts#innerModExport2.ts
 unsupported	syntax	compiler/intTypeCheck.ts#intTypeCheck.ts
 unsupported	syntax	compiler/interfaceNaming1.ts#interfaceNaming1.ts
 unsupported	syntax	compiler/libMembers.ts#libMembers.ts
-unsupported	syntax	compiler/missingCloseBrace.ts#missingCloseBrace.ts
 unsupported	syntax	compiler/moduleKeywordRepeatError.ts#moduleKeywordRepeatError.ts
 unsupported	syntax	compiler/moduleProperty1.ts#moduleProperty1.ts
 unsupported	syntax	compiler/nestedUnaryExpressionHang.ts#nestedUnaryExpressionHang.ts
@@ -17389,10 +17398,8 @@ unsupported	syntax	compiler/parseInvalidNames.ts#parseInvalidNames.ts
 unsupported	syntax	compiler/parseUnmatchedTypeAssertion.ts#parseUnmatchedTypeAssertion.ts
 unsupported	syntax	compiler/parserPrivateIdentifierInArrayAssignment.ts#parserPrivateIdentifierInArrayAssignment.ts
 unsupported	syntax	compiler/parserUnparsedTokenCrash2.ts#parserUnparsedTokenCrash2.ts
-unsupported	syntax	compiler/prettyContextNotDebugAssertion.ts#index.ts
 unsupported	syntax	compiler/reservedWords2.ts#reservedWords2.ts
 unsupported	syntax	compiler/reservedWords3.ts#reservedWords3.ts
-unsupported	syntax	compiler/sourceMapUnclosedBlock.ts#sourceMapUnclosedBlock.ts
 unsupported	syntax	compiler/staticClassProps.ts#staticClassProps.ts
 unsupported	syntax	compiler/staticsInConstructorBodies.ts#staticsInConstructorBodies.ts
 unsupported	syntax	compiler/taggedTemplatesWithIncompleteTemplateExpressions1.ts#taggedTemplatesWithIncompleteTemplateExpressions1.ts
@@ -17406,11 +17413,9 @@ unsupported	syntax	compiler/typeAliasDeclareKeywordNewlines.ts#typeAliasDeclareK
 unsupported	syntax	compiler/uncaughtCompilerError2.ts#uncaughtCompilerError2.ts
 unsupported	syntax	compiler/unclosedExportClause01.ts#t2.ts
 unsupported	syntax	compiler/unclosedExportClause01.ts#t3.ts
-unsupported	syntax	compiler/unclosedExportClause01.ts#t4.ts
 unsupported	syntax	compiler/unclosedExportClause01.ts#t5.ts
 unsupported	syntax	compiler/unclosedExportClause02.ts#t2.ts
 unsupported	syntax	compiler/unclosedExportClause02.ts#t3.ts
-unsupported	syntax	compiler/unclosedExportClause02.ts#t4.ts
 unsupported	syntax	compiler/unclosedExportClause02.ts#t5.ts
 unsupported	syntax	compiler/unicodeSpellingSuggestions.ts#unicodeSpellingSuggestions.ts
 unsupported	syntax	compiler/unparenthesizedConstructorTypeInUnionOrIntersection.ts#unparenthesizedConstructorTypeInUnionOrIntersection.ts
@@ -17422,7 +17427,6 @@ unsupported	syntax	conformance/async/es5/asyncArrowFunction/asyncArrowFunction9_
 unsupported	syntax	conformance/async/es5/functionDeclarations/asyncFunctionDeclaration10_es5.ts#asyncFunctionDeclaration10_es5.ts
 unsupported	syntax	conformance/async/es6/asyncArrowFunction/asyncArrowFunction9_es6.ts#asyncArrowFunction9_es6.ts
 unsupported	syntax	conformance/async/es6/functionDeclarations/asyncFunctionDeclaration10_es6.ts#asyncFunctionDeclaration10_es6.ts
-unsupported	syntax	conformance/classes/classDeclarations/classWithPredefinedTypesAsNames2.ts#classWithPredefinedTypesAsNames2.ts
 unsupported	syntax	conformance/classes/classStaticBlock/classStaticBlock6.ts#classStaticBlock6.ts
 unsupported	syntax	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperCallsInNonConstructorMembers.ts#derivedClassSuperCallsInNonConstructorMembers.ts
 unsupported	syntax	conformance/classes/members/privateNames/privateNameHashCharName.ts#privateNameHashCharName.ts
@@ -17472,11 +17476,8 @@ unsupported	syntax	conformance/expressions/unaryOperators/incrementOperator/incr
 unsupported	syntax	conformance/expressions/unaryOperators/logicalNotOperator/logicalNotOperatorInvalidOperations.ts#logicalNotOperatorInvalidOperations.ts
 unsupported	syntax	conformance/expressions/unaryOperators/plusOperator/plusOperatorInvalidOperations.ts#plusOperatorInvalidOperations.ts
 unsupported	syntax	conformance/externalModules/exportAssignNonIdentifier.ts#foo6.ts
-unsupported	syntax	conformance/externalModules/invalidSyntaxNamespaceImportWithCommonjs.ts#1.ts
-unsupported	syntax	conformance/externalModules/invalidSyntaxNamespaceImportWithSystem.ts#1.ts
 unsupported	syntax	conformance/externalModules/topLevelAwaitErrors.1.ts#topLevelAwaitErrors.1.ts
 unsupported	syntax	conformance/externalModules/typeOnly/exportDeclaration_missingBraces.ts#exportDeclaration_missingBraces.ts
-unsupported	syntax	conformance/externalModules/typeOnly/importSpecifiers1.ts#d.ts
 unsupported	syntax	conformance/externalModules/typeOnly/importSpecifiers1.ts#f.ts
 unsupported	syntax	conformance/externalModules/umd-errors.ts#err3.d.ts
 unsupported	syntax	conformance/importDefer/exportDeferInvalid.ts#b.ts
@@ -17563,7 +17564,6 @@ unsupported	syntax	conformance/statements/VariableStatements/usingDeclarations/u
 unsupported	syntax	conformance/statements/throwStatements/invalidThrowStatement.ts#invalidThrowStatement.ts
 unsupported	syntax	conformance/types/objectTypeLiteral/callSignatures/callSignaturesWithParameterInitializers2.ts#callSignaturesWithParameterInitializers2.ts
 unsupported	syntax	conformance/types/objectTypeLiteral/propertySignatures/numericNamedPropertyDuplicates.ts#numericNamedPropertyDuplicates.ts
-unsupported	syntax	conformance/types/specifyingTypes/predefinedTypes/objectTypesWithPredefinedTypesAsName2.ts#objectTypesWithPredefinedTypesAsName2.ts
 unsupported	syntax	conformance/types/spread/objectSpreadNegativeParse.ts#objectSpreadNegativeParse.ts
 unsupported	syntax	conformance/types/thisType/thisTypeInFunctionsNegative.ts#thisTypeInFunctionsNegative.ts
 unsupported	syntax	conformance/types/typeAliases/reservedNamesInAliases.ts#reservedNamesInAliases.ts
