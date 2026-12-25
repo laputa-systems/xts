@@ -1244,6 +1244,20 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A sequence expression in a computed property name is printed in parentheses, as tsc prints it after reporting TS1171.
+for row in [
+  ModifierForm(source: "var x = { [0, 1]: {} };\nexport {};\n", printed: "var x = { [(0, 1)]: {} };\nexport {};", error: "TS1171"),
+  ModifierForm(source: "class C { [(0, 1)] = 1; }\nexport {};\n", printed: "class C { [(0, 1)] = 1; }\nexport {};", error: "TS1166"),
+  ModifierForm(source: "const { [(0, 1)]: x } = o;\nexport {};\n", printed: "const { [(0, 1)]: x } = o;\nexport {};", error: ""),
+  ModifierForm(source: "var x = { [(0, 1)]: {} };\nexport {};\n", printed: "var x = { [(0, 1)]: {} };\nexport {};", error: ""),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  let code = if parsed.checks.is_empty() { "" } else { parsed.checks[0].code }
+  assert code == row.error and parsed.checks.len() <= 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## An instantiated namespace misplaced in a block is lowered like a top-level one, while an empty or type-only one is erased.
 for row in [
   ModifierForm(source: "function f() { namespace N { export const x = 1; } }\nexport {};\n", printed: "function f() { let N; (function (N) { N.x = 1; })(N || (N = {})); }\nexport {};", error: "TS1235"),
