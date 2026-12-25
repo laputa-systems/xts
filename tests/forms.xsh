@@ -1170,6 +1170,9 @@ for row in [
   Refusal(source: "var void;\nexport {};\n", code: "TS1389", start: 4),
   Refusal(source: "enum E { @dec A }\nexport {};\n", code: "TS1132", start: 9),
   Refusal(source: "enum E { , }\nexport {};\n", code: "TS1132", start: 9),
+  Refusal(source: "new <T>Foo()\nexport {};\n", code: "TS1109", start: 4),
+  Refusal(source: "var x = <<T>(x: T) => T>f;\nexport {};\n", code: "TS1109", start: 8),
+  Refusal(source: "var x = <= 1;\nexport {};\n", code: "TS1109", start: 8),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

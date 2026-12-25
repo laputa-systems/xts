@@ -3258,6 +3258,7 @@ pure missing_expression(state: scanner.Cursor, minimum: Int) -> Bool {
     "}" => true
     ">" => before != 61
     "|" => true
+    "<" => operator_text(state) in ["<=", "<<", "<<="]
     else => false
   }
 }
@@ -3782,7 +3783,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
   } else if s.text == "new" {
     s = expect(s, "new")
-    if s.text in ["+", "-", "~", "!", "typeof", "void", "delete", "++", "--"] { s = fail_token(s, "TS1109", "Expression expected.") }
+    if s.text in ["+", "-", "~", "!", "typeof", "void", "delete", "++", "--"] or operator_text(s).starts_with("<") { s = fail_token(s, "TS1109", "Expression expected.") }
     if s.text in ["await", "yield"] { s = reject(s, false) }
     let head = s
     let target = expression(s, minimum: unary_precedence, depth: depth + 1, callee: true)
