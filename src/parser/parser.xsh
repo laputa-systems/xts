@@ -5077,7 +5077,7 @@ pure function_block(state: scanner.Cursor, depth: Int, catching: List[Str] = [],
       let start = s.start
       let using = using_follows(s)
       let using_at = s
-      let parsed = function_statement(s, depth)
+      let parsed = function_statement(s, depth, list_element: true)
       s = parsed.cursor
       if switching and using {
         let word = if using_at.text == "await" { "await using" } else { "using" }
@@ -5952,8 +5952,16 @@ pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> Misplaced? {
   Misplaced(parsed.cursor, written)
 }
 
-pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> Block {
+pure statement_compound_error(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Punctuation and state.diagnostics.is_empty()
+  operator_text(state) in ["*=", "**=", "%=", "+=", "-=", "&=", "|=", "^=", "<<=", "&&=", "||=", "??="]
+}
+
+pure function_statement(state: scanner.Cursor, depth: Int, exported = false, list_element = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
+  if list_element and statement_compound_error(state) {
+    return Block(fail_token(state, "TS1128", "Declaration or statement expected."), [])
+  }
   var s = state
   return if_statement(s, depth) when s.text == "if"
   if s.kind == .Word and identifier(s.text) and scanner.next_byte(s) == 58 { return labeled_statement(s, depth) }
@@ -7143,7 +7151,7 @@ pure namespace_member(state: scanner.Cursor, depth: Int, exported: Bool) -> Bloc
   if state.kind == .Word and state.text == "declare" and next.kind == .Word and !next.newline {
     return ambient_declaration(next, depth + 1) when declaration_ahead(next)
   }
-  let parsed = function_statement(state, depth + 1, exported:)
+  let parsed = function_statement(state, depth + 1, exported:, list_element: true)
   for statement in parsed.statements {
     if exported and !(statement is .Declaration(_, _) or statement is .LocalFunction(_) or statement is .LocalClass(_, _) or statement is .OverloadSignature(_) or statement is .EnumDeclaration(_, _, _) or statement is .LocalInterface(_, _) or statement is .LocalType(_, _)) {
       return Block(reject(state, false), [])
@@ -7791,7 +7799,7 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
   let head = s
   var top = s
   top.module_level = true
-  let parsed = function_statement(top, 0, exported: exporting)
+  let parsed = function_statement(top, 0, exported: exporting, list_element: true)
   s = parsed.cursor
   s.module_level = false
   return ModuleParsed(cursor: s, statements: []) unless s.diagnostics.is_empty()
@@ -8765,6 +8773,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         }
       } else if !exporting and s.kind == .Word and s.text == "abstract" and abstract_statement_error(s) {
         s = fail_token(s, "TS1434", "Unexpected keyword or identifier.")
+      } else if statement_compound_error(s) {
+        s = fail_token(s, "TS1128", "Declaration or statement expected.")
       } else if s.text in ["}", ")", "."] {
         s = fail_token(s, "TS1128", "Declaration or statement expected.")
       } else if s.text == "=" {

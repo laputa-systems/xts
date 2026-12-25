@@ -1498,6 +1498,15 @@ assert lone_hash_type_index.statements.is_empty() and lone_hash_type_index.diagn
 assert lone_hash_type_index.diagnostics[0].code == "TS1127" and lone_hash_type_index.diagnostics[0].span == model.Span(start: 11, end: 12)
 let quoted_hash_type_index = parse("type X = C[\"#a\"];\nexport {};\n")
 assert quoted_hash_type_index.diagnostics.is_empty() and !quoted_hash_type_index.statements.is_empty()
+let compound_after_block = parse("{ a: 0 } *= value;\nexport {};\n")
+assert compound_after_block.statements.is_empty() and compound_after_block.diagnostics.len() == 1
+assert compound_after_block.diagnostics[0].code == "TS1128" and compound_after_block.diagnostics[0].message == "Declaration or statement expected."
+assert compound_after_block.diagnostics[0].span == model.Span(start: 9, end: 10)
+let compound_in_branch = parse("if (1) *= 1;\nexport {};\n")
+assert compound_in_branch.statements.is_empty() and compound_in_branch.diagnostics.len() == 1
+assert compound_in_branch.diagnostics[0].category == .Unsupported
+let plus_after_block = parse("{ a: 0 } + value;\nexport {};\n")
+assert plus_after_block.diagnostics.is_empty() and !plus_after_block.statements.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
