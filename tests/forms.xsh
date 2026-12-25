@@ -1598,4 +1598,29 @@ for row in [
   assert parsed.diagnostics.is_empty(), row
 }
 
+## A bare reference to a zero-parameter function defers TS1329 at the '@'; calls and other arities stay quiet.
+for row in [
+  Form(source: "declare function dec(): any;\nclass C {\n  @dec prop;\n}\n", code: "@"),
+  Form(source: "declare function dec(): any;\nclass C {\n  @dec [\"method\"]() {}\n}\n", code: "@"),
+  Form(source: "declare function noArgs(): any;\n@noArgs\nclass A {}\n", code: "@"),
+] {
+  let source = row.source
+  let index = source.find("@") ?? 0
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1329", source
+  assert parsed.checks[0].span.start == index, source
+}
+
+for source in [
+  "declare function dec(): any;\nclass C {\n  @dec() prop;\n}\n",
+  "declare function dec(x: any): any;\nclass C {\n  @dec prop;\n}\n",
+  "declare function dec(...x: any[]): any;\nclass C {\n  @dec prop;\n}\n",
+  "class C {\n  @dec prop;\n}\n",
+  "class C {\n  @dec prop;\n}\ndeclare function dec(): any;\n",
+  "declare function Input(bindingPropertyName?: string): any;\nclass C {\n  @Input foo: string;\n}\n",
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
 print "form tests passed"

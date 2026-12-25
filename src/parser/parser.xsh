@@ -5433,9 +5433,16 @@ pure decorator_list(state: scanner.Cursor, depth: Int) -> Decorated {
   var s = state
   let decorators = collect {
     while s.text == "@" and s.diagnostics.is_empty() {
+      let site = s
       let at = expect(s, "@")
       let parsed = expression(at, minimum: decorator_precedence, depth: depth + 1)
-      s = if decorator_expression(parsed.value) { parsed.cursor } else { postpone(parsed.cursor, at.start, at.end, "TS1497", "Expression must be enclosed in parentheses to be used as a decorator.") }
+      var next = if decorator_expression(parsed.value) { parsed.cursor } else { postpone(parsed.cursor, at.start, at.end, "TS1497", "Expression must be enclosed in parentheses to be used as a decorator.") }
+      if let .ReadName(name) = parsed.value {
+        if name in s.zero_functions {
+          next = postpone(next, site.start, site.end, "TS1329", f"'{name}' accepts too few arguments to be used as a decorator here. Did you mean to call it first and write '@{name}()'?")
+        }
+      }
+      s = next
       yield parsed.value
     }
   }
@@ -5682,12 +5689,14 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
     let function = function_value(s, .DeclarationForm, name, depth + 1, bodiless: true, asynchronous:, generator:)
     if !function.bodiless {
       var after = function.cursor
+      if name != "" and function.value.parameters.is_empty() and name not in after.zero_functions { after.zero_functions += [name] }
       if void_annotation(function.value.result) or (function.value.result == null and empty_body(function.value.body)) {
         after = note_void_callable(after, name)
       }
       return Block(after, [.LocalFunction(function.value)])
     }
     s = function.cursor
+    if name != "" and function.value.parameters.is_empty() and name not in s.zero_functions { s.zero_functions += [name] }
     if generator { s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.") }
     if s.text == ";" { s = expect(s, ";") } else if !s.newline and s.text != "}" and s.kind != .End { s = fail_token(s, "TS1005", "'{' expected.") }
     if function.value.result == null { s = implicit_result(s, named.start, named.end) }
@@ -6845,6 +6854,9 @@ pure ambient_function(state: scanner.Cursor, depth: Int, named = true) -> Block 
     }
     s = declaration_end(s)
   }
+  if !anonymous and site.text != "" and signature.signature.parameters.is_empty() and site.text not in s.zero_functions {
+    s.zero_functions += [site.text]
+  }
   Block(s, [.Erased(if anonymous { [] } else { [site.text] }, .Function)])
 }
 
@@ -7773,6 +7785,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           let parsed = function_signature(name_token(s), exporting)
           kind = .Declare(parsed.signature)
           s = parsed.cursor
+          if name != "" and parsed.signature.parameters.is_empty() and name not in s.zero_functions { s.zero_functions += [name] }
         } else {
           s = reject(s, false)
         }
