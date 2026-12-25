@@ -6723,7 +6723,7 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
     return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "="
   }
   return after.text in ["(", "."] or import_equals_ahead(s) when s.text == "import"
-  return false when s.text in ["class", "interface", "declare", "abstract"]
+  return false when s.text in ["class", "interface", "abstract"]
   return false when s.text in ["namespace", "module"] and after.kind == .Quoted and !after.newline
   return false when s.text == "type" and after.kind == .Word
   s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--", "/", ";", "<", "#"]
@@ -7102,7 +7102,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       let declared_type = if s.text == "declare" { scanner.scan(s) } else { s }
       if s.text == "declare" and !declared_type.newline and (declared_type.text == "interface" or (declared_type.text == "type" and scanner.scan(declared_type).kind == .Word)) { s = expect(s, "declare") }
       let ambient_variable = exporting and ambient_source(source.name) and s.text in ["const", "let", "var"]
-      if (s.text == "declare" and !scanner.scan(s).newline) or ambient_variable {
+      let declare_next = scanner.scan(s)
+      if (s.text == "declare" and !declare_next.newline and (declaration_ahead(declare_next) or declare_next.text in ["export", "using"])) or ambient_variable {
         if ! ambient_variable { s = expect(s, "declare") }
         if s.text in ["const", "let", "var"] {
           var binding = model.Const

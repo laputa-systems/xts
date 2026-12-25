@@ -537,12 +537,13 @@ for row in [
 }
 
 ## `declare` before a line break is an identifier, so the declaration after it is not erased.
-for source in [
-  "let declare = 1;\ndeclare\ninterface X {}\nexport { declare };",
-  "let declare = 1;\ndeclare\nconst x = 1;\nexport { declare };",
-  "declare\nfunction f() {}\nexport {};",
+for row in [
+  Printed(source: "let declare = 1;\ndeclare\ninterface X {}\nexport { declare };", code: "let declare = 1;\ndeclare;\nexport { declare };"),
+  Printed(source: "let declare = 1;\ndeclare\nconst x = 1;\nexport { declare };", code: "let declare = 1;\ndeclare;\nconst x = 1;\nexport { declare };"),
+  Printed(source: "declare\nfunction f() {}\nexport {};", code: "declare;\nfunction f() { }\nexport {};"),
 ] {
-  assert first_error(source).category == .Unsupported, source
+  assert parse(row.source).diagnostics.is_empty(), row.source
+  assert emitted(row.source) == row.code, row.source
 }
 
 ## A loose signature with an unannotated binding pattern or capitalized name erases with TS7006.
