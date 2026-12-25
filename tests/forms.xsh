@@ -1006,6 +1006,17 @@ for row in [
   Refusal(source: "var x = \\u0074rue;\nexport {};\n", code: "TS1260", start: 8),
   Refusal(source: "function f(){ \\u0072eturn; }\nexport {};\n", code: "TS1260", start: 14),
   Refusal(source: "\\u006eamespace N {}\nexport {};\n", code: "TS1260", start: 0),
+  Refusal(source: "in x;\nexport {};\n", code: "TS1109", start: 0),
+  Refusal(source: "x\n\\u0069n;\nexport {};\n", code: "TS1109", start: 2),
+  Refusal(source: "x\n\\u{69}nstanceof y;\nexport {};\n", code: "TS1109", start: 2),
+  Refusal(source: "foo(in);\nexport {};\n", code: "TS1109", start: 4),
+  Refusal(source: "var v = catch;\nexport {};\n", code: "TS1109", start: 8),
+  Refusal(source: "foo(return);\nexport {};\n", code: "TS1135", start: 4),
+  Refusal(source: "const f = x => var y;\nexport {};\n", code: "TS1005", start: 15),
+  Refusal(source: "const f = x => export const y = 1;\nexport {};\n", code: "TS1005", start: 15),
+  Refusal(source: "const f = x => export x = 1;\nexport {};\n", code: "TS1109", start: 15),
+  Refusal(source: "catch (x) {}\nexport {};\n", code: "TS1005", start: 0),
+  Refusal(source: "finally {}\nexport {};\n", code: "TS1005", start: 0),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

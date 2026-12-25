@@ -175,6 +175,29 @@ pure top_level_await(state: scanner.Cursor) -> Int {
   if state.script { await_script } else { await_module }
 }
 
+pure reserved_expression_start(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.text in reserved_words
+  if state.text in ["class", "delete", "false", "function", "in", "instanceof", "new", "null", "super", "this", "true", "typeof", "void"] { return true }
+  state.text == "import" and scanner.scan(state).text in ["(", ".", "<"]
+}
+
+pure arrow_statement_word(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word
+  if state.text in ["var", "enum", "if", "do", "while", "for", "continue", "break", "return", "with", "switch", "throw", "try", "debugger", "catch", "finally", "const"] { return true }
+  return false if reserved_expression_start(state)
+  if state.text == "export" {
+    let next = scanner.scan(state)
+    return true when next.text in ["{", "*", "=", "default", "as", "@", "var", "let", "const", "function", "class", "enum"]
+    return true when next.text == "type" and (scanner.scan(next).text in ["{", "*"] or (scanner.scan(next).kind == .Word and !scanner.scan(next).newline))
+    return declaration_ahead(next)
+  }
+  if state.text == "import" {
+    let next = scanner.scan(state)
+    return next.kind in [scanner.Word, scanner.Quoted] or next.text in ["*", "{"]
+  }
+  false
+}
+
 pure reserved_use(state: scanner.Cursor, token: scanner.Cursor) -> scanner.Cursor {
   let text = token.text
   if text in strict_reserved {
@@ -2149,6 +2172,9 @@ pure arrow_body(state: scanner.Cursor, depth: Int, parameters: List[Str] = []) -
   s = expect(s, "=")
   if s.start != s.previous_end { s = reject(s, false) }
   s = expect(s, ">")
+  if arrow_statement_word(s) {
+    return ParsedArrowBody(fail_token(s, "TS1005", "'{' expected."), .Concise(.ReadName("")))
+  }
   if s.text == "{" {
     var inside = s
     inside.module_level = false
@@ -2864,6 +2890,10 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
         s = fail_token(s, "TS1135", "Argument expression expected.")
         break
       }
+      if s.kind == .Word and s.text in reserved_words and !reserved_expression_start(s) {
+        s = fail_token(s, "TS1135", "Argument expression expected.")
+        break
+      }
       spread_last = s.text == "."
       let argument = if spread_last { spread_operand(s, depth, "TS1135", "Argument expression expected.") } else { expression(s, depth:) }
       yield argument.value
@@ -3331,7 +3361,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = scanner.scan(s)
     }
   } else {
-    if s.text == "." { s = fail_token(s, "TS1109", "Expression expected.") }
+    if s.text == "." or (s.kind == .Word and s.text in reserved_words) { s = fail_token(s, "TS1109", "Expression expected.") }
     s = name_token(s)
   }
   var level = depth
@@ -4265,6 +4295,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
   if s.kind == .Word {
     let misplaced = misplaced_declaration(s, depth)
     return Block(misplaced, [.EmptyStatement]) when misplaced != null
+    return Block(fail_token(s, "TS1005", "'try' expected."), []) when s.text == "catch" or s.text == "finally"
     return while_statement(s, depth) when s.text == "while"
     return do_statement(s, depth) when s.text == "do"
     return for_statement(s, depth) when s.text == "for"

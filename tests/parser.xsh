@@ -1069,4 +1069,20 @@ for escaped_name in [
 let escaped_keyword = parse("\\u0061wait 12;")
 assert escaped_keyword.diagnostics.len() == 1 and escaped_keyword.diagnostics[0].code == "TS1260"
 assert escaped_keyword.diagnostics[0].span == model.Span(start: 0, end: 10)
+for reserved_word_expression in ["const f = x => typeof x;", "const f = x => class {};", "const f = x => import(\"./m\");", "const f = x => delete x.y;", "foo(x in y);", "x instanceof y;", "const f = x => this;", "const f = x => new X();"] {
+  let accepted = parse(reserved_word_expression)
+  assert accepted.diagnostics.is_empty(), reserved_word_expression
+}
+let arrow_missing_brace = parse("const f = x => var y;")
+assert arrow_missing_brace.diagnostics.len() == 1 and arrow_missing_brace.diagnostics[0].code == "TS1005"
+assert arrow_missing_brace.diagnostics[0].span == model.Span(start: 15, end: 18)
+let argument_word = parse("foo(return);")
+assert argument_word.diagnostics.len() == 1 and argument_word.diagnostics[0].code == "TS1135"
+assert argument_word.diagnostics[0].span == model.Span(start: 4, end: 10)
+let reserved_in = parse("in x;")
+assert reserved_in.diagnostics.len() == 1 and reserved_in.diagnostics[0].code == "TS1109"
+assert reserved_in.diagnostics[0].span == model.Span(start: 0, end: 2)
+let escaped_in = parse("x\n\\u0069n;")
+assert escaped_in.diagnostics.len() == 1 and escaped_in.diagnostics[0].code == "TS1109"
+assert escaped_in.diagnostics[0].span == model.Span(start: 2, end: 9)
 print "parser tests passed"
