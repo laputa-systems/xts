@@ -5213,11 +5213,11 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
       } else if role == .Import {
         clash = name in imports or local
       } else if role == .Function {
-        clash = name in values or name in lexical or name in vars
+        clash = name in values or name in lexical
       } else if role == .Lexical {
         clash = name in values or name in lexical or name in functions
       } else if role == .Var {
-        clash = name in values or name in lexical or name in functions or name in (if declared.exported { local_vars } else { exported_vars })
+        clash = name in values or name in (if declared.exported { local_vars } else { exported_vars })
       }
       return Conflict(span: stmt.span, name:) when clash and !repeated and (watching or name in watched)
       watched = if watching { watched.add(name) } else { watched }
