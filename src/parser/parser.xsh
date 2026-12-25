@@ -5437,7 +5437,7 @@ pure module_element_modifier(state: scanner.Cursor) -> scanner.Cursor? {
   return null unless state.kind == .Word and state.text in ["public", "private", "protected", "static"]
   let next = scanner.scan(state)
   return null when next.newline or next.kind != .Word
-  return null unless next.text in ["class", "interface", "namespace", "module", "enum", "function", "abstract", "declare", "const", "let", "var", "type"]
+  return null unless next.text in ["class", "interface", "namespace", "module", "enum", "function", "abstract", "declare", "const", "let", "var", "type", "import"]
   scanner.scan(postpone(state, state.start, state.end, "TS1044", f"'{state.text}' modifier cannot appear on a module or namespace element."))
 }
 
@@ -5459,6 +5459,10 @@ pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> Misplaced? {
     return null when next.text in ["(", "."]
     let entry = if import_equals_ahead(state) { entity_import(state, false).cursor } else { ambient_clause(state, depth + 1, .Quoted) }
     return Misplaced(postpone(entry, state.start, entry.previous_end, "TS1232", "An import declaration can only be used at the top level of a namespace or module."), [])
+  }
+  if state.block_depth > 0 and state.text == "declare" and next.kind == .Word and !next.newline and next.text == "export" {
+    let marked = scanner.scan(postpone(state, state.start, state.end, "TS1184", "Modifiers cannot appear here."))
+    return misplaced_declaration(marked, depth)
   }
   if state.text == "export" and clause_ahead(state, next, true) {
     let entry = ambient_clause(state, depth + 1, .Quoted)
@@ -6783,7 +6787,9 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
       continue
     }
     var item = head
-    if item.kind == .Word and item.text == "declare" and declaration_ahead(scanner.scan(item)) and !scanner.scan(item).newline {
+    if item.kind == .Word and item.text == "declare" and scanner.scan(item).kind == .Word and !scanner.scan(item).newline and scanner.scan(item).text == "export" {
+      item = scanner.scan(scanner.scan(postpone(item, item.start, item.end, "TS1038", "A 'declare' modifier cannot be used in an already ambient context.")))
+    } else if item.kind == .Word and item.text == "declare" and declaration_ahead(scanner.scan(item)) and !scanner.scan(item).newline {
       item = scanner.scan(postpone(item, item.start, item.end, "TS1038", "A 'declare' modifier cannot be used in an already ambient context."))
     }
     if item.text == "global" and declaration_ahead(item) and space == .Quoted {
@@ -7141,7 +7147,7 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   return declaration_ahead(s) when ambient_source(state.source.name)
   if s.start != state.start {
     return after.text not in ["class", "abstract", "interface"] when s.text == "default"
-    return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "="
+    return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "=" or (s.text == "export" and scanner.scan(s).text == "=")
   }
   return after.text in ["(", "."] or import_equals_ahead(s) when s.text == "import"
   return false when s.text in ["class", "interface", "abstract"]
@@ -7169,6 +7175,9 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
   var s = state
   let exporting = s.text == "export"
   if exporting { s = expect(s, "export") }
+  if exporting and s.text == "export" and scanner.scan(s).text == "=" {
+    s = scanner.scan(postpone(s, start, start + 6, "TS1120", "An export assignment cannot have modifiers."))
+  }
   let upcoming = scanner.scan(s)
   if exporting and s.text == "default" {
     let head = expect(s, "default")
@@ -7484,6 +7493,19 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       if exporting and s.kind == .Word and s.text == "export" and scanner.scan(s).text != "=" {
         s = scanner.scan(postpone(s, s.start, s.end, "TS1030", "'export' modifier already seen."))
       }
+      if exporting and s.kind == .Word and s.text in ["public", "private", "protected", "static"] {
+        if let after = module_element_modifier(s) {
+          s = after
+          if import_equals_ahead(s) {
+            let parsed = module_statement(s)
+            s = parsed.cursor
+            break unless s.diagnostics.is_empty()
+            statements += parsed.statements
+            for item in parsed.statements { s = remember_values(s, item) }
+            continue
+          }
+        }
+      }
       if exporting and s.text == "import" and !import_equals_ahead(s) and scanner.scan(s).text not in ["(", "."] {
         s = postpone(s, start, start + 6, "TS1191", "An import declaration cannot have modifiers.")
         exporting = false
@@ -7497,6 +7519,23 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         if modified { s = postpone(s, start, span.end, "TS1184", "Modifiers cannot appear here.") }
         statements += [model.Statement(kind: .NamespaceExport, span:, name: parsed.name, annotation: "", value: "", specifier: "")]
         continue
+      }
+      if s.text == "declare" and !scanner.scan(s).newline and scanner.scan(s).text == "export" {
+        let keyword = scanner.scan(s)
+        let target = scanner.scan(keyword)
+        if target.text == "=" or import_equals_ahead(target) {
+          s = if target.text == "=" {
+            postpone(expect(s, "declare"), start, keyword.start, "TS1120", "An export assignment cannot have modifiers.")
+          } else {
+            postpone(expect(s, "declare"), keyword.start, keyword.end, "TS1029", "'export' modifier must precede 'declare' modifier.")
+          }
+          let parsed = module_statement(s)
+          s = parsed.cursor
+          break unless s.diagnostics.is_empty()
+          statements += parsed.statements
+          for item in parsed.statements { s = remember_values(s, item) }
+          continue
+        }
       }
       let late = if exporting and s.text == "default" and scanner.scan(s).text == "@" { scanner.scan(s) } else { s }
       if exporting and late.text == "@" {
