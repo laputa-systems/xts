@@ -451,11 +451,7 @@ for source in [
   "[a = { b = 1 }] = o;\nexport {};\n",
   "({ m() { } } = o);\nexport {};\n",
   "[eval] = o;\nexport {};\n",
-  "enum E { A = 1.5 }\nexport {};\n",
-  "enum E { A = 1 / 2 }\nexport {};\n",
   "let { [a, b]: x } = o;\nexport {};\n",
-  "enum E { A = 9007199254740993 }\nexport {};\n",
-  "enum E { A = 1e3, B = 0x10 }\nexport {};\n",
   "export { a as \"default\" };\nexport {};\n",
   "export { \"a\" as z } from \"q\";\nexport {};\n",
   "type T6 = -a;\nexport {};\n",
@@ -2060,6 +2056,21 @@ for row in [
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
   assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
+}
+
+## Enum members fold decimal, non-finite and out-of-range numbers as JavaScript doubles.
+for row in [
+  Form(source: "enum E { A = 1.5 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 1.5] = \"A\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = 1 / 2 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 0.5] = \"A\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = 9007199254740993 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 9007199254740992] = \"A\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = 1e3, B = 0x10 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 1000] = \"A\"; E[E[\"B\"] = 16] = \"B\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = 0 / 0, B }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = NaN] = \"A\"; E[E[\"B\"] = NaN] = \"B\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = 1e999, B = -1e999 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = Infinity] = \"A\"; E[E[\"B\"] = -Infinity] = \"B\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "const enum F { Y = 0.5, Z = 2., N = -1.5 }\nlet y = F.Y.toString();\nlet z = F.Z.toString();\nlet n = F.N.toString();\nexport {};\n", code: "let y = 0.5.toString();\nlet z = 2..toString();\nlet n = (-1.5).toString();\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
 print "form tests passed"

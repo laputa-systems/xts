@@ -3217,12 +3217,12 @@ pure folded_constant(statement: model.Statement, known: Map[model.Folded]) -> Li
     }
     if call.argument == .QuotedArgument {
       let folded = constants.fold(.Scalar(.StringLiteral(statement.value)), {})
-      return [KnownValue(statement.name, folded)] when folded.number != null or folded.text != null
+      return [KnownValue(statement.name, folded)] when constants.valued(folded)
       return []
     }
     if let .Access(_, _) = call.argument {
       let folded = known.get(statement.value) ?? constants.unfolded
-      return [KnownValue(statement.name, folded)] when folded.number != null or folded.text != null
+      return [KnownValue(statement.name, folded)] when constants.valued(folded)
     }
     return []
   }
@@ -3234,7 +3234,7 @@ pure folded_constant(statement: model.Statement, known: Map[model.Folded]) -> Li
   if let .ExportString(_) = statement.kind {
     return [] when statement.annotation != ""
     let folded = constants.fold(.Scalar(.StringLiteral(statement.value)), {})
-    return [KnownValue(statement.name, folded)] when folded.number != null or folded.text != null
+    return [KnownValue(statement.name, folded)] when constants.valued(folded)
     return []
   }
   if let .ModuleStatement(_, inner) = statement.kind {
@@ -3245,7 +3245,7 @@ pure folded_constant(statement: model.Statement, known: Map[model.Folded]) -> Li
           if let .NamePattern(name) = declarator.target {
             if let initializer = declarator.initializer {
               let folded = literal_folded(initializer, known)
-              yield KnownValue(name, folded) when folded.number != null or folded.text != null
+              yield KnownValue(name, folded) when constants.valued(folded)
             }
           }
         }
@@ -3254,7 +3254,7 @@ pure folded_constant(statement: model.Statement, known: Map[model.Folded]) -> Li
     if let .EnumDeclaration(name, members, _) = inner {
       return collect {
         for member in members {
-          yield KnownValue(f"{name}.{member.key}", member.value) when member.value.number != null or member.value.text != null
+          yield KnownValue(f"{name}.{member.key}", member.value) when constants.valued(member.value)
         }
       }
     }
@@ -5668,6 +5668,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
   s = expect_token(binding_name(s), "{")
   var known: Map[model.Folded] = {}
   var next: Int? = 0
+  var next_float = null
   var settled = true
   let members = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
@@ -5698,6 +5699,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       }
       if numeric { computed = .Scalar(.NumberLiteral(constants.number_name(named.text))) }
       var value = if let number = next { constants.whole(number) } else { constants.unfolded }
+      if let step = next_float { value = constants.float_value(step) }
       var initializer: model.ValueExpression? = null
       if s.text == "=" {
         var entry = expect(s, "=")
@@ -5725,7 +5727,9 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       known[key] = value
       known[f"{name}.{key}"] = value
       next = null
+      next_float = null
       if let number = value.number { next = number + 1 }
+      if let step = value.float { next_float = step + 1.0 }
       yield model.EnumMember(key:, value:, initializer:, computed:)
       if s.text not in [",", "}"] { s = fail_token(s, "TS1357", "An enum member name must be followed by a ',', '=', or '}'.") }
       break when s.text != ","

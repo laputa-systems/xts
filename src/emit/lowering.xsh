@@ -37,11 +37,18 @@ pure folded_value(found: model.Folded) -> model.ValueExpression {
   if let number = found.number {
     return if number < 0 { .Unary(.Minus, .Scalar(.NumberLiteral(f"{-number}"))) } else { .Scalar(.NumberLiteral(f"{number}")) }
   }
+  if let decimal = found.float {
+    let text = constants.number_text(decimal)
+    if text.starts_with("-") { return .Unary(.Minus, .Scalar(.NumberLiteral(text.byte_slice(1, text.byte_len() - 1)))) }
+    return .Scalar(.NumberLiteral(text))
+  }
   .Scalar(.StringLiteral("\"" + (found.text ?? "") + "\""))
 }
 
 pure literal_text(found: model.Folded) -> Str {
-  if let number = found.number { f"{number}" } else { "\"" + (found.text ?? "") + "\"" }
+  if let number = found.number { return f"{number}" }
+  if let decimal = found.float { return constants.number_text(decimal) }
+  "\"" + (found.text ?? "") + "\""
 }
 
 pure enum_member_paths(item: model.FunctionStatement, prefix: Str) -> List[Str] {
@@ -106,6 +113,7 @@ pure settled_members(name: Str, members: List[model.EnumMember], scope: Scope, l
   var settled: List[model.EnumMember] = []
   var strings = []
   var next = null
+  var next_float = null
   for member in members {
     var found = member.value
     var initializer = member.initializer
@@ -117,6 +125,7 @@ pure settled_members(name: Str, members: List[model.EnumMember], scope: Scope, l
       initializer = if found == constants.unfolded { value(written, inner) } else { null }
     } else if found == constants.unfolded {
       if let number = next { found = constants.whole(number) }
+      if let decimal = next_float { found = constants.float_value(decimal) }
     }
     return null when found.beyond
     let textual = if let written = member.initializer { constants.string_form(written, strings) } else { false }
@@ -126,6 +135,7 @@ pure settled_members(name: Str, members: List[model.EnumMember], scope: Scope, l
     fold[member.key] = found
     fold[f"{name}.{member.key}"] = found
     next = if let number = found.number { number + 1 } else { null }
+    next_float = if let decimal = found.float { decimal + 1.0 } else { null }
     settled += [model.EnumMember(key: member.key, value: found, initializer:, textual:, computed: optional_value(member.computed, inner))]
   }
   settled
@@ -229,7 +239,7 @@ pure operand(source: model.ValueExpression, scope: Scope) -> model.ValueExpressi
   let result = value(source, scope)
   return result when result == source
   return .ParenthesizedValue(result) when result is .Unary(_, _)
-  if let .Scalar(.NumberLiteral(digits)) = result { return .Scalar(.NumberLiteral(digits + ".")) }
+  if let .Scalar(.NumberLiteral(digits)) = result { return .Scalar(.NumberLiteral(digits + ".")) when rx"^[0-9]+$".matches(digits) }
   result
 }
 
@@ -924,7 +934,7 @@ pure folded_constant(stmt: model.Statement, scope: Scope) -> model.Statement? {
           var next = stmt
           next.value = literal_text(found)
           var changed = call
-          changed.argument = if found.number != null { model.NumericArgument } else { model.QuotedArgument }
+          changed.argument = if found.number != null or found.float != null { model.NumericArgument } else { model.QuotedArgument }
           next.kind = .Constant(changed)
           return next
         }
