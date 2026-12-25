@@ -11,10 +11,7 @@ let bare: Map[Str] = {"main.ts": "import {I} from \"./M\";\nexport {I};", "M.ts"
 let outside: Map[Str] = {"main.ts": "import {I} from \"../M.ts\";\nexport {I};", "M.ts": shapes}
 const index: Map[Str] = {"main.ts": "export { T } from \"./m\";", "m/index.ts": "export interface T {}"}
 let absent: Map[Str] = {"main.ts": "import {a} from \"./M.ts\";\nexport {a};", "M.ts": "export const b = 1;"}
-let unresolved: List[Map[Str]] = [
-  {"main.ts": "import {a} from \"./Missing.ts\";\nexport {a};"},
-  {"main.ts": "import {a} from \"./A.ts\";\nexport {a};", "A.ts": "import {a as b} from \"./B.ts\";\nexport {b as a};", "B.ts": "import {a as b} from \"./A.ts\";\nexport {b as a};"},
-  {"main.ts": "import {a} from \"./R.ts\";\nexport {a};", "R.ts": "export * from \"./Missing.ts\";"},
+const unresolved: List[Map[Str]] = [
   {"main.ts": "export { T } from \"./m.ts\";", "m/index.ts": "export interface T {}"},
   {"main.ts": "export { T } from \"./nowhere.ts\";"},
   {"main.ts": "export { T } from \"./m.ts\";", "m.d.ts": "export interface T {}"},
@@ -30,7 +27,7 @@ pure emitted(text: Str) -> Str {
   if let Ok(output) = result { output.code } else { "emit error" }
 }
 
-## A default or local export of a type declared in the same module is dropped as tsc drops it, together with an import type or an inline type specifier, and a type that merges with a value keeps its export. A type of the same name as an ambient variable, function, class or namespace is not erased, and without the project a re-export of an imported name, or of a name from another module, stays unsupported.
+## A default or local export of a type declared in the same module is dropped as tsc drops it, together with an import type or an inline type specifier, and a type that merges with a value keeps its export. A type of the same name as an ambient variable, function, class or namespace is not erased, and without the project a local export keeps a name the module does not declare or resolve while a default export keeps the expression it prints.
 type Printed = {source: Str, code: Str}
 for row in [
   Printed(source: "interface Q { a: number }\nexport default Q;", code: "export {};"),
@@ -47,17 +44,33 @@ for row in [
   Printed(source: "interface Q<T> { a: T }\nexport { Q };\nexport const k = 1;", code: "export const k = 1;"),
   Printed(source: "interface Q { a: number }\nexport { Q };\nexport { Q as R };", code: "export {};"),
   Printed(source: "const Q = 1;\ninterface Q { a: number }\nexport { Q };", code: "const Q = 1;\nexport { Q };"),
+  Printed(source: "export { undefined };", code: "export { undefined };"),
+  Printed(source: "export { X };", code: "export { X };"),
 ] {
   assert parse(row.source).diagnostics.is_empty(), row.source
   assert emitted(row.source) == row.code, row.source
 }
-for source in [
-  "import M from \"./m.ts\";\nexport default M;",
-  "import { M } from \"./m.ts\";\nexport { M };",
-  "import { M as N } from \"./m.ts\";\nexport { N as O };",
-  "import * as ns from \"./m.ts\";\nexport { ns };",
+for row in [
+  Printed(source: "import { M } from \"./m.ts\";\nexport { M };", code: "import { M } from \"./m.ts\";\nexport { M };"),
+  Printed(source: "import { M as N } from \"./m.ts\";\nexport { N as O };", code: "import { M as N } from \"./m.ts\";\nexport { N as O };"),
+  Printed(source: "import * as ns from \"./m.ts\";\nexport { ns };", code: "import * as ns from \"./m.ts\";\nexport { ns };"),
 ] {
-  assert emitted(source) == "emit error", source
+  assert emitted(row.source) == row.code, row.source
+}
+assert emitted("import M from \"./m.ts\";\nexport default M;") == "import M from \"./m.ts\";\nexport default M;"
+
+## A local export of a global keeps a value and drops a type or a const enum, as tsc reports and still emits it.
+for row in [
+  Case({"main.ts": "export { X };", "a.d.ts": "declare class X {}"}, "export { X };"),
+  Case({"main.ts": "export { X };", "a.d.ts": "declare interface X {}"}, "export {};"),
+  Case({"main.ts": "export { E };", "a.d.ts": "declare enum E { A }"}, "export { E };"),
+  Case({"main.ts": "export { E };", "a.d.ts": "declare const enum E { A }"}, "export {};"),
+  Case({"main.ts": "export { N };", "a.d.ts": "declare namespace N { export var x: number; }"}, "export { N };"),
+  Case({"main.ts": "export { N };", "a.d.ts": "declare namespace N { export interface I {} }"}, "export {};"),
+  Case({"main.ts": "export { a, b };", "a.d.ts": "declare let { a, b }: { a: number, b: number };"}, "export { a, b };"),
+  Case({"main.ts": "export { m, I, missing };", "a.d.ts": "declare var m: number;\ndeclare interface I {}"}, "export { m, missing };"),
+] {
+  assert whole_emit(row.files) == row.code, row.files["main.ts"]
 }
 
 ## The project settles an imported or re-exported name from the exports of its own sources: a class, function, variable or default expression is a value and an interface, type alias or type-only export is a type, followed through re-exports and `export *`. A type is dropped with its import, an import nothing uses is dropped whether it names a value or a type, and the output matches tsc.
@@ -135,14 +148,25 @@ for row in [
 ## A name its module does not export stays an export, as tsc reports the name and still emits it.
 assert program.compile(absent, .Emit).artifacts[0].output.code == "import { a } from \"./M.ts\";\nexport { a };"
 
-## A specifier is followed in a subdirectory, with a .js suffix, without a suffix or as a directory index, and one outside the project is not followed.
+## A specifier is followed in a subdirectory, with a .js suffix, without a suffix or as a directory index, and one outside the project is not followed and keeps its names as written.
 assert program.compile(nested, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(suffixed, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(index, .Emit).artifacts[0].output.code == "export {};"
 assert program.compile(bare, .Emit).artifacts[0].output.code == "export {};"
-assert program.compile(outside, .Emit).diagnostics[0].category == .Unsupported
+assert program.compile(outside, .Emit).artifacts[0].output.code == "import { I } from \"../M.ts\";\nexport { I };"
 
-## A name the sources do not decide fails closed: an unresolved module, a cycle, an `export *` in a module that cannot be followed, and a re-export from a module that is missing or is a declaration file.
+## A local export whose import the sources do not decide keeps the import and the export as written, as tsc emits a missing module, a cycle and an `export *` it cannot follow.
+for row in [
+  Whole({"main.ts": "import {a} from \"./Missing.ts\";\nexport {a};"}, "import { a } from \"./Missing.ts\";\nexport { a };"),
+  Whole({"main.ts": "import {a} from \"./A.ts\";\nexport {a};", "A.ts": "import {a as b} from \"./B.ts\";\nexport {b as a};", "B.ts": "import {a as b} from \"./A.ts\";\nexport {b as a};"}, "import { a } from \"./A.ts\";\nexport { a };"),
+  Whole({"main.ts": "import {a} from \"./R.ts\";\nexport {a};", "R.ts": "export * from \"./Missing.ts\";"}, "import { a } from \"./R.ts\";\nexport { a };"),
+] {
+  let result = program.compile(row.files, .Emit)
+  assert result.diagnostics.is_empty(), row.files["main.ts"]
+  assert result.artifacts[0].output.code == row.code, row.files["main.ts"]
+}
+
+## A re-export from a module that is missing, is a declaration file or is an index XTS does not match fails closed.
 for files in unresolved {
   let result = program.compile(files, .Emit)
   assert result.artifacts.is_empty() and result.diagnostics[0].category == .Unsupported, files["main.ts"]

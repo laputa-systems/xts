@@ -268,10 +268,14 @@ for invalid in [
   "import { x } from \"x';",
   "const const: number = f(1);",
   "const x: return = f(1);",
-  "const\u{85}x: number = f(1);",
+  "const\u{2060}x: number = f(1);",
 ] {
   let result = parse(invalid)
   assert ! result.diagnostics.is_empty() and result.statements == [], invalid
+}
+for separator in ["\u{85}", "\u{200b}"] {
+  let spaced = parse("const" + separator + "x: number = f(1);")
+  assert spaced.diagnostics.is_empty() and spaced.statements[0].name == "x", separator
 }
 
 var many = ""
@@ -356,7 +360,7 @@ for invalid in ["export const x = 01;", "export { x as y, z as } from './lib';"]
   assert ! parse(invalid).diagnostics.is_empty()
 }
 let undeclared_export = parse("export { x };")
-assert undeclared_export.diagnostics.is_empty() and printer.emit(undeclared_export, false) is Err(.Unsupported)
+assert undeclared_export.diagnostics.is_empty() and printer.emit(undeclared_export, false)?.code == "export { x };"
 
 let stars = parse("export * from './data'; export * as ns from 'pkg';")
 assert stars.diagnostics.is_empty() and stars.statements.len() == 2
@@ -1051,4 +1055,18 @@ for invalid_body in ["const y = f(x,, x); return y", "f(x); return x as", "const
   let invalid_fn = parse("export function f<T>(x: T): T { " + invalid_body + " }")
   assert invalid_fn.statements.is_empty() and !invalid_fn.diagnostics.is_empty()
 }
+for escaped_name in [
+  "var \\u0061wait = 12;",
+  "type typ\\u0065 = 12;",
+  "var o = { \\u0063lass: 1, def\\u0061ult: 2 };",
+  "import { \\u0064efault as x } from \"./m\";",
+  "var o = {}; o.\\u0063lass;",
+  "class C { \\u0063lass() {} }",
+] {
+  let accepted = parse(escaped_name)
+  assert accepted.diagnostics.is_empty() and !accepted.statements.is_empty(), escaped_name
+}
+let escaped_keyword = parse("\\u0061wait 12;")
+assert escaped_keyword.diagnostics.len() == 1 and escaped_keyword.diagnostics[0].code == "TS1260"
+assert escaped_keyword.diagnostics[0].span == model.Span(start: 0, end: 10)
 print "parser tests passed"

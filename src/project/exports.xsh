@@ -245,6 +245,8 @@ pure exported_scope(project: Project, module: Str, name: Str, depth: Int) -> low
       return lowering.aliased(none, exported_scope(project, resolved(project, module, stmt.specifier), original, depth + 1), original, name)
     } else if let .ExportDefault(.ReadName(local)) = stmt.kind {
       return local_scope(project, file, local, name, depth) when name == "default"
+    } else if stmt.name == name and (stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_)) {
+      return local_scope(project, file, name, name, depth)
     }
   }
   for stmt in file.statements {
@@ -297,6 +299,42 @@ pure script(file: model.Parsed) -> Bool {
   !file.source.name.ends_with(".mts") and !model.has_module_syntax(file.source.text, file.statements)
 }
 
+pure global_meanings(project: Project, skipped: Str) -> Map[Meaning] {
+  var found: Map[Meaning] = {}
+  for name in project.sources.keys() {
+    let source = project.sources[name]
+    continue when name == skipped or !script(source)
+    for stmt in source.statements {
+      continue when stmt.name == ""
+      let kind = stmt.kind
+      var meaning: Meaning = .Absent
+      if type_name(stmt, stmt.name) or inlined_enum(stmt) or (kind is .AmbientNamespace(_) and !model.ambient_value(kind)) {
+        meaning = .Type
+      } else if value_name(stmt, stmt.name) or model.ambient_value(kind) {
+        meaning = .Value
+      }
+      continue when meaning == .Absent
+      found[stmt.name] = meaning_rank(found.get(stmt.name) ?? .Absent, meaning)
+    }
+  }
+  found
+}
+
+pure declared_names(file: model.Parsed) -> List[Str] {
+  collect {
+    for stmt in file.statements {
+      continue when stmt.kind == .LocalExport or stmt.kind == .Reexport or stmt.kind is .ExportAll or stmt.kind is .ExportDefault(_)
+      continue when stmt.kind is .TypeOnly(.NamedExport) or stmt.kind is .TypeOnly(.StarExport) or stmt.kind == .ModuleMarker or stmt.kind == .SideEffectImport
+      yield stmt.name when stmt.name != ""
+      if let .ModuleStatement(_, inner) = stmt.kind {
+        yield @model.lexical_names(inner)
+        yield @model.declared_functions(inner)
+        yield @model.hoisted_vars([inner])
+      }
+    }
+  }
+}
+
 ## What the project decides about the names of one file.
 export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bindings {
   var values: Map[Bool] = {}
@@ -341,6 +379,17 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
     for name in project.sources.keys() {
       continue when name == file.source.name or model.declaration_file(name) or !script(project.sources[name])
       yield @[member for member in lowering.module_scope(project.sources[name].statements) if member.statement is .NamespaceDeclaration(_, _, _) or member.statement is .EnumDeclaration(_, _, true)]
+    }
+  }
+  let globals = global_meanings(project, file.source.name)
+  let bound = declared_names(file)
+  for name in globals.keys() {
+    continue when name in bound or name in values
+    let meaning = globals.get(name) ?? .Unknown
+    if meaning == .Value {
+      values[name] = true
+    } else if meaning == .Type or meaning == .Inlined {
+      values[name] = false
     }
   }
   lowering.Bindings(values:, erased:, scope:, outside:)

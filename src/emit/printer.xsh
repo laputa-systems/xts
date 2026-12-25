@@ -417,7 +417,7 @@ pure assertion_inner(value: model.ValueExpression) -> model.ValueExpression? {
 }
 
 pure kept_parentheses(core: model.ValueExpression) -> Bool {
-  return true when value_level(core) <= 2 or core is .FunctionExpression(_)
+  return true when value_level(core) <= 2
   if let .Binary(_, operator, _) = core { return operator == .LogicalOr or operator == .LogicalAnd or operator == .NullishCoalescing }
   false
 }
@@ -425,7 +425,6 @@ pure kept_parentheses(core: model.ValueExpression) -> Bool {
 pure child_code(value: model.ValueExpression, need: Int, chain: Bool = false) -> Result[Str, Failure] {
   if let .NonNull(inner) = value { return child_code(inner, need, chain) }
   if let core = assertion_inner(value) {
-    return Err(Unsupported) when core is .FunctionExpression(_) or core is .ClassExpression(_, _)
     let code = expression_code(core)?
     return Ok(if kept_parentheses(core) or value_level(core) < need or (need >= 18 and !chain and optional_chain(core)) { "(" + code + ")" } else { code })
   }
@@ -435,7 +434,6 @@ pure child_code(value: model.ValueExpression, need: Int, chain: Bool = false) ->
 pure operand_code(value: model.ValueExpression, operator: model.BinaryOperator, left_side: Bool) -> Result[Str, Failure] {
   if let .NonNull(inner) = value { return operand_code(inner, operator, left_side) }
   if let core = assertion_inner(value) {
-    return Err(Unsupported) when core is .FunctionExpression(_) or core is .ClassExpression(_, _)
     let code = expression_code(core)?
     return Ok("(" + code + ")") when kept_parentheses(core)
     let own = binary_level(operator)
@@ -710,6 +708,11 @@ pure called_function(value: model.ValueExpression) -> model.ValueExpression {
   if let .AsExpression(inner, _) = value { return called_function(inner) }
   if let .NonNull(inner) = value { return called_function(inner) }
   if let .Apply(.FunctionExpression(function), arguments) = value { return .Apply(.ParenthesizedValue(.FunctionExpression(function)), arguments) }
+  if let .Apply(callee, arguments) = value {
+    if let core = assertion_inner(callee) {
+      if let .FunctionExpression(function) = core { return .Apply(.ParenthesizedValue(.FunctionExpression(function)), arguments) }
+    }
+  }
   value
 }
 
@@ -872,9 +875,73 @@ pure line_breaks(code: Str) -> Int {
   code.split("\n").len() + code.split("\u{2028}").len() + code.split("\u{2029}").len() - 3
 }
 
-## A file is a module when it has an import or an export statement or is an .mts file, and otherwise a script.
+## A file is a module when it has an import or an export statement, uses import.meta, or is an .mts file, and otherwise a script.
 export pure has_module_syntax(file: model.Parsed) -> Bool {
-  file.source.name.ends_with(".mts") or model.has_module_syntax(file.source.text, file.statements)
+  file.source.name.ends_with(".mts") or "import.meta" in file.source.text or model.has_module_syntax(file.source.text, file.statements)
+}
+
+pure strict_directive(raw: Str) -> Bool {
+  let quote = raw.byte_at(0) ?? -1
+  return false when quote != 34 and quote != 39
+  let target = "use strict"
+  let limit = raw.byte_len() - 1
+  var index = 1
+  var at = 0
+  while index < limit {
+    var candidate = raw.byte_at(index) ?? -1
+    index += 1
+    if candidate == 92 {
+      guard index < limit else { return false }
+      let escape = raw.byte_at(index) ?? -1
+      index += 1
+      candidate = -1
+      if escape in [10, 13] {
+        if escape == 13 and (raw.byte_at(index) ?? -1) == 10 { index += 1 }
+        continue
+      }
+      if escape == 226 and (raw.byte_at(index) ?? -1) == 128 and ((raw.byte_at(index + 1) ?? -1) == 168 or (raw.byte_at(index + 1) ?? -1) == 169) {
+        index += 2
+        continue
+      }
+      if escape == 120 or escape == 117 {
+        var digits = ""
+        if escape == 117 and (raw.byte_at(index) ?? -1) == 123 {
+          index += 1
+          while index < limit and (raw.byte_at(index) ?? -1) != 125 {
+            digits += raw.byte_slice(index, 1)
+            index += 1
+          }
+          return false when index >= limit or digits == ""
+          index += 1
+        } else {
+          let width = if escape == 120 { 2 } else { 4 }
+          guard index + width <= limit else { return false }
+          digits = raw.byte_slice(index, width)
+          index += width
+        }
+        candidate = ("0x" + digits).parse_int() ?? -1
+      } else if escape == 98 {
+        candidate = 8
+      } else if escape == 116 {
+        candidate = 9
+      } else if escape == 110 {
+        candidate = 10
+      } else if escape == 118 {
+        candidate = 11
+      } else if escape == 102 {
+        candidate = 12
+      } else if escape == 114 {
+        candidate = 13
+      } else if escape == 48 {
+        candidate = 0
+      } else {
+        candidate = escape
+      }
+    }
+    return false when candidate != (target.byte_at(at) ?? -1)
+    at += 1
+  }
+  at == 10
 }
 
 pure leads_with_strict(statements: List[model.Statement]) -> Result[Bool, Failure] {
@@ -883,8 +950,7 @@ pure leads_with_strict(statements: List[model.Statement]) -> Result[Bool, Failur
     if let .Evaluate(value) = inner {
       if let .Scalar(literal) = value {
         if let .StringLiteral(text) = literal {
-          return Err(Unsupported) when "\\" in text
-          return Ok(text in ["\"use strict\"", "'use strict'"])
+          return Ok(strict_directive(text))
         }
       }
     }
@@ -964,7 +1030,6 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
     return Err(Unsupported) when linked and !live.is_empty()
     for stmt in live {
       return Err(Unsupported) when stmt.kind == .Reexport and "export " + stmt.name not in imports
-      return Err(Unsupported) when stmt.kind == .LocalExport and stmt.value not in locals and !(imports.get(stmt.value) ?? false)
     }
     return Ok("") when live.is_empty()
     return Ok("export " + named_list([binding_text(stmt) for stmt in live], head.trailing) + (if head.kind == .Reexport { target } else { ";" }))
@@ -973,8 +1038,7 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
     return Err(Unsupported) when [stmt for stmt in real if !(stmt.kind is .Import(_))] != []
     return Ok("")
   }
-  let live = [stmt for stmt in real if (!uses.complete or stmt.name in uses.names) and (imports.get(stmt.name) ?? true)]
-  return Err(Unsupported) when [stmt for stmt in live if stmt.name in locals] != []
+  let live = [stmt for stmt in real if (!uses.complete or stmt.name in uses.names) and (imports.get(stmt.name) ?? true) and stmt.name not in locals]
   let names = [binding_text(stmt) for stmt in live if stmt.kind is .Import(_)]
   let namespaces = [stmt.name for stmt in live if stmt.kind == .NamespaceImport]
   let parts = collect {
@@ -1071,7 +1135,6 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let constant = [stmt.name for stmt in source.statements if stmt.kind is .ModuleStatement(_, .EnumDeclaration(_, _, true))] + bindings.erased
   return Err(Unsupported) when [name for name in constant if name in uses.names] != []
   return Err(Unsupported) when linked and uses.decided
-  return Err(Unsupported) when "import.meta" in uses.names and !has_module_syntax(file)
   return Err(Unsupported) when hoist != .Whole and file.source.text.starts_with("#!")
   if !linked and !model.declaration_file(file.source.name) {
     if file.source.text.starts_with("#!") {
@@ -1153,13 +1216,13 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       code = "export default " + function_code_value(function)?
     } else if let .ExportDefault(expression) = stmt.kind {
       return Err(Unsupported) when linked
-      if let .ReadName(local) = expression { return Err(Unsupported) when local not in locals and !(imports.get(local) ?? false) }
       if hoist == .Member {
         continue when expression is .ReadName(_) and slots.default_name == ""
         return Err(Unsupported) when slots.default_name == "" or anonymous_definition(expression)
         code = f"const {slots.default_name} = " + expression_code(expression)? + ";"
       } else {
-        code = "export default " + expression_code(expression)? + ";"
+        let printed = expression_code(expression)?
+        code = "export default " + (if printed.starts_with("class ") or printed.starts_with("function(") or printed.starts_with("function ") or printed.starts_with("function*") or printed.starts_with("async function") { "(" + printed + ")" } else { printed }) + ";"
       }
     } else if let .ExportFunction(signature, body) = stmt.kind {
       code = function_code(name, signature, body)?

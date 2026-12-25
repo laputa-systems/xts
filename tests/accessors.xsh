@@ -101,9 +101,6 @@ for source in [
   "class C { '\\u0063onstructor'() {} }\nexport {};\n",
   "class C { static \"constructor\"() {} }\nexport {};\n",
   "class C { static constructor() {} }\nexport {};\n",
-  "const x = (class {} as any).x;\nexport {};\n",
-  "(function* () {} as any)();\nexport {};\n",
-  "(async function () {} as any)();\nexport {};\n",
 ] {
   assert parse(source).diagnostics.is_empty() == false or emitted(source) == "emit error", source
 }

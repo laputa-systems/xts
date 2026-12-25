@@ -138,14 +138,9 @@ for source in [
   assert emitted(source) == "export {};", source
 }
 
-## An export of an imported binding is not emitted without a project that decides whether the binding is a type.
-for source in [
-  "import { a } from './x';\nexport { a };",
-  "import a from './x';\nexport default a;",
-] {
-  assert parse(source).diagnostics.is_empty(), source
-  assert emitted(source) == "emit error", source
-}
+## A local export of an imported binding keeps the import and the export as written without a project.
+assert emitted("import { a } from './x';\nexport { a };") == "import { a } from './x.js';\nexport { a };"
+assert emitted("import a from './x';\nexport default a;") == "import a from './x.js';\nexport default a;"
 
 ## An import that a procedure body does not read is elided, and one it reads is kept.
 assert emitted("import a from './x';\nexport function f() {}") == "export function f() { }"

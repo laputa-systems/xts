@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 24
+Next: 25
 
 ### XTS-7 · P3 · An exported function whose body starts with an assignment is rejected unless it is a setter
 
@@ -96,7 +96,7 @@ Next: 24
 - **Area:** Emitter
 - **Where:** src/emit/printer.xsh; dev/corpus/judge.mjs `difference`; dev/corpus/parked.tsv
 - **Problem:** (1) XTS adds `.js` to an extensionless relative specifier, and tsc keeps it as written. It is the only cause that keeps 7 of the 46 Tier 1 files from token identity, and it turns `./` into `./.js`, `./sub/` into `./sub/.js` and `./data?raw` into `./data?raw.js`. The evaluator accepts the suffix today. (2) tsc prints CommonJS for `.cts` files and XTS has no CommonJS printer. 76 corpus files wait for it and are parked.
-- **Recommendation:** Keep specifiers as written, and drop the tolerance from the evaluator in the same change. Decide `.cts` by whether Bun's transpiler, the product contract, ever prints CommonJS for a consumer of XTS.
+- **Recommendation:** Keep specifiers as written, and drop the tolerance from the evaluator in the same change. Decide `.cts` by whether Bun's transpiler, the product contract, ever prints CommonJS for a consumer of XTS. A plan for the CommonJS printer exists: all 54 emit-profile `.cts` units parse and meet one refusal (`printer.xsh` `!script and name.ends_with(".cts")`); grouped by feature: prologue only 10, `exports.x = void 0;` chain and `exports.x = expr;` 12, hoisted `exports.f = f;` 2, `export default` 3, named `require` bindings 3, `import * as` `__importStar` with `__createBinding`/`__setModuleDefault` 15, dynamic `import()` `Promise.resolve().then(() => __importStar(require(...)))` 5, `import source` and `__importDefault` 2, JSON mix 1, decorator 1; new `src/emit/commonjs.xsh`, printer-only prologue first, then the chain and default, named imports, namespace helpers, dynamic import, default import, decorator; risks are byte-exact helper texts and refusing when `uses.complete` is false. The remaining 12 unsupported `.cts` units need `export =`, `import = require` and re-export lowering.
 - **Fix with:** none
 - **Effort:** S
 
@@ -117,3 +117,12 @@ Next: 24
 - **Recommendation:** Park until the checker has a binder symbol table with type-only alias taint and a check-only diagnostic channel separate from no-check emit (a second row or field in `candidate.xsh` and `judge.mjs`). Then record value-use identifier spans in the parser model, resolve alias chains across project modules, report TS1361 or TS1362 at the identifier start for value positions only (not type positions, `typeof` type queries, `implements`, interface `extends`, or type-valid computed property names), and leave merged local values, local re-exports and `export default` of a type-only import alone. The 54 probes and findings are in `.work/tmp/scout-typeonly/NOTES.md`; the 32 rows are recorded in `dev/corpus/parked.tsv`. TS1192 ("Module ... has no default export") is a separate 13-row grammar signature.
 - **Fix with:** none
 - **Effort:** L
+
+### XTS-24 · P4 · Escaped identifiers print decoded, and TS1451 is missing
+
+- **Area:** Emitter, parser, model
+- **Where:** src/emit/printer.xsh `escaped_keywords` refusal; src/parser/parser.xsh `scan_word`; src/core/model.xsh
+- **Problem:** `scan_word` flags a word whose decoded text is a keyword, and the printer refuses the whole file while that flag is set. Retiring the refusal turns three tsc-accepted units `incorrect` (`conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#a.ts`, `#e.ts`): XTS prints decoded names (`in`, `default`, `class`) where tsc keeps the raw spelling (`\u{69}n`, `def\u0061ult`, `\u0063lass`), one class-field-name position diverges, and `#e.ts` needs TS1451 (`'#a'` as a bare field value) which XTS does not report. The measured removal patch is `.work/tmp/escaped-keywords-removal.patch` in the primary checkout (scratch).
+- **Recommendation:** Carry the raw spelling of an escaped identifier name through the model and print it verbatim; add TS1451 for a private name in expression position; then delete the `escaped_keywords` flag, the printer refusal and its scanner setter together.
+- **Fix with:** none
+- **Effort:** M
