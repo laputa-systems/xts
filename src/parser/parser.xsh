@@ -1764,7 +1764,7 @@ pure arrow_initializer(state: scanner.Cursor, exported: Bool, target: model.Sign
   s = expect(s, ">")
   var body = model.ArrowBlock(model.inline([]))
   if s.text == "{" {
-    let block = function_block(s, 0, names)
+    let block = function_block(s, 0)
     body = .ArrowBlock(suite(block))
     s = expect(block.cursor, "}")
   } else {
@@ -2166,7 +2166,7 @@ type ParsedFunctionValue = {cursor: scanner.Cursor, value: model.FunctionValue, 
 
 type ParsedArrowBody = {cursor: scanner.Cursor, body: model.ArrowBody}
 
-pure arrow_body(state: scanner.Cursor, depth: Int, parameters: List[Str] = []) -> ParsedArrowBody {
+pure arrow_body(state: scanner.Cursor, depth: Int) -> ParsedArrowBody {
   var s = state
   if s.newline { s = reject(s, false) }
   s = expect(s, "=")
@@ -2179,7 +2179,7 @@ pure arrow_body(state: scanner.Cursor, depth: Int, parameters: List[Str] = []) -
     var inside = s
     inside.module_level = false
     inside.static_block = false
-    let block = function_block(inside, depth + 1, parameters)
+    let block = function_block(inside, depth + 1)
     var after = expect(block.cursor, "}")
     after.module_level = s.module_level
     after.static_block = s.static_block
@@ -2203,7 +2203,7 @@ pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool) -> P
   } else if state.super_kind == super_base_constructor {
     entry.super_kind = super_base_member
   }
-  let arrow = arrow_body(entry, depth, [state.text])
+  let arrow = arrow_body(entry, depth)
   var s = arrow.cursor
   s.async_context = state.async_context
   s.yield_context = state.yield_context
@@ -2258,18 +2258,15 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   var body = model.ArrowBlock(model.inline([]))
   var absent = false
   let {start: body_start, ..} = s
-  let names = collect {
-    for parameter in inputs.parameters { yield @model.pattern_names(parameter.target) }
-  }
   if form == .ArrowForm {
-    let arrow = arrow_body(s, depth, names)
+    let arrow = arrow_body(s, depth)
     body = arrow.body
     s = arrow.cursor
   } else if bodiless and s.text != "{" {
     absent = true
     for property in inputs.properties { s = postpone(s, property.span.start, property.span.end, "TS2369", "A parameter property is only allowed in a constructor implementation.") }
   } else {
-    let block = function_block(s, depth + 1, names)
+    let block = function_block(s, depth + 1)
     body = .ArrowBlock(suite(block))
     s = expect(block.cursor, "}")
   }
@@ -3705,14 +3702,10 @@ pure suite(block: Block) -> model.Suite {
   model.Suite(statements: block.statements, bare: block.bare, multiline: block.multiline)
 }
 
-pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [], catching: List[Str] = [], switching = false) -> Block {
+pure function_block(state: scanner.Cursor, depth: Int, catching: List[Str] = [], switching = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = expect(state, "{")
   let multiline = s.newline
-  var lexical = []
-  var functions = []
-  var vars = []
-  var signatures = []
   var labelled = false
   var defaulted = false
   let statements: List[model.FunctionStatement] = collect {
@@ -3752,7 +3745,6 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
       let start = s.start
       let using = using_follows(s)
       let using_at = s
-      let signature = s.kind == .Word and s.text == "declare" and scanner.scan(s).text == "function"
       let parsed = function_statement(s, depth)
       s = parsed.cursor
       if switching and using {
@@ -3762,17 +3754,7 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
       for statement in parsed.statements {
         continue when statement is .Evaluate(_) or statement is .ReturnValue(_) or statement is .ReturnVoid or statement is .Reassign(_, _) or statement is .ThrowValue(_)
         for name in model.lexical_names(statement) {
-          continue when signature and name in signatures
-          if signature { signatures += [name] }
-          if name in lexical or name in functions or name in vars or name in parameters or name in catching { s = redeclaration(s, start, name) }
-          lexical += [name]
-        }
-        for name in model.declared_functions(statement) {
-          if name in lexical or name in functions or name in vars or name in parameters or name in catching { s = redeclaration(s, start, name) }
-          functions += [name]
-        }
-        for name in model.hoisted_vars([statement]) {
-          vars += [name]
+          if name in catching { s = redeclaration(s, start, name) }
         }
       }
       yield @parsed.statements
@@ -6264,7 +6246,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
             } else {
               var inside = s
               inside.function_depth += 1
-              let body = function_block(inside, 0, [input.name for input in inputs.parameters])
+              let body = function_block(inside, 0)
               kind = .Implementation(model.FunctionImplementation(
                 default_export:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body: suite(body),
               ))

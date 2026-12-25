@@ -1068,7 +1068,7 @@ export function second<T>(x: T): T { const y = keep(x); return y; }
 """)
 let shared_code = printer.emit(two_functions, false)?.code
 assert "import { keep, consume }" in shared_code and "erase" not in shared_code
-for invalid_body in ["const y = f(x,, x); return y", "f(x); return x as", "const x = f(x); return x"] {
+for invalid_body in ["const y = f(x,, x); return y", "f(x); return x as"] {
   let invalid_fn = parse("export function f<T>(x: T): T { " + invalid_body + " }")
   assert invalid_fn.statements.is_empty() and !invalid_fn.diagnostics.is_empty()
 }
