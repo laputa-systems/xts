@@ -19,7 +19,6 @@ incorrect	grammar	compiler/decoratorMetadataRestParameterWithImportedType.ts#mai
 incorrect	grammar	compiler/decoratorMetadataWithConstructorType.ts#decoratorMetadataWithConstructorType.ts
 incorrect	grammar	compiler/decoratorRestNoCrash1.ts#decoratorRestNoCrash1.ts
 incorrect	grammar	compiler/decoratorsOnComputedProperties.ts#decoratorsOnComputedProperties.ts
-incorrect	grammar	compiler/duplicateObjectLiteralProperty_computedName2.ts#duplicateObjectLiteralProperty_computedName2.ts
 incorrect	grammar	compiler/duplicateObjectLiteralProperty_computedName3.ts#b.ts
 incorrect	grammar	compiler/emitDecoratorMetadata_object.ts#emitDecoratorMetadata_object.ts
 incorrect	grammar	compiler/emitDecoratorMetadata_restArgs.ts#emitDecoratorMetadata_restArgs.ts
@@ -39,8 +38,6 @@ incorrect	grammar	compiler/metadataReferencedWithinFilteredUnion.ts#Class2.ts
 incorrect	grammar	compiler/noTypeToStringRecursion.ts#noTypeToStringRecursion.ts
 incorrect	grammar	compiler/noTypeToStringStackOverflow.ts#noTypeToStringStackOverflow.ts
 incorrect	grammar	compiler/potentiallyUncalledDecorators.ts#potentiallyUncalledDecorators.ts
-incorrect	grammar	compiler/selfReferencingFile.ts#selfReferencingFile.ts
-incorrect	grammar	compiler/selfReferencingFile3.ts#selfReferencingFile3.ts
 incorrect	grammar	compiler/typePredicateInLoop.ts#typePredicateInLoop.ts
 incorrect	grammar	compiler/unresolvableSelfReferencingAwaitedUnion.ts#unresolvableSelfReferencingAwaitedUnion.ts
 incorrect	grammar	conformance/async/es2017/await_incorrectThisType.ts#await_incorrectThisType.ts
@@ -81,7 +78,6 @@ incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty6.ts#decoratorOnClassProperty6.ts
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty7.ts#decoratorOnClassProperty7.ts
 incorrect	grammar	conformance/decorators/decoratorCallGeneric.ts#decoratorCallGeneric.ts
-incorrect	grammar	conformance/es6/Symbols/symbolProperty36.ts#symbolProperty36.ts
 incorrect	grammar	conformance/es6/Symbols/symbolProperty7.ts#symbolProperty7.ts
 incorrect	grammar	conformance/es6/computedProperties/computedPropertyNames12_ES5.ts#computedPropertyNames12_ES5.ts
 incorrect	grammar	conformance/es6/computedProperties/computedPropertyNames12_ES6.ts#computedPropertyNames12_ES6.ts
@@ -14678,6 +14674,7 @@ pass	grammar	compiler/duplicateLabel1.ts#duplicateLabel1.ts
 pass	grammar	compiler/duplicateLabel2.ts#duplicateLabel2.ts
 pass	grammar	compiler/duplicateObjectLiteralProperty.ts#duplicateObjectLiteralProperty.ts
 pass	grammar	compiler/duplicateObjectLiteralProperty_computedName1.ts#duplicateObjectLiteralProperty_computedName1.ts
+pass	grammar	compiler/duplicateObjectLiteralProperty_computedName2.ts#duplicateObjectLiteralProperty_computedName2.ts
 pass	grammar	compiler/duplicatePropertiesInStrictMode.ts#duplicatePropertiesInStrictMode.ts
 pass	grammar	compiler/elidingImportNames.ts#elidingImportNames_test.ts
 pass	grammar	compiler/emitDecoratorMetadataParamDecoratorNoModifiers.ts#emitDecoratorMetadataParamDecoratorNoModifiers.ts
@@ -15051,6 +15048,8 @@ pass	grammar	compiler/restParamModifier2.ts#restParamModifier2.ts
 pass	grammar	compiler/restParameterNotLast.ts#restParameterNotLast.ts
 pass	grammar	compiler/reuseInnerModuleMember.ts#reuseInnerModuleMember_1.ts
 pass	grammar	compiler/satisfiesEmit.ts#satisfiesEmit.ts
+pass	grammar	compiler/selfReferencingFile.ts#selfReferencingFile.ts
+pass	grammar	compiler/selfReferencingFile3.ts#selfReferencingFile3.ts
 pass	grammar	compiler/semicolonsInModuleDeclarations.ts#semicolonsInModuleDeclarations.ts
 pass	grammar	compiler/shadowedReservedCompilerDeclarationsWithNoEmit.ts#shadowedReservedCompilerDeclarationsWithNoEmit.ts
 pass	grammar	compiler/shorthandPropertyAssignmentsInDestructuring.ts#shorthandPropertyAssignmentsInDestructuring.ts
@@ -15190,6 +15189,7 @@ pass	grammar	conformance/es2020/modules/exportAsNamespace_exportAssignment.ts#a.
 pass	grammar	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-clause-bad-export.ts
 pass	grammar	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-decls-bad-export.ts
 pass	grammar	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#values-bad-export.ts
+pass	grammar	conformance/es6/Symbols/symbolProperty36.ts#symbolProperty36.ts
 pass	grammar	conformance/es6/arrowFunction/emitArrowFunctionWhenUsingArguments03.ts#emitArrowFunctionWhenUsingArguments03.ts
 pass	grammar	conformance/es6/arrowFunction/emitArrowFunctionWhenUsingArguments03_ES6.ts#emitArrowFunctionWhenUsingArguments03_ES6.ts
 pass	grammar	conformance/es6/arrowFunction/emitArrowFunctionWhenUsingArguments04.ts#emitArrowFunctionWhenUsingArguments04.ts

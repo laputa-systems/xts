@@ -1335,3 +1335,33 @@ assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.
 assert !checked.statements.is_empty()
 let unchecked = parse("enum E { A = \"a\", B }\nexport {};\n")
 assert unchecked.checks.is_empty() and unchecked.diagnostics.len() == 1 and unchecked.statements.is_empty()
+
+let self_checked = parser.parse(model.Source(id: model.FileId(0), name: "selfReferencingFile3.ts", text: "// @target: es2015\n///<reference path='selfReferencingFile3.ts'/>\n\nclass selfReferencingFile3 {\n\n}"), checking: true)
+assert self_checked.diagnostics.is_empty() and self_checked.checks.len() == 1
+assert self_checked.checks[0].code == "TS1006" and self_checked.checks[0].message == "A file cannot have a reference to itself."
+assert self_checked.checks[0].span == model.Span(start: 39, end: 62) and !self_checked.statements.is_empty()
+let self_unchecked = parser.parse(model.Source(id: model.FileId(0), name: "selfReferencingFile3.ts", text: "// @target: es2015\n///<reference path='selfReferencingFile3.ts'/>\n\nclass selfReferencingFile3 {\n\n}"))
+assert self_unchecked.checks.is_empty() and self_unchecked.diagnostics.len() == 1
+assert self_unchecked.diagnostics[0].code == "TS1006" and self_unchecked.diagnostics[0].span.start == 39
+let self_dotted = parser.parse(model.Source(id: model.FileId(0), name: "sub/file.ts", text: "///<reference path='./file.ts'/>\nconst a = 1;\n"), checking: true)
+assert self_dotted.checks.len() == 1 and self_dotted.checks[0].code == "TS1006" and self_dotted.checks[0].span == model.Span(start: 20, end: 29)
+let self_parent = parser.parse(model.Source(id: model.FileId(0), name: "sub/file.ts", text: "///<reference path='../sub/file.ts'/>\nconst a = 1;\n"), checking: true)
+assert self_parent.checks.len() == 1 and self_parent.checks[0].code == "TS1006" and self_parent.checks[0].span.start == 20
+let self_spaced = parser.parse(model.Source(id: model.FileId(0), name: "file.ts", text: "/// <reference path = \"./file.ts\" />\n"), checking: true)
+assert self_spaced.checks.len() == 1 and self_spaced.checks[0].span.start == 23
+let self_extension = parser.parse(model.Source(id: model.FileId(0), name: "file.ts", text: "///<reference path='file'/>\n"), checking: true)
+assert self_extension.checks.len() == 1 and self_extension.checks[0].span.start == 20
+for text in [
+  "///<reference path='other.ts'/>\nconst a = 1;\n",
+  "///<reference path='../file.ts'/>\nconst a = 1;\n",
+  "const a = 1;\n///<reference path='file.ts'/>\n",
+  "///<reference lib='es5' path='file.ts'/>\nconst a = 1;\n",
+  "///<reference types='node' path='file.ts'/>\nconst a = 1;\n",
+  "///<reference path='file.ts' no-default-lib='true'/>\nconst a = 1;\n",
+  "// reference path='file.ts'\nconst a = 1;\n",
+] {
+  let quiet = parser.parse(model.Source(id: model.FileId(0), name: "file.ts", text:), checking: true)
+  assert quiet.checks.is_empty() and quiet.diagnostics.is_empty(), text
+}
+let declaration_self = parser.parse(model.Source(id: model.FileId(0), name: "file.d.ts", text: "///<reference path='file.d.ts'/>\ndeclare const a: number;\n"), checking: true)
+assert declaration_self.checks.is_empty() and declaration_self.diagnostics.is_empty()
