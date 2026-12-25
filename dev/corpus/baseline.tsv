@@ -14690,6 +14690,8 @@ pass	grammar	compiler/collisionArgumentsClassConstructor.ts#collisionArgumentsCl
 pass	grammar	compiler/collisionArgumentsClassMethod.ts#collisionArgumentsClassMethod.ts
 pass	grammar	compiler/collisionArgumentsFunction.ts#collisionArgumentsFunction.ts
 pass	grammar	compiler/collisionArgumentsFunctionExpressions.ts#collisionArgumentsFunctionExpressions.ts
+pass	grammar	compiler/collisionArgumentsInType.ts#collisionArgumentsInType.ts
+pass	grammar	compiler/collisionArgumentsInterfaceMembers.ts#collisionArgumentsInterfaceMembers.ts
 pass	grammar	compiler/collisionExportsRequireAndAlias.ts#collisionExportsRequireAndAlias_file2.ts
 pass	grammar	compiler/commentOnImportStatement1.ts#commentOnImportStatement1.ts
 pass	grammar	compiler/commentOnImportStatement2.ts#commentOnImportStatement2.ts
@@ -15358,6 +15360,7 @@ pass	grammar	conformance/classes/classStaticBlock/classStaticBlock7.ts#classStat
 pass	grammar	conformance/classes/classStaticBlock/classStaticBlock8.ts#classStaticBlock8.ts
 pass	grammar	conformance/classes/constructorDeclarations/constructorParameters/readonlyInConstructorParameters.ts#readonlyInConstructorParameters.ts
 pass	grammar	conformance/classes/constructorDeclarations/constructorParameters/readonlyReadonly.ts#readonlyReadonly.ts
+pass	grammar	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperProperties.ts#derivedClassSuperProperties.ts
 pass	grammar	conformance/classes/indexMemberDeclarations/privateIndexer.ts#privateIndexer.ts
 pass	grammar	conformance/classes/indexMemberDeclarations/publicIndexer.ts#publicIndexer.ts
 pass	grammar	conformance/classes/members/instanceAndStaticMembers/typeOfThisInStaticMembers12.ts#typeOfThisInStaticMembers12.ts
@@ -17410,8 +17413,6 @@ unsupported	emit	conformance/types/typeAliases/asiPreventsParsingAsTypeAlias02.t
 unsupported	emit	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	grammar	compiler/anonymousClassDeclarationWithClassDecorator.ts#anonymousClassDeclarationWithClassDecorator.ts
 unsupported	grammar	compiler/asiAbstract.ts#asiAbstract.ts
-unsupported	grammar	compiler/collisionArgumentsInType.ts#collisionArgumentsInType.ts
-unsupported	grammar	compiler/collisionArgumentsInterfaceMembers.ts#collisionArgumentsInterfaceMembers.ts
 unsupported	grammar	compiler/defaultKeywordWithoutExport1.ts#defaultKeywordWithoutExport1.ts
 unsupported	grammar	compiler/erasableSyntaxOnly.ts#commonjs.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit1.ts#i.cts
@@ -17427,7 +17428,6 @@ unsupported	grammar	compiler/restParameterWithBindingPattern3.ts#restParameterWi
 unsupported	grammar	compiler/throwWithoutNewLine2.ts#throwWithoutNewLine2.ts
 unsupported	grammar	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractWithInterface.ts#classAbstractWithInterface.ts
 unsupported	grammar	conformance/classes/classStaticBlock/classStaticBlock22.ts#classStaticBlock22.ts
-unsupported	grammar	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperProperties.ts#derivedClassSuperProperties.ts
 unsupported	grammar	conformance/classes/members/privateNames/privateNameInInExpression.ts#privateNameInInExpression.ts
 unsupported	grammar	conformance/classes/members/privateNames/privateNamesIncompatibleModifiers.ts#privateNamesIncompatibleModifiers.ts
 unsupported	grammar	conformance/classes/propertyMemberDeclarations/autoAccessorDisallowedModifiers.ts#autoAccessorDisallowedModifiers.ts

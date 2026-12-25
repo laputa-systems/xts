@@ -411,9 +411,9 @@ for row in [
   Rejection(source: "declare enum E2 {\n    x = 'foo'.length\n}\nexport {};\n", code: "TS1066", start: 26),
   Rejection(source: "declare enum E { A, B = 1, C = 'x'.length }\nexport {};", code: "TS1066", start: 31),
   Rejection(source: "import type { A } from \"pkg\" with { \"resolution-mode\": \"foobar\" };\n", code: "TS1453", start: 55),
-  Rejection(source: "import { A } from \"pkg\" with { \"resolution-mode\": \"import\" };\n", code: "TS1454", start: 29),
-  Rejection(source: "import {type A} from \"pkg\" with { \"resolution-mode\": \"require\" };\n", code: "TS1454", start: 32),
-  Rejection(source: "export { A } from \"pkg\" with { \"resolution-mode\": \"require\" };\n", code: "TS1454", start: 29),
+  Rejection(source: "import { A } from \"pkg\" with { \"resolution-mode\": \"import\" };\n", code: "TS1454", start: 24),
+  Rejection(source: "import {type A} from \"pkg\" with { \"resolution-mode\": \"require\" };\n", code: "TS1454", start: 27),
+  Rejection(source: "export { A } from \"pkg\" with { \"resolution-mode\": \"require\" };\n", code: "TS1454", start: 24),
   Rejection(source: "type A = import(\"pkg\", { with: { \"resolution-mode\": \"foobar\" } }).A;\n", code: "TS1453", start: 52),
   Rejection(source: "class A { # x = 1; }\nexport {};\n", code: "TS1127", start: 10),
   Rejection(source: "#\nexport {};\n", code: "TS1127", start: 0),
@@ -1742,6 +1742,40 @@ for source in [
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
+## Parameter names eval and arguments in loose signatures report the strict-mode diagnostic, while ambient declarations and declaration files stay quiet.
+for row in [
+  Form(source: "var v: (arguments: number) => void;\n", code: "TS1100"),
+  Form(source: "var v: (i: number, ...arguments: any[]) => void;\n", code: "TS1100"),
+  Form(source: "interface A { (arguments: number): void }\n", code: "TS1100"),
+  Form(source: "type T = { m(eval: number): void };\n", code: "TS1100"),
+  Form(source: "type F = (eval: number) => void;\n", code: "TS1100"),
+  Form(source: "interface I { [arguments: string]: any; }\n", code: "TS1100"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.code, row.source
+  let name = if "eval" in row.source { "eval" } else { "arguments" }
+  assert row.source.find(name) == parsed.checks[0].span.start, row.source
+  assert parsed.checks[0].span.end - parsed.checks[0].span.start == name.byte_len(), row.source
+}
+for row in [
+  Form(source: "class C { p: (arguments: number) => void; }\n", code: "TS1210"),
+  Form(source: "export type T = (arguments: number) => void;\n", code: "TS1215"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.code, row.source
+}
+for row in [
+  Form(source: "declare function f(arguments: number): void;\n", code: "forms.ts"),
+  Form(source: "declare class C { p: (arguments: number) => void; }\n", code: "forms.ts"),
+  Form(source: "declare interface I { (arguments: number): void; }\n", code: "forms.ts"),
+  Form(source: "declare type T = (arguments: number) => void;\n", code: "forms.ts"),
+  Form(source: "declare namespace N { function f(arguments: number): void; }\n", code: "forms.ts"),
+  Form(source: "export type T = (arguments: number) => void;\n", code: "forms.d.ts"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: row.code, text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
 }
 
 print "form tests passed"

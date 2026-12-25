@@ -48,6 +48,7 @@ export type Cursor = {
   yield_context: Int,
   static_block: Bool,
   class_depth: Int,
+  ambient_depth: Int = 0,
   block_depth: Int = 0,
   void_names: List[Str] = [],
   void_callables: List[Str] = [],
