@@ -255,7 +255,7 @@ for gap in ["", " ", "\t\u{b}\u{c}", "\n", "\r\n", "\u{a0}", "\u{2028}", "\u{202
 let oracle_files = p"tests/external/tinyspy/src".glob("**/*.ts")?
 assert oracle_files.len() == 7
 let transcripts = scanner_oracle.corpus(oracle_files)?
-assert transcripts.len() == 11
+assert transcripts.len() == 12
 assert scanner_oracle.trace(model.Source(id: model.FileId(99), name: "nested.ts", text: r"""`a${{x: 1}}b`""")) is Err(_)
 let shifts = transcripts[0].observations
 assert shifts[0].cursor == shifts[6].cursor and shifts[2].cursor == shifts[8].cursor
@@ -263,18 +263,45 @@ assert shifts[3].cursor.diagnostics.len() == 2 and shifts[4].cursor.diagnostics 
 assert shifts[3].cursor.function_depth == 1 and shifts[3].cursor.loop_labels == ["outer"]
 assert shifts[3].cursor.block_depth == 1 and shifts[3].cursor.known == shifts[0].cursor.known
 assert shifts[3].cursor.known["answer"].number == 42 and shifts[3].cursor.known["message"].text == "β"
+## Non-default values survive all scanner transitions including drain and rewind.
+for observation in shifts {
+  let c = observation.cursor
+  assert c.arrow_parameters and c.void_names == ["voidValue"] and c.void_callables == ["voidCall"]
+  assert c.type_params == ["T"] and c.type_aliases == ["Alias"] and c.enum_names == ["Choice"]
+  assert c.value_names == ["value"] and c.zero_functions == ["zero"]
+  assert c.index_named_spans == [model.Span(start: 0, end: 1)] and c.index_named_names == ["key"]
+}
+for transcript in transcripts[1..] {
+  for observation in transcript.observations {
+    let c = observation.cursor
+    assert !c.arrow_parameters and c.void_names == [] and c.void_callables == []
+    assert c.type_params == [] and c.type_aliases == [] and c.enum_names == []
+    assert c.value_names == [] and c.zero_functions == []
+    assert c.index_named_spans == [] and c.index_named_names == []
+  }
+}
 let slashes = transcripts[1].observations
 assert slashes[0].cursor == slashes[3].cursor and slashes[1].cursor == slashes[5].cursor
 assert slashes[2].cursor.text == "+" and slashes[4].cursor.text == "["
 assert transcripts[3].observations[-1].cursor.diagnostics.len() == 4
+## Campaign 7 introduced invalid bare hash and NUL diagnostics, not a new
+## diagnostic for a legal private identifier prefix.
+let invalid = transcripts[-1].observations
+assert invalid[0].cursor.text == "#" and invalid[0].cursor.diagnostics.len() == 1
+assert invalid[1].cursor.text == "#" and invalid[1].cursor.diagnostics == invalid[0].cursor.diagnostics
+assert invalid[4].cursor.text == "\u{0}" and invalid[4].cursor.diagnostics.len() == 2
+assert invalid[-1].cursor.diagnostics == [
+  model.Diagnostic(category: .Syntax, code: "TS1127", message: "Invalid character.", file: model.FileId(11), span: model.Span(start: 0, end: 1)),
+  model.Diagnostic(category: .Syntax, code: "TS1127", message: "Invalid character.", file: model.FileId(11), span: model.Span(start: 11, end: 12)),
+]
 let transcript_lines = collect {
   for transcript in transcripts {
     let lines = scanner_oracle.lines(transcript)?
     for line in lines { yield line }
   }
 }
-assert transcript_lines.len() == 2766
+assert transcript_lines.len() == 2776
 let digest = bytes.from_text(transcript_lines.join("\n") + "\n").sha256().hex()
-assert digest == "df3153e36880951932e579e7f1a3bd64370f259f1b308a39a7fac32b19946774"
+assert digest == "66ee2fc3403333d17e0d1a8c679c838bf21b8c592001b081ca16f9af11070999"
 
 print "scanner tests passed"

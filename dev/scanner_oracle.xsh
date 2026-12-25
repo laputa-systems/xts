@@ -45,6 +45,16 @@ export pure controls() -> Result[List[Transcript], Error] {
   mark.async_context = 1
   mark.loop_depth = 1
   mark.block_depth = 1
+  mark.arrow_parameters = true
+  mark.void_names = ["voidValue"]
+  mark.void_callables = ["voidCall"]
+  mark.type_params = ["T"]
+  mark.type_aliases = ["Alias"]
+  mark.enum_names = ["Choice"]
+  mark.value_names = ["value"]
+  mark.zero_functions = ["zero"]
+  mark.index_named_spans = [model.Span(start: 0, end: 1)]
+  mark.index_named_names = ["key"]
   mark.known = {answer: model.Folded(number: 42, text: null), message: model.Folded(number: null, text: "β")}
   mark.labels = ["outer"]
   mark.loop_labels = ["outer"]
@@ -129,22 +139,25 @@ export pure lines(transcript: Transcript) -> Result[List[Str], Error] {
       previous_end: c.previous_end, start: c.start, end: c.end,
       kind: kind_name(c.kind), text: c.text, newline: c.newline,
       diagnostics: diagnostics, directives: c.directives, deferred: deferred,
-      function_depth: c.function_depth, async_context: c.async_context,
+      function_depth: c.function_depth, async_context: c.async_context, arrow_parameters: c.arrow_parameters,
       yield_context: c.yield_context, static_block: c.static_block,
       class_depth: c.class_depth, block_depth: c.block_depth,
+      void_names: c.void_names, void_callables: c.void_callables,
       private_uses: c.private_uses, module_level: c.module_level,
       loop_depth: c.loop_depth, labels: c.labels, loop_labels: c.loop_labels,
       switch_depth: c.switch_depth, super_kind: c.super_kind, super_calls: c.super_calls,
       template_breaks: c.template_breaks, escaped_keywords: c.escaped_keywords,
       module_await: c.module_await, defaults: defaults, script: c.script, infers: c.infers,
-      bound: c.bound, known: c.known,
+      bound: c.bound, type_params: c.type_params, type_aliases: c.type_aliases,
+      enum_names: c.enum_names, value_names: c.value_names, zero_functions: c.zero_functions,
+      index_named_spans: c.index_named_spans, index_named_names: c.index_named_names, known: c.known,
       super_key_call: c.super_key_call, super_key_property: c.super_key_property,
     }})?]
   }
   Ok(output)
 }
 
-## Load inputs in the supplied order after the four fixed controls. The caller
+## Load inputs in supplied order after four fixed controls, then append the lexical control. The caller
 ## chooses files; the scanner and transcript functions themselves remain pure.
 export proc corpus(files: List[Path]) [fs, error] -> Result[List[Transcript], Error] {
   var transcripts = controls()?
@@ -153,5 +166,7 @@ export proc corpus(files: List[Path]) [fs, error] -> Result[List[Transcript], Er
     let source = model.Source(id: model.FileId(index + 4), name: f"{file}", text: file.read_text()?)
     transcripts += [trace(source)?]
   }
+  # Append the new lexical control after files to retain their existing source IDs.
+  transcripts += [trace(model.Source(id: model.FileId(files.len() + 4), name: "control:invalid-characters", text: "#\n#name foo\u{0}+bar;"))?]
   Ok(transcripts)
 }
