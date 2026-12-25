@@ -4,12 +4,9 @@ incorrect	emit	conformance/classes/classDeclarations/classHeritageSpecification/
 incorrect	emit	conformance/externalModules/moduleResolutionWithoutExtension8.ts#src/bar.cts
 incorrect	emit	conformance/externalModules/verbatimModuleSyntaxAmbientConstEnum.ts#a.ts
 incorrect	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression10.ts#fileTs.ts
-incorrect	grammar	compiler/asyncGeneratorInvalidThenable.ts#asyncGeneratorInvalidThenable.ts
 incorrect	grammar	compiler/checkOrderAwaitedCycle.ts#a.ts
-incorrect	grammar	compiler/constantEnumAssert.ts#constantEnumAssert.ts
 incorrect	grammar	compiler/controlFlowAliasedDiscriminants.ts#controlFlowAliasedDiscriminants.ts
 incorrect	grammar	compiler/crashInYieldStarInAsyncFunction.ts#crashInYieldStarInAsyncFunction.ts
-incorrect	grammar	compiler/declarationEmitIndexTypeNotFound.ts#declarationEmitIndexTypeNotFound.ts
 incorrect	grammar	compiler/decoratorMetadataConditionalType.ts#decoratorMetadataConditionalType.ts
 incorrect	grammar	compiler/decoratorMetadataNoStrictNull.ts#decoratorMetadataNoStrictNull.ts
 incorrect	grammar	compiler/decoratorMetadataOnInferredType.ts#decoratorMetadataOnInferredType.ts
@@ -19,7 +16,6 @@ incorrect	grammar	compiler/decoratorMetadataWithConstructorType.ts#decoratorMeta
 incorrect	grammar	compiler/decoratorRestNoCrash1.ts#decoratorRestNoCrash1.ts
 incorrect	grammar	compiler/emitDecoratorMetadata_object.ts#emitDecoratorMetadata_object.ts
 incorrect	grammar	compiler/emitDecoratorMetadata_restArgs.ts#emitDecoratorMetadata_restArgs.ts
-incorrect	grammar	compiler/genericIndexTypeHasSensibleErrorMessage.ts#genericIndexTypeHasSensibleErrorMessage.ts
 incorrect	grammar	compiler/importUsedAsTypeWithErrors.ts#main.ts
 incorrect	grammar	compiler/legacyDecoratorsSingleAccessor.ts#legacyDecoratorsSingleAccessor.ts
 incorrect	grammar	compiler/metadataOfClassFromAlias.ts#testA.ts
@@ -33,7 +29,6 @@ incorrect	grammar	compiler/metadataOfUnionWithNull.ts#metadataOfUnionWithNull.ts
 incorrect	grammar	compiler/metadataReferencedWithinFilteredUnion.ts#Class2.ts
 incorrect	grammar	compiler/noTypeToStringRecursion.ts#noTypeToStringRecursion.ts
 incorrect	grammar	compiler/noTypeToStringStackOverflow.ts#noTypeToStringStackOverflow.ts
-incorrect	grammar	compiler/potentiallyUncalledDecorators.ts#potentiallyUncalledDecorators.ts
 incorrect	grammar	compiler/unresolvableSelfReferencingAwaitedUnion.ts#unresolvableSelfReferencingAwaitedUnion.ts
 incorrect	grammar	conformance/async/es2017/await_incorrectThisType.ts#await_incorrectThisType.ts
 incorrect	grammar	conformance/classes/propertyMemberDeclarations/autoAccessorExperimentalDecorators.ts#autoAccessorExperimentalDecorators.ts
@@ -53,11 +48,9 @@ incorrect	grammar	conformance/decorators/class/method/decoratorOnClassMethod13.t
 incorrect	grammar	conformance/decorators/class/method/decoratorOnClassMethod2.ts#decoratorOnClassMethod2.ts
 incorrect	grammar	conformance/decorators/class/method/decoratorOnClassMethod4.ts#decoratorOnClassMethod4.ts
 incorrect	grammar	conformance/decorators/class/method/decoratorOnClassMethod5.ts#decoratorOnClassMethod5.ts
-incorrect	grammar	conformance/decorators/class/method/decoratorOnClassMethod6.ts#decoratorOnClassMethod6.ts
 incorrect	grammar	conformance/decorators/class/method/decoratorOnClassMethod7.ts#decoratorOnClassMethod7.ts
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty1.ts#decoratorOnClassProperty1.ts
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty10.ts#decoratorOnClassProperty10.ts
-incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty11.ts#decoratorOnClassProperty11.ts
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty12.ts#decoratorOnClassProperty12.ts
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty13.ts#decoratorOnClassProperty13.ts
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty2.ts#decoratorOnClassProperty2.ts
@@ -68,10 +61,7 @@ incorrect	grammar	conformance/es6/decorators/class/accessor/decoratorOnClassAcce
 incorrect	grammar	conformance/es6/decorators/class/method/decoratorOnClassMethod1.es6.ts#decoratorOnClassMethod1.es6.ts
 incorrect	grammar	conformance/es6/decorators/class/property/decoratorOnClassProperty1.es6.ts#decoratorOnClassProperty1.es6.ts
 incorrect	grammar	conformance/esDecorators/esDecorators-arguments.ts#esDecorators-arguments.ts
-incorrect	grammar	conformance/expressions/typeAssertions/constAssertions.ts#constAssertions.ts
 incorrect	grammar	conformance/expressions/typeSatisfaction/typeSatisfaction_errorLocations1.ts#typeSatisfaction_errorLocations1.ts
-incorrect	grammar	conformance/types/specifyingTypes/typeReferences/genericTypeReferenceWithoutTypeArgument.ts#genericTypeReferenceWithoutTypeArgument.ts
-incorrect	grammar	conformance/types/specifyingTypes/typeReferences/genericTypeReferenceWithoutTypeArgument2.ts#genericTypeReferenceWithoutTypeArgument2.ts
 incorrect	grammar	conformance/typings/typingsLookup3.ts#a.ts
 incorrect	syntax	compiler/ClassDeclaration26.ts#ClassDeclaration26.ts
 incorrect	syntax	compiler/classMemberWithMissingIdentifier.ts#classMemberWithMissingIdentifier.ts
@@ -14607,10 +14597,12 @@ pass	grammar	compiler/anonymousClassDecoratorEs2022.ts#anonymousClassDecoratorEs
 pass	grammar	compiler/argumentsBindsToFunctionScopeArgumentList.ts#argumentsBindsToFunctionScopeArgumentList.ts
 pass	grammar	compiler/arrayOfExportedClass.ts#arrayOfExportedClass_0.ts
 pass	grammar	compiler/arrayOfExportedClass.ts#arrayOfExportedClass_1.ts
+pass	grammar	compiler/arraySigChecking.ts#arraySigChecking.ts
 pass	grammar	compiler/asiPublicPrivateProtected.ts#asiPublicPrivateProtected.ts
 pass	grammar	compiler/asiReturn.ts#asiReturn.ts
 pass	grammar	compiler/assertsPredicateParameterMismatch.ts#assertsPredicateParameterMismatch.ts
 pass	grammar	compiler/asyncFunctionReturnNonPromiseThenable.ts#asyncFunctionReturnNonPromiseThenable.ts
+pass	grammar	compiler/asyncGeneratorInvalidThenable.ts#asyncGeneratorInvalidThenable.ts
 pass	grammar	compiler/augmentExportEquals1.ts#file1.ts
 pass	grammar	compiler/augmentExportEquals1.ts#file2.ts
 pass	grammar	compiler/augmentExportEquals1.ts#file3.ts
@@ -14687,6 +14679,7 @@ pass	grammar	compiler/constEnumMergingWithValues5.ts#m1.ts
 pass	grammar	compiler/constEnumNamespaceReferenceCausesNoImport2.ts#index.ts
 pass	grammar	compiler/constEnumNamespaceReferenceCausesNoImport2.ts#reexport.ts
 pass	grammar	compiler/constInClassExpression.ts#constInClassExpression.ts
+pass	grammar	compiler/constantEnumAssert.ts#constantEnumAssert.ts
 pass	grammar	compiler/constructorArgsErrors3.ts#constructorArgsErrors3.ts
 pass	grammar	compiler/constructorArgsErrors4.ts#constructorArgsErrors4.ts
 pass	grammar	compiler/constructorOverloads6.ts#constructorOverloads6.ts
@@ -14731,6 +14724,7 @@ pass	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#implements.ts
 pass	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#interface.ts
 pass	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#namedClassExpression.ts
 pass	grammar	compiler/declarationEmitInaccessibleHeritageType.ts#typeArgument.ts
+pass	grammar	compiler/declarationEmitIndexTypeNotFound.ts#declarationEmitIndexTypeNotFound.ts
 pass	grammar	compiler/declarationEmitInferredDefaultExportType2.ts#declarationEmitInferredDefaultExportType2.ts
 pass	grammar	compiler/declarationEmitNameConflicts.ts#declarationEmit_nameConflicts_0.ts
 pass	grammar	compiler/declarationEmitNameConflicts.ts#declarationEmit_nameConflicts_1.ts
@@ -14927,6 +14921,7 @@ pass	grammar	compiler/fileWithNextLine3.ts#fileWithNextLine3.ts
 pass	grammar	compiler/forAwaitInAsyncAccessor.ts#a.ts
 pass	grammar	compiler/functionExpressionInWithBlock.ts#functionExpressionInWithBlock.ts
 pass	grammar	compiler/functionsWithModifiersInBlocks1.ts#functionsWithModifiersInBlocks1.ts
+pass	grammar	compiler/genericIndexTypeHasSensibleErrorMessage.ts#genericIndexTypeHasSensibleErrorMessage.ts
 pass	grammar	compiler/gettersAndSettersErrors.ts#gettersAndSettersErrors.ts
 pass	grammar	compiler/giant.ts#giant.ts
 pass	grammar	compiler/illegalModifiersOnClassElements.ts#illegalModifiersOnClassElements.ts
@@ -15094,6 +15089,7 @@ pass	grammar	compiler/optionalSetterParam.ts#optionalSetterParam.ts
 pass	grammar	compiler/parameterDecoratorsEmitCrash.ts#parameterDecoratorsEmitCrash.ts
 pass	grammar	compiler/parameterInitializerBeforeDestructuringEmit.ts#parameterInitializerBeforeDestructuringEmit.ts
 pass	grammar	compiler/patternAmbientModuleResolvedEmptyModule.ts#src/main.ts
+pass	grammar	compiler/potentiallyUncalledDecorators.ts#potentiallyUncalledDecorators.ts
 pass	grammar	compiler/privacyCannotNameAccessorDeclFile.ts#privacyCannotNameAccessorDeclFile_consumer.ts
 pass	grammar	compiler/privacyCannotNameAccessorDeclFile.ts#privacyCannotNameAccessorDeclFile_exporter.ts
 pass	grammar	compiler/privacyCannotNameVarTypeDeclFile.ts#privacyCannotNameVarTypeDeclFile_consumer.ts
@@ -15313,10 +15309,12 @@ pass	grammar	conformance/decorators/class/constructor/decoratorOnClassConstructo
 pass	grammar	conformance/decorators/class/constructor/parameter/decoratorOnClassConstructorParameter1.ts#decoratorOnClassConstructorParameter1.ts
 pass	grammar	conformance/decorators/class/constructor/parameter/decoratorOnClassConstructorParameter5.ts#decoratorOnClassConstructorParameter5.ts
 pass	grammar	conformance/decorators/class/method/decoratorOnClassMethod19.ts#decoratorOnClassMethod19.ts
+pass	grammar	conformance/decorators/class/method/decoratorOnClassMethod6.ts#decoratorOnClassMethod6.ts
 pass	grammar	conformance/decorators/class/method/decoratorOnClassMethodOverload1.ts#decoratorOnClassMethodOverload1.ts
 pass	grammar	conformance/decorators/class/method/parameter/decoratorOnClassMethodParameter1.ts#decoratorOnClassMethodParameter1.ts
 pass	grammar	conformance/decorators/class/method/parameter/decoratorOnClassMethodParameter2.ts#decoratorOnClassMethodParameter2.ts
 pass	grammar	conformance/decorators/class/method/parameter/decoratorOnClassMethodParameter3.ts#decoratorOnClassMethodParameter3.ts
+pass	grammar	conformance/decorators/class/property/decoratorOnClassProperty11.ts#decoratorOnClassProperty11.ts
 pass	grammar	conformance/decorators/decoratorInAmbientContext.ts#decoratorInAmbientContext.ts
 pass	grammar	conformance/decorators/invalid/decoratorOnEnum.ts#decoratorOnEnum.ts
 pass	grammar	conformance/decorators/invalid/decoratorOnFunctionDeclaration.ts#decoratorOnFunctionDeclaration.ts
@@ -15449,6 +15447,7 @@ pass	grammar	conformance/expressions/elementAccess/letIdentifierInElementAccess0
 pass	grammar	conformance/expressions/functions/arrowFunctionContexts.ts#arrowFunctionContexts.ts
 pass	grammar	conformance/expressions/optionalChaining/taggedTemplateChain/taggedTemplateChain.ts#taggedTemplateChain.ts
 pass	grammar	conformance/expressions/thisKeyword/thisInInvalidContextsExternalModule.ts#thisInInvalidContextsExternalModule.ts
+pass	grammar	conformance/expressions/typeAssertions/constAssertions.ts#constAssertions.ts
 pass	grammar	conformance/expressions/typeGuards/typeGuardOfFormThisMember.ts#typeGuardOfFormThisMember.ts
 pass	grammar	conformance/expressions/typeGuards/typeGuardOfFormThisMemberErrors.ts#typeGuardOfFormThisMemberErrors.ts
 pass	grammar	conformance/expressions/typeGuards/typePredicateOnVariableDeclaration01.ts#typePredicateOnVariableDeclaration01.ts
@@ -15756,6 +15755,8 @@ pass	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature
 pass	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature10.ts#parserIndexSignature10.ts
 pass	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature2.ts#parserIndexSignature2.ts
 pass	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature3.ts#parserIndexSignature3.ts
+pass	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature6.ts#parserIndexSignature6.ts
+pass	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature8.ts#parserIndexSignature8.ts
 pass	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature9.ts#parserIndexSignature9.ts
 pass	grammar	conformance/parser/ecmascript5/InterfaceDeclarations/parserInterfaceDeclaration1.ts#parserInterfaceDeclaration1.ts
 pass	grammar	conformance/parser/ecmascript5/InterfaceDeclarations/parserInterfaceDeclaration2.ts#parserInterfaceDeclaration2.ts
@@ -15925,6 +15926,9 @@ pass	grammar	conformance/types/objectTypeLiteral/callSignatures/restParametersOf
 pass	grammar	conformance/types/objectTypeLiteral/callSignatures/restParametersOfNonArrayTypes2.ts#restParametersOfNonArrayTypes2.ts
 pass	grammar	conformance/types/objectTypeLiteral/callSignatures/restParametersWithArrayTypeAnnotations.ts#restParametersWithArrayTypeAnnotations.ts
 pass	grammar	conformance/types/objectTypeLiteral/methodSignatures/objectTypesWithOptionalProperties.ts#objectTypesWithOptionalProperties.ts
+pass	grammar	conformance/types/specifyingTypes/typeReferences/genericTypeReferenceWithoutTypeArgument.ts#genericTypeReferenceWithoutTypeArgument.ts
+pass	grammar	conformance/types/specifyingTypes/typeReferences/genericTypeReferenceWithoutTypeArgument2.ts#genericTypeReferenceWithoutTypeArgument2.ts
+pass	grammar	conformance/types/specifyingTypes/typeReferences/genericTypeReferenceWithoutTypeArgument3.ts#genericTypeReferenceWithoutTypeArgument3.ts
 pass	grammar	conformance/types/spread/objectSpreadNegative.ts#objectSpreadNegative.ts
 pass	grammar	conformance/types/stringLiteral/stringLiteralTypesInVariableDeclarations01.ts#stringLiteralTypesInVariableDeclarations01.ts
 pass	grammar	conformance/types/tuple/optionalTupleElements1.ts#optionalTupleElements1.ts
@@ -17345,7 +17349,6 @@ unsupported	emit	conformance/types/typeAliases/asiPreventsParsingAsTypeAlias01.t
 unsupported	emit	conformance/types/typeAliases/asiPreventsParsingAsTypeAlias02.ts#asiPreventsParsingAsTypeAlias02.ts
 unsupported	emit	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	grammar	compiler/anonymousClassDeclarationWithClassDecorator.ts#anonymousClassDeclarationWithClassDecorator.ts
-unsupported	grammar	compiler/arraySigChecking.ts#arraySigChecking.ts
 unsupported	grammar	compiler/arrowFunctionErrorSpan.ts#arrowFunctionErrorSpan.ts
 unsupported	grammar	compiler/asiAbstract.ts#asiAbstract.ts
 unsupported	grammar	compiler/catchClauseWithInitializer1.ts#catchClauseWithInitializer1.ts
@@ -17452,8 +17455,6 @@ unsupported	grammar	conformance/parser/ecmascript5/ConstructorDeclarations/parse
 unsupported	grammar	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserErrorRecovery_VariableList1.ts#parserErrorRecovery_VariableList1.ts
 unsupported	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature11.ts#parserIndexSignature11.ts
 unsupported	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature4.ts#parserIndexSignature4.ts
-unsupported	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature6.ts#parserIndexSignature6.ts
-unsupported	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature8.ts#parserIndexSignature8.ts
 unsupported	grammar	conformance/parser/ecmascript5/MemberAccessorDeclarations/parserMemberAccessorDeclaration11.ts#parserMemberAccessorDeclaration11.ts
 unsupported	grammar	conformance/parser/ecmascript5/MemberFunctionDeclarations/parserMemberFunctionDeclaration5.ts#parserMemberFunctionDeclaration5.ts
 unsupported	grammar	conformance/parser/ecmascript5/ModuleDeclarations/parserModuleDeclaration1.ts#parserModuleDeclaration1.ts
@@ -17471,7 +17472,6 @@ unsupported	grammar	conformance/types/mapped/mappedTypeProperties.ts#mappedTypeP
 unsupported	grammar	conformance/types/members/duplicatePropertyNames.ts#duplicatePropertyNames.ts
 unsupported	grammar	conformance/types/members/objectTypeWithDuplicateNumericProperty.ts#objectTypeWithDuplicateNumericProperty.ts
 unsupported	grammar	conformance/types/objectTypeLiteral/propertySignatures/numericStringNamedPropertyEquivalence.ts#numericStringNamedPropertyEquivalence.ts
-unsupported	grammar	conformance/types/specifyingTypes/typeReferences/genericTypeReferenceWithoutTypeArgument3.ts#genericTypeReferenceWithoutTypeArgument3.ts
 unsupported	grammar	conformance/types/tuple/restTupleElements1.ts#restTupleElements1.ts
 unsupported	grammar	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	jsx	compiler/conflictMarkerTrivia3.tsx#conflictMarkerTrivia3.tsx

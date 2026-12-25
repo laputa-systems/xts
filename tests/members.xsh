@@ -425,11 +425,32 @@ for row in [
   Rejection(source: "export interface A { [k: {a: 1}]: number }", code: "TS1268", column: 23),
   Rejection(source: "export interface A { [k: readonly string[]]: number }", code: "TS1268", column: 23),
   Rejection(source: "export type T = { [k: number[]]: number };", code: "TS1268", column: 20),
+  Rejection(source: "export interface A { [k: Missing]: number }", code: "TS1268", column: 23),
+  Rejection(source: "export class C {} export interface A { [k: C]: number }", code: "TS1268", column: 41),
+  Rejection(source: "export type Wat<T extends string> = { [x: T]: string };", code: "TS1337", column: 40),
+  Rejection(source: "export enum E { A } export interface A { [k: E]: number }", code: "TS1337", column: 43),
+  Rejection(source: "export interface A<T> { [k: T]: number }", code: "TS1337", column: 26),
+  Rejection(source: "export interface A { [k: boolean] }", code: "TS1268", column: 23),
+  Rejection(source: "export interface A { [k: RegExp] }", code: "TS1268", column: 23),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
   assert emitted(row.source) == "emit error", row.source
 }
+
+for source in [
+  "type S = string; export interface A { [k: S]: number }",
+  "export interface A { [k: S]: number } type S = string;",
+  "export interface A { [k: `a" + "$" + "{string}`]: number }",
+  "declare const s: string; export interface A { [k: typeof s]: number }",
+  "export interface A { [k: string]: number }",
+  "export interface A { [k: number]: number }",
+  "export interface A { [k: symbol]: number }",
+] {
+  assert parse(source).diagnostics.is_empty(), source
+  assert emitted(source) != "emit error", source
+}
+assert first_error("type S = string; export interface A { [k: S] }").code == "TS7062"
 
 ## The member forms keep their shape for the checker lane, which reports Unsupported for any it cannot decide.
 let any_type = model.NamedType(["any"], [])
