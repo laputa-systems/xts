@@ -1,3 +1,4 @@
+use dev.scanner_oracle
 use src.core.model
 use src.parser.parser
 use src.scanner.scanner
@@ -238,4 +239,29 @@ for gap in ["", " ", "\t\u{b}\u{c}", "\n", "\r\n", "\u{a0}", "\u{2028}", "\u{202
     assert scanner.assignment_follows(named) == (next == "="), gap + next
   }
 }
+## Freeze the real scanner transcript, including contextual re-scans, complete
+## diagnostics and the saved Cursor, over the same Tinyspy files as the benchmark.
+let oracle_files = p"tests/external/tinyspy/src".glob("**/*.ts")?
+assert oracle_files.len() == 7
+let transcripts = scanner_oracle.corpus(oracle_files)?
+assert transcripts.len() == 11
+assert scanner_oracle.trace(model.Source(id: model.FileId(99), name: "nested.ts", text: r"""`a${{x: 1}}b`""")) is Err(_)
+let shifts = transcripts[0].observations
+assert shifts[0].cursor == shifts[6].cursor and shifts[2].cursor == shifts[8].cursor
+assert shifts[3].cursor.diagnostics.len() == 2 and shifts[4].cursor.diagnostics == []
+assert shifts[3].cursor.function_depth == 1 and shifts[3].cursor.loop_labels == ["outer"]
+let slashes = transcripts[1].observations
+assert slashes[0].cursor == slashes[3].cursor and slashes[1].cursor == slashes[5].cursor
+assert slashes[2].cursor.text == "+" and slashes[4].cursor.text == "["
+assert transcripts[3].observations[-1].cursor.diagnostics.len() == 4
+let transcript_lines = collect {
+  for transcript in transcripts {
+    let lines = scanner_oracle.lines(transcript)?
+    for line in lines { yield line }
+  }
+}
+assert transcript_lines.len() == 2766
+let digest = bytes.from_text(transcript_lines.join("\n") + "\n").sha256().hex()
+assert digest == "1488599385e3559a8ab6e2c228769e8be2d5eecb5f4de95a799e8d32803dd8ba"
+
 print "scanner tests passed"
