@@ -3865,6 +3865,56 @@ pure jsx_node(state: scanner.Cursor, at: Int, depth: Int, parent = "") -> JsxNod
   JsxNode(cursor: children.cursor, value:, after: children.after, ok: true, parent_closed: children.parent_closed)
 }
 
+pure void_annotation(target: model.SignatureType?) -> Bool {
+  guard let written = target else { return false }
+  if let .NamedType(path, _) = written { return path == ["void"] }
+  if let .ParenthesizedType(inner) = written { return void_annotation(inner) }
+  false
+}
+
+pure note_void_name(state: scanner.Cursor, name: Str) -> scanner.Cursor {
+  return state when name == "" or name in state.void_names
+  var s = state
+  s.void_names += [name]
+  s
+}
+
+pure note_void_callable(state: scanner.Cursor, name: Str) -> scanner.Cursor {
+  return state when name == "" or name in state.void_callables
+  var s = state
+  s.void_callables += [name]
+  s
+}
+
+pure value_void_callable(value: model.ValueExpression) -> Bool {
+  if let .ParenthesizedValue(inner) = value { return value_void_callable(inner) }
+  if let .FunctionExpression(f) = value { return void_annotation(f.result) }
+  false
+}
+
+pure empty_body(body: model.ArrowBody) -> Bool {
+  if let .ArrowBlock(contents) = body { return contents.statements.is_empty() }
+  false
+}
+
+pure void_callable_type(target: model.SignatureType?) -> Bool {
+  guard let written = target else { return false }
+  if let .FunctionType(_, _, result) = written { return void_annotation(result) }
+  if let .ParenthesizedType(inner) = written { return void_callable_type(inner) }
+  false
+}
+
+pure truthy_void(value: model.ValueExpression, state: scanner.Cursor) -> Bool {
+  if let .ParenthesizedValue(inner) = value { return truthy_void(inner, state) }
+  if let .ReadName(name) = value { return name in state.void_names }
+  if let .Apply(callee, _) = value {
+    if let .ReadName(name) = callee { return name in state.void_callables }
+    let path = constants.dotted(callee)
+    return true when path != "" and path in state.void_callables
+  }
+  false
+}
+
 pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when depth >= 48 or !state.diagnostics.is_empty()
   var s = state
@@ -3872,9 +3922,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   var arrow_done = false
   var updated = false
   if s.text in ["!", "typeof"] {
-    let operand = expression(expect(s, s.text), minimum: unary_precedence, depth: depth + 1)
-    value = if s.text == "!" { .Negate(operand.value) } else { .TypeOfValue(operand.value) }
+    let bang = s
+    let written = scanner.scan(bang)
+    let operand = expression(written, minimum: unary_precedence, depth: depth + 1)
+    value = if bang.text == "!" { .Negate(operand.value) } else { .TypeOfValue(operand.value) }
     s = operand.cursor
+    if bang.text == "!" and truthy_void(operand.value, s) {
+      s = postpone(s, written.start, operand.cursor.previous_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
+    }
   } else if await_follows(s) {
     let keyword = s
     let after = scanner.scan(s)
@@ -4426,6 +4481,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         break
       }
       if text == "?" {
+        if truthy_void(value, s) {
+          s = postpone(s, state.start, s.previous_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
+        }
         var consequent = expression(scanner.scan(s), depth: level + 1)
         if consequent.cursor.text != ":" { consequent = expression(scanner.scan(s), depth: level + 1, annotated: false) }
         let alternate = expression(expect(consequent.cursor, ":"), depth: level + 1)
@@ -4590,6 +4648,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let priority = precedence(operator)
     break when priority <= minimum
     break when priority > ceiling or (priority == ceiling and operator == .Exponent)
+    if (operator == .LogicalAnd or operator == .LogicalOr) and truthy_void(value, s) {
+      s = postpone(s, state.start, s.previous_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
+    }
     let at = s
     let core = assertion_core(value)
     if operator == .Exponent and unary_value(core) {
@@ -4823,8 +4884,13 @@ pure branch(state: scanner.Cursor, depth: Int) -> Block {
 }
 
 pure if_statement(state: scanner.Cursor, depth: Int) -> Block {
-  let condition = sequence(expect(expect(state, "if"), "("), depth + 1)
+  let opened = expect(expect(state, "if"), "(")
+  let condition = sequence(opened, depth + 1)
+  let condition_end = condition.cursor.previous_end
   var entry = expect_token(condition.cursor, ")")
+  if truthy_void(condition.value, entry) {
+    entry = postpone(entry, opened.start, condition_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
+  }
   if entry.text == ";" { entry = postpone(entry, entry.start, entry.end, "TS1313", "The body of an 'if' statement cannot be the empty statement.") }
   let consequent = branch(entry, depth)
   return Block(consequent.cursor, [.Conditional(condition.value, suite(consequent))]) unless consequent.cursor.text == "else"
@@ -4907,6 +4973,9 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
         annotation = typed.target
         s = typed.cursor
         if target.pattern is .NamePattern(_) { s = unique_binding(s, mark, typed.target, binding, start, target.cursor.previous_end) }
+        if void_annotation(typed.target) {
+          if let .NamePattern(bound_name) = target.pattern { s = note_void_name(s, bound_name) }
+        }
       }
       var initializer: model.ValueExpression? = null
       if s.text == "=" {
@@ -4914,6 +4983,11 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
         let initial = expression(expect(s, "="), depth: depth + 1)
         initializer = initial.value
         s = initial.cursor
+        if let .NamePattern(bound_name) = target.pattern {
+          if let current = initializer {
+            if value_void_callable(current) { s = note_void_callable(s, bound_name) }
+          }
+        }
       } else if ! (target.pattern is .NamePattern(_) or binding in [model.Using, model.AwaitUsing]) {
         s = postpone(s, start, target.cursor.previous_end, "TS1182", "A destructuring declaration must have an initializer.")
       } else if binding in [model.Using, model.AwaitUsing] and target.pattern is .NamePattern(_) {
@@ -4952,15 +5026,26 @@ pure with_statement(state: scanner.Cursor, depth: Int) -> Block {
 }
 
 pure while_statement(state: scanner.Cursor, depth: Int) -> Block {
-  let condition = sequence(expect(expect(state, "while"), "("), depth + 1)
-  let body = loop_body(expect(condition.cursor, ")"), depth)
+  let opened = expect(expect(state, "while"), "(")
+  let condition = sequence(opened, depth + 1)
+  let condition_end = condition.cursor.previous_end
+  var entry = expect(condition.cursor, ")")
+  if truthy_void(condition.value, entry) {
+    entry = postpone(entry, opened.start, condition_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
+  }
+  let body = loop_body(entry, depth)
   Block(body.cursor, [.While(condition.value, suite(body))])
 }
 
 pure do_statement(state: scanner.Cursor, depth: Int) -> Block {
   let body = loop_body(expect(state, "do"), depth)
-  let condition = sequence(expect(expect(body.cursor, "while"), "("), depth + 1)
+  let opened = expect(expect(body.cursor, "while"), "(")
+  let condition = sequence(opened, depth + 1)
+  let condition_end = condition.cursor.previous_end
   var s = expect(condition.cursor, ")")
+  if truthy_void(condition.value, s) {
+    s = postpone(s, opened.start, condition_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
+  }
   if s.text == ";" { s = expect(s, ";") }
   Block(s, [.DoWhile(suite(body), condition.value)])
 }
@@ -5189,9 +5274,14 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
   s = expect_token(s, ";")
   var condition: model.ValueExpression? = null
   if s.text != ";" {
+    let test_start = s.start
     let test = sequence(s, depth + 1)
     condition = test.value
     s = test.cursor
+    let test_end = s.previous_end
+    if truthy_void(test.value, s) {
+      s = postpone(s, test_start, test_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
+    }
   }
   s = expect(s, ";")
   var update: model.ValueExpression? = null
@@ -5452,7 +5542,13 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
     let named = s
     s = binding_name(s)
     let function = function_value(s, .DeclarationForm, name, depth + 1, bodiless: true, asynchronous:, generator:)
-    return Block(function.cursor, [.LocalFunction(function.value)]) unless function.bodiless
+    if !function.bodiless {
+      var after = function.cursor
+      if void_annotation(function.value.result) or (function.value.result == null and empty_body(function.value.body)) {
+        after = note_void_callable(after, name)
+      }
+      return Block(after, [.LocalFunction(function.value)])
+    }
     s = function.cursor
     if generator { s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.") }
     if s.text == ";" { s = expect(s, ";") } else if !s.newline and s.text != "}" and s.kind != .End { s = fail_token(s, "TS1005", "'{' expected.") }
@@ -6131,6 +6227,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           let annotation = signature_type(expect(s, ":"), depth + 1)
           s = annotation.cursor
           typed = true
+          if is_static and name != "" and written != "" and void_callable_type(annotation.target) {
+            s = note_void_callable(s, f"{name}.{written}")
+          }
           if bare_unique(annotation.target) and s.deferred.len() == mark + 1 and s.diagnostics.is_empty() {
             s.deferred = s.deferred[0..mark]
             if !(is_static and "readonly" in seen) {
@@ -7342,11 +7441,13 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             if binding == .Const and !exporting and modeled.cursor.diagnostics.is_empty() and (modeled.cursor.text == ";" or modeled.cursor.newline or modeled.cursor.kind == .End) {
               kind = .Ambient(model.Variable(binding:, exported: false, targets: modeled.targets))
               s = modeled.cursor
+              if modeled.targets.len() == 1 and modeled.targets[0].name == "void" and modeled.targets[0].argument == "" { s = note_void_name(s, name) }
             } else {
               let mark = s.deferred.len()
               let erased = signature_type(expect(s, ":"), 0)
               kind = .AmbientVariable(binding, exporting)
-              s = unique_binding(erased.cursor, mark, erased.target, binding, name_start, name_end)
+              let bound = unique_binding(erased.cursor, mark, erased.target, binding, name_start, name_end)
+              s = if void_annotation(erased.target) { note_void_name(bound, name) } else { bound }
             }
           } else {
             s = expect(s, ":")
