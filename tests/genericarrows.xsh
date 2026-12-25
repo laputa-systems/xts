@@ -3,6 +3,8 @@ use src.emit.printer
 use src.parser.parser
 use src.project.program
 
+const broken_async_arrow = "const f = async\n<T>(x: T) => x;\nexport {};\n"
+
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "arrows.ts", text:))
 }
@@ -223,7 +225,6 @@ for source in [
   "const f = <T>(x: T => x;\nexport {};\n",
   "const f = a || <T>(x: T) => x;\nexport {};\n",
   "function f<const>() {}\nexport {};\n",
-  "const f = async\n<T>(x: T) => x;\nexport {};\n",
   "const f = <T extends U ? 1 : 2, U>(x: T) => x;\nexport {};\n",
   "function g<out extends X>() {}\nexport {};\n",
   "function g<in extends X>() {}\nexport {};\n",
@@ -235,6 +236,9 @@ for source in [
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source
 }
+assert parse(broken_async_arrow).statements.is_empty()
+assert first_error(broken_async_arrow).code == "TS1005" and first_error(broken_async_arrow).span == model.Span(start: 21, end: 22)
+assert emitted(broken_async_arrow) == "emit error"
 
 ## Checking, linking and bundling decide none of them: each reports Unsupported for a module that declares one.
 let config = p"tests/project/tsconfig.json".read_text()?

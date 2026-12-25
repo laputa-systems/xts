@@ -1017,6 +1017,11 @@ for row in [
   Refusal(source: "const f = x => export x = 1;\nexport {};\n", code: "TS1109", start: 15),
   Refusal(source: "catch (x) {}\nexport {};\n", code: "TS1005", start: 0),
   Refusal(source: "finally {}\nexport {};\n", code: "TS1005", start: 0),
+  Refusal(source: "if (a { }\nexport {};\n", code: "TS1005", start: 6),
+  Refusal(source: "foo(a;\nexport {};\n", code: "TS1005", start: 5),
+  Refusal(source: "var v = [a;\nexport {};\n", code: "TS1005", start: 10),
+  Refusal(source: "var v = [1, 2, 3\n4, 5, 6, 7];\nexport {};\n", code: "TS1005", start: 17),
+  Refusal(source: "function boo {}\nexport {};\n", code: "TS1005", start: 13),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

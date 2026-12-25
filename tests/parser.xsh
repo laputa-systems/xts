@@ -1085,4 +1085,16 @@ assert reserved_in.diagnostics[0].span == model.Span(start: 0, end: 2)
 let escaped_in = parse("x\n\\u0069n;")
 assert escaped_in.diagnostics.len() == 1 and escaped_in.diagnostics[0].code == "TS1109"
 assert escaped_in.diagnostics[0].span == model.Span(start: 2, end: 9)
+type MissingToken = {source: Str, start: Int, message: Str}
+for row in [
+  MissingToken(source: "if (a { }", start: 6, message: "')' expected."),
+  MissingToken(source: "foo(a;", start: 5, message: "')' expected."),
+  MissingToken(source: "var v = [a;", start: 10, message: "']' expected."),
+  MissingToken(source: "function boo {}", start: 13, message: "'(' expected."),
+] {
+  let failed = parse(row.source)
+  assert failed.statements.is_empty() and failed.diagnostics.len() == 1, row.source
+  assert failed.diagnostics[0].code == "TS1005" and failed.diagnostics[0].message == row.message, row.source
+  assert failed.diagnostics[0].span == model.Span(start: row.start, end: row.start + 1), row.source
+}
 print "parser tests passed"

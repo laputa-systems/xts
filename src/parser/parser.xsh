@@ -2075,7 +2075,7 @@ pure rest_position(state: scanner.Cursor, comma: scanner.Cursor, start: Int) -> 
 
 pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constructing = false, based = false) -> BindingParameters {
   var properties = []
-  var s = expect(state, "(")
+  var s = expect_token(state, "(")
   var first = true
   var optional = false
   var seen = []
@@ -2872,6 +2872,7 @@ pure trailing_comma(state: scanner.Cursor) -> Bool {
 }
 
 pure list_end(state: scanner.Cursor, closer: Str, after_spread: Bool) -> scanner.Cursor {
+  return expect_token(state, closer) when closer != "}" and !after_spread
   return expect(state, closer) unless after_spread and state.diagnostics.is_empty() and state.text != closer
   return fail_token(state, "TS1005", f"'{closer}' expected.") when state.kind == .End
   return reject(state, false) when state.text == "satisfies"
@@ -3784,7 +3785,7 @@ pure branch(state: scanner.Cursor, depth: Int) -> Block {
 
 pure if_statement(state: scanner.Cursor, depth: Int) -> Block {
   let condition = sequence(expect(expect(state, "if"), "("), depth + 1)
-  var entry = expect(condition.cursor, ")")
+  var entry = expect_token(condition.cursor, ")")
   if entry.text == ";" { entry = postpone(entry, entry.start, entry.end, "TS1313", "The body of an 'if' statement cannot be the empty statement.") }
   let consequent = branch(entry, depth)
   return Block(consequent.cursor, [.Conditional(condition.value, suite(consequent))]) unless consequent.cursor.text == "else"
