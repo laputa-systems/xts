@@ -1168,6 +1168,8 @@ for row in [
   Refusal(source: "type void = 1;\nexport {};\n", code: "TS2457", start: 5),
   Refusal(source: "var [if] = x;\nexport {};\n", code: "TS1181", start: 5),
   Refusal(source: "var void;\nexport {};\n", code: "TS1389", start: 4),
+  Refusal(source: "enum E { @dec A }\nexport {};\n", code: "TS1132", start: 9),
+  Refusal(source: "enum E { , }\nexport {};\n", code: "TS1132", start: 9),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

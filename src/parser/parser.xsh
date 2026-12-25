@@ -5096,7 +5096,8 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       let at = s
       if at.kind in [scanner.Integer, scanner.Numeric] { s = postpone(s, at.start, at.end, "TS2452", "An enum member cannot have a numeric name.") }
       let bracketed = at.text == "["
-      if !bracketed and at.kind not in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] { s = reject(s, false); break }
+      if !bracketed and at.text == "#" { s = reject(s, false); break }
+      if !bracketed and at.kind not in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] { s = fail_token(at, "TS1132", "Enum member expected."); break }
       let inner = scanner.scan(at)
       if bracketed and inner.kind == .NoSubstitutionTemplate { s = unsupported_construct(s, "template enum member name"); break }
       let literal = bracketed and scanner.scan(inner).text == "]" and inner.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric]
