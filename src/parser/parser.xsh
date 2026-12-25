@@ -4519,7 +4519,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           value = called.value
           s = called.cursor
         } else {
-          s = fail_token(s, "TS1005", "'(' expected.")
+          s = postpone(s, s.start, s.end, "TS1005", "'(' expected.")
+          value = .ReadName("import." + phase)
         }
       } else if s.text == "meta" and s.kind == .Word {
         s = scanner.scan(s)
@@ -4974,7 +4975,7 @@ pure assignment_pattern(state: scanner.Cursor, start: Int, value: model.ValueExp
 pure import_call(opening: scanner.Cursor, phase: Str, depth: Int, callee: Bool) -> ParsedValue {
   let inputs = argument_list(opening, depth + 1)
   let spread = [item for item in inputs.items if item is .SpreadValue(_)]
-  let refused = callee or inputs.items.is_empty() or inputs.items.len() > 2 or !spread.is_empty()
+  let refused = callee or (phase == "" and (inputs.items.is_empty() or inputs.items.len() > 2 or !spread.is_empty()))
   ParsedValue(if refused { reject(inputs.cursor, false) } else { inputs.cursor }, .ImportCall(phase, inputs.items))
 }
 

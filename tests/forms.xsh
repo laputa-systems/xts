@@ -1456,6 +1456,8 @@ for row in [
   BlockSyntax(source: "namespace x { interface c { } }\nexport public import a = x.c;\nexport private import b = x.c;\nvar b: a;\n", code: "export var a = x.c;\nexport var b = x.c;\nvar b;", error: "TS1044"),
   BlockSyntax(source: "namespace x { interface c { } }\ndeclare export import a = x.c;\nvar b: a;\n", code: "var b;\nexport {};", error: "TS1029"),
   BlockSyntax(source: "{\n   declare function f() { }\n   export function f() { }\n   declare export function f() { }\n}\n", code: "\"use strict\";\n{ export function f() { } }", error: "TS1184"),
+  BlockSyntax(source: "typeof import.source;\n", code: "\"use strict\";\ntypeof import.source;", error: "TS1005"),
+  BlockSyntax(source: "import.defer;\n\n(import.defer)(\"a\");\n\nFunction(import.defer);\n\nimport.defer\n", code: "\"use strict\";\nimport.defer;\n(import.defer)(\"a\");\nFunction(import.defer);\nimport.defer;", error: "TS1005"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty(), row.source
