@@ -1416,6 +1416,18 @@ assert decorator_top_angle.diagnostics[0].code == "TS1146" and decorator_top_ang
 let guarded_decorator_number = parse("@d 1;\nexport {};\n")
 assert guarded_decorator_number.statements.is_empty() and guarded_decorator_number.diagnostics.len() == 1
 assert guarded_decorator_number.diagnostics[0].category == .Unsupported
+let type_param_punctuation = parse("var f: { <- };\nexport {};\n")
+assert type_param_punctuation.statements.is_empty() and type_param_punctuation.diagnostics.len() == 1
+assert type_param_punctuation.diagnostics[0].code == "TS1139" and type_param_punctuation.diagnostics[0].message == "Type parameter declaration expected."
+assert type_param_punctuation.diagnostics[0].span == model.Span(start: 10, end: 11)
+let type_param_number = parse("function f<1>() {}\nexport {};\n")
+assert type_param_number.statements.is_empty() and type_param_number.diagnostics.len() == 1
+assert type_param_number.diagnostics[0].code == "TS1139" and type_param_number.diagnostics[0].span == model.Span(start: 11, end: 12)
+let type_param_trailing = parse("type T1<T,> = 1;\nexport {};\n")
+assert type_param_trailing.diagnostics.is_empty() and !type_param_trailing.statements.is_empty()
+let type_param_eof = parse("type T<")
+assert type_param_eof.statements.is_empty() and type_param_eof.diagnostics.len() == 1
+assert type_param_eof.diagnostics[0].category == .Unsupported
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

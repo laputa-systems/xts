@@ -1579,6 +1579,7 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
           modifiers += [s.text]
           s = scanner.scan(s)
         }
+        if s.kind != .Word and s.kind != .End { s = fail_token(s, "TS1139", "Type parameter declaration expected."); break }
         let site = s
         let name = s.text
         s = type_name(s, "TS2368", "Type parameter")
