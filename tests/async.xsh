@@ -105,6 +105,48 @@ for row in [
   assert parse(row.source).statements.is_empty() and emitted(row.source) == "emit error", row.source
 }
 
+## An async function or method return annotation must name the global Promise type; tsc reports TS1064 at the type start.
+for row in [
+  Rejection(source: "async function f(): number {}\nexport { f };", code: "TS1064", column: 21),
+  Rejection(source: "async function f(): {} {}\nexport { f };", code: "TS1064", column: 21),
+  Rejection(source: "async function f(): any {}\nexport { f };", code: "TS1064", column: 21),
+  Rejection(source: "async function f(): PromiseLike<void> {}\nexport { f };", code: "TS1064", column: 21),
+  Rejection(source: "interface T { then(): void; }\nasync function f(): T {}\nexport { f };", code: "TS1064", column: 51),
+  Rejection(source: "declare class Thenable { then(): void; }\nasync function f(): Thenable {}\nexport { f };", code: "TS1064", column: 62),
+  Rejection(source: "class C { async m(): number { return 1; } }", code: "TS1064", column: 22),
+  Rejection(source: "const o = { async m(): number { return 1; } };", code: "TS1064", column: 24),
+  Rejection(source: "const f = async (): number => 1;", code: "TS1064", column: 21),
+  Rejection(source: "const f = async function(): number { return 1; };", code: "TS1064", column: 29),
+  Rejection(source: "namespace X { export class MyPromise<T> extends Promise<T> {} }\nasync function f(): X.MyPromise<void> {}", code: "TS1064", column: 85),
+  Rejection(source: "async function f(): void {}\nexport { f };", code: "TS1064", column: 21),
+] {
+  let failure = first_error(row.source)
+  assert failure.code == row.code and failure.span.start == row.column - 1, row.source
+  assert failure.category == .Semantic, row.source
+}
+
+for source in [
+  "async function f(): Promise<void> {}\nexport { f };",
+  "async function f(): globalThis.Promise<void> {}\nexport { f };",
+  "async function f(): (Promise<void>) {}\nexport { f };",
+  "type P<T> = Promise<T>;\nasync function f(): P<void> {}\nexport { f };",
+  "type P<T> = Promise<T>;\ntype Q<T> = P<T>;\nasync function f(): Q<void> {}\nexport { f };",
+  "async function f(): P<void> {}\ntype P<T> = Promise<T>;\nexport { f };",
+  "async function f(): ((Promise<void>)) {}\nexport { f };",
+  "async function* f(): number { yield 1; }\nexport { f };",
+  "async function* f(): Promise<number> { yield 1; }\nexport { f };",
+  "function f(): number { return 1; }\nexport { f };",
+  "class C { async m(): Promise<number> { return 1; } }",
+  "const f = async (): Promise<number> => 1;",
+] {
+  assert parse(source).diagnostics.is_empty(), source
+  assert emitted(source) != "emit error", source
+}
+
+let deferred = parser.parse(model.Source(id: model.FileId(0), name: "async.ts", text: "async function f(): number { 1; }\nexport { f };\n"), checking: true)
+assert deferred.diagnostics.is_empty() and deferred.checks.len() == 1 and deferred.checks[0].code == "TS1064"
+assert deferred.checks[0].span == model.Span(start: 20, end: 26) and !deferred.statements.is_empty()
+
 ## A script file whose text mentions await keeps failing closed: a top-level await without an import or export is TS1375 (TS1431 for for await), which the parser does not report, although tsc still emits.
 assert emitted("await g();") == "emit error"
 assert emitted("for await (const x of y) {}") == "emit error"

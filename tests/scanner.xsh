@@ -223,6 +223,17 @@ let trailing = scanner.scan(scan("abc  \r\n  "))
 assert trailing.kind == .End and trailing.newline and trailing.start == 9 and trailing.end == 9
 let invalid_suffix = scan("ab12\\u0021")
 assert invalid_suffix.text == "ab12" and invalid_suffix.diagnostics == []
+let lone_hash = scan("#\nexport {}")
+assert lone_hash.kind == .Punctuation and lone_hash.text == "#" and lone_hash.diagnostics.len() == 1
+assert lone_hash.diagnostics[0].code == "TS1127" and lone_hash.diagnostics[0].message == "Invalid character."
+assert lone_hash.diagnostics[0].span == model.Span(start: 0, end: 1)
+let private_hash = scan("#name")
+assert private_hash.text == "#" and private_hash.diagnostics == []
+let nul_word = scan("foo\u{0}+bar;")
+assert nul_word.text == "foo" and nul_word.diagnostics == []
+let nul_char = scanner.scan(nul_word)
+assert nul_char.text == "\u{0}" and nul_char.diagnostics.len() == 1
+assert nul_char.diagnostics[0].code == "TS1127" and nul_char.diagnostics[0].span == model.Span(start: 3, end: 4)
 let invalid_char = scanner.scan(invalid_suffix)
 assert invalid_char.text == "u0021" and invalid_char.start == 5
 assert invalid_char.diagnostics.len() == 1 and invalid_char.diagnostics[0].code == "TS1127"

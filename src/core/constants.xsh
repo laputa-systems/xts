@@ -88,6 +88,85 @@ pure folded_number(raw: Str) -> model.Folded {
   if raw == f"{number}" { whole(number) } else { beyond }
 }
 
+pure plain_digits(text: Str) -> Bool {
+  for index in range(text.byte_len()) {
+    let byte = text.byte_at(index) ?? 0
+    return false when byte < 48 or byte > 57
+  }
+  true
+}
+
+pure strip_leading(text: Str) -> Str {
+  var start = 0
+  while start < text.byte_len() and text.byte_at(start) == 48 { start += 1 }
+  text.byte_slice(start, text.byte_len() - start)
+}
+
+pure strip_trailing(text: Str) -> Str {
+  var end = text.byte_len()
+  while end > 0 and text.byte_at(end - 1) == 48 { end -= 1 }
+  text.byte_slice(0, end)
+}
+
+pure zeros(count: Int) -> Str {
+  var text = ""
+  for _ in range(count) { text += "0" }
+  text
+}
+
+## The number text tsc writes for a numeric literal name, normalized as its scanner does. A bigint keeps its suffix.
+export pure number_name(raw: Str) -> Str {
+  let written = raw.lower().replace("_", with: "")
+  return written when written.ends_with("n")
+  if written.byte_len() > 2 and written.byte_slice(0, 2) in radixes {
+    let radix = radixes[written.byte_slice(0, 2)]
+    let digits = written.byte_slice(2, written.byte_len() - 2)
+    return raw when digits == "" or digits.byte_len() > 13
+    var total = 0
+    for index in range(digits.byte_len()) {
+      let byte = digits.byte_at(index) ?? 48
+      let digit = if byte >= 48 and byte <= 57 { byte - 48 } else if byte >= 97 and byte <= 102 { byte - 87 } else { 99 }
+      return raw when digit >= radix
+      total = total * radix + digit
+    }
+    return f"{total}"
+  }
+  return "0" when written == "0"
+  if written.starts_with("0") and written.byte_len() > 1 and !("." in written) and !("e" in written) and plain_digits(written) {
+    var octal = true
+    for index in range(written.byte_len()) { octal = octal and (written.byte_at(index) ?? 48) < 56 }
+    return raw unless octal
+    var total = 0
+    for index in range(written.byte_len()) { total = total * 8 + (written.byte_at(index) ?? 48) - 48 }
+    return f"{total}"
+  }
+  var mantissa = written
+  var exponent = 0
+  if "e" in written {
+    let parts = written.split("e")
+    return raw unless parts.len() == 2
+    mantissa = parts[0]
+    guard let parsed = parts[1].parse_int() else { return raw }
+    exponent = parsed
+  }
+  let halves = mantissa.split(".")
+  return raw when halves.len() > 2
+  let before = halves[0]
+  let after = if halves.len() == 2 { halves[1] } else { "" }
+  return raw when (before == "" and after == "") or !plain_digits(before + after)
+  let joined = before + after
+  let leading = joined.byte_len() - strip_leading(joined).byte_len()
+  let text = strip_leading(joined) |> strip_trailing(_)
+  return "0" when text == ""
+  let point = before.byte_len() - leading + exponent
+  return "0." + zeros(-point) + text when point <= 0 and point > -6
+  return text + zeros(point - text.byte_len()) when point >= text.byte_len() and point <= 21
+  return text.byte_slice(0, point) + "." + text.byte_slice(point, text.byte_len() - point) when point > 0 and point < text.byte_len() and point <= 21
+  let tail = if text.byte_len() > 1 { "." + text.byte_slice(1, text.byte_len() - 1) } else { "" }
+  let sign = if point - 1 >= 0 { "+" } else { "" }
+  text.byte_slice(0, 1) + tail + "e" + sign + f"{point - 1}"
+}
+
 pure folded_string(text: Str) -> model.Folded {
   if rx"^[ !#-\[\]-~]*$".matches(text) { model.Folded(number: null, text:) } else { beyond }
 }

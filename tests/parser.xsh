@@ -1213,9 +1213,23 @@ assert guarded_decorated_abstract.diagnostics[0].category == .Unsupported
 let guarded_variance = parse("type T20<public T> = T;\nexport {};\n")
 assert guarded_variance.statements.is_empty() and guarded_variance.diagnostics.len() == 1
 assert guarded_variance.diagnostics[0].category == .Unsupported
-let guarded_from = parse("import Foo From './Foo';\nexport {};\n")
-assert guarded_from.statements.is_empty() and guarded_from.diagnostics.len() == 1
-assert guarded_from.diagnostics[0].category == .Unsupported
+let missing_equals_import = parse("import Foo From './Foo';\nexport {};\n")
+assert missing_equals_import.statements.is_empty() and missing_equals_import.diagnostics.len() == 1
+assert missing_equals_import.diagnostics[0].code == "TS1005" and missing_equals_import.diagnostics[0].message == "'=' expected."
+assert missing_equals_import.diagnostics[0].span == model.Span(start: 11, end: 15)
+let import_equals_alias = parse("import Foo = bar.baz;\nexport {};\n")
+assert import_equals_alias.diagnostics.is_empty() and !import_equals_alias.statements.is_empty()
+let type_alias_line_break = parse("declare type\nT1 = null;\nexport {};\n")
+assert type_alias_line_break.statements.is_empty() and type_alias_line_break.diagnostics.len() == 1
+assert type_alias_line_break.diagnostics[0].code == "TS1142" and type_alias_line_break.diagnostics[0].message == "Line break not permitted here."
+assert type_alias_line_break.diagnostics[0].span == model.Span(start: 13, end: 15)
+let enum_member_continuation = parse("enum E { A = 1 B = 2 }\nexport {};\n")
+assert enum_member_continuation.statements.is_empty() and enum_member_continuation.diagnostics.len() == 1
+assert enum_member_continuation.diagnostics[0].code == "TS1357" and enum_member_continuation.diagnostics[0].message == "An enum member name must be followed by a ',', '=', or '}'."
+assert enum_member_continuation.diagnostics[0].span == model.Span(start: 15, end: 16)
+let enum_member_bracket = parse("enum E {\n    [e] = id++\n    [e2] = 1\n}\nexport {};\n")
+assert enum_member_bracket.statements.is_empty() and enum_member_bracket.diagnostics.len() == 1
+assert enum_member_bracket.diagnostics[0].code == "TS1357" and enum_member_bracket.diagnostics[0].span == model.Span(start: 28, end: 29)
 let private_object_member = parse("var v = { get #foo() { return 1 } }")
 assert private_object_member.statements.is_empty() and private_object_member.diagnostics.len() == 1
 assert private_object_member.diagnostics[0].category == .Unsupported
@@ -1354,6 +1368,27 @@ assert guarded_for_in.diagnostics[0].category == .Unsupported
 let guarded_private_enum = parse("enum E { #x }\nexport {};\n")
 assert guarded_private_enum.statements.is_empty() and guarded_private_enum.diagnostics.len() == 1
 assert guarded_private_enum.diagnostics[0].category == .Unsupported
+let new_cast = parse("new <T>Foo()\nexport {};\n")
+assert new_cast.statements.is_empty() and new_cast.diagnostics.len() == 1
+assert new_cast.diagnostics[0].code == "TS1109" and new_cast.diagnostics[0].message == "Expression expected."
+assert new_cast.diagnostics[0].span == model.Span(start: 4, end: 5)
+let shift_cast = parse("var x = <<T>(x: T) => T>f;\nexport {};\n")
+assert shift_cast.statements.is_empty() and shift_cast.diagnostics.len() == 1
+assert shift_cast.diagnostics[0].code == "TS1109" and shift_cast.diagnostics[0].span == model.Span(start: 8, end: 9)
+let accepted_cast = parse("var x = <T>y;\nexport {};\n")
+assert accepted_cast.diagnostics.is_empty() and !accepted_cast.statements.is_empty()
+let async_default_arrow = parse("async function foo(a = await => await): Promise<void> {}\nexport {};\n")
+assert async_default_arrow.statements.is_empty() and async_default_arrow.diagnostics.len() == 1
+assert async_default_arrow.diagnostics[0].code == "TS1109" and async_default_arrow.diagnostics[0].message == "Expression expected."
+assert async_default_arrow.diagnostics[0].span == model.Span(start: 29, end: 30)
+let guarded_async_arrow_default = parse("var foo = async (a = await => await): Promise<void> => {};\nexport {};\n")
+assert guarded_async_arrow_default.statements.is_empty() and guarded_async_arrow_default.diagnostics.len() == 1
+assert guarded_async_arrow_default.diagnostics[0].category == .Unsupported
+let guarded_arrow_default = parse("var v = => 1;\nexport {};\n")
+assert guarded_arrow_default.statements.is_empty() and guarded_arrow_default.diagnostics.len() == 1
+assert guarded_arrow_default.diagnostics[0].category == .Unsupported
+let accepted_arrow_default = parse("async function f(a = (x) => x) {}\nexport {};\n")
+assert accepted_arrow_default.diagnostics.is_empty() and !accepted_arrow_default.statements.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

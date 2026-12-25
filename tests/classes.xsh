@@ -38,7 +38,7 @@ assert parsed.diagnostics.is_empty()
 assert parsed.statements.len() == 1 and parsed.statements[0].name == "A"
 assert same(elements("class A { x = 1; static y: number; [k] = 2 }"), [
   model.ClassElement(.WrittenName("x"), false, .InitializedField(.Scalar(.NumberLiteral("1")))),
-  model.ClassElement(.WrittenName("y"), true, .InitializedField(null)),
+  model.ClassElement(.WrittenName("y"), true, .InitializedField(null), modifiers: ["static"]),
   model.ClassElement(.ComputedName(.ReadName("k")), false, .InitializedField(.Scalar(.NumberLiteral("2")))),
 ])
 let methods = elements("class A { m() { } get g() { return 1 } set g(v) { } constructor() { } static s() { } }")
@@ -181,6 +181,47 @@ for row in [
   let want = if row.code in syntax_codes { model.Syntax } else { model.Semantic }
   assert failure.code == row.code and failure.category == want, row.source
   assert failure.span.start == offset(row.source, row.line, row.column), row.source
+}
+
+## A computed class property name must be a literal or an entity name expression; a computed name that is neither reports TS1166 at the bracket.
+for row in [
+  Located(source: "class C { [f()] = 1; }", code: "TS1166", line: 1, column: 11),
+  Located(source: "class C { static [f()] = 1; }", code: "TS1166", line: 1, column: 18),
+  Located(source: "class C { accessor [f()] = 1; }", code: "TS1166", line: 1, column: 20),
+  Located(source: "class C { [this.c] = 1; }", code: "TS1166", line: 1, column: 11),
+  Located(source: "class C { [a[\"b\"]] = 1; }", code: "TS1166", line: 1, column: 11),
+  Located(source: "class C { [s + s] = 1; }", code: "TS1166", line: 1, column: 11),
+  Located(source: "class C { [+s] = 1; }", code: "TS1166", line: 1, column: 11),
+  Located(source: "class C { [<any>true] = 1; }", code: "TS1166", line: 1, column: 11),
+  Located(source: "class C { [1n] = 1; }", code: "TS1166", line: 1, column: 11),
+  Located(source: "class C { [f()]: number; }", code: "TS1166", line: 1, column: 11),
+  Located(source: "declare class C { [f()]: number; }", code: "TS1166", line: 1, column: 19),
+  Located(source: "abstract class C { abstract [f()]: number; }", code: "TS1166", line: 1, column: 29),
+  Located(source: "class C { declare [f()]: number; }", code: "TS1166", line: 1, column: 19),
+  Located(source: "class C { [P in 'a' | 'b']: any }", code: "TS1166", line: 1, column: 11),
+] {
+  let failure = first_error(row.source)
+  assert failure.code == row.code and failure.category == .Semantic, row.source
+  assert failure.span.start == offset(row.source, row.line, row.column), row.source
+}
+
+for source in [
+  "class C { [\"a\"] = 1; }",
+  "class C { [1] = 1; }",
+  "class C { [-1] = 1; }",
+  "class C { [+1] = 1; }",
+  "class C { [`x`] = 1; }",
+  "class C { [a] = 1; }",
+  "class C { [a.b] = 1; }",
+  "class C { [a?.b] = 1; }",
+  "class C { [a.b.c] = 1; }",
+  "class C { [Symbol.iterator] = 1; }",
+  "class C { [Symbol()]() {} }",
+  "class C { [f()]() {} }",
+  "class C { get [f()]() { return 1; } }",
+  "class C { [P in 'a']: any }",
+] {
+  assert parse(source).diagnostics.is_empty(), source
 }
 
 ## An accessor without a body is a checker error at the last character of the accessor, so a later syntax error hides it.

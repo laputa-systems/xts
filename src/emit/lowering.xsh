@@ -3,8 +3,8 @@ use src.core.constants
 use src.core.model
 use src.emit.names
 
-## What the names in scope stand for. Spaces maps an exported name to the object that holds it. Known maps the dotted path of a constant to its value, and inlined lists the paths of const enums, whose members are written as their values. Enums is set when a nested block may declare one.
-export type Scope = {spaces: Map[Str] = {}, known: Map[model.Folded] = {}, inlined: List[Str] = [], enums: Bool = false}
+## What the names in scope stand for. Spaces maps an exported name to the object that holds it. Known maps the dotted path of a constant to its value, and inlined lists the paths of const enums, whose members are written as their values. Enums is set when a nested block may declare one. Toplevel is set for the module scope, where a labeled enum declares with var.
+export type Scope = {spaces: Map[Str] = {}, known: Map[model.Folded] = {}, inlined: List[Str] = [], enums: Bool = false, toplevel: Bool = false}
 
 ## What other files decide about the names in one file. The values map holds what the project proves about an imported name or, as "export " and the exported name, a re-export from another module: a value (true) is kept and a type (false) is dropped with its import. A name without a proof fails a re-export of an import closed. Erased lists the imported const enums, which leave no name to read. The scope holds the constants of imported names, and outside the declarations that other scripts add to the global scope.
 export type Bindings = {values: Map[Bool] = {}, erased: List[Str] = [], scope: Scope? = null, outside: Members = []}
@@ -149,6 +149,7 @@ type Declarations = {scope: Scope, before: List[Scope]}
 
 pure declare_item(scope: Scope, item: model.FunctionStatement, later: List[Str]) -> Scope {
   var next = scope
+  if let .Exported(inner) = item { return declare_item(scope, inner, later) }
   if let .EnumDeclaration(name, members, constant) = item {
     guard let settled = settled_members(name, members, next, later) else { return next }
     for member in settled { next.known[f"{name}.{member.key}"] = member.value when member.initializer == null and member.value != constants.unfolded }
@@ -409,7 +410,7 @@ pure suite(source: model.Suite, scope: Scope) -> model.Suite {
   model.Suite(statements: block(source.statements, scope), bare: source.bare, multiline: source.multiline)
 }
 
-pure block(statements: List[model.FunctionStatement], scope: Scope) -> List[model.FunctionStatement] {
+pure block(statements: List[model.FunctionStatement], scope: Scope, binding: model.VariableKind = .Let) -> List[model.FunctionStatement] {
   return statements when idle(scope)
   let bound = collect {
     for item in statements {
@@ -418,6 +419,7 @@ pure block(statements: List[model.FunctionStatement], scope: Scope) -> List[mode
     }
   }
   var inner = hidden(scope, bound)
+  inner.toplevel = false
   var before: List[Scope] = []
   if scope.enums {
     let made = declarations(inner, statements)
@@ -438,7 +440,7 @@ pure block(statements: List[model.FunctionStatement], scope: Scope) -> List[mode
         lowered += [item]
       } else if let settled = settled_members(name, members, initial, later) {
         if name not in seen {
-          lowered += [binding_of(.Let, name)]
+          lowered += [binding_of(binding, name)]
           seen += [name]
         }
         lowered += [enum_call(name, settled, "")]
@@ -472,9 +474,13 @@ pure statement(source: model.FunctionStatement, scope: Scope) -> model.FunctionS
   if let .Case(test) = source { return .Case(value(test, scope)) }
   if let .Conditional(condition, body) = source { return .Conditional(value(condition, scope), suite(body, scope)) }
   if let .IfElse(condition, consequent, alternative) = source { return .IfElse(value(condition, scope), suite(consequent, scope), suite(alternative, scope)) }
+  if let .Exported(inner) = source { return .Exported(statement(inner, scope)) }
   if let .Declaration(binding, items) = source { return .Declaration(binding, declarators(items, scope)) }
   if let .LocalFunction(function) = source { return .LocalFunction(function_body(function, scope)) }
   if let .LocalClass(name, declaration) = source { return .LocalClass(name, class_body(declaration, scope)) }
+  if let .ExportAssignment(assigned) = source { return .ExportAssignment(value(assigned, scope)) }
+  if let .ExportDefaultValue(assigned) = source { return .ExportDefaultValue(value(assigned, scope)) }
+  if let .ExportDefaultFunction(function) = source { return .ExportDefaultFunction(function_body(function, scope)) }
   if let .While(condition, body) = source { return .While(value(condition, scope), suite(body, scope)) }
   if let .DoWhile(body, condition) = source { return .DoWhile(suite(body, scope), value(condition, scope)) }
   if let .With(condition, body) = source { return .With(value(condition, scope), suite(body, scope)) }
@@ -484,7 +490,11 @@ pure statement(source: model.FunctionStatement, scope: Scope) -> model.FunctionS
   }
   if let .Switch(subject, body) = source { return .Switch(value(subject, scope), block(body, scope)) }
   if let .NestedBlock(body) = source { return .NestedBlock(suite(body, scope)) }
-  if let .Labeled(name, body) = source { return .Labeled(name, block(body, scope)) }
+  if let .Labeled(name, body) = source {
+    let kind = if scope.toplevel { model.Var } else { model.Let }
+    let lowered = block(body, scope, kind)
+    return .Labeled(name, if lowered.len() > 1 { [.NestedBlock(model.Suite(statements: lowered, bare: false, multiline: true))] } else { lowered })
+  }
   if let .ForLoop(init, test, step, body) = source {
     var inner = scope
     var first = init
@@ -568,6 +578,7 @@ pure binding_of(kind: model.VariableKind, name: Str) -> model.FunctionStatement 
 }
 
 pure object_names(item: model.FunctionStatement) -> List[Str] {
+  if let .Exported(inner) = item { return object_names(inner) }
   if let .Declaration(_, items) = item { return collect { for written in items { yield @model.pattern_names(written.target) } } }
   if let .Erased(bound, .Variables) = item { return bound }
   if let .EntityImport(name, _) = item { return [name] }
@@ -575,6 +586,7 @@ pure object_names(item: model.FunctionStatement) -> List[Str] {
 }
 
 pure local_names(item: model.FunctionStatement) -> List[Str] {
+  if let .Exported(inner) = item { return local_names(inner) }
   return [] when item is .Declaration(_, _) or item is .EntityImport(_, _) or item is .Erased(_, .Variables)
   model.lexical_names(item) + model.declared_functions(item)
 }
@@ -719,6 +731,7 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
     }
   }
   var inner = hidden(scope, locals)
+  inner.toplevel = false
   for member in scopes[0] {
     continue unless member.exported
     for shared in object_names(member.statement) + local_names(member.statement) {
@@ -785,6 +798,16 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
       seen += [own]
       body += [statement(item, inner)]
       if exported { body += [.Evaluate(assign(member_of(parameter, own), .ReadName(own)))] }
+    } else if let .ExportDefaultFunction(function) = item {
+      let own = if function.name == "" { fresh_name("default", text, taken) } else { function.name }
+      if function.name == "" { taken += [own] }
+      body += [statement(item, inner)]
+      body += [.Evaluate(assign(member_of(parameter, own), .ReadName(own)))]
+    } else if let .AnonymousDefaultClass(declaration) = item {
+      let own = fresh_name("default", text, taken)
+      taken += [own]
+      body += [statement(.LocalClass(own, declaration), inner)]
+      body += [.Evaluate(assign(member_of(parameter, own), .ReadName(own)))]
     } else if let .EnumDeclaration(own, entries, constant) = item {
       if constant {
         return Err(Undecided) unless own in inner.inlined and own not in needed
@@ -908,6 +931,7 @@ export pure lower(statements: List[model.Statement], text: Str, bindings: Bindin
   let peers = local + outside
   var scope = imported
   scope.enums = "enum" in text
+  scope.toplevel = true
   for stmt in statements {
     if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport {
       if [path for path in scope.known.keys() if constants.roots(path, stmt.name)].is_empty() { scope.known[stmt.name] = constants.beyond }

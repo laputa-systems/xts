@@ -820,14 +820,6 @@ pure decorator_code(decorators: List[model.ValueExpression]) -> Result[Str, Fail
   Ok(code)
 }
 
-pure element_async(element: model.ClassElement) -> Bool {
-  if let .InstanceMethod(function) = element.kind { return function.asynchronous }
-  if let .GetAccessor(function) = element.kind { return function.asynchronous }
-  if let .SetAccessor(function) = element.kind { return function.asynchronous }
-  if let .ConstructorBody(function) = element.kind { return function.asynchronous }
-  false
-}
-
 pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
   var label = ""
   if let .WrittenName(text) = element.name {
@@ -835,29 +827,17 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
   } else if let .ComputedName(key) = element.name {
     label = "[" + expression_code(key)? + "]"
   }
-  let asynchronous = element_async(element)
-  let modifiers = if element.static and asynchronous and element.async_first {
-    "async static "
-  } else if element.static and asynchronous {
-    "static async "
-  } else if element.static {
-    "static "
-  } else if asynchronous {
-    "async "
-  } else {
-    ""
-  }
-  let prefix = decorator_code(element.decorators)? + modifiers
+  let words = if element.modifiers.is_empty() { "" } else { element.modifiers.join(" ") + " " }
+  let prefix = decorator_code(element.decorators)? + words
   return Ok("; ") when element.kind == .EmptyMember
   if let .StaticBlock(suite) = element.kind { return Ok("static " + block_code(suite)? + " ") }
   if let .AccessorField(initial) = element.kind {
-    let head = decorator_code(element.decorators)? + (if element.static { "static " } else { "" }) + "accessor " + label
-    if let value = initial { return Ok(head + " = " + expression_code(value)? + "; ") }
-    return Ok(head + "; ")
+    if let value = initial { return Ok(prefix + label + " = " + expression_code(value)? + "; ") }
+    return Ok(prefix + label + "; ")
   }
   if let .InitializedField(initial) = element.kind {
-    if let value = initial { return Ok(decorator_code(element.decorators)? + (if element.static { "static " } else { "" }) + label + " = " + expression_code(value)? + "; ") }
-    return Ok(decorator_code(element.decorators)? + (if element.static { "static " } else { "" }) + label + "; ")
+    if let value = initial { return Ok(prefix + label + " = " + expression_code(value)? + "; ") }
+    return Ok(prefix + label + "; ")
   }
   if let .InstanceMethod(function) = element.kind { return Ok(prefix + (if function.generator { "*" } else { "" }) + label + method_tail(function)? + " ") }
   if let .GetAccessor(function) = element.kind { return Ok(prefix + "get " + label + method_tail(function)? + " ") }
@@ -905,8 +885,13 @@ pure called_function(value: model.ValueExpression) -> model.ValueExpression {
 
 pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
   var code = ""
-  for statement in body {
-    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_)
+  for item in body {
+    if let .Exported(inner) = item {
+      code += "export " + statements_code([inner])?
+      continue
+    }
+    let statement = item
+    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_) or statement is .ExportClause(_)
     if statement == .Debugger {
       code += "debugger; "
       continue
@@ -969,6 +954,18 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
     }
     if let .LocalClass(name, declaration) = statement {
       code += class_code(name, declaration)? + " "
+      continue
+    }
+    if let .ExportAssignment(assigned) = statement {
+      code += "export = " + expression_code(assigned)? + "; "
+      continue
+    }
+    if let .ExportDefaultValue(assigned) = statement {
+      code += "export default " + expression_code(assigned)? + "; "
+      continue
+    }
+    if let .ExportDefaultFunction(function) = statement {
+      code += "default " + function_code_value(function)? + " "
       continue
     }
     if let .IfElse(condition, consequent, alternative) = statement {
