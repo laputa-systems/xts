@@ -4202,7 +4202,7 @@ pure function_block(state: scanner.Cursor, depth: Int, catching: List[Str] = [],
       for statement in parsed.statements {
         continue when statement is .Evaluate(_) or statement is .ReturnValue(_) or statement is .ReturnVoid or statement is .Reassign(_, _) or statement is .ThrowValue(_)
         for name in model.lexical_names(statement) {
-          if name in catching { s = redeclaration(s, start, name) }
+          if name in catching and [item for item in s.deferred if item.code == "TS1196"] != [] { s = redeclaration(s, start, name) }
         }
       }
       yield @parsed.statements
