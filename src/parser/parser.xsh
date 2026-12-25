@@ -6156,14 +6156,16 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           } else if !method.bodiless {
             s = postpone_at(s, mark, at.start, at.end, "TS1245", f"Method '{s.source.text.byte_slice(at.start, at.end - at.start)}' cannot have an implementation because it is marked abstract.")
           }
-          if pending != "" and role == .Plain and written != pending {
-            s = missing_implementation(s, pending, pending_start, pending_end)
-            pending = ""
+          if method.bodiless {
+            if pending != "" and role == .Plain and written != pending {
+              s = missing_implementation(s, pending, pending_start, pending_end)
+              pending = ""
+            }
+            if pending != "" { s = reject(s, false) }
+            if role == .Plain and method.value.result == null { s = implicit_result(s, at.start, at.end) }
+            if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "';' expected.") }
+            continue
           }
-          if pending != "" { s = reject(s, false) }
-          if method.bodiless and role == .Plain and method.value.result == null { s = implicit_result(s, at.start, at.end) }
-          if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "';' expected.") }
-          continue
         }
         let tracked = written != "" and role == .Plain
         let overload = method.bodiless

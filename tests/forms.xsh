@@ -1239,6 +1239,18 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An abstract member with an implementation is reported by the checker and printed without the abstract modifier, while a bodiless one is erased.
+for row in [
+  ModifierForm(source: "abstract class A { abstract constructor() {} }\nexport {};\n", printed: "class A { constructor() { } }\nexport {};", error: "TS1242"),
+  ModifierForm(source: "class B { abstract foo() {} }\nexport {};\n", printed: "class B { foo() { } }\nexport {};", error: "TS1244"),
+  ModifierForm(source: "abstract class A { abstract foo() {} }\nexport {};\n", printed: "class A { foo() { } }\nexport {};", error: "TS1245"),
+  ModifierForm(source: "abstract class A { abstract get aa() { return 1; } abstract set bb(x: string) {} }\nexport {};\n", printed: "class A { get aa() { return 1; } set bb(x) { } }\nexport {};", error: "TS1318"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## A stray export modifier in a block, label, if body or class element is reported by the checker and kept in written position when printed.
 type ModifierForm = {source: Str, printed: Str, error: Str}
 for row in [
