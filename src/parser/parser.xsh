@@ -3299,13 +3299,19 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     } else {
       let assertion = signature_type(opening, depth + 1)
       target = assertion.target
-      s = if assertion.cursor.diagnostics.is_empty() or opening.text == ">" { assertion.cursor } else { reject(opening, false) }
+      if s.source.name.ends_with(".tsx") and !assertion.cursor.diagnostics.is_empty() {
+        s = reject(opening, false)
+      } else {
+        s = if assertion.cursor.diagnostics.is_empty() or opening.text == ">" { assertion.cursor } else { reject(opening, false) }
+      }
     }
-    let operand = expression(expect(s, ">"), minimum: unary_precedence, depth: depth + 1)
-    value = .AsExpression(operand.value, target)
-    s = operand.cursor
-    if operator_text(s) == "**" {
-      s = fail_span(s, state.start, s.previous_end, "TS17007", "A type assertion expression is not allowed in the left-hand side of an exponentiation expression. Consider enclosing the expression in parentheses.")
+    if s.diagnostics.is_empty() {
+      let operand = expression(expect(s, ">"), minimum: unary_precedence, depth: depth + 1)
+      value = .AsExpression(operand.value, target)
+      s = operand.cursor
+      if operator_text(s) == "**" {
+        s = fail_span(s, state.start, s.previous_end, "TS17007", "A type assertion expression is not allowed in the left-hand side of an exponentiation expression. Consider enclosing the expression in parentheses.")
+      }
     }
   } else if s.text == "super" {
     let after = scanner.scan(s)
@@ -3353,16 +3359,20 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     s = scanner.scan(s)
   } else if s.diagnostics.is_empty() and s.text == "/" {
     let literal = scanner.re_scan_slash_token(s)
-    s = literal
-    if literal.diagnostics.is_empty() {
-      value = .RegularExpression(literal.text)
-      let verdict = regexp.validate(literal.source.text, literal.start, literal.end)
-      if verdict.unknown {
-        s = unsupported_construct(literal, "regular expression literal")
-      } else if let problem = verdict.problem {
-        s = postpone(literal, problem.start, problem.start + problem.length, problem.code, problem.message)
+    if s.source.name.ends_with(".tsx") and !literal.diagnostics.is_empty() {
+      s = reject(s, false)
+    } else {
+      s = literal
+      if literal.diagnostics.is_empty() {
+        value = .RegularExpression(literal.text)
+        let verdict = regexp.validate(literal.source.text, literal.start, literal.end)
+        if verdict.unknown {
+          s = unsupported_construct(literal, "regular expression literal")
+        } else if let problem = verdict.problem {
+          s = postpone(literal, problem.start, problem.start + problem.length, problem.code, problem.message)
+        }
+        s = scanner.scan(s)
       }
-      s = scanner.scan(s)
     }
   } else {
     if s.text == "." or (s.kind == .Word and s.text in reserved_words) { s = fail_token(s, "TS1109", "Expression expected.") }
@@ -5699,6 +5709,7 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   if s.text == "export" { s = scanner.scan(s) }
   let after = scanner.scan(s)
   return true when s.kind == .Word and s.text == "declare" and !after.newline and declaration_ahead(after)
+  return true when ambient_source(state.source.name) and s.start != state.start and s.kind == .Word and s.text == "default"
   return declaration_ahead(s) when ambient_source(state.source.name)
   if s.start != state.start {
     return after.text not in ["class", "abstract", "interface"] when s.text == "default"
@@ -5744,8 +5755,14 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
         s = binding_name(s)
       }
       let named = if name == "" { model.Span(start:, end: s.previous_end) } else { model.Span(start: s.previous_end - name.byte_len(), end: s.previous_end) }
-      let function = function_value(s, .DeclarationForm, name, 1, asynchronous:, generator:)
-      s = defaulting(function.cursor, .FunctionDefault, start, named)
+      let bodiless = model.declaration_file(s.source.name)
+      let function = function_value(s, .DeclarationForm, name, 1, asynchronous:, generator:, bodiless:)
+      s = function.cursor
+      if bodiless and !function.bodiless {
+        s = postpone(s, function.body_start, function.body_start + 1, "TS1183", "An implementation cannot be declared in ambient contexts.")
+      }
+      s = defaulting(s, .FunctionDefault, start, named)
+      if bodiless and s.diagnostics.is_empty() { s = declaration_end(s) }
       let item = model.Statement(kind: .DefaultFunction(function.value), span: model.Span(start:, end: s.previous_end), name:, annotation: "", value: "", specifier: "")
       return ModuleParsed(cursor: s, statements: [item])
     }
@@ -5760,7 +5777,7 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
   if exporting and s.text == "=" {
     let assigned = expression(expect(s, "="), depth: 0)
     s = declaration_end(assigned.cursor)
-    return ModuleParsed(cursor: reject(state, false), statements: []) when s.source.name.ends_with(".cts") and s.diagnostics.is_empty()
+    return ModuleParsed(cursor: reject(state, false), statements: []) when s.source.name.ends_with(".cts") and !model.declaration_file(s.source.name) and s.diagnostics.is_empty()
     if !model.declaration_file(s.source.name) { s = postpone(s, start, s.previous_end, "TS1203", "Export assignment cannot be used when targeting ECMAScript modules. Consider using 'export default' or another module format instead.") }
     let item = model.Statement(kind: .ExportEquals, span: model.Span(start:, end: s.previous_end), name: "", annotation: "", value: "", specifier: "")
     return ModuleParsed(cursor: s, statements: [item])
@@ -5774,7 +5791,7 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
       let module = expect(expect(target, "require"), "(")
       return ModuleParsed(cursor: reject(module, false), statements: []) when module.kind != .Quoted
       s = declaration_end(expect(scanner.scan(module), ")"))
-      return ModuleParsed(cursor: reject(state, false), statements: []) when s.source.name.ends_with(".cts") and s.diagnostics.is_empty()
+      return ModuleParsed(cursor: reject(state, false), statements: []) when s.source.name.ends_with(".cts") and !model.declaration_file(s.source.name) and s.diagnostics.is_empty()
       if !erased and !model.declaration_file(s.source.name) {
         s = postpone(s, start, s.previous_end, "TS1202", "Import assignment cannot be used when targeting ECMAScript modules. Consider using 'import * as ns from \"mod\"', 'import {a} from \"mod\"', 'import d from \"mod\"', or another module format instead.")
       }
@@ -6020,7 +6037,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
           s = name_token(s)
         }
         kind = .ImportEquals(model.ImportAlias(exported: exporting, path:))
-      } else if s.text == "type" and source.name.ends_with(".ts") and scanner.scan(s).kind == .Word {
+      } else if s.text == "type" and scanner.scan(s).kind == .Word {
         let alias = type_alias(s, exporting)
         name = alias.name
         kind = .TypeAlias(alias.declaration)

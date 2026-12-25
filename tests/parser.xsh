@@ -566,6 +566,23 @@ for malformed in ["declare namespace N {", "declare namespace N { const x: T y: 
 assert declaration_file("declare namespace N { print(x) }").withheld[0].code == "TS1036"
 let required = declaration_file("import A = require('b');\nexport = A;")
 assert required.diagnostics.is_empty() and required.withheld.is_empty()
+let cts_export = parser.parse(model.Source(id: model.FileId(9), name: "other.d.cts", text: "declare function foo(): void;\nexport = foo;"))
+assert cts_export.diagnostics.is_empty() and cts_export.withheld.is_empty() and cts_export.statements.len() == 2
+assert cts_export.statements[1].kind == .ExportEquals
+let cts_import = parser.parse(model.Source(id: model.FileId(9), name: "commonjs.d.cts", text: "import foo = require(\"./other.cjs\");\nexport = foo;"))
+assert cts_import.diagnostics.is_empty() and cts_import.withheld.is_empty() and cts_import.statements.len() == 2
+assert cts_import.statements[0].kind is .TypeOnly(_) and cts_import.statements[1].kind == .ExportEquals
+let cts_source = parser.parse(model.Source(id: model.FileId(9), name: "other.cts", text: "export = foo;"))
+assert cts_source.statements.is_empty() and cts_source.diagnostics.len() == 1 and cts_source.diagnostics[0].category == .Unsupported
+let ambient_default_class = declaration_file("export default class X { private x: number; }")
+assert ambient_default_class.diagnostics.is_empty() and ambient_default_class.withheld.is_empty() and ambient_default_class.statements.len() == 1
+assert ambient_default_class.statements[0].kind is .ExportDefault(_)
+let ambient_default_function = declaration_file("export default function styled(tag: string): (o: object) => any;")
+assert ambient_default_function.diagnostics.is_empty() and ambient_default_function.withheld.is_empty() and ambient_default_function.statements.len() == 1
+assert ambient_default_function.statements[0].kind is .DefaultFunction(_)
+let ambient_default_value = declaration_file("export default 2 + 2;")
+assert ambient_default_value.diagnostics.is_empty() and ambient_default_value.statements.len() == 1
+assert ambient_default_value.statements[0].kind is .ExportDefault(_)
 
 let mapped = declaration_file("type PickKeys<A, B> = { [K in keyof A | keyof B]: K extends keyof B ? B[K] : K extends keyof A ? A[K] : never }")
 assert mapped.diagnostics.is_empty() and mapped.statements[0].name == "PickKeys"
@@ -1140,6 +1157,15 @@ assert private_object_member.diagnostics[0].category == .Unsupported
 let jsx_object_member = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div>{p.b}</div>;"))
 assert jsx_object_member.statements.is_empty() and jsx_object_member.diagnostics.len() == 1
 assert jsx_object_member.diagnostics[0].category == .Unsupported
+for text in ["const el = <div>Hello</div>;", "const el = <></>;"] {
+  let refused = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text:))
+  assert refused.statements.is_empty() and refused.diagnostics.len() == 1, text
+  assert refused.diagnostics[0].category == .Unsupported, text
+}
+let tsx_local_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "type T = number;"))
+assert tsx_local_alias.diagnostics.is_empty() and tsx_local_alias.statements.len() == 1
+let tsx_export_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "export type U = string;"))
+assert tsx_export_alias.diagnostics.is_empty() and tsx_export_alias.statements.len() == 1
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
