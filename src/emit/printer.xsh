@@ -820,6 +820,14 @@ pure decorator_code(decorators: List[model.ValueExpression]) -> Result[Str, Fail
   Ok(code)
 }
 
+pure element_async(element: model.ClassElement) -> Bool {
+  if let .InstanceMethod(function) = element.kind { return function.asynchronous }
+  if let .GetAccessor(function) = element.kind { return function.asynchronous }
+  if let .SetAccessor(function) = element.kind { return function.asynchronous }
+  if let .ConstructorBody(function) = element.kind { return function.asynchronous }
+  false
+}
+
 pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
   var label = ""
   if let .WrittenName(text) = element.name {
@@ -827,22 +835,34 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
   } else if let .ComputedName(key) = element.name {
     label = "[" + expression_code(key)? + "]"
   }
-  let prefix = decorator_code(element.decorators)? + (if element.static { "static " } else { "" })
+  let asynchronous = element_async(element)
+  let modifiers = if element.static and asynchronous and element.async_first {
+    "async static "
+  } else if element.static and asynchronous {
+    "static async "
+  } else if element.static {
+    "static "
+  } else if asynchronous {
+    "async "
+  } else {
+    ""
+  }
+  let prefix = decorator_code(element.decorators)? + modifiers
   return Ok("; ") when element.kind == .EmptyMember
   if let .StaticBlock(suite) = element.kind { return Ok("static " + block_code(suite)? + " ") }
   if let .AccessorField(initial) = element.kind {
-    let head = prefix + "accessor " + label
+    let head = (decorator_code(element.decorators)? + (if element.static { "static " } else { "" })) + "accessor " + label
     if let value = initial { return Ok(head + " = " + expression_code(value)? + "; ") }
     return Ok(head + "; ")
   }
   if let .InitializedField(initial) = element.kind {
-    if let value = initial { return Ok(prefix + label + " = " + expression_code(value)? + "; ") }
-    return Ok(prefix + label + "; ")
+    if let value = initial { return Ok((decorator_code(element.decorators)? + (if element.static { "static " } else { "" })) + label + " = " + expression_code(value)? + "; ") }
+    return Ok((decorator_code(element.decorators)? + (if element.static { "static " } else { "" })) + label + "; ")
   }
-  if let .InstanceMethod(function) = element.kind { return Ok(prefix + method_prefix(function) + label + method_tail(function)? + " ") }
+  if let .InstanceMethod(function) = element.kind { return Ok(prefix + (if function.generator { "*" } else { "" }) + label + method_tail(function)? + " ") }
   if let .GetAccessor(function) = element.kind { return Ok(prefix + "get " + label + method_tail(function)? + " ") }
   if let .SetAccessor(function) = element.kind { return Ok(prefix + "set " + label + method_tail(function)? + " ") }
-  if let .ConstructorBody(function) = element.kind { return Ok("constructor" + method_tail(function)? + " ") }
+  if let .ConstructorBody(function) = element.kind { return Ok(prefix + "constructor" + method_tail(function)? + " ") }
   Err(Unsupported)
 }
 

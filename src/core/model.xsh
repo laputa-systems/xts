@@ -325,7 +325,7 @@ export enum ElementName { WrittenName(Str), ComputedName(ValueExpression) }
 export enum ElementKind { InitializedField(ValueExpression?), InstanceMethod(FunctionValue), GetAccessor(FunctionValue), SetAccessor(FunctionValue), ConstructorBody(FunctionValue), AccessorField(ValueExpression?), StaticBlock(Suite), EmptyMember }
 
 ## Type annotations, modifiers other than static, and overload signatures are erased, so an element keeps only what JavaScript runs.
-export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = []}
+export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], async_first: Bool = false}
 
 ## A source class declaration. The name is empty only for an anonymous default export.
 export type ClassImplementation = {

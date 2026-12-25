@@ -1179,6 +1179,18 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An async modifier on an accessor, constructor or before static keeps its written place while the checker reports the modifier error.
+for row in [
+  Form(source: "class C { async constructor() {} }\nexport {};\n", code: "class C { async constructor() { } }\nexport {};"),
+  Form(source: "class C { async get x() { return 1; } async set y(v) {} }\nexport {};\n", code: "class C { async get x() { return 1; } async set y(v) { } }\nexport {};"),
+  Form(source: "const C = class { async static *g() { yield; } };\nexport {};\n", code: "const C = class { async static *g() { yield; } };\nexport {};"),
+  Form(source: "class C { static async get x() { return 1; } }\nexport {};\n", code: "class C { static async get x() { return 1; } }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A for-in or for-of head keeps its whole declaration list while the checker reports the head error.
 for row in [
   Form(source: "for (var a, b of X) {}\nexport {};\n", code: "for (var a, b of X) { }\nexport {};"),

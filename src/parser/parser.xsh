@@ -5320,6 +5320,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       var access_seen = false
       var overriding = false
       var async_at: model.Span? = null
+      var async_before_static = false
       var highest = 0
       var seen = []
       var abstract_at: model.Span? = null
@@ -5386,7 +5387,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           if word == "declare" { erased = true }
           if word == "accessor" { accessor_at = model.Span(start: s.start, end: s.end) }
           if word == "override" { overriding = true }
-          if word == "async" { async_at = model.Span(start: s.start, end: s.end) }
+          if word == "async" { async_at = model.Span(start: s.start, end: s.end); async_before_static = "static" not in seen }
           s = expect(s, word)
         }
       }
@@ -5525,7 +5526,12 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         }
         let mark = s.deferred.len()
         let opening = s
-        let method = function_value(s, .MethodForm, written, depth + 1, super_kind: if building { constructor_kind } else { member_kind }, bodiless: true, asynchronous: async_at != null and role == .Plain and !building, generator:)
+        var method = function_value(s, .MethodForm, written, depth + 1, super_kind: if building { constructor_kind } else { member_kind }, bodiless: true, asynchronous: async_at != null and role == .Plain and !building, generator:)
+        if async_at != null and (role != .Plain or building) {
+          var changed = method.value
+          changed.asynchronous = true
+          method.value = changed
+        }
         s = method.cursor
         if !decorators.is_empty() and building {
           s = postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.")
@@ -5625,11 +5631,11 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           }
           yield model.ClassElement(name: element_name, static: false, kind: .ConstructorBody(function))
         } else if role == .Getter {
-          yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value), decorators:)
+          yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value), decorators:, async_first: async_at != null and is_static and async_before_static)
         } else if role == .Setter {
-          yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value), decorators:)
+          yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value), decorators:, async_first: async_at != null and is_static and async_before_static)
         } else {
-          yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value), decorators:)
+          yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value), decorators:, async_first: async_at != null and is_static and async_before_static)
         }
       } else {
         if role != .Plain or generator { s = fail_token(s, "TS1005", "'(' expected.") }
