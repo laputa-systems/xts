@@ -1301,6 +1301,7 @@ for row in [
   Form(source: "const f = <T, U>(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
   Form(source: "const f = <T = string>(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
   Form(source: "const a = <div b={} c={1} />;\nexport {};\n", code: "const a = <div b= c={1}/>;\nexport {};"),
+  Form(source: "const x = </**/div></div>;\nexport {};\n", code: "const x = <div></div>;\nexport {};"),
 ] {
   let parsed = parse_tsx(row.source)
   assert parsed.diagnostics.is_empty(), row.source
@@ -1335,6 +1336,10 @@ for row in [
   Rejection(source: "const a = <div></div><div></div>;", code: "TS2657", start: 10),
   Rejection(source: "const a = <X a=<b/><c/> />;", code: "TS2657", start: 10),
   Rejection(source: "const a = <div attr=<span /><span /> />;", code: "TS2657", start: 10),
+  Rejection(source: "const a = <:a />;", code: "TS1109", start: 10),
+  Rejection(source: "const a = <.a></.a>;", code: "TS1109", start: 10),
+  Rejection(source: "const a = </div>;", code: "TS1109", start: 10),
+  Rejection(source: "</>;", code: "TS1128", start: 0),
 ] {
   let failure = parse_tsx(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

@@ -3965,19 +3965,24 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
   } else if operator_text(s) == "<" and !callee {
     if s.source.name.ends_with(".tsx") {
-      let node = jsx_node(s, s.start, depth + 1)
-      if node.ok {
-        if let parsed = node.value {
-          value = parsed
-          s = scanner.scan(jsx_at(node.cursor, node.after))
-          if operator_text(s) == "<" {
-            s = jsx_add(s, state.start, state.start + 1, "TS2657", "JSX expressions must have one parent element.")
+      let following = scanner.scan(s)
+      if following.diagnostics.is_empty() and following.kind == .Punctuation and following.text in [".", "/", ":"] {
+        s = fail_span(s, s.start, s.end, "TS1109", "Expression expected.")
+      } else {
+        let node = jsx_node(s, s.start, depth + 1)
+        if node.ok {
+          if let parsed = node.value {
+            value = parsed
+            s = scanner.scan(jsx_at(node.cursor, node.after))
+            if operator_text(s) == "<" {
+              s = jsx_add(s, state.start, state.start + 1, "TS2657", "JSX expressions must have one parent element.")
+            }
+          } else {
+            s = reject(state, false)
           }
         } else {
-          s = reject(state, false)
+          s = if !node.cursor.diagnostics.is_empty() { node.cursor } else { reject(state, false) }
         }
-      } else {
-        s = if !node.cursor.diagnostics.is_empty() { node.cursor } else { reject(state, false) }
       }
     } else {
       let opening = expect(s, "<")
@@ -4387,6 +4392,9 @@ pure sequence(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedValu
 
 pure expression_statement(state: scanner.Cursor) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when state.text == "{"
+  if state.source.name.ends_with(".tsx") and state.text == "<" and scanner.scan(state).text == "/" {
+    return ParsedValue(fail_span(state, state.start, state.end, "TS1128", "Declaration or statement expected."), .ReadName(""))
+  }
   sequence(state, 0)
 }
 
