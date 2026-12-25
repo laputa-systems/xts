@@ -1211,6 +1211,8 @@ for row in [
   Refusal(source: "type T<,> = 1;\nexport {};\n", code: "TS1139", start: 7),
   Refusal(source: "abstract @dec class C13 {}\n", code: "TS1434", start: 0),
   Refusal(source: "abstract 1;\nexport {};\n", code: "TS1434", start: 0),
+  Refusal(source: "import import from './a';\n", code: "TS1109", start: 7),
+  Refusal(source: "import\nimport { foo } from './0';\n", code: "TS1109", start: 7),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

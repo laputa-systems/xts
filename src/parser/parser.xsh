@@ -127,6 +127,8 @@ const expression_continuations = [";", "}", ")", "]", ",", "=", "(", "[", ".", "
 
 const parameter_keywords = ["break", "case", "catch", "class", "continue", "debugger", "delete", "do", "else", "extends", "finally", "for", "function", "if", "instanceof", "return", "super", "switch", "throw", "try", "var", "enum", "with", "while"]
 
+const import_reserved_words = ["break", "case", "catch", "const", "continue", "debugger", "default", "do", "else", "export", "extends", "finally", "for", "if", "import", "in", "instanceof", "return", "switch", "throw", "try", "var", "while", "with", "enum"]
+
 pure identifier(name: Str) -> Bool {
   name not in reserved_words
 }
@@ -8143,7 +8145,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         let erased = s.text == "type"
         var default_binding = false
         if erased { s = expect(s, "type") }
-        if ! exporting and ! erased and s.kind == .Quoted {
+        if !exporting and !erased and s.kind == .Word and s.text in import_reserved_words {
+          s = fail_token(s, "TS1109", "Expression expected.")
+        } else if ! exporting and ! erased and s.kind == .Quoted {
           kind = .SideEffectImport
           name = ""
         } else if exporting and s.text == "*" {

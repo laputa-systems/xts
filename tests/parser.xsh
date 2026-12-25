@@ -1440,6 +1440,19 @@ assert abstract_assignment.statements.is_empty() and abstract_assignment.diagnos
 assert abstract_assignment.diagnostics[0].category == .Unsupported
 let abstract_call = parse("abstract (1);\nexport {};\n")
 assert abstract_call.diagnostics.is_empty() and !abstract_call.statements.is_empty()
+let import_reserved_name = parse("import if from './a';\nexport {};\n")
+assert import_reserved_name.statements.is_empty() and import_reserved_name.diagnostics.len() == 1
+assert import_reserved_name.diagnostics[0].code == "TS1109" and import_reserved_name.diagnostics[0].message == "Expression expected."
+assert import_reserved_name.diagnostics[0].span == model.Span(start: 7, end: 9)
+let import_split_line = parse("import\nimport { foo } from './0';\n")
+assert import_split_line.statements.is_empty() and import_split_line.diagnostics.len() == 1
+assert import_split_line.diagnostics[0].code == "TS1109" and import_split_line.diagnostics[0].span == model.Span(start: 7, end: 13)
+let import_this_name = parse("import this from './a';\n")
+assert import_this_name.statements.is_empty() and import_this_name.diagnostics.len() == 1
+assert import_this_name.diagnostics[0].category == .Unsupported
+let import_class_name = parse("import class from './a';\n")
+assert import_class_name.statements.is_empty() and import_class_name.diagnostics.len() == 1
+assert import_class_name.diagnostics[0].category == .Unsupported
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
