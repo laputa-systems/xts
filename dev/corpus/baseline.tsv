@@ -5830,6 +5830,7 @@ pass	emit	compiler/namespaceExportDestructuringReferences.ts#namespaceExportDest
 pass	emit	compiler/namespaceImportOfCallableInterfaceExport.ts#main.ts
 pass	emit	compiler/namespaceMembersResolutionOrderExportStar.ts#main.ts
 pass	emit	compiler/namespaceMergedWithImportAliasNoCrash.ts#file1.ts
+pass	emit	compiler/namespaceMergedWithImportAliasNoCrash.ts#file2.ts
 pass	emit	compiler/namespaces1.ts#namespaces1.ts
 pass	emit	compiler/namespaces2.ts#namespaces2.ts
 pass	emit	compiler/namespacesDeclaration1.ts#namespacesDeclaration1.ts
@@ -10649,6 +10650,7 @@ pass	emit	conformance/externalModules/umd8.ts#a.ts
 pass	emit	conformance/externalModules/umd9.ts#a.ts
 pass	emit	conformance/externalModules/valuesMergingAcrossModules.ts#a.ts
 pass	emit	conformance/externalModules/valuesMergingAcrossModules.ts#b.ts
+pass	emit	conformance/externalModules/valuesMergingAcrossModules.ts#c.ts
 pass	emit	conformance/externalModules/verbatimModuleSyntaxAmbientConstEnum.ts#b.ts
 pass	emit	conformance/externalModules/verbatimModuleSyntaxCompat.ts#verbatimModuleSyntaxCompat.ts
 pass	emit	conformance/externalModules/verbatimModuleSyntaxCompat2.ts#index.ts
@@ -16379,7 +16381,6 @@ unsupported	emit	compiler/moduleSharesNameWithImportDeclarationInsideIt5.ts#modu
 unsupported	emit	compiler/multipleExports.ts#multipleExports.ts
 unsupported	emit	compiler/multivar.ts#multivar.ts
 unsupported	emit	compiler/nameCollisions.ts#nameCollisions.ts
-unsupported	emit	compiler/namespaceMergedWithImportAliasNoCrash.ts#file2.ts
 unsupported	emit	compiler/noFlakyDiagnosticsBindingPatternInFunctionType1.ts#noFlakyDiagnosticsBindingPatternInFunctionType1.ts
 unsupported	emit	compiler/noImplicitAnyNamelessParameter.ts#noImplicitAnyNamelessParameter.ts
 unsupported	emit	compiler/noImplicitAnyParametersInAmbientFunctions.ts#noImplicitAnyParametersInAmbientFunctions.ts
@@ -16556,7 +16557,6 @@ unsupported	emit	conformance/externalModules/typeOnly/importEquals3.ts#c.ts
 unsupported	emit	conformance/externalModules/typeOnly/importSpecifiers1.ts#g.ts
 unsupported	emit	conformance/externalModules/typeOnly/typeOnlyESMImportFromCJS.ts#common.cts
 unsupported	emit	conformance/externalModules/umd-errors.ts#err5.ts
-unsupported	emit	conformance/externalModules/valuesMergingAcrossModules.ts#c.ts
 unsupported	emit	conformance/functions/functionNameConflicts.ts#functionNameConflicts.ts
 unsupported	emit	conformance/functions/functionOverloadErrors.ts#functionOverloadErrors.ts
 unsupported	emit	conformance/importAssertion/importAssertion1.ts#3.ts

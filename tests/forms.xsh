@@ -456,6 +456,8 @@ for row in [
   Form(source: "class A { m() { return 1; } } class B extends A { m() { return class { [super.m()]() { } }; } }\nexport {};", code: "class A { m() { return 1; } }\nclass B extends A { m() { return class { [super.m()]() { } }; } }\nexport {};"),
   Form(source: "function f(cb: (x: any) => x is string) { } f((x): x is string => true);\nexport {};", code: "function f(cb) { }\nf((x) => true);\nexport {};"),
   Form(source: "namespace N { export const x = 1; }\nexport {};", code: "var N;\n(function(N) { N.x = 1; })(N || (N = {}));\nexport {};"),
+  Form(source: "import { A } from \"m\";\nnamespace A { export const y = 1; }\nA.y;\nexport {};\n", code: "var A;\n(function(A) { A.y = 1; })(A || (A = {}));\nA.y;\nexport {};"),
+  Form(source: "import * as N from \"m\";\nnamespace N { export const y = 1; }\n", code: "var N;\n(function(N) { N.y = 1; })(N || (N = {}));\nexport {};"),
   Form(source: "namespace N { export let x = 1, y = x; x = y; }\nf(N.x);\nexport {};", code: "var N;\n(function(N) { N.x = 1, N.y = N.x; N.x = N.y; })(N || (N = {}));\nf(N.x);\nexport {};"),
   Form(source: "export namespace N { export function f() { return g(); } export function g() { return f; } }", code: "export var N;\n(function(N) { function f() { return g(); } N.f = f; function g() { return f; } N.g = g; })(N || (N = {}));"),
   Form(source: "namespace A.B.C { export const x = 1; }\nexport {};", code: "var A;\n(function(A) { var B; (function(B) { var C; (function(C) { C.x = 1; })(C = B.C || (B.C = {})); })(B = A.B || (A.B = {})); })(A || (A = {}));\nexport {};"),
