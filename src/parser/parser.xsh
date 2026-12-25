@@ -114,6 +114,10 @@ const member_modifiers = [@stray_modifiers, "public", "private", "protected", "r
 
 const predefined_types = ["any", "unknown", "never", "void", "null", "undefined", "number", "string", "boolean", "symbol", "bigint", "object"]
 
+const valid_index_names = ["string", "number", "symbol"]
+
+const invalid_index_names = ["boolean", "any", "unknown", "object", "bigint", "null", "undefined", "void", "never"]
+
 const well_known_symbols = [
   "asyncDispose", "asyncIterator", "dispose", "hasInstance", "isConcatSpreadable", "iterator",
   "match", "matchAll", "metadata", "replace", "search", "species", "split", "toPrimitive", "toStringTag", "unscopables",
@@ -561,21 +565,31 @@ pure index_signature(state: scanner.Cursor, fixed: Bool, depth: Int) -> ParsedMe
     problem = true
     t = postpone(t, opening.start, opening.end, "TS1096", "An index signature must have exactly one parameter.")
   }
+  var key_error = ""
+  if typed_key and !problem and t.diagnostics.is_empty() {
+    key_error = index_key_error(key_target, t)
+    if key_error == "TS1268" {
+      let candidate = named_key_parts(key_target)
+      if candidate != "" and candidate not in invalid_index_names and candidate not in t.type_params and candidate not in t.enum_names {
+        t.index_named_spans += [model.Span(start: key_start, end: key_end)]
+        t.index_named_names += [candidate]
+      }
+    }
+  }
   if t.text != ":" and t.diagnostics.is_empty() {
     if !problem {
-      t = postpone(t, opening.start, t.previous_end, "TS7062", "Index signature, which lacks return-type annotation, implicitly has an 'any' return type.")
+      if key_error == "" {
+        t = postpone(t, opening.start, t.previous_end, "TS7062", "Index signature, which lacks return-type annotation, implicitly has an 'any' return type.")
+      } else {
+        t = postpone_key(t, key_error, key_start, key_end)
+      }
     }
     let members: List[model.InterfaceMember] = if problem { [] } else { [.TypedIndex(key_name, key_target, .NamedType(["any"], []))] }
     return ParsedMembers(t, members)
   }
   t = expect(t, ":")
-  if typed_key {
-    let key_error = index_key_error(key_target)
-    if key_error == "TS1337" {
-      t = postpone(t, key_start, key_end, "TS1337", "An index signature parameter type cannot be a literal type or generic type. Consider using a mapped object type instead.")
-    } else if key_error == "TS1268" {
-      t = postpone(t, key_start, key_end, "TS1268", "An index signature parameter type must be 'string', 'number', 'symbol', or a template literal type.")
-    }
+  if key_error != "" {
+    t = postpone_key(t, key_error, key_start, key_end)
   }
   let value = signature_type(t, depth + 1)
   var member: model.InterfaceMember = .TypedIndex(key_name, key_target, value.target)
@@ -676,7 +690,7 @@ pure index_targets(target: model.SignatureType) -> List[model.TypeRef]? {
   refs
 }
 
-pure union_key_error(types: List[model.SignatureType]) -> Str {
+pure union_key_error(types: List[model.SignatureType], state: scanner.Cursor) -> Str {
   let plain = collect {
     for alternative in types {
       if let .NamedType(path, arguments) = alternative {
@@ -691,7 +705,7 @@ pure union_key_error(types: List[model.SignatureType]) -> Str {
     let found = match alternative {
       model.LiteralTypeNode(.StringLiteral(_)) => if has_string { "" } else { "TS1337" }
       model.LiteralTypeNode(.NumberLiteral(_)) => if has_number { "" } else { "TS1337" }
-      else => index_key_error(alternative)
+      else => index_key_error(alternative, state)
     }
     return "TS1337" when found == "TS1337"
     if found != "" { failure = found }
@@ -699,23 +713,45 @@ pure union_key_error(types: List[model.SignatureType]) -> Str {
   failure
 }
 
-pure index_key_error(key: model.SignatureType) -> Str {
+pure named_key_parts(key: model.SignatureType) -> Str {
+  if let .NamedType(path, arguments) = key {
+    return path[0] when path.len() == 1 and arguments.is_empty()
+  }
+  ""
+}
+
+pure named_key_error(path: List[Str], arguments: List[model.SignatureType], state: scanner.Cursor) -> Str {
+  return "" unless path.len() == 1 and arguments.is_empty()
+  let name = path[0]
+  return "" when name in valid_index_names
+  return "TS1268" when name in invalid_index_names
+  return "TS1337" when name in state.type_params or name in state.enum_names
+  return "" when name in state.type_aliases
+  "TS1268"
+}
+
+pure index_key_error(key: model.SignatureType, state: scanner.Cursor) -> Str {
   match key {
-    model.NamedType(path, arguments) => if path.len() == 1 and arguments.is_empty() and path[0] in ["boolean", "any", "unknown", "object", "bigint", "null", "undefined", "void", "never"] { "TS1268" } else { "" }
+    model.NamedType(path, arguments) => named_key_error(path, arguments, state)
     model.LiteralTypeNode(.StringLiteral(_)) => "TS1337"
     model.LiteralTypeNode(.NumberLiteral(_)) => "TS1337"
     model.LiteralTypeNode(_) => "TS1268"
-    model.ParenthesizedType(inner) => index_key_error(inner)
+    model.ParenthesizedType(inner) => index_key_error(inner, state)
     model.ArrayType(_) => "TS1268"
     model.TupleType(_) => "TS1268"
     model.ReadonlyType(_) => "TS1268"
     model.FunctionType(_, _, _) => "TS1268"
     model.ConstructorType(_, _, _, _) => "TS1268"
     model.ObjectType(_) => "TS1268"
-    model.UnionType(types) => union_key_error(types)
+    model.UnionType(types) => union_key_error(types, state)
     model.ThisType => "TS1337"
     else => ""
   }
+}
+
+pure postpone_key(state: scanner.Cursor, error: Str, start: Int, end: Int) -> scanner.Cursor {
+  return postpone(state, start, end, "TS1337", "An index signature parameter type cannot be a literal type or generic type. Consider using a mapped object type instead.") when error == "TS1337"
+  postpone(state, start, end, "TS1268", "An index signature parameter type must be 'string', 'number', 'symbol', or a template literal type.")
 }
 
 pure type_member_start(state: scanner.Cursor) -> Bool {
@@ -1570,6 +1606,9 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
       }
       s = if s.text == "(" { expect_syntax(s, ">") } else { expect(s, ">") }
     }
+  }
+  for parameter in type_parameters {
+    if parameter.name != "" and parameter.name not in s.type_params { s.type_params += [parameter.name] }
   }
   TypeParameters(s, type_parameters, trailing:)
 }
@@ -4775,10 +4814,13 @@ pure type_name(state: scanner.Cursor, code: Str, declaration: Str) -> scanner.Cu
 pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
   var s = expect(state, "type")
   if s.newline { s = reject(s, false) }
+  let alias_name = s.text
   let generic = parse_type_parameters(type_name(s, "TS2457", "Type alias"), variance: true, constant: false, declaration: true)
   let target = signature_type(if generic.cursor.kind == .End { expect(generic.cursor, "=") } else { expect_syntax(generic.cursor, "=") }, 0)
   let declaration = model.AliasDeclaration(exported, generic.parameters, target.target)
-  ParsedAlias(cursor: target.cursor, name: s.text, declaration:)
+  var out = target.cursor
+  if alias_name != "" and alias_name not in out.type_aliases { out.type_aliases += [alias_name] }
+  ParsedAlias(cursor: out, name: alias_name, declaration:)
 }
 
 type Block = {cursor: scanner.Cursor, statements: List[model.FunctionStatement], bare: Bool = false, multiline: Bool = false}
@@ -5410,6 +5452,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       s = expect(s, ",")
     }
   }
+  if name != "" and name not in s.enum_names { s.enum_names += [name] }
   ParsedEnum(cursor: s, name:, members:)
 }
 
@@ -7430,6 +7473,33 @@ pure self_references(state: scanner.Cursor) -> scanner.Cursor {
   s
 }
 
+pure resolve_named_key_deferred(state: scanner.Cursor) -> scanner.Cursor {
+  return state when state.index_named_spans.is_empty()
+  var s = state
+  s.deferred = collect {
+    for item in s.deferred {
+      var name = ""
+      if item.code == "TS1268" {
+        for index in range(s.index_named_spans.len()) {
+          let span = s.index_named_spans[index]
+          if span.start == item.span.start and span.end == item.span.end {
+            name = s.index_named_names[index]
+            break
+          }
+        }
+      }
+      let retyped = name != "" and (name in s.type_params or name in s.enum_names)
+      continue when name in s.type_aliases and !retyped
+      if retyped {
+        yield model.Diagnostic(category: item.category, code: "TS1337", message: "An index signature parameter type cannot be a literal type or generic type. Consider using a mapped object type instead.", file: item.file, span: item.span)
+      } else {
+        yield item
+      }
+    }
+  }
+  s
+}
+
 ## Parse complete statements atomically. Imports share their statement span. Whether await is a keyword at the top level depends on the file being a module, so a file that turns out to be a script is parsed again as one.
 export pure parse(source: model.Source, checking = false, known: Map[model.Folded] = {}) -> model.Parsed {
   let assumed = parse_as(source, false, checking, known)
@@ -8208,6 +8278,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       }
     }
   }
+  s = resolve_named_key_deferred(s)
   var diagnostics = s.diagnostics
   var checks: List[model.Diagnostic] = []
   let elsewhere = if is_module(source, statements) { in_script } else { in_module }
