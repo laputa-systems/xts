@@ -6819,7 +6819,7 @@ pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
   let inside = close.source.text.byte_slice(head.start, close.end - head.start)
   if s.diagnostics.is_empty() and ("\n" in inside or "\r" in inside or "/*" in inside or "//" in inside) { s = reject(head, false) }
   let text = if entries.is_empty() { " with {" + "}" } else { " with {" + " " + entries.join(", ") + " " + "}" }
-  ImportAttributes(cursor: s, text:, start: head.start, resolution:)
+  ImportAttributes(cursor: s, text:, start: state.start, resolution:)
 }
 
 pure declaration_end(state: scanner.Cursor) -> scanner.Cursor {
