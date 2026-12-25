@@ -543,9 +543,10 @@ pure loose_signature(state: scanner.Cursor, depth: Int) -> LooseSignature {
   var result: model.SignatureType = .NamedType(["any"], [])
   var implicit = true
   if s.text == ":" {
-    let output = return_type(expect(s, ":"), depth)
+    let at = expect(s, ":")
+    let output = return_type(at, depth)
     result = output.target
-    s = output.cursor
+    s = check_predicate(output.cursor, result, [parameter.name for parameter in inputs.parameters], at)
     implicit = false
   }
   LooseSignature(cursor: s, signature: model.Signature(exported: false, type_parameters: generic.parameters, parameters: inputs.parameters, result:), implicit:)
@@ -1139,7 +1140,8 @@ pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
     let after = expect(state, "this")
     return ParsedType(after, .ThisType) when after.text != "is" or after.newline
     let narrowed = signature_type(expect(after, "is"), depth + 1)
-    return ParsedType(narrowed.cursor, .TypePredicate("this", narrowed.target))
+    let cursor = postpone(narrowed.cursor, state.start, state.start, "TS1228", "A type predicate is only allowed in return type position for functions and methods.")
+    return ParsedType(cursor, .TypePredicate("this", narrowed.target))
   }
   if state.diagnostics.is_empty() and state.kind == .Word and state.text in predefined_types and !exact_word(state) {
     return ParsedType(scanner.scan(escaped_keyword(state)), .NamedType([state.text], []))
@@ -1273,6 +1275,7 @@ pure signature_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pa
     }
     let entry = expect(arrow, ">")
     var output = return_type(entry, depth + 1)
+    output.cursor = check_predicate(output.cursor, output.target, [parameter.name for parameter in inputs.parameters], entry)
     if construct and (output.target is .TypePredicate(_, _) or output.target is .Assertion(_, _)) {
       output.cursor = postpone(output.cursor, entry.start, output.cursor.previous_end, "TS1228", "A type predicate is only allowed in return type position for functions and methods.")
     }
@@ -1480,8 +1483,10 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
 pure function_signature(state: scanner.Cursor, exported: Bool, depth = 0) -> ParsedSignature {
   let generic = parse_type_parameters(state, depth:)
   let inputs = parameter_list(generic.cursor, depth)
-  let output = return_type(expect(inputs.cursor, ":"), depth)
-  ParsedSignature(cursor: output.cursor, signature: model.Signature(exported:, type_parameters: generic.parameters, parameters: inputs.parameters, result: output.target))
+  let at = expect(inputs.cursor, ":")
+  let output = return_type(at, depth)
+  let cursor = check_predicate(output.cursor, output.target, [parameter.name for parameter in inputs.parameters], at)
+  ParsedSignature(cursor:, signature: model.Signature(exported:, type_parameters: generic.parameters, parameters: inputs.parameters, result: output.target))
 }
 
 pure required_shape(elements: model.TypeMembers, exported: Bool) -> model.Shape? {
@@ -1766,9 +1771,10 @@ pure arrow_initializer(state: scanner.Cursor, exported: Bool, target: model.Sign
   s = expect(s, ")")
   var result: model.SignatureType? = null
   if s.text == ":" {
-    let output = return_type(expect(s, ":"))
+    let at = expect(s, ":")
+    let output = return_type(at)
     result = output.target
-    s = output.cursor
+    s = check_predicate(output.cursor, result, names, at)
   }
   if s.newline { s = reject(s, false) }
   s = expect(s, "=")
@@ -2052,7 +2058,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
 
 type ParameterProperty = {name: Str, span: model.Span}
 
-type BindingParameters = {cursor: scanner.Cursor, parameters: List[model.ParameterBinding], properties: List[ParameterProperty]}
+type BindingParameters = {cursor: scanner.Cursor, parameters: List[model.ParameterBinding], properties: List[ParameterProperty], starts: List[Int]}
 
 pure property_modifier_ahead(s: scanner.Cursor) -> Bool {
   return false unless s.kind == .Word and s.text in property_modifiers
@@ -2091,6 +2097,7 @@ pure rest_position(state: scanner.Cursor, comma: scanner.Cursor, start: Int) -> 
 
 pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constructing = false, based = false) -> BindingParameters {
   var properties = []
+  var starts = []
   var s = expect_token(state, "(")
   var first = true
   var optional = false
@@ -2164,6 +2171,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       } else if optional and kind == .RequiredParameter and fallback == null {
         s = postpone(s, name_start, name_end, "TS1016", "A required parameter cannot follow an optional parameter.")
       }
+      starts += [start]
       yield model.ParameterBinding(target:, kind:, annotation:, fallback:, decorators:)
       break when s.text != ","
       first = false
@@ -2173,7 +2181,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
     }
   }
   var close = if s.text == ")" or (s.kind == .Word and modifier_led) { expect(s, ")") } else { expect_token(s, ")") }
-  BindingParameters(cursor: close, parameters:, properties:)
+  BindingParameters(cursor: close, parameters:, properties:, starts:)
 }
 
 type ParsedFunctionValue = {cursor: scanner.Cursor, value: model.FunctionValue, bodiless: Bool, body_start: Int, calls_super: Bool, properties: List[Str]}
@@ -2227,6 +2235,37 @@ pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool) -> P
   ParsedParameterArrow(cursor: s, value:)
 }
 
+pure predicate_start(token: scanner.Cursor) -> Int {
+  if token.text == "asserts" { scanner.scan(token).start } else { token.start }
+}
+
+pure check_predicate(state: scanner.Cursor, result: model.SignatureType?, bound: List[Str], at: scanner.Cursor) -> scanner.Cursor {
+  guard let target = result else { return state }
+  var name = ""
+  if let .TypePredicate(own, _) = target { name = own } else if let .Assertion(own, _) = target { name = own } else { return state }
+  return state when name == "" or name == "this" or name in bound
+  let position = predicate_start(at)
+  postpone(state, position, position, "TS1225", f"Cannot find parameter '{name}'.")
+}
+
+pure use_strict_prologue(statements: List[model.FunctionStatement]) -> Bool {
+  for statement in statements {
+    if let .Evaluate(value) = statement {
+      if let .Scalar(.StringLiteral(raw)) = value {
+        return true when raw == "\"use strict\"" or raw == "'use strict'"
+        continue
+      }
+    }
+    return false
+  }
+  false
+}
+
+pure non_simple_parameter(parameter: model.ParameterBinding) -> Bool {
+  return true when parameter.fallback != null or parameter.kind == .RestParameter
+  !(parameter.target is .NamePattern(_))
+}
+
 pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, depth: Int, super_kind = super_outside, bodiless = false, asynchronous = false, generator = false) -> ParsedFunctionValue {
   let constructing = super_kind in [super_base_constructor, super_derived_constructor, super_null_constructor]
   var head = state
@@ -2262,12 +2301,26 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   s.async_context = if asynchronous { await_body } else { await_none }
   s.yield_context = if generator { yield_body } else { yield_none }
   var result: model.SignatureType? = null
+  var annotation_at: scanner.Cursor? = null
   if s.text == ":" {
     var annotation = expect(s, ":")
     if constructing { annotation = postpone(annotation, annotation.start, annotation.end, "TS1093", "Type annotation cannot appear on a constructor declaration.") }
+    annotation_at = annotation
     let parsed = return_type(annotation)
     result = parsed.target
     s = parsed.cursor
+  }
+  if let at = annotation_at {
+    var getter_predicate = false
+    if let target = result {
+      if form == .GetterForm and (target is .TypePredicate(_, _) or target is .Assertion(_, _)) { getter_predicate = true }
+    }
+    if getter_predicate {
+      s = postpone(s, at.start, at.start, "TS1228", "A type predicate is only allowed in return type position for functions and methods.")
+    } else {
+      let bound = collect { for parameter in inputs.parameters { yield @model.pattern_names(parameter.target) } }
+      s = check_predicate(s, result, bound, at)
+    }
   }
   var body = model.ArrowBlock(model.inline([]))
   var absent = false
@@ -2283,6 +2336,15 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
     let block = function_block(s, depth + 1)
     body = .ArrowBlock(suite(block))
     s = expect(block.cursor, "}")
+  }
+  if let .ArrowBlock(contents) = body {
+    if use_strict_prologue(contents.statements) {
+      for index in range(inputs.starts.len()) {
+        if index < inputs.parameters.len() and non_simple_parameter(inputs.parameters[index]) {
+          s = postpone(s, inputs.starts[index], inputs.starts[index], "TS1346", "This parameter is not allowed with 'use strict' directive.")
+        }
+      }
+    }
   }
   s.function_depth = state.function_depth
   s.async_context = state.async_context
@@ -4713,12 +4775,26 @@ pure using_follows(state: scanner.Cursor, heading = false) -> Bool {
 
 type Decorated = {cursor: scanner.Cursor, decorators: List[model.ValueExpression]}
 
+pure decorator_chain(value: model.ValueExpression, callable: Bool) -> Bool {
+  if let .NonNull(inner) = value { return decorator_chain(inner, callable) }
+  if value is .OptionalAccess(_, _) or value is .OptionalCall(_, _) or value is .OptionalIndex(_, _) { return false }
+  if let .Apply(callee, _) = value { return decorator_chain(callee, false) when callable }
+  if let .PropertyAccess(receiver, _) = value { return decorator_chain(receiver, false) }
+  value is .ReadName(_)
+}
+
+pure decorator_expression(value: model.ValueExpression) -> Bool {
+  return true when value is .ParenthesizedValue(_)
+  decorator_chain(value, true)
+}
+
 pure decorator_list(state: scanner.Cursor, depth: Int) -> Decorated {
   var s = state
   let decorators = collect {
     while s.text == "@" and s.diagnostics.is_empty() {
-      let parsed = expression(expect(s, "@"), minimum: decorator_precedence, depth: depth + 1)
-      s = parsed.cursor
+      let at = expect(s, "@")
+      let parsed = expression(at, minimum: decorator_precedence, depth: depth + 1)
+      s = if decorator_expression(parsed.value) { parsed.cursor } else { postpone(parsed.cursor, at.start, at.end, "TS1497", "Expression must be enclosed in parentheses to be used as a decorator.") }
       yield parsed.value
     }
   }
@@ -4773,6 +4849,9 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
         let path = constants.dotted(initial.value)
         settled = value != constants.unfolded or !constants.constant_form(initial.value) or (path in known and known[path] == constants.unfolded)
         if !ambient and value.beyond { s = unsupported_span(s, at.start, s.previous_end, "enum constant that is not a small integer or a plain string") }
+        if ambient and value == constants.unfolded {
+          s = postpone(s, entry.start, entry.start, "TS1066", "In ambient enum declarations member initializer must be constant expression.")
+        }
         if value == constants.unfolded { initializer = initial.value }
       } else if next == null and settled and !ambient {
         s = postpone(s, at.start, at.end, "TS1061", "Enum member must have initializer.")
@@ -5198,6 +5277,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
     } else {
       s = name_token(s)
       if !s.bound.is_empty() { s.bound += [name] }
+      if !ambient and name in ["eval", "arguments"] {
+        s = postpone(s, named.start, named.end, "TS1210", f"Code contained in a class is evaluated in JavaScript's strict mode which does not allow this use of '{name}'. For more information, see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Strict_mode.")
+      }
     }
   }
   if name == "" and !default_export {
@@ -5363,6 +5445,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       }
       if s.text != "[" { s.super_kind = member_kind }
       if s.text == "*" and role != .Plain { s = reject(s, false); break }
+      let star = s
       let generator = s.text == "*"
       if generator { s = expect(s, "*") }
       if constant { s = postpone(s, s.start, s.end, "TS1248", "A class member cannot have the 'const' keyword.") }
@@ -5494,6 +5577,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         }
         let tracked = written != "" and role == .Plain
         let overload = method.bodiless
+        if overload and generator and !building {
+          s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.")
+        }
         if overload and !building and role == .Plain and method.value.result == null { s = implicit_result(s, at.start, at.end) }
         let optional_signature = overload and optional
         if pending != "" and !optional_signature and !(overload and tracked and written == pending and is_static == pending_static) {
