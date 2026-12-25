@@ -5162,6 +5162,7 @@ pure statement_names(inner: model.FunctionStatement, exported: Bool) -> List[Dec
   if let .EnumDeclaration(name, _, _) = inner { return [Declared(name, .Enum, exported)] }
   if let .EntityImport(name, _) = inner { return [Declared(name, .Lexical, exported)] }
   if let .Erased(names, .Variables) = inner { return [Declared(name, .Var, exported) for name in names] }
+  if let .Erased(names, .Function) = inner { return [Declared(name, .Function, exported) for name in names] }
   let lexical: List[Declared] = [Declared(name, .Lexical, exported) for name in model.lexical_names(inner)]
   let functions: List[Declared] = [Declared(name, .Function, exported) for name in model.declared_functions(inner)]
   let vars: List[Declared] = [Declared(name, .Var, exported) for name in model.hoisted_vars([inner])]
@@ -5209,6 +5210,8 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
         clash = name in imports
       } else if role == .Import {
         clash = name in imports or local
+      } else if role == .Function {
+        clash = name in values or name in lexical or name in vars
       } else if role == .Lexical {
         clash = name in values or name in lexical or name in functions
       } else if role == .Var {
@@ -5420,7 +5423,7 @@ pure ambient_function(state: scanner.Cursor, depth: Int, named = true) -> Block 
     }
     s = declaration_end(s)
   }
-  Block(s, [.Erased(if anonymous { [] } else { [site.text] }, .Named)])
+  Block(s, [.Erased(if anonymous { [] } else { [site.text] }, .Function)])
 }
 
 pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
