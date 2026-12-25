@@ -1203,6 +1203,9 @@ for row in [
   Refusal(source: "declare type\nT1 = null;\nexport {};\n", code: "TS1142", start: 13),
   Refusal(source: "enum E { A = 1 B = 2 }\nexport {};\n", code: "TS1357", start: 15),
   Refusal(source: "enum E {\n    [e] = id++\n    [e2] = 1\n}\nexport {};\n", code: "TS1357", start: 28),
+  Refusal(source: r"var v = `foo ${ a ", code: "TS1005", start: 18),
+  Refusal(source: "({...@d} = {});\n", code: "TS1109", start: 7),
+  Refusal(source: "{ @g<number> class C {} }\n", code: "TS1146", start: 4),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
