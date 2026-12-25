@@ -46,8 +46,16 @@ for at in range(first, first + count) {
       }
     }
   }
-  let project = exports.Project(parsed, whole: true, esm_packages:)
+  var manifests: Map[Str] = {}
+  for unit in entry.units {
+    continue unless unit.kind == "asset" and unit.name.ends_with("package.json")
+    if let Ok(text) = fp"{work}/cases/{entry.id}/src/{unit.name}".read_text() {
+      manifests[unit.name] = text
+    }
+  }
+  let project = exports.Project(parsed, whole: true, esm_packages:, manifests:)
   let defaults = exports.default_diagnostics(project)
+  let named = exports.named_diagnostics(project)
   let rows: List[Row] = collect {
     for unit in entry.units {
       if unit.name in unreadable { yield Row(name: unit.name, code: "unreadable", start: 0, output: null) }
@@ -67,6 +75,14 @@ for at in range(first, first + count) {
           message = file.checks[0].message
         }
         for item in defaults {
+          continue unless item.unit == unit.name
+          if code == "" or item.start < start {
+            code = item.code
+            start = item.start
+            message = item.message
+          }
+        }
+        for item in named {
           continue unless item.unit == unit.name
           if code == "" or item.start < start {
             code = item.code
