@@ -1,6 +1,7 @@
 ##! Validation of regular expression literals as Microsoft 7.1.2 reports it for a target of ESNext.
 use src.parser.unicodeproperties
 use src.scanner.scanner
+use src.scanner.unicode
 
 ## A diagnostic the checker reports for a regular expression literal, at a byte offset of the source.
 export type Problem = {code: Str, message: Str, start: Int, length: Int}
@@ -11,6 +12,10 @@ export type Verdict = {problem: Problem?, unknown: Bool}
 type Reference = {name: Str, start: Int, end: Int}
 
 type Backreference = {value: Int, start: Int, end: Int}
+
+type IdentifierEscape = {ok: Bool, point: Int, next: Int}
+
+type EscapePoint = {point: Int, next: Int, extended: Bool}
 
 type Pattern = {
   text: Str,
@@ -25,11 +30,12 @@ type Pattern = {
   references: List[Reference],
   backreferences: List[Backreference],
   problems: List[Problem],
-  unknown: Bool,
   digits: Str,
   value: Int,
   matched: Bool,
   modifiers: Str,
+  may_contain_strings: Bool,
+  pending_low: Int,
 }
 
 const no_value = -1
@@ -162,14 +168,6 @@ pure expect_byte(state: Pattern, byte: Int, label: Str) -> Pattern {
   fail(r, "TS1005", r.pos, 0, label)
 }
 
-pure give_up(state: Pattern) -> Pattern {
-  var r = state
-  r.unknown = true
-  r.pos = r.end
-  r.value = wide_value
-  r
-}
-
 pure digits_run(state: Pattern) -> Pattern {
   var r = state
   let start = r.pos
@@ -196,7 +194,7 @@ pure compare_decimals(left: Str, right: Str) -> Int {
   if a < b { -1 } else { 1 }
 }
 
-pure source_character(state: Pattern, in_class: Bool) -> Pattern {
+pure source_character(state: Pattern) -> Pattern {
   var r = state
   if r.pos >= r.end {
     r.value = no_value
@@ -204,7 +202,19 @@ pure source_character(state: Pattern, in_class: Bool) -> Pattern {
   }
   let c = scanner.scalar(r.text, r.pos)
   let point = c.ord() ?? 65533
-  return give_up(r) when !r.unicode and point >= 65536 and in_class
+  if !r.unicode {
+    guard r.pending_low == 0 else {
+      r.pos += c.byte_len()
+      r.value = r.pending_low
+      r.pending_low = 0
+      return r
+    }
+    if point >= 65536 {
+      r.pending_low = 56320 + (point - 65536) % 1024
+      r.value = 55296 + (point - 65536) / 1024
+      return r
+    }
+  }
   r.pos += c.byte_len()
   r.value = point
   r
@@ -460,6 +470,8 @@ pure class_escape(state: Pattern) -> Pattern {
       r = fail(r, "TS1528", name_start, r.pos - name_start)
     } else if complement {
       r = fail(r, "TS1518", name_start, r.pos - name_start)
+    } else {
+      r.may_contain_strings = true
     }
   } else if word not in unicodeproperties.category_values and word not in unicodeproperties.binary_properties {
     r = fail(r, "TS1529", name_start, r.pos - name_start)
@@ -470,25 +482,109 @@ pure class_escape(state: Pattern) -> Pattern {
   r
 }
 
+pure identifier_point(point: Int, initial: Bool) -> Bool {
+  return true when !initial and point >= 48 and point <= 57
+  return point in [36, 95] or (point >= 65 and point <= 90) or (point >= 97 and point <= 122) when point < 128
+  point >= 128 and unicode.identifier(point, initial)
+}
+
+pure point_unit(n: Int) -> Str {
+  let alphabet = "0123456789abcdef"
+  "\\u" + alphabet.byte_slice(n / 4096 % 16, 1) + alphabet.byte_slice(n / 256 % 16, 1) + alphabet.byte_slice(n / 16 % 16, 1) + alphabet.byte_slice(n % 16, 1)
+}
+
+pure point_text(point: Int) -> Str {
+  var encoded = point_unit(point)
+  if point > 65535 {
+    let n = point - 65536
+    encoded = point_unit(55296 + n / 1024) + point_unit(56320 + n % 1024)
+  }
+  guard let decoded = json.decode("\"" + encoded + "\"") else { return "" }
+  decoded.require(Str) ?? ""
+}
+
+pure unicode_escape_at(text: Str, pos: Int, limit: Int) -> EscapePoint? {
+  return null when pos + 1 >= limit or (text.byte_at(pos) ?? -1) != 92 or (text.byte_at(pos + 1) ?? -1) != 117
+  if pos + 2 < limit and (text.byte_at(pos + 2) ?? -1) == 123 {
+    var cursor = pos + 3
+    while cursor < limit and hex_digit(text.byte_at(cursor) ?? -1) { cursor += 1 }
+    return null when cursor == pos + 3 or cursor >= limit or (text.byte_at(cursor) ?? -1) != 125
+    let value = hex_value(text.byte_slice(pos + 3, cursor - pos - 3))
+    return null when value > 1114111
+    return EscapePoint(point: value, next: cursor + 1, extended: true)
+  }
+  return null when pos + 6 > limit
+  for i in range(pos + 2, pos + 6) {
+    guard hex_digit(text.byte_at(i) ?? -1) else { return null }
+  }
+  EscapePoint(point: hex_value(text.byte_slice(pos + 2, 4)), next: pos + 6, extended: false)
+}
+
+pure identifier_escape(text: Str, pos: Int, limit: Int, initial: Bool) -> IdentifierEscape {
+  let invalid = IdentifierEscape(ok: false, point: 0, next: pos)
+  if let first = unicode_escape_at(text, pos, limit) {
+    if identifier_point(first.point, initial) {
+      return IdentifierEscape(ok: true, point: first.point, next: first.next)
+    }
+    if !first.extended and high_surrogate(first.point) {
+      let second_pos = first.next
+      if second_pos + 2 < limit and (text.byte_at(second_pos) ?? -1) == 92 and (text.byte_at(second_pos + 1) ?? -1) == 117 and (text.byte_at(second_pos + 2) ?? -1) != 123 {
+        if let second = unicode_escape_at(text, second_pos, limit) {
+          if !second.extended and low_surrogate(second.point) {
+            let combined = 65536 + (first.point - 55296) * 1024 + (second.point - 56320)
+            if identifier_point(combined, initial) {
+              return IdentifierEscape(ok: true, point: combined, next: second.next)
+            }
+          }
+        }
+      }
+    }
+  }
+  invalid
+}
+
 pure group_name(state: Pattern, reference: Bool) -> Pattern {
   var r = state
   let start = r.pos
-  var first = true
-  var simple = true
-  while r.pos < r.end {
+  var name = ""
+  var ok = false
+  if r.pos < r.end {
     let c = scanner.scalar(r.text, r.pos)
-    break when c == ""
     if c == "\\" {
-      simple = false
-      break
+      let escape = identifier_escape(r.text, r.pos, r.end, true)
+      if escape.ok {
+        name += point_text(escape.point)
+        r.pos = escape.next
+        ok = true
+      }
+    } else if c != "" and scanner.identifier_part(c, true) {
+      name += c
+      r.pos += c.byte_len()
+      ok = true
     }
-    break unless scanner.identifier_part(c, first)
-    first = false
-    r.pos += c.byte_len()
   }
-  return give_up(r) unless simple
-  return fail(r, "TS1514", r.pos, 0) when r.pos == start
-  let name = r.text.byte_slice(start, r.pos - start)
+  if ok {
+    loop {
+      break when r.pos >= r.end
+      let c = scanner.scalar(r.text, r.pos)
+      break when c == ""
+      if c == "\\" {
+        let escape = identifier_escape(r.text, r.pos, r.end, false)
+        break unless escape.ok
+        name += point_text(escape.point)
+        r.pos = escape.next
+      } else if scanner.identifier_part(c, false) {
+        name += c
+        r.pos += c.byte_len()
+      } else {
+        break
+      }
+    }
+  }
+  if !ok {
+    r.pos = start
+    return fail(r, "TS1514", start, 0)
+  }
   if reference {
     if !has_name(r.specifiers, name) { r.references += [Reference(name:, start:, end: r.pos)] }
     return r
@@ -508,7 +604,7 @@ pure group_name(state: Pattern, reference: Bool) -> Pattern {
 
 pure class_atom(state: Pattern) -> Pattern {
   var r = state
-  return source_character(r, true) when cur(r) != 92
+  return source_character(r) when cur(r) != 92
   r.pos += 1
   let ch = cur(r)
   if ch == 98 {
@@ -531,12 +627,12 @@ pure class_atom(state: Pattern) -> Pattern {
 
 pure class_ranges(state: Pattern) -> Pattern {
   var r = state
+  r.pending_low = 0
   if cur(r) == 94 { r.pos += 1 }
   while r.pos < r.end {
     return r when cur(r) == 93
     let min_start = r.pos
     r = class_atom(r)
-    return r when r.unknown
     let low = r.value
     if cur(r) == 45 {
       r.pos += 1
@@ -546,7 +642,6 @@ pure class_ranges(state: Pattern) -> Pattern {
       }
       let max_start = r.pos
       r = class_atom(r)
-      return r when r.unknown
       let high = r.value
       if high == no_value and r.unicode {
         r = fail(r, "TS1516", max_start, r.pos - max_start)
@@ -556,6 +651,245 @@ pure class_ranges(state: Pattern) -> Pattern {
       if low >= 0 and high >= 0 and low > high { r = fail(r, "TS1517", min_start, r.pos - min_start) }
     }
   }
+  r
+}
+
+pure class_exit(r: Pattern) -> Bool {
+  return true when r.pos >= r.end
+  cur(r) == 93
+}
+
+pure two_operator(r: Pattern) -> Bool {
+  return false unless r.pos + 1 < r.end
+  (at(r, r.pos) == 45 and at(r, r.pos + 1) == 45) or (at(r, r.pos) == 38 and at(r, r.pos + 1) == 38)
+}
+
+pure class_set_character(state: Pattern) -> Pattern {
+  var r = state
+  let ch = cur(r)
+  if ch == 92 {
+    r.pos += 1
+    let inner = cur(r)
+    if inner == 98 {
+      r.pos += 1
+      r.value = 8
+      return r
+    }
+    if inner in [38, 45, 33, 35, 37, 44, 58, 59, 60, 61, 62, 64, 96, 126] {
+      r.pos += 1
+      r.value = inner
+      return r
+    }
+    return character_escape(r, false)
+  }
+  if r.pos + 1 < r.end and ch == at(r, r.pos + 1) {
+    if ch in [38, 33, 35, 37, 42, 43, 44, 46, 58, 59, 60, 61, 62, 63, 64, 96, 126] {
+      r = fail(r, "TS1522", r.pos, 2)
+      r.pos += 2
+      r.value = wide_value
+      return r
+    }
+  }
+  if ch in [47, 40, 41, 91, 93, 123, 125, 45, 124] {
+    r = fail(r, "TS1508", r.pos, 1, r.text.byte_slice(r.pos, 1))
+    r.pos += 1
+    r.value = wide_value
+    return r
+  }
+  source_character(r)
+}
+
+pure class_string_contents(state: Pattern) -> Pattern {
+  var r = state
+  var count = 0
+  while r.pos < r.end {
+    let ch = cur(r)
+    if ch == 125 {
+      if count != 1 { r.may_contain_strings = true }
+      return r
+    }
+    if ch == 124 {
+      if count != 1 { r.may_contain_strings = true }
+      r.pos += 1
+      count = 0
+    } else {
+      r = class_set_character(r)
+      count += 1
+    }
+  }
+  r
+}
+
+pure class_set_operand(state: Pattern) -> Pattern {
+  var r = state
+  r.may_contain_strings = false
+  let ch = cur(r)
+  if ch == 91 {
+    r.pos += 1
+    r = class_set_expression(r)
+    r = expect_byte(r, 93, "]")
+    r.value = no_value
+    return r
+  }
+  if ch == 92 {
+    r.pos += 1
+    r = class_escape(r)
+    if r.matched {
+      r.value = no_value
+      return r
+    }
+    if cur(r) == 113 {
+      r.pos += 1
+      if cur(r) == 123 {
+        r.pos += 1
+        r = class_string_contents(r)
+        r = expect_byte(r, 125, "}")
+        r.value = no_value
+        return r
+      }
+      r = fail(r, "TS1521", r.pos - 2, 2)
+      r.value = no_value
+      return r
+    }
+    r.pos -= 1
+  }
+  class_set_character(r)
+}
+
+pure class_sub_expression(state: Pattern, intersection: Bool) -> Pattern {
+  var r = state
+  var expression_may = r.may_contain_strings
+  while r.pos < r.end {
+    let ch = cur(r)
+    break when class_exit(r)
+    if ch == 45 {
+      r.pos += 1
+      if cur(r) == 45 {
+        r.pos += 1
+        if intersection { r = fail(r, "TS1519", r.pos - 2, 2) }
+      } else {
+        r = fail(r, "TS1519", r.pos - 1, 1)
+      }
+    } else if ch == 38 {
+      r.pos += 1
+      if cur(r) == 38 {
+        r.pos += 1
+        if !intersection { r = fail(r, "TS1519", r.pos - 2, 2) }
+        if cur(r) == 38 {
+          r = fail(r, "TS1508", r.pos, 1, "&")
+          r.pos += 1
+        }
+      } else {
+        r = fail(r, "TS1508", r.pos - 1, 1, "&")
+      }
+    } else {
+      if intersection {
+        r = fail(r, "TS1005", r.pos, 0, "&&")
+      } else {
+        r = fail(r, "TS1005", r.pos, 0, "--")
+      }
+    }
+    if class_exit(r) {
+      r = fail(r, "TS1520", r.pos, 0)
+      break
+    }
+    r = class_set_operand(r)
+    if intersection { expression_may = expression_may and r.may_contain_strings }
+  }
+  r.may_contain_strings = expression_may
+  r
+}
+
+pure class_set_expression(state: Pattern) -> Pattern {
+  var r = state
+  var complement = false
+  if cur(r) == 94 {
+    r.pos += 1
+    complement = true
+  }
+  return r when class_exit(r)
+  var start = r.pos
+  var operand = no_value
+  if two_operator(r) {
+    r = fail(r, "TS1520", r.pos, 0)
+    r.may_contain_strings = false
+  } else {
+    r = class_set_operand(r)
+    operand = r.value
+  }
+  var expression_may = false
+  let ch = cur(r)
+  if ch == 45 {
+    if r.pos + 1 < r.end and at(r, r.pos + 1) == 45 {
+      if complement and r.may_contain_strings { r = fail(r, "TS1518", start, r.pos - start) }
+      expression_may = r.may_contain_strings
+      r = class_sub_expression(r, false)
+      r.may_contain_strings = !complement and expression_may
+      return r
+    }
+  } else if ch == 38 {
+    if r.pos + 1 < r.end and at(r, r.pos + 1) == 38 {
+      r = class_sub_expression(r, true)
+      if complement and r.may_contain_strings { r = fail(r, "TS1518", start, r.pos - start) }
+      expression_may = r.may_contain_strings
+      r.may_contain_strings = !complement and expression_may
+      return r
+    }
+  } else {
+    if complement and r.may_contain_strings { r = fail(r, "TS1518", start, r.pos - start) }
+    expression_may = r.may_contain_strings
+  }
+  while r.pos < r.end {
+    let c = cur(r)
+    if c == 45 {
+      r.pos += 1
+      if class_exit(r) {
+        r.may_contain_strings = !complement and expression_may
+        return r
+      }
+      if cur(r) == 45 {
+        r.pos += 1
+        r = fail(r, "TS1519", r.pos - 2, 2)
+        start = r.pos - 2
+        operand = wide_value
+        continue
+      }
+      if operand == no_value { r = fail(r, "TS1516", start, r.pos - 1 - start) }
+      let second_start = r.pos
+      r = class_set_operand(r)
+      let second = r.value
+      if complement and r.may_contain_strings { r = fail(r, "TS1518", second_start, r.pos - second_start) }
+      expression_may = expression_may or r.may_contain_strings
+      if second == no_value {
+        r = fail(r, "TS1516", second_start, r.pos - second_start)
+      } else if operand >= 0 and second >= 0 and operand > second {
+        r = fail(r, "TS1517", start, r.pos - start)
+      }
+    } else if c == 38 and r.pos + 1 < r.end and at(r, r.pos + 1) == 38 {
+      start = r.pos
+      r.pos += 2
+      r = fail(r, "TS1519", r.pos - 2, 2)
+      if cur(r) == 38 {
+        r = fail(r, "TS1508", r.pos, 1, "&")
+        r.pos += 1
+      }
+      operand = wide_value
+      continue
+    }
+    break when class_exit(r)
+    start = r.pos
+    if two_operator(r) {
+      r = fail(r, "TS1519", r.pos, 2)
+      r.pos += 2
+      operand = wide_value
+    } else {
+      r = class_set_operand(r)
+      operand = r.value
+      if complement and r.may_contain_strings { r = fail(r, "TS1518", start, r.pos - start) }
+      expression_may = expression_may or r.may_contain_strings
+    }
+  }
+  r.may_contain_strings = !complement and expression_may
   r
 }
 
@@ -662,8 +996,12 @@ pure alternative(state: Pattern, in_group: Bool) -> Pattern {
       quantifiable = true
     } else if ch == 91 {
       r.pos += 1
-      return give_up(r) when r.sets
-      r = class_ranges(r)
+      if r.sets {
+        r = class_set_expression(r)
+      } else {
+        r = class_ranges(r)
+        r.pending_low = 0
+      }
       r = expect_byte(r, 93, "]")
       quantifiable = true
     } else if ch == 41 or ch == 93 or ch == 125 {
@@ -676,10 +1014,9 @@ pure alternative(state: Pattern, in_group: Bool) -> Pattern {
     } else if ch == 47 or ch == 124 {
       return r
     } else {
-      r = source_character(r, false)
+      r = source_character(r)
       quantifiable = true
     }
-    return r when r.unknown
   }
   r
 }
@@ -747,7 +1084,7 @@ pure disjunction(state: Pattern, in_group: Bool) -> Pattern {
       if name != "" and !has_name(collected, name) { collected += f"{name}," }
     }
     r.scopes = r.scopes[0..last]
-    break when cur(r) != 124 or r.unknown
+    break when cur(r) != 124
     r.pos += 1
   }
   if in_group and !r.scopes.is_empty() {
@@ -808,8 +1145,8 @@ export pure validate(source: Str, start: Int, end: Int) -> Verdict {
   body_end -= 1
   var r = Pattern(
     text: source, pos: start + 1, end: body_end, unicode: false, sets: false, named: names_groups(source, start + 1, body_end),
-    groups: 0, specifiers: ",", scopes: [], references: [], backreferences: [], problems: [], unknown: false,
-    digits: "", value: 0, matched: false, modifiers: "",
+    groups: 0, specifiers: ",", scopes: [], references: [], backreferences: [], problems: [],
+    digits: "", value: 0, matched: false, modifiers: "", may_contain_strings: false, pending_low: 0,
   )
   var seen = ""
   var p = body_end + 1
@@ -838,5 +1175,5 @@ export pure validate(source: Str, start: Int, end: Int) -> Verdict {
       first = item
     }
   }
-  Verdict(first, r.unknown)
+  Verdict(first, false)
 }

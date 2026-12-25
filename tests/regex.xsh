@@ -243,15 +243,26 @@ for source in ["export const r = /a;", "export const r = /[a/;", "export const r
 }
 assert first_error("export const r = /a;").category == .Syntax and first_error("export const r = /a;").span.start == 17
 
-## Patterns the validator cannot decide stay Unsupported: character classes under the v flag, escaped group names and non-BMP characters in a class without the u flag.
+## The validator decides character classes under the v flag, escaped group names and non-BMP ranges without the u flag.
 for source in [
   "export const r = /[a]/v;",
+  "export const r = /[[a]--[b]]/v;",
+  "export const r = /[\\q{ab}]/v;",
   "export const r = /[\\p{L}--[a-z]]/v;",
+  "export const r = /[?&]/v;",
   "export const r = /(?<\\u0061>a)/;",
-  "export const r = /[😀-😁]/;",
 ] {
-  assert first_error(source).category == .Unsupported, source
-  assert emitted(source) == "emit error", source
+  assert parse(source).diagnostics.is_empty(), source
+  assert emitted(source) == source, source
+}
+for row in [
+  Rejection(source: "export const r = /[😀-😁]/;", code: "TS1517", column: 20),
+  Rejection(source: "export const r = /[^\\q{xy}b]/v;", code: "TS1518", column: 21),
+  Rejection(source: "export const r = /(?<\\u0030>a)/;", code: "TS1514", column: 22),
+] {
+  let failure = first_error(row.source)
+  assert failure.code == row.code and failure.span.start == row.column - 1, row.source
+  assert failure.category == .Semantic and emitted(row.source) == "emit error", row.source
 }
 
 ## Checking, linking and bundling do not decide expressions: each reports Unsupported.
