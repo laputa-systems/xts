@@ -6321,8 +6321,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
           if !exporting { s.async_context = top_level_await(s) }
           if !exporting and s.text != "{" and s.text != "*" {
             let local = s.text
+            let local_site = model.Span(start: s.start, end: s.end)
             s = name_token(s)
-            bindings += [Specifier(name: local, original: "default", kind: if erased { .TypeOnly(.NamedImport) } else { .DefaultImport })]
+            bindings += [Specifier(name: local, original: "default", kind: if erased { .TypeOnly(.NamedImport) } else { .DefaultImport }, named: local_site)]
             if s.text == "," { s = expect(s, ",") } else { more = false }
           }
           if more and !exporting and s.text == "*" {
@@ -6524,7 +6525,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
         statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:, phase:)]
       } else {
         for binding in bindings {
-          statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:, single_quoted:, trailing:, phase:)]
+          let name_span: model.Span? = if binding.kind == .DefaultImport { binding.named } else { null }
+          statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:, single_quoted:, trailing:, phase:, name_span:)]
         }
       }
     }

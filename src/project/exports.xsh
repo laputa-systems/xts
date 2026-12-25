@@ -5,8 +5,8 @@ use src.emit.lowering
 ## Absent means the module does not declare the name, and Unknown means the sources do not decide it.
 export enum Meaning { Value, Inlined, Type, Unknown, Absent }
 
-## The parsed sources by file name, and the project-relative names of files that are not sources (outside), such as generated modules. A relative specifier that names no source, or one the module resolver would decide differently, is not resolved. When whole is true the compile holds the whole program, so a specifier it does not resolve keeps its names as written.
-export type Project = {sources: Map[model.Parsed], outside: Map[Str] = {}, whole: Bool = false}
+## The parsed sources by file name, and the project-relative names of files that are not sources (outside), such as generated modules. A relative specifier that names no source, or one the module resolver would decide differently, is not resolved. When whole is true the compile holds the whole program, so a specifier it does not resolve keeps its names as written. esm_packages lists node_modules package directories whose package.json sets "type": "module"; their declaration files have ESNext format and no synthetic default.
+export type Project = {sources: Map[model.Parsed], outside: Map[Str] = {}, whole: Bool = false, esm_packages: List[Str] = []}
 
 const depth_limit = 8
 
@@ -537,6 +537,97 @@ export pure exported_meaning(project: Project, module: Str, name: Str, depth = 0
     }
   }
   found
+}
+
+enum DefaultPresence { DefaultPresent, DefaultAbsent, DefaultUnknown }
+
+## A default import whose resolved target module has no default export.
+export type DefaultDiagnostic = {unit: Str, code: Str, start: Int, message: Str}
+
+pure syntactic_default(file: model.Parsed, stmt: model.Statement) -> Bool {
+  return true when written_default(file, stmt)
+  return true when stmt.kind is .DefaultFunction(_)
+  if let .Implementation(implementation) = stmt.kind { return true when implementation.default_export }
+  if let .ClassDeclared(declaration) = stmt.kind { return true when declaration.default_export }
+  let explicit = stmt.kind == .LocalExport or stmt.kind == .Reexport or stmt.kind is .ExportAll or stmt.kind == .TypeOnly(.NamedExport)
+  stmt.name == "default" and explicit
+}
+
+pure under_node_modules(module: Str) -> Bool {
+  module.starts_with("node_modules/") or "/node_modules/" in module
+}
+
+pure esm_package(project: Project, module: Str) -> Bool {
+  return false unless under_node_modules(module)
+  var found = false
+  var best = 0
+  for package in project.esm_packages {
+    let dir = if package.ends_with("/") { package.byte_slice(0, package.byte_len() - 1) } else { package }
+    continue when dir == "" or !module.starts_with(dir + "/")
+    if !found or dir.byte_len() > best {
+      found = true
+      best = dir.byte_len()
+    }
+  }
+  found
+}
+
+pure implied_esnext(project: Project, module: Str) -> Bool {
+  if module.ends_with(".mts") or module.ends_with(".d.mts") or module.ends_with(".mjs") { return true }
+  if module.ends_with(".cts") or module.ends_with(".d.cts") or module.ends_with(".cjs") { return false }
+  esm_package(project, module)
+}
+
+pure has_export_equals(file: model.Parsed) -> Bool {
+  for stmt in file.statements {
+    return true when stmt.kind == .ExportEquals
+  }
+  false
+}
+
+pure has_es_module_marker(project: Project, file: model.Parsed) -> Bool {
+  for stmt in file.statements {
+    continue when stmt.kind == .ExportEquals
+    return true when statement_meaning(project, file, stmt, "__esModule", 0) != .Absent
+  }
+  false
+}
+
+pure has_synthetic_default(project: Project, module: Str, file: model.Parsed) -> Bool {
+  return false when implied_esnext(project, module)
+  if model.declaration_file(module) {
+    return false when has_es_module_marker(project, file)
+    return true
+  }
+  has_export_equals(file)
+}
+
+pure default_status(project: Project, module: Str) -> DefaultPresence {
+  guard let file = project.sources.get(module) else { return .DefaultUnknown }
+  return .DefaultUnknown unless file.diagnostics.is_empty()
+  for stmt in file.statements {
+    return .DefaultPresent when syntactic_default(file, stmt)
+  }
+  guard !has_synthetic_default(project, module, file) else { return .DefaultPresent }
+  .DefaultAbsent
+}
+
+## Default imports whose resolved target module has no default export, ordered by unit name and source position.
+export pure default_diagnostics(project: Project) -> List[DefaultDiagnostic] {
+  collect {
+    for unit in project.sources.keys() |> sort {
+      continue when model.declaration_file(unit)
+      let file = project.sources[unit]
+      for stmt in file.statements {
+        continue unless stmt.kind == .DefaultImport
+        let target = resolved(project, unit, stmt.specifier)
+        continue when target == ""
+        continue when default_status(project, target) != .DefaultAbsent
+        guard let site = stmt.name_span else { continue }
+        yield DefaultDiagnostic(unit:, code: "TS1192", start: site.start, message: f"Module '\"{stmt.specifier}\"' has no default export.")
+      }
+    }
+  }
 }
 
 pure exported_scope(project: Project, module: Str, name: Str, depth: Int) -> lowering.Scope {
