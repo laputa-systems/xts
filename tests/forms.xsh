@@ -1228,6 +1228,9 @@ for row in [
   Refusal(source: "function f() { { a: 0 } += 1; }\nexport {};\n", code: "TS1128", start: 24),
   Refusal(source: "\"abc\nexport {};\n", code: "TS1002", start: 4),
   Refusal(source: "\"a\\", code: "TS1126", start: 3),
+  Refusal(source: "class C { var x = 1; }\nexport {};\n", code: "TS1068", start: 10),
+  Refusal(source: "class C { try { } }\nexport {};\n", code: "TS1068", start: 10),
+  Refusal(source: "class C { foo bar; }\nexport {};\n", code: "TS1434", start: 10),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
