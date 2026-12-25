@@ -498,9 +498,18 @@ pure statement(source: model.FunctionStatement, scope: Scope) -> model.FunctionS
   }
   if let .ForEach(kind, target, items, body) = source {
     if let .Existing(reference) = target { return .ForEach(kind, .Existing(value(reference, scope)), value(items, scope), suite(body, scope)) }
-    if let .Declared(binding, bound) = target {
-      let inner = if binding == .Var { scope } else { hidden(scope, model.pattern_names(bound)) }
-      return .ForEach(kind, .Declared(binding, pattern(bound, inner)), value(items, scope), suite(body, inner))
+    if let .Declared(declared_kind, head_items) = target {
+      let bound = collect { for item in head_items { yield @model.pattern_names(item.target) } }
+      let inner = if declared_kind == .Var { scope } else { hidden(scope, bound) }
+      let mapped = collect {
+        for item in head_items {
+          var changed = item
+          changed.target = pattern(item.target, inner)
+          changed.initializer = optional_value(item.initializer, inner)
+          yield changed
+        }
+      }
+      return .ForEach(kind, .Declared(declared_kind, mapped), value(items, scope), suite(body, inner))
     }
   }
   if let .Try(attempt, handler, cleanup) = source {

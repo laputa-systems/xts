@@ -920,8 +920,8 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
     }
     if let .ForEach(kind, target, source, contents) = statement {
       var head = ""
-      if let .Declared(binding, pattern) = target {
-        head = variable_keyword(binding) + " " + pattern_code(pattern)?
+      if let .Declared(binding, declarators) = target {
+        head = declaration_code(binding, declarators)?
       } else if let .Existing(value) = target {
         head = expression_code(value)?
       }
