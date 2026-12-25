@@ -150,13 +150,15 @@ for generated in ["return function* () { }", "return function* named() { }", "fu
 assert emitted(shell("let g = 1; function g() {}")) == "export default function host() { let g = 1; function g() { } }"
 assert emitted(shell("function g() {} let g = 1")) == "export default function host() { function g() { } let g = 1; }"
 for collision in [
-  "try { a() } catch (e) { let e = 1 }", "try { a() } catch (e) { const e = 1 }",
-  "try { a() } catch ({ x: [a] }) { let a = 1 }", "try { a() } catch ([e]) { const e = 1 }",
+  "try { a() } catch (e: number) { let e = 1 }", "try { a() } catch (e: number) { const e = 1 }",
 ] {
   let failure = first_error(shell(collision))
   assert failure.category == .Unsupported and failure.message.starts_with("Unsupported syntax: redeclaration of"), collision
 }
-assert first_error(shell("try { a() } catch (e) { let e = 1 }")).span == model.Span(start: 57, end: 66)
+assert emitted(shell("try { a() } catch (e) { let e = 1 }")) == "export default function host() { try { a(); } catch (e) { let e = 1; } }"
+assert emitted(shell("try { a() } catch (e) { const e = 1 }")) == "export default function host() { try { a(); } catch (e) { const e = 1; } }"
+assert emitted(shell("try { a() } catch ({ x: [a] }) { let a = 1 }")) == "export default function host() { try { a(); } catch ({ x: [a] }) { let a = 1; } }"
+assert emitted(shell("try { a() } catch ([e]) { const e = 1 }")) == "export default function host() { try { a(); } catch ([e]) { const e = 1; } }"
 for allowed in ["var z = 1; var z = 2; return z", "var z = 1; let z = 2", "var z; function z() {}", "let x = 1; let x = 2", "const x = 1; const x = 2", "function g() {} function g() {}", "let z = 1; var z = 2", "let z = 1; if (a) { var z = 2 }", "try { a() } catch (e) { var e = 1 }", "try { a() } catch (e) { function f() { var e = 1 } }", "try { a() } catch (e) { b(e) } let e = 1", "try { a() } catch ({ a }) { var a = 1 }", "try { a() } catch ([a]) { var a }", "try { a() } catch ({ a }) { if (b) { var a = 2 } }", "try { a() } catch ({ a }) { var b = 1 }", "try { a() } catch ({ a: b }) { var a = 1 }", "try { a() } catch ({ a }) { b(a) } var a = 1", "try { a() } catch ({ a }) { function a() {} }", "try { a() } catch (e) { function e() {} }"] {
   assert parse(shell(allowed)).diagnostics.is_empty(), allowed
 }

@@ -4202,7 +4202,7 @@ pure function_block(state: scanner.Cursor, depth: Int, catching: List[Str] = [],
       for statement in parsed.statements {
         continue when statement is .Evaluate(_) or statement is .ReturnValue(_) or statement is .ReturnVoid or statement is .Reassign(_, _) or statement is .ThrowValue(_)
         for name in model.lexical_names(statement) {
-          if name in catching { s = redeclaration(s, start, name) }
+          if name in catching and [item for item in s.deferred if item.code == "TS1196"] != [] { s = redeclaration(s, start, name) }
         }
       }
       yield @parsed.statements
@@ -5593,12 +5593,12 @@ type Conflict = {span: model.Span, name: Str}
 
 enum Role { Import, TypeImport, Lexical, Enum, Function, Var }
 
-type Declared = {name: Str, role: Role, exported: Bool}
+type Declared = {name: Str, role: Role, exported: Bool, alias: Bool = false}
 
 pure statement_names(inner: model.FunctionStatement, exported: Bool) -> List[Declared] {
   return [] when inner is .NamespaceDeclaration(_, _, _) or inner is .Erased(_, .Space)
   if let .EnumDeclaration(name, _, _) = inner { return [Declared(name, .Enum, exported)] }
-  if let .EntityImport(name, _) = inner { return [Declared(name, .Lexical, exported)] }
+  if let .EntityImport(name, _) = inner { return [Declared(name, .Lexical, exported, alias: true)] }
   if let .Erased(names, .Variables) = inner { return [Declared(name, .Var, exported) for name in names] }
   if let .Erased(names, .Function) = inner { return [Declared(name, .Function, exported) for name in names] }
   let lexical: List[Declared] = [Declared(name, .Lexical, exported) for name in model.lexical_names(inner)]
@@ -5626,7 +5626,21 @@ pure declared_names(stmt: model.Statement) -> List[Declared] {
   []
 }
 
-pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
+pure opaque_enum(statements: List[model.Statement]) -> Bool {
+  for stmt in statements {
+    if let .ModuleStatement(_, inner) = stmt.kind {
+      if let .EnumDeclaration(_, members, _) = inner {
+        for member in members {
+          return true when member.initializer != null and member.value == constants.unfolded
+        }
+      }
+    }
+  }
+  false
+}
+
+pure scope_conflict(statements: List[model.Statement], namespace = false) -> Conflict? {
+  let merging = !opaque_enum(statements)
   var imports: Set[Str] = set.empty()
   var values: Set[Str] = set.empty()
   var lexical: Set[Str] = set.empty()
@@ -5636,6 +5650,7 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
   var local_vars: Set[Str] = set.empty()
   var watched: Set[Str] = set.empty()
   var enums: Set[Str] = set.empty()
+  var aliases: Set[Str] = set.empty()
   for stmt in statements {
     let kind = stmt.kind
     let watching = kind is .ModuleStatement(_, _) or kind is .AmbientVariable(_, _) or kind is .Ambient(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .TypeOnly(.NamedImport)
@@ -5652,11 +5667,17 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
       } else if role == .Import {
         clash = name in imports or local
       } else if role == .Function {
-        clash = name in values or name in lexical
+        clash = if merging { name in values } else { name in values or name in lexical }
       } else if role == .Lexical {
-        clash = name in values or name in lexical or name in functions
+        if namespace and declared.alias {
+          clash = name in aliases or name in values or name in lexical or name in functions
+        } else {
+          clash = if merging { name in values } else { name in values or name in lexical or name in functions }
+        }
       } else if role == .Var {
-        clash = name in values or name in (if declared.exported { local_vars } else { exported_vars })
+        clash = if namespace and merging { name in values } else { name in values or name in (if declared.exported { local_vars } else { exported_vars }) }
+      } else if role == .Enum and merging {
+        clash = name in values
       }
       return Conflict(span: stmt.span, name:) when clash and !repeated and (watching or name in watched)
       watched = if watching { watched.add(name) } else { watched }
@@ -5667,7 +5688,7 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
         values = values.add(name)
       } else if role == .Lexical or role == .Enum {
         if role == .Enum { enums = enums.add(name) }
-        lexical = lexical.add(name)
+        if namespace and declared.alias { aliases = aliases.add(name) } else { lexical = lexical.add(name) }
       } else if role == .Function {
         functions = functions.add(name)
       } else {
@@ -6162,8 +6183,23 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
       }
     }
   }
-  let conflict = scope_conflict(written)
-  if conflict != null { s = redeclaration_at(s, conflict.span, conflict.name) }
+  var vars: Set[Str] = set.empty()
+  var shadowed_space: Conflict? = null
+  for stmt in written {
+    if let .ModuleStatement(_, inner) = stmt.kind {
+      if let .NamespaceDeclaration(own, _, _) = inner {
+        if shadowed_space == null and model.instantiated(inner) and own in vars { shadowed_space = Conflict(span: stmt.span, name: own) }
+      } else {
+        for own in model.hoisted_vars([inner]) { vars = vars.add(own) }
+      }
+    }
+  }
+  let conflict = scope_conflict(written, namespace: true)
+  let held = if conflict != null { conflict } else { shadowed_space }
+  if held != null {
+    let found = held ?? Conflict(span: model.Span(start: 0, end: 0), name: "")
+    s = redeclaration_at(s, found.span, found.name)
+  }
   let bound = s.bound[1..]
   s = expect_token(s, "}")
   s.bound = if state.bound.is_empty() { [] } else { state.bound + bound }
