@@ -4521,8 +4521,21 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         } else {
           s = fail_token(s, "TS1005", "'(' expected.")
         }
+      } else if s.text == "meta" and s.kind == .Word {
+        s = scanner.scan(s)
+        value = .ImportMeta
+      } else if s.kind == .Word {
+        let property = s
+        s = scanner.scan(s)
+        let name_text = property.text
+        if s.text == "(" {
+          s = postpone(s, property.start, property.end, "TS18061", f"'{name_text}' is not a valid meta-property for keyword 'import'. Did you mean 'meta', 'defer', or 'source'?")
+        } else {
+          s = postpone(s, property.start, property.end, "TS17012", f"'{name_text}' is not a valid meta-property for keyword 'import'. Did you mean 'meta'?")
+        }
+        value = .InvalidImportMeta(name_text)
       } else {
-        s = if s.text == "meta" and s.kind == .Word { scanner.scan(s) } else { reject(s, false) }
+        s = reject(s, false)
         value = .ImportMeta
       }
     } else if after.text == "(" {
@@ -8282,7 +8295,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           }
         }
         let type_mark = s
-        let erased = s.text == "type"
+        let erased = phase == "" and s.text == "type"
         var default_binding = false
         if erased { s = expect(s, "type") }
         if !exporting and !erased and s.kind == .Word and s.text in import_reserved_words {
