@@ -105,13 +105,14 @@ if let .Implementation(host) = methods.statements[0].kind {
 } else { exit 1 }
 assert emitted(shell("return { m<T extends object, U = T>(x: T, y?: U): U { return y }, n() {}, o(this: Host, a = 1, ...r: any[]) { return r } }")) == "export default function host() { return { m(x, y) { return y; }, n() { }, o(a = 1, ...r) { return r; } }; }"
 assert emitted(shell("return { on: (e: string) => e, off: function (e) { return e }, run() { return this } }")) == "export default function host() { return { on: (e) => e, off: function(e) { return e; }, run() { return this; } }; }"
-for rejected in [
-  "return { m<T>(x: T) }", "return { m(x, y }",
-] {
+for rejected in ["return { m<T>(x: T) }"] {
   let failure = parse(shell(rejected))
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, rejected
   assert failure.diagnostics[0].category == .Unsupported and failure.diagnostics[0].code == "unsupported", rejected
 }
+let unclosed_call = parse(shell("return { m(x, y }"))
+assert unclosed_call.statements.is_empty() and unclosed_call.diagnostics.len() == 1
+assert unclosed_call.diagnostics[0].category == .Syntax and unclosed_call.diagnostics[0].code == "TS1005"
 assert emitted(shell("return { *g() {} }")) == "export default function host() { return { *g() { } }; }"
 assert emitted(shell("return { 'quoted'() {} }")) == "export default function host() { return { 'quoted'() { } }; }"
 assert emitted(shell("return { [key]() {} }")) == "export default function host() { return { [key]() { } }; }"

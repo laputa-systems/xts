@@ -1975,7 +1975,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           target = nested.pattern
           s = nested.cursor
         } else if ! identifier(key) {
-          s = reject(s, false)
+          s = fail_token(s, "TS1005", "':' expected.")
         } else {
           s = bind_name(reserved_use(s, key_token), key_token)
         }
@@ -2078,6 +2078,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
   var s = expect_token(state, "(")
   var first = true
   var optional = false
+  var modifier_led = false
   var seen = []
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
@@ -2105,6 +2106,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         if arrow { s = postpone(s, s.start, s.end, "TS2730", "An arrow function cannot have a 'this' parameter.") }
         s = expect(s, "this")
       } else {
+        modifier_led = kind != .RestParameter and s.kind == .Word and s.text in misplaced_modifiers
         let bound = binding_pattern(s, depth)
         target = bound.pattern
         s = bound.cursor
@@ -2159,7 +2161,8 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       if kind == .RestParameter { s = rest_position(s, comma, spread_at) }
     }
   }
-  BindingParameters(cursor: expect(s, ")"), parameters:, properties:)
+  var close = if s.text == ")" or (s.kind == .Word and modifier_led) { expect(s, ")") } else { expect_token(s, ")") }
+  BindingParameters(cursor: close, parameters:, properties:)
 }
 
 type ParsedFunctionValue = {cursor: scanner.Cursor, value: model.FunctionValue, bodiless: Bool, body_start: Int, calls_super: Bool, properties: List[Str]}
