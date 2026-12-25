@@ -1,6 +1,6 @@
 ##! Emit JSON Lines scanner-state transcripts (without parsing or timing).
 ##! Run from the project root: xsh dev/scanner-oracle.xsh [-- FILE...].
-##! Default inputs are the four controls and the seven Tinyspy files. Each
+##! Default inputs are four controls, seven Tinyspy files and a lexical control. Each
 ##! source header precedes its ordered cursor observations. Contextual slash
 ##! and greater-than re-scans are exercised by controls; the file walk is the
 ##! same flat-template path as the Tinyspy benchmark, not a full parser.
