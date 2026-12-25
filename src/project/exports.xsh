@@ -1854,6 +1854,148 @@ export pure computed_property_diagnostics(project: Project) -> List[ComputedProp
   }
 }
 
+## A reference-types directive whose package directory on disk differs only in casing.
+export type TypingsCasingDiagnostic = {unit: Str, code: Str, start: Int, message: Str}
+
+type TypesDirective = {specifier: Str, start: Int, end: Int}
+
+pure directive_spaces(text: Str, at: Int) -> Int {
+  var pos = at
+  while pos < text.byte_len() {
+    let b = text.byte_at(pos) ?? -1
+    if b == 32 or b == 9 { pos += 1; continue }
+    break
+  }
+  pos
+}
+
+pure directive_quoted(text: Str, at: Int) -> List[Int]? {
+  let quote = text.byte_at(at) ?? -1
+  return null unless quote == 34 or quote == 39
+  let mark = if quote == 34 { "\"" } else { "'" }
+  let close = text.find(mark, at + 1) ?? -1
+  return null when close < 0
+  [at + 1, close + 1]
+}
+
+pure directive_word(text: Str, at: Int) -> Str {
+  var pos = at
+  while pos < text.byte_len() {
+    let b = text.byte_at(pos) ?? -1
+    let letter = (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 45
+    break unless letter
+    pos += 1
+  }
+  text.byte_slice(at, pos - at)
+}
+
+pure types_pragma(comment: Str) -> TypesDirective? {
+  return null unless comment.byte_at(0) == 47 and comment.byte_at(1) == 47 and comment.byte_at(2) == 47
+  var pos = directive_spaces(comment, 3)
+  return null unless (comment.byte_at(pos) ?? -1) == 60
+  return null unless directive_word(comment, pos + 1) == "reference"
+  pos += 10
+  var found: TypesDirective? = null
+  while pos <= comment.byte_len() {
+    pos = directive_spaces(comment, pos)
+    break when (comment.byte_at(pos) ?? -1) == 47 and (comment.byte_at(pos + 1) ?? -1) == 62
+    let name = directive_word(comment, pos)
+    break when name == ""
+    pos = directive_spaces(comment, pos + name.byte_len())
+    break unless (comment.byte_at(pos) ?? -1) == 61
+    pos = directive_spaces(comment, pos + 1)
+    guard let argument = directive_quoted(comment, pos) else { break }
+    let content_start = argument[0]
+    let content_end = argument[1] - 1
+    let value = comment.byte_slice(content_start, content_end - content_start)
+    if name == "types" { found = TypesDirective(specifier: value, start: content_start, end: content_end) }
+    pos = argument[1]
+  }
+  found
+}
+
+pure leading_types_directives(text: Str) -> List[TypesDirective] {
+  let total = text.byte_len()
+  var pos = 0
+  if total >= 2 and (text.byte_at(0) ?? -1) == 35 and (text.byte_at(1) ?? -1) == 33 {
+    while pos < total and (text.byte_at(pos) ?? -1) not in [10, 13] { pos += 1 }
+  }
+  collect {
+    while pos < total {
+      let b = text.byte_at(pos) ?? -1
+      if b == 32 or (b >= 9 and b <= 13) { pos += 1; continue }
+      if b == 239 and (text.byte_at(pos + 1) ?? -1) == 187 and (text.byte_at(pos + 2) ?? -1) == 191 { pos += 3; continue }
+      break unless b == 47
+      let next = text.byte_at(pos + 1) ?? -1
+      if next == 47 {
+        let start = pos
+        while pos < total and (text.byte_at(pos) ?? -1) not in [10, 13] { pos += 1 }
+        let comment = text.byte_slice(start, pos - start)
+        if let found = types_pragma(comment) {
+          yield TypesDirective(specifier: found.specifier, start: start + found.start, end: start + found.end)
+        }
+        continue
+      }
+      if next == 42 {
+        let close = text.find("*/", pos + 2) ?? -1
+        pos = if close < 0 { total } else { close + 2 }
+        continue
+      }
+      break
+    }
+  }
+}
+
+pure types_dirs(project: Project, base: Str) -> List[Str] {
+  let prefix = if base == "" { "node_modules/@types/" } else { f"{base}/node_modules/@types/" }
+  var seen: Map[Str] = {}
+  collect {
+    for path in project.sources.keys() |> sort {
+      continue unless path.starts_with(prefix)
+      let tail = path.byte_slice(prefix.byte_len(), path.byte_len() - prefix.byte_len())
+      continue when tail == ""
+      let dir = tail.split("/")[0]
+      continue when dir == "" or dir in seen
+      seen[dir] = ""
+      yield dir
+    }
+  }
+}
+
+## Reference-types directives whose package directory differs in casing from the project's file on disk.
+export pure typings_casing_diagnostics(project: Project) -> List[TypingsCasingDiagnostic] {
+  collect {
+    for unit in project.sources.keys() |> sort {
+      let file = project.sources[unit]
+      let directives = leading_types_directives(file.source.text)
+      continue when directives.is_empty()
+      let folders = unit.split("/")
+      var ancestors = [""]
+      var path = ""
+      for index in range(folders.len() - 1) {
+        path = if path == "" { folders[index] } else { f"{path}/{folders[index]}" }
+        ancestors += [path]
+      }
+      for directive in directives {
+        let spec = directive.specifier
+        continue when spec == "" or "/" in spec or "\\" in spec or spec.starts_with(".")
+        var matched = ""
+        var left = ancestors.len()
+        while left > 0 and matched == "" {
+          left -= 1
+          let dirs = types_dirs(project, ancestors[left])
+          break when spec in dirs
+          for dir in dirs {
+            if dir.lower() == spec.lower() { matched = dir; break }
+          }
+        }
+        continue when matched == ""
+        yield TypingsCasingDiagnostic(unit:, code: "TS1149", start: directive.start, message: f"File name '{spec}' differs from already included file name '{matched}' only in casing.")
+      }
+    }
+  }
+}
+
 ## What the project decides about the names of one file.
 export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bindings {
   var values: Map[Bool] = {}

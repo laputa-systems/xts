@@ -112,4 +112,41 @@ for row in [
   assert type_only_report(row.files) == row.expected, row.name
 }
 
+pure typings_case_report(files: List[TypeFile]) -> List[Str] {
+  var parsed: Map[model.Parsed] = {}
+  var texts: Map[Str] = {}
+  var at = 0
+  for file in files {
+    let {name, text, ..} = file
+    texts[name] = text
+    parsed[name] = parser.parse(model.Source(id: model.FileId(at), name:, text:), checking: true)
+    at += 1
+  }
+  let diagnostics = exports.typings_casing_diagnostics(exports.Project(parsed, whole: true))
+  collect {
+    for item in diagnostics {
+      let text = texts.get(item.unit) ?? ""
+      let at_pos = locations.locate(text, model.Span(start: item.start, end: item.start + 1)) ?? locations.origin
+      yield f"{item.unit}@{item.start} {at_pos.line + 1}:{at_pos.column + 1}: {item.code} {item.message}"
+    }
+  }
+}
+
+let jquery_file = TypeFile(name: "node_modules/@types/jquery/index.d.ts", text: "declare var $: { x: any };\n")
+for row in [
+  TypeCase(name: "types reference casing mismatch", files: [TypeFile(name: "a.ts", text: "/// <reference types=\"JqUeRy\" />\n$.x;\n"), jquery_file], expected: ["a.ts@22 1:23: TS1149 File name 'JqUeRy' differs from already included file name 'jquery' only in casing."]),
+  TypeCase(name: "types reference exact casing", files: [TypeFile(name: "a.ts", text: "/// <reference types=\"jquery\" />\n"), jquery_file], expected: []),
+  TypeCase(name: "types reference single quotes", files: [TypeFile(name: "a.ts", text: "/// <reference types='JQuery'/>\n"), jquery_file], expected: ["a.ts@22 1:23: TS1149 File name 'JQuery' differs from already included file name 'jquery' only in casing."]),
+  TypeCase(name: "types reference unresolved package", files: [TypeFile(name: "a.ts", text: "/// <reference types=\"JqUeRy\" />\n")], expected: []),
+  TypeCase(name: "path reference is not a types reference", files: [TypeFile(name: "a.ts", text: "/// <reference path=\"JqUeRy\" />\n"), jquery_file], expected: []),
+  TypeCase(name: "lib reference is not checked", files: [TypeFile(name: "a.ts", text: "/// <reference lib=\"es5\" />\n"), jquery_file], expected: []),
+  TypeCase(name: "nested node modules near file", files: [TypeFile(name: "src/a.ts", text: "/// <reference types=\"JqUeRy\" />\n"), TypeFile(name: "src/node_modules/@types/jquery/index.d.ts", text: "declare var $: { x: any };\n")], expected: ["src/a.ts@22 1:23: TS1149 File name 'JqUeRy' differs from already included file name 'jquery' only in casing."]),
+  TypeCase(name: "second directive reports its own start", files: [TypeFile(name: "a.ts", text: "/// <reference lib=\"es5\" />\n/// <reference types=\"JqUeRy\" />\n"), jquery_file], expected: ["a.ts@50 2:23: TS1149 File name 'JqUeRy' differs from already included file name 'jquery' only in casing."]),
+  TypeCase(name: "directive after code is not leading", files: [TypeFile(name: "a.ts", text: "const x = 1;\n/// <reference types=\"JqUeRy\" />\n"), jquery_file], expected: []),
+  TypeCase(name: "scoped and unknown specifiers stay quiet", files: [TypeFile(name: "a.ts", text: "/// <reference types=\"@Scope/JQuery\" />\n/// <reference types=\"./jquery\" />\n"), jquery_file], expected: []),
+  TypeCase(name: "block comment then directive", files: [TypeFile(name: "a.ts", text: "/* header */\n/// <reference types=\"JQUERY\" />\n"), jquery_file], expected: ["a.ts@35 2:23: TS1149 File name 'JQUERY' differs from already included file name 'jquery' only in casing."]),
+] {
+  assert typings_case_report(row.files) == row.expected, row.name
+}
+
 print "name tests passed"
