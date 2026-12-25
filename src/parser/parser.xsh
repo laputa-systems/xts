@@ -3511,6 +3511,13 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         level += 1
         continue
       }
+      if s.newline and s.kind == .Word {
+        let following = scanner.scan(s)
+        if following.kind == .Word and !following.newline {
+          s = fail_span(s, dot.end, dot.end, "TS1003", "Identifier expected.")
+          break
+        }
+      }
       if s.kind != .Word {
         s = if s.kind == .End or s.text in [")", "]", "}", ",", ";"] { fail_token(s, "TS1003", "Identifier expected.") } else { reject(s, false) }
         break

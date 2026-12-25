@@ -839,6 +839,7 @@ for row in [
   Refusal(source: "import { a b } from './x';", code: "TS1005", start: 11),
   Refusal(source: "export { a b };", code: "TS1005", start: 11),
   Refusal(source: "import n = 5;\nexport {};\n", code: "TS1003", start: 11),
+  Refusal(source: "B.\nnamespace B {}\n", code: "TS1003", start: 2),
   Refusal(source: "export default class A { } export default class B { }", code: "TS2528", start: 21),
   Refusal(source: "export function f() { let implements = 1; }", code: "TS1214", start: 26),
   Refusal(source: "export function f() { let interface = 1; }", code: "TS1214", start: 26),
