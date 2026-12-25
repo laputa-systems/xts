@@ -2083,7 +2083,6 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
   var first = true
   var optional = false
   var modifier_led = false
-  var seen = []
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
       let start = s.start
@@ -2150,12 +2149,6 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         optional = true
       } else if optional and kind == .RequiredParameter and fallback == null {
         s = postpone(s, name_start, name_end, "TS1016", "A required parameter cannot follow an optional parameter.")
-      }
-      if kind != .ThisParameter {
-        for name in model.pattern_names(target) {
-          if name in seen { s = redeclaration(s, start, name) }
-          seen += [name]
-        }
       }
       yield model.ParameterBinding(target:, kind:, annotation:, fallback:)
       break when s.text != ","
