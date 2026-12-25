@@ -1099,6 +1099,9 @@ for row in [
   MissingToken(source: "var v = { a b }", start: 12, message: "',' expected."),
   MissingToken(source: "var v = { a.b }", start: 11, message: "',' expected."),
   MissingToken(source: "var v = { a + }", start: 12, message: "',' expected."),
+  MissingToken(source: "import * n from './x';", start: 9, message: "'as' expected."),
+  MissingToken(source: "import { a b } from './x';", start: 11, message: "',' expected."),
+  MissingToken(source: "export { a b };", start: 11, message: "',' expected."),
 ] {
   let failed = parse(row.source)
   assert failed.statements.is_empty() and failed.diagnostics.len() == 1, row.source

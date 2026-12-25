@@ -6262,7 +6262,12 @@ pure parse_as(source: model.Source, script: Bool) -> model.Parsed {
             if s.text == "," { s = expect(s, ",") } else { more = false }
           }
           if more and !exporting and s.text == "*" {
-            s = expect(expect(s, "*"), "as")
+            s = expect(s, "*")
+            if s.kind == .Word and s.text != "as" and s.diagnostics.is_empty() {
+              s = fail_token(s, "TS1005", "'as' expected.")
+            } else {
+              s = expect(s, "as")
+            }
             let local = s.text
             s = name_token(s)
             bindings += [Specifier(name: local, original: "*", kind: if erased { .TypeOnly(.NamedImport) } else { .NamespaceImport })]
@@ -6315,7 +6320,7 @@ pure parse_as(source: model.Source, script: Bool) -> model.Parsed {
           }
           bindings += named
           trailing = more and trailing_comma(s)
-          if more { s = expect(s, "}") }
+          if more { s = if s.kind == .Word and s.text != "}" and s.diagnostics.is_empty() { fail_token(s, "TS1005", "',' expected.") } else { expect(s, "}") } }
         }
         if !exporting {
           s.async_context = await_none
