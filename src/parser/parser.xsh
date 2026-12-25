@@ -987,6 +987,115 @@ pure unique_binding(state: scanner.Cursor, mark: Int, target: model.SignatureTyp
   postpone(s, start, end, "TS1332", "A variable whose type is a 'unique symbol' type must be 'const'.")
 }
 
+type QuotedAttribute = {text: Str, start: Int, end: Int}
+
+pure attribute_space_byte(byte: Int) -> Bool {
+  byte == 32 or (byte >= 9 and byte <= 13)
+}
+
+pure attribute_skip_space(text: Str, at: Int, limit: Int) -> Int {
+  var i = at
+  while i < limit and attribute_space_byte(text.byte_at(i) ?? -1) { i += 1 }
+  i
+}
+
+pure attribute_quoted(text: Str, at: Int, limit: Int) -> QuotedAttribute? {
+  let quote = text.byte_at(at) ?? -1
+  return null unless quote == 34 or quote == 39
+  var i = at + 1
+  while i < limit {
+    let b = text.byte_at(i) ?? -1
+    if b == 92 and i + 1 < limit {
+      i += 2
+      continue
+    }
+    if b == quote {
+      let raw = text.byte_slice(at, i + 1 - at)
+      return QuotedAttribute(text: raw.byte_slice(1, raw.byte_len() - 2), start: at, end: i + 1)
+    }
+    i += 1
+  }
+  null
+}
+
+pure attribute_skip_value(text: Str, at: Int, limit: Int) -> Int {
+  var i = at
+  var depth = 0
+  while i < limit {
+    let b = text.byte_at(i) ?? -1
+    if b == 34 or b == 39 {
+      if let quoted = attribute_quoted(text, i, limit) {
+        i = quoted.end
+        continue
+      }
+      break
+    }
+    if b == 96 {
+      var j = i + 1
+      while j < limit and (text.byte_at(j) ?? -1) != 96 {
+        if (text.byte_at(j) ?? -1) == 92 { j += 2 } else { j += 1 }
+      }
+      i = j + 1
+      continue
+    }
+    if b == 40 or b == 91 or b == 123 {
+      depth += 1
+      i += 1
+      continue
+    }
+    if b == 41 or b == 93 or b == 125 {
+      break when depth == 0
+      depth -= 1
+      i += 1
+      continue
+    }
+    break when depth == 0 and b == 44
+    i += 1
+  }
+  i
+}
+
+pure import_type_resolution_mode(text: Str, start: Int, end: Int) -> QuotedAttribute? {
+  var i = start
+  while i < end {
+    i = attribute_skip_space(text, i, end)
+    break when i >= end
+    var key = ""
+    var key_end = i
+    let b = text.byte_at(i) ?? -1
+    if b == 34 or b == 39 {
+      if let quoted = attribute_quoted(text, i, end) {
+        key = quoted.text
+        key_end = quoted.end
+      } else {
+        break
+      }
+    } else {
+      var j = i
+      while j < end {
+        let c = text.byte_at(j) ?? -1
+        if (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c in [95, 36, 45] {
+          j += 1
+          continue
+        }
+        break
+      }
+      break when j == i
+      key = text.byte_slice(i, j - i)
+      key_end = j
+    }
+    var after = attribute_skip_space(text, key_end, end)
+    break when after >= end or (text.byte_at(after) ?? -1) != 58
+    after = attribute_skip_space(text, after + 1, end)
+    return attribute_quoted(text, after, end) when key == "resolution-mode"
+    let skipped = attribute_skip_value(text, after, end)
+    break when skipped <= after
+    i = skipped
+    if i < end and (text.byte_at(i) ?? -1) == 44 { i += 1 }
+  }
+  null
+}
+
 pure imported_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   let spec = expect_syntax(expect(state, "import"), "(")
   return ParsedType(reject(spec, false), .ObjectType([])) when spec.kind != .Quoted or !spec.diagnostics.is_empty()
@@ -1000,7 +1109,15 @@ pure imported_type(state: scanner.Cursor, depth: Int) -> ParsedType {
     }
     s = expect_token(expect(s, "with"), ":")
     if s.text != "{" { s = reject(s, false) }
+    let attributes_open = s
     s = expression(s, depth: depth + 1).cursor
+    if s.diagnostics.is_empty() {
+      if let found = import_type_resolution_mode(s.source.text, attributes_open.start + 1, s.previous_end - 1) {
+        if found.text != "import" and found.text != "require" {
+          s = postpone(s, found.start, found.end, "TS1453", "`resolution-mode` should be either `require` or `import`.")
+        }
+      }
+    }
     if s.text == "," { s = expect(s, ",") }
     s = expect_token(s, "}")
     if s.text == "," { s = expect(s, ",") }
@@ -3298,8 +3415,11 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       }
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
+    if token.kind == .Punctuation and token.text == "<" {
+      return JsxOpening(cursor: jsx_add(cursor, at, at + 1, "TS2657", "JSX expressions must have one parent element."), name: "", attributes: [], after: at, self_closing: false, ok: false)
+    }
     if token.kind != .Word {
-      if token.diagnostics.is_empty() and token.kind != .End and !(token.kind == .Punctuation and token.text == "<") {
+      if token.diagnostics.is_empty() and token.kind != .End {
         return JsxOpening(cursor: jsx_add(cursor, token.start, token.end, "TS1003", "Identifier expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
@@ -3845,17 +3965,24 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
   } else if operator_text(s) == "<" and !callee {
     if s.source.name.ends_with(".tsx") {
-      let node = jsx_node(s, s.start, depth + 1)
-      if node.ok {
-        if let parsed = node.value {
-          value = parsed
-          s = scanner.scan(jsx_at(node.cursor, node.after))
-          if operator_text(s) == "<" { s = reject(jsx_at(s, s.start), false) }
-        } else {
-          s = reject(state, false)
-        }
+      let following = scanner.scan(s)
+      if following.diagnostics.is_empty() and following.kind == .Punctuation and following.text in [".", "/", ":"] {
+        s = fail_span(s, s.start, s.end, "TS1109", "Expression expected.")
       } else {
-        s = if !node.cursor.diagnostics.is_empty() { node.cursor } else { reject(state, false) }
+        let node = jsx_node(s, s.start, depth + 1)
+        if node.ok {
+          if let parsed = node.value {
+            value = parsed
+            s = scanner.scan(jsx_at(node.cursor, node.after))
+            if operator_text(s) == "<" {
+              s = jsx_add(s, state.start, state.start + 1, "TS2657", "JSX expressions must have one parent element.")
+            }
+          } else {
+            s = reject(state, false)
+          }
+        } else {
+          s = if !node.cursor.diagnostics.is_empty() { node.cursor } else { reject(state, false) }
+        }
       }
     } else {
       let opening = expect(s, "<")
@@ -4265,6 +4392,9 @@ pure sequence(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedValu
 
 pure expression_statement(state: scanner.Cursor) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when state.text == "{"
+  if state.source.name.ends_with(".tsx") and state.text == "<" and scanner.scan(state).text == "/" {
+    return ParsedValue(fail_span(state, state.start, state.end, "TS1128", "Declaration or statement expected."), .ReadName(""))
+  }
   sequence(state, 0)
 }
 
@@ -5893,21 +6023,39 @@ pure expression_kind(kind: model.Kind) -> Bool {
   kind is .Constant(_) or kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ExportConstruction(_, _) or kind is .ExportMemberCall(_, _) or kind is .Invoke(_) or kind == .IdentifierExpression or kind == .Print or kind is .PrintInteger(_)
 }
 
-type ImportAttributes = {cursor: scanner.Cursor, text: Str}
+type ResolutionAttribute = {present: Bool, value: Str, span: model.Span}
+
+type ImportAttributes = {cursor: scanner.Cursor, text: Str, start: Int, resolution: ResolutionAttribute}
+
+pure no_resolution() -> ResolutionAttribute {
+  ResolutionAttribute(present: false, value: "", span: model.Span(start: 0, end: 0))
+}
+
+pure unquoted_attribute(token: scanner.Cursor) -> Str {
+  let raw = token.text
+  if token.kind == .Quoted and raw.byte_len() >= 2 { return raw.byte_slice(1, raw.byte_len() - 2) }
+  raw
+}
 
 pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
-  return ImportAttributes(cursor: state, text: "") when state.text != "with" and !(state.text == "assert" and !state.newline)
-  return ImportAttributes(cursor: fail_token(state, "TS2880", "Import assertions have been replaced by import attributes. Use 'with' instead of 'assert'."), text: "") when state.text == "assert"
+  return ImportAttributes(cursor: state, text: "", start: 0, resolution: no_resolution()) when state.text != "with" and !(state.text == "assert" and !state.newline)
+  return ImportAttributes(cursor: fail_token(state, "TS2880", "Import assertions have been replaced by import attributes. Use 'with' instead of 'assert'."), text: "", start: 0, resolution: no_resolution()) when state.text == "assert"
   let head = expect(state, "with")
   var s = expect_token(head, "{")
+  var resolution = no_resolution()
   let entries = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
       guard s.kind == .Word or s.kind == .Quoted else { s = fail_token(s, "TS1478", "Identifier or string literal expected."); break }
       let key = s.text
+      let key_name = unquoted_attribute(s)
       s = expect_token(scanner.scan(s), ":")
       guard s.diagnostics.is_empty() else { break }
       guard s.kind == .Quoted else { s = reject(s, false); break }
-      yield key + ": " + s.text
+      let value = s
+      if !resolution.present and key_name == "resolution-mode" {
+        resolution = ResolutionAttribute(present: true, value: unquoted_attribute(value), span: model.Span(start: value.start, end: value.end))
+      }
+      yield key + ": " + value.text
       s = scanner.scan(s)
       guard s.kind != .Punctuation or s.text in [",", "}"] else { s = reject(s, false); break }
       break when s.text != ","
@@ -5919,7 +6067,7 @@ pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
   let inside = close.source.text.byte_slice(head.start, close.end - head.start)
   if s.diagnostics.is_empty() and ("\n" in inside or "\r" in inside or "/*" in inside or "//" in inside) { s = reject(head, false) }
   let text = if entries.is_empty() { " with {" + "}" } else { " with {" + " " + entries.join(", ") + " " + "}" }
-  ImportAttributes(cursor: s, text:)
+  ImportAttributes(cursor: s, text:, start: head.start, resolution:)
 }
 
 pure declaration_end(state: scanner.Cursor) -> scanner.Cursor {
@@ -7134,6 +7282,15 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
               let clause = import_attributes(s)
               s = clause.cursor
               attributes = clause.text
+              if s.diagnostics.is_empty() and clause.resolution.present {
+                if erased {
+                  if clause.resolution.value != "import" and clause.resolution.value != "require" {
+                    s = postpone(s, clause.resolution.span.start, clause.resolution.span.end, "TS1453", "`resolution-mode` should be either `require` or `import`.")
+                  }
+                } else if clause.resolution.value == "import" or clause.resolution.value == "require" {
+                  s = postpone(s, clause.start, s.previous_end, "TS1454", "`resolution-mode` can only be set for type-only imports.")
+                }
+              }
             }
           } else {
             s = reject(s, false)
