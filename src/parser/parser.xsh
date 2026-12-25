@@ -3695,7 +3695,7 @@ pure suite(block: Block) -> model.Suite {
   model.Suite(statements: block.statements, bare: block.bare, multiline: block.multiline)
 }
 
-pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [], catching: List[Str] = [], destructured = false, switching = false) -> Block {
+pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [], catching: List[Str] = [], switching = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = expect(state, "{")
   let multiline = s.newline
@@ -3762,7 +3762,6 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
           functions += [name]
         }
         for name in model.hoisted_vars([statement]) {
-          if name in lexical or name in functions or (destructured and name in catching) { s = redeclaration(s, start, name) }
           vars += [name]
         }
       }
@@ -4382,12 +4381,10 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
       s = expect(s, "catch")
       var binding: model.Pattern? = null
       var caught = []
-      var destructured = false
       if s.text == "(" {
         let parameter = binding_pattern(expect(s, "("), depth + 1)
         binding = parameter.pattern
         caught = model.pattern_names(parameter.pattern)
-        destructured = !(parameter.pattern is .NamePattern(_))
         s = parameter.cursor
         if s.text == ":" {
           let annotation_start = expect(s, ":").start
@@ -4399,7 +4396,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
         }
         s = expect(s, ")")
       }
-      let block = function_block(s, depth + 1, catching: caught, destructured:)
+      let block = function_block(s, depth + 1, catching: caught)
       handler = model.CatchClause(binding:, body: suite(block))
       s = expect(block.cursor, "}")
     }
