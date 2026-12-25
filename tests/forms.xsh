@@ -410,6 +410,11 @@ for row in [
   Rejection(source: "function assertCondition(_condition: boolean): asserts condition { }\nexport {};\n", code: "TS1225", start: 55),
   Rejection(source: "declare enum E2 {\n    x = 'foo'.length\n}\nexport {};\n", code: "TS1066", start: 26),
   Rejection(source: "declare enum E { A, B = 1, C = 'x'.length }\nexport {};", code: "TS1066", start: 31),
+  Rejection(source: "import type { A } from \"pkg\" with { \"resolution-mode\": \"foobar\" };\n", code: "TS1453", start: 55),
+  Rejection(source: "import { A } from \"pkg\" with { \"resolution-mode\": \"import\" };\n", code: "TS1454", start: 29),
+  Rejection(source: "import {type A} from \"pkg\" with { \"resolution-mode\": \"require\" };\n", code: "TS1454", start: 32),
+  Rejection(source: "export { A } from \"pkg\" with { \"resolution-mode\": \"require\" };\n", code: "TS1454", start: 29),
+  Rejection(source: "type A = import(\"pkg\", { with: { \"resolution-mode\": \"foobar\" } }).A;\n", code: "TS1453", start: 52),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -1331,6 +1336,18 @@ for row in [
   let failure = parse_tsx(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
   assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span.start == row.start, row.source
+}
+
+## Resolution-mode attributes are accepted only with valid values on type-only imports and exports.
+for source in [
+  "import type { A } from \"pkg\" with { \"resolution-mode\": \"require\" };\nexport {};\n",
+  "import type { A } from \"pkg\" with { \"resolution-mode\": \"import\" };\nexport {};\n",
+  "export type { A } from \"pkg\" with { \"resolution-mode\": \"require\" };\n",
+  "import { A } from \"pkg\" with { \"resolution-mode\": \"foobar\" };\nexport {};\n",
+  "import { A } from \"pkg\" with { type: \"json\" };\nexport {};\n",
+] {
+  let parsed = parse(source)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
 }
 
 ## Declaration files with CommonJS export or require assignments parse in `.d.cts`.
