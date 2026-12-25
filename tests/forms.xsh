@@ -1187,6 +1187,27 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A labeled enum is wrapped in a block, with var at module top level and let inside a block.
+for row in [
+  Form(source: "label: enum E { A }\nexport {};\n", code: "label: { var E; (function (E) { E[E[\"A\"] = 0] = \"A\"; })(E || (E = {})); }\nexport {};"),
+  Form(source: "if (x) { inner: enum F { B } }\nexport {};\n", code: "if (x) { inner: { let F; (function (F) { F[F[\"B\"] = 0] = \"B\"; })(F || (F = {})); } }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1344", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## An empty variable declaration keeps its keyword while the checker reports TS1123, or TS1344 under a label.
+for row in [
+  Form(source: "label: var;\nexport {};\n", code: "label: var ;\nexport {};"),
+  Form(source: "namespace N { var; export var a = 1; }\nexport {};\n", code: "var N;\n(function (N) { var ; N.a = 1; })(N || (N = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  let code = if row.source.starts_with("label") { "TS1344" } else { "TS1123" }
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == code, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A declaration misplaced in a block is erased while the checker reports TS1235.
 for row in [
   Form(source: "function f() { namespace M { } }\nexport {};\n", code: "function f() { }\nexport {};"),

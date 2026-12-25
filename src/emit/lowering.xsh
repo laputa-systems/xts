@@ -3,8 +3,8 @@ use src.core.constants
 use src.core.model
 use src.emit.names
 
-## What the names in scope stand for. Spaces maps an exported name to the object that holds it. Known maps the dotted path of a constant to its value, and inlined lists the paths of const enums, whose members are written as their values. Enums is set when a nested block may declare one.
-export type Scope = {spaces: Map[Str] = {}, known: Map[model.Folded] = {}, inlined: List[Str] = [], enums: Bool = false}
+## What the names in scope stand for. Spaces maps an exported name to the object that holds it. Known maps the dotted path of a constant to its value, and inlined lists the paths of const enums, whose members are written as their values. Enums is set when a nested block may declare one. Toplevel is set for the module scope, where a labeled enum declares with var.
+export type Scope = {spaces: Map[Str] = {}, known: Map[model.Folded] = {}, inlined: List[Str] = [], enums: Bool = false, toplevel: Bool = false}
 
 ## What other files decide about the names in one file. The values map holds what the project proves about an imported name or, as "export " and the exported name, a re-export from another module: a value (true) is kept and a type (false) is dropped with its import. A name without a proof fails a re-export of an import closed. Erased lists the imported const enums, which leave no name to read. The scope holds the constants of imported names, and outside the declarations that other scripts add to the global scope.
 export type Bindings = {values: Map[Bool] = {}, erased: List[Str] = [], scope: Scope? = null, outside: Members = []}
@@ -409,7 +409,7 @@ pure suite(source: model.Suite, scope: Scope) -> model.Suite {
   model.Suite(statements: block(source.statements, scope), bare: source.bare, multiline: source.multiline)
 }
 
-pure block(statements: List[model.FunctionStatement], scope: Scope) -> List[model.FunctionStatement] {
+pure block(statements: List[model.FunctionStatement], scope: Scope, binding: model.VariableKind = .Let) -> List[model.FunctionStatement] {
   return statements when idle(scope)
   let bound = collect {
     for item in statements {
@@ -418,6 +418,7 @@ pure block(statements: List[model.FunctionStatement], scope: Scope) -> List[mode
     }
   }
   var inner = hidden(scope, bound)
+  inner.toplevel = false
   var before: List[Scope] = []
   if scope.enums {
     let made = declarations(inner, statements)
@@ -438,7 +439,7 @@ pure block(statements: List[model.FunctionStatement], scope: Scope) -> List[mode
         lowered += [item]
       } else if let settled = settled_members(name, members, initial, later) {
         if name not in seen {
-          lowered += [binding_of(.Let, name)]
+          lowered += [binding_of(binding, name)]
           seen += [name]
         }
         lowered += [enum_call(name, settled, "")]
@@ -484,7 +485,11 @@ pure statement(source: model.FunctionStatement, scope: Scope) -> model.FunctionS
   }
   if let .Switch(subject, body) = source { return .Switch(value(subject, scope), block(body, scope)) }
   if let .NestedBlock(body) = source { return .NestedBlock(suite(body, scope)) }
-  if let .Labeled(name, body) = source { return .Labeled(name, block(body, scope)) }
+  if let .Labeled(name, body) = source {
+    let kind = if scope.toplevel { model.Var } else { model.Let }
+    let lowered = block(body, scope, kind)
+    return .Labeled(name, if lowered.len() > 1 { [.NestedBlock(model.Suite(statements: lowered, bare: false, multiline: true))] } else { lowered })
+  }
   if let .ForLoop(init, test, step, body) = source {
     var inner = scope
     var first = init
@@ -719,6 +724,7 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
     }
   }
   var inner = hidden(scope, locals)
+  inner.toplevel = false
   for member in scopes[0] {
     continue unless member.exported
     for shared in object_names(member.statement) + local_names(member.statement) {
@@ -908,6 +914,7 @@ export pure lower(statements: List[model.Statement], text: Str, bindings: Bindin
   let peers = local + outside
   var scope = imported
   scope.enums = "enum" in text
+  scope.toplevel = true
   for stmt in statements {
     if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport {
       if [path for path in scope.known.keys() if constants.roots(path, stmt.name)].is_empty() { scope.known[stmt.name] = constants.beyond }
