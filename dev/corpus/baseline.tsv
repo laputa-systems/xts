@@ -2526,6 +2526,8 @@ pass	emit	compiler/constDeclarations.ts#constDeclarations.ts
 pass	emit	compiler/constDeclarations2.ts#constDeclarations2.ts
 pass	emit	compiler/constEnumDeclarations.ts#constEnumDeclarations.ts
 pass	emit	compiler/constEnumInEmbeddedStatements.ts#constEnumInEmbeddedStatements.ts
+pass	emit	compiler/constEnumInitializerTypeErasure.ts#constEnumInitializerTypeErasure.ts
+pass	emit	compiler/constEnumInitializerTypeErasureIsolated.ts#constEnumInitializerTypeErasureIsolated.ts
 pass	emit	compiler/constEnumNamespaceReferenceCausesNoImport.ts#foo.ts
 pass	emit	compiler/constEnumNamespaceReferenceCausesNoImport.ts#index.ts
 pass	emit	compiler/constEnumNamespaceReferenceCausesNoImport2.ts#foo.ts
@@ -3776,6 +3778,7 @@ pass	emit	compiler/enumMemberNameNonIdentifier.ts#enumMemberNameNonIdentifier.ts
 pass	emit	compiler/enumMemberReduction.ts#enumMemberReduction.ts
 pass	emit	compiler/enumMemberTypeCacheConsistency.ts#enumMemberTypeCacheConsistency.ts
 pass	emit	compiler/enumNegativeLiteral1.ts#enumNegativeLiteral1.ts
+pass	emit	compiler/enumNoInitializerFollowsNonLiteralInitializer.ts#good.ts
 pass	emit	compiler/enumNoInitializerFollowsNonLiteralInitializer.ts#helpers.ts
 pass	emit	compiler/enumNumbering1.ts#enumNumbering1.ts
 pass	emit	compiler/enumOperations.ts#enumOperations.ts
@@ -3788,6 +3791,7 @@ pass	emit	compiler/enumWithInfinityProperty.ts#enumWithInfinityProperty.ts
 pass	emit	compiler/enumWithNaNProperty.ts#enumWithNaNProperty.ts
 pass	emit	compiler/enumWithNegativeInfinityProperty.ts#enumWithNegativeInfinityProperty.ts
 pass	emit	compiler/enumWithNonLiteralStringInitializer.ts#bad.ts
+pass	emit	compiler/enumWithNonLiteralStringInitializer.ts#good.ts
 pass	emit	compiler/enumWithNonLiteralStringInitializer.ts#helpers.ts
 pass	emit	compiler/enumWithPrimitiveName.ts#enumWithPrimitiveName.ts
 pass	emit	compiler/enumWithQuotedElementName2.ts#enumWithQuotedElementName2.ts
@@ -8587,6 +8591,7 @@ pass	emit	conformance/classes/staticIndexSignature/staticIndexSignature3.ts#stat
 pass	emit	conformance/classes/staticIndexSignature/staticIndexSignature6.ts#staticIndexSignature6.ts
 pass	emit	conformance/classes/staticIndexSignature/staticIndexSignature7.ts#staticIndexSignature7.ts
 pass	emit	conformance/constEnums/constEnum1.ts#constEnum1.ts
+pass	emit	conformance/constEnums/constEnum2.ts#constEnum2.ts
 pass	emit	conformance/constEnums/constEnum3.ts#constEnum3.ts
 pass	emit	conformance/constEnums/constEnum4.ts#constEnum4.ts
 pass	emit	conformance/constEnums/constEnumInNamespace.ts#constEnumInNamespace.ts
@@ -16242,8 +16247,6 @@ unsupported	emit	compiler/conflictingTypeAnnotatedVar.ts#conflictingTypeAnnotate
 unsupported	emit	compiler/constDeclarationShadowedByVarDeclaration.ts#constDeclarationShadowedByVarDeclaration.ts
 unsupported	emit	compiler/constEnumBadPropertyNames.ts#constEnumBadPropertyNames.ts
 unsupported	emit	compiler/constEnumErrors.ts#constEnumErrors.ts
-unsupported	emit	compiler/constEnumInitializerTypeErasure.ts#constEnumInitializerTypeErasure.ts
-unsupported	emit	compiler/constEnumInitializerTypeErasureIsolated.ts#constEnumInitializerTypeErasureIsolated.ts
 unsupported	emit	compiler/constEnumSyntheticNodesComments.ts#constEnumSyntheticNodesComments.ts
 unsupported	emit	compiler/constEnumToStringNoComments.ts#constEnumToStringNoComments.ts
 unsupported	emit	compiler/constEnumToStringWithComments.ts#constEnumToStringWithComments.ts
@@ -16277,10 +16280,8 @@ unsupported	emit	compiler/enumAutoIncrementValue.ts#a.ts
 unsupported	emit	compiler/enumExponentiationInt64Boundary.ts#enumExponentiationInt64Boundary.ts
 unsupported	emit	compiler/enumGenericTypeClash.ts#enumGenericTypeClash.ts
 unsupported	emit	compiler/enumNaNValues.ts#enumNaNValues.ts
-unsupported	emit	compiler/enumNoInitializerFollowsNonLiteralInitializer.ts#good.ts
 unsupported	emit	compiler/enumUsedBeforeDeclaration.ts#enumUsedBeforeDeclaration.ts
 unsupported	emit	compiler/enumWithComputedMember.ts#enumWithComputedMember.ts
-unsupported	emit	compiler/enumWithNonLiteralStringInitializer.ts#good.ts
 unsupported	emit	compiler/enumWithQuotedElementName1.ts#enumWithQuotedElementName1.ts
 unsupported	emit	compiler/enumWithUnicodeEscape1.ts#enumWithUnicodeEscape1.ts
 unsupported	emit	compiler/erasableSyntaxOnly.ts#commonjs.cts
@@ -16482,7 +16483,6 @@ unsupported	emit	conformance/classes/members/privateNames/privateNamesNotAllowed
 unsupported	emit	conformance/classes/propertyMemberDeclarations/autoAccessorDisallowedModifiers.ts#autoAccessorDisallowedModifiers.ts
 unsupported	emit	conformance/classes/propertyMemberDeclarations/derivedUninitializedPropertyDeclaration.ts#derivedUninitializedPropertyDeclaration.ts
 unsupported	emit	conformance/classes/propertyMemberDeclarations/staticPropertyNameConflicts.ts#staticPropertyNameConflicts.ts
-unsupported	emit	conformance/constEnums/constEnum2.ts#constEnum2.ts
 unsupported	emit	conformance/constEnums/constEnumNoObjectPrototypePropertyAccess.ts#constEnumNoObjectPrototypePropertyAccess.ts
 unsupported	emit	conformance/constEnums/constEnumPropertyAccess2.ts#constEnumPropertyAccess2.ts
 unsupported	emit	conformance/controlFlow/dependentDestructuredVariablesReferenceInDeclaration1.ts#dependentDestructuredVariablesReferenceInDeclaration1.ts
