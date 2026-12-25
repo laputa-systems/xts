@@ -1239,6 +1239,24 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A stray export modifier in a block, label, if body or class element is reported by the checker and kept in written position when printed.
+type ModifierForm = {source: Str, printed: Str, error: Str}
+for row in [
+  ModifierForm(source: "class C { export bar = 1; }\nexport {};\n", printed: "class C { export bar = 1; }\nexport {};", error: "TS1031"),
+  ModifierForm(source: "class C { static export t = 3; export static s = 2; }\nexport {};\n", printed: "class C { static export t = 3; export static s = 2; }\nexport {};", error: "TS1031"),
+  ModifierForm(source: "class C { export get a() { return 1; } export m() { } }\nexport {};\n", printed: "class C { export get a() { return 1; } export m() { } }\nexport {};", error: "TS1031"),
+  ModifierForm(source: "{ export var x = 1; }\nexport {};\n", printed: "{ export var x = 1; }\nexport {};", error: "TS1184"),
+  ModifierForm(source: "function f() { export function bar() { } }\nexport {};\n", printed: "function f() { export function bar() { } }\nexport {};", error: "TS1184"),
+  ModifierForm(source: "label: export const title = 1;\nexport {};\n", printed: "label: export const title = 1;\nexport {};", error: "TS1344"),
+  ModifierForm(source: "if (true) export const cssExports = 1;\nexport {};\n", printed: "if (true) export const cssExports = 1;\nexport {};", error: "TS1184"),
+  ModifierForm(source: "class C { export constructor() { } }\nexport {};\n", printed: "class C { constructor() { } }\nexport {};", error: "TS1031"),
+  ModifierForm(source: "class C { export async constructor() { } }\nexport {};\n", printed: "class C { constructor() { } }\nexport {};", error: "TS1031"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## An entity import alias rooted in a require import keeps its value form while the checker reports TS1202.
 for row in [
   Form(source: "import x = require(\"foo\");\nimport y = x;\ny.m.foo();\nexport {};\n", code: "var y = x;\ny.m.foo();\nexport {};"),

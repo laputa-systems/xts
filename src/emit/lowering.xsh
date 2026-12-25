@@ -149,6 +149,7 @@ type Declarations = {scope: Scope, before: List[Scope]}
 
 pure declare_item(scope: Scope, item: model.FunctionStatement, later: List[Str]) -> Scope {
   var next = scope
+  if let .Exported(inner) = item { return declare_item(scope, inner, later) }
   if let .EnumDeclaration(name, members, constant) = item {
     guard let settled = settled_members(name, members, next, later) else { return next }
     for member in settled { next.known[f"{name}.{member.key}"] = member.value when member.initializer == null and member.value != constants.unfolded }
@@ -473,6 +474,7 @@ pure statement(source: model.FunctionStatement, scope: Scope) -> model.FunctionS
   if let .Case(test) = source { return .Case(value(test, scope)) }
   if let .Conditional(condition, body) = source { return .Conditional(value(condition, scope), suite(body, scope)) }
   if let .IfElse(condition, consequent, alternative) = source { return .IfElse(value(condition, scope), suite(consequent, scope), suite(alternative, scope)) }
+  if let .Exported(inner) = source { return .Exported(statement(inner, scope)) }
   if let .Declaration(binding, items) = source { return .Declaration(binding, declarators(items, scope)) }
   if let .LocalFunction(function) = source { return .LocalFunction(function_body(function, scope)) }
   if let .LocalClass(name, declaration) = source { return .LocalClass(name, class_body(declaration, scope)) }
@@ -573,6 +575,7 @@ pure binding_of(kind: model.VariableKind, name: Str) -> model.FunctionStatement 
 }
 
 pure object_names(item: model.FunctionStatement) -> List[Str] {
+  if let .Exported(inner) = item { return object_names(inner) }
   if let .Declaration(_, items) = item { return collect { for written in items { yield @model.pattern_names(written.target) } } }
   if let .Erased(bound, .Variables) = item { return bound }
   if let .EntityImport(name, _) = item { return [name] }
@@ -580,6 +583,7 @@ pure object_names(item: model.FunctionStatement) -> List[Str] {
 }
 
 pure local_names(item: model.FunctionStatement) -> List[Str] {
+  if let .Exported(inner) = item { return local_names(inner) }
   return [] when item is .Declaration(_, _) or item is .EntityImport(_, _) or item is .Erased(_, .Variables)
   model.lexical_names(item) + model.declared_functions(item)
 }

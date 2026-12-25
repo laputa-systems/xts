@@ -195,11 +195,23 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
         yield name
       } else if let .NamespaceDeclaration(name, _, _) = statement {
         yield name
+      } else if let .Exported(inner) = statement {
+        if let .Declaration(_, declarators) = inner {
+          for declarator in declarators { yield @model.pattern_names(declarator.target) }
+        } else if let .LocalFunction(function) = inner {
+          yield function.name
+        } else if let .LocalClass(name, _) = inner {
+          yield name
+        }
       }
     }
   }
   let referenced = collect {
     for statement in body {
+      if let .Exported(inner) = statement {
+        yield @block_names([inner])
+        continue
+      }
       if let .Reassign(target, right) = statement {
         yield target
         yield @expression_names(right)

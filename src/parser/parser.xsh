@@ -5444,19 +5444,21 @@ pure async_declaration_modifier(state: scanner.Cursor) -> scanner.Cursor? {
   scanner.scan(postpone(state, state.start, state.end, "TS1042", "'async' modifier cannot be used here."))
 }
 
-pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> scanner.Cursor? {
+type Misplaced = {cursor: scanner.Cursor, statements: List[model.FunctionStatement]}
+
+pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> Misplaced? {
   return null unless state.text in ["declare", "export", "import", "namespace", "module"]
   let next = scanner.scan(state)
   if state.text == "import" {
     return null when next.text in ["(", "."]
     let entry = if import_equals_ahead(state) { entity_import(state, false).cursor } else { ambient_clause(state, depth + 1, .Quoted) }
-    return postpone(entry, state.start, entry.previous_end, "TS1232", "An import declaration can only be used at the top level of a namespace or module.")
+    return Misplaced(postpone(entry, state.start, entry.previous_end, "TS1232", "An import declaration can only be used at the top level of a namespace or module."), [])
   }
   if state.text == "export" and clause_ahead(state, next, true) {
     let entry = ambient_clause(state, depth + 1, .Quoted)
-    return postpone(entry, state.start, entry.previous_end, "TS1258", "A default export must be at the top level of a file or module declaration.") when next.text == "default"
-    return postpone(entry, state.start, entry.previous_end, "TS1231", "An export assignment must be at the top level of a file or module declaration.") when next.text == "="
-    return postpone(entry, state.start, entry.previous_end, "TS1233", "An export declaration can only be used at the top level of a namespace or module.")
+    return Misplaced(postpone(entry, state.start, entry.previous_end, "TS1258", "A default export must be at the top level of a file or module declaration."), []) when next.text == "default"
+    return Misplaced(postpone(entry, state.start, entry.previous_end, "TS1231", "An export assignment must be at the top level of a file or module declaration."), []) when next.text == "="
+    return Misplaced(postpone(entry, state.start, entry.previous_end, "TS1233", "An export declaration can only be used at the top level of a namespace or module."), [])
   }
   let ambient = state.text == "declare"
   return null when ambient and (next.newline or !declaration_ahead(next))
@@ -5464,16 +5466,30 @@ pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> scanner.Cursor?
   let after = scanner.scan(item)
   if (item.text == "global" and ambient) or (item.text in ["namespace", "module"] and after.kind == .Quoted and !after.newline) {
     let entry = ambient_declaration(item, depth + 1).cursor
-    return postpone(entry, state.start, entry.previous_end, "TS1234", "An ambient module declaration is only allowed at the top level in a file.")
+    return Misplaced(postpone(entry, state.start, entry.previous_end, "TS1234", "An ambient module declaration is only allowed at the top level in a file."), [])
   }
   if namespace_ahead(item) {
     let entry = if ambient { ambient_declaration(item, depth + 1).cursor } else { namespace_declaration(space_name(item), depth + 1).cursor }
-    return postpone(entry, state.start, entry.previous_end, "TS1235", "A namespace declaration is only allowed at the top level of a namespace or module.")
+    return Misplaced(postpone(entry, state.start, entry.previous_end, "TS1235", "A namespace declaration is only allowed at the top level of a namespace or module."), [])
   }
   return misplaced_declaration(next, depth) when ambient and next.text == "import"
   return null when item.start == state.start
   let modified = scanner.scan(postpone(state, state.start, state.end, "TS1184", "Modifiers cannot appear here."))
-  if ambient { ambient_declaration(modified, depth + 1).cursor } else { function_statement(modified, depth + 1).cursor }
+  return Misplaced(ambient_declaration(modified, depth + 1).cursor, []) when ambient
+  let parsed = function_statement(modified, depth + 1)
+  return Misplaced(parsed.cursor, []) when state.text != "export"
+  let written: List[model.FunctionStatement] = collect {
+    for child in parsed.statements {
+      if child is .Declaration(_, _) or child is .LocalFunction(_) {
+        yield .Exported(child)
+      } else if let .LocalClass(name, declaration) = child {
+        var copied = declaration
+        copied.exported = true
+        yield .LocalClass(name, copied)
+      }
+    }
+  }
+  Misplaced(parsed.cursor, written)
 }
 
 pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> Block {
@@ -5482,8 +5498,9 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
   return if_statement(s, depth) when s.text == "if"
   if s.kind == .Word and identifier(s.text) and scanner.next_byte(s) == 58 { return labeled_statement(s, depth) }
   if s.kind == .Word {
-    let misplaced = misplaced_declaration(s, depth)
-    return Block(misplaced, [.Erased([], .Named)]) when misplaced != null
+    if let misplaced = misplaced_declaration(s, depth) {
+      return Block(misplaced.cursor, if misplaced.statements.is_empty() { [.Erased([], .Named)] } else { misplaced.statements })
+    }
     return Block(fail_token(s, "TS1005", "'try' expected."), []) when s.text == "catch" or s.text == "finally"
     return while_statement(s, depth) when s.text == "while"
     return do_statement(s, depth) when s.text == "do"
@@ -5884,7 +5901,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       var access_seen = false
       var overriding = false
       var async_at: model.Span? = null
-      var async_before_static = false
+      var printed_modifiers = []
       var highest = 0
       var seen = []
       var abstract_at: model.Span? = null
@@ -5915,6 +5932,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           seen += [word]
           s = expect(s, word)
         } else if word in stray_modifiers {
+          if word == "export" { printed_modifiers += [word] }
           s = if word == "const" { constant = true; s } else if word == "export" and scanner.scan(s).text == "[" and index_ahead(scanner.scan(s)) { postpone(s, s.start, s.end, "TS1071", "'export' modifier cannot appear on an index signature.") } else if word == "export" { postpone(s, s.start, s.end, "TS1031", "'export' modifier cannot appear on class elements of this kind.") } else { postpone(s, s.start, s.end, "TS1274", f"'{word}' modifier can only appear on a type parameter of a class, interface or type alias") }
           s = scanner.scan(s)
         } else if word in ["get", "set"] {
@@ -5951,7 +5969,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           if word == "declare" { erased = true }
           if word == "accessor" { accessor_at = model.Span(start: s.start, end: s.end) }
           if word == "override" { overriding = true }
-          if word == "async" { async_at = model.Span(start: s.start, end: s.end); async_before_static = "static" not in seen }
+          if word == "async" { async_at = model.Span(start: s.start, end: s.end) }
+          if word in ["static", "async", "accessor"] { printed_modifiers += [word] }
           s = expect(s, word)
         }
       }
@@ -6194,13 +6213,14 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
               }
             }
           }
-          yield model.ClassElement(name: element_name, static: false, kind: .ConstructorBody(function))
+          let kept = if "export" in printed_modifiers { [] } else { printed_modifiers }
+          yield model.ClassElement(name: element_name, static: false, kind: .ConstructorBody(function), modifiers: kept)
         } else if role == .Getter {
-          yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value), decorators:, async_first: async_at != null and is_static and async_before_static)
+          yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value), decorators:, modifiers: printed_modifiers)
         } else if role == .Setter {
-          yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value), decorators:, async_first: async_at != null and is_static and async_before_static)
+          yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value), decorators:, modifiers: printed_modifiers)
         } else {
-          yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value), decorators:, async_first: async_at != null and is_static and async_before_static)
+          yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value), decorators:, modifiers: printed_modifiers)
         }
       } else {
         if role != .Plain or generator { s = fail_token(s, "TS1005", "'(' expected.") }
@@ -6285,7 +6305,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           s = postpone(s, at.start, at.end, "TS7008", f"Member '{s.source.text.byte_slice(at.start, at.end - at.start)}' implicitly has an 'any' type.")
         }
         if !erased and abstract_at == null {
-          yield model.ClassElement(name: element_name, static: is_static, kind: if accessor_at == null { .InitializedField(initial) } else { .AccessorField(initial) }, decorators:)
+          yield model.ClassElement(name: element_name, static: is_static, kind: if accessor_at == null { .InitializedField(initial) } else { .AccessorField(initial) }, decorators:, modifiers: printed_modifiers)
         }
       }
     }
