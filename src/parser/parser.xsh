@@ -1569,10 +1569,6 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
       } else if optional and kind == .RequiredParameter {
         s = postpone(s, name_start, name_end, "TS1016", "A required parameter cannot follow an optional parameter.")
       }
-      if loose and s.text != ":" and s.diagnostics.is_empty() and (pattern or rx"^[A-Z]".matches(name)) {
-        s = reject(s, false)
-        break
-      }
       let position = parameters_seen
       parameters_seen += 1
       if loose and s.text != ":" and kind == .ThisParameter {

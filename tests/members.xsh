@@ -545,6 +545,17 @@ for source in [
   assert first_error(source).category == .Unsupported, source
 }
 
+## A loose signature with an unannotated binding pattern or capitalized name erases with TS7006.
+for row in [
+  Printed(source: "export type T = ({ a }) => void;", code: "export {};"),
+  Printed(source: "export type T = (Value) => void;", code: "export {};"),
+  Printed(source: "export declare function f({ a }): void;", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "members.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS7006", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## Interfaces with thousands of members parse in linear time.
 var wide = "export interface Wide {"
 for index in range(3000) { wide += f" m{index}(x: number): void; p{index}?: string;" }
