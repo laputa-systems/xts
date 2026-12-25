@@ -226,6 +226,18 @@ for row in [
   assert printed == row.code, row.files["main.ts"]
 }
 
+## An import alias merged with a local uninstantiated namespace keeps a value meaning when its target is a const enum, so an export specifier and an importing module keep the name.
+for row in [
+  Whole({"main.ts": "import { Enum } from \"./merge.ts\";\nEnum.One;\n", "merge.ts": "import { Enum } from \"./enum.ts\";\nnamespace Enum { export type Foo = number; }\nexport { Enum };\n", "enum.ts": "export const enum Enum { One = 1 }"}, "import { Enum } from \"./merge.ts\";\n1;"),
+  Whole({"main.ts": "import { Enum } from \"./enum.ts\";\nnamespace Enum { export type Foo = number; }\nexport { Enum };\n", "enum.ts": "export const enum Enum { One = 1 }"}, "export { Enum };"),
+] {
+  let printed = whole_emit(row.files)
+  assert printed == row.code, row.files["main.ts"]
+}
+
+## A type-only import of a const enum still inlines its member values and erases the import.
+assert whole_emit({"main.ts": "import type { SymbolFlags } from \"./a.ts\";\nSymbolFlags.Type;\n", "a.ts": "const enum SymbolFlags { Type = \"Type\" }\nexport { SymbolFlags };\n"}) == "\"Type\";\nexport {};"
+
 assert whole_emit({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.A;", "a.ts": "export class A {}"}) == "emit error"
 
 print "re-export tests passed"

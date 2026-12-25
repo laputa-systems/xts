@@ -983,6 +983,7 @@ pure erased_export(stmt: model.Statement, locals: List[Str], types: List[Str], i
     local = stmt.value
   }
   return false when local == "" or local in locals
+  return false when stmt.kind == .LocalExport and (imports.get("kept specifier " + local) ?? false)
   local in types or !(imports.get(local) ?? true)
 }
 
@@ -1152,6 +1153,13 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports) and !(stmt.kind is .ModuleStatement(_, .EntityImport(_, _)) and stmt.name in elided)]
   var uses = function_references(live, linked)?
   for name in enum_reads(source.statements) { uses.names = uses.names.add(name) when name in imported and name not in bindings.erased }
+  if let Ok(written) = function_references(source.statements, linked) {
+    for name in written.names {
+      if name in imported and name not in uses.names and (imports.get("inline alias " + name) ?? false) {
+        uses.names = uses.names.add(name)
+      }
+    }
+  }
   return Err(Unsupported) when linked and uses.decided
   return Err(Unsupported) when hoist != .Whole and file.source.text.starts_with("#!")
   if !linked and !model.declaration_file(file.source.name) {

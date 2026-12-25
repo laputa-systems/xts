@@ -9,12 +9,9 @@ incorrect	emit	compiler/interfacedecl.ts#interfacedecl.ts
 incorrect	emit	compiler/interfacedeclWithIndexerErrors.ts#interfacedeclWithIndexerErrors.ts
 incorrect	emit	compiler/moduleDetectionIsolatedModulesCjsFileScope.ts#filename.cts
 incorrect	emit	conformance/classes/classDeclarations/classHeritageSpecification/classExtendingOptionalChain.ts#classExtendingOptionalChain.ts
-incorrect	emit	conformance/constEnums/importElisionConstEnumMerge1.ts#index.ts
-incorrect	emit	conformance/constEnums/importElisionConstEnumMerge1.ts#merge.ts
 incorrect	emit	conformance/expressions/unaryOperators/incrementOperator/incrementOperatorWithEnumTypeInvalidOperations.ts#incrementOperatorWithEnumTypeInvalidOperations.ts
 incorrect	emit	conformance/externalModules/moduleResolutionWithoutExtension8.ts#src/bar.cts
 incorrect	emit	conformance/externalModules/topLevelAwait.1.ts#index.ts
-incorrect	emit	conformance/externalModules/typeOnly/enums.ts#b.ts
 incorrect	emit	conformance/externalModules/typeOnly/exportSpecifiers.ts#imports.ts
 incorrect	emit	conformance/externalModules/typeOnly/importEquals1.ts#d.ts
 incorrect	emit	conformance/externalModules/typeOnly/importEquals1.ts#f.ts
@@ -8692,6 +8689,8 @@ pass	emit	conformance/constEnums/constEnumPropertyAccess1.ts#constEnumPropertyAc
 pass	emit	conformance/constEnums/constEnumPropertyAccess2.ts#constEnumPropertyAccess2.ts
 pass	emit	conformance/constEnums/constEnumPropertyAccess3.ts#constEnumPropertyAccess3.ts
 pass	emit	conformance/constEnums/importElisionConstEnumMerge1.ts#enum.ts
+pass	emit	conformance/constEnums/importElisionConstEnumMerge1.ts#index.ts
+pass	emit	conformance/constEnums/importElisionConstEnumMerge1.ts#merge.ts
 pass	emit	conformance/controlFlow/constLocalsInFunctionExpressions.ts#constLocalsInFunctionExpressions.ts
 pass	emit	conformance/controlFlow/controlFlowAliasing.ts#controlFlowAliasing.ts
 pass	emit	conformance/controlFlow/controlFlowAliasing2.ts#controlFlowAliasing2.ts
@@ -10568,6 +10567,7 @@ pass	emit	conformance/externalModules/typeOnly/cjsImportInES2015.ts#project/inde
 pass	emit	conformance/externalModules/typeOnly/computedPropertyName.ts#component.ts
 pass	emit	conformance/externalModules/typeOnly/computedPropertyName.ts#framework-hooks.ts
 pass	emit	conformance/externalModules/typeOnly/enums.ts#a.ts
+pass	emit	conformance/externalModules/typeOnly/enums.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/enums.ts#c.ts
 pass	emit	conformance/externalModules/typeOnly/exportDeclaration.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/exportDeclaration.ts#b.ts
