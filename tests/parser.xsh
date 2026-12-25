@@ -1363,6 +1363,18 @@ assert shift_cast.statements.is_empty() and shift_cast.diagnostics.len() == 1
 assert shift_cast.diagnostics[0].code == "TS1109" and shift_cast.diagnostics[0].span == model.Span(start: 8, end: 9)
 let accepted_cast = parse("var x = <T>y;\nexport {};\n")
 assert accepted_cast.diagnostics.is_empty() and !accepted_cast.statements.is_empty()
+let async_default_arrow = parse("async function foo(a = await => await): Promise<void> {}\nexport {};\n")
+assert async_default_arrow.statements.is_empty() and async_default_arrow.diagnostics.len() == 1
+assert async_default_arrow.diagnostics[0].code == "TS1109" and async_default_arrow.diagnostics[0].message == "Expression expected."
+assert async_default_arrow.diagnostics[0].span == model.Span(start: 29, end: 30)
+let guarded_async_arrow_default = parse("var foo = async (a = await => await): Promise<void> => {};\nexport {};\n")
+assert guarded_async_arrow_default.statements.is_empty() and guarded_async_arrow_default.diagnostics.len() == 1
+assert guarded_async_arrow_default.diagnostics[0].category == .Unsupported
+let guarded_arrow_default = parse("var v = => 1;\nexport {};\n")
+assert guarded_arrow_default.statements.is_empty() and guarded_arrow_default.diagnostics.len() == 1
+assert guarded_arrow_default.diagnostics[0].category == .Unsupported
+let accepted_arrow_default = parse("async function f(a = (x) => x) {}\nexport {};\n")
+assert accepted_arrow_default.diagnostics.is_empty() and !accepted_arrow_default.statements.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
