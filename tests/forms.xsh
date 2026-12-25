@@ -1312,6 +1312,17 @@ for row in [
   assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
 }
 
+## A module element inside a block is erased while the checker reports TS1232 or TS1233.
+type BlockModule = {source: Str, code: Str, start: Int}
+for row in [
+  BlockModule(source: "{ import c = require(\"m\"); }\nexport {};\n", code: "TS1232", start: 2),
+  BlockModule(source: "{ export { a } from \"m\"; }\nexport {};\n", code: "TS1233", start: 2),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
+}
+
 ## An entity import alias rooted in a require import keeps its value form while the checker reports TS1202.
 for row in [
   Form(source: "import x = require(\"foo\");\nimport y = x;\ny.m.foo();\nexport {};\n", code: "var y = x;\ny.m.foo();\nexport {};"),

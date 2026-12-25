@@ -5457,7 +5457,12 @@ pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> Misplaced? {
   let next = scanner.scan(state)
   if state.text == "import" {
     return null when next.text in ["(", "."]
-    let entry = if import_equals_ahead(state) { entity_import(state, false).cursor } else { ambient_clause(state, depth + 1, .Quoted) }
+    let require_equals = next.kind == .Word and next.text != "type" and scanner.scan(scanner.scan(next)).text == "require"
+    let entry = if import_equals_ahead(state) {
+      if require_equals { ambient_clause(state, depth + 1, .Quoted) } else { entity_import(state, false).cursor }
+    } else {
+      ambient_clause(state, depth + 1, .Quoted)
+    }
     return Misplaced(postpone(entry, state.start, entry.previous_end, "TS1232", "An import declaration can only be used at the top level of a namespace or module."), [])
   }
   if state.block_depth > 0 and state.text == "declare" and next.kind == .Word and !next.newline and next.text == "export" {
