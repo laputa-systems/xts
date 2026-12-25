@@ -543,9 +543,10 @@ pure loose_signature(state: scanner.Cursor, depth: Int) -> LooseSignature {
   var result: model.SignatureType = .NamedType(["any"], [])
   var implicit = true
   if s.text == ":" {
-    let output = return_type(expect(s, ":"), depth)
+    let at = expect(s, ":")
+    let output = return_type(at, depth)
     result = output.target
-    s = output.cursor
+    s = check_predicate(output.cursor, result, [parameter.name for parameter in inputs.parameters], at)
     implicit = false
   }
   LooseSignature(cursor: s, signature: model.Signature(exported: false, type_parameters: generic.parameters, parameters: inputs.parameters, result:), implicit:)
@@ -1139,7 +1140,8 @@ pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
     let after = expect(state, "this")
     return ParsedType(after, .ThisType) when after.text != "is" or after.newline
     let narrowed = signature_type(expect(after, "is"), depth + 1)
-    return ParsedType(narrowed.cursor, .TypePredicate("this", narrowed.target))
+    let cursor = postpone(narrowed.cursor, state.start, state.start, "TS1228", "A type predicate is only allowed in return type position for functions and methods.")
+    return ParsedType(cursor, .TypePredicate("this", narrowed.target))
   }
   if state.diagnostics.is_empty() and state.kind == .Word and state.text in predefined_types and !exact_word(state) {
     return ParsedType(scanner.scan(escaped_keyword(state)), .NamedType([state.text], []))
@@ -1273,6 +1275,7 @@ pure signature_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pa
     }
     let entry = expect(arrow, ">")
     var output = return_type(entry, depth + 1)
+    output.cursor = check_predicate(output.cursor, output.target, [parameter.name for parameter in inputs.parameters], entry)
     if construct and (output.target is .TypePredicate(_, _) or output.target is .Assertion(_, _)) {
       output.cursor = postpone(output.cursor, entry.start, output.cursor.previous_end, "TS1228", "A type predicate is only allowed in return type position for functions and methods.")
     }
@@ -1480,8 +1483,10 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
 pure function_signature(state: scanner.Cursor, exported: Bool, depth = 0) -> ParsedSignature {
   let generic = parse_type_parameters(state, depth:)
   let inputs = parameter_list(generic.cursor, depth)
-  let output = return_type(expect(inputs.cursor, ":"), depth)
-  ParsedSignature(cursor: output.cursor, signature: model.Signature(exported:, type_parameters: generic.parameters, parameters: inputs.parameters, result: output.target))
+  let at = expect(inputs.cursor, ":")
+  let output = return_type(at, depth)
+  let cursor = check_predicate(output.cursor, output.target, [parameter.name for parameter in inputs.parameters], at)
+  ParsedSignature(cursor:, signature: model.Signature(exported:, type_parameters: generic.parameters, parameters: inputs.parameters, result: output.target))
 }
 
 pure required_shape(elements: model.TypeMembers, exported: Bool) -> model.Shape? {
@@ -1766,9 +1771,10 @@ pure arrow_initializer(state: scanner.Cursor, exported: Bool, target: model.Sign
   s = expect(s, ")")
   var result: model.SignatureType? = null
   if s.text == ":" {
-    let output = return_type(expect(s, ":"))
+    let at = expect(s, ":")
+    let output = return_type(at)
     result = output.target
-    s = output.cursor
+    s = check_predicate(output.cursor, result, names, at)
   }
   if s.newline { s = reject(s, false) }
   s = expect(s, "=")
@@ -2229,6 +2235,19 @@ pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool) -> P
   ParsedParameterArrow(cursor: s, value:)
 }
 
+pure predicate_start(token: scanner.Cursor) -> Int {
+  if token.text == "asserts" { scanner.scan(token).start } else { token.start }
+}
+
+pure check_predicate(state: scanner.Cursor, result: model.SignatureType?, bound: List[Str], at: scanner.Cursor) -> scanner.Cursor {
+  guard let target = result else { return state }
+  var name = ""
+  if let .TypePredicate(own, _) = target { name = own } else if let .Assertion(own, _) = target { name = own } else { return state }
+  return state when name == "" or name == "this" or name in bound
+  let position = predicate_start(at)
+  postpone(state, position, position, "TS1225", f"Cannot find parameter '{name}'.")
+}
+
 pure use_strict_prologue(statements: List[model.FunctionStatement]) -> Bool {
   for statement in statements {
     if let .Evaluate(value) = statement {
@@ -2282,12 +2301,26 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   s.async_context = if asynchronous { await_body } else { await_none }
   s.yield_context = if generator { yield_body } else { yield_none }
   var result: model.SignatureType? = null
+  var annotation_at: scanner.Cursor? = null
   if s.text == ":" {
     var annotation = expect(s, ":")
     if constructing { annotation = postpone(annotation, annotation.start, annotation.end, "TS1093", "Type annotation cannot appear on a constructor declaration.") }
+    annotation_at = annotation
     let parsed = return_type(annotation)
     result = parsed.target
     s = parsed.cursor
+  }
+  if let at = annotation_at {
+    var getter_predicate = false
+    if let target = result {
+      if form == .GetterForm and (target is .TypePredicate(_, _) or target is .Assertion(_, _)) { getter_predicate = true }
+    }
+    if getter_predicate {
+      s = postpone(s, at.start, at.start, "TS1228", "A type predicate is only allowed in return type position for functions and methods.")
+    } else {
+      let bound = collect { for parameter in inputs.parameters { yield @model.pattern_names(parameter.target) } }
+      s = check_predicate(s, result, bound, at)
+    }
   }
   var body = model.ArrowBlock(model.inline([]))
   var absent = false
@@ -4816,6 +4849,9 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
         let path = constants.dotted(initial.value)
         settled = value != constants.unfolded or !constants.constant_form(initial.value) or (path in known and known[path] == constants.unfolded)
         if !ambient and value.beyond { s = unsupported_span(s, at.start, s.previous_end, "enum constant that is not a small integer or a plain string") }
+        if ambient and value == constants.unfolded {
+          s = postpone(s, entry.start, entry.start, "TS1066", "In ambient enum declarations member initializer must be constant expression.")
+        }
         if value == constants.unfolded { initializer = initial.value }
       } else if next == null and settled and !ambient {
         s = postpone(s, at.start, at.end, "TS1061", "Enum member must have initializer.")
