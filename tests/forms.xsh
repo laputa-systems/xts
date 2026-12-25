@@ -1244,6 +1244,19 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A constructor parameter property is assigned after the super call when one is written, in a base class too.
+for row in [
+  ModifierForm(source: "class D<T> { public constructor(public x: T) { super(); } }\nexport {};\n", printed: "class D { x; constructor(x) { super(); this.x = x; } }\nexport {};", error: "TS2335"),
+  ModifierForm(source: "class B { constructor(public x: number) { f(); super(); g(); } }\nexport {};\n", printed: "class B { x; constructor(x) { f(); super(); this.x = x; g(); } }\nexport {};", error: "TS2335"),
+  ModifierForm(source: "class A { constructor(public x: number) { f(); } }\nexport {};\n", printed: "class A { x; constructor(x) { this.x = x; f(); } }\nexport {};", error: ""),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  let code = if parsed.checks.is_empty() { "" } else { parsed.checks[0].code }
+  assert code == row.error and parsed.checks.len() <= 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## A sequence expression in a computed property name is printed in parentheses, as tsc prints it after reporting TS1171.
 for row in [
   ModifierForm(source: "var x = { [0, 1]: {} };\nexport {};\n", printed: "var x = { [(0, 1)]: {} };\nexport {};", error: "TS1171"),

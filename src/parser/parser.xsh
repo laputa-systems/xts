@@ -6003,6 +6003,13 @@ pure private_scope(state: scanner.Cursor, members: List[PrivateMember]) -> scann
 }
 
 pure property_index(statements: List[model.FunctionStatement], derived: Bool) -> Int {
+  if !derived {
+    for index in range(statements.len()) {
+      if let .Evaluate(value) = statements[index] {
+        if let .Apply(callee, _) = value { return index + 1 when callee == .ReadName("super") }
+      }
+    }
+  }
   var index = 0
   for statement in statements {
     if let .Evaluate(value) = statement {
