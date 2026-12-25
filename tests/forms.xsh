@@ -1218,6 +1218,8 @@ for row in [
   Refusal(source: "export { from \"./t1\"\n", code: "TS1005", start: 9),
   Refusal(source: "export { x as a from \"./t1\"\n", code: "TS1005", start: 16),
   Refusal(source: "import { type as as \"invalid 4\" } from \"./m\";\n", code: "TS1003", start: 20),
+  Refusal(source: "namespace 100 {}\nexport {};\n", code: "TS2819", start: 10),
+  Refusal(source: "module 1.5 {}\nexport {};\n", code: "TS2819", start: 7),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

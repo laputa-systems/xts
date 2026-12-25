@@ -1267,7 +1267,11 @@ assert anonymous_interface.diagnostics[0].code == "TS1438" and anonymous_interfa
 assert anonymous_interface.diagnostics[0].span == model.Span(start: 10, end: 11)
 let numeric_module_name = parse("module 1 { }\n")
 assert numeric_module_name.statements.is_empty() and numeric_module_name.diagnostics.len() == 1
-assert numeric_module_name.diagnostics[0].category == .Unsupported
+assert numeric_module_name.diagnostics[0].code == "TS2819" and numeric_module_name.diagnostics[0].message == "Namespace name cannot be '1'."
+assert numeric_module_name.diagnostics[0].span == model.Span(start: 7, end: 8)
+let numeric_namespace_name = parse("namespace 100 {}\nexport {};\n")
+assert numeric_namespace_name.statements.is_empty() and numeric_namespace_name.diagnostics.len() == 1
+assert numeric_namespace_name.diagnostics[0].code == "TS2819" and numeric_namespace_name.diagnostics[0].span == model.Span(start: 10, end: 13)
 let stray_brace = parse("}\n")
 assert stray_brace.statements.is_empty() and stray_brace.diagnostics.len() == 1
 assert stray_brace.diagnostics[0].code == "TS1128" and stray_brace.diagnostics[0].message == "Declaration or statement expected."

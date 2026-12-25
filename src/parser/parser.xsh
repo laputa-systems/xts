@@ -6887,7 +6887,7 @@ pure import_equals_ahead(state: scanner.Cursor) -> Bool {
 pure namespace_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text in ["namespace", "module"]
   let name = scanner.scan(state)
-  (name.kind == .Word and !name.newline) or (name.text == "{" and !name.newline)
+  (name.kind == .Word and !name.newline) or (name.text == "{" and !name.newline) or (name.kind in [scanner.Integer, scanner.Numeric] and !name.newline)
 }
 
 pure entity_import(state: scanner.Cursor, exported: Bool, in_namespace = false) -> Block {
@@ -7307,6 +7307,7 @@ pure namespace_export_tail(state: scanner.Cursor) -> NamespaceExportTail {
 pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   return Block(fail_token(state, "TS1437", "Namespace must be given a name."), []) when state.kind != .Word and state.text == "{"
+  if state.kind in [scanner.Integer, scanner.Numeric] { return Block(fail_token(state, "TS2819", f"Namespace name cannot be '{state.text}'."), []) }
   let name = state.text
   var s = name_token(state)
   if s.text == "." {
