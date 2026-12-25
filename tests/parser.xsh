@@ -1223,6 +1223,13 @@ let type_alias_line_break = parse("declare type\nT1 = null;\nexport {};\n")
 assert type_alias_line_break.statements.is_empty() and type_alias_line_break.diagnostics.len() == 1
 assert type_alias_line_break.diagnostics[0].code == "TS1142" and type_alias_line_break.diagnostics[0].message == "Line break not permitted here."
 assert type_alias_line_break.diagnostics[0].span == model.Span(start: 13, end: 15)
+let enum_member_continuation = parse("enum E { A = 1 B = 2 }\nexport {};\n")
+assert enum_member_continuation.statements.is_empty() and enum_member_continuation.diagnostics.len() == 1
+assert enum_member_continuation.diagnostics[0].code == "TS1357" and enum_member_continuation.diagnostics[0].message == "An enum member name must be followed by a ',', '=', or '}'."
+assert enum_member_continuation.diagnostics[0].span == model.Span(start: 15, end: 16)
+let enum_member_bracket = parse("enum E {\n    [e] = id++\n    [e2] = 1\n}\nexport {};\n")
+assert enum_member_bracket.statements.is_empty() and enum_member_bracket.diagnostics.len() == 1
+assert enum_member_bracket.diagnostics[0].code == "TS1357" and enum_member_bracket.diagnostics[0].span == model.Span(start: 28, end: 29)
 let private_object_member = parse("var v = { get #foo() { return 1 } }")
 assert private_object_member.statements.is_empty() and private_object_member.diagnostics.len() == 1
 assert private_object_member.diagnostics[0].category == .Unsupported

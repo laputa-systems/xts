@@ -1194,6 +1194,8 @@ for row in [
   Refusal(source: "import Foo From './Foo';\nexport {};\n", code: "TS1005", start: 11),
   Refusal(source: "import type defer * as ns1 from \"./a\";\nexport {};\n", code: "TS1005", start: 18),
   Refusal(source: "declare type\nT1 = null;\nexport {};\n", code: "TS1142", start: 13),
+  Refusal(source: "enum E { A = 1 B = 2 }\nexport {};\n", code: "TS1357", start: 15),
+  Refusal(source: "enum E {\n    [e] = id++\n    [e2] = 1\n}\nexport {};\n", code: "TS1357", start: 28),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

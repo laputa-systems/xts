@@ -5230,6 +5230,11 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
         entry.async_context = await_none
         let initial = expression(entry, depth: depth + 1)
         s = initial.cursor
+        if s.diagnostics.len() == 1 and s.diagnostics[0].category == .Unsupported and s.diagnostics[0].span.start == s.start and s.text == "[" {
+          var bracket = s
+          bracket.diagnostics = []
+          s = fail_token(bracket, "TS1357", "An enum member name must be followed by a ',', '=', or '}'.")
+        }
         s.async_context = context
         value = constants.fold(initial.value, known)
         let path = constants.dotted(initial.value)
@@ -5247,7 +5252,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       next = null
       if let number = value.number { next = number + 1 }
       yield model.EnumMember(key:, value:, initializer:, computed:)
-      if s.text not in [",", "}"] { s = fail_token(s, "TS1005", "',' expected.") }
+      if s.text not in [",", "}"] { s = fail_token(s, "TS1357", "An enum member name must be followed by a ',', '=', or '}'.") }
       break when s.text != ","
       s = expect(s, ",")
     }
