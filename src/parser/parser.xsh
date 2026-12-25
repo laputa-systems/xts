@@ -641,29 +641,31 @@ pure member_name(state: scanner.Cursor) -> MemberName {
   MemberName(reject(s, false), "")
 }
 
-pure member_key(state: scanner.Cursor, type_literal = false) -> MemberName {
+pure member_key(state: scanner.Cursor, type_literal = false, depth = 0) -> MemberName {
   return member_name(state) unless state.text == "[" and state.kind == .Punctuation
   let opening = state
   var s = expect(state, "[")
   let quoted = member_name(s)
   if s.kind != .Word and s.diagnostics.is_empty() and quoted.cursor.text == "]" and quoted.cursor.diagnostics.is_empty() { return MemberName(expect(quoted.cursor, "]"), quoted.name) }
-  let path = collect {
-    yield s.text
-    s = name_token(s)
-    while s.diagnostics.is_empty() and s.text == "." {
-      s = expect(s, ".")
+  if s.kind == .Word and s.diagnostics.is_empty() {
+    let path = collect {
       yield s.text
       s = name_token(s)
+      while s.diagnostics.is_empty() and s.text == "." {
+        s = expect(s, ".")
+        yield s.text
+        s = name_token(s)
+      }
     }
+    if s.diagnostics.is_empty() and s.text == "]" { return MemberName(expect(s, "]"), "", path) }
   }
-  if s.diagnostics.is_empty() and s.text == "=" {
-    let rest = expression(expect(s, "="), depth: 0)
-    s = rest.cursor
-    let code = if type_literal { "TS1170" } else { "TS1169" }
-    let message = if type_literal { "A computed property name in a type literal must refer to an expression whose type is a literal type or a 'unique symbol' type." } else { "A computed property name in an interface must refer to an expression whose type is a literal type or a 'unique symbol' type." }
-    s = postpone(s, opening.start, opening.end, code, message)
-  }
-  MemberName(expect(s, "]"), "", path)
+  let parsed = expression(scanner.scan(opening), depth:)
+  let ending = expect(parsed.cursor, "]")
+  return MemberName(ending, "", []) unless ending.diagnostics.is_empty()
+  if computed_key_literal(parsed.value) or computed_key_entity(parsed.value) { return MemberName(ending, "", []) }
+  let code = if type_literal { "TS1170" } else { "TS1169" }
+  let message = if type_literal { "A computed property name in a type literal must refer to an expression whose type is a literal type or a 'unique symbol' type." } else { "A computed property name in an interface must refer to an expression whose type is a literal type or a 'unique symbol' type." }
+  MemberName(postpone(ending, opening.start, opening.end, code, message), "", [])
 }
 
 pure loose_signature(state: scanner.Cursor, depth: Int) -> LooseSignature {
@@ -814,7 +816,7 @@ pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> Par
   if accessor_ahead(s) {
     let getter = s.text == "get"
     let site = scanner.scan(s)
-    let named = member_key(site, type_literal)
+    let named = member_key(site, type_literal, depth)
     let signature = loose_signature(named.cursor, depth + 1)
     var t = signature.cursor
     let value = signature.signature
@@ -834,7 +836,7 @@ pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> Par
   var name = ""
   let name_start = s.start
   var name_end = s.end
-  let key = member_key(s, type_literal)
+  let key = member_key(s, type_literal, depth)
   path = key.path
   name = key.name
   s = key.cursor

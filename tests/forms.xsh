@@ -1511,6 +1511,18 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A computed member key that is not a literal or an entity erases while the checker reports TS1169 or TS1170 at the bracket.
+type KeyCheck = {source: Str, code: Str, check: Str}
+for row in [
+  KeyCheck(source: "interface I { [\"\" + \"\"](): void; }\n", code: "\"use strict\";", check: "TS1169"),
+  KeyCheck(source: "interface I<T> { [foo<T>()](): void; }\n", code: "\"use strict\";", check: "TS1169"),
+  KeyCheck(source: "var v: { [\"\" + \"\"](): void; };\n", code: "\"use strict\";\nvar v;", check: "TS1170"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.check, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A namespace star export with a non-string source erases while the checker reports TS1141 at the source.
 for row in [
   Form(source: "namespace Bbb { export class SomeType { } export * from Aaa; }\nexport {};\n", code: "var Bbb;\n(function (Bbb) { class SomeType { } Bbb.SomeType = SomeType; })(Bbb || (Bbb = {}));\nexport {};"),

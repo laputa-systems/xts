@@ -406,11 +406,13 @@ if let .AmbientInterface(values) = computed_fields.statements[0].kind {
     model.ComputedProperty(["N", "k"], true, .NamedType(["B"], [])),
   ]
 } else { exit 1 }
-for invalid in ["extends {}", "extends A,,B {}", "{ [k: string: number }", "{ [k.]: number }", "{ [k + a]: number }"] {
+for invalid in ["extends {}", "extends A,,B {}", "{ [k: string: number }", "{ [k.]: number }"] {
   let bad_env = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad " + invalid))
   if invalid == "extends {}" { assert bad_env.withheld[0].code == "TS1097"; continue }
-  assert bad_env.statements.is_empty() and (bad_env.diagnostics[0].category == .Unsupported or bad_env.diagnostics[0].code == "TS1005"), invalid
+  assert bad_env.statements.is_empty() and (bad_env.diagnostics[0].category == .Unsupported or bad_env.diagnostics[0].code == "TS1005" or bad_env.diagnostics[0].code == "TS1003"), invalid
 }
+let computed_initializer = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad { [k + a]: number }"))
+assert computed_initializer.diagnostics.is_empty() and computed_initializer.withheld[0].code == "TS1169"
 for invalid in ["{ x?: }", "{ [k: string]: number | }", "{ [k]: }"] {
   let bad_env = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad " + invalid))
   assert bad_env.statements.is_empty() and bad_env.diagnostics[0].code == "TS1110"
