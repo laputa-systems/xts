@@ -6935,6 +6935,9 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
     let item = model.Statement(kind: .ModuleStatement(exporting, alias.statements[0]), span: model.Span(start:, end: s.previous_end), name: binding.text, annotation: "", value: "", specifier: "")
     return ModuleParsed(cursor: s, statements: [item])
   }
+  if s.kind == .Word and s.text == "declare" and !upcoming.newline and upcoming.text == "type" and scanner.scan(upcoming).kind == .Word and scanner.scan(upcoming).newline {
+    return ModuleParsed(cursor: fail_token(scanner.scan(upcoming), "TS1142", "Line break not permitted here."), statements: [])
+  }
   let declares = s.kind == .Word and s.text == "declare" and !upcoming.newline and declaration_ahead(upcoming)
   if declares or (ambient_source(s.source.name) and declaration_ahead(s)) {
     let head = if declares { upcoming } else { s }

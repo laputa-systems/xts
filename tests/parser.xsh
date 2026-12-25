@@ -1219,6 +1219,10 @@ assert missing_equals_import.diagnostics[0].code == "TS1005" and missing_equals_
 assert missing_equals_import.diagnostics[0].span == model.Span(start: 11, end: 15)
 let import_equals_alias = parse("import Foo = bar.baz;\nexport {};\n")
 assert import_equals_alias.diagnostics.is_empty() and !import_equals_alias.statements.is_empty()
+let type_alias_line_break = parse("declare type\nT1 = null;\nexport {};\n")
+assert type_alias_line_break.statements.is_empty() and type_alias_line_break.diagnostics.len() == 1
+assert type_alias_line_break.diagnostics[0].code == "TS1142" and type_alias_line_break.diagnostics[0].message == "Line break not permitted here."
+assert type_alias_line_break.diagnostics[0].span == model.Span(start: 13, end: 15)
 let private_object_member = parse("var v = { get #foo() { return 1 } }")
 assert private_object_member.statements.is_empty() and private_object_member.diagnostics.len() == 1
 assert private_object_member.diagnostics[0].category == .Unsupported
