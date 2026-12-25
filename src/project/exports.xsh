@@ -245,6 +245,8 @@ pure exported_scope(project: Project, module: Str, name: Str, depth: Int) -> low
       return lowering.aliased(none, exported_scope(project, resolved(project, module, stmt.specifier), original, depth + 1), original, name)
     } else if let .ExportDefault(.ReadName(local)) = stmt.kind {
       return local_scope(project, file, local, name, depth) when name == "default"
+    } else if stmt.name == name and (stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_)) {
+      return local_scope(project, file, name, name, depth)
     }
   }
   for stmt in file.statements {
