@@ -8381,8 +8381,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           if empty and exporting and !erased and scanner.scan(s).text != "from" { kind = .ModuleMarker }
           if empty and kind != .ModuleMarker and bindings.is_empty() { kind = .TypeOnly(if exporting { model.NamedExport } else { model.NamedImport }) }
           if empty { name = "" }
+          var export_truncated = false
           let named: List[Specifier] = collect {
             while more and !empty and s.diagnostics.is_empty() {
+              if exporting and s.kind == .Word and s.text == "from" and scanner.scan(s).kind == .Quoted { export_truncated = true; break }
               var binding_kind = kind
               let modifier = type_modifier(s)
               if modifier {
@@ -8423,7 +8425,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           }
           bindings += named
           trailing = more and trailing_comma(s)
-          if more { s = if s.kind == .Word and s.text != "}" and s.diagnostics.is_empty() { fail_token(s, "TS1005", "',' expected.") } else { expect(s, "}") } }
+          if more { s = if s.kind == .Word and s.text != "}" and s.diagnostics.is_empty() { fail_token(s, "TS1005", if export_truncated { "'}' expected." } else { "',' expected." }) } else { expect(s, "}") } }
         }
         if !exporting {
           s.async_context = await_none
