@@ -1250,7 +1250,7 @@ pure import_type_resolution_mode(text: Str, start: Int, end: Int) -> QuotedAttri
   null
 }
 
-pure imported_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+pure imported_type(state: scanner.Cursor, depth: Int, query = false) -> ParsedType {
   let spec = expect_syntax(expect(state, "import"), "(")
   if spec.kind != .Quoted and spec.diagnostics.is_empty() {
     let argument = signature_type(spec, depth + 1)
@@ -1324,6 +1324,9 @@ pure imported_type(state: scanner.Cursor, depth: Int) -> ParsedType {
       }
       s = expect(s, ">")
     }
+  }
+  if !query and path.is_empty() and s.diagnostics.is_empty() {
+    s.import_types += [model.ImportTypeSite(specifier: spec.text.byte_slice(1, spec.text.byte_len() - 2), start: state.start)]
   }
   ParsedType(s, .ImportedType(spec.text, path, arguments))
 }
@@ -1417,7 +1420,7 @@ pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   if state.text == "typeof" {
     let operand = expect(state, "typeof")
     return type_query(operand, depth) unless operand.text == "import"
-    let parsed = imported_type(operand, depth)
+    let parsed = imported_type(operand, depth, query: true)
     if let .ImportedType(module, path, arguments) = parsed.target { return ParsedType(parsed.cursor, .TypeOfImport(module, path, arguments)) }
     return parsed
   }
@@ -8507,5 +8510,5 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     if checking { checks = [earliest] } else { diagnostics = [earliest] }
   }
   if !diagnostics.is_empty() { statements = [] }
-  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks, escaped_keywords: s.escaped_keywords, module_await: s.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:)
+  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks, escaped_keywords: s.escaped_keywords, module_await: s.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.import_types)
 }
