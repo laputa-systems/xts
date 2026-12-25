@@ -1420,6 +1420,43 @@ assert decorator_top_angle.diagnostics[0].code == "TS1146" and decorator_top_ang
 let guarded_decorator_number = parse("@d 1;\nexport {};\n")
 assert guarded_decorator_number.statements.is_empty() and guarded_decorator_number.diagnostics.len() == 1
 assert guarded_decorator_number.diagnostics[0].category == .Unsupported
+let type_param_punctuation = parse("var f: { <- };\nexport {};\n")
+assert type_param_punctuation.statements.is_empty() and type_param_punctuation.diagnostics.len() == 1
+assert type_param_punctuation.diagnostics[0].code == "TS1139" and type_param_punctuation.diagnostics[0].message == "Type parameter declaration expected."
+assert type_param_punctuation.diagnostics[0].span == model.Span(start: 10, end: 11)
+let type_param_number = parse("function f<1>() {}\nexport {};\n")
+assert type_param_number.statements.is_empty() and type_param_number.diagnostics.len() == 1
+assert type_param_number.diagnostics[0].code == "TS1139" and type_param_number.diagnostics[0].span == model.Span(start: 11, end: 12)
+let type_param_trailing = parse("type T1<T,> = 1;\nexport {};\n")
+assert type_param_trailing.diagnostics.is_empty() and !type_param_trailing.statements.is_empty()
+let type_param_eof = parse("type T<")
+assert type_param_eof.statements.is_empty() and type_param_eof.diagnostics.len() == 1
+assert type_param_eof.diagnostics[0].category == .Unsupported
+let abstract_decorator = parse("abstract @dec class C13 {}\n")
+assert abstract_decorator.statements.is_empty() and abstract_decorator.diagnostics.len() == 1
+assert abstract_decorator.diagnostics[0].code == "TS1434" and abstract_decorator.diagnostics[0].message == "Unexpected keyword or identifier."
+assert abstract_decorator.diagnostics[0].span == model.Span(start: 0, end: 8)
+let abstract_literal = parse("function g() { abstract 1; }\nexport {};\n")
+assert abstract_literal.statements.is_empty() and abstract_literal.diagnostics.len() == 1
+assert abstract_literal.diagnostics[0].code == "TS1434" and abstract_literal.diagnostics[0].span == model.Span(start: 15, end: 23)
+let abstract_assignment = parse("abstract = 1;\nexport {};\n")
+assert abstract_assignment.statements.is_empty() and abstract_assignment.diagnostics.len() == 1
+assert abstract_assignment.diagnostics[0].category == .Unsupported
+let abstract_call = parse("abstract (1);\nexport {};\n")
+assert abstract_call.diagnostics.is_empty() and !abstract_call.statements.is_empty()
+let import_reserved_name = parse("import if from './a';\nexport {};\n")
+assert import_reserved_name.statements.is_empty() and import_reserved_name.diagnostics.len() == 1
+assert import_reserved_name.diagnostics[0].code == "TS1109" and import_reserved_name.diagnostics[0].message == "Expression expected."
+assert import_reserved_name.diagnostics[0].span == model.Span(start: 7, end: 9)
+let import_split_line = parse("import\nimport { foo } from './0';\n")
+assert import_split_line.statements.is_empty() and import_split_line.diagnostics.len() == 1
+assert import_split_line.diagnostics[0].code == "TS1109" and import_split_line.diagnostics[0].span == model.Span(start: 7, end: 13)
+let import_this_name = parse("import this from './a';\n")
+assert import_this_name.statements.is_empty() and import_this_name.diagnostics.len() == 1
+assert import_this_name.diagnostics[0].category == .Unsupported
+let import_class_name = parse("import class from './a';\n")
+assert import_class_name.statements.is_empty() and import_class_name.diagnostics.len() == 1
+assert import_class_name.diagnostics[0].category == .Unsupported
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

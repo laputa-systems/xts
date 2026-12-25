@@ -16538,6 +16538,7 @@ pass	syntax	compiler/destructionAssignmentError.ts#destructionAssignmentError.ts
 pass	syntax	compiler/destructuringEmptyBinding.ts#a.ts
 pass	syntax	compiler/disallowUnerasableAssertion.ts#disallowUnerasableAssertion.ts
 pass	syntax	compiler/disallowedBlockScopedInPresenceOfParseErrors1.ts#disallowedBlockScopedInPresenceOfParseErrors1.ts
+pass	syntax	compiler/dontShowCompilerGeneratedMembers.ts#dontShowCompilerGeneratedMembers.ts
 pass	syntax	compiler/emitIncompleteDoStatement.ts#a.ts
 pass	syntax	compiler/emptyMemberAccess.ts#emptyMemberAccess.ts
 pass	syntax	compiler/enumConflictsWithGlobalIdentifier.ts#enumConflictsWithGlobalIdentifier.ts
@@ -16697,6 +16698,7 @@ pass	syntax	conformance/decorators/class/constructor/parameter/decoratorOnClassC
 pass	syntax	conformance/decorators/class/method/decoratorOnClassMethod3.ts#decoratorOnClassMethod3.ts
 pass	syntax	conformance/decorators/class/property/decoratorOnClassProperty3.ts#decoratorOnClassProperty3.ts
 pass	syntax	conformance/decorators/invalid/decoratorOnEnum2.ts#decoratorOnEnum2.ts
+pass	syntax	conformance/dynamicImport/importCallExpressionIncorrect1.ts#1.ts
 pass	syntax	conformance/enums/enumErrors.ts#enumErrors.ts
 pass	syntax	conformance/es2018/invalidTaggedTemplateEscapeSequences.ts#invalidTaggedTemplateEscapeSequences.ts
 pass	syntax	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-clause-bad-import.ts
@@ -16769,6 +16771,7 @@ pass	syntax	conformance/es7/exponentiationOperator/exponentiationOperatorInTempl
 pass	syntax	conformance/es7/exponentiationOperator/exponentiationOperatorInTemplateStringWithSyntaxError3.ts#exponentiationOperatorInTemplateStringWithSyntaxError3.ts
 pass	syntax	conformance/es7/exponentiationOperator/exponentiationOperatorSyntaxError1.ts#exponentiationOperatorSyntaxError1.ts
 pass	syntax	conformance/es7/exponentiationOperator/exponentiationOperatorSyntaxError2.ts#exponentiationOperatorSyntaxError2.ts
+pass	syntax	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file13.ts
 pass	syntax	conformance/esDecorators/esDecorators-decoratorExpression.3.ts#esDecorators-decoratorExpression.3.ts
 pass	syntax	conformance/expressions/commaOperator/commaOperatorWithoutOperand.ts#commaOperatorWithoutOperand.ts
 pass	syntax	conformance/expressions/literals/literals.ts#literals.ts
@@ -17500,7 +17503,6 @@ unsupported	syntax	compiler/conflictMarkerTrivia4.ts#conflictMarkerTrivia4.ts
 unsupported	syntax	compiler/decoratorMissingClassExpression.ts#assignment.ts
 unsupported	syntax	compiler/decoratorMissingClassExpression.ts#forAwait.ts
 unsupported	syntax	compiler/destructuringControlFlowNoCrash.ts#destructuringControlFlowNoCrash.ts
-unsupported	syntax	compiler/dontShowCompilerGeneratedMembers.ts#dontShowCompilerGeneratedMembers.ts
 unsupported	syntax	compiler/es6ImportNamedImportIdentifiersParsing.ts#es6ImportNamedImportIdentifiersParsing.ts
 unsupported	syntax	compiler/es6ImportParseErrors.ts#es6ImportParseErrors.ts
 unsupported	syntax	compiler/expressionWithJSDocTypeArguments.ts#expressionWithJSDocTypeArguments.ts
@@ -17539,13 +17541,11 @@ unsupported	syntax	conformance/decorators/invalid/decoratorOnArrowFunction.ts#de
 unsupported	syntax	conformance/decorators/invalid/decoratorOnAwait.ts#decoratorOnAwait.ts
 unsupported	syntax	conformance/decorators/invalid/decoratorOnFunctionExpression.ts#decoratorOnFunctionExpression.ts
 unsupported	syntax	conformance/decorators/invalid/decoratorOnUsing.ts#decoratorOnUsing.ts
-unsupported	syntax	conformance/dynamicImport/importCallExpressionIncorrect1.ts#1.ts
 unsupported	syntax	conformance/dynamicImport/importCallExpressionIncorrect2.ts#1.ts
 unsupported	syntax	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-clause-type-as-as.ts
 unsupported	syntax	conformance/es6/templates/templateStringInModuleName.ts#templateStringInModuleName.ts
 unsupported	syntax	conformance/es6/templates/templateStringInModuleNameES6.ts#templateStringInModuleNameES6.ts
 unsupported	syntax	conformance/es7/exponentiationOperator/compoundExponentiationAssignmentLHSIsValue.ts#compoundExponentiationAssignmentLHSIsValue.ts
-unsupported	syntax	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file13.ts
 unsupported	syntax	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file14.ts
 unsupported	syntax	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file15.ts
 unsupported	syntax	conformance/expressions/assignmentOperator/assignmentLHSIsValue.ts#assignmentLHSIsValue.ts
