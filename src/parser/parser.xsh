@@ -218,8 +218,12 @@ pure name_token(state: scanner.Cursor) -> scanner.Cursor {
 }
 
 pure string_export_name(state: scanner.Cursor) -> scanner.Cursor {
-  return module_export_name(state) unless state.kind == .Quoted and state.diagnostics.is_empty()
-  return reject(state, false) when "\\" in state.text or state.text.byte_slice(1, state.text.byte_len() - 2) == "default"
+  return state unless state.diagnostics.is_empty()
+  if state.kind == .Quoted {
+    return reject(state, false) when "\\" in state.text or state.text.byte_slice(1, state.text.byte_len() - 2) == "default"
+    return scanner.scan(state)
+  }
+  return fail_token(state, "TS1003", "Identifier expected.") when state.kind != .Word
   scanner.scan(state)
 }
 
@@ -3511,6 +3515,13 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         level += 1
         continue
       }
+      if s.newline and s.kind == .Word {
+        let following = scanner.scan(s)
+        if following.kind == .Word and !following.newline {
+          s = fail_span(s, dot.end, dot.end, "TS1003", "Identifier expected.")
+          break
+        }
+      }
       if s.kind != .Word {
         s = if s.kind == .End or s.text in [")", "]", "}", ",", ";"] { fail_token(s, "TS1003", "Identifier expected.") } else { reject(s, false) }
         break
@@ -5268,11 +5279,16 @@ pure entity_import(state: scanner.Cursor, exported: Bool) -> Block {
   var s = name_token(binding)
   if !exported { s = bind_name(s, binding) }
   s = expect(s, "=")
-  return Block(reject(s, false), []) when s.kind != .Word or (s.text == "require" and scanner.scan(s).text == "(")
+  return Block(fail_token(s, "TS1003", "Identifier expected."), []) when s.kind not in [scanner.Word, scanner.End]
+  return Block(reject(s, false), []) when s.text == "require" and scanner.scan(s).text == "("
   var path = [s.text]
   s = name_token(s)
   while s.text == "." and s.diagnostics.is_empty() {
     s = expect(s, ".")
+    if s.kind != .Word {
+      s = fail_token(s, "TS1003", "Identifier expected.")
+      break
+    }
     path += [s.text]
     s = module_export_name(s)
   }

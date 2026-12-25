@@ -1122,6 +1122,18 @@ let unclosed_object = parse("var v = { a")
 assert unclosed_object.statements.is_empty() and unclosed_object.diagnostics.len() == 1
 assert unclosed_object.diagnostics[0].code == "TS1005" and unclosed_object.diagnostics[0].message == "'}' expected."
 assert unclosed_object.diagnostics[0].span == model.Span(start: 11, end: 11)
+let dot_line_break = parse("B.\nnamespace B {}")
+assert dot_line_break.statements.is_empty() and dot_line_break.diagnostics.len() == 1
+assert dot_line_break.diagnostics[0].code == "TS1003" and dot_line_break.diagnostics[0].message == "Identifier expected."
+assert dot_line_break.diagnostics[0].span == model.Span(start: 2, end: 2)
+let dot_line_break_asi = parse("B.\nfoo\nbar")
+assert dot_line_break_asi.diagnostics.is_empty() and dot_line_break_asi.statements.len() == 2
+let export_bigint_name = parse("export { 0n as foo };")
+assert export_bigint_name.statements.is_empty() and export_bigint_name.diagnostics.len() == 1
+assert export_bigint_name.diagnostics[0].code == "TS1003" and export_bigint_name.diagnostics[0].span.start == 9
+let entity_import_trailing_dot = parse("import a = b.")
+assert entity_import_trailing_dot.statements.is_empty() and entity_import_trailing_dot.diagnostics.len() == 1
+assert entity_import_trailing_dot.diagnostics[0].code == "TS1003" and entity_import_trailing_dot.diagnostics[0].span.start == 13
 let private_object_member = parse("var v = { get #foo() { return 1 } }")
 assert private_object_member.statements.is_empty() and private_object_member.diagnostics.len() == 1
 assert private_object_member.diagnostics[0].category == .Unsupported

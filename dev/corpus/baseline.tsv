@@ -294,8 +294,6 @@ incorrect	syntax	compiler/conflictMarkerDiff3Trivia1.ts#conflictMarkerDiff3Trivi
 incorrect	syntax	compiler/conflictMarkerTrivia1.ts#conflictMarkerTrivia1.ts
 incorrect	syntax	compiler/defaultKeywordWithoutExport2.ts#defaultKeywordWithoutExport2.ts
 incorrect	syntax	compiler/dottedModuleName.ts#dottedModuleName.ts
-incorrect	syntax	compiler/enumConflictsWithGlobalIdentifier.ts#enumConflictsWithGlobalIdentifier.ts
-incorrect	syntax	compiler/enumMemberResolution.ts#enumMemberResolution.ts
 incorrect	syntax	compiler/es5-oldStyleOctalLiteralInEnums.ts#es5-oldStyleOctalLiteralInEnums.ts
 incorrect	syntax	compiler/fatarrowfunctionsOptionalArgsErrors2.ts#fatarrowfunctionsOptionalArgsErrors2.ts
 incorrect	syntax	compiler/genericCallWithoutArgs.ts#genericCallWithoutArgs.ts
@@ -13746,6 +13744,10 @@ pass	jsx	conformance/node/nodeModulesCJSResolvingToESM2_cjsPackageJson.ts#tsxExt
 pass	jsx	conformance/node/nodeModulesCJSResolvingToESM3_modulePackageJson.ts#tsxExtension.tsx
 pass	jsx	conformance/node/nodeModulesCJSResolvingToESM4_noPackageJson.ts#tsxExtension.tsx
 pass	jsx	conformance/typings/typingsLookup4.ts#node_modules/@types/mquery/mquery/index.tsx
+pass	syntax	compiler/aliasErrors.ts#aliasErrors.ts
+pass	syntax	compiler/bigintArbirtraryIdentifier.ts#badExport.ts
+pass	syntax	compiler/bigintArbirtraryIdentifier.ts#badExport2.ts
+pass	syntax	compiler/bigintArbirtraryIdentifier.ts#badImport.ts
 pass	syntax	compiler/callExpressionWithMissingTypeArgument1.ts#callExpressionWithMissingTypeArgument1.ts
 pass	syntax	compiler/classFieldsBrokenConstructorEmitNoCrash1.ts#classFieldsBrokenConstructorEmitNoCrash1.ts
 pass	syntax	compiler/commonJsExportTypeDeclarationError.ts#types2.ts
@@ -13755,8 +13757,13 @@ pass	syntax	compiler/corrupted.ts#corrupted.ts
 pass	syntax	compiler/declarationEmitPrivateMethodSignatures.ts#a.ts
 pass	syntax	compiler/destructuringEmptyBinding.ts#a.ts
 pass	syntax	compiler/disallowUnerasableAssertion.ts#disallowUnerasableAssertion.ts
+pass	syntax	compiler/enumConflictsWithGlobalIdentifier.ts#enumConflictsWithGlobalIdentifier.ts
+pass	syntax	compiler/enumMemberResolution.ts#enumMemberResolution.ts
+pass	syntax	compiler/errorForUsingPropertyOfTypeAsType01.ts#errorForUsingPropertyOfTypeAsType01.ts
 pass	syntax	compiler/errorRecoveryInClassDeclaration.ts#errorRecoveryInClassDeclaration.ts
+pass	syntax	compiler/errorRecoveryWithDotFollowedByNamespaceKeyword.ts#errorRecoveryWithDotFollowedByNamespaceKeyword.ts
 pass	syntax	compiler/es6ClassTest9.ts#es6ClassTest9.ts
+pass	syntax	compiler/es6ImportNamedImportParsingError.ts#es6ImportNamedImportParsingError_1.ts
 pass	syntax	compiler/exponentiationWithErasedUnaryExpression.ts#invalid.ts
 pass	syntax	compiler/exportInFunction.ts#exportInFunction.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#base.d.ts
@@ -17320,7 +17327,6 @@ unsupported	jsx	conformance/types/contextualTypes/jsxAttributes/contextuallyType
 unsupported	jsx	conformance/types/contextualTypes/jsxAttributes/contextuallyTypedStringLiteralsInJsxAttributes02.tsx#file.tsx
 unsupported	jsx	conformance/types/typeRelationships/typeInference/intraExpressionInferencesJsx.tsx#intraExpressionInferencesJsx.tsx
 unsupported	syntax	compiler/TransportStream.ts#TransportStream.ts
-unsupported	syntax	compiler/aliasErrors.ts#aliasErrors.ts
 unsupported	syntax	compiler/ambiguousGenericAssertion1.ts#ambiguousGenericAssertion1.ts
 unsupported	syntax	compiler/anonymousModules.ts#anonymousModules.ts
 unsupported	syntax	compiler/arrowFunctionMissingCurlyWithSemicolon.ts#arrowFunctionMissingCurlyWithSemicolon.ts
@@ -17330,9 +17336,6 @@ unsupported	syntax	compiler/autoLift2.ts#autoLift2.ts
 unsupported	syntax	compiler/badArrayIndex.ts#badArrayIndex.ts
 unsupported	syntax	compiler/badArraySyntax.ts#badArraySyntax.ts
 unsupported	syntax	compiler/bases.ts#bases.ts
-unsupported	syntax	compiler/bigintArbirtraryIdentifier.ts#badExport.ts
-unsupported	syntax	compiler/bigintArbirtraryIdentifier.ts#badExport2.ts
-unsupported	syntax	compiler/bigintArbirtraryIdentifier.ts#badImport.ts
 unsupported	syntax	compiler/bigintArbirtraryIdentifier.ts#badImport2.ts
 unsupported	syntax	compiler/bigintPropertyName.ts#g.ts
 unsupported	syntax	compiler/cannotInvokeNewOnErrorExpression.ts#cannotInvokeNewOnErrorExpression.ts
@@ -17358,10 +17361,7 @@ unsupported	syntax	compiler/emitIncompleteDoStatement.ts#a.ts
 unsupported	syntax	compiler/emptyMemberAccess.ts#emptyMemberAccess.ts
 unsupported	syntax	compiler/enumWithParenthesizedInitializer1.ts#enumWithParenthesizedInitializer1.ts
 unsupported	syntax	compiler/erasableSyntaxOnly2.ts#index.ts
-unsupported	syntax	compiler/errorForUsingPropertyOfTypeAsType01.ts#errorForUsingPropertyOfTypeAsType01.ts
-unsupported	syntax	compiler/errorRecoveryWithDotFollowedByNamespaceKeyword.ts#errorRecoveryWithDotFollowedByNamespaceKeyword.ts
 unsupported	syntax	compiler/es6ImportNamedImportIdentifiersParsing.ts#es6ImportNamedImportIdentifiersParsing.ts
-unsupported	syntax	compiler/es6ImportNamedImportParsingError.ts#es6ImportNamedImportParsingError_1.ts
 unsupported	syntax	compiler/es6ImportParseErrors.ts#es6ImportParseErrors.ts
 unsupported	syntax	compiler/expressionWithJSDocTypeArguments.ts#expressionWithJSDocTypeArguments.ts
 unsupported	syntax	compiler/extension.ts#extension.ts
