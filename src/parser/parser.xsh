@@ -6708,6 +6708,132 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
   ModuleParsed(cursor: s, statements: [item])
 }
 
+type ReferencePath = {value: Str, start: Int, end: Int}
+
+pure pragma_name(text: Str, pos: Int) -> Str {
+  var at = pos
+  while at < text.byte_len() {
+    let b = text.byte_at(at) ?? -1
+    if (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 45 { at += 1; continue }
+    break
+  }
+  text.byte_slice(pos, at - pos).lower()
+}
+
+pure blank_end(text: Str, pos: Int) -> Int {
+  var at = pos
+  while at < text.byte_len() {
+    let b = text.byte_at(at) ?? -1
+    if b == 32 or b == 9 { at += 1; continue }
+    break
+  }
+  at
+}
+
+type QuotedArgument = {value: Str, end: Int}
+
+pure quoted_argument(text: Str, pos: Int) -> QuotedArgument? {
+  let quote = text.byte_at(pos) ?? -1
+  return null unless quote == 34 or quote == 39
+  let mark = if quote == 34 { "\"" } else { "'" }
+  let close = text.find(mark, pos + 1) ?? -1
+  return null when close < 0
+  QuotedArgument(text.byte_slice(pos + 1, close - pos - 1), close + 1)
+}
+
+pure reference_path(comment: Str) -> ReferencePath? {
+  return null unless comment.byte_at(0) == 47 and comment.byte_at(1) == 47 and comment.byte_at(2) == 47
+  var pos = blank_end(comment, 3)
+  return null unless (comment.byte_at(pos) ?? -1) == 60
+  return null unless pragma_name(comment, pos + 1) == "reference"
+  pos += 10
+  var values: Map[Str] = {}
+  var path: ReferencePath? = null
+  while pos <= comment.byte_len() {
+    pos = blank_end(comment, pos)
+    break when (comment.byte_at(pos) ?? -1) == 47 and (comment.byte_at(pos + 1) ?? -1) == 62
+    let name = pragma_name(comment, pos)
+    break when name == ""
+    pos = blank_end(comment, pos + name.byte_len())
+    break unless (comment.byte_at(pos) ?? -1) == 61
+    pos = blank_end(comment, pos + 1)
+    guard let argument = quoted_argument(comment, pos) else { break }
+    values[name] = argument.value
+    if name == "path" { path = ReferencePath(value: argument.value, start: pos + 1, end: argument.end - 1) }
+    pos = argument.end
+  }
+  return null when (values.get("no-default-lib") ?? "") == "true"
+  return null when "types" in values or "lib" in values
+  path
+}
+
+pure resolved_reference(base: List[Str], path: Str) -> Str {
+  var parts = [@base]
+  for piece in path.replace("\\", with: "/").split("/") {
+    continue when piece == "" or piece == "."
+    if piece == ".." {
+      return "" when parts.is_empty()
+      let last = parts.len() - 1
+      parts = parts[..last]
+      continue
+    }
+    parts += [piece]
+  }
+  parts.join("/")
+}
+
+pure self_reference(path: ReferencePath, base: List[Str], source: Str) -> Bool {
+  let target = resolved_reference(base, path.value)
+  return false when target == "" or target.starts_with("/")
+  return true when target == source
+  let tail = path.value.split("/")
+  let name = if tail.is_empty() { "" } else { tail[-1] }
+  return false when "." in name
+  for extension in [".ts", ".tsx", ".mts", ".cts", ".d.ts"] {
+    return true when target + extension == source
+  }
+  false
+}
+
+pure self_references(state: scanner.Cursor) -> scanner.Cursor {
+  let source = state.source
+  let text = source.text
+  return state when model.declaration_file(source.name)
+  let parts = source.name.split("/")
+  let last = parts.len() - 1
+  let base = if last == 0 { [] } else { parts[..last] }
+  var pos = 0
+  var s = state
+  if (text.byte_at(0) ?? -1) == 35 and (text.byte_at(1) ?? -1) == 33 {
+    while pos < text.byte_len() and (text.byte_at(pos) ?? -1) not in [10, 13] { pos += 1 }
+  }
+  while pos < text.byte_len() {
+    let b = text.byte_at(pos) ?? -1
+    if b == 32 or (b >= 9 and b <= 13) { pos += 1; continue }
+    if b == 239 and (text.byte_at(pos + 1) ?? -1) == 187 and (text.byte_at(pos + 2) ?? -1) == 191 { pos += 3; continue }
+    break unless b == 47
+    let next = text.byte_at(pos + 1) ?? -1
+    if next == 47 {
+      let start = pos
+      while pos < text.byte_len() and (text.byte_at(pos) ?? -1) not in [10, 13] { pos += 1 }
+      let comment = text.byte_slice(start, pos - start)
+      if let found = reference_path(comment) {
+        if self_reference(found, base, source.name) {
+          s = postpone(s, start + found.start, start + found.end, "TS1006", "A file cannot have a reference to itself.")
+        }
+      }
+      continue
+    }
+    if next == 42 {
+      let close = text.find("*/", pos + 2) ?? -1
+      pos = if close < 0 { text.byte_len() } else { close + 2 }
+      continue
+    }
+    break
+  }
+  s
+}
+
 ## Parse complete statements atomically. Imports share their statement span. Whether await is a keyword at the top level depends on the file being a module, so a file that turns out to be a script is parsed again as one.
 export pure parse(source: model.Source, checking = false) -> model.Parsed {
   let assumed = parse_as(source, false, checking)
@@ -6727,7 +6853,7 @@ pure external_module(source: model.Source, statements: List[model.Statement]) ->
 
 pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Parsed {
   var statements: List[model.Statement] = []
-  var s = scanner.first(source)
+  var s = self_references(scanner.first(source))
   s.script = script
   var general_at = -1
   var fallback: List[model.Diagnostic] = []
