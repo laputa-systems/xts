@@ -286,6 +286,11 @@ for row in [
   Form(source: "export { a as 'x y', b };\nexport {};\n", code: "export { a as 'x y', b };"),
   Form(source: "export { undefined };\n", code: "export { undefined };"),
   Form(source: "export { X };\n", code: "export { X };"),
+  Form(source: "export const r = /[a]/v;\nexport {};\n", code: "export const r = /[a]/v;"),
+  Form(source: "export const r = /[[a]--[b]]/v;\nexport {};\n", code: "export const r = /[[a]--[b]]/v;"),
+  Form(source: "export const r = /[\\q{ab}]/v;\nexport {};\n", code: "export const r = /[\\q{ab}]/v;"),
+  Form(source: "export const r = /(?<\\u0061>a)/;\nexport {};\n", code: "export const r = /(?<\\u0061>a)/;"),
+  Form(source: "export const r = /[?&]/v;\nexport {};\n", code: "export const r = /[?&]/v;"),
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
@@ -970,6 +975,9 @@ for row in [
   Refusal(source: "switch (a) { case 1: using z = f(); }\nexport {};\n", code: "TS1547", start: 21),
   Refusal(source: "const f = <T>(...x?: T[]) => x;\nexport {};\n", code: "TS1047", start: 18),
   Refusal(source: "const o = { a? };\nexport {};\n", code: "TS1162", start: 13),
+  Refusal(source: "export const r = /[😀-😁]/;\nexport {};\n", code: "TS1517", start: 19),
+  Refusal(source: "export const r = /[^\\q{xy}b]/v;\nexport {};\n", code: "TS1518", start: 20),
+  Refusal(source: "export const r = /(?<\\u0030>a)/;\nexport {};\n", code: "TS1514", start: 21),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
