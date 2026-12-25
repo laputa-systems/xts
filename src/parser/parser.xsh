@@ -6925,9 +6925,18 @@ pure space_name(state: scanner.Cursor) -> scanner.Cursor {
   postpone(next, next.start, next.end, "TS1540", "A 'namespace' declaration should not be declared using the 'module' keyword. Please use the 'namespace' keyword instead.")
 }
 
+pure prefixed_block(prefix: Str, block: Block) -> Block {
+  return block when prefix == ""
+  let kept = [item for item in block.statements if item is .Declaration(_, _) or item is .LocalFunction(_) or item is .LocalClass(_, _) or item is .EnumDeclaration(_, _, _) or item is .NamespaceDeclaration(_, _, _)]
+  Block(block.cursor, [.Prefixed(prefix, item) for item in kept], bare: block.bare, multiline: block.multiline)
+}
+
 pure namespace_member(state: scanner.Cursor, depth: Int, exported: Bool) -> Block {
-  if let after = module_element_modifier(state) { return namespace_member(after, depth, exported) }
-  if let after = async_declaration_modifier(state) { return namespace_member(after, depth, exported) }
+  if let after = module_element_modifier(state) {
+    let prefix = if state.text == "static" { "static" } else { "" }
+    return prefixed_block(prefix, namespace_member(after, depth, exported))
+  }
+  if let after = async_declaration_modifier(state) { return prefixed_block("async", namespace_member(after, depth, exported)) }
   let next = scanner.scan(state)
   if state.kind == .Word and state.text == "export" and exported {
     let marked = scanner.scan(postpone(state, state.start, state.end, "TS1030", "'export' modifier already seen."))
@@ -7771,6 +7780,19 @@ pure resolve_named_key_deferred(state: scanner.Cursor) -> scanner.Cursor {
   s
 }
 
+pure prefixed(prefix: Str, stmt: model.Statement) -> model.Statement {
+  return stmt when prefix == ""
+  var next = stmt
+  if let .ModuleStatement(exported, inner) = stmt.kind {
+    next.kind = .ModuleStatement(exported, .Prefixed(prefix, inner))
+  } else if let .ClassDeclared(declaration) = stmt.kind {
+    var changed = declaration
+    changed.modifiers = [prefix]
+    next.kind = .ClassDeclared(changed)
+  }
+  next
+}
+
 ## Parse complete statements atomically. Imports share their statement span. Whether await is a keyword at the top level depends on the file being a module, so a file that turns out to be a script is parsed again as one.
 export pure parse(source: model.Source, checking = false, known: Map[model.Folded] = {}) -> model.Parsed {
   let assumed = parse_as(source, false, checking, known)
@@ -7798,20 +7820,32 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   s.script = script
   var general_at = -1
   var fallback: List[model.Diagnostic] = []
+  var pending = ""
   while true {
     var origin = s
     while s.kind != .End and s.diagnostics.is_empty() {
       origin = s
-      if let after = module_element_modifier(s) { s = after; continue }
-      if let after = async_declaration_modifier(s) { s = after; continue }
+      if let after = module_element_modifier(s) {
+        pending = if s.text == "static" { "static" } else { "" }
+        s = after
+        continue
+      }
+      if let after = async_declaration_modifier(s) {
+        pending = "async"
+        s = after
+        continue
+      }
       let start = s.start
       let declaring = if s.text == "export" { scanner.scan(s) } else { s }
       if start == general_at or (declaring.text in ["const", "let", "function"] and declared_name(declaring) == "await") {
         let general = module_statement(s)
         s = general.cursor
         break unless s.diagnostics.is_empty()
-        statements += general.statements
-        for item in general.statements { s = remember_values(s, item) }
+        for item in general.statements {
+          statements += [prefixed(pending, item)]
+          s = remember_values(s, item)
+        }
+        pending = ""
         continue
       }
       var kind = model.Identity
@@ -8544,7 +8578,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       if ! implicit { s = expect(s, terminator) }
       break unless s.diagnostics.is_empty()
       if bindings.is_empty() {
-        let made = model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:, phase:, exported: export_modifier)
+        let made = prefixed(pending, model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:, phase:, exported: export_modifier))
+        pending = ""
         statements += [made]
         s = remember_values(s, made)
       } else {
@@ -8554,6 +8589,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           statements += [made]
           s = remember_values(s, made)
         }
+        pending = ""
       }
       if declared_ambient { s.ambient_depth -= 1 }
     }
