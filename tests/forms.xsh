@@ -373,6 +373,17 @@ for row in [
   Rejection(source: "class A { [super.x]() {} }\nexport {};\n", code: "TS2466", start: 11),
   Rejection(source: "var o = { [super.x]: 1 };\nexport {};\n", code: "TS2466", start: 11),
   Rejection(source: "class B {}\nclass A extends B { constructor() { super(); () => { var obj = { [super()]() {} }; } } }\nexport {};\n", code: "TS2466", start: 77),
+  Rejection(source: "export as namespace R;\nexport {};\n", code: "TS1315", start: 0),
+  Rejection(source: "export as namespace R;\n", code: "TS1314", start: 0),
+  Rejection(source: "export as namespace default;\n", code: "TS1359", start: 20),
+  Rejection(source: "export as namespace \"R\";\n", code: "TS1003", start: 20),
+  Rejection(source: "export as namespace;\n", code: "TS1003", start: 19),
+  Rejection(source: "export as namespace R export {};\n", code: "TS1005", start: 22),
+  Rejection(source: "namespace N { export as namespace R; }\n", code: "TS1316", start: 14),
+  Rejection(source: "declare export as namespace R;\nexport {};\n", code: "TS1184", start: 0),
+  Rejection(source: "@dec export as namespace R;\n", code: "TS1184", start: 0),
+  Rejection(source: "export as namespace await;\nexport {};\n", code: "TS1315", start: 0),
+  Rejection(source: "export as namespace let;\nexport {};\n", code: "TS1315", start: 0),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -1072,6 +1083,16 @@ for row in [
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
   assert parsed.diagnostics[0].code == row.code and parsed.diagnostics[0].span.start == row.start, row.source
+}
+
+## A global namespace export parses in a declaration file and erases from emit.
+for row in [
+  Form(source: "export as namespace R;\n", code: ""),
+  Form(source: "export as namespace R;\nexport {};\n", code: ""),
+] {
+  let declared = parser.parse(model.Source(id: model.FileId(0), name: "forms.d.ts", text: row.source))
+  assert declared.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(declared, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
 print "form tests passed"

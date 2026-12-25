@@ -742,7 +742,7 @@ pure module_statement(stmt: model.Statement, scope: Scope, text: Str) -> model.S
     next.kind = .Implementation(changed)
   } else if let folded = folded_constant(stmt, scope) {
     next = folded
-  } else if !(model.ambient_declaration(stmt.kind) or stmt.kind is .TypeAlias(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .TypeOnly(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .GenericInterface(_)) or stmt.kind is .ImportEquals(_) {
+  } else if !(model.ambient_declaration(stmt.kind) or stmt.kind is .TypeAlias(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .TypeOnly(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .GenericInterface(_) or stmt.kind == .NamespaceExport) or stmt.kind is .ImportEquals(_) {
     let written = text.byte_slice(stmt.span.start, stmt.span.end - stmt.span.start)
     return null when [path for path in scope.inlined if path + "." in written or path + "[" in written] != []
   }
