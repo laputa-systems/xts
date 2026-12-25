@@ -1038,8 +1038,7 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
     return Err(Unsupported) when [stmt for stmt in real if !(stmt.kind is .Import(_))] != []
     return Ok("")
   }
-  let live = [stmt for stmt in real if (!uses.complete or stmt.name in uses.names) and (imports.get(stmt.name) ?? true)]
-  return Err(Unsupported) when [stmt for stmt in live if stmt.name in locals] != []
+  let live = [stmt for stmt in real if (!uses.complete or stmt.name in uses.names) and (imports.get(stmt.name) ?? true) and stmt.name not in locals]
   let names = [binding_text(stmt) for stmt in live if stmt.kind is .Import(_)]
   let namespaces = [stmt.name for stmt in live if stmt.kind == .NamespaceImport]
   let parts = collect {
