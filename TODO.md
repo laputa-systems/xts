@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 25
+Next: 26
 
 ### XTS-7 · P3 · An exported function whose body starts with an assignment is rejected unless it is a setter
 
@@ -27,6 +27,16 @@ Next: 25
 - **Recommendation:** Hold until the bulk checker is admitted: then check the derived project and require the 0 and 10 diagnostics above, and add the option name table from tsc's declarations for TS5023 and TS5025. Rename bindings in the linker when a library needs a module that shares a name with the entry or reads a `let` export under another name, and link the repomod dashboard scripts.
 - **Fix with:** none
 - **Effort:** L
+
+### XTS-25 · P3 · No version output to name the installed build
+
+- **Area:** Owned-tool CLI
+- **Where:** `src/xts.xsh`; the `xts` gap in Stuff `fleet/policy/owned-tools.toml`; https://github.com/joshuarli/usr/blob/728d4a2b/dotfiles/base/.agents/standards/design-cli.md#owned-tools
+- **Problem:** `xts` has no `--version`, and its help has no maintainer footer, so nothing on the command line says which build is installed.
+- **Recommendation:** End the help with the maintainer footer. Print the name, the version and the source revision embedded at build time for `--version`, and end it with the maintainer footer once when stdout is a terminal. Keep the redirected output one plain line. Test both on a PTY and redirected.
+- **Acceptance:** A PTY test and a redirected test cover the version output, and the next release prints it.
+- **Fix with:** none
+- **Effort:** S
 
 ### XTS-20 · P4 · Small sources that tsc 7.1.2 decides and XTS does not
 
