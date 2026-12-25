@@ -1335,6 +1335,16 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A require import inside a namespace body erases while the checker reports TS1147.
+for row in [
+  Form(source: "namespace m { import x = require(\"m\"); }\nexport {};\n", code: "export {};"),
+  Form(source: "namespace m { import x = require(\"m\"); var a = x.b; }\nexport {};\n", code: "var m;\n(function (m) { var a = x.b; })(m || (m = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1147", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A global namespace export parses in a declaration file and erases from emit.
 for row in [
   Form(source: "export as namespace R;\n", code: ""),

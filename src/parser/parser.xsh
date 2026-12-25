@@ -6252,14 +6252,20 @@ pure namespace_ahead(state: scanner.Cursor) -> Bool {
   (name.kind == .Word and !name.newline) or (name.text == "{" and !name.newline)
 }
 
-pure entity_import(state: scanner.Cursor, exported: Bool) -> Block {
+pure entity_import(state: scanner.Cursor, exported: Bool, in_namespace = false) -> Block {
   let binding = expect(state, "import")
   let name = binding.text
   var s = name_token(binding)
   if !exported { s = bind_name(s, binding) }
   s = expect(s, "=")
   return Block(fail_token(s, "TS1003", "Identifier expected."), []) when s.kind not in [scanner.Word, scanner.End]
-  return Block(reject(s, false), []) when s.text == "require" and scanner.scan(s).text == "("
+  if s.text == "require" and scanner.scan(s).text == "(" {
+    guard in_namespace else { return Block(reject(s, false), []) }
+    let module = expect(expect(s, "require"), "(")
+    return Block(reject(module, false), []) when module.kind != .Quoted
+    let closed = declaration_end(expect(scanner.scan(module), ")"))
+    return Block(postpone(closed, module.start, module.end, "TS1147", "Import declarations in a namespace cannot reference a module."), [.Erased([], .Named)])
+  }
   var path = [s.text]
   s = name_token(s)
   while s.text == "." and s.diagnostics.is_empty() {
@@ -6291,7 +6297,7 @@ pure namespace_member(state: scanner.Cursor, depth: Int, exported: Bool) -> Bloc
     }
     return Block(s, nested.statements)
   }
-  if state.kind == .Word and state.text == "import" and next.kind == .Word and scanner.scan(next).text == "=" { return entity_import(state, exported) }
+  if state.kind == .Word and state.text == "import" and next.kind == .Word and scanner.scan(next).text == "=" { return entity_import(state, exported, in_namespace: true) }
   if state.kind == .Word and state.text == "declare" and next.kind == .Word and !next.newline {
     return ambient_declaration(next, depth + 1) when declaration_ahead(next)
   }
