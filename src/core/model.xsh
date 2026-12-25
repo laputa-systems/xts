@@ -274,7 +274,7 @@ export type Layout = {multiline: Bool, trailing: Bool}
 export type Folded = {number: Int?, text: Str?, beyond: Bool = false}
 
 ## An enum member keeps its constant value. An initializer that is not a constant by itself is kept instead, and a member after one has neither. Textual marks an initializer written as a string, whose member has no reverse mapping.
-export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?, textual: Bool = false}
+export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?, textual: Bool = false, computed: ValueExpression? = null}
 
 ## What an erased declaration declared: variables, a namespace, a function, or a named class or enum.
 export enum Erasure { Variables, Space, Named, Function }
@@ -287,7 +287,7 @@ export enum FunctionStatement {
   IfElse(ValueExpression, Suite, Suite), ReturnVoid,
   Declaration(VariableKind, List[Declarator]), LocalFunction(FunctionValue), LocalClass(Str, ClassImplementation),
   Try(Suite, CatchClause?, Suite?),
-  While(ValueExpression, Suite), DoWhile(Suite, ValueExpression),
+  While(ValueExpression, Suite), DoWhile(Suite, ValueExpression), With(ValueExpression, Suite),
   ForLoop(ForInit?, ValueExpression?, ValueExpression?, Suite),
   ForEach(ForEachKind, ForEachTarget, ValueExpression, Suite),
   Switch(ValueExpression, List[FunctionStatement]), Case(ValueExpression), DefaultCase, NestedBlock(Suite),
@@ -461,6 +461,8 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
       } else if let .While(_, body) = statement {
         yield @hoisted_vars(body.statements)
       } else if let .DoWhile(body, _) = statement {
+        yield @hoisted_vars(body.statements)
+      } else if let .With(_, body) = statement {
         yield @hoisted_vars(body.statements)
       } else if let .ForLoop(init, _, _, body) = statement {
         if let clause = init {

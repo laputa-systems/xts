@@ -287,6 +287,9 @@ pure function_references(statements: List[model.Statement], linked: Bool, jsx: J
     } else if let .ExportProcedure(procedure) = stmt.kind {
       found = true
       for ref in procedure_names(procedure, []) { references = references.add(ref) }
+    } else if stmt.kind == .ExportEquals {
+      found = true
+      if stmt.name != "" { references = references.add(stmt.name.split(".")[0]) }
     } else if let .ExportConstruction(path, _) = stmt.kind {
       guard let root = path.get(0) else { return Err(Unsupported) }
       references = references.add(root)
@@ -891,6 +894,10 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       code += "while (" + expression_code(condition)? + ") " + block_code(contents)? + " "
       continue
     }
+    if let .With(condition, contents) = statement {
+      code += "with (" + expression_code(condition)? + ") " + block_code(contents)? + " "
+      continue
+    }
     if let .DoWhile(contents, condition) = statement {
       code += "do " + block_code(contents)? + " while (" + expression_code(condition)? + "); "
       continue
@@ -1372,6 +1379,8 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     continue when stmt.kind is .Ambient(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind is .AmbientTyped(_, _, _) or (stmt.kind is .AmbientNamespace(_) and !model.declaration_file(file.source.name))
     continue when stmt.kind is .TypeAlias(_) and !model.declaration_file(file.source.name)
     continue when stmt.kind == .NamespaceExport
+    return Err(Unsupported) when stmt.kind == .ExportEquals and model.declaration_file(file.source.name)
+    continue when stmt.kind == .ExportEquals
     let {name, value, specifier: spec, ..} = stmt
     var code = ""
     if clause_kind(stmt.kind) {

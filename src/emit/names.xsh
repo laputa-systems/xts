@@ -231,6 +231,9 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
       } else if let .While(condition, contents) = statement {
         yield @expression_names(condition)
         yield @block_names(contents.statements)
+      } else if let .With(condition, contents) = statement {
+        yield @expression_names(condition)
+        yield @block_names(contents.statements)
       } else if let .DoWhile(contents, condition) = statement {
         yield @block_names(contents.statements)
         yield @expression_names(condition)
