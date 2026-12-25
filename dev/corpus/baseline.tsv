@@ -4823,6 +4823,7 @@ pass	emit	compiler/import_unneeded-require-when-referenecing-aliased-type-throug
 pass	emit	compiler/import_var-referencing-an-imported-module-alias.ts#host.ts
 pass	emit	compiler/importedAliasedConditionalTypeInstantiation.ts#index.ts
 pass	emit	compiler/importedAliasesInTypePositions.ts#file1.ts
+pass	emit	compiler/importedEnumMemberMergedWithExportedAliasIsError.ts#alias.ts
 pass	emit	compiler/importedEnumMemberMergedWithExportedAliasIsError.ts#enum.ts
 pass	emit	compiler/importedModuleAddToGlobal.ts#importedModuleAddToGlobal.ts
 pass	emit	compiler/importedValueInEnumComputedNameNoFlake.ts#key.ts
@@ -5262,6 +5263,7 @@ pass	emit	compiler/isolatedModulesExportDeclarationType.ts#test2.ts
 pass	emit	compiler/isolatedModulesExportDeclarationType.ts#test3.ts
 pass	emit	compiler/isolatedModulesExportDeclarationType.ts#test4.ts
 pass	emit	compiler/isolatedModulesExportDeclarationType.ts#type.ts
+pass	emit	compiler/isolatedModulesExportImportUninstantiatedNamespace.ts#factory.ts
 pass	emit	compiler/isolatedModulesExportImportUninstantiatedNamespace.ts#jsx.ts
 pass	emit	compiler/isolatedModulesExternalModuleForced.ts#file1.ts
 pass	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#module-namespaces.ts
@@ -7591,6 +7593,7 @@ pass	emit	compiler/typeOfSuperCall.ts#typeOfSuperCall.ts
 pass	emit	compiler/typeOfThisInStatics.ts#typeOfThisInStatics.ts
 pass	emit	compiler/typeOfYieldWithUnionInContextualReturnType.ts#typeOfYieldWithUnionInContextualReturnType.ts
 pass	emit	compiler/typeOnlyExportImportAliasElidesNamespaceImport.ts#a.ts
+pass	emit	compiler/typeOnlyExportImportAliasElidesNamespaceImport.ts#b.ts
 pass	emit	compiler/typeOnlyStarDefaultCollision.ts#barrel.ts
 pass	emit	compiler/typeOnlyStarDefaultCollision.ts#first.ts
 pass	emit	compiler/typeOnlyStarDefaultCollision.ts#second.ts
@@ -16422,7 +16425,6 @@ unsupported	emit	compiler/importDeclWithDeclareModifierInAmbientContext.ts#impor
 unsupported	emit	compiler/importDeclarationInModuleDeclaration1.ts#importDeclarationInModuleDeclaration1.ts
 unsupported	emit	compiler/importHelpersVerbatimModuleSyntax.ts#main.cts
 unsupported	emit	compiler/importInsideModule.ts#importInsideModule_file2.ts
-unsupported	emit	compiler/importedEnumMemberMergedWithExportedAliasIsError.ts#alias.ts
 unsupported	emit	compiler/importedModuleClassNameClash.ts#importedModuleClassNameClash.ts
 unsupported	emit	compiler/indexSignatureTypeCheck.ts#indexSignatureTypeCheck.ts
 unsupported	emit	compiler/indexSignatureTypeCheck2.ts#indexSignatureTypeCheck2.ts
@@ -16433,7 +16435,6 @@ unsupported	emit	compiler/indexWithoutParamType.ts#indexWithoutParamType.ts
 unsupported	emit	compiler/indexer2A.ts#indexer2A.ts
 unsupported	emit	compiler/indexerSignatureWithRestParam.ts#indexerSignatureWithRestParam.ts
 unsupported	emit	compiler/instantiateContextualTypes.ts#instantiateContextualTypes.ts
-unsupported	emit	compiler/isolatedModulesExportImportUninstantiatedNamespace.ts#factory.ts
 unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum1.ts
 unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum2.ts
 unsupported	emit	compiler/isolatedModulesSketchyAliasLocalMerge.ts#bad.ts
@@ -16503,7 +16504,6 @@ unsupported	emit	compiler/strictOptionalProperties1.ts#strictOptionalProperties1
 unsupported	emit	compiler/targetTypeCastTest.ts#targetTypeCastTest.ts
 unsupported	emit	compiler/targetTypeTest1.ts#targetTypeTest1.ts
 unsupported	emit	compiler/throwWithoutNewLine2.ts#throwWithoutNewLine2.ts
-unsupported	emit	compiler/typeOnlyExportImportAliasElidesNamespaceImport.ts#b.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEscape1.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEscape2.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEscape3.ts

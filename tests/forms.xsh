@@ -433,7 +433,7 @@ for source in [
   "export { a as \"default\" };\nexport {};\n",
   "export { \"a\" as z } from \"q\";\nexport {};\n",
   "type T6 = -a;\nexport {};\n",
-  "import * as ns from './a';\nexport import A = ns.A;\nexport {};\n",
+  "import type * as a from './a.ts';\nimport A = a.A;\n",
 ] {
   let parsed = parse(source)
   if parsed.diagnostics.is_empty() {
@@ -485,6 +485,11 @@ for row in [
   Form(source: "namespace N { export const x = 1; }\nimport y = N.x;\nexport {};", code: "var N;\n(function(N) { N.x = 1; })(N || (N = {}));\nexport {};"),
   Form(source: "namespace N { export const x = 1; }\nexport import y = N.x;", code: "var N;\n(function(N) { N.x = 1; })(N || (N = {}));\nexport var y = N.x;"),
   Form(source: "namespace N { export type T = 1; }\nimport t = N.T;\nlet v: t;\nexport {};", code: "let v;\nexport {};"),
+  Form(source: "import * as ns from './a.ts';\nexport import A = ns.A;\nexport {};\n", code: "import * as ns from './a.ts';\nexport var A = ns.A;"),
+  Form(source: "import * as ns from './a.ts';\nimport A = ns.A;\nexport {};\n", code: "export {};"),
+  Form(source: "import * as ns from './a.ts';\nimport A = ns.A;\nf(A);\n", code: "import * as ns from './a.ts';\nvar A = ns.A;\nf(A);"),
+  Form(source: "namespace ns { export type T = 1; }\nexport import X = ns.T;\n", code: "export {};"),
+  Form(source: "namespace ns { export const v = 1; }\nexport import X = ns.v;\n", code: "var ns;\n(function(ns) { ns.v = 1; })(ns || (ns = {}));\nexport var X = ns.v;"),
   Form(source: "import type fs = require(\"node:fs\");\nexport {};", code: "export {};"),
   Form(source: "import T = S.T;\n", code: "\"use strict\";\nvar T = S.T;"),
   Form(source: "export import T = S.T;\nvar y: T;\n", code: "export var T = S.T;\nvar y;"),
