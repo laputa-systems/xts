@@ -1233,6 +1233,10 @@ let tsx_local_alias = parser.parse(model.Source(id: model.FileId(0), name: "test
 assert tsx_local_alias.diagnostics.is_empty() and tsx_local_alias.statements.len() == 1
 let tsx_export_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "export type U = string;"))
 assert tsx_export_alias.diagnostics.is_empty() and tsx_export_alias.statements.len() == 1
+let template_key = parse("var x = { `a`: 1 };\nexport {};\n")
+assert template_key.statements.is_empty() and template_key.diagnostics.len() == 1
+assert template_key.diagnostics[0].code == "TS1136" and template_key.diagnostics[0].message == "Property assignment expected."
+assert template_key.diagnostics[0].span == model.Span(start: 10, end: 13)
 let empty_index = parse("var v = C[];\nexport {};\n")
 assert empty_index.statements.is_empty() and empty_index.diagnostics.len() == 1
 assert empty_index.diagnostics[0].code == "TS1011" and empty_index.diagnostics[0].message == "An element access expression should take an argument."
