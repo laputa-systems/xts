@@ -1,7 +1,11 @@
+use src.core.locations
 use src.core.model
 use src.emit.printer
 use src.parser.parser
+use src.project.exports
 use src.project.program
+
+const computed_message = "TS1117 An object literal cannot have multiple properties with the same name."
 
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "keys.ts", text:))
@@ -152,6 +156,8 @@ for row in [
   Rejection(source: "const o = { async\n[a]() {} };\nexport {};\n", code: "TS1005", column: 19),
   Rejection(source: "const o = { 'a': };\nexport {};\n", code: "TS1109", column: 18),
   Rejection(source: "const o = { [a]: };\nexport {};\n", code: "TS1109", column: 18),
+  Rejection(source: "const o = { `a`: 1 };\nexport {};\n", code: "TS1136", column: 13),
+  Rejection(source: "const o = { `a`() {} };\nexport {};\n", code: "TS1136", column: 13),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -190,6 +196,89 @@ for text in [
     assert result.artifacts.is_empty() and result.bundle == "", text
     assert result.diagnostics[0].category == .Unsupported, text
   }
+}
+
+## Computed keys whose names fold to a literal, enum member or well-known symbol report duplicates like tsc.
+type ComputedRejection = {source: Str, code: Str, start: Int}
+for row in [
+  ComputedRejection(source: "const n = 1;\nconst o = { [n]: 1, [n]: 2 };\nexport {};\n", code: "TS1117", start: 33),
+  ComputedRejection(source: "const s = \"s\";\nconst o = { [s]: 1, [s]: 2 };\nexport {};\n", code: "TS1117", start: 35),
+  ComputedRejection(source: "const n = 1;\nconst o = { [n]: 1, [1]: 2 };\nexport {};\n", code: "TS1117", start: 33),
+  ComputedRejection(source: "const n = 1;\nconst o = { 1: 1, [n]: 2 };\nexport {};\n", code: "TS1117", start: 31),
+  ComputedRejection(source: "const s = \"s\";\nconst o = { [s]: 1, s: 2 };\nexport {};\n", code: "TS1117", start: 35),
+  ComputedRejection(source: "enum E { A = \"a\" }\nconst o = { [E.A]: 1, [E.A]: 2 };\nexport {};\n", code: "TS1117", start: 41),
+  ComputedRejection(source: "enum E { A = 1 }\nconst o = { [E.A]: 1, [E.A]: 2 };\nexport {};\n", code: "TS1117", start: 39),
+  ComputedRejection(source: "enum E { A = \"a\" }\nconst o = { [E.A]: 1, [\"a\"]: 2 };\nexport {};\n", code: "TS1117", start: 41),
+  ComputedRejection(source: "enum E { A = 1 << 2 }\nconst o = { [E.A]: 1, [E.A]: 2 };\nexport {};\n", code: "TS1117", start: 44),
+  ComputedRejection(source: "const o = { [Symbol.isConcatSpreadable]: 0, [Symbol.isConcatSpreadable]: 1 };\nexport {};\n", code: "TS1117", start: 44),
+  ComputedRejection(source: "const o = { [Symbol.iterator]: 0, [Symbol.iterator]: 1 };\nexport {};\n", code: "TS1117", start: 34),
+  ComputedRejection(source: "const a = 1, b = \"b\";\nconst o = { [a]: 1, [1]: 2, [b]: 3, [\"b\"]: 4 };\nexport {};\n", code: "TS1117", start: 42),
+  ComputedRejection(source: "const n = -1;\nconst o = { [n]: 1, [-1]: 2 };\nexport {};\n", code: "TS1117", start: 34),
+  ComputedRejection(source: "const n = (1);\nconst o = { [n]: 1, [1]: 2 };\nexport {};\n", code: "TS1117", start: 35),
+  ComputedRejection(source: "const s = `s`;\nconst o = { [s]: 1, [\"s\"]: 2 };\nexport {};\n", code: "TS1117", start: 35),
+  ComputedRejection(source: "const n = 1.0;\nconst o = { [n]: 1, [1]: 2 };\nexport {};\n", code: "TS1117", start: 35),
+  ComputedRejection(source: "export const n = 1;\nconst o = { [n]: 1, [1]: 2 };\nexport {};\n", code: "TS1117", start: 40),
+  ComputedRejection(source: "enum E { A = \"a\" }\nconst k = E.A;\nconst o = { [k]: 1, [\"a\"]: 2 };\nexport {};\n", code: "TS1117", start: 54),
+  ComputedRejection(source: "const n = 1;\nconst o = { a: { [n]: 1, [n]: 2 } };\nexport {};\n", code: "TS1117", start: 38),
+] {
+  let failure = first_error(row.source)
+  assert failure.code == row.code and failure.span.start == row.start, row.source
+  assert failure.category == .Semantic, row.source
+  assert emitted(row.source) == "emit error", row.source
+}
+
+## Computed keys that do not fold, or are shadowed, stay quiet.
+for source in [
+  "let n = 1;\nconst o = { [n]: 1, [n]: 2 };\nexport {};\n",
+  "const n = 1 + 2;\nconst o = { [n]: 1, [3]: 2 };\nexport {};\n",
+  "const o = { [a]: 1, [a]: 2 };\nexport {};\n",
+  "function f(n: number) { return { [n]: 1, [n]: 2 }; }\nexport {};\n",
+  "const n = 1;\n{ let n = 2; const o = { [n]: 1, [n]: 2 }; }\nexport {};\n",
+  "const n: number = 1;\nconst o = { [n]: 1, [1]: 2 };\nexport {};\n",
+  "const o = { [1 + 2]: 1, [3]: 2 };\nexport {};\n",
+  "const o = { [Object.prototype]: 1, [Object.prototype]: 2 };\nexport {};\n",
+  "const o = { [Symbol.unknown]: 1, [Symbol.unknown]: 2 };\nexport {};\n",
+  "const o = { [n]() {}, [n]() {}, get [n]() { return 1; } };\nexport {};\n",
+] {
+  let quiet = parse(source)
+  assert quiet.diagnostics.is_empty(), source
+  assert !emitted(source).is_empty() and emitted(source) != "emit error", source
+}
+
+## Computed keys folding through a namespace import report duplicates in the project pass.
+type ComputedProject = {name: Str, files: Map[Str], expected: List[Str]}
+
+pure project_computed(files: Map[Str]) -> List[Str] {
+  var parsed: Map[model.Parsed] = {}
+  var texts: Map[Str] = {}
+  var index = 0
+  for name in files.keys() |> sort {
+    let text = files[name]
+    texts[name] = text
+    parsed[name] = parser.parse(model.Source(id: model.FileId(index), name:, text:), checking: true)
+    index += 1
+  }
+  let diagnostics = exports.computed_property_diagnostics(exports.Project(parsed, whole: true))
+  collect {
+    for item in diagnostics {
+      let text = texts.get(item.unit) ?? ""
+      let at = locations.locate(text, model.Span(start: item.start, end: item.start + 1)) ?? locations.origin
+      yield f"{item.unit}@{item.start} {at.line + 1}:{at.column + 1} {item.code} {item.message}"
+    }
+  }
+}
+
+for row in [
+  ComputedProject("namespace const", {"a.ts": "export const n = 1;\n", "main.ts": "import * as keys from \"./a\";\nconst o = { [keys.n]: 1, [keys.n]: 2 };\n"}, [f"main.ts@54 2:26 {computed_message}"]),
+  ComputedProject("namespace string", {"a.ts": "export const s = \"s\";\n", "main.ts": "import * as keys from \"./a\";\nconst o = { [keys.s]: 1, [\"s\"]: 2 };\n"}, [f"main.ts@54 2:26 {computed_message}"]),
+  ComputedProject("namespace enum", {"a.ts": "export enum E { A = \"a\" }\n", "main.ts": "import * as keys from \"./a\";\nconst o = { [keys.E.A]: 1, [keys.E.A]: 2 };\n"}, [f"main.ts@56 2:28 {computed_message}"]),
+  ComputedProject("namespace literal", {"a.ts": "export const n = 1;\n", "main.ts": "import * as keys from \"./a\";\nconst o = { [keys.n]: 1, [1]: 2 };\n"}, [f"main.ts@54 2:26 {computed_message}"]),
+  ComputedProject("namespace let", {"a.ts": "export let n = 1;\n", "main.ts": "import * as keys from \"./a\";\nconst o = { [keys.n]: 1, [keys.n]: 2 };\n"}, []),
+  ComputedProject("namespace unknown", {"a.ts": "export const n = 1;\n", "main.ts": "import * as keys from \"./a\";\nconst o = { [keys.x]: 1, [keys.x]: 2 };\n"}, []),
+  ComputedProject("namespace missing module", {"main.ts": "import * as keys from \"./missing\";\nconst o = { [keys.n]: 1, [keys.n]: 2 };\n"}, []),
+  ComputedProject("namespace only", {"a.ts": "export const n = 1;\n", "main.ts": "import * as keys from \"./a\";\nconst o = { [keys.n]: 1, [keys.n]: 2 };\n", "other.ts": "const o = { [n]: 1, [n]: 2 };\n"}, [f"main.ts@54 2:26 {computed_message}"]),
+] {
+  assert project_computed(row.files) == row.expected, row.name
 }
 
 print "quoted key tests passed"

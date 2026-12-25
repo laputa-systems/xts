@@ -126,7 +126,7 @@ pure settled_members(name: Str, members: List[model.EnumMember], scope: Scope, l
     fold[member.key] = found
     fold[f"{name}.{member.key}"] = found
     next = if let number = found.number { number + 1 } else { null }
-    settled += [model.EnumMember(key: member.key, value: found, initializer:, textual:)]
+    settled += [model.EnumMember(key: member.key, value: found, initializer:, textual:, computed: optional_value(member.computed, inner))]
   }
   settled
 }
@@ -358,6 +358,7 @@ pure function_body(function: model.FunctionValue, scope: Scope) -> model.Functio
       var changed = parameter
       changed.target = pattern(parameter.target, outer)
       changed.fallback = optional_value(parameter.fallback, outer)
+      changed.decorators = values(parameter.decorators, outer)
       yield changed
     }
   }
@@ -372,6 +373,7 @@ pure function_body(function: model.FunctionValue, scope: Scope) -> model.Functio
 pure class_body(declaration: model.ClassImplementation, scope: Scope) -> model.ClassImplementation {
   var next = declaration
   next.base = optional_value(declaration.base, scope)
+  next.heritage = [model.HeritagePart(part.kind, value(part.value, scope)) for part in declaration.heritage]
   next.decorators = values(declaration.decorators, scope)
   next.elements = collect {
     for element in declaration.elements {
@@ -475,6 +477,7 @@ pure statement(source: model.FunctionStatement, scope: Scope) -> model.FunctionS
   if let .LocalClass(name, declaration) = source { return .LocalClass(name, class_body(declaration, scope)) }
   if let .While(condition, body) = source { return .While(value(condition, scope), suite(body, scope)) }
   if let .DoWhile(body, condition) = source { return .DoWhile(suite(body, scope), value(condition, scope)) }
+  if let .With(condition, body) = source { return .With(value(condition, scope), suite(body, scope)) }
   if let .NamespaceDeclaration(name, members, bound) = source {
     let inner = hidden(scope, bound)
     return .NamespaceDeclaration(name, [model.NamespaceMember(exported: member.exported, statement: statement(member.statement, inner), dotted: member.dotted) for member in members], bound)
@@ -497,9 +500,18 @@ pure statement(source: model.FunctionStatement, scope: Scope) -> model.FunctionS
   }
   if let .ForEach(kind, target, items, body) = source {
     if let .Existing(reference) = target { return .ForEach(kind, .Existing(value(reference, scope)), value(items, scope), suite(body, scope)) }
-    if let .Declared(binding, bound) = target {
-      let inner = if binding == .Var { scope } else { hidden(scope, model.pattern_names(bound)) }
-      return .ForEach(kind, .Declared(binding, pattern(bound, inner)), value(items, scope), suite(body, inner))
+    if let .Declared(declared_kind, head_items) = target {
+      let bound = collect { for item in head_items { yield @model.pattern_names(item.target) } }
+      let inner = if declared_kind == .Var { scope } else { hidden(scope, bound) }
+      let mapped = collect {
+        for item in head_items {
+          var changed = item
+          changed.target = pattern(item.target, inner)
+          changed.initializer = optional_value(item.initializer, inner)
+          yield changed
+        }
+      }
+      return .ForEach(kind, .Declared(declared_kind, mapped), value(items, scope), suite(body, inner))
     }
   }
   if let .Try(attempt, handler, cleanup) = source {
@@ -536,7 +548,7 @@ pure object_argument(name: Str, container: Str) -> model.ValueExpression {
 pure enum_call(name: Str, members: List[model.EnumMember], container: Str) -> model.FunctionStatement {
   let body = collect {
     for member in members {
-      let key = folded_value(model.Folded(number: null, text: member.key))
+      let key = if let computed = member.computed { computed } else { folded_value(model.Folded(number: null, text: member.key)) }
       let result = if let written = member.initializer {
         written
       } else if member.value == constants.unfolded {

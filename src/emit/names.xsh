@@ -154,6 +154,7 @@ export pure function_names(function: model.FunctionValue) -> List[Str] {
 export pure class_names(declaration: model.ClassImplementation) -> List[Str] {
   collect {
     if let base = declaration.base { yield @expression_names(base) }
+    for part in declaration.heritage { yield @expression_names(part.value) }
     for decorator in declaration.decorators { yield @expression_names(decorator) }
     for element in declaration.elements {
       for decorator in element.decorators { yield @expression_names(decorator) }
@@ -231,6 +232,9 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
       } else if let .While(condition, contents) = statement {
         yield @expression_names(condition)
         yield @block_names(contents.statements)
+      } else if let .With(condition, contents) = statement {
+        yield @expression_names(condition)
+        yield @block_names(contents.statements)
       } else if let .DoWhile(contents, condition) = statement {
         yield @block_names(contents.statements)
         yield @expression_names(condition)
@@ -260,13 +264,18 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
         yield @[name for name in inner if name not in scoped]
       } else if let .ForEach(_, target, source, contents) = statement {
         let scoped = collect {
-          if let .Declared(binding, pattern) = target {
-            yield @model.pattern_names(pattern) when binding != .Var
+          if let .Declared(binding, declarators) = target {
+            if binding != .Var {
+              for declarator in declarators { yield @model.pattern_names(declarator.target) }
+            }
           }
         }
         let inner = collect {
-          if let .Declared(_, pattern) = target {
-            yield @pattern_references(pattern)
+          if let .Declared(_, declarators) = target {
+            for declarator in declarators {
+              yield @pattern_references(declarator.target)
+              if let initializer = declarator.initializer { yield @expression_names(initializer) }
+            }
           } else if let .Existing(value) = target {
             yield @expression_names(value)
           }

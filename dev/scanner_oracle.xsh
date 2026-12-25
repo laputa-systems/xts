@@ -44,6 +44,8 @@ export pure controls() -> Result[List[Transcript], Error] {
   mark.function_depth = 1
   mark.async_context = 1
   mark.loop_depth = 1
+  mark.block_depth = 1
+  mark.known = {answer: model.Folded(number: 42, text: null), message: model.Folded(number: null, text: "β")}
   mark.labels = ["outer"]
   mark.loop_labels = ["outer"]
   let shift = scanner.re_scan_greater_than_token(mark)
@@ -129,12 +131,14 @@ export pure lines(transcript: Transcript) -> Result[List[Str], Error] {
       diagnostics: diagnostics, directives: c.directives, deferred: deferred,
       function_depth: c.function_depth, async_context: c.async_context,
       yield_context: c.yield_context, static_block: c.static_block,
-      class_depth: c.class_depth, private_uses: c.private_uses, module_level: c.module_level,
+      class_depth: c.class_depth, block_depth: c.block_depth,
+      private_uses: c.private_uses, module_level: c.module_level,
       loop_depth: c.loop_depth, labels: c.labels, loop_labels: c.loop_labels,
       switch_depth: c.switch_depth, super_kind: c.super_kind, super_calls: c.super_calls,
       template_breaks: c.template_breaks, escaped_keywords: c.escaped_keywords,
       module_await: c.module_await, defaults: defaults, script: c.script, infers: c.infers,
-      bound: c.bound, super_key_call: c.super_key_call, super_key_property: c.super_key_property,
+      bound: c.bound, known: c.known,
+      super_key_call: c.super_key_call, super_key_property: c.super_key_property,
     }})?]
   }
   Ok(output)

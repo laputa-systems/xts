@@ -250,6 +250,8 @@ let shifts = transcripts[0].observations
 assert shifts[0].cursor == shifts[6].cursor and shifts[2].cursor == shifts[8].cursor
 assert shifts[3].cursor.diagnostics.len() == 2 and shifts[4].cursor.diagnostics == []
 assert shifts[3].cursor.function_depth == 1 and shifts[3].cursor.loop_labels == ["outer"]
+assert shifts[3].cursor.block_depth == 1 and shifts[3].cursor.known == shifts[0].cursor.known
+assert shifts[3].cursor.known["answer"].number == 42 and shifts[3].cursor.known["message"].text == "β"
 let slashes = transcripts[1].observations
 assert slashes[0].cursor == slashes[3].cursor and slashes[1].cursor == slashes[5].cursor
 assert slashes[2].cursor.text == "+" and slashes[4].cursor.text == "["
@@ -262,6 +264,6 @@ let transcript_lines = collect {
 }
 assert transcript_lines.len() == 2766
 let digest = bytes.from_text(transcript_lines.join("\n") + "\n").sha256().hex()
-assert digest == "1488599385e3559a8ab6e2c228769e8be2d5eecb5f4de95a799e8d32803dd8ba"
+assert digest == "df3153e36880951932e579e7f1a3bd64370f259f1b308a39a7fac32b19946774"
 
 print "scanner tests passed"
