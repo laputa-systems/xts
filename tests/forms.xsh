@@ -1332,6 +1332,9 @@ for row in [
   Rejection(source: "const a = <div className\"app\">;", code: "TS1003", start: 24),
   Rejection(source: "const a = <span className=\"a\", id=\"b\" />;", code: "TS1003", start: 29),
   Rejection(source: "const a = <div #b />;", code: "TS1003", start: 15),
+  Rejection(source: "const a = <div></div><div></div>;", code: "TS2657", start: 10),
+  Rejection(source: "const a = <X a=<b/><c/> />;", code: "TS2657", start: 10),
+  Rejection(source: "const a = <div attr=<span /><span /> />;", code: "TS2657", start: 10),
 ] {
   let failure = parse_tsx(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

@@ -3415,8 +3415,11 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       }
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
+    if token.kind == .Punctuation and token.text == "<" {
+      return JsxOpening(cursor: jsx_add(cursor, at, at + 1, "TS2657", "JSX expressions must have one parent element."), name: "", attributes: [], after: at, self_closing: false, ok: false)
+    }
     if token.kind != .Word {
-      if token.diagnostics.is_empty() and token.kind != .End and !(token.kind == .Punctuation and token.text == "<") {
+      if token.diagnostics.is_empty() and token.kind != .End {
         return JsxOpening(cursor: jsx_add(cursor, token.start, token.end, "TS1003", "Identifier expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
@@ -3967,7 +3970,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         if let parsed = node.value {
           value = parsed
           s = scanner.scan(jsx_at(node.cursor, node.after))
-          if operator_text(s) == "<" { s = reject(jsx_at(s, s.start), false) }
+          if operator_text(s) == "<" {
+            s = jsx_add(s, state.start, state.start + 1, "TS2657", "JSX expressions must have one parent element.")
+          }
         } else {
           s = reject(state, false)
         }
