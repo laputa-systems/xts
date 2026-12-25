@@ -7,6 +7,10 @@ pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text:))
 }
 
+pure parse_tsx(text: Str) -> model.Parsed {
+  parser.parse(model.Source(id: model.FileId(0), name: "forms.tsx", text:))
+}
+
 ## Each source is a module, and its output has the tokens tsc prints.
 type Form = {source: Str, code: Str}
 for row in [
@@ -1104,6 +1108,16 @@ for row in [
   let declared = parser.parse(model.Source(id: model.FileId(0), name: "forms.d.ts", text: row.source))
   assert declared.diagnostics.is_empty(), row.source
   if let Ok(output) = printer.emit(declared, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Type aliases parse in `.tsx` and erase like in `.ts`; JSX stays preserve-mode.
+for row in [
+  Form(source: "type T = number;\nexport {};\n", code: "export {};"),
+  Form(source: "export type U = string;\nexport {};\n", code: "export {};"),
+] {
+  let parsed = parse_tsx(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
 print "form tests passed"

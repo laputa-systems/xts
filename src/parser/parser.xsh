@@ -3299,13 +3299,19 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     } else {
       let assertion = signature_type(opening, depth + 1)
       target = assertion.target
-      s = if assertion.cursor.diagnostics.is_empty() or opening.text == ">" { assertion.cursor } else { reject(opening, false) }
+      if s.source.name.ends_with(".tsx") and !assertion.cursor.diagnostics.is_empty() {
+        s = reject(opening, false)
+      } else {
+        s = if assertion.cursor.diagnostics.is_empty() or opening.text == ">" { assertion.cursor } else { reject(opening, false) }
+      }
     }
-    let operand = expression(expect(s, ">"), minimum: unary_precedence, depth: depth + 1)
-    value = .AsExpression(operand.value, target)
-    s = operand.cursor
-    if operator_text(s) == "**" {
-      s = fail_span(s, state.start, s.previous_end, "TS17007", "A type assertion expression is not allowed in the left-hand side of an exponentiation expression. Consider enclosing the expression in parentheses.")
+    if s.diagnostics.is_empty() {
+      let operand = expression(expect(s, ">"), minimum: unary_precedence, depth: depth + 1)
+      value = .AsExpression(operand.value, target)
+      s = operand.cursor
+      if operator_text(s) == "**" {
+        s = fail_span(s, state.start, s.previous_end, "TS17007", "A type assertion expression is not allowed in the left-hand side of an exponentiation expression. Consider enclosing the expression in parentheses.")
+      }
     }
   } else if s.text == "super" {
     let after = scanner.scan(s)
@@ -3353,16 +3359,20 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     s = scanner.scan(s)
   } else if s.diagnostics.is_empty() and s.text == "/" {
     let literal = scanner.re_scan_slash_token(s)
-    s = literal
-    if literal.diagnostics.is_empty() {
-      value = .RegularExpression(literal.text)
-      let verdict = regexp.validate(literal.source.text, literal.start, literal.end)
-      if verdict.unknown {
-        s = unsupported_construct(literal, "regular expression literal")
-      } else if let problem = verdict.problem {
-        s = postpone(literal, problem.start, problem.start + problem.length, problem.code, problem.message)
+    if s.source.name.ends_with(".tsx") and !literal.diagnostics.is_empty() {
+      s = reject(s, false)
+    } else {
+      s = literal
+      if literal.diagnostics.is_empty() {
+        value = .RegularExpression(literal.text)
+        let verdict = regexp.validate(literal.source.text, literal.start, literal.end)
+        if verdict.unknown {
+          s = unsupported_construct(literal, "regular expression literal")
+        } else if let problem = verdict.problem {
+          s = postpone(literal, problem.start, problem.start + problem.length, problem.code, problem.message)
+        }
+        s = scanner.scan(s)
       }
-      s = scanner.scan(s)
     }
   } else {
     if s.text == "." or (s.kind == .Word and s.text in reserved_words) { s = fail_token(s, "TS1109", "Expression expected.") }
@@ -6020,7 +6030,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
           s = name_token(s)
         }
         kind = .ImportEquals(model.ImportAlias(exported: exporting, path:))
-      } else if s.text == "type" and source.name.ends_with(".ts") and scanner.scan(s).kind == .Word {
+      } else if s.text == "type" and scanner.scan(s).kind == .Word {
         let alias = type_alias(s, exporting)
         name = alias.name
         kind = .TypeAlias(alias.declaration)

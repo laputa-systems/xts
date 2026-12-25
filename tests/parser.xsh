@@ -1140,6 +1140,15 @@ assert private_object_member.diagnostics[0].category == .Unsupported
 let jsx_object_member = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div>{p.b}</div>;"))
 assert jsx_object_member.statements.is_empty() and jsx_object_member.diagnostics.len() == 1
 assert jsx_object_member.diagnostics[0].category == .Unsupported
+for text in ["const el = <div>Hello</div>;", "const el = <></>;"] {
+  let refused = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text:))
+  assert refused.statements.is_empty() and refused.diagnostics.len() == 1, text
+  assert refused.diagnostics[0].category == .Unsupported, text
+}
+let tsx_local_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "type T = number;"))
+assert tsx_local_alias.diagnostics.is_empty() and tsx_local_alias.statements.len() == 1
+let tsx_export_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "export type U = string;"))
+assert tsx_export_alias.diagnostics.is_empty() and tsx_export_alias.statements.len() == 1
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
