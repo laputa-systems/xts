@@ -4110,23 +4110,15 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
     let source = if kind == "in" { sequence(expect(s, kind), depth + 1) } else { expression(expect(s, kind), depth: depth + 1) }
     let body = loop_body(expect_token(source.cursor, ")"), depth)
     s = body.cursor
-    if let .Declared(declared, pattern) = target {
-      let hoisted = model.hoisted_vars(body.statements)
-      for name in model.pattern_names(pattern) {
-        if declared != .Var and name in hoisted { s = redeclaration(s, state.start, name) }
-      }
-    }
     return Block(s, [.ForEach(each, target, source.value, suite(body))])
   }
   var init: model.ForInit? = null
-  var names = []
   if s.text != ";" {
     if declares {
       let declaration = variable_statement(s, depth)
       s = declaration.cursor
       if let .Declaration(kind_of, declarators) = declaration.statements[0] {
         init = .InitDeclaration(kind_of, declarators)
-        if kind_of != .Var { names = model.lexical_names(declaration.statements[0]) }
       }
     } else {
       let initial = sequence(s, depth + 1)
@@ -4150,10 +4142,6 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
   }
   let body = loop_body(expect(s, ")"), depth)
   s = body.cursor
-  let hoisted = model.hoisted_vars(body.statements)
-  for name in names {
-    if name in hoisted { s = redeclaration(s, state.start, name) }
-  }
   Block(s, [.ForLoop(init, condition, update, suite(body))])
 }
 

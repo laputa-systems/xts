@@ -232,12 +232,8 @@ for form in [
   assert failure.code == form.code and failure.span.start == form.start, form.source
 }
 
-## Loop heads scope let and const; a var in the body collides with them.
-for source_text in ["for (let i = 0; i < 3; i++) { var i = 1 }", "for (const i of o) { var i }", "for (let i in o) { if (a) { var i } }"] {
-  let failure = first_error(shell(source_text))
-  assert failure.category == .Unsupported and failure.message == "Unsupported syntax: redeclaration of 'i'", source_text
-}
-for source_text in ["for (var i = 0; i < 3; i++) { var i }", "for (let i of o) { if (a) { let i = 1 } }", "for (let i = 0; i < 1; i++) { } let i = 2", "for (let i of o) { let j = i }"] {
+## Loop heads scope let and const; a var in the body still prints as written.
+for source_text in ["for (var i = 0; i < 3; i++) { var i }", "for (let i of o) { if (a) { let i = 1 } }", "for (let i = 0; i < 1; i++) { } let i = 2", "for (let i of o) { let j = i }", "for (let i = 0; i < 3; i++) { var i = 1 }", "for (const i of o) { var i }", "for (let i in o) { if (a) { var i } }"] {
   assert parse(shell(source_text)).diagnostics.is_empty(), source_text
 }
 let hoisted = parse(shell("for (var i = 0; i < 3; i++) { } let i = 2"))
