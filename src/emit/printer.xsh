@@ -875,9 +875,9 @@ pure line_breaks(code: Str) -> Int {
   code.split("\n").len() + code.split("\u{2028}").len() + code.split("\u{2029}").len() - 3
 }
 
-## A file is a module when it has an import or an export statement or is an .mts file, and otherwise a script.
+## A file is a module when it has an import or an export statement, uses import.meta, or is an .mts file, and otherwise a script.
 export pure has_module_syntax(file: model.Parsed) -> Bool {
-  file.source.name.ends_with(".mts") or model.has_module_syntax(file.source.text, file.statements)
+  file.source.name.ends_with(".mts") or "import.meta" in file.source.text or model.has_module_syntax(file.source.text, file.statements)
 }
 
 pure strict_directive(raw: Str) -> Bool {
@@ -1136,7 +1136,6 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let constant = [stmt.name for stmt in source.statements if stmt.kind is .ModuleStatement(_, .EnumDeclaration(_, _, true))] + bindings.erased
   return Err(Unsupported) when [name for name in constant if name in uses.names] != []
   return Err(Unsupported) when linked and uses.decided
-  return Err(Unsupported) when "import.meta" in uses.names and !has_module_syntax(file)
   return Err(Unsupported) when hoist != .Whole and file.source.text.starts_with("#!")
   if !linked and !model.declaration_file(file.source.name) {
     if file.source.text.starts_with("#!") {
