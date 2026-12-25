@@ -119,6 +119,8 @@ const well_known_symbols = [
   "match", "matchAll", "metadata", "replace", "search", "species", "split", "toPrimitive", "toStringTag", "unscopables",
 ]
 
+const parameter_keywords = ["break", "case", "catch", "class", "continue", "debugger", "delete", "do", "else", "extends", "finally", "for", "function", "if", "instanceof", "return", "super", "switch", "throw", "try", "var", "enum", "with", "while"]
+
 pure identifier(name: Str) -> Bool {
   name not in reserved_words
 }
@@ -1547,6 +1549,8 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
       } else if first and name == "this" and kind == .RequiredParameter {
         kind = .ThisParameter
         s = expect(s, "this")
+      } else if s.kind == .Word and s.text in reserved_words and s.text not in ["this", "export"] {
+        s = if kind == .RequiredParameter and s.text in parameter_keywords { fail_token(s, "TS1390", f"'{s.text}' is not allowed as a parameter name.") } else { fail_token(s, "TS1359", f"Identifier expected. '{s.text}' is a reserved word that cannot be used here.") }
       } else {
         s = name_token(s)
       }
@@ -2071,6 +2075,7 @@ pure rest_comma(comma: scanner.Cursor, target_start: Int) -> scanner.Cursor {
 
 pure binding_name(state: scanner.Cursor) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
+  return fail_token(state, "TS1359", f"Identifier expected. '{state.text}' is a reserved word that cannot be used here.") when state.kind == .Word and state.text in reserved_words and state.text not in ["this", "export", "in", "return"]
   return fail_token(state, "TS1003", "Identifier expected.") when state.kind != .Word
   bind_name(name_token(state), state)
 }
@@ -2088,7 +2093,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           s = ellipsis(s)
           let target_start = s.start
           rest = .NamePattern(s.text)
-          s = binding_name(s)
+          s = if s.kind == .Word and s.text in reserved_words { reject(s, false) } else { binding_name(s) }
           if s.text == "," {
             s = expect(rest_comma(s, target_start), ",")
             continue
@@ -2158,7 +2163,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           }
           break
         }
-        if s.kind != .Word and s.text not in ["[", "{"] { s = fail_token(s, "TS1181", "Array element destructuring pattern expected."); break }
+        if (s.kind != .Word and s.text not in ["[", "{"]) or (s.kind == .Word and s.text in reserved_words) { s = fail_token(s, "TS1181", "Array element destructuring pattern expected."); break }
         let nested = binding_pattern(s, depth + 1)
         s = nested.cursor
         var fallback: model.ValueExpression? = null
@@ -2253,9 +2258,18 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         s = expect(s, "this")
       } else {
         modifier_led = kind != .RestParameter and s.kind == .Word and s.text in misplaced_modifiers
-        let bound = binding_pattern(s, depth)
-        target = bound.pattern
-        s = bound.cursor
+        if !modifier_led and s.kind == .Word and s.text in reserved_words and s.text not in ["this", "export"] {
+          if arrow {
+            s = reject(s, false)
+          } else {
+            target = .NamePattern(s.text)
+            s = if kind == .RequiredParameter and s.text in parameter_keywords { fail_token(s, "TS1390", f"'{s.text}' is not allowed as a parameter name.") } else { fail_token(s, "TS1359", f"Identifier expected. '{s.text}' is a reserved word that cannot be used here.") }
+          }
+        } else {
+          let bound = binding_pattern(s, depth)
+          target = bound.pattern
+          s = bound.cursor
+        }
       }
       let name_end = s.previous_end
       if property {
@@ -2337,7 +2351,7 @@ type ParsedParameterArrow = {cursor: scanner.Cursor, value: model.FunctionValue}
 
 pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool) -> ParsedParameterArrow {
   let parameter = model.ParameterBinding(target: .NamePattern(state.text), kind: .RequiredParameter, annotation: null, fallback: null)
-  var entry = binding_name(state)
+  var entry = if state.kind == .Word and state.text in reserved_words { reject(state, false) } else { binding_name(state) }
   entry.async_context = if asynchronous { await_body } else { await_none }
   entry.yield_context = yield_none
   entry.super_key_call = false
@@ -4004,7 +4018,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       name = s.text
       let outer = s.async_context
       if asynchronous { s.async_context = await_body }
-      s = binding_name(s)
+      s = if s.kind == .Word and s.text in reserved_words { reject(s, false) } else { binding_name(s) }
       s.async_context = outer
     }
     s.bound = state.bound
@@ -4520,6 +4534,12 @@ pure expression_statement(state: scanner.Cursor) -> ParsedValue {
 type ParsedAlias = {cursor: scanner.Cursor, name: Str, declaration: model.AliasDeclaration}
 
 pure type_name(state: scanner.Cursor, code: Str, declaration: Str) -> scanner.Cursor {
+  if state.kind == .Word and state.text in reserved_words {
+    if code in ["TS2427", "TS2457"] {
+      return fail_token(state, code, f"{declaration} name cannot be '{state.text}'.")
+    }
+    return fail_token(state, "TS1359", f"Identifier expected. '{state.text}' is a reserved word that cannot be used here.")
+  }
   let s = name_token(state)
   return s unless state.text in predefined_types and state.text != "null"
   postpone(s, state.start, state.end, code, f"{declaration} name cannot be '{state.text}'.")
@@ -4698,7 +4718,11 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
   let declarators = collect {
     while s.diagnostics.is_empty() {
       let start = s.start
-      let target = binding_pattern(s, depth + 1)
+      let target = if !s.newline and s.kind == .Word and s.text in reserved_words and s.text != "in" and binding in [model.Var, model.Const] {
+        ParsedPattern(fail_token(s, "TS1389", f"'{s.text}' is not allowed as a variable declaration name."), .NamePattern(""))
+      } else {
+        binding_pattern(s, depth + 1)
+      }
       s = target.cursor
       if binding in [model.Using, model.AwaitUsing] and !(target.pattern is .NamePattern(_)) { s = postpone(s, start, s.previous_end, "TS1492", f"'{if binding == .Using { "using" } else { "await using" }}' declarations may not have binding patterns.") }
       var annotation: model.SignatureType? = null
@@ -4847,7 +4871,11 @@ pure head_declaration(state: scanner.Cursor, kind: Str, depth: Int) -> HeadDecla
   var initialized = false
   var second: model.Span? = null
   var declarators: List[model.Declarator] = []
-  let initial = binding_pattern(s, depth + 1)
+  let initial = if !s.newline and s.kind == .Word and s.text in reserved_words and s.text != "in" and declared.binding in [model.Var, model.Const] {
+    ParsedPattern(fail_token(s, "TS1389", f"'{s.text}' is not allowed as a variable declaration name."), .NamePattern(""))
+  } else {
+    binding_pattern(s, depth + 1)
+  }
   s = initial.cursor
   var pattern = initial.pattern
   var first_end = s.previous_end
@@ -5068,7 +5096,8 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       let at = s
       if at.kind in [scanner.Integer, scanner.Numeric] { s = postpone(s, at.start, at.end, "TS2452", "An enum member cannot have a numeric name.") }
       let bracketed = at.text == "["
-      if !bracketed and at.kind not in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] { s = reject(s, false); break }
+      if !bracketed and at.text == "#" { s = reject(s, false); break }
+      if !bracketed and at.kind not in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] { s = fail_token(at, "TS1132", "Enum member expected."); break }
       let inner = scanner.scan(at)
       if bracketed and inner.kind == .NoSubstitutionTemplate { s = unsupported_construct(s, "template enum member name"); break }
       let literal = bracketed and scanner.scan(inner).text == "]" and inner.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric]
@@ -6723,7 +6752,7 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
       var name = ""
       if s.text not in ["(", "<"] {
         name = s.text
-        s = binding_name(s)
+        s = if s.kind == .Word and s.text in reserved_words { reject(s, false) } else { binding_name(s) }
       }
       let named = if name == "" { model.Span(start:, end: s.previous_end) } else { model.Span(start: s.previous_end - name.byte_len(), end: s.previous_end) }
       let bodiless = model.declaration_file(s.source.name)

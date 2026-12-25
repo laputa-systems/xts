@@ -1329,6 +1329,31 @@ let import_missing_with = parse("type A = import(\"x\", { \"resolution-mode\": \
 assert import_missing_with.statements.is_empty() and import_missing_with.diagnostics.len() == 1
 assert import_missing_with.diagnostics[0].code == "TS1005" and import_missing_with.diagnostics[0].message == "'with' expected."
 assert import_missing_with.diagnostics[0].span == model.Span(start: 23, end: 40)
+let enum_reserved = parse("enum void {}\nexport {};\n")
+assert enum_reserved.statements.is_empty() and enum_reserved.diagnostics.len() == 1
+assert enum_reserved.diagnostics[0].code == "TS1359" and enum_reserved.diagnostics[0].message == "Identifier expected. 'void' is a reserved word that cannot be used here."
+assert enum_reserved.diagnostics[0].span == model.Span(start: 5, end: 9)
+let interface_reserved = parse("interface void {}\nexport {};\n")
+assert interface_reserved.statements.is_empty() and interface_reserved.diagnostics.len() == 1
+assert interface_reserved.diagnostics[0].code == "TS2427" and interface_reserved.diagnostics[0].message == "Interface name cannot be 'void'."
+assert interface_reserved.diagnostics[0].span == model.Span(start: 10, end: 14)
+let param_reserved = parse("function f(enum) {}\nexport {};\n")
+assert param_reserved.statements.is_empty() and param_reserved.diagnostics.len() == 1
+assert param_reserved.diagnostics[0].code == "TS1390" and param_reserved.diagnostics[0].message == "'enum' is not allowed as a parameter name."
+assert param_reserved.diagnostics[0].span == model.Span(start: 11, end: 15)
+let enum_member_missing = parse("enum E { @dec A }\nexport {};\n")
+assert enum_member_missing.statements.is_empty() and enum_member_missing.diagnostics.len() == 1
+assert enum_member_missing.diagnostics[0].code == "TS1132" and enum_member_missing.diagnostics[0].message == "Enum member expected."
+assert enum_member_missing.diagnostics[0].span == model.Span(start: 9, end: 10)
+let guarded_reserved_this = parse("function f(a: number, this: C): number { return 1; }\nexport {};\n")
+assert guarded_reserved_this.statements.is_empty() and guarded_reserved_this.diagnostics.len() == 1
+assert guarded_reserved_this.diagnostics[0].category == .Unsupported
+let guarded_for_in = parse("for (var in X) {}\nexport {};\n")
+assert guarded_for_in.statements.is_empty() and guarded_for_in.diagnostics.len() == 1
+assert guarded_for_in.diagnostics[0].category == .Unsupported
+let guarded_private_enum = parse("enum E { #x }\nexport {};\n")
+assert guarded_private_enum.statements.is_empty() and guarded_private_enum.diagnostics.len() == 1
+assert guarded_private_enum.diagnostics[0].category == .Unsupported
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

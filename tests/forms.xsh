@@ -1158,6 +1158,18 @@ for row in [
   Refusal(source: "if (true) {", code: "TS1005", start: 11),
   Refusal(source: "const f = <T>(x: T) => {;\nexport {};\n", code: "TS1005", start: 37),
   Refusal(source: "export type { type a };\n", code: "TS2207", start: 14),
+  Refusal(source: "enum void {}\nexport {};\n", code: "TS1359", start: 5),
+  Refusal(source: "var { while: while } = { while: 1 };\nexport {};\n", code: "TS1359", start: 13),
+  Refusal(source: "var { \"while\": while } = { while: 1 };\nexport {};\n", code: "TS1359", start: 15),
+  Refusal(source: "type T1<in in> = T1;\nexport {};\n", code: "TS1359", start: 11),
+  Refusal(source: "var export;\nexport {};\n", code: "TS1389", start: 4),
+  Refusal(source: "function f(enum) {}\nexport {};\n", code: "TS1390", start: 11),
+  Refusal(source: "interface void {}\nexport {};\n", code: "TS2427", start: 10),
+  Refusal(source: "type void = 1;\nexport {};\n", code: "TS2457", start: 5),
+  Refusal(source: "var [if] = x;\nexport {};\n", code: "TS1181", start: 5),
+  Refusal(source: "var void;\nexport {};\n", code: "TS1389", start: 4),
+  Refusal(source: "enum E { @dec A }\nexport {};\n", code: "TS1132", start: 9),
+  Refusal(source: "enum E { , }\nexport {};\n", code: "TS1132", start: 9),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
