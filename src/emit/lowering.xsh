@@ -649,8 +649,7 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
       let live = own in needed
       continue when !exported and !live
       if exported {
-        guard let real = entity_value(path, scopes) else { return Err(Undecided) }
-        continue unless real
+        if let real = entity_value(path, scopes) { continue unless real }
       }
       var target = value(.ReadName(path[0]), inner)
       for step in path[1..] { target = .PropertyAccess(target, step) }
@@ -667,7 +666,15 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
 export pure module_scope(statements: List[model.Statement]) -> Members {
   collect {
     for stmt in statements {
-      if let .ModuleStatement(exported, inner) = stmt.kind { yield model.NamespaceMember(exported:, statement: inner) }
+      if let .ModuleStatement(exported, inner) = stmt.kind {
+        if let .Erased(names, .Space) = inner {
+          if names.is_empty() and stmt.name != "" {
+            yield model.NamespaceMember(exported:, statement: .LocalInterface(stmt.name, model.InterfaceTemplate(exported:, parameters: [], bases: [], members: [])))
+            continue
+          }
+        }
+        yield model.NamespaceMember(exported:, statement: inner)
+      }
       let constant = if let .Constant(call) = stmt.kind { stmt.specifier == "" and call.targets.is_empty() } else { stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) }
       if constant {
         let literal = if stmt.value.starts_with("\"") or stmt.value.starts_with("'") { model.StringLiteral(stmt.value) } else { .NumberLiteral(stmt.value) }
