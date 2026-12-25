@@ -270,7 +270,53 @@ pure value(source: model.ValueExpression, scope: Scope) -> model.ValueExpression
   if let .OptionalIndex(receiver, index) = source { return .OptionalIndex(value(receiver, scope), value(index, scope)) }
   if let .SpreadValue(inner) = source { return .SpreadValue(value(inner, scope)) }
   if let .ImportCall(phase, arguments) = source { return .ImportCall(phase, values(arguments, scope)) }
+  if let .JsxElement(tag, attributes, children) = source { return .JsxElement(jsx_tag(tag, scope), jsx_attributes(attributes, scope), jsx_children(children, scope)) }
+  if let .JsxSelfClosing(tag, attributes) = source { return .JsxSelfClosing(jsx_tag(tag, scope), jsx_attributes(attributes, scope)) }
+  if let .JsxFragment(children) = source { return .JsxFragment(jsx_children(children, scope)) }
   source
+}
+
+pure jsx_tag(tag: Str, scope: Scope) -> Str {
+  return tag when ":" in tag
+  let parts = tag.split(".")
+  return tag when parts.is_empty() or parts[0] == "this"
+  var target: model.ValueExpression = .ReadName(parts[0])
+  for part in parts[1..] { target = .PropertyAccess(target, part) }
+  let written = constants.dotted(value(target, scope))
+  return tag when written == ""
+  written
+}
+
+pure jsx_attribute_value(item: model.JsxAttributeValue, scope: Scope) -> model.JsxAttributeValue {
+  match item {
+    model.JsxString(raw) => .JsxString(raw)
+    model.JsxAttributeExpression(expression) => .JsxAttributeExpression(if let inner = expression { value(inner, scope) } else { null })
+    model.JsxAttributeElement(node) => .JsxAttributeElement(value(node, scope))
+  }
+}
+
+pure jsx_attributes(attributes: List[model.JsxAttribute], scope: Scope) -> List[model.JsxAttribute] {
+  collect {
+    for attribute in attributes {
+      if let .JsxSpread(inner) = attribute {
+        yield .JsxSpread(value(inner, scope))
+      } else if let .JsxNamed(name, item) = attribute {
+        if item == null { yield .JsxNamed(name, null) } else { yield .JsxNamed(name, jsx_attribute_value(item, scope)) }
+      }
+    }
+  }
+}
+
+pure jsx_children(children: List[model.JsxChild], scope: Scope) -> List[model.JsxChild] {
+  collect {
+    for child in children {
+      yield match child {
+        model.JsxText(text) => .JsxText(text)
+        model.JsxChildExpression(expression) => .JsxChildExpression(if let inner = expression { value(inner, scope) } else { null })
+        model.JsxChildElement(node) => .JsxChildElement(value(node, scope))
+      }
+    }
+  }
 }
 
 pure pattern(source: model.Pattern, scope: Scope) -> model.Pattern {
@@ -640,11 +686,17 @@ pure fresh_name(name: Str, text: Str, taken: List[Str]) -> Str {
   f"{name}_{number}"
 }
 
+pure unique_name(name: Str, reserved: List[Str]) -> Str {
+  var number = 1
+  while f"{name}_{number}" in reserved { number += 1 }
+  f"{name}_{number}"
+}
+
 pure namespace_call(name: Str, members: Members, bound: List[Str], container: Str, scope: Scope, scopes: List[Members], text: Str, used: List[Str], outermost: Bool) -> Result[Lowered, Failure] {
   var taken = used
   var parameter = name
   if name in bound {
-    parameter = fresh_name(name, text, taken)
+    parameter = unique_name(name, bound + taken)
     taken += [parameter]
   }
   let locals = collect {
