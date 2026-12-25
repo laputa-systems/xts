@@ -692,6 +692,7 @@ for row in [
   Form(source: "function f(): number { return 2; }\nconst enum E { A = f(), B = 3 }\nexport const x = E.A;\nexport const y = E.B;\n", code: "function f() { return 2; }\nexport const x = E.A;\nexport const y = 3;"),
   Form(source: "namespace x {}\nnamespace d { export import a = x.A; }\nexport {};\n", code: "var d;\n(function (d) { d.a = x.A; })(d || (d = {}));\nexport {};"),
   Form(source: "declare namespace c { export const enum A { B } }\nnamespace d { export import B = c.A; }\nexport {};\n", code: "var d;\n(function (d) { })(d || (d = {}));\nexport {};"),
+  Form(source: "var y = \"line 1\\\r\nline 2\";\nexport {};\n", code: "var y = \"line 1\\\r\nline 2\";\nexport {};"),
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source

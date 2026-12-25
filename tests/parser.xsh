@@ -1457,6 +1457,7 @@ assert decorator_top_angle.diagnostics[0].code == "TS1146" and decorator_top_ang
 let guarded_decorator_number = parse("@d 1;\nexport {};\n")
 assert guarded_decorator_number.statements.is_empty() and guarded_decorator_number.diagnostics.len() == 1
 assert guarded_decorator_number.diagnostics[0].category == .Unsupported
+<<<<<<< HEAD
 let type_param_punctuation = parse("var f: { <- };\nexport {};\n")
 assert type_param_punctuation.statements.is_empty() and type_param_punctuation.diagnostics.len() == 1
 assert type_param_punctuation.diagnostics[0].code == "TS1139" and type_param_punctuation.diagnostics[0].message == "Type parameter declaration expected."
@@ -1540,6 +1541,14 @@ assert compound_in_branch.statements.is_empty() and compound_in_branch.diagnosti
 assert compound_in_branch.diagnostics[0].category == .Unsupported
 let plus_after_block = parse("{ a: 0 } + value;\nexport {};\n")
 assert plus_after_block.diagnostics.is_empty() and !plus_after_block.statements.is_empty()
+||||||| parent of c8624da (fix(parser): accept line continuations in string literals)
+=======
+let line_continuation = parse("var y = \"line 1\\\r\nline 2\";\nexport {};\n")
+assert line_continuation.diagnostics.is_empty() and line_continuation.statements.len() == 2
+assert printer.emit(line_continuation, false)?.code == "var y = \"line 1\\\r\nline 2\";\nexport {};"
+let raw_break = parse("var y = \"a\nb\";\nexport {};\n")
+assert raw_break.diagnostics[0].code == "TS1002" and raw_break.diagnostics[0].span == model.Span(start: 10, end: 10)
+>>>>>>> c8624da (fix(parser): accept line continuations in string literals)
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

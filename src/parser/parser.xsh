@@ -4156,6 +4156,21 @@ pure const_assertion_error(value: model.ValueExpression, state: scanner.Cursor) 
   "TS1355"
 }
 
+pure unescaped_line_break(text: Str) -> Bool {
+  var i = 0
+  while i < text.byte_len() {
+    let b = text.byte_at(i) ?? -1
+    return true when b == 10 or b == 13
+    i += 1
+    if b == 92 and i < text.byte_len() {
+      let next = text.byte_at(i) ?? -1
+      i += 1
+      if next == 13 and i < text.byte_len() and (text.byte_at(i) ?? -1) == 10 { i += 1 }
+    }
+  }
+  false
+}
+
 pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when depth >= 48 or !state.diagnostics.is_empty()
   var s = state
@@ -4689,7 +4704,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .Scalar(if s.text == "null" { .NullLiteral } else { .BooleanLiteral(s.text == "true") })
     s = scanner.scan(escaped_keyword(s))
   } else if let literal = literal_type(s) {
-    if "\n" in s.text or "\r" in s.text { s = reject(s, false) }
+    if unescaped_line_break(s.text) { s = reject(s, false) }
     value = .Scalar(literal)
     s = scanner.scan(s)
   } else if s.diagnostics.is_empty() and s.kind == .Numeric {
