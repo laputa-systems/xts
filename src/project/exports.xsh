@@ -319,6 +319,7 @@ pure imported_entity(project: Project, file: model.Parsed, path: List[Str], dept
   }
   for stmt in file.statements {
     if stmt.kind is .TypeOnly(.NamedImport) and stmt.name == path[0] {
+      return Resolution(.Runtime, true) when require_alias(file, path[0])
       return Resolution(.Forbidden, false)
     }
     let namespace = stmt.kind == .NamespaceImport or (stmt.kind is .TypeOnly(.NamedImport) and stmt.value == "*")
