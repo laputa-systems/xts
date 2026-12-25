@@ -1176,6 +1176,17 @@ for row in [
   assert parsed.diagnostics[0].code == row.code and parsed.diagnostics[0].span.start == row.start, row.source
 }
 
+## A numeric enum member name prints as its number text while the checker reports TS2452.
+for row in [
+  Form(source: "enum Nums { 1.0, 11e-1, 0.12e1, \"13e-1\", 0xF00D }\nexport {};\n", code: "var Nums;\n(function (Nums) { Nums[Nums[1] = 0] = 1; Nums[Nums[1.1] = 1] = 1.1; Nums[Nums[1.2] = 2] = 1.2; Nums[Nums[\"13e-1\"] = 3] = \"13e-1\"; Nums[Nums[61453] = 4] = 61453; })(Nums || (Nums = {}));\nexport {};"),
+  Form(source: "enum X { 1 = 1, [2] = 2, \"3\" = 3 }\nexport {};\n", code: "var X;\n(function (X) { X[X[1] = 1] = 1; X[X[2] = 2] = 2; X[X[\"3\"] = 3] = \"3\"; })(X || (X = {}));\nexport {};"),
+  Form(source: "enum E { 0n = 0 }\nexport {};\n", code: "var E;\n(function (E) { E[E[0n] = 0] = 0n; })(E || (E = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS2452", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A declaration misplaced in a block is erased while the checker reports TS1235.
 for row in [
   Form(source: "function f() { namespace M { } }\nexport {};\n", code: "function f() { }\nexport {};"),
