@@ -2953,7 +2953,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       var postfix = s
       postfix.start = s.previous_end - 2
       postfix.end = s.previous_end
-      s = reject(postfix, false)
+      s = fail_span(postfix, postfix.start, postfix.end, "TS1005", "';' expected.")
     } else if optional_reference(operand.value) {
       s = postpone(s, after.start, s.previous_end, "TS2777", "The operand of an increment or decrement operator may not be an optional property access.")
     } else if never_numeric(operand.value) {
@@ -3422,6 +3422,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = postpone(s, state.start, s.previous_end, "TS2779", "The left-hand side of an assignment expression may not be an optional property access.")
         } else if value is .ReadName(_) {
           s = written_name(s, value, state.start)
+        } else if value is .Update(_, _) or value is .AwaitValue(_) {
+          s = fail_token(s, "TS1005", "';' expected.")
+          break
         } else if value is .AsExpression(_, _) or !operand_reference(value) or reference_name(value) in ["eval", "arguments"] {
           s = reject(s, false)
           break
@@ -3482,7 +3485,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       break
     }
     if (text == "++" or text == "--") and !s.newline and !callee {
-      if updated { s = reject(s, false); break }
+      if updated { s = fail_token(s, "TS1005", "';' expected."); break }
       let operator = if s.text == "+" { model.Increment } else { model.Decrement }
       if optional_reference(value) {
         s = postpone(s, state.start, s.previous_end, "TS2777", "The operand of an increment or decrement operator may not be an optional property access.")
@@ -3506,7 +3509,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
     break when s.text == "[" and minimum == decorator_precedence
     if value is .AsExpression(_, _) and s.text in [".", "(", "["] { s = reject(s, false); break }
-    if updated and (s.text in [".", "(", "["] or (s.text == "!" and s.source.text.byte_at(s.end) != 61)) { s = reject(s, false); break }
+    if updated and (s.text in [".", "(", "["] or (s.text == "!" and s.source.text.byte_at(s.end) != 61)) {
+      s = if s.newline { reject(s, false) } else { fail_token(s, "TS1005", "';' expected.") }
+      break
+    }
     if s.text == "." {
       if level >= 48 or state.kind == .Integer { s = reject(s, false); break }
       let dot = s

@@ -1131,6 +1131,9 @@ for row in [
   MissingToken(source: "class C<T extends C<T>> {\n    foo<U extends C<C<T>>(x: U) {\n        return null;\n    }\n}\nexport {};\n", start: 51, message: "'>' expected."),
   MissingToken(source: "var v = { foo(x = 1), bar() {} };\nexport {};\n", start: 20, message: "'{' expected."),
   MissingToken(source: "class A\n\n{\n    constructor() {\n        this.foo: any;\n    }\n}\nexport {};\n", start: 47, message: "';' expected."),
+  MissingToken(source: "x++ = 4;\nexport {};\n", start: 4, message: "';' expected."),
+  MissingToken(source: "a++ ++;\nexport {};\n", start: 4, message: "';' expected."),
+  MissingToken(source: "a--.toString();\nexport {};\n", start: 3, message: "';' expected."),
 ] {
   let failed = parse(row.source)
   assert failed.statements.is_empty() and failed.diagnostics.len() == 1, row.source
@@ -1167,6 +1170,13 @@ let escaped_semicolon = parse("1\\u005F01234\nexport {};\n")
 assert escaped_semicolon.statements.is_empty() and escaped_semicolon.diagnostics.len() == 1
 assert escaped_semicolon.diagnostics[0].code == "TS1005" and escaped_semicolon.diagnostics[0].message == "';' expected."
 assert escaped_semicolon.diagnostics[0].span == model.Span(start: 1, end: 12)
+let prefix_of_update = parse("--ANY1--;\nexport {};\n")
+assert prefix_of_update.statements.is_empty() and prefix_of_update.diagnostics.len() == 1
+assert prefix_of_update.diagnostics[0].code == "TS1005" and prefix_of_update.diagnostics[0].message == "';' expected."
+assert prefix_of_update.diagnostics[0].span == model.Span(start: 6, end: 8)
+let guarded_this_assignment = parse("(this as any) = 1;\nexport {};\n")
+assert guarded_this_assignment.statements.is_empty() and guarded_this_assignment.diagnostics.len() == 1
+assert guarded_this_assignment.diagnostics[0].category == .Unsupported
 let type_assertion_word = parse("let a = (<unknown function foo() {});\nexport {};\n")
 assert type_assertion_word.statements.is_empty() and type_assertion_word.diagnostics.len() == 1
 assert type_assertion_word.diagnostics[0].code == "TS1005" and type_assertion_word.diagnostics[0].message == "'>' expected."
