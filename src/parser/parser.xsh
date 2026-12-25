@@ -7085,6 +7085,14 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         if !(head.text == "class" or abstract_class_follows(head)) {
           if ambient_source(source.name) or !(exporting or head.text in ["function", "enum", "interface", "var", "let", "const", "type", "namespace", "module", "import", "export", "async"]) { s = reject(s, false); break }
           s = postpone(s, start, start + 1, "TS1206", "Decorators are not valid here.")
+          if !exporting and head.text in ["function", "enum", "var", "let", "const", "namespace", "module"] {
+            let parsed = module_statement(s)
+            s = parsed.cursor
+            break unless s.diagnostics.is_empty()
+            statements += parsed.statements
+            for item in parsed.statements { s = remember_values(s, item) }
+            continue
+          }
         }
       }
       if exporting and s.text == "default" and scanner.scan(s).text == "interface" {
