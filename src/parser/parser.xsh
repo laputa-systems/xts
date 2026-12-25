@@ -1581,7 +1581,7 @@ pure with_fallback(narrow: ParsedInterface, header: TypeParameters, exported: Bo
   interface_template(header, exported)
 }
 
-type Specifier = {name: Str, original: Str, kind: model.Kind, named: model.Span? = null, at: Int = 0}
+type Specifier = {name: Str, original: Str, kind: model.Kind, named: model.Span? = null, at: Int = 0, member: model.Span? = null}
 
 pure import_phase(state: scanner.Cursor) -> Bool {
   return false unless state.text in ["source", "defer"]
@@ -6413,7 +6413,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
                 binding_kind = .Import(model.ImportSite(member:, local: local_site))
               }
               if exporting and original == "" { original = local }
-              yield Specifier(name: local, original:, kind: binding_kind, named: local_site, at: member.start)
+              yield Specifier(name: local, original:, kind: binding_kind, named: local_site, at: member.start, member:)
               break when s.text != "," or ! s.diagnostics.is_empty()
               s = scanner.scan(s)
               break when s.text == "}"
@@ -6439,7 +6439,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
               s = reject(s, false)
             }
           }
-          bindings = [Specifier(name: item.name, original: item.original, kind: if item.kind == .Reexport { model.LocalExport } else { item.kind }, named: item.named) for item in bindings]
+          bindings = [Specifier(name: item.name, original: item.original, kind: if item.kind == .Reexport { model.LocalExport } else { item.kind }, named: item.named, at: item.at, member: item.member) for item in bindings]
         }
         if exporting {
           let defaults = [item for item in bindings if (item.kind == .Reexport or item.kind == .LocalExport) and item.name == "default"]
@@ -6561,7 +6561,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
         statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:, phase:)]
       } else {
         for binding in bindings {
-          let name_span: model.Span? = if binding.kind == .DefaultImport { binding.named } else { null }
+          let name_span: model.Span? = if binding.kind == .DefaultImport { binding.named } else { binding.member }
           statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:, single_quoted:, trailing:, phase:, name_span:)]
         }
       }
