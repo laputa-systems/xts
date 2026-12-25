@@ -984,6 +984,14 @@ for row in [
   Refusal(source: "export const \\u{} = 1;\nexport {};\n", code: "TS1127", start: 13),
   Refusal(source: "Foo<A,B,\\ C>(4, 5, 6);\nexport {};\n", code: "TS1127", start: 8),
   Refusal(source: "x;\n\u{fffd}\nexport {};\n", code: "TS1490", start: 0),
+  Refusal(source: "\\u0061wait 12;\nexport {};\n", code: "TS1260", start: 0),
+  Refusal(source: "\\u{0076}ar x = \"hello\";\nexport {};\n", code: "TS1260", start: 0),
+  Refusal(source: "const a = \"a\" \\u0069n { a: 1 };\nexport {};\n", code: "TS1260", start: 14),
+  Refusal(source: "\\u0063lass C {}\nexport {};\n", code: "TS1260", start: 0),
+  Refusal(source: "\\u0069f (1) {}\nexport {};\n", code: "TS1260", start: 0),
+  Refusal(source: "var x = \\u0074rue;\nexport {};\n", code: "TS1260", start: 8),
+  Refusal(source: "function f(){ \\u0072eturn; }\nexport {};\n", code: "TS1260", start: 14),
+  Refusal(source: "\\u006eamespace N {}\nexport {};\n", code: "TS1260", start: 0),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
