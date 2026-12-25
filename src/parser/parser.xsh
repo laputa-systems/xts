@@ -114,6 +114,11 @@ const member_modifiers = [@stray_modifiers, "public", "private", "protected", "r
 
 const predefined_types = ["any", "unknown", "never", "void", "null", "undefined", "number", "string", "boolean", "symbol", "bigint", "object"]
 
+const well_known_symbols = [
+  "asyncDispose", "asyncIterator", "dispose", "hasInstance", "isConcatSpreadable", "iterator",
+  "match", "matchAll", "metadata", "replace", "search", "species", "split", "toPrimitive", "toStringTag", "unscopables",
+]
+
 pure identifier(name: Str) -> Bool {
   name not in reserved_words
 }
@@ -2830,6 +2835,112 @@ pure object_key_name(token: scanner.Cursor, computed: Bool) -> ObjectKeyName {
   if key.kind == .Word { ObjectKeyName("=" + key.text, false) } else { text_key(key) }
 }
 
+pure folded_key(folded: model.Folded) -> Str {
+  if let number = folded.number { return f"={number}" }
+  if let text = folded.text { return "=" + text }
+  ""
+}
+
+pure number_folded(raw: Str) -> model.Folded {
+  let text = if rx"^[0-9]+\.[0-9]*0*$".matches(raw) { rx"\.?0*$".replace(raw, with: "") } else { raw }
+  guard let number = text.parse_int() else { return constants.unfolded }
+  constants.whole(number)
+}
+
+## Fold an expression to the constant value tsc gives a const binding or computed key, or unfolded when it is not one.
+export pure literal_folded(expr: model.ValueExpression, known: Map[model.Folded]) -> model.Folded {
+  if let .Scalar(.NumberLiteral(raw)) = expr { return number_folded(raw) }
+  if let .Scalar(.StringLiteral(raw)) = expr { return constants.fold(.Scalar(.StringLiteral(raw)), {}) }
+  if let .ParenthesizedValue(inner) = expr { return literal_folded(inner, known) }
+  if let .TemplateValue(_, spans) = expr { return if spans.is_empty() { constants.fold(expr, {}) } else { constants.unfolded } }
+  if let .Unary(operator, inner) = expr {
+    let folded = literal_folded(inner, known)
+    guard let number = folded.number else { return constants.unfolded }
+    return constants.whole(number) when operator == .Plus
+    return constants.whole(-number) when operator == .Minus
+    return constants.unfolded
+  }
+  if let .ReadName(name) = expr { return known.get(name) ?? constants.unfolded }
+  let path = constants.dotted(expr)
+  return known[path] when path != "" and path in known
+  constants.unfolded
+}
+
+pure computed_key_name(expr: model.ValueExpression, known: Map[model.Folded]) -> ObjectKeyName {
+  let folded = folded_key(literal_folded(expr, known))
+  return ObjectKeyName(folded, false) when folded != ""
+  let path = constants.dotted(expr)
+  return ObjectKeyName("@" + path, false) when path.starts_with("Symbol.") and path.byte_slice(7, path.byte_len() - 7) in well_known_symbols
+  ObjectKeyName("", false)
+}
+
+type KnownValue = {name: Str, value: model.Folded}
+
+pure folded_constant(statement: model.Statement, known: Map[model.Folded]) -> List[KnownValue] {
+  return [] when statement.name == ""
+  if let .Constant(call) = statement.kind {
+    return [] when statement.annotation != "" or !call.targets.is_empty()
+    if call.argument == .NumericArgument {
+      guard let number = statement.value.parse_int() else { return [] }
+      return [KnownValue(statement.name, constants.whole(number))]
+    }
+    if call.argument == .QuotedArgument {
+      let folded = constants.fold(.Scalar(.StringLiteral(statement.value)), {})
+      return [KnownValue(statement.name, folded)] when folded.number != null or folded.text != null
+      return []
+    }
+    if let .Access(_, _) = call.argument {
+      let folded = known.get(statement.value) ?? constants.unfolded
+      return [KnownValue(statement.name, folded)] when folded.number != null or folded.text != null
+    }
+    return []
+  }
+  if let .ExportInteger(_) = statement.kind {
+    return [] when statement.annotation != ""
+    guard let number = statement.value.parse_int() else { return [] }
+    return [KnownValue(statement.name, constants.whole(number))]
+  }
+  if let .ExportString(_) = statement.kind {
+    return [] when statement.annotation != ""
+    let folded = constants.fold(.Scalar(.StringLiteral(statement.value)), {})
+    return [KnownValue(statement.name, folded)] when folded.number != null or folded.text != null
+    return []
+  }
+  if let .ModuleStatement(_, inner) = statement.kind {
+    if let .Declaration(.Const, declarators) = inner {
+      return collect {
+        for declarator in declarators {
+          continue unless declarator.annotation == null
+          if let .NamePattern(name) = declarator.target {
+            if let initializer = declarator.initializer {
+              let folded = literal_folded(initializer, known)
+              yield KnownValue(name, folded) when folded.number != null or folded.text != null
+            }
+          }
+        }
+      }
+    }
+    if let .EnumDeclaration(name, members, _) = inner {
+      return collect {
+        for member in members {
+          yield KnownValue(f"{name}.{member.key}", member.value) when member.value.number != null or member.value.text != null
+        }
+      }
+    }
+  }
+  []
+}
+
+pure remember_values(state: scanner.Cursor, statement: model.Statement) -> scanner.Cursor {
+  let updates = folded_constant(statement, state.known)
+  return state when updates.is_empty()
+  var merged: Map[model.Folded] = {name: value for {key: name, value} in state.known}
+  for item in updates { merged[item.name] = item.value }
+  var s = state
+  s.known = merged
+  s
+}
+
 type KeyUse = {kind: Str, start: Int, end: Int}
 
 pure repeated_key(state: scanner.Cursor, earlier: KeyUse, kind: Str, key: scanner.Cursor) -> scanner.Cursor {
@@ -3804,11 +3915,19 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           yield model.ObjectElement(name: key, initializer: .FunctionExpression(method.value), computed:)
           s = method.cursor
         } else if s.text == ":" {
-          if known.name in used_keys {
-            let earlier = used_keys[known.name]
+          var property_key = known
+          if computed != null and property_key.name == "" and s.function_depth == 0 and s.block_depth == 0 and s.class_depth == 0 {
+            property_key = computed_key_name(computed, s.known)
+          }
+          if property_key.name != "" and opaque_key {
+            s = reject(s, false)
+            break
+          }
+          if property_key.name in used_keys {
+            let earlier = used_keys[property_key.name]
             s = repeated_key(s, earlier, "property", key_token)
-          } else if known.name != "" {
-            used_keys[known.name] = KeyUse("property", start: key_token.start, end: key_token.end)
+          } else if property_key.name != "" {
+            used_keys[property_key.name] = KeyUse("property", start: key_token.start, end: key_token.end)
           }
           if literal and key_token.kind != .Quoted and key_token.text.ends_with("n") {
             s = postpone(s, key_token.start, key_token.end, "TS1539", "A 'bigint' literal cannot be used as a property name.")
@@ -4424,6 +4543,8 @@ pure suite(block: Block) -> model.Suite {
 pure function_block(state: scanner.Cursor, depth: Int, catching: List[Str] = [], switching = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = if state.text == "," { expect_syntax(state, "{") } else { expect(state, "{") }
+  let outer_block = s.block_depth
+  s.block_depth += 1
   let multiline = s.newline
   var labelled = false
   var defaulted = false
@@ -4480,6 +4601,7 @@ pure function_block(state: scanner.Cursor, depth: Int, catching: List[Str] = [],
     }
   }
   if s.kind == .End and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "'}' expected.") }
+  s.block_depth = outer_block
   Block(s, statements, multiline:)
 }
 
@@ -6835,10 +6957,10 @@ pure self_references(state: scanner.Cursor) -> scanner.Cursor {
 }
 
 ## Parse complete statements atomically. Imports share their statement span. Whether await is a keyword at the top level depends on the file being a module, so a file that turns out to be a script is parsed again as one.
-export pure parse(source: model.Source, checking = false) -> model.Parsed {
-  let assumed = parse_as(source, false, checking)
+export pure parse(source: model.Source, checking = false, known: Map[model.Folded] = {}) -> model.Parsed {
+  let assumed = parse_as(source, false, checking, known)
   return assumed when "await" not in source.text or (assumed.diagnostics.is_empty() and assumed.checks.is_empty() and !assumed.module_await) or is_module(source, assumed.statements)
-  let script = parse_as(source, true, checking)
+  let script = parse_as(source, true, checking, known)
   if is_module(source, script.statements) or ((!script.diagnostics.is_empty() or !script.checks.is_empty()) and (!assumed.diagnostics.is_empty() or !assumed.checks.is_empty())) { assumed } else { script }
 }
 
@@ -6851,9 +6973,12 @@ pure external_module(source: model.Source, statements: List[model.Statement]) ->
   "import.meta" in source.text or model.has_module_syntax(source.text, statements)
 }
 
-pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Parsed {
+pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[model.Folded] = {}) -> model.Parsed {
   var statements: List[model.Statement] = []
   var s = self_references(scanner.first(source))
+  if !known.is_empty() {
+    s.known = {name: value for {key: name, value} in known}
+  }
   s.script = script
   var general_at = -1
   var fallback: List[model.Diagnostic] = []
@@ -6868,6 +6993,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
         s = general.cursor
         break unless s.diagnostics.is_empty()
         statements += general.statements
+        for item in general.statements { s = remember_values(s, item) }
         continue
       }
       var kind = model.Identity
@@ -7520,11 +7646,15 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
       if ! implicit { s = expect(s, terminator) }
       break unless s.diagnostics.is_empty()
       if bindings.is_empty() {
-        statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:, phase:, exported: export_modifier)]
+        let made = model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:, phase:, exported: export_modifier)
+        statements += [made]
+        s = remember_values(s, made)
       } else {
         for binding in bindings {
           let name_span: model.Span? = if binding.kind == .DefaultImport { binding.named } else { binding.member }
-          statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:, single_quoted:, trailing:, phase:, name_span:, exported: export_modifier)]
+          let made = model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:, single_quoted:, trailing:, phase:, name_span:, exported: export_modifier)
+          statements += [made]
+          s = remember_values(s, made)
         }
       }
     }

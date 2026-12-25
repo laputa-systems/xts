@@ -46,6 +46,7 @@ export type Cursor = {
   yield_context: Int,
   static_block: Bool,
   class_depth: Int,
+  block_depth: Int = 0,
   private_uses: List[Str],
   module_level: Bool,
   loop_depth: Int,
@@ -61,6 +62,7 @@ export type Cursor = {
   script: Bool = false,
   infers: Bool = false,
   bound: List[Str],
+  known: Map[model.Folded] = {},
   super_key_call: Bool = false,
   super_key_property: Bool = false,
 }

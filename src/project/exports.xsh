@@ -1,5 +1,6 @@
 ##! Whether a name a module exports is a value or only a type, from the project's own sources.
 use src.checker.suggest
+use src.core.constants
 use src.core.model
 use src.emit.lowering
 use src.parser.parser
@@ -1770,6 +1771,84 @@ export pure type_only_diagnostics(project: Project) -> List[TypeOnlyDiagnostic] 
           }
           yield TypeOnlyDiagnostic(unit:, code:, start: site.start, message:)
         }
+      }
+    }
+  }
+}
+
+## A duplicate object literal property whose computed name folds through a namespace import.
+export type ComputedPropertyDiagnostic = {unit: Str, code: Str, start: Int, message: Str}
+
+pure exported_constants(file: model.Parsed) -> Map[model.Folded] {
+  var values: Map[model.Folded] = {}
+  for stmt in file.statements {
+    if let .ExportInteger(_) = stmt.kind {
+      if stmt.annotation == "" and stmt.name != "" {
+        let number = stmt.value.parse_int() ?? -1
+        if number >= 0 { values[stmt.name] = constants.whole(number) }
+      }
+    } else if let .ExportString(_) = stmt.kind {
+      if stmt.annotation == "" and stmt.name != "" {
+        let folded = constants.fold(.Scalar(.StringLiteral(stmt.value)), {})
+        if folded.number != null or folded.text != null { values[stmt.name] = folded }
+      }
+    } else if let .ModuleStatement(true, inner) = stmt.kind {
+      if let .EnumDeclaration(name, members, _) = inner {
+        for member in members {
+          if member.value.number != null or member.value.text != null { values[f"{name}.{member.key}"] = member.value }
+        }
+      } else if let .Declaration(.Const, declarators) = inner {
+        for declarator in declarators {
+          if declarator.annotation == null {
+            if let .NamePattern(name) = declarator.target {
+              if let initializer = declarator.initializer {
+                let folded = parser.literal_folded(initializer, values)
+                if folded.number != null or folded.text != null { values[name] = folded }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  values
+}
+
+pure namespace_known_values(project: Project, files: Map[Str], unit: Str, file: model.Parsed) -> Map[model.Folded] {
+  var known: Map[model.Folded] = {}
+  for stmt in file.statements {
+    continue unless stmt.kind == .NamespaceImport and stmt.name != "" and stmt.specifier != ""
+    let mode = resolution_mode_for(file, stmt)
+    let target = resolve_target(project, files, unit, stmt.specifier, mode)
+    continue when target == ""
+    guard let target_file = project.sources.get(target) else { continue }
+    continue unless target_file.diagnostics.is_empty()
+    for {key: name, value: folded} in exported_constants(target_file) {
+      known[f"{stmt.name}.{name}"] = folded
+    }
+  }
+  known
+}
+
+## Duplicate object literal properties whose computed names fold to the same value through a namespace import.
+export pure computed_property_diagnostics(project: Project) -> List[ComputedPropertyDiagnostic] {
+  var files: Map[Str] = {}
+  if !project.manifests.is_empty() {
+    files["tsconfig.json"] = "{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"noLib\":true}}"
+    for unit in project.sources.keys() { files[unit] = "" }
+    for {key: path, value} in project.manifests { files[path] = value }
+  }
+  collect {
+    for unit in project.sources.keys() |> sort {
+      continue when model.declaration_file(unit)
+      let file = project.sources[unit]
+      continue unless file.diagnostics.is_empty()
+      let known = namespace_known_values(project, files, unit, file)
+      continue when known.is_empty()
+      let checked = parser.parse(file.source, checking: true, known:)
+      for diagnostic in checked.checks {
+        continue unless diagnostic.code == "TS1117"
+        yield ComputedPropertyDiagnostic(unit:, code: "TS1117", start: diagnostic.span.start, message: diagnostic.message)
       }
     }
   }
