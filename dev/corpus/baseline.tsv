@@ -1,11 +1,7 @@
 incorrect	emit	compiler/duplicateVarsAcrossFileBoundaries.ts#duplicateVarsAcrossFileBoundaries_4.ts
-incorrect	emit	compiler/erasableSyntaxOnly.ts#index.ts
 incorrect	emit	compiler/moduleDetectionIsolatedModulesCjsFileScope.ts#filename.cts
 incorrect	emit	conformance/classes/classDeclarations/classHeritageSpecification/classExtendingOptionalChain.ts#classExtendingOptionalChain.ts
 incorrect	emit	conformance/externalModules/moduleResolutionWithoutExtension8.ts#src/bar.cts
-incorrect	emit	conformance/externalModules/typeOnly/exportSpecifiers.ts#imports.ts
-incorrect	emit	conformance/externalModules/typeOnly/importEquals1.ts#d.ts
-incorrect	emit	conformance/externalModules/typeOnly/importEquals1.ts#f.ts
 incorrect	emit	conformance/externalModules/verbatimModuleSyntaxAmbientConstEnum.ts#a.ts
 incorrect	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression10.ts#fileTs.ts
 incorrect	grammar	compiler/ambientEnum1.ts#ambientEnum1.ts
@@ -4116,6 +4112,7 @@ pass	emit	compiler/enumsWithMultipleDeclarations1.ts#enumsWithMultipleDeclaratio
 pass	emit	compiler/enumsWithMultipleDeclarations2.ts#enumsWithMultipleDeclarations2.ts
 pass	emit	compiler/enumsWithMultipleDeclarations3.ts#enumsWithMultipleDeclarations3.ts
 pass	emit	compiler/erasableSyntaxOnly.ts#esm.mts
+pass	emit	compiler/erasableSyntaxOnly.ts#index.ts
 pass	emit	compiler/erasableSyntaxOnlyJS.ts#index.ts
 pass	emit	compiler/errorCause.ts#errorCause.ts
 pass	emit	compiler/errorConstructorSubtypes.ts#errorConstructorSubtypes.ts
@@ -11725,6 +11722,8 @@ pass	emit	conformance/externalModules/typeOnly/exportNamespace9.ts#d.ts
 pass	emit	conformance/externalModules/typeOnly/exportNamespace9.ts#e.ts
 pass	emit	conformance/externalModules/typeOnly/exportNamespace9.ts#f.ts
 pass	emit	conformance/externalModules/typeOnly/exportNamespace9.ts#g.ts
+pass	emit	conformance/externalModules/typeOnly/exportSpecifiers.ts#exports.ts
+pass	emit	conformance/externalModules/typeOnly/exportSpecifiers.ts#imports.ts
 pass	emit	conformance/externalModules/typeOnly/extendsClause.ts#index.ts
 pass	emit	conformance/externalModules/typeOnly/extendsClause.ts#ns.ts
 pass	emit	conformance/externalModules/typeOnly/extendsClause.ts#types.ts
@@ -11749,7 +11748,9 @@ pass	emit	conformance/externalModules/typeOnly/importDefaultNamedType2.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/importDefaultNamedType3.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/importDefaultNamedType3.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/importEquals1.ts#a.ts
+pass	emit	conformance/externalModules/typeOnly/importEquals1.ts#d.ts
 pass	emit	conformance/externalModules/typeOnly/importEquals1.ts#e.ts
+pass	emit	conformance/externalModules/typeOnly/importEquals1.ts#f.ts
 pass	emit	conformance/externalModules/typeOnly/importEquals1.ts#g.ts
 pass	emit	conformance/externalModules/typeOnly/importEquals2.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/importEquals2.ts#c.ts
@@ -11759,6 +11760,7 @@ pass	emit	conformance/externalModules/typeOnly/importSpecifiers1.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/importSpecifiers1.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/importSpecifiers1.ts#c.ts
 pass	emit	conformance/externalModules/typeOnly/importSpecifiers1.ts#e.ts
+pass	emit	conformance/externalModules/typeOnly/importSpecifiers1.ts#g.ts
 pass	emit	conformance/externalModules/typeOnly/importSpecifiers1.ts#mod.ts
 pass	emit	conformance/externalModules/typeOnly/importSpecifiers_js.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/importsNotUsedAsValues_error.ts#a.ts
@@ -16606,12 +16608,10 @@ unsupported	emit	conformance/externalModules/exportNonInitializedVariablesUMD.ts
 unsupported	emit	conformance/externalModules/importNonStringLiteral.ts#vs/foo_0.ts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
-unsupported	emit	conformance/externalModules/typeOnly/exportSpecifiers.ts#exports.ts
 unsupported	emit	conformance/externalModules/typeOnly/grammarErrors.ts#c.ts
 unsupported	emit	conformance/externalModules/typeOnly/importDefaultNamedType.ts#b.ts
 unsupported	emit	conformance/externalModules/typeOnly/importEquals3.ts#b.ts
 unsupported	emit	conformance/externalModules/typeOnly/importEquals3.ts#c.ts
-unsupported	emit	conformance/externalModules/typeOnly/importSpecifiers1.ts#g.ts
 unsupported	emit	conformance/externalModules/typeOnly/typeOnlyESMImportFromCJS.ts#common.cts
 unsupported	emit	conformance/functions/functionOverloadErrors.ts#functionOverloadErrors.ts
 unsupported	emit	conformance/importAssertion/importAssertion1.ts#3.ts

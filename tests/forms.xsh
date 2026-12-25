@@ -463,6 +463,8 @@ for row in [
   Form(source: "(function a() { } as any)().foo();\nexport {};\n", code: "(function a() { }().foo());\nexport {};"),
   Form(source: "export default (class Foo {} as any);\n", code: "export default (class Foo { });"),
   Form(source: "class C extends (class {} as any) { }\nexport {};\n", code: "class C extends class { } { }\nexport {};"),
+  Form(source: "<unknown>class {}\nexport {};\n", code: "class { };\nexport {};"),
+  Form(source: "<unknown>class Foo {}\nexport {};\n", code: "class Foo { };\nexport {};"),
   Form(source: "class C extends (function () {} as any) { }\nexport {};\n", code: "class C extends function() { } { }\nexport {};"),
   Form(source: "export function f() { }\nexport default f;\n", code: "export function f() { }\nexport default f;"),
   Form(source: "export default xyzzy;\n", code: "export default xyzzy;"),
@@ -1106,6 +1108,7 @@ for row in [
   Refusal(source: "let x = class void {};\nexport {};\n", code: "TS1005", start: 14),
   Refusal(source: "if (true) {", code: "TS1005", start: 11),
   Refusal(source: "const f = <T>(x: T) => {;\nexport {};\n", code: "TS1005", start: 37),
+  Refusal(source: "export type { type a };\n", code: "TS2207", start: 14),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

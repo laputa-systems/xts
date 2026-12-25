@@ -238,6 +238,16 @@ for row in [
 ## A type-only import of a const enum still inlines its member values and erases the import.
 assert whole_emit({"main.ts": "import type { SymbolFlags } from \"./a.ts\";\nSymbolFlags.Type;\n", "a.ts": "const enum SymbolFlags { Type = \"Type\" }\nexport { SymbolFlags };\n"}) == "\"Type\";\nexport {};"
 
+## A module whose export assignment resolves to a type-only alias has no value, so a default or namespace import of it is elided.
+for row in [
+  Whole({"main.ts": "import types from \"./b.d.ts\";\nnew types.A();\n", "b.d.ts": "import type * as types from \"./a.d.ts\";\nexport = types;\n", "a.d.ts": "export declare class A {}\n"}, "new types.A();\nexport {};"),
+  Whole({"main.ts": "import * as types from \"./b.d.ts\";\nnew types.A();\n", "b.d.ts": "import type * as types from \"./a.d.ts\";\nexport = types;\n", "a.d.ts": "export declare class A {}\n"}, "new types.A();\nexport {};"),
+  Whole({"main.ts": "import a from \"./a.js\";\na();\n", "a.d.ts": "import mod = require(\"./mod\");\nexport = mod;\n", "mod.d.ts": "declare function fun(): void;\nexport default fun;\n"}, "import a from \"./a.js\";\na();"),
+] {
+  let printed = whole_emit(row.files)
+  assert printed == row.code, row.files["main.ts"]
+}
+
 assert whole_emit({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.A;", "a.ts": "export class A {}"}) == "emit error"
 
 ## A default import records the name token span the project check anchors at.
