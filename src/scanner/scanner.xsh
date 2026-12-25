@@ -617,6 +617,16 @@ export pure scan(state: Cursor) -> Cursor {
       s.end = start + 2
       s.text = "#!"
       return problem(s, "TS18026", "'#!' can only be used at the start of a file.")
+    } else if b == 0 {
+      s.kind = .Punctuation
+      s.end = start + 1
+      s.text = text.byte_slice(start, 1)
+      return problem(s, "TS1127", "Invalid character.")
+    } else if b == 35 and !identifier_part(scalar(text, start + 1), true) and text.byte_at(start + 1) != 92 {
+      s.kind = .Punctuation
+      s.end = start + 1
+      s.text = "#"
+      return problem(s, "TS1127", "Invalid character.")
     } else if b >= 128 or b == 92 {
       s.end = start
       s.text = ""
