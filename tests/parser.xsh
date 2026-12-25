@@ -1397,6 +1397,15 @@ let accepted_template = parse(r"""var v = `foo ${a}`;
 export {};
 """)
 assert accepted_template.diagnostics.is_empty() and !accepted_template.statements.is_empty()
+let decorator_spread = parse("({...@d} = {});\n")
+assert decorator_spread.statements.is_empty() and decorator_spread.diagnostics.len() == 1
+assert decorator_spread.diagnostics[0].code == "TS1109" and decorator_spread.diagnostics[0].message == "Expression expected."
+assert decorator_spread.diagnostics[0].span == model.Span(start: 7, end: 8)
+let guarded_decorator_space = parse("var x = @d 1;\nexport {};\n")
+assert guarded_decorator_space.statements.is_empty() and guarded_decorator_space.diagnostics.len() == 1
+assert guarded_decorator_space.diagnostics[0].category == .Unsupported
+let accepted_decorator_class = parse("const cc = @f class { };\nexport {};\n")
+assert accepted_decorator_class.diagnostics.is_empty() and !accepted_decorator_class.statements.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
