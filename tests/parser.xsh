@@ -1470,6 +1470,12 @@ assert missing_comma_export.diagnostics[0].code == "TS1005" and missing_comma_ex
 assert missing_comma_export.diagnostics[0].span == model.Span(start: 16, end: 20)
 let export_from_name = parse("export { from } from \"./m\";\n")
 assert export_from_name.diagnostics.is_empty() and !export_from_name.statements.is_empty()
+let type_as_as_import = parse("import { type as as \"invalid 4\" } from \"./m\";\n")
+assert type_as_as_import.statements.is_empty() and type_as_as_import.diagnostics.len() == 1
+assert type_as_as_import.diagnostics[0].code == "TS1003" and type_as_as_import.diagnostics[0].message == "Identifier expected."
+assert type_as_as_import.diagnostics[0].span == model.Span(start: 20, end: 31)
+let type_as_as_name = parse("import { type as as } from \"./m\";\n")
+assert type_as_as_name.diagnostics.is_empty() and !type_as_as_name.statements.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

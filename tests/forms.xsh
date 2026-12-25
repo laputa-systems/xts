@@ -1217,6 +1217,7 @@ for row in [
   Refusal(source: "export { x, from \"./t1\"\n", code: "TS1005", start: 12),
   Refusal(source: "export { from \"./t1\"\n", code: "TS1005", start: 9),
   Refusal(source: "export { x as a from \"./t1\"\n", code: "TS1005", start: 16),
+  Refusal(source: "import { type as as \"invalid 4\" } from \"./m\";\n", code: "TS1003", start: 20),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

@@ -1916,7 +1916,7 @@ pure type_modifier(state: scanner.Cursor) -> Bool {
   return true unless next.text == "as"
   let alias = scanner.scan(next)
   return true when alias.text in [",", "}"]
-  alias.text == "as" and scanner.scan(alias).kind == .Word
+  alias.text == "as" and scanner.scan(alias).kind in [scanner.Word, scanner.Quoted]
 }
 
 pure setter_operation(state: scanner.Cursor) -> model.AssignmentOperator? {
