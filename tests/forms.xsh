@@ -1134,6 +1134,17 @@ for row in [
   assert parsed.diagnostics[0].code == row.code and parsed.diagnostics[0].span.start == row.start, row.source
 }
 
+## An export assignment is erased from ESNext output while the checker reports TS1203, and a name it references keeps its import.
+for row in [
+  Form(source: "import { foo } from \"m\";\nexport = foo;\n", code: "import { foo } from \"m\";"),
+  Form(source: "const a = 1;\nexport = { a };\n", code: "const a = 1;\nexport {};"),
+  Form(source: "export = class { x = 1 };\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1203", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A computed enum member name prints its expression in both the key and reverse mapping while the checker reports TS1164.
 for row in [
   Form(source: "enum E { [e] = 1 }\nexport {};\n", code: "var E;\n(function (E) { E[E[e] = 1] = e; })(E || (E = {}));\nexport {};"),
