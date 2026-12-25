@@ -1407,6 +1407,23 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## In the checking channel a grammar check wins over an implicit-any report; diagnostics mode keeps the earliest report and files with only implicit-any reports keep theirs.
+for row in [
+  Form(source: "interface A { (x): void }\nexport = 1;\n", code: "export {};"),
+  Form(source: "interface A { m() }\nexport = 1;\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1203", row.source
+  assert parse(row.source).diagnostics[0].code in ["TS7006", "TS7010"], row.source
+}
+for row in [
+  Form(source: "interface A { (x): void }\n", code: "TS7006"),
+  Form(source: "interface A { m() }\n", code: "TS7010"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.checks.len() == 1 and parsed.checks[0].code == row.code, row.source
+}
+
 ## A computed enum member name prints its expression in both the key and reverse mapping while the checker reports TS1164.
 for row in [
   Form(source: "enum E { [e] = 1 }\nexport {};\n", code: "var E;\n(function (E) { E[E[e] = 1] = e; })(E || (E = {}));\nexport {};"),

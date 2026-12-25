@@ -7595,6 +7595,11 @@ pure self_references(state: scanner.Cursor) -> scanner.Cursor {
   s
 }
 
+pure grammar_check_code(code: Str) -> Bool {
+  let bare = code.split(":")[-1]
+  bare.byte_len() == 6 and bare.starts_with("TS1")
+}
+
 pure resolve_named_key_deferred(state: scanner.Cursor) -> scanner.Cursor {
   return state when state.index_named_spans.is_empty()
   var s = state
@@ -8413,6 +8418,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     }
   }
   if diagnostics.is_empty() and !s.deferred.is_empty() and !model.declaration_file(source.name) {
+    if checking {
+      let grammar = [item for item in s.deferred if grammar_check_code(item.code)]
+      if !grammar.is_empty() { s.deferred = [item for item in s.deferred if item.code.split(":")[-1] not in ["TS7006", "TS7010"]] }
+    }
     var earliest = s.deferred[0]
     for item in s.deferred { if item.span.start < earliest.span.start { earliest = item } }
     if earliest.code == "TS1215" and !model.has_module_syntax(source.text, statements) {
