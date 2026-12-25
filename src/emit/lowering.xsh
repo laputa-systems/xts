@@ -126,7 +126,7 @@ pure settled_members(name: Str, members: List[model.EnumMember], scope: Scope, l
     fold[member.key] = found
     fold[f"{name}.{member.key}"] = found
     next = if let number = found.number { number + 1 } else { null }
-    settled += [model.EnumMember(key: member.key, value: found, initializer:, textual:)]
+    settled += [model.EnumMember(key: member.key, value: found, initializer:, textual:, computed: optional_value(member.computed, inner))]
   }
   settled
 }
@@ -537,7 +537,7 @@ pure object_argument(name: Str, container: Str) -> model.ValueExpression {
 pure enum_call(name: Str, members: List[model.EnumMember], container: Str) -> model.FunctionStatement {
   let body = collect {
     for member in members {
-      let key = folded_value(model.Folded(number: null, text: member.key))
+      let key = if let computed = member.computed { computed } else { folded_value(model.Folded(number: null, text: member.key)) }
       let result = if let written = member.initializer {
         written
       } else if member.value == constants.unfolded {

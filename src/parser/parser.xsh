@@ -4653,13 +4653,16 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       let named = if literal { inner } else { at }
       let member = if named.kind == .Quoted { constants.fold(.Scalar(.StringLiteral(named.text)), {}).text } else if bracketed { f"[{at.start}]" } else { at.text }
       guard let key = member else { s = unsupported_construct(s, "escaped enum member name"); break }
+      var computed: model.ValueExpression? = null
       if bracketed {
         if literal and named.kind in [scanner.Integer, scanner.Numeric] {
           s = postpone(s, at.start, at.end, "TS2452", "An enum member cannot have a numeric name.")
         } else if !literal {
           s = postpone(s, at.start, at.end, "TS1164", "Computed property names are not allowed in enums.")
         }
-        s = expect_token(expression(expect(s, "["), depth: depth + 1).cursor, "]")
+        let inner_expr = expression(expect(s, "["), depth: depth + 1)
+        if !literal { computed = inner_expr.value }
+        s = expect_token(inner_expr.cursor, "]")
       } else {
         s = scanner.scan(s)
       }
@@ -4684,7 +4687,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       known[f"{name}.{key}"] = value
       next = null
       if let number = value.number { next = number + 1 }
-      yield model.EnumMember(key:, value:, initializer:)
+      yield model.EnumMember(key:, value:, initializer:, computed:)
       if s.text not in [",", "}"] { s = fail_token(s, "TS1005", "',' expected.") }
       break when s.text != ","
       s = expect(s, ",")

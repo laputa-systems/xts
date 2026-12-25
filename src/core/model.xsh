@@ -274,7 +274,7 @@ export type Layout = {multiline: Bool, trailing: Bool}
 export type Folded = {number: Int?, text: Str?, beyond: Bool = false}
 
 ## An enum member keeps its constant value. An initializer that is not a constant by itself is kept instead, and a member after one has neither. Textual marks an initializer written as a string, whose member has no reverse mapping.
-export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?, textual: Bool = false}
+export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?, textual: Bool = false, computed: ValueExpression? = null}
 
 ## What an erased declaration declared: variables, a namespace, a function, or a named class or enum.
 export enum Erasure { Variables, Space, Named, Function }

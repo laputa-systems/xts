@@ -1134,6 +1134,16 @@ for row in [
   assert parsed.diagnostics[0].code == row.code and parsed.diagnostics[0].span.start == row.start, row.source
 }
 
+## A computed enum member name prints its expression in both the key and reverse mapping while the checker reports TS1164.
+for row in [
+  Form(source: "enum E { [e] = 1 }\nexport {};\n", code: "var E;\n(function (E) { E[E[e] = 1] = e; })(E || (E = {}));\nexport {};"),
+  Form(source: "declare const o: { v: number };\nenum E { [o.v] = 1 }\nexport {};\n", code: "var E;\n(function (E) { E[E[o.v] = 1] = o.v; })(E || (E = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1164", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A strict-mode `with` statement emits its condition and body while the checker reports TS1101.
 for row in [
   Form(source: "with (x) { y; }\nexport {};\n", code: "with (x) { y; }\nexport {};"),
