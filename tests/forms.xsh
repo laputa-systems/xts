@@ -1407,16 +1407,26 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
-## In the checking channel a grammar check wins over an implicit-any report; diagnostics mode keeps the earliest report and files with only implicit-any reports keep theirs.
+## In the checking channel a four-digit TS1xxx grammar check wins over other deferred reports; diagnostics mode keeps the earliest report and files without a grammar check keep theirs.
+for row in [
+  Form(source: "interface A { (x): void }\nexport = 1;\n", code: "TS1203"),
+  Form(source: "interface A { m() }\nexport = 1;\n", code: "TS1203"),
+  Form(source: "declare var v;\nexport = 1;\n", code: "TS1203"),
+  Form(source: "declare class C { x; }\nexport = 1;\n", code: "TS1203"),
+  Form(source: "interface A { [k: string]; }\nexport = 1;\n", code: "TS1203"),
+  Form(source: "var x = {\n  get x() { return 1; },\n  get x() { return 1; }\n};\n", code: "TS1118"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.code, row.source
+}
 for row in [
   Form(source: "interface A { (x): void }\nexport = 1;\n", code: "TS7006"),
   Form(source: "interface A { m() }\nexport = 1;\n", code: "TS7010"),
   Form(source: "declare var v;\nexport = 1;\n", code: "TS7005"),
   Form(source: "declare class C { x; }\nexport = 1;\n", code: "TS7008"),
   Form(source: "interface A { [k: string]; }\nexport = 1;\n", code: "TS7062"),
+  Form(source: "var x = {\n  get x() { return 1; },\n  get x() { return 1; }\n};\n", code: "TS2300"),
 ] {
-  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
-  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1203", row.source
   assert parse(row.source).diagnostics[0].code == row.code, row.source
 }
 for row in [
@@ -1425,6 +1435,8 @@ for row in [
   Form(source: "declare var v;\n", code: "TS7005"),
   Form(source: "declare class C { x; }\n", code: "TS7008"),
   Form(source: "interface A { [k: string]; }\n", code: "TS7062"),
+  Form(source: "interface I { [k: string]: any; [k: string]: any; }\n", code: "TS2374"),
+  Form(source: "function f(): void;\nfunction f(): void;\n", code: "TS2391"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.checks.len() == 1 and parsed.checks[0].code == row.code, row.source
