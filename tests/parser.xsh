@@ -1389,6 +1389,14 @@ assert guarded_arrow_default.statements.is_empty() and guarded_arrow_default.dia
 assert guarded_arrow_default.diagnostics[0].category == .Unsupported
 let accepted_arrow_default = parse("async function f(a = (x) => x) {}\nexport {};\n")
 assert accepted_arrow_default.diagnostics.is_empty() and !accepted_arrow_default.statements.is_empty()
+let unclosed_template = parse(r"var v = `foo ${ a ")
+assert unclosed_template.statements.is_empty() and unclosed_template.diagnostics.len() == 1
+assert unclosed_template.diagnostics[0].code == "TS1005" and unclosed_template.diagnostics[0].message == "'}' expected."
+assert unclosed_template.diagnostics[0].span == model.Span(start: 18, end: 18)
+let accepted_template = parse(r"""var v = `foo ${a}`;
+export {};
+""")
+assert accepted_template.diagnostics.is_empty() and !accepted_template.statements.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

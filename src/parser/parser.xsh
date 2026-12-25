@@ -2773,7 +2773,7 @@ pure template_value(state: scanner.Cursor, depth: Int, tagged = false) -> Parsed
       let part = expression(scanner.scan(s), depth: depth + 1)
       s = part.cursor
       break unless s.diagnostics.is_empty()
-      if s.text != "}" { s = reject(s, false); break }
+      if s.text != "}" { s = if s.kind == .End { fail_token(s, "TS1005", "'}' expected.") } else { reject(s, false) }; break }
       pending = part.value
       s = scanner.re_scan_template_token(s)
     }
