@@ -522,7 +522,10 @@ pure member_name(state: scanner.Cursor) -> MemberName {
   if s.kind == .Quoted and s.end - s.start >= 2 and "\\" not in s.text {
     return MemberName(scanner.scan(s), s.text.byte_slice(1, s.text.byte_len() - 2))
   }
-  if s.kind in [scanner.Integer, scanner.Numeric] and exact_number(s.text) { return MemberName(scanner.scan(s), s.text) }
+  if s.kind in [scanner.Integer, scanner.Numeric] {
+    let text = if rx"^[0-9]+\.[0-9]*0*$".matches(s.text) { rx"\.?0*$".replace(s.text, with: "") } else { s.text }
+    return MemberName(scanner.scan(s), text) when exact_number(text)
+  }
   MemberName(reject(s, false), "")
 }
 
@@ -1565,10 +1568,6 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
         optional = true
       } else if optional and kind == .RequiredParameter {
         s = postpone(s, name_start, name_end, "TS1016", "A required parameter cannot follow an optional parameter.")
-      }
-      if loose and s.text != ":" and s.diagnostics.is_empty() and (pattern or rx"^[A-Z]".matches(name)) {
-        s = reject(s, false)
-        break
       }
       let position = parameters_seen
       parameters_seen += 1
@@ -4713,7 +4712,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
   let binding = declared.binding
   var s = declared.cursor
   if s.text in [";", "}"] or s.kind == .End {
-    return Block(postpone(s, s.previous_end, s.previous_end, "TS1123", "Variable declaration list cannot be empty."), [])
+    return Block(postpone(s, s.previous_end, s.previous_end, "TS1123", "Variable declaration list cannot be empty."), [.Declaration(binding, [])])
   }
   let declarators = collect {
     while s.diagnostics.is_empty() {

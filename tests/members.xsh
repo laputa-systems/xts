@@ -150,6 +150,7 @@ for source in [
   "export interface A { \"a\": number }",
   "export interface A { '': number }",
   "export interface A { 0.5: number }",
+  "export interface A { 1.0: number; 2.0: number; 1.50: number }",
   "export interface A { a: number\nb: string }",
   "export interface A { a: number\n,b: string }",
   "export interface A { a\n: number }",
@@ -260,6 +261,8 @@ for row in [
   Rejection(source: "export interface string { }", code: "TS2427", column: 18),
   Rejection(source: "export interface any { }", code: "TS2427", column: 18),
   Rejection(source: "export interface A { a; b }", code: "TS7008", column: 22),
+  Rejection(source: "export interface A { \"1\": number; 1.0: number }", code: "TS2300", column: 22),
+  Rejection(source: "export interface A { 1.0: number; 1.: number }", code: "TS2300", column: 22),
   Rejection(source: "export interface A { a?; }", code: "TS7008", column: 22),
   Rejection(source: "export interface A { m() }", code: "TS7010", column: 22),
   Rejection(source: "export interface A { m(); n() }", code: "TS7010", column: 22),
@@ -540,6 +543,17 @@ for source in [
   "declare\nfunction f() {}\nexport {};",
 ] {
   assert first_error(source).category == .Unsupported, source
+}
+
+## A loose signature with an unannotated binding pattern or capitalized name erases with TS7006.
+for row in [
+  Printed(source: "export type T = ({ a }) => void;", code: "export {};"),
+  Printed(source: "export type T = (Value) => void;", code: "export {};"),
+  Printed(source: "export declare function f({ a }): void;", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "members.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS7006", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
 ## Interfaces with thousands of members parse in linear time.
