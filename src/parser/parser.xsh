@@ -522,7 +522,10 @@ pure member_name(state: scanner.Cursor) -> MemberName {
   if s.kind == .Quoted and s.end - s.start >= 2 and "\\" not in s.text {
     return MemberName(scanner.scan(s), s.text.byte_slice(1, s.text.byte_len() - 2))
   }
-  if s.kind in [scanner.Integer, scanner.Numeric] and exact_number(s.text) { return MemberName(scanner.scan(s), s.text) }
+  if s.kind in [scanner.Integer, scanner.Numeric] {
+    let text = if rx"^[0-9]+\.[0-9]*0*$".matches(s.text) { rx"\.?0*$".replace(s.text, with: "") } else { s.text }
+    return MemberName(scanner.scan(s), text) when exact_number(text)
+  }
   MemberName(reject(s, false), "")
 }
 
