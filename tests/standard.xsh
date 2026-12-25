@@ -1,4 +1,5 @@
 use src.checker.standard
+use src.resolve.resolver
 
 # Target to default lib: an absent target is the default target es2026 (lib.es2026.full.d.ts), es6 and es2015 name lib.es6.d.ts, esnext its own full lib, and es5 or an unknown target lib.d.ts.
 exit 1 unless standard.default_lib("es5") == "lib.d.ts"
@@ -210,5 +211,114 @@ var absent_error = ""
 if let Err(problem) = standard.load(fp"{bare_dir}/absent", "es5") { absent_error = problem.message }
 exit 127 unless absent_error == f"Missing default lib lib.d.ts in {bare_dir}/absent"
 bare.close()
+
+const selection: Map[Str] = {
+  "lib.d.ts": "/// <reference lib=\"dom\" />\n/// <reference lib=\"es5\" />\n",
+  "lib.es5.d.ts": "/// <reference lib=\"decorators\" />\n",
+  "lib.dom.d.ts": "/// <reference lib=\"es2015\" />\n",
+  "lib.es2015.d.ts": "/// <reference lib=\"es5\" />\n/// <reference lib=\"unknown.reference\" />\n",
+  "lib.decorators.d.ts": "",
+  "lib.es6.d.ts": "/// <reference lib=\"es2015\" />\n",
+  "lib.es2015.promise.d.ts": "",
+  "lib.es2026.array.d.ts": "/// <reference lib=\"es2015.promise\" />\n",
+}
+const gap: Map[Str] = {
+  "lib.dom.d.ts": "/// <reference lib=\"missing.unknown\" />\n/// <reference lib=\"es5\" />\n",
+}
+const unknown_only: Map[Str] = {
+  "lib.dom.d.ts": "/// <reference lib=\"bogus.nope\" />\n/// <reference lib=\"\" />\n",
+}
+# Library selection: noLib selects nothing; an explicit lib selects the union of its roots' reference closures; an empty lib selects the target's default lib closure. The explicit lib orders below match tsc 7.1.2 --lib es5,dom and --lib dom,es5, which rank-sort explicit roots rather than keeping input order, and --lib es2015.promise adds no default lib.
+pure configured(target: Str, lib: List[Str], no_lib = false) -> resolver.LibraryOptions {
+  resolver.LibraryOptions(target:, lib:, no_lib:)
+}
+
+pure chosen(files: Map[Str], config: resolver.LibraryOptions) -> List[Str] {
+  match standard.select(files, config) {
+    Ok(names) => names
+    Err(reason) => [f"error: {reason}"]
+  }
+}
+
+pure rejected(files: Map[Str], config: resolver.LibraryOptions) -> Str {
+  match standard.select(files, config) {
+    Ok(names) => f"selected {names.len()}"
+    Err(reason) => reason
+  }
+}
+
+# The default lib root for es5 expands through dom, es2015, es5 and decorators; the unknown reference is ignored and order() ranks es5 before es2015 before dom.
+exit 128 unless chosen(selection, configured("es5", [])) == ["lib.d.ts", "lib.es5.d.ts", "lib.es2015.d.ts", "lib.dom.d.ts", "lib.decorators.d.ts"]
+# The es2015 target root lib.es6.d.ts ranks first, then the closure by rank.
+exit 129 unless chosen(selection, configured("es2015", [])) == ["lib.es6.d.ts", "lib.es5.d.ts", "lib.es2015.d.ts", "lib.decorators.d.ts"]
+# Multiple explicit libs select the union of their closures, deduplicated and rank-sorted.
+exit 130 unless chosen(selection, configured("es5", ["es5", "dom"])) == ["lib.es5.d.ts", "lib.es2015.d.ts", "lib.dom.d.ts", "lib.decorators.d.ts"]
+exit 131 unless chosen(selection, configured("es5", ["dom", "es5"])) == chosen(selection, configured("es5", ["es5", "dom"]))
+# An explicit lib does not add the default lib: only that lib's closure is selected.
+exit 132 unless chosen(selection, configured("es5", ["es2015.promise"])) == ["lib.es2015.promise.d.ts"]
+exit 133 unless chosen(selection, configured("es5", ["es5", "es2015.promise"])) == ["lib.es5.d.ts", "lib.es2015.promise.d.ts", "lib.decorators.d.ts"]
+# An explicit root's closure expands its references, then order() moves the lower-ranked referenced lib before the root.
+exit 134 unless chosen(selection, configured("es5", ["esnext.array"])) == ["lib.es2015.promise.d.ts", "lib.es2026.array.d.ts"]
+# Explicit names are case-insensitive and accept a full lib file name.
+exit 135 unless chosen(selection, configured("es5", ["ES2015.Promise"])) == ["lib.es2015.promise.d.ts"]
+exit 136 unless chosen(selection, configured("es5", ["LIB.ES2015.PROMISE.D.TS"])) == ["lib.es2015.promise.d.ts"]
+exit 144 unless chosen(selection, configured("es5", ["es5", "es5"])) == ["lib.es5.d.ts", "lib.decorators.d.ts"]
+# noLib selects nothing, with an explicit lib or the default lib.
+exit 137 unless chosen(selection, configured("es5", ["es5"], true)) == []
+exit 138 unless chosen(selection, configured("", [], true)) == []
+# An unknown explicit lib name is rejected lowercased; a missing root or referenced known lib names the file.
+exit 139 unless rejected(selection, configured("es5", ["es5", "ES2015.Bogus"])) == "Unknown lib name es2015.bogus"
+exit 140 unless rejected(selection, configured("es5", ["esnext.iterator"])) == "Missing lib file lib.esnext.iterator.d.ts"
+exit 141 unless rejected(selection, configured("", [])) == "Missing default lib lib.es2026.full.d.ts"
+exit 142 unless rejected(gap, configured("es5", ["dom"])) == "Missing lib file lib.es5.d.ts"
+# A reference lib_file does not know is ignored, not an error.
+exit 143 unless chosen(unknown_only, configured("es5", ["dom"])) == ["lib.dom.d.ts"]
+
+# Select from a lib directory under .work/tmp: lib*.d.ts files whose basename starts with lib., with ids in selection order.
+p".work/tmp".mkdir()
+let option_dir = fs.tempdir_in(p".work/tmp")?
+option_dir.write(p"lib.d.ts", "/// <reference lib=\"dom\" />\n/// <reference lib=\"es5\" />\n")
+option_dir.write(p"lib.es5.d.ts", "/// <reference lib=\"decorators\" />\n")
+option_dir.write(p"lib.dom.d.ts", "/// <reference lib=\"es2015\" />\n")
+option_dir.write(p"lib.es2015.d.ts", "/// <reference lib=\"es5\" />\n/// <reference lib=\"nope\" />\n")
+option_dir.write(p"lib.decorators.d.ts", "declare var d: number;\n")
+option_dir.write(p"lib.es6.d.ts", "/// <reference lib=\"es2015\" />\n")
+option_dir.write(p"lib.es2015.promise.d.ts", "declare var p: number;\n")
+option_dir.write(p"library.d.ts", "declare var not_lib: number;\n")
+option_dir.write(p"tsc", "binary\n")
+let option_path = option_dir.host_path()?
+let default_selection = standard.load_options(option_path, configured("es5", []))?
+exit 145 unless [source.name for source in default_selection] == ["lib.d.ts", "lib.es5.d.ts", "lib.es2015.d.ts", "lib.dom.d.ts", "lib.decorators.d.ts"]
+exit 146 unless [source.id.index for source in default_selection] == [0, 1, 2, 3, 4]
+assert default_selection[0].text == "/// <reference lib=\"dom\" />\n/// <reference lib=\"es5\" />\n"
+assert default_selection[4].text == "declare var d: number;\n"
+let explicit_selection = standard.load_options(option_path, configured("es5", ["es5", "dom"]))?
+exit 147 unless [source.name for source in explicit_selection] == ["lib.es5.d.ts", "lib.es2015.d.ts", "lib.dom.d.ts", "lib.decorators.d.ts"]
+exit 148 unless [source.id.index for source in explicit_selection] == [0, 1, 2, 3]
+assert explicit_selection[0].text == "/// <reference lib=\"decorators\" />\n"
+assert explicit_selection[3].text == "declare var d: number;\n"
+let reversed_selection = standard.load_options(option_path, configured("es5", ["dom", "es5"]))?
+exit 149 unless [source.name for source in reversed_selection] == [source.name for source in explicit_selection]
+let promise_selection = standard.load_options(option_path, configured("es5", ["es5", "es2015.promise"]))?
+exit 150 unless [source.name for source in promise_selection] == ["lib.es5.d.ts", "lib.es2015.promise.d.ts", "lib.decorators.d.ts"]
+exit 151 unless [source.id.index for source in promise_selection] == [0, 1, 2]
+let es6_selection = standard.load_options(option_path, configured("es2015", []))?
+exit 152 unless [source.name for source in es6_selection] == ["lib.es6.d.ts", "lib.es5.d.ts", "lib.es2015.d.ts", "lib.decorators.d.ts"]
+let no_lib_selection = standard.load_options(option_path, configured("es5", ["es5"], true))?
+exit 153 unless no_lib_selection == []
+var options_unknown = ""
+if let Err(problem) = standard.load_options(option_path, configured("es5", ["ES2015.Bogus"])) { options_unknown = problem.message }
+exit 154 unless options_unknown == f"Unknown lib name es2015.bogus in {option_path}"
+var options_missing = ""
+if let Err(problem) = standard.load_options(option_path, configured("es5", ["esnext.iterator"])) { options_missing = problem.message }
+exit 155 unless options_missing == f"Missing lib file lib.esnext.iterator.d.ts in {option_path}"
+var options_root = ""
+if let Err(problem) = standard.load_options(option_path, configured("", [])) { options_root = problem.message }
+exit 156 unless options_root == f"Missing default lib lib.es2026.full.d.ts in {option_path}"
+option_dir.write(p"lib.es2015.promise.d.ts", "/// <reference lib=\"es2015.collection\" />\n")
+var options_reference = ""
+if let Err(problem) = standard.load_options(option_path, configured("es5", ["es5", "es2015.promise"])) { options_reference = problem.message }
+exit 157 unless options_reference == f"Missing lib file lib.es2015.collection.d.ts in {option_path}"
+option_dir.close()
 
 print "standard library tests passed"
