@@ -12,7 +12,7 @@ pure emitted(text: Str) -> Str {
   if let Ok(output) = result { output.code } else { "emit error" }
 }
 
-## A file with no import or export is a script. tsc emits it with a "use strict"; prologue, because strict mode implies alwaysStrict, unless the first statement is already a "use strict" directive in either quote style. A later directive, another directive first, a directive after a statement and a script with nothing to run all get the prologue, a shebang line stays first, and a module is left as written.
+## A file with no import or export is a script. tsc emits it with a "use strict"; prologue, because strict mode implies alwaysStrict, unless the first statement is already a "use strict" directive in either quote style after decoding escapes. A later directive, another directive first, a directive after a statement and a script with nothing to run all get the prologue, a shebang line stays first, and a module is left as written.
 type Printed = {source: Str, code: Str}
 for row in [
   Printed(source: "x = 1;", code: "\"use strict\";\nx = 1;"),
@@ -37,6 +37,9 @@ for row in [
   Printed(source: "const s = \"😀\";\nx = 1;", code: "\"use strict\";\nconst s = \"😀\";\nx = 1;"),
   Printed(source: "x = 1;\ny = 2;", code: "\"use strict\";\nx = 1;\ny = 2;"),
   Printed(source: "let r = 1;", code: "\"use strict\";\nlet r = 1;"),
+  Printed(source: "\"\\u0075se strict\";\nx = 1;", code: "\"\\u0075se strict\";\nx = 1;"),
+  Printed(source: "\"use\\x20strict\";\nx = 1;", code: "\"use\\x20strict\";\nx = 1;"),
+  Printed(source: "\"\\uffff_\";", code: "\"use strict\";\n\"\\uffff_\";"),
 ] {
   assert parse(row.source).diagnostics.is_empty(), row.source
   assert emitted(row.source) == row.code, row.source
@@ -47,8 +50,8 @@ assert printer.emit(parse("x = 1;"), false)?.mappings == "AAAA;AAAA"
 assert printer.emit(parse("#!/usr/bin/env node\nx = 1;"), false)?.mappings == "AAAA;AAAA;AACA"
 assert printer.emit(parse("'use strict';\nx = 1;"), false)?.mappings == "AAAA;AACA"
 
-## A script that mentions await, or whose first directive is spelled with an escape, is not emitted: top-level await outside a module is TS1375 and an escaped directive is not compared.
-for source in ["await g();", "for await (const x of y) {}", "const await_free = 1;\nawait g();", "\"use\\x20strict\";\nx = 1;"] {
+## A script that mentions await is not emitted: top-level await outside a module is TS1375.
+for source in ["await g();", "for await (const x of y) {}", "const await_free = 1;\nawait g();"] {
   assert emitted(source) == "emit error", source
 }
 assert emitted("export {};\nawait g();") != "emit error"

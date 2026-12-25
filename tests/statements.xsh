@@ -90,8 +90,8 @@ for row in [
   assert emitted(row.source) == row.code, row.source
 }
 
-## import.meta alone makes a file a module in tsc, which the statement syntax does not show, so a file with no import or export fails closed.
-assert emitted("import.meta;") == "emit error"
+## import.meta alone makes a file a module in tsc, so the prologue is skipped and the module marker is added.
+assert emitted("import.meta;") == "import.meta;\nexport {};"
 
 ## An assertion around a function expression is erased and the function is parenthesized where the expression needs it.
 assert emitted("(function () {} as any) || a;\nexport {};\n") == "(function() { } || a);\nexport {};"

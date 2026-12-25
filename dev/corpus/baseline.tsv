@@ -8967,6 +8967,8 @@ pass	emit	conformance/es2019/globalThisTypeIndexAccess.ts#globalThisTypeIndexAcc
 pass	emit	conformance/es2019/globalThisUnknown.ts#globalThisUnknown.ts
 pass	emit	conformance/es2019/globalThisUnknownNoImplicitAny.ts#globalThisUnknownNoImplicitAny.ts
 pass	emit	conformance/es2019/globalThisVarDeclaration.ts#actual.ts
+pass	emit	conformance/es2019/importMeta/importMeta.ts#example.ts
+pass	emit	conformance/es2019/importMeta/importMetaNarrowing.ts#importMetaNarrowing.ts
 pass	emit	conformance/es2020/bigintMissingES2019.ts#bigintMissingES2019.ts
 pass	emit	conformance/es2020/bigintMissingES2020.ts#bigintMissingES2020.ts
 pass	emit	conformance/es2020/bigintMissingESNext.ts#bigintMissingESNext.ts
@@ -11243,8 +11245,12 @@ pass	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSepa
 pass	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#1.ts
 pass	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.hex.ts#parser.numericSeparators.hex.ts
 pass	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.octal.ts#parser.numericSeparators.octal.ts
+pass	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.unicodeEscape.ts#29.ts
+pass	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.unicodeEscape.ts#30.ts
 pass	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.unicodeEscape.ts#31.ts
 pass	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.unicodeEscape.ts#32.ts
+pass	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.unicodeEscape.ts#33.ts
+pass	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.unicodeEscape.ts#34.ts
 pass	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.unicodeEscape.ts#35.ts
 pass	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.unicodeEscape.ts#36.ts
 pass	emit	conformance/parser/ecmascript3/Accessors/parserES3Accessors1.ts#parserES3Accessors1.ts
@@ -16492,10 +16498,8 @@ unsupported	emit	conformance/dynamicImport/importCallExpressionWithTypeArgument.
 unsupported	emit	conformance/enums/enumConstantMembers.ts#enumConstantMembers.ts
 unsupported	emit	conformance/enums/enumShadowedInfinityNaN.ts#enumShadowedInfinityNaN.ts
 unsupported	emit	conformance/es2019/importMeta/importMeta.ts#assignmentTargets.ts
-unsupported	emit	conformance/es2019/importMeta/importMeta.ts#example.ts
 unsupported	emit	conformance/es2019/importMeta/importMeta.ts#moduleLookingFile01.ts
 unsupported	emit	conformance/es2019/importMeta/importMeta.ts#scriptLookingFile01.ts
-unsupported	emit	conformance/es2019/importMeta/importMetaNarrowing.ts#importMetaNarrowing.ts
 unsupported	emit	conformance/es6/arrowFunction/disallowLineTerminatorBeforeArrow.ts#disallowLineTerminatorBeforeArrow.ts
 unsupported	emit	conformance/es6/binaryAndOctalIntegerLiteral/binaryIntegerLiteral.ts#binaryIntegerLiteral.ts
 unsupported	emit	conformance/es6/binaryAndOctalIntegerLiteral/binaryIntegerLiteralES6.ts#binaryIntegerLiteralES6.ts
@@ -16611,10 +16615,6 @@ unsupported	emit	conformance/node/nodeModulesTypesVersionPackageExports.ts#index
 unsupported	emit	conformance/node/nodePackageSelfName.ts#index.cts
 unsupported	emit	conformance/node/nodePackageSelfNameScoped.ts#index.cts
 unsupported	emit	conformance/override/overrideParameterProperty.ts#overrideParameterProperty.ts
-unsupported	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.unicodeEscape.ts#29.ts
-unsupported	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.unicodeEscape.ts#30.ts
-unsupported	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.unicodeEscape.ts#33.ts
-unsupported	emit	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.unicodeEscape.ts#34.ts
 unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression11.ts#fileTs.ts
 unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression12.ts#fileTs.ts
 unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression8.ts#fileTs.ts
