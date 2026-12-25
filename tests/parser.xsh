@@ -1213,9 +1213,12 @@ assert guarded_decorated_abstract.diagnostics[0].category == .Unsupported
 let guarded_variance = parse("type T20<public T> = T;\nexport {};\n")
 assert guarded_variance.statements.is_empty() and guarded_variance.diagnostics.len() == 1
 assert guarded_variance.diagnostics[0].category == .Unsupported
-let guarded_from = parse("import Foo From './Foo';\nexport {};\n")
-assert guarded_from.statements.is_empty() and guarded_from.diagnostics.len() == 1
-assert guarded_from.diagnostics[0].category == .Unsupported
+let missing_equals_import = parse("import Foo From './Foo';\nexport {};\n")
+assert missing_equals_import.statements.is_empty() and missing_equals_import.diagnostics.len() == 1
+assert missing_equals_import.diagnostics[0].code == "TS1005" and missing_equals_import.diagnostics[0].message == "'=' expected."
+assert missing_equals_import.diagnostics[0].span == model.Span(start: 11, end: 15)
+let import_equals_alias = parse("import Foo = bar.baz;\nexport {};\n")
+assert import_equals_alias.diagnostics.is_empty() and !import_equals_alias.statements.is_empty()
 let private_object_member = parse("var v = { get #foo() { return 1 } }")
 assert private_object_member.statements.is_empty() and private_object_member.diagnostics.len() == 1
 assert private_object_member.diagnostics[0].category == .Unsupported

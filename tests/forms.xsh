@@ -1191,6 +1191,8 @@ for row in [
   Refusal(source: "var x = <<T>(x: T) => T>f;\nexport {};\n", code: "TS1109", start: 8),
   Refusal(source: "var x = <= 1;\nexport {};\n", code: "TS1109", start: 8),
   Refusal(source: "async function foo(a = await => await): Promise<void> {}\nexport {};\n", code: "TS1109", start: 29),
+  Refusal(source: "import Foo From './Foo';\nexport {};\n", code: "TS1005", start: 11),
+  Refusal(source: "import type defer * as ns1 from \"./a\";\nexport {};\n", code: "TS1005", start: 18),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

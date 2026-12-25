@@ -7576,6 +7576,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         }
         let type_mark = s
         let erased = s.text == "type"
+        var default_binding = false
         if erased { s = expect(s, "type") }
         if ! exporting and ! erased and s.kind == .Quoted {
           kind = .SideEffectImport
@@ -7593,7 +7594,6 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           }
         } else {
           var more = true
-          var default_binding = false
           if !exporting { s.async_context = top_level_await(s) }
           if !exporting and s.text != "{" and s.text != "*" {
             let local = s.text
@@ -7695,7 +7695,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           }
         }
         if kind != .ModuleMarker and !local_export {
-          if kind != .SideEffectImport { s = expect(s, "from") }
+          if kind != .SideEffectImport {
+            s = if !exporting and default_binding and s.text not in ["from", "="] and s.kind != .Quoted { fail_token(s, "TS1005", "'=' expected.") } else { expect(s, "from") }
+          }
           if s.kind == .Quoted and s.diagnostics.is_empty() {
             specifier = s.text.byte_slice(1, s.text.byte_len() - 2)
             single_quoted = s.text.starts_with("'")
