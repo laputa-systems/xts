@@ -297,12 +297,14 @@ for form in [
   Unsupported(source: "return a ** b as number ** 2", construct: "", start: 57, end: 58),
   Unsupported(source: "return a << b as number + 1", construct: "", start: 57, end: 58),
   Unsupported(source: "return a + b as number as any * 2", construct: "", start: 63, end: 64),
-  Unsupported(source: "f(a + b as number * 2)", construct: "", start: 51, end: 52),
 ] {
   let failure = first_error(shell(form.source))
   assert failure.category == .Unsupported and failure.message == "Unsupported syntax", form.source
   assert failure.span == model.Span(start: form.start, end: form.end), form.source
 }
+let argument_as = first_error(shell("f(a + b as number * 2)"))
+assert argument_as.code == "TS1005" and argument_as.message == "')' expected."
+assert argument_as.span == model.Span(start: 51, end: 52)
 
 ## An assertion around a reference is still a reference.
 assert emitted(shell("++(a as any)")) == "export default function host() { ++a; }"

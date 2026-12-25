@@ -629,6 +629,10 @@ for row in [
   Form(source: "namespace M {\n  namespace N {\n    class C { }\n  }\n  import R = N;\n  export import X = R;\n}\n", code: "\"use strict\";\nvar M;\n(function(M) { let N; (function(N) { class C { } })(N || (N = {})); var R = N; M.X = R; })(M || (M = {}));"),
   Form(source: "const enum E { A = 1, B = \"w\" as string }\nexport const v = E.A;\nexport {};\n", code: "export const v = 1;"),
   Form(source: "const enum D { d = 10, e = 1 + f(), g = 2 }\nexport {};\n", code: "export {};"),
+  Form(source: "const v: Color = Color.Green;\nconst v2: ConstColor = ConstColor.Green;\nenum Color { Red, Green, Blue }\nconst enum ConstColor { Red, Green, Blue }\nexport {};\n", code: "const v = Color.Green;\nconst v2 = 1;\nvar Color;\n(function(Color) { Color[Color[\"Red\"] = 0] = \"Red\"; Color[Color[\"Green\"] = 1] = \"Green\"; Color[Color[\"Blue\"] = 2] = \"Blue\"; })(Color || (Color = {}));\nexport {};"),
+  Form(source: "const enum S { Type = \"Type\" }\nconst v = S.Type;\nexport {};\n", code: "const v = \"Type\";\nexport {};"),
+  Form(source: "namespace x {}\nnamespace d { export import a = x.A; }\nexport {};\n", code: "var d;\n(function(d) { d.a = x.A; })(d || (d = {}));\nexport {};"),
+  Form(source: "declare namespace c { export const enum A { B } }\nnamespace d { export import B = c.A; }\nexport {};\n", code: "var d;\n(function(d) { })(d || (d = {}));\nexport {};"),
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
@@ -1006,6 +1010,22 @@ for row in [
   Refusal(source: "var x = \\u0074rue;\nexport {};\n", code: "TS1260", start: 8),
   Refusal(source: "function f(){ \\u0072eturn; }\nexport {};\n", code: "TS1260", start: 14),
   Refusal(source: "\\u006eamespace N {}\nexport {};\n", code: "TS1260", start: 0),
+  Refusal(source: "in x;\nexport {};\n", code: "TS1109", start: 0),
+  Refusal(source: "x\n\\u0069n;\nexport {};\n", code: "TS1109", start: 2),
+  Refusal(source: "x\n\\u{69}nstanceof y;\nexport {};\n", code: "TS1109", start: 2),
+  Refusal(source: "foo(in);\nexport {};\n", code: "TS1109", start: 4),
+  Refusal(source: "var v = catch;\nexport {};\n", code: "TS1109", start: 8),
+  Refusal(source: "foo(return);\nexport {};\n", code: "TS1135", start: 4),
+  Refusal(source: "const f = x => var y;\nexport {};\n", code: "TS1005", start: 15),
+  Refusal(source: "const f = x => export const y = 1;\nexport {};\n", code: "TS1005", start: 15),
+  Refusal(source: "const f = x => export x = 1;\nexport {};\n", code: "TS1109", start: 15),
+  Refusal(source: "catch (x) {}\nexport {};\n", code: "TS1005", start: 0),
+  Refusal(source: "finally {}\nexport {};\n", code: "TS1005", start: 0),
+  Refusal(source: "if (a { }\nexport {};\n", code: "TS1005", start: 6),
+  Refusal(source: "foo(a;\nexport {};\n", code: "TS1005", start: 5),
+  Refusal(source: "var v = [a;\nexport {};\n", code: "TS1005", start: 10),
+  Refusal(source: "var v = [1, 2, 3\n4, 5, 6, 7];\nexport {};\n", code: "TS1005", start: 17),
+  Refusal(source: "function boo {}\nexport {};\n", code: "TS1005", start: 13),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
