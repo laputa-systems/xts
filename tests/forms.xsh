@@ -1190,6 +1190,18 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An import written with an export modifier reports TS1191 and keeps the modifier when its binding is used.
+for row in [
+  Form(source: "export import x from \"m\";\nexport var y = x;\n", code: "export import x from \"m\";\nexport var y = x;"),
+  Form(source: "export import { a } from \"m\";\nexport var y = a;\n", code: "export import { a } from \"m\";\nexport var y = a;"),
+  Form(source: "export import \"server\";\n", code: "export import \"server\";"),
+  Form(source: "export import x from \"m\";\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1191", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## An export assignment is erased from ESNext output while the checker reports TS1203, and a name it references keeps its import.
 for row in [
   Form(source: "import { foo } from \"m\";\nexport = foo;\n", code: "import { foo } from \"m\";"),

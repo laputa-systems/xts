@@ -6607,11 +6607,13 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
         s = expect(s, "declare")
       }
       var exporting = s.text == "export"
+      var export_modifier = false
       var phase = ""
       if exporting { s = expect(s, "export") }
       if exporting and s.text == "import" and !import_equals_ahead(s) and scanner.scan(s).text not in ["(", "."] {
         s = postpone(s, start, start + 6, "TS1191", "An import declaration cannot have modifiers.")
         exporting = false
+        export_modifier = true
       }
       if exporting and s.text == "as" and scanner.scan(s).text == "namespace" {
         let parsed = namespace_export_tail(s)
@@ -7226,11 +7228,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
       if ! implicit { s = expect(s, terminator) }
       break unless s.diagnostics.is_empty()
       if bindings.is_empty() {
-        statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:, phase:)]
+        statements += [model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:, phase:, exported: export_modifier)]
       } else {
         for binding in bindings {
           let name_span: model.Span? = if binding.kind == .DefaultImport { binding.named } else { binding.member }
-          statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:, single_quoted:, trailing:, phase:, name_span:)]
+          statements += [model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:, single_quoted:, trailing:, phase:, name_span:, exported: export_modifier)]
         }
       }
     }

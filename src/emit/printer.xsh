@@ -1229,7 +1229,8 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
     yield named_list(names, head.trailing) when namespaces.is_empty() and !names.is_empty()
   }
   return Ok("") when parts.is_empty()
-  Ok("import " + (if head.phase == "" { "" } else { head.phase + " " }) + parts.join(", ") + target)
+  let modifier = if head.exported { "export " } else { "" }
+  Ok(modifier + "import " + (if head.phase == "" { "" } else { head.phase + " " }) + parts.join(", ") + target)
 }
 
 ## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax.
@@ -1463,7 +1464,8 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       }
       return Err(Unsupported) when slots.rewrite and spec not in slots.outside and tsx_specifier(spec)
       let quote = if stmt.single_quoted { "'" } else { "\"" }
-      code = "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
+      let modifier = if stmt.exported { "export " } else { "" }
+      code = modifier + "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
     } else if stmt.kind is .Constant(_) {
       let expression = if spec == "" { value } else { f"{spec}({value})" }
       code = f"const {name} = {expression};"
