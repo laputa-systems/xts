@@ -223,17 +223,26 @@ for source in [
   "const f = <T>(x: T): => x;\nexport {};\n",
   "const f = <T>(x: T => x;\nexport {};\n",
   "const f = a || <T>(x: T) => x;\nexport {};\n",
-  "function f<const>() {}\nexport {};\n",
   "const f = <T extends U ? 1 : 2, U>(x: T) => x;\nexport {};\n",
-  "function g<out extends X>() {}\nexport {};\n",
-  "function g<in extends X>() {}\nexport {};\n",
-  "function g<const extends X>() {}\nexport {};\n",
   "class C<in in T> {}\nexport {};\n",
   "a ?? <T>(x: T) => x;\nexport {};\n",
   "const f = <T>(super: T) => 1;\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source
+}
+type SyntaxRejection = {source: Str, column: Int}
+
+## Reserved words as type parameter names report TS1359 at the name.
+for row in [
+  SyntaxRejection("function f<const>() {}\nexport {};\n", 12),
+  SyntaxRejection("function g<out extends X>() {}\nexport {};\n", 16),
+  SyntaxRejection("function g<in extends X>() {}\nexport {};\n", 15),
+  SyntaxRejection("function g<const extends X>() {}\nexport {};\n", 18),
+] {
+  let failure = first_error(row.source)
+  assert failure.code == "TS1359" and failure.span.start == row.column - 1, row.source
+  assert failure.category == .Syntax, row.source
 }
 assert parse(broken_async_arrow).statements.is_empty()
 assert first_error(broken_async_arrow).code == "TS1005" and first_error(broken_async_arrow).span == model.Span(start: 21, end: 22)
