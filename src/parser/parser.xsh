@@ -6384,7 +6384,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
               var binding_kind = kind
               let modifier = type_modifier(s)
               if modifier {
-                if erased { s = reject(s, false) }
+                if erased { s = postpone(s, s.start, s.end, "TS2207", "The 'type' modifier cannot be used on a named export when 'export type' is used on its export statement.") }
                 s = expect(s, "type")
               }
               if erased or modifier {
