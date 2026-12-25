@@ -1178,7 +1178,7 @@ assert prefix_of_update.diagnostics[0].code == "TS1005" and prefix_of_update.dia
 assert prefix_of_update.diagnostics[0].span == model.Span(start: 6, end: 8)
 let guarded_this_assignment = parse("(this as any) = 1;\nexport {};\n")
 assert guarded_this_assignment.statements.is_empty() and guarded_this_assignment.diagnostics.len() == 1
-assert guarded_this_assignment.diagnostics[0].category == .Unsupported
+assert guarded_this_assignment.diagnostics[0].code == "TS2364" and guarded_this_assignment.diagnostics[0].span.start == 0
 let generator_missing_name = parse("var v = { *() { } }\nexport {};\n")
 assert generator_missing_name.statements.is_empty() and generator_missing_name.diagnostics.len() == 1
 assert generator_missing_name.diagnostics[0].code == "TS1003" and generator_missing_name.diagnostics[0].message == "Identifier expected."

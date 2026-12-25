@@ -311,6 +311,7 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
             bound = model.pattern_names(binding)
             yield @pattern_references(binding)
           }
+          if let fallback = clause.fallback { yield @expression_names(fallback) }
           yield @[name for name in block_names(clause.body.statements) if name not in bound]
         }
         if let final = cleanup { yield @block_names(final.statements) }
