@@ -1228,7 +1228,10 @@ for text in ["const el = <div>Hello</div>;", "const el = <></>;"] {
 }
 let tsx_jsx_malformed = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div>;"))
 assert tsx_jsx_malformed.statements.is_empty() and tsx_jsx_malformed.diagnostics.len() == 1
-assert tsx_jsx_malformed.diagnostics[0].category == .Unsupported
+assert tsx_jsx_malformed.diagnostics[0].category == .Syntax and tsx_jsx_malformed.diagnostics[0].code == "TS17008"
+let tsx_jsx_mismatch = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div></span>;"))
+assert tsx_jsx_mismatch.statements.is_empty() and tsx_jsx_mismatch.diagnostics.len() == 1
+assert tsx_jsx_mismatch.diagnostics[0].code == "TS17002" and tsx_jsx_mismatch.diagnostics[0].span.start == 18
 let tsx_local_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "type T = number;"))
 assert tsx_local_alias.diagnostics.is_empty() and tsx_local_alias.statements.len() == 1
 let tsx_export_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "export type U = string;"))

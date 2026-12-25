@@ -2676,7 +2676,7 @@ pure generic_arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
   let generic = parse_type_parameters(state)
   return false unless generic.cursor.diagnostics.is_empty() and generic.cursor.text == "(" and arrow_follows(generic.cursor, annotated)
   return true unless state.source.name.ends_with(".tsx")
-  generic.trailing or [parameter for parameter in generic.parameters if parameter.constraint != null] != []
+  generic.parameters.len() != 1 or generic.trailing or [parameter for parameter in generic.parameters if parameter.constraint != null or parameter.fallback != null] != []
 }
 
 pure async_arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
@@ -2959,17 +2959,17 @@ pure missing_expression(state: scanner.Cursor, minimum: Int) -> Bool {
 
 type JsxIdent = {start: Int, end: Int, text: Str}
 
-type JsxName = {cursor: scanner.Cursor, at: Int, name: Str, namespaced: Bool, ok: Bool}
+type JsxName = {start: Int, cursor: scanner.Cursor, at: Int, name: Str, namespaced: Bool, ok: Bool}
 
 type JsxContainer = {cursor: scanner.Cursor, expression: model.ValueExpression?, at: Int, ok: Bool}
 
-type JsxNode = {cursor: scanner.Cursor, value: model.ValueExpression?, after: Int, ok: Bool}
+type JsxNode = {cursor: scanner.Cursor, value: model.ValueExpression?, after: Int, ok: Bool, eof: Bool = false, parent_closed: Bool = false}
 
-type JsxOpening = {cursor: scanner.Cursor, name: Str, attributes: List[model.JsxAttribute], after: Int, self_closing: Bool, ok: Bool}
+type JsxOpening = {cursor: scanner.Cursor, name: Str, attributes: List[model.JsxAttribute], after: Int, self_closing: Bool, ok: Bool, start: Int = 0, name_start: Int = 0}
 
 type JsxValue = {cursor: scanner.Cursor, value: model.JsxAttributeValue?, at: Int, ok: Bool}
 
-type JsxChildren = {cursor: scanner.Cursor, children: List[model.JsxChild], after: Int, ok: Bool}
+type JsxChildren = {cursor: scanner.Cursor, children: List[model.JsxChild], after: Int, ok: Bool, eof: Bool = false, parent_closed: Bool = false}
 
 pure jsx_at(state: scanner.Cursor, at: Int) -> scanner.Cursor {
   var s = state
@@ -2984,17 +2984,29 @@ pure jsx_at(state: scanner.Cursor, at: Int) -> scanner.Cursor {
 
 pure jsx_refuse(state: scanner.Cursor, at: Int) -> scanner.Cursor {
   var s = state
-  s.diagnostics = [model.Diagnostic(
-    category: .Unsupported,
-    code: "unsupported",
-    message: "Unsupported syntax",
-    file: state.source.id,
-    span: model.Span(start: at, end: at + 1),
-  )]
+  if s.diagnostics.is_empty() {
+    s.diagnostics = [model.Diagnostic(
+      category: .Unsupported,
+      code: "unsupported",
+      message: "Unsupported syntax",
+      file: state.source.id,
+      span: model.Span(start: at, end: at + 1),
+    )]
+  }
   s.start = at
   s.end = at + 1
   s.kind = .Punctuation
   s.text = "<"
+  s
+}
+
+pure jsx_add(state: scanner.Cursor, start: Int, end: Int, code: Str, message: Str) -> scanner.Cursor {
+  var s = state
+  let stop = if end > start { end } else { start + 1 }
+  let item = model.Diagnostic(category: .Syntax, code:, message:, file: s.source.id, span: model.Span(start:, end: stop))
+  var at = 0
+  while at < s.diagnostics.len() and s.diagnostics[at].span.start <= start { at += 1 }
+  s.diagnostics = [@s.diagnostics[0..at], item, @s.diagnostics[at..s.diagnostics.len()]]
   s
 }
 
@@ -3028,15 +3040,21 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
   let text = state.source.text
   let token = scanner.scan(jsx_at(state, from))
   guard let first = jsx_ident_at(text, token) else {
-    return JsxName(cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
+    if token.diagnostics.is_empty() and token.kind == .Punctuation and token.text in ["#", "}"] {
+      return JsxName(start: token.start, cursor: jsx_add(state, token.start, token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
+    }
+    return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
   }
   let colon = scanner.scan(jsx_at(token, first.end))
   if colon.diagnostics.is_empty() and colon.kind == .Punctuation and colon.text == ":" {
     let second_token = scanner.scan(jsx_at(colon, colon.end))
     guard let second = jsx_ident_at(text, second_token) else {
-      return JsxName(cursor: jsx_refuse(state, from), at: from, name: "", namespaced: true, ok: false)
+      if second_token.diagnostics.is_empty() and second_token.kind != .End {
+        return JsxName(start: token.start, cursor: jsx_add(state, second_token.start, second_token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: true, ok: false)
+      }
+      return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: true, ok: false)
     }
-    return JsxName(cursor: second_token, at: second.end, name: first.text + ":" + second.text, namespaced: true, ok: true)
+    return JsxName(start: token.start, cursor: second_token, at: second.end, name: first.text + ":" + second.text, namespaced: true, ok: true)
   }
   var cursor = token
   var at = first.end
@@ -3045,16 +3063,26 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
     while true {
       let dot = scanner.scan(jsx_at(cursor, at))
       break unless dot.diagnostics.is_empty() and dot.kind == .Punctuation and dot.text == "."
+      break when ellipsis_ahead(dot)
       let part_token = scanner.scan(jsx_at(dot, dot.end))
       guard let part = jsx_ident_at(text, part_token) else {
-        return JsxName(cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
+        if part_token.diagnostics.is_empty() and part_token.kind == .Punctuation and part_token.text == "#" {
+          let private = scanner.scan(jsx_at(part_token, part_token.end))
+          if private.diagnostics.is_empty() and private.kind == .Word and private.start == part_token.end {
+            return JsxName(start: token.start, cursor: jsx_add(state, private.end, private.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
+          }
+        }
+        if part_token.diagnostics.is_empty() and part_token.kind == .Punctuation {
+          return JsxName(start: token.start, cursor: jsx_add(state, part_token.start, part_token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
+        }
+        return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
       }
       cursor = part_token
       name += "." + part.text
       at = part.end
     }
   }
-  JsxName(cursor:, at:, name:, namespaced: false, ok: true)
+  JsxName(start: token.start, cursor:, at:, name:, namespaced: false, ok: true)
 }
 
 pure jsx_container(state: scanner.Cursor, from: Int, depth: Int, need_expression: Bool) -> JsxContainer {
@@ -3067,7 +3095,6 @@ pure jsx_container(state: scanner.Cursor, from: Int, depth: Int, need_expression
     return JsxContainer(cursor: jsx_refuse(state, from), expression: null, at: from, ok: false)
   }
   if first.kind == .Punctuation and first.text == "}" {
-    if need_expression { return JsxContainer(cursor: jsx_refuse(state, from), expression: null, at: from, ok: false) }
     return JsxContainer(cursor: first, expression: null, at: first.end, ok: true)
   }
   if !need_expression and ellipsis_ahead(first) {
@@ -3124,7 +3151,8 @@ pure jsx_attribute_value(state: scanner.Cursor, from: Int, depth: Int) -> JsxVal
     }
     return JsxValue(cursor: jsx_refuse(state, from), value: null, at: from, ok: false)
   }
-  JsxValue(cursor: jsx_refuse(state, from), value: null, at: from, ok: false)
+  if b == 125 { return JsxValue(cursor: jsx_refuse(state, from), value: null, at: from, ok: false) }
+  JsxValue(cursor: jsx_add(state, at, at + 1, "TS1145", "'{' or JSX element expected."), value: null, at: from, ok: false)
 }
 
 pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
@@ -3137,7 +3165,7 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     return JsxOpening(cursor: jsx_refuse(state, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
   }
   if after_open.kind == .Punctuation and after_open.text == ">" {
-    return JsxOpening(cursor: after_open, name: "", attributes: [], after: after_open.end, self_closing: false, ok: true)
+    return JsxOpening(cursor: after_open, name: "", attributes: [], after: after_open.end, self_closing: false, ok: true, start: at, name_start: at)
   }
   let named = jsx_name_at(state, at + 1, true)
   if !named.ok {
@@ -3147,6 +3175,9 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
   var pos = named.at
   let next = scanner.scan(jsx_at(cursor, pos))
   if !next.diagnostics.is_empty() {
+    if next.kind != .Word and next.kind != .End and next.kind != .Punctuation {
+      return JsxOpening(cursor: jsx_add(next, next.start, next.end, "TS1003", "Identifier expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
+    }
     return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
   }
   if next.kind == .Punctuation and next.text == "<" {
@@ -3163,6 +3194,9 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
   while true {
     let token = scanner.scan(jsx_at(cursor, pos))
     if !token.diagnostics.is_empty() {
+      if token.kind != .Word and token.kind != .End and token.kind != .Punctuation {
+        return JsxOpening(cursor: jsx_add(token, token.start, token.end, "TS1003", "Identifier expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
+      }
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     if token.kind == .Punctuation and token.text == ">" {
@@ -3182,8 +3216,11 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     }
     if token.kind == .Punctuation and token.text == "{" {
       let dots = scanner.scan(jsx_at(token, token.end))
-      if !dots.diagnostics.is_empty() or !ellipsis_ahead(dots) {
+      if !dots.diagnostics.is_empty() {
         return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
+      }
+      if !ellipsis_ahead(dots) {
+        return JsxOpening(cursor: jsx_add(dots, dots.start, dots.end, "TS1005", "'...' expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       let spread = spread_operand(dots, depth, "TS1109", "Expression expected.")
       if !spread.cursor.diagnostics.is_empty() or spread.cursor.kind != .Punctuation or spread.cursor.text != "}" {
@@ -3198,6 +3235,9 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     if token.kind != .Word {
+      if token.diagnostics.is_empty() and token.kind != .End and !(token.kind == .Punctuation and token.text == "<") {
+        return JsxOpening(cursor: jsx_add(cursor, token.start, token.end, "TS1003", "Identifier expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
+      }
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     let attribute = jsx_name_at(token, token.start, false)
@@ -3222,40 +3262,69 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     cursor = attribute.cursor
     pos = attribute.at
   }
-  JsxOpening(cursor:, name: named.name, attributes:, after:, self_closing:, ok: true)
+  JsxOpening(cursor:, name: named.name, attributes:, after:, self_closing:, ok: true, start: at, name_start: named.start)
 }
 
-pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragment: Bool) -> JsxChildren {
+pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragment: Bool, start: Int, name_start: Int, parent: Str) -> JsxChildren {
   let text = state.source.text
   var cursor = state
   var pos = from
   var children: List[model.JsxChild] = []
   while true {
     if pos >= text.byte_len() {
-      return JsxChildren(cursor: jsx_refuse(cursor, from), children: [], after: from, ok: false)
+      if fragment {
+        let added = jsx_add(cursor, start, start + 1, "TS17014", "JSX fragment has no corresponding closing tag.")
+        return JsxChildren(cursor: added, children: [], after: from, ok: false, eof: true)
+      }
+      let added = jsx_add(cursor, name_start, name_start + 1, "TS17008", f"JSX element '{tag}' has no corresponding closing tag.")
+      return JsxChildren(cursor: added, children: [], after: from, ok: false, eof: true)
     }
     let b = text.byte_at(pos) ?? -1
     if b == 60 {
       if (text.byte_at(pos + 1) ?? -1) == 47 {
         if fragment {
           let close = scanner.scan(jsx_at(cursor, pos + 2))
-          if !close.diagnostics.is_empty() or close.kind != .Punctuation or close.text != ">" {
-            return JsxChildren(cursor: jsx_refuse(cursor, from), children: [], after: from, ok: false)
+          if !close.diagnostics.is_empty() {
+            return JsxChildren(cursor: close, children: [], after: from, ok: false)
+          }
+          if close.kind != .Punctuation or close.text != ">" {
+            let added = jsx_add(close, close.start, close.end, "TS17015", "Expected corresponding closing tag for JSX fragment.")
+            return JsxChildren(cursor: added, children: [], after: from, ok: false)
           }
           return JsxChildren(cursor: close, children:, after: close.end, ok: true)
         }
         let closing = jsx_name_at(cursor, pos + 2, true)
         if !closing.ok {
-          return JsxChildren(cursor: jsx_refuse(cursor, from), children: [], after: from, ok: false)
+          return JsxChildren(cursor: jsx_failure(closing.cursor, from), children: [], after: from, ok: false)
         }
         let gt = scanner.scan(jsx_at(closing.cursor, closing.at))
-        if !gt.diagnostics.is_empty() or gt.kind != .Punctuation or gt.text != ">" or closing.name != tag {
-          return JsxChildren(cursor: jsx_refuse(cursor, from), children: [], after: from, ok: false)
+        if !gt.diagnostics.is_empty() {
+          return JsxChildren(cursor: gt, children: [], after: from, ok: false)
         }
-        return JsxChildren(cursor: gt, children:, after: gt.end, ok: true)
+        if gt.kind != .Punctuation or gt.text != ">" {
+          let added = jsx_add(gt, gt.start, gt.end, "TS1005", "'>' expected.")
+          return JsxChildren(cursor: added, children: [], after: from, ok: false)
+        }
+        if closing.name == tag {
+          return JsxChildren(cursor: gt, children:, after: gt.end, ok: true)
+        }
+        if parent != "" and closing.name == parent {
+          let added = jsx_add(gt, name_start, name_start + 1, "TS17008", f"JSX element '{tag}' has no corresponding closing tag.")
+          return JsxChildren(cursor: added, children:, after: gt.end, ok: true, parent_closed: true)
+        }
+        let added = jsx_add(gt, closing.start, closing.start + 1, "TS17002", f"Expected corresponding JSX closing tag for '{tag}'.")
+        return JsxChildren(cursor: added, children:, after: gt.end, ok: true)
       }
-      let child = jsx_node(cursor, pos, depth + 1)
+      let child = jsx_node(cursor, pos, depth + 1, parent: tag)
       if !child.ok {
+        if child.eof {
+          if fragment {
+            let added = jsx_add(child.cursor, start, start + 1, "TS17014", "JSX fragment has no corresponding closing tag.")
+            return JsxChildren(cursor: added, children: [], after: from, ok: false, eof: true)
+          }
+          let added = jsx_add(child.cursor, name_start, name_start + 1, "TS17008", f"JSX element '{tag}' has no corresponding closing tag.")
+          return JsxChildren(cursor: added, children: [], after: from, ok: false, eof: true)
+        }
         return JsxChildren(cursor: jsx_failure(child.cursor, from), children: [], after: from, ok: false)
       }
       guard let parsed = child.value else {
@@ -3264,6 +3333,7 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
       children += [.JsxChildElement(parsed)]
       cursor = child.cursor
       pos = child.after
+      if child.parent_closed { return JsxChildren(cursor:, children:, after: child.after, ok: true) }
       continue
     }
     if b == 123 {
@@ -3287,7 +3357,14 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
       }
       end += 1
     }
-    if bad or end == pos {
+    if bad {
+      let closing = text.byte_at(end) == 62
+      let code = if closing { "TS1382" } else { "TS1381" }
+      let message = if closing { "Unexpected token. Did you mean `{'>'}` or `&gt;`?" } else { "Unexpected token. Did you mean `{'}'}` or `&rbrace;`?" }
+      let added = jsx_add(cursor, end, end + 1, code, message)
+      return JsxChildren(cursor: added, children: [], after: from, ok: false)
+    }
+    if end == pos {
       return JsxChildren(cursor: jsx_refuse(cursor, from), children: [], after: from, ok: false)
     }
     children += [.JsxText(text.byte_slice(pos, end - pos))]
@@ -3295,7 +3372,7 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
   }
 }
 
-pure jsx_node(state: scanner.Cursor, at: Int, depth: Int) -> JsxNode {
+pure jsx_node(state: scanner.Cursor, at: Int, depth: Int, parent = "") -> JsxNode {
   if depth >= 48 {
     return JsxNode(cursor: jsx_refuse(state, at), value: null, after: at, ok: false)
   }
@@ -3307,13 +3384,13 @@ pure jsx_node(state: scanner.Cursor, at: Int, depth: Int) -> JsxNode {
     return JsxNode(cursor: opening.cursor, value: .JsxSelfClosing(opening.name, opening.attributes), after: opening.after, ok: true)
   }
   let fragment = opening.name == ""
-  let children = jsx_children(opening.cursor, opening.after, depth, opening.name, fragment)
+  let children = jsx_children(opening.cursor, opening.after, depth, opening.name, fragment, opening.start, opening.name_start, parent)
   if !children.ok {
-    return JsxNode(cursor: jsx_failure(children.cursor, at), value: null, after: at, ok: false)
+    return JsxNode(cursor: children.cursor, value: null, after: at, ok: false, eof: children.eof)
   }
   var value: model.ValueExpression = .JsxFragment(children.children)
   if !fragment { value = .JsxElement(opening.name, opening.attributes, children.children) }
-  JsxNode(cursor: children.cursor, value:, after: children.after, ok: true)
+  JsxNode(cursor: children.cursor, value:, after: children.after, ok: true, parent_closed: children.parent_closed)
 }
 
 pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false) -> ParsedValue {
