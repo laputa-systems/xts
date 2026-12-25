@@ -387,6 +387,14 @@ let branch_let = first_error(shell("if (a) let x = 1"))
 assert branch_let.code == "TS1156" and branch_let.category == .Semantic and branch_let.message == "'let' declarations can only be declared inside a block."
 assert branch_let.span == model.Span(start: 40, end: 43)
 assert first_error(shell("if (a) const x = 1")).message == "'const' declarations can only be declared inside a block."
+let branch_type = first_error(shell("if (a) type T = number"))
+assert branch_type.code == "TS1156" and branch_type.message == "'type' declarations can only be declared inside a block."
+assert branch_type.span == model.Span(start: 45, end: 46)
+let branch_interface = first_error(shell("if (a) interface I { }"))
+assert branch_interface.code == "TS1156" and branch_interface.message == "'interface' declarations can only be declared inside a block."
+let branch_using = first_error(shell("if (a) using u = null"))
+assert branch_using.code == "TS1156" and branch_using.message == "'using' declarations can only be declared inside a block."
+assert branch_using.span == model.Span(start: 40, end: 45)
 for branch in ["if (a) function g() {}", "if (a) b(); else function g() {}"] {
   let failure = first_error(shell(branch))
   assert failure.category == .Unsupported and failure.message == "Unsupported syntax: function declaration as a branch statement", branch
