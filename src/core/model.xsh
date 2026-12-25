@@ -279,7 +279,7 @@ export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?
 ## What an erased declaration declared: variables, a namespace, a function, or a named class or enum.
 export enum Erasure { Variables, Space, Named, Function }
 
-## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start. An overload signature is erased, and so is an enum marked constant. A namespace keeps its members and the names bound anywhere inside it. An entity import binds a name to a qualified name. An erased declaration keeps the values it names.
+## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start. An overload signature is erased, and so is an enum marked constant. A namespace keeps its members and the names bound anywhere inside it. An entity import binds a name to a qualified name. An erased declaration keeps the values it names. An exported wrapper keeps a stray export modifier that the checker reports as TS1184 and the printer still writes.
 export enum FunctionStatement {
   Conditional(ValueExpression, Suite), ReturnValue(ValueExpression),
   ThrowValue(ValueExpression), Evaluate(ValueExpression),
@@ -294,6 +294,7 @@ export enum FunctionStatement {
   Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]), EmptyStatement,
   Debugger, OverloadSignature(Str), EnumDeclaration(Str, List[EnumMember], Bool),
   NamespaceDeclaration(Str, List[NamespaceMember], List[Str]), EntityImport(Str, List[Str]), Erased(List[Str], Erasure),
+  Exported(FunctionStatement),
 }
 
 ## One statement of a namespace body and whether the namespace exports it. The inner part of a dotted name is its only member.
@@ -324,8 +325,8 @@ export enum ElementName { WrittenName(Str), ComputedName(ValueExpression) }
 ## A field keeps its optional initializer. A method, accessor or constructor shares the function body representation.
 export enum ElementKind { InitializedField(ValueExpression?), InstanceMethod(FunctionValue), GetAccessor(FunctionValue), SetAccessor(FunctionValue), ConstructorBody(FunctionValue), AccessorField(ValueExpression?), StaticBlock(Suite), EmptyMember }
 
-## Type annotations, modifiers other than static, and overload signatures are erased, so an element keeps only what JavaScript runs. An async modifier written before static is kept in written order.
-export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], async_first: Bool = false}
+## Type annotations, erased modifiers, and overload signatures are dropped, so an element keeps only what JavaScript runs. Modifiers lists the printable words static, async, accessor and export in written order; export is kept where the checker reports TS1031 or TS1039.
+export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], modifiers: List[Str] = []}
 
 ## A later base is written after a comma or as another extends clause.
 export enum HeritageKind { Extends, Comma }
@@ -415,6 +416,7 @@ export pure bind_node(graph: Graph, binding: Binding) -> Graph {
 ## Names a statement binds with let or const, in source order.
 export pure lexical_names(statement: FunctionStatement) -> List[Str] {
   collect {
+    if let .Exported(inner) = statement { yield @lexical_names(inner) }
     if let .LocalClass(name, _) = statement { yield name }
     if let .EnumDeclaration(name, _, _) = statement { yield name }
     if let .EntityImport(name, _) = statement { yield name }
@@ -442,6 +444,7 @@ export pure ambient_value(kind: Kind) -> Bool {
 
 ## The name a statement declares as a local function, or none.
 export pure declared_functions(statement: FunctionStatement) -> List[Str] {
+  if let .Exported(inner) = statement { return declared_functions(inner) }
   if let .LocalFunction(function) = statement { return [function.name] }
   []
 }
@@ -450,7 +453,9 @@ export pure declared_functions(statement: FunctionStatement) -> List[Str] {
 export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
   collect {
     for statement in statements {
-      if let .Declaration(binding, declarators) = statement {
+      if let .Exported(inner) = statement {
+        yield @hoisted_vars([inner])
+      } else if let .Declaration(binding, declarators) = statement {
         if binding == .Var {
           for declarator in declarators { yield @pattern_names(declarator.target) }
         }

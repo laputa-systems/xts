@@ -38,7 +38,7 @@ assert parsed.diagnostics.is_empty()
 assert parsed.statements.len() == 1 and parsed.statements[0].name == "A"
 assert same(elements("class A { x = 1; static y: number; [k] = 2 }"), [
   model.ClassElement(.WrittenName("x"), false, .InitializedField(.Scalar(.NumberLiteral("1")))),
-  model.ClassElement(.WrittenName("y"), true, .InitializedField(null)),
+  model.ClassElement(.WrittenName("y"), true, .InitializedField(null), modifiers: ["static"]),
   model.ClassElement(.ComputedName(.ReadName("k")), false, .InitializedField(.Scalar(.NumberLiteral("2")))),
 ])
 let methods = elements("class A { m() { } get g() { return 1 } set g(v) { } constructor() { } static s() { } }")
