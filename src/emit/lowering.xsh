@@ -101,7 +101,7 @@ export pure declared(outer: Scope, items: List[model.FunctionStatement]) -> Scop
     for item in items {
       if let .EnumDeclaration(name, members, constant) = item {
         guard let settled = settled_members(name, members, scope) else { continue }
-        for member in settled { scope.known[f"{name}.{member.key}"] = member.value when member.initializer == null }
+        for member in settled { scope.known[f"{name}.{member.key}"] = member.value when member.initializer == null and member.value != constants.unfolded }
         if constant and name not in scope.inlined { scope.inlined += [name] }
       } else if let .Declaration(.Const, constants_of) = item {
         for declarator in constants_of {
@@ -170,7 +170,10 @@ pure value(source: model.ValueExpression, scope: Scope) -> model.ValueExpression
   if let .ReadName(name) = source { return if name in scope.spaces { member_of(scope.spaces[name], name) } else { source } }
   if !scope.inlined.is_empty() {
     let path = constants.dotted(source)
-    if path in scope.known and [owner for owner in scope.inlined if path.starts_with(owner + ".")] != [] { return folded_value(scope.known[path]) }
+    if path in scope.known and [owner for owner in scope.inlined if path.starts_with(owner + ".")] != [] {
+      let found = scope.known[path]
+      return folded_value(found) when found != constants.unfolded and !found.beyond
+    }
   }
   if let .AsExpression(inner, target) = source { return .AsExpression(value(inner, scope), target) }
   if let .Negate(inner) = source { return .Negate(value(inner, scope)) }
@@ -703,12 +706,14 @@ pure folded_constant(stmt: model.Statement, scope: Scope) -> model.Statement? {
       let path = [root, @[segment.name for segment in segments]].join(".")
       if path in scope.known and [owner for owner in scope.inlined if path.starts_with(owner + ".")] != [] {
         let found = scope.known[path]
-        var next = stmt
-        next.value = literal_text(found)
-        var changed = call
-        changed.argument = if found.number != null { model.NumericArgument } else { model.QuotedArgument }
-        next.kind = .Constant(changed)
-        return next
+        if found != constants.unfolded and !found.beyond {
+          var next = stmt
+          next.value = literal_text(found)
+          var changed = call
+          changed.argument = if found.number != null { model.NumericArgument } else { model.QuotedArgument }
+          next.kind = .Constant(changed)
+          return next
+        }
       }
     }
   }

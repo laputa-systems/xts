@@ -632,6 +632,11 @@ for row in [
   Form(source: "const v: Color = Color.Green;\nconst v2: ConstColor = ConstColor.Green;\nenum Color { Red, Green, Blue }\nconst enum ConstColor { Red, Green, Blue }\nexport {};\n", code: "const v = Color.Green;\nconst v2 = 1;\nvar Color;\n(function(Color) { Color[Color[\"Red\"] = 0] = \"Red\"; Color[Color[\"Green\"] = 1] = \"Green\"; Color[Color[\"Blue\"] = 2] = \"Blue\"; })(Color || (Color = {}));\nexport {};"),
   Form(source: "const enum S { Type = \"Type\" }\nconst v = S.Type;\nexport {};\n", code: "const v = \"Type\";\nexport {};"),
   Form(source: "enum A { X = \"\".length, Y = X, Z }\nexport {};\n", code: "var A;\n(function(A) { A[A[\"X\"] = \"\".length] = \"X\"; A[A[\"Y\"] = A.X] = \"Y\"; A[A[\"Z\"] = void 0] = \"Z\"; })(A || (A = {}));\nexport {};"),
+  Form(source: "const enum En { A, B, C, D }\nfunction f(a: En) { return a === En[\"\\u{44}\"]; }\nexport {};\n", code: "function f(a) { return a === 3; }\nexport {};"),
+  Form(source: "const enum E { A }\nvar x = E[\"B\"];\nexport {};\n", code: "var x = E[\"B\"];\nexport {};"),
+  Form(source: "const enum G { A = 1 }\nvar z = G;\nexport {};\n", code: "var z = G;\nexport {};"),
+  Form(source: "function f(): number { return 2; }\nconst foo = f();\nconst enum E { A = foo, B }\nexport const x = E.B;\n", code: "function f() { return 2; }\nconst foo = f();\nexport const x = E.B;"),
+  Form(source: "function f(): number { return 2; }\nconst enum E { A = f(), B = 3 }\nexport const x = E.A;\nexport const y = E.B;\n", code: "function f() { return 2; }\nexport const x = E.A;\nexport const y = 3;"),
   Form(source: "namespace x {}\nnamespace d { export import a = x.A; }\nexport {};\n", code: "var d;\n(function(d) { d.a = x.A; })(d || (d = {}));\nexport {};"),
   Form(source: "declare namespace c { export const enum A { B } }\nnamespace d { export import B = c.A; }\nexport {};\n", code: "var d;\n(function(d) { })(d || (d = {}));\nexport {};"),
 ] {

@@ -1132,8 +1132,6 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports)]
   var uses = function_references(live, linked)?
   for name in enum_reads(source.statements) { uses.names = uses.names.add(name) when name in imported and name not in bindings.erased }
-  let constant = [stmt.name for stmt in source.statements if stmt.kind is .ModuleStatement(_, .EnumDeclaration(_, _, true))] + bindings.erased
-  return Err(Unsupported) when [name for name in constant if name in uses.names] != []
   return Err(Unsupported) when linked and uses.decided
   return Err(Unsupported) when hoist != .Whole and file.source.text.starts_with("#!")
   if !linked and !model.declaration_file(file.source.name) {
