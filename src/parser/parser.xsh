@@ -446,51 +446,149 @@ pure accessor_grammar(state: scanner.Cursor, name: scanner.Cursor, first: scanne
   state
 }
 
+type IndexParameter = {
+  cursor: scanner.Cursor,
+  name: Str,
+  name_start: Int,
+  name_end: Int,
+  rest: model.Span? = null,
+  modifier: Bool = false,
+  question: model.Span? = null,
+  initializer: Bool = false,
+  type: model.SignatureType? = null,
+}
+
+pure index_parameter(state: scanner.Cursor, depth: Int) -> IndexParameter {
+  var t = state
+  var modified = false
+  while t.kind == .Word and t.text in ["public", "private", "protected"] and t.diagnostics.is_empty() {
+    modified = true
+    t = scanner.scan(t)
+  }
+  var rest: model.Span? = null
+  if ellipsis_ahead(t) {
+    rest = model.Span(start: t.start, end: t.start + 3)
+    t = ellipsis(t)
+  }
+  let site = t
+  var name = ""
+  if t.kind == .Word and t.diagnostics.is_empty() {
+    name = t.text
+    t = name_token(t)
+  }
+  var question: model.Span? = null
+  if t.text == "?" and t.diagnostics.is_empty() {
+    question = model.Span(start: t.start, end: t.end)
+    t = scanner.scan(t)
+  }
+  var target: model.SignatureType? = null
+  if t.text == ":" and t.diagnostics.is_empty() {
+    let parsed = signature_type(expect(t, ":"), depth + 1)
+    t = parsed.cursor
+    target = parsed.target
+  }
+  var initialized = false
+  if t.text == "=" and t.diagnostics.is_empty() {
+    initialized = true
+    t = expression(expect(t, "="), depth: depth + 1).cursor
+  }
+  IndexParameter(cursor: t, name:, name_start: site.start, name_end: site.end, rest:, modifier: modified, question:, initializer: initialized, type: target)
+}
+
 pure index_signature(state: scanner.Cursor, fixed: Bool, depth: Int) -> ParsedMembers {
   let opening = state
   var t = expect(state, "[")
-  if ellipsis_ahead(t) {
-    t = ellipsis(postpone(t, t.start, t.start + 3, "TS1017", "An index signature cannot have a rest parameter."))
-  }
-  let {text: key_name, start: key_start, end: key_end, ..} = t
-  t = name_token(t)
-  if t.text == "?" { t = expect(postpone(t, t.start, t.end, "TS1019", "An index signature parameter cannot have a question mark."), "?") }
-  t = expect(t, ":")
-  let key = signature_type(t, depth + 1)
-  t = key.cursor
-  if t.text == "=" {
-    t = postpone(t, key_start, key_end, "TS1020", "An index signature parameter cannot have an initializer.")
-    t = expression(expect(t, "="), depth: depth + 1).cursor
-  }
-  if t.text == "," {
-    t = postpone(t, key_start, key_end, "TS1096", "An index signature must have exactly one parameter.")
+  var count = 0
+  var first: IndexParameter? = null
+  var trailing: model.Span? = null
+  if t.text != "]" and t.diagnostics.is_empty() {
+    let item = index_parameter(t, depth + 1)
+    first = item
+    count = 1
+    t = item.cursor
     while t.text == "," and t.diagnostics.is_empty() {
-      t = expect(name_token(expect(t, ",")), ":")
-      t = signature_type(t, depth + 1).cursor
+      let comma = t
+      t = scanner.scan(t)
+      if t.text == "]" {
+        trailing = model.Span(start: comma.start, end: comma.end)
+        break
+      }
+      let next = index_parameter(t, depth + 1)
+      count += 1
+      t = next.cursor
     }
   }
   t = expect_token(t, "]")
+  var problem = false
+  var key_name = ""
+  var key_start = opening.start
+  var key_end = opening.end
+  var key_target: model.SignatureType = .NamedType(["any"], [])
+  var typed_key = false
+  if let param = first {
+    key_name = param.name
+    key_start = param.name_start
+    key_end = param.name_end
+    if let target = param.type {
+      key_target = target
+      typed_key = true
+    }
+    if count > 1 {
+      problem = true
+      t = postpone(t, param.name_start, param.name_end, "TS1096", "An index signature must have exactly one parameter.")
+    } else {
+      if let comma = trailing {
+        problem = true
+        t = postpone(t, comma.start, comma.end, "TS1025", "An index signature cannot have a trailing comma.")
+      } else if let rest = param.rest {
+        problem = true
+        t = postpone(t, rest.start, rest.end, "TS1017", "An index signature cannot have a rest parameter.")
+      } else if param.modifier {
+        problem = true
+        t = postpone(t, param.name_start, param.name_end, "TS1018", "An index signature parameter cannot have an accessibility modifier.")
+      } else if let mark = param.question {
+        problem = true
+        t = postpone(t, mark.start, mark.end, "TS1019", "An index signature parameter cannot have a question mark.")
+      } else if param.initializer {
+        problem = true
+        t = postpone(t, param.name_start, param.name_end, "TS1020", "An index signature parameter cannot have an initializer.")
+      } else if !typed_key {
+        problem = true
+        t = postpone(t, param.name_start, param.name_end, "TS1022", "An index signature parameter must have a type annotation.")
+      }
+    }
+  } else {
+    problem = true
+    t = postpone(t, opening.start, opening.end, "TS1096", "An index signature must have exactly one parameter.")
+  }
   if t.text != ":" and t.diagnostics.is_empty() {
-    t = postpone(t, opening.start, t.previous_end, "TS7062", "Index signature, which lacks return-type annotation, implicitly has an 'any' return type.")
-    return ParsedMembers(t, [.TypedIndex(key_name, key.target, .NamedType(["any"], []))])
+    if !problem {
+      t = postpone(t, opening.start, t.previous_end, "TS7062", "Index signature, which lacks return-type annotation, implicitly has an 'any' return type.")
+    }
+    let members: List[model.InterfaceMember] = if problem { [] } else { [.TypedIndex(key_name, key_target, .NamedType(["any"], []))] }
+    return ParsedMembers(t, members)
   }
   t = expect(t, ":")
-  let key_error = index_key_error(key.target)
-  if key_error == "TS1337" {
-    t = postpone(t, key_start, key_end, "TS1337", "An index signature parameter type cannot be a literal type or generic type. Consider using a mapped object type instead.")
-  } else if key_error == "TS1268" {
-    t = postpone(t, key_start, key_end, "TS1268", "An index signature parameter type must be 'string', 'number', 'symbol', or a template literal type.")
+  if typed_key {
+    let key_error = index_key_error(key_target)
+    if key_error == "TS1337" {
+      t = postpone(t, key_start, key_end, "TS1337", "An index signature parameter type cannot be a literal type or generic type. Consider using a mapped object type instead.")
+    } else if key_error == "TS1268" {
+      t = postpone(t, key_start, key_end, "TS1268", "An index signature parameter type must be 'string', 'number', 'symbol', or a template literal type.")
+    }
   }
   let value = signature_type(t, depth + 1)
-  var member: model.InterfaceMember = .TypedIndex(key_name, key.target, value.target)
-  if let key_ref = simple_reference(key.target) {
+  var member: model.InterfaceMember = .TypedIndex(key_name, key_target, value.target)
+  if let key_ref = simple_reference(key_target) {
     if let targets = index_targets(value.target) {
       member = .IndexMember(model.IndexSignature(name: key_name, key: key_ref, targets:))
     }
   }
   if fixed { member = .ReadonlyMember(member) }
-  ParsedMembers(value.cursor, [member])
+  let members: List[model.InterfaceMember] = if problem { [] } else { [member] }
+  ParsedMembers(value.cursor, members)
 }
+
 
 pure first_parameter(opening: scanner.Cursor) -> scanner.Cursor {
   var s = opening
