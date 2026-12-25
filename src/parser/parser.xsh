@@ -7398,10 +7398,11 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
     let parsed = ambient_declaration(head, 0)
     s = parsed.cursor
     return ModuleParsed(cursor: s, statements: []) unless s.diagnostics.is_empty()
-    var item = model.Statement(kind: .ModuleStatement(exporting, parsed.statements[0]), span: model.Span(start:, end: s.previous_end), name: declared_name(head), annotation: "", value: "", specifier: "")
     if declares and head.text == "import" {
       s = postpone(s, start, s.previous_end, "TS1079", "A 'declare' modifier cannot be used with an import declaration.")
+      return ModuleParsed(cursor: s, statements: [model.Statement(kind: .ModuleStatement(exporting, .Erased([], .Named)), span: model.Span(start:, end: s.previous_end), name: "", annotation: "", value: "", specifier: "")])
     }
+    var item = model.Statement(kind: .ModuleStatement(exporting, parsed.statements[0]), span: model.Span(start:, end: s.previous_end), name: declared_name(head), annotation: "", value: "", specifier: "")
     if let .Erased(names, variables) = parsed.statements[0] {
       if names.len() > 1 {
         let items = collect {

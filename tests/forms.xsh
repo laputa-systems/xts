@@ -1244,6 +1244,16 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An import declaration with a declare modifier reports TS1079 and is erased.
+for row in [
+  ModifierForm(source: "declare import a = b;\nexport {};\n", printed: "export {};", error: "TS1079"),
+  ModifierForm(source: "declare import a = b;\n", printed: "\"use strict\";", error: "TS1079"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## A generator constructor reports TS1368 and keeps its asterisk.
 for row in [
   ModifierForm(source: "class C { *constructor() { } }\nexport {};\n", printed: "class C { *constructor() { } }\nexport {};", error: "TS1368"),
