@@ -4713,12 +4713,26 @@ pure using_follows(state: scanner.Cursor, heading = false) -> Bool {
 
 type Decorated = {cursor: scanner.Cursor, decorators: List[model.ValueExpression]}
 
+pure decorator_chain(value: model.ValueExpression, callable: Bool) -> Bool {
+  if let .NonNull(inner) = value { return decorator_chain(inner, callable) }
+  if value is .OptionalAccess(_, _) or value is .OptionalCall(_, _) or value is .OptionalIndex(_, _) { return false }
+  if let .Apply(callee, _) = value { return decorator_chain(callee, false) when callable }
+  if let .PropertyAccess(receiver, _) = value { return decorator_chain(receiver, false) }
+  value is .ReadName(_)
+}
+
+pure decorator_expression(value: model.ValueExpression) -> Bool {
+  return true when value is .ParenthesizedValue(_)
+  decorator_chain(value, true)
+}
+
 pure decorator_list(state: scanner.Cursor, depth: Int) -> Decorated {
   var s = state
   let decorators = collect {
     while s.text == "@" and s.diagnostics.is_empty() {
-      let parsed = expression(expect(s, "@"), minimum: decorator_precedence, depth: depth + 1)
-      s = parsed.cursor
+      let at = expect(s, "@")
+      let parsed = expression(at, minimum: decorator_precedence, depth: depth + 1)
+      s = if decorator_expression(parsed.value) { parsed.cursor } else { postpone(parsed.cursor, at.start, at.end, "TS1497", "Expression must be enclosed in parentheses to be used as a decorator.") }
       yield parsed.value
     }
   }
@@ -5198,6 +5212,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
     } else {
       s = name_token(s)
       if !s.bound.is_empty() { s.bound += [name] }
+      if !ambient and name in ["eval", "arguments"] {
+        s = postpone(s, named.start, named.end, "TS1210", f"Code contained in a class is evaluated in JavaScript's strict mode which does not allow this use of '{name}'. For more information, see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Strict_mode.")
+      }
     }
   }
   if name == "" and !default_export {
@@ -5363,6 +5380,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       }
       if s.text != "[" { s.super_kind = member_kind }
       if s.text == "*" and role != .Plain { s = reject(s, false); break }
+      let star = s
       let generator = s.text == "*"
       if generator { s = expect(s, "*") }
       if constant { s = postpone(s, s.start, s.end, "TS1248", "A class member cannot have the 'const' keyword.") }
@@ -5494,6 +5512,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         }
         let tracked = written != "" and role == .Plain
         let overload = method.bodiless
+        if overload and generator and !building {
+          s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.")
+        }
         if overload and !building and role == .Plain and method.value.result == null { s = implicit_result(s, at.start, at.end) }
         let optional_signature = overload and optional
         if pending != "" and !optional_signature and !(overload and tracked and written == pending and is_static == pending_static) {
