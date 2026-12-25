@@ -70,6 +70,7 @@ export pure expression_names(value: model.ValueExpression) -> List[Str] {
   if let .TemplateValue(_, spans) = value { return collect { for span in spans { yield @expression_names(span.value) } } }
   if let .FunctionExpression(function) = value { return function_names(function) }
   return ["import.meta"] when value == .ImportMeta
+  if let .InvalidImportMeta(name) = value { return ["import." + name] }
   return [] when value is .PrivateName(_)
   if let .YieldValue(operand, _) = value { return if operand == null { [] } else { expression_names(operand) } }
   if let .ClassExpression(name, declaration) = value { return [used for used in class_names(declaration) if used != name] }

@@ -366,6 +366,10 @@ for row in [
   Rejection(source: "await using q1;\nexport {};\n", code: "TS1155", start: 12),
   Rejection(source: "function u1() { await using x = f(); }\nexport {};\n", code: "TS2852", start: 16),
   Rejection(source: "export using q3 = f();\nexport {};\n", code: "TS1491", start: 0),
+  Rejection(source: "export await using q4 = f();\nexport {};\n", code: "TS1495", start: 0),
+  Rejection(source: "declare using y: null;\nexport {};\n", code: "TS1491", start: 0),
+  Rejection(source: "declare await using y: null;\nexport {};\n", code: "TS1495", start: 0),
+  Rejection(source: "class A { static { await using x = f(); } }\nexport {};\n", code: "TS18054", start: 19),
   Rejection(source: "let { 'a' } = o\nexport {};\n", code: "TS1005", start: 10),
   Rejection(source: "let { 1 } = o\nexport {};\n", code: "TS1005", start: 8),
   Rejection(source: "let { [a] } = o\nexport {};\n", code: "TS1005", start: 10),
@@ -1822,6 +1826,35 @@ for row in [
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: row.code, text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
+}
+
+## Modifier and static-block using forms keep tsc's printed form while the checker reports the modifier.
+for row in [
+  Form(source: "export await using q4 = f();\n", code: "export await using q4 = f();"),
+  Form(source: "class A { static { await using x = f(); } }\nexport {};\n", code: "class A { static { await using x = f(); } }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A source-phase import may bind `type`, and an invalid import meta property reports its checker code at the property name.
+for row in [
+  Form(source: "import source type from \"./f.wasm\";\nconst a: AbstractModuleSource = type;\n", code: "import source type from \"./f.wasm\";\nconst a = type;"),
+  Form(source: "import.metal;\nexport {};\n", code: "import.metal;\nexport {};"),
+  Form(source: "import.a(\"./a.js\");\nexport {};\n", code: "import.a(\"./a.js\");\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+for row in [
+  Form(source: "import.metal;\nexport {};\n", code: "TS17012"),
+  Form(source: "import.a(\"./a.js\");\nexport {};\n", code: "TS18061"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.checks.len() == 1 and parsed.checks[0].code == row.code and parsed.checks[0].span.start == 7, row.source
 }
 
 print "form tests passed"

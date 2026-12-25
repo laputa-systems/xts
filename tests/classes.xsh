@@ -251,16 +251,21 @@ for source in ["class A {", "class A { x", "class A { m() { }"] {
 assert first_error("class A { private public x = 1 } class Z { ) }").code == "TS1068"
 assert first_error("class A extends B { constructor() { } } class Z { ) }").code == "TS1068"
 
-## Constructs XTS does not parse yet stop at the construct, even where tsc accepts them.
-type Unsupported = {source: Str, construct: Str, start: Int, end: Int}
-for form in [
-  Unsupported(source: "class A { declare m() { } }", construct: "declare modifier on a method", start: 18, end: 19),
+## A declare modifier on a class method and a static constructor report their modifier diagnostic while still printing tsc's shape.
+for row in [
+  Print(source: "class A { declare m() { } }", code: "\"use strict\";\nclass A { m() { } }"),
+  Print(source: "class C { static constructor() { } }", code: "\"use strict\";\nclass C { static constructor() { } }"),
+  Print(source: "class C { declare get Foo() { } }", code: "\"use strict\";\nclass C { get Foo() { } }"),
+  Print(source: "class C { declare constructor() { } }", code: "\"use strict\";\nclass C { constructor() { } }"),
 ] {
-  let failure = first_error(form.source)
-  let message = if form.construct == "" { "Unsupported syntax" } else { f"Unsupported syntax: {form.construct}" }
-  assert failure.category == .Unsupported and failure.message == message, form.source
-  assert failure.span == model.Span(start: form.start, end: form.end), form.source
+  let checked = parser.parse(model.Source(id: model.FileId(0), name: "classes.ts", text: row.source), checking: true)
+  assert checked.diagnostics.is_empty() and checked.checks.len() == 1, row.source
+  if let Ok(output) = printer.emit(checked, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
+let declared_method = parser.parse(model.Source(id: model.FileId(0), name: "classes.ts", text: "class A { declare m() { } }"), checking: true)
+assert declared_method.checks[0].code == "TS1031" and declared_method.checks[0].span.start == 10, "declare method"
+let static_constructor = parser.parse(model.Source(id: model.FileId(0), name: "classes.ts", text: "class C { static constructor() { } }"), checking: true)
+assert static_constructor.checks[0].code == "TS1089" and static_constructor.checks[0].span.start == 10, "static constructor"
 
 ## A default export may leave its class unnamed.
 assert first_error("export default class { }").code == "none"

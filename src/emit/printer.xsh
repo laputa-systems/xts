@@ -675,6 +675,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .TaggedTemplate(tag, head, spans) = value { return Ok(child_code(tag, 18)? + " " + template_code(head, spans)?) }
   return Ok("") when value == .Omitted
   return Ok("import.meta") when value == .ImportMeta
+  if let .InvalidImportMeta(name) = value { return Ok("import." + name) }
   if let .PrivateName(name) = value { return Ok(name) }
   if let .ImportCall(phase, arguments) = value { return Ok((if phase == "" { "import(" } else { f"import.{phase}(" }) + [expression_code(arg)? for arg in arguments].join(", ") + ")") }
   if let .YieldValue(operand, delegated) = value {
