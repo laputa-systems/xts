@@ -1,6 +1,7 @@
 use src.core.model
 use src.emit.printer
 use src.parser.parser
+use src.project.exports
 use src.project.program
 
 const shapes = "export default class M<T> { x?: T }\nexport type Opt = { a: number }\nexport interface I { b: string }\nexport const v = 1;\nexport class C {}\n"
@@ -145,6 +146,37 @@ assert program.compile(outside, .Emit).diagnostics[0].category == .Unsupported
 for files in unresolved {
   let result = program.compile(files, .Emit)
   assert result.artifacts.is_empty() and result.diagnostics[0].category == .Unsupported, files["main.ts"]
+}
+
+pure whole_project(files: Map[Str]) -> exports.Project {
+  var sources: Map[model.Parsed] = {}
+  var at = 0
+  for name in files.keys() |> sort {
+    sources[name] = parser.parse(model.Source(id: model.FileId(index: at), name:, text: files[name]))
+    at += 1
+  }
+  exports.Project(sources:, whole: true)
+}
+
+pure whole_emit(files: Map[Str]) -> Str {
+  let project = whole_project(files)
+  guard let main = project.sources.get("main.ts") else { return "" }
+  if let Ok(output) = printer.emit(main, false, exports.proven_bindings(project, main)) { output.code } else { "emit error" }
+}
+
+## When the compile holds the whole program, a specifier the project does not resolve keeps the names it imports and exports as written, while a specifier it resolves still drops a type.
+type Whole = {files: Map[Str], code: Str}
+for row in [
+  Whole({"main.ts": "import { X } from \"./Missing.ts\";\nexport { X };"}, "import { X } from \"./Missing.ts\";\nexport { X };"),
+  Whole({"main.ts": "export { T } from \"./nowhere.ts\";"}, "export { T } from \"./nowhere.ts\";"),
+  Whole({"main.ts": "import { T } from \"pkg\";\nexport { T };"}, "import { T } from \"pkg\";\nexport { T };"),
+  Whole({"main.ts": "export { T } from \"pkg\";"}, "export { T } from \"pkg\";"),
+  Whole({"main.ts": "import { X } from \"./m.ts\";\nexport { X };", "m.ts": "export interface X {}"}, "export {};"),
+  Whole({"main.ts": "import { X } from \"./m.ts\";\nexport { X };", "m.ts": "export const y = 1;"}, "import { X } from \"./m.ts\";\nexport { X };"),
+  Whole({"main.ts": "import { E } from \"pkg\";\nexport { E };", "node_modules/pkg/index.d.ts": "export declare const enum E { A }"}, "export {};"),
+] {
+  let printed = whole_emit(row.files)
+  assert printed == row.code, row.files["main.ts"]
 }
 
 print "re-export tests passed"

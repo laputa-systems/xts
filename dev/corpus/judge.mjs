@@ -22,13 +22,17 @@ export function evaluator(acorn) {
   }
 
   const specifier = (value) => /^string:\.\.?\//.test(value);
+  const module_position = (left, at) =>
+    left[at - 1] === 'name:from' ||
+    left[at - 1] === 'import:import' ||
+    (left[at - 1] === '(:' && left[at - 2] === 'import:import' && left[at - 3] !== '.:' && left[at - 3] !== '?.:?.');
 
   function difference(expected, actual) {
     const left = tokens(expected);
     const right = tokens(actual);
     let at = 0;
     while (at < left.length && at < right.length) {
-      const suffixed = left[at] !== right[at] && specifier(left[at]) && right[at] === left[at] + '.js' && ['name:from', 'from:', 'import:import', 'import:', '(:'].includes(left[at - 1]);
+      const suffixed = left[at] !== right[at] && specifier(left[at]) && right[at] === left[at] + '.js' && module_position(left, at);
       if (left[at] !== right[at] && !suffixed) break;
       at++;
     }
@@ -57,7 +61,7 @@ export function evaluator(acorn) {
     if (refused(row.code)) verdicts.push([profile, 'unsupported', row.message + ' at ' + word]);
     else if (syntax) verdicts.push([profile, at === unit.syntax[0] ? 'pass' : 'incorrect', unit.syntax[0].split('@')[0] + ' | ' + (at === '' ? 'accepted' : row.code)]);
     else if (at !== '' && unit.all === null) verdicts.push([profile, 'reference-failure', 'tsc did not check it']);
-    else if (at !== '') verdicts.push([profile, unit.all.includes(at) ? 'pass' : 'incorrect', (unit.all[0] ?? 'accepted').split('@')[0] + ' | ' + row.code]);
+    else if (at !== '') verdicts.push([profile, unit.all.includes(at) ? 'rejected' : 'incorrect', (unit.all[0] ?? 'accepted').split('@')[0] + ' | ' + row.code]);
     else if (unit.kind === 'declaration') verdicts.push([profile, 'pass', '']);
     else if (unit.code === null) verdicts.push([profile, 'reference-failure', 'no output']);
     else {
@@ -87,7 +91,7 @@ export function evaluator(acorn) {
       [status(null), 'missing'],
       [status({ code: 'hung' }), 'hung'],
       [status({ code: 'unsupported' }), 'unsupported'],
-      [status({ code: 'TS1100', start: 4 }), 'pass'],
+      [status({ code: 'TS1100', start: 4 }), 'rejected'],
       [status({ code: 'TS1100', start: 5 }), 'incorrect'],
       [status({ code: 'TS1100', start: 4 }, { ...unit, all: null }), 'reference-failure'],
       [status({}, broken), 'incorrect'],
@@ -96,6 +100,13 @@ export function evaluator(acorn) {
       [status({}, { ...unit, code: 'import "./b";' }), 'incorrect'],
       [status({ output: 'import "./b.js";' }, { ...unit, code: 'import "./b";' }), 'pass'],
       [status({ output: 'f("./b.jsx");' }, { ...unit, code: 'f("./b");' }), 'incorrect'],
+      [status({ output: 'f("./b.js");' }, { ...unit, code: 'f("./b");' }), 'incorrect'],
+      [status({ output: 'obj.import("./b.js");' }, { ...unit, code: 'obj.import("./b");' }), 'incorrect'],
+      [status({ output: 'a?.import("./b.js");' }, { ...unit, code: 'a?.import("./b");' }), 'incorrect'],
+      [status({ output: 'import("./b.js");' }, { ...unit, code: 'import("./b");' }), 'pass'],
+      [status({ output: 'import x from "./b.js";' }, { ...unit, code: 'import x from "./b";' }), 'pass'],
+      [status({ output: 'export { x } from "./b.js";' }, { ...unit, code: 'export { x } from "./b";' }), 'pass'],
+      [status({ output: 'x = "./b.js";' }, { ...unit, code: 'x = "./b";' }), 'incorrect'],
       [judge(record, unit, row, source)[1][1], 'incorrect'],
       [judge(record, { ...unit, all: ['TS2300@1:5', 'TS1100@1:5'] }, { ...row, code: 'TS2300', start: 4 }, source)[1][1], 'unsupported'],
       [judge(record, unit, { ...row, code: 'TS2300', start: 4 }, source)[1][1], 'incorrect'],

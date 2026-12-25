@@ -395,4 +395,126 @@ assert alias_output.artifacts[0].output.code == "import { answer } from './lib.j
 assert alias_output.artifacts[0].output.mappings == "AACA;AACA"
 assert alias_output.artifacts[1].output.code == "export const answer = 42;"
 assert program.compile(with_alias, .Bundle) == erased_bundle
+
+# Standard library sources precede the program graph in checked operations: main.ts takes the file id after the libraries, and the snapshot orders libraries, graph sources, then ambient declarations.
+let lib_source = model.Source(id: model.FileId(0), name: "lib.test.d.ts", text: globals_text)
+let libraries = [lib_source]
+const library_files: Map[Str] = {
+  "main.ts": "import { count as n } from './values'; const total: number = n;",
+  "values.ts": "export const count: number = 42;",
+  "tsconfig.json": """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}""",
+  "ambient.d.ts": "",
+}
+assert "globals.d.ts" not in library_files
+let checked_library = program.compile(library_files, .Check, libraries)
+assert checked_library.diagnostics == [] and checked_library.artifacts.is_empty() and checked_library.bundle == ""
+let first_library = program.recheck(library_files, program.empty_snapshot(), libraries)?
+assert first_library.diagnostics == checked_library.diagnostics and first_library.hits == 0
+assert [item.source.name for item in first_library.snapshot.sources] == ["lib.test.d.ts", "main.ts", "values.ts", "ambient.d.ts"]
+assert [item.source.id.index for item in first_library.snapshot.sources] == [0, 1, 2, 3]
+let again_library = program.recheck(library_files, first_library.snapshot, libraries)?
+assert again_library.hits > 0 and again_library.diagnostics == checked_library.diagnostics
+let second_lib_source = model.Source(id: model.FileId(1), name: "lib.extra.d.ts", text: "interface Extra {}\n")
+let two_libraries = [lib_source, second_lib_source]
+let two_library_check = program.compile(library_files, .Check, two_libraries)
+assert two_library_check.diagnostics == []
+let two_library_snapshot = program.recheck(library_files, program.empty_snapshot(), two_libraries)?
+assert [item.source.id.index for item in two_library_snapshot.snapshot.sources] == [0, 1, 2, 3, 4]
+assert [item.source.name for item in two_library_snapshot.snapshot.sources] == ["lib.test.d.ts", "lib.extra.d.ts", "main.ts", "values.ts", "ambient.d.ts"]
+
+# A wrong entry reports the file id after the supplied libraries, and checked operations publish no artifacts or bundle.
+var wrong_library_files: Map[Str] = library_files
+wrong_library_files["main.ts"] = "import { count as n } from './values'; const total: string = n;"
+for op in [program.Check, program.CheckedEmit, program.CheckedBundle] {
+  let wrong_library = program.compile(wrong_library_files, op, libraries)
+  assert wrong_library.diagnostics.len() == 1 and wrong_library.diagnostics[0].code == "TS2322"
+  assert wrong_library.diagnostics[0].file == model.FileId(1)
+  assert wrong_library.artifacts.is_empty() and wrong_library.bundle == ""
+}
+let wrong_two_libraries = program.compile(wrong_library_files, .CheckedEmit, two_libraries)
+assert wrong_two_libraries.diagnostics[0].file == model.FileId(2) and wrong_two_libraries.artifacts.is_empty() and wrong_two_libraries.bundle == ""
+
+# Emit and bundle ignore libraries entirely, even libraries that would fail parsing when checked.
+let syntax_library = model.Source(id: model.FileId(0), name: "lib.test.d.ts", text: "declare const x: ;")
+let emitted_library = program.compile(library_files, .Emit)
+assert program.compile(library_files, .Emit, [syntax_library]) == emitted_library
+assert program.compile(library_files, .Emit, libraries) == emitted_library
+let bundled_library = program.compile(library_files, .Bundle)
+assert bundled_library.diagnostics == []
+assert program.compile(library_files, .Bundle, [syntax_library]) == bundled_library
+assert program.compile(library_files, .Bundle, libraries) == bundled_library
+
+# A library syntax error fails every checked operation with all library parse diagnostics in source order and no artifacts or bundle.
+let bad_library = program.compile(library_files, .Check, [syntax_library])
+assert bad_library.artifacts.is_empty() and bad_library.bundle == ""
+assert bad_library.diagnostics.len() == 1
+assert bad_library.diagnostics[0].code == "TS1110" and bad_library.diagnostics[0].span == model.Span(start: 17, end: 18)
+assert bad_library.diagnostics[0].file == model.FileId(0)
+for op in [program.Check, program.CheckedEmit, program.CheckedBundle] {
+  let failed_library = program.compile(library_files, op, [syntax_library])
+  assert failed_library.diagnostics == bad_library.diagnostics and failed_library.artifacts.is_empty() and failed_library.bundle == ""
+}
+let second_syntax_library = model.Source(id: model.FileId(1), name: "lib.two.d.ts", text: "declare const y: ;")
+let both_syntax = program.compile(library_files, .Check, [syntax_library, second_syntax_library])
+assert both_syntax.diagnostics.len() == 2
+assert [item.file for item in both_syntax.diagnostics] == [model.FileId(0), model.FileId(1)]
+assert [item.code for item in both_syntax.diagnostics] == ["TS1110", "TS1110"]
+assert [item.span for item in both_syntax.diagnostics] == [model.Span(start: 17, end: 18), model.Span(start: 17, end: 18)]
+assert both_syntax.artifacts.is_empty() and both_syntax.bundle == ""
+
+# An unsupported library declaration shape is rejected by the globals gate, not checked semantically.
+let unsupported_library = model.Source(id: model.FileId(0), name: "lib.test.d.ts", text: globals_text.replace("interface RegExp {}", with: ""))
+let unsupported_result = program.compile(library_files, .Check, [unsupported_library])
+assert unsupported_result.diagnostics.len() == 1
+assert unsupported_result.diagnostics[0].category == .Unsupported and unsupported_result.diagnostics[0].message == "Unsupported global interface environment"
+assert unsupported_result.diagnostics[0].file == model.FileId(0)
+assert unsupported_result.artifacts.is_empty() and unsupported_result.bundle == ""
+let realish_library = model.Source(id: model.FileId(0), name: "lib.test.d.ts", text: "declare var window: number;\n")
+let realish_result = program.compile(library_files, .Check, [realish_library])
+assert realish_result.diagnostics.len() == 1 and realish_result.diagnostics[0].category == .Unsupported
+
+# Recheck reuses identical library sources and parses changed text afresh; both agree with compile.
+let changed_library = model.Source(id: model.FileId(0), name: "lib.test.d.ts", text: globals_text + "interface Extra {}\n")
+let changed_valid = program.recheck(library_files, first_library.snapshot, [changed_library])?
+assert changed_valid.diagnostics == program.compile(library_files, .Check, [changed_library]).diagnostics
+var changed_shape_diagnostics: List[model.Diagnostic] = []
+match program.recheck(library_files, first_library.snapshot, [unsupported_library]) {
+  Ok(update) => { changed_shape_diagnostics = update.diagnostics }
+  Err(shape_failure) => { changed_shape_diagnostics = shape_failure.diagnostics }
+}
+assert changed_shape_diagnostics == unsupported_result.diagnostics
+var changed_syntax_diagnostics: List[model.Diagnostic] = []
+match program.recheck(library_files, first_library.snapshot, [syntax_library]) {
+  Ok(update) => { changed_syntax_diagnostics = update.diagnostics }
+  Err(syntax_failure) => { changed_syntax_diagnostics = syntax_failure.diagnostics }
+}
+assert changed_syntax_diagnostics == bad_library.diagnostics
+
+# Library sources extend the tsconfig declaration-root environment rather than replacing it.
+var rooted_files: Map[Str] = {
+  "main.ts": "import { count as n } from './values'; const total: number = n;",
+  "values.ts": "export const count: number = 42;",
+  "tsconfig.json": """{"compilerOptions":{"noLib":true},"files":["globals.d.ts","main.ts"]}""",
+  "globals.d.ts": globals_text,
+}
+assert program.compile(rooted_files, .Check).diagnostics == []
+let extra_library = model.Source(id: model.FileId(0), name: "lib.extra.d.ts", text: "interface Extra {}\n")
+assert program.compile(rooted_files, .Check, [extra_library]).diagnostics == []
+let duplicated_library = program.compile(rooted_files, .Check, [lib_source])
+assert duplicated_library.diagnostics.len() == 1 and duplicated_library.diagnostics[0].category == .Unsupported
+
+# Directory checks thread libraries through to compile on a disk project.
+let library_disk = fs.tempdir_in(p".work/tmp")?
+for {key, value} in library_files { library_disk.write(fp"{key}".require()?, value) }
+let library_disk_path = library_disk.host_path()?
+let library_from_disk = program.directory(library_disk_path, .Check, libraries)?
+assert library_from_disk == program.compile(library_files, .Check, libraries) and library_from_disk.diagnostics.is_empty()
+library_disk.write(p"main.ts", wrong_library_files["main.ts"])
+let wrong_from_disk = program.directory(library_disk_path, .Check, libraries)?
+assert wrong_from_disk == program.compile(wrong_library_files, .Check, libraries)
+assert wrong_from_disk.diagnostics.len() == 1 and wrong_from_disk.diagnostics[0].file == model.FileId(1)
+library_disk.write(p"main.ts", library_files["main.ts"])
+let syntax_from_disk = program.directory(library_disk_path, .Check, [syntax_library])?
+assert syntax_from_disk == bad_library
+library_disk.close()
 print "project passed"

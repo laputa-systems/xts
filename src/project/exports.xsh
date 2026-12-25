@@ -5,8 +5,8 @@ use src.emit.lowering
 ## Absent means the module does not declare the name, and Unknown means the sources do not decide it.
 export enum Meaning { Value, Inlined, Type, Unknown, Absent }
 
-## The parsed sources by file name, and the project-relative names of files that are not sources (outside), such as generated modules. A relative specifier that names no source, or one the module resolver would decide differently, is not resolved.
-export type Project = {sources: Map[model.Parsed], outside: Map[Str] = {}}
+## The parsed sources by file name, and the project-relative names of files that are not sources (outside), such as generated modules. A relative specifier that names no source, or one the module resolver would decide differently, is not resolved. When whole is true the compile holds the whole program, so a specifier it does not resolve keeps its names as written.
+export type Project = {sources: Map[model.Parsed], outside: Map[Str] = {}, whole: Bool = false}
 
 const depth_limit = 8
 
@@ -84,7 +84,14 @@ pure resolved(project: Project, importer: Str, specifier: Str) -> Str {
   let path = path_of(importer, specifier)
   return path when path in project.sources
   let literal = literal_of(importer, specifier)
-  return "" when literal == ""
+  if literal == "" {
+    return "" unless project.whole
+    let base = "node_modules/" + specifier
+    for candidate in [f"{base}.ts", f"{base}.tsx", f"{base}.d.ts", f"{base}/index.ts", f"{base}/index.tsx", f"{base}/index.d.ts"] {
+      return candidate when candidate in project.sources
+    }
+    return ""
+  }
   let bare = if literal.ends_with(".js") { literal.byte_slice(0, literal.byte_len() - 3) } else { literal }
   var candidates = [f"{bare}.tsx", f"{bare}.d.ts", f"{literal}/index.ts", f"{literal}/index.tsx", f"{literal}/index.d.ts", literal]
   if literal.ends_with(".mjs") or literal.ends_with(".cjs") {
@@ -300,7 +307,12 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
       continue unless imported or stmt.kind == .Reexport or stmt.kind == .NamespaceImport
       if stmt.kind == .NamespaceImport { values[stmt.name] = true }
       let target = resolved(project, file.source.name, stmt.specifier)
-      continue when target == ""
+      if target == "" {
+        if project.whole and stmt.specifier != "" {
+          values[if imported { stmt.name } else { "export " + stmt.name }] = true
+        }
+        continue
+      }
       if imported or stmt.kind == .NamespaceImport {
         scope = lowering.aliased(scope, imported_scope(project, file, stmt, 0), stmt.name, stmt.name)
       }

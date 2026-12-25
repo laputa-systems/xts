@@ -52,7 +52,7 @@ function report(record, rows, root, only) {
     const bytes = existsSync(path) ? readFileSync(path) : Buffer.alloc(0);
     const row = rows.find(({ name }) => name === unit.name);
     const verdicts = judge(record, unit, row, bytes);
-    passed &&= verdicts.every(([, status]) => status === 'pass');
+    passed &&= verdicts.every(([, status]) => status === 'pass' || status === 'rejected');
     console.log('== ' + record.id + '#' + unit.name + '\n' + verdicts.map(([profile, status, detail]) => profile + ' ' + status + (detail === '' ? '' : ': ' + detail)).join('\n'));
     console.log('source: ' + path);
     console.log('tsc syntax errors: ' + (unit.syntax.join(' ') || 'none') + '\ntsc errors: ' + (unit.all === null ? 'not checked' : unit.all.join(' ') || 'none'));

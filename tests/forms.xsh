@@ -360,6 +360,9 @@ for row in [
   Rejection(source: "async function g(): Promise<void>;\nexport {};\n", code: "TS2391", start: 15),
   Rejection(source: "async function* g(): any; async function* g(a?: any) {}\nexport {};\n", code: "TS1222", start: 14),
   Rejection(source: "class C { constructor(readonly { 'a': x }: any) {} }\nexport {};\n", code: "TS1187", start: 22),
+  Rejection(source: "class A { [super.x]() {} }\nexport {};\n", code: "TS2466", start: 11),
+  Rejection(source: "var o = { [super.x]: 1 };\nexport {};\n", code: "TS2466", start: 11),
+  Rejection(source: "class B {}\nclass A extends B { constructor() { super(); () => { var obj = { [super()]() {} }; } } }\nexport {};\n", code: "TS2466", start: 77),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -411,6 +414,7 @@ for source in [
   "export { a as \"default\" };\nexport {};\n",
   "export { \"a\" as z } from \"q\";\nexport {};\n",
   "type T6 = -a;\nexport {};\n",
+  "import * as ns from './a';\nexport import A = ns.A;\nexport {};\n",
 ] {
   let parsed = parse(source)
   if parsed.diagnostics.is_empty() {
@@ -451,6 +455,12 @@ for row in [
   Form(source: "namespace N { export const x = 1; }\nexport import y = N.x;", code: "var N;\n(function(N) { N.x = 1; })(N || (N = {}));\nexport var y = N.x;"),
   Form(source: "namespace N { export type T = 1; }\nimport t = N.T;\nlet v: t;\nexport {};", code: "let v;\nexport {};"),
   Form(source: "import type fs = require(\"node:fs\");\nexport {};", code: "export {};"),
+  Form(source: "import T = S.T;\n", code: "\"use strict\";\nvar T = S.T;"),
+  Form(source: "export import T = S.T;\nvar y: T;\n", code: "export var T = S.T;\nvar y;"),
+  Form(source: "export {};\nimport T = S.T;\n", code: "export {};"),
+  Form(source: "interface I { }\nimport i = I;\n", code: "\"use strict\";\nvar i = I;"),
+  Form(source: "declare namespace foo { const await: any; }\nimport await = foo.await;\n", code: "\"use strict\";\nvar await = foo.await;"),
+  Form(source: "namespace x { interface c { } }\nexport import a = x.c;\nvar b: a;\n", code: "export var a = x.c;\nvar b;"),
   Form(source: "namespace A { export const x = 1; namespace B { export const x = 2; f(x); } f(x); }\nexport {};", code: "var A;\n(function(A) { A.x = 1; let B; (function(B) { B.x = 2; f(B.x); })(B || (B = {})); f(A.x); })(A || (A = {}));\nexport {};"),
   Form(source: "enum E { A } enum E { B = 1 }\nexport {};", code: "var E;\n(function(E) { E[E[\"A\"] = 0] = \"A\"; })(E || (E = {}));\n(function(E) { E[E[\"B\"] = 1] = \"B\"; })(E || (E = {}));\nexport {};"),
   Form(source: "enum E { A } enum E { B }\nexport {};", code: "var E;\n(function(E) { E[E[\"A\"] = 0] = \"A\"; })(E || (E = {}));\n(function(E) { E[E[\"B\"] = 0] = \"B\"; })(E || (E = {}));\nexport {};"),
@@ -596,6 +606,8 @@ for row in [
   Form(source: "for (using of = null;;) break;\nexport {};\n", code: "for (using of = null; ; ) break;\nexport {};"),
   Form(source: "using [a] = null;\nexport {};\n", code: "using[a] = null;\nexport {};"),
   Form(source: "var o = { get 0.0() { return ''; }, set 0(n) { } };\nexport {};\n", code: "var o = { get 0.0() { return ''; }, set 0(n) { } };\nexport {};"),
+  Form(source: "namespace N { export interface I { } }\nimport II = N.I;\nexport { II };\n", code: "export {};"),
+  Form(source: "namespace M {\n  namespace N {\n    class C { }\n  }\n  import R = N;\n  export import X = R;\n}\n", code: "\"use strict\";\nvar M;\n(function(M) { let N; (function(N) { class C { } })(N || (N = {})); var R = N; M.X = R; })(M || (M = {}));"),
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source

@@ -1039,10 +1039,32 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   return Err(Unsupported) when file.escaped_keywords and !model.declaration_file(file.source.name)
   var overload = null
   var module_seen = false
-  let locals = value_names(file.statements) + [stmt.name for stmt in file.statements if model.ambient_value(stmt.kind)]
+  let entity_types = collect {
+    for stmt in file.statements {
+      if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
+        if let real = lowering.entity_value(path, [scope]) {
+          yield stmt.name unless real
+        }
+      }
+    }
+  }
+  let locals = [name for name in value_names(file.statements) if name not in entity_types] + [stmt.name for stmt in file.statements if model.ambient_value(stmt.kind)]
   let shadowed = [stmt.name for stmt in file.statements if model.ambient_declaration(stmt.kind)]
   let imported = [stmt.name for stmt in file.statements if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport]
-  let types = [name for name in type_names(file.statements) if name not in shadowed and name not in imported]
+  var nonlocal = imported + [stmt.name for stmt in file.statements if stmt.kind == .TypeOnly(.NamedImport)]
+  var grown = true
+  while grown {
+    grown = false
+    for stmt in file.statements {
+      if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
+        if path[0] in nonlocal and stmt.name not in nonlocal {
+          nonlocal += [stmt.name]
+          grown = true
+        }
+      }
+    }
+  }
+  let types = [name for name in type_names(file.statements) if name not in shadowed and name not in imported] + entity_types
   let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports)]
   var uses = function_references(live, linked)?
   for name in enum_reads(source.statements) { uses.names = uses.names.add(name) when name in imported and name not in bindings.erased }
@@ -1118,7 +1140,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
         let used = !uses.complete or own in uses.names
         let real = lowering.entity_value(path, [scope])
         let kept = (used or exported or !has_module_syntax(file)) and (real ?? true)
-        return Err(Unsupported) when real == null and !used
+        return Err(Unsupported) when real == null and !used and path[0] in nonlocal
         return Err(Unsupported) when !kept and path[0] in imported
         continue unless kept
         code = prefix + f"var {own} = " + path.join(".") + ";"

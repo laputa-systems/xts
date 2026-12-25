@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 22
+Next: 24
 
 ### XTS-7 · P3 · An exported function whose body starts with an assignment is rejected unless it is a setter
 
@@ -99,3 +99,21 @@ Next: 22
 - **Recommendation:** Keep specifiers as written, and drop the tolerance from the evaluator in the same change. Decide `.cts` by whether Bun's transpiler, the product contract, ever prints CommonJS for a consumer of XTS.
 - **Fix with:** none
 - **Effort:** S
+
+### XTS-22 · P3 · TS1240 and TS1241 on decorators are checker diagnostics, parked
+
+- **Area:** Checker
+- **Where:** src/checker/checker.xsh, src/parser/parser.xsh `decorator_list`; tests/forms.xsh Rejection and Form; dev/corpus/parked.tsv
+- **Problem:** tsc reports TS1241 ("Unable to resolve signature of method decorator when called as an expression.") and TS1240 (the same for a property decorator) from `resolveDecorator` in its checker, once it has resolved the decorator expression's call signature and compared it with `ClassMethodDecoratorContext` or `ClassFieldDecoratorContext` from lib. XTS reports nothing on all 49 grammar units, so the `grammar` verdict is `TS1240 | accepted` or `TS1241 | accepted` (47 incorrect and 2 another status). Both codes are TS1xxx only numerically; nothing in the parser can decide them. A decorator whose callable takes `any`, `object`, `unknown`, an optional parameter, a rest parameter, two overloads, or an imported type changes the answer, and the 49 cases include all of those. A syntactic proxy would report a diagnostic on valid `any`-typed decorators that are `emit pass` today and lose those cases. The AST holds decorators as span-less `model.ValueExpression`s, so even a later phase cannot report tsc's `@` or expression column without a model change.
+- **Recommendation:** Park until a checker that resolves call signatures and reads the lib decorator types is admitted. Then report TS1241 for a method, getter, setter or accessor method decorator and TS1240 for a field or `accessor` field decorator, at the `@` when the arity disagrees and at the decorator expression when an argument type disagrees; leave an `any` callee alone (`isUntypedFunctionCall`). The probes and the 47 rows are recorded in the campaign report for the decorator scout. Side finding: `declare class C { @dec x: number }` is accepted by tsc and rejected by XTS at `parser.xsh` line 4926 with TS1206.
+- **Fix with:** none
+- **Effort:** L
+
+### XTS-23 · P3 · TS1361 and TS1362 on type-only alias value uses are checker diagnostics, parked
+
+- **Area:** Checker, parser model
+- **Where:** src/checker/checker.xsh, src/parser/parser.xsh, src/core/model.xsh, src/project/exports.xsh, dev/corpus/candidate.xsh; dev/corpus/parked.tsv; probes under `.work/tmp/scout-typeonly/`
+- **Problem:** tsc reports TS1361 ("'A' cannot be used as a value because it was imported using 'import type'.") or TS1362 (the same for `export type`) only on a value-position identifier whose resolved symbol is a type-only alias, direct or through an import/export alias chain; unresolved modules often give only TS2307. XTS reports nothing on the 32 grammar units (18 first TS1361, 14 first TS1362), and some units expect several occurrences at exact identifier positions. A parser heuristic is unsound: unresolved default type-only imports give only TS2307, merging a local value cancels the diagnostic, a local re-export or `export default` of a type-only import gives none, and `export type *` does not taint a real value of the same name. Expressions in `model.ValueExpression` are span-less, so even a later phase cannot report the identifier columns without a model change; `project/exports.xsh` folds type-only aliases into `Type` beside genuine type declarations, and the checker has no symbol table. The candidate runner also turns any parse diagnostic into a diagnostic-only row, so reporting these during parse would preempt emit and lose the 28 emit-pass units among the 32.
+- **Recommendation:** Park until the checker has a binder symbol table with type-only alias taint and a check-only diagnostic channel separate from no-check emit (a second row or field in `candidate.xsh` and `judge.mjs`). Then record value-use identifier spans in the parser model, resolve alias chains across project modules, report TS1361 or TS1362 at the identifier start for value positions only (not type positions, `typeof` type queries, `implements`, interface `extends`, or type-valid computed property names), and leave merged local values, local re-exports and `export default` of a type-only import alone. The 54 probes and findings are in `.work/tmp/scout-typeonly/NOTES.md`; the 32 rows are recorded in `dev/corpus/parked.tsv`. TS1192 ("Module ... has no default export") is a separate 13-row grammar signature.
+- **Fix with:** none
+- **Effort:** L
