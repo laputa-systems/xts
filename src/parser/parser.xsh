@@ -5992,7 +5992,8 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   if (s.kind == .Word and s.text == "class") or abstract_class_follows(s) {
     let abstract = s.text == "abstract"
     let local = class_declaration(if abstract { scanner.scan(s) } else { s }, s.start, false, false, depth + 1, abstract:)
-    return Block(expect(local.cursor, "}"), [.LocalClass(local.name, local.declaration)])
+    let named = generated_class_name(local.cursor, local.name, local.declaration, false)
+    return Block(expect(named.cursor, "}"), [.LocalClass(named.name, local.declaration)])
   }
   var statement = model.ReturnVoid
   if s.kind == .Word and (s.text == "enum" or (s.text == "const" and scanner.scan(s).text == "enum")) {
@@ -6014,7 +6015,8 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let local = class_declaration(s, s.start, false, false, depth + 1, abstract:)
     var declaration = local.declaration
     declaration.decorators = decorated.decorators
-    return Block(expect(local.cursor, "}"), [.LocalClass(local.name, declaration)])
+    let named = generated_class_name(local.cursor, local.name, declaration, false)
+    return Block(expect(named.cursor, "}"), [.LocalClass(named.name, declaration)])
   }
   if lexical_or_var(s) or using_follows(s) {
     let declaration = variable_statement(s, depth)
@@ -6336,6 +6338,24 @@ pure property_index(statements: List[model.FunctionStatement], derived: Bool) ->
 }
 
 type ParsedClass = {cursor: scanner.Cursor, name: Str, declaration: model.ClassImplementation}
+
+type NamedClass = {name: Str, cursor: scanner.Cursor}
+
+pure decorated_class(declaration: model.ClassImplementation) -> Bool {
+  !declaration.decorators.is_empty() or !declaration.export_decorators.is_empty() or [element for element in declaration.elements if !element.decorators.is_empty()] != []
+}
+
+pure generated_class_name(state: scanner.Cursor, name: Str, declaration: model.ClassImplementation, default_export: Bool) -> NamedClass {
+  return NamedClass(name:, cursor: state) when name != "" or !decorated_class(declaration)
+  let members = [element for element in declaration.elements if !element.decorators.is_empty()] != []
+  return NamedClass(name:, cursor: state) when default_export and !members
+  var s = state
+  var number = 1
+  while f"default_{number}" in s.source.text or f"default_{number}" in s.default_classes { number += 1 }
+  let generated = f"default_{number}"
+  s.default_classes += [generated]
+  NamedClass(name: generated, cursor: s)
+}
 
 pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, default_export: Bool, depth: Int, abstract = false, ambient = false) -> ParsedClass {
   var s = expect(state, "class")
@@ -7601,11 +7621,12 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
         if after.text == "class" or abstract_class_follows(after) {
           let abstract = after.text == "abstract"
           let parsed = class_declaration(if abstract { scanner.scan(after) } else { after }, start, false, true, depth + 1, abstract:)
-          s = expect(parsed.cursor, "}")
-          s = postpone(s, head.start, head.end, "TS1319", "A default export can only be used in an ECMAScript-style module.")
           var declaration = parsed.declaration
           declaration.default_export = false
-          let statement: model.FunctionStatement = if parsed.name == "" { .AnonymousDefaultClass(declaration) } else { .LocalClass(parsed.name, declaration) }
+          let named = generated_class_name(parsed.cursor, parsed.name, declaration, true)
+          s = expect(named.cursor, "}")
+          s = postpone(s, head.start, head.end, "TS1319", "A default export can only be used in an ECMAScript-style module.")
+          let statement: model.FunctionStatement = if named.name == "" { .AnonymousDefaultClass(declaration) } else { .LocalClass(named.name, declaration) }
           yield model.NamespaceMember(exported: true, statement:)
           continue
         }
@@ -8462,13 +8483,14 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         var inside = s
         inside.async_context = top_level_await(s)
         let parsed = class_declaration(inside, start, exporting, default_export, 0, abstract:)
-        name = parsed.name
         var declaration = parsed.declaration
         declaration.decorators = leading_decorators
         declaration.export_decorators = export_decorators
         declaration.default_after_decorators = default_after_decorators
+        let named = generated_class_name(parsed.cursor, parsed.name, declaration, default_export)
+        name = named.name
         kind = .ClassDeclared(declaration)
-        s = parsed.cursor
+        s = named.cursor
         s.async_context = outer
         terminator = "}"
       } else if exporting and s.text not in ["{", "*", "type"] {

@@ -866,11 +866,8 @@ pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str
   }
   let words = if declaration.modifiers.is_empty() { "" } else { declaration.modifiers.join(" ") + " " }
   var code = head + words + "class"
-  let members_decorated = ![element for element in declaration.elements if !element.decorators.is_empty()].is_empty()
   if name != "" {
     code += " " + name
-  } else if declaration.default_export and declaration.decorators.is_empty() and declaration.export_decorators.is_empty() and members_decorated {
-    code += " default_1"
   }
   if let base = declaration.base { code += " extends " + expression_code(base)? }
   for part in declaration.heritage {

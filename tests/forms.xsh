@@ -1704,6 +1704,21 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An anonymous class declaration with decorators takes the next generated default name, while a default export carrying only class decorators stays anonymous.
+for row in [
+  ModifierForm(source: "class { @x m() {} };\nexport {};\n", printed: "class default_1 { @x m() { } }\n;\nexport {};", error: "TS1211"),
+  ModifierForm(source: "@dec class {}\nexport {};\n", printed: "@dec class default_1 { }\nexport {};", error: "TS1211"),
+  ModifierForm(source: "export default class { @x m() {} }\n", printed: "export default class default_1 { @x m() { } }", error: ""),
+  ModifierForm(source: "@dec export default class {}\nexport {};\n", printed: "@dec export default class { }", error: ""),
+  ModifierForm(source: "class { @x m() {} };\nclass { @x m() {} };\nexport {};\n", printed: "class default_1 { @x m() { } }\n;\nclass default_2 { @x m() { } }\n;\nexport {};", error: "TS1211"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  let code = if parsed.checks.is_empty() { "" } else { parsed.checks[0].code }
+  assert code == row.error and parsed.checks.len() <= 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## Assignment expressions whose target is not a reference print as written while the checker reports TS2364 or TS2405.
 type Checked = {source: Str, code: Str, check: Str}
 for row in [
