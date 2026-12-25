@@ -1431,6 +1431,19 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A namespace default export reports TS1319 and emits as tsc emits it: classes under a local name, functions with the default prefix, expressions as written.
+for row in [
+  Form(source: "namespace N { export default class {} }\nexport {};\n", code: "var N;\n(function (N) { class default_1 { } N.default_1 = default_1; })(N || (N = {}));\nexport {};"),
+  Form(source: "namespace N { export default class C {} }\nexport {};\n", code: "var N;\n(function (N) { class C { } N.C = C; })(N || (N = {}));\nexport {};"),
+  Form(source: "namespace N { export default function () {} }\nexport {};\n", code: "var N;\n(function (N) { default function () { } N.default_1 = default_1; })(N || (N = {}));\nexport {};"),
+  Form(source: "namespace N { export default foo; }\nexport {};\n", code: "var N;\n(function (N) { export default foo; })(N || (N = {}));\nexport {};"),
+  Form(source: "namespace N { export default class {} }\nnamespace M { export default abstract class {} }\nexport {};\n", code: "var N;\n(function (N) { class default_1 { } N.default_1 = default_1; })(N || (N = {}));\nvar M;\n(function (M) { class default_2 { } M.default_2 = default_2; })(M || (M = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1319", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A global namespace export parses in a declaration file and erases from emit.
 for row in [
   Form(source: "export as namespace R;\n", code: ""),

@@ -960,6 +960,14 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       code += "export = " + expression_code(assigned)? + "; "
       continue
     }
+    if let .ExportDefaultValue(assigned) = statement {
+      code += "export default " + expression_code(assigned)? + "; "
+      continue
+    }
+    if let .ExportDefaultFunction(function) = statement {
+      code += "default " + function_code_value(function)? + " "
+      continue
+    }
     if let .IfElse(condition, consequent, alternative) = statement {
       code += "if (" + expression_code(condition)? + ") " + block_code(consequent)? + " else " + block_code(alternative)? + " "
       continue

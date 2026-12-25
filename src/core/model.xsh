@@ -296,6 +296,7 @@ export enum FunctionStatement {
   NamespaceDeclaration(Str, List[NamespaceMember], List[Str]), EntityImport(Str, List[Str]), Erased(List[Str], Erasure),
   Exported(FunctionStatement),
   ExportAssignment(ValueExpression), ExportClause(Bool),
+  ExportDefaultValue(ValueExpression), ExportDefaultFunction(FunctionValue), AnonymousDefaultClass(ClassImplementation),
 }
 
 ## One statement of a namespace body and whether the namespace exports it. The inner part of a dotted name is its only member.
