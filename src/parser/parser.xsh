@@ -3702,7 +3702,7 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
   var labelled = false
   var defaulted = false
   let statements: List[model.FunctionStatement] = collect {
-    while s.text != "}" and s.diagnostics.is_empty() {
+    while s.text != "}" and s.kind != .End and s.diagnostics.is_empty() {
       if switching {
         if s.kind == .Word and s.text == "case" {
           labelled = true
@@ -3765,6 +3765,7 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
       yield @parsed.statements
     }
   }
+  if s.kind == .End and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "'}' expected.") }
   Block(s, statements, multiline:)
 }
 

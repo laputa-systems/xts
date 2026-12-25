@@ -1105,6 +1105,12 @@ for row in [
   assert failed.diagnostics[0].code == "TS1005" and failed.diagnostics[0].message == row.message, row.source
   assert failed.diagnostics[0].span == model.Span(start: row.start, end: row.start + 1), row.source
 }
+let unclosed_block = parse("if (true) {")
+assert unclosed_block.statements.is_empty() and unclosed_block.diagnostics.len() == 1
+assert unclosed_block.diagnostics[0].code == "TS1005" and unclosed_block.diagnostics[0].message == "'}' expected."
+assert unclosed_block.diagnostics[0].span == model.Span(start: 11, end: 11)
+let missing_then = parse("if (x)")
+assert missing_then.diagnostics[0].category == .Unsupported
 let reserved_class_name = parse("class void {}")
 assert reserved_class_name.statements.is_empty() and reserved_class_name.diagnostics.len() == 1
 assert reserved_class_name.diagnostics[0].code == "TS1005" and reserved_class_name.diagnostics[0].message == "'{' expected."

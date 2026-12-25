@@ -207,6 +207,7 @@ for row in [
   Rejection(source: "export {};\nif (x) { return 1; }", code: "TS1108", column: 21),
   Rejection(source: "export default const a = 1;", code: "TS1109", column: 16),
   Rejection(source: "function f( {}", code: "TS1005", column: 15),
+  Rejection(source: "if (1) {", code: "TS1005", column: 9),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -218,7 +219,7 @@ for source in [
   "export default;", "import * ns from './x';", "import * as from './x';",
   "const a = ;", "foo(;", "'use strict' 1", "export { a b };", "export { 1 };", "export { a as };",
   "import {a}, b from './x';",
-  "if (1) {", "a = 1 +;",
+  "a = 1 +;",
 ] {
   let failure = first_error(source)
   assert failure.category == .Unsupported, source

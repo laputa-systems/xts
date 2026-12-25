@@ -1054,6 +1054,8 @@ for row in [
   Refusal(source: "class function {}\nexport {};\n", code: "TS1005", start: 6),
   Refusal(source: "export default class void {}\nexport {};\n", code: "TS1005", start: 21),
   Refusal(source: "let x = class void {};\nexport {};\n", code: "TS1005", start: 14),
+  Refusal(source: "if (true) {", code: "TS1005", start: 11),
+  Refusal(source: "const f = <T>(x: T) => {;\nexport {};\n", code: "TS1005", start: 37),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
