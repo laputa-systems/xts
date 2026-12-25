@@ -171,6 +171,12 @@ pure expect_token(state: scanner.Cursor, expected: Str) -> scanner.Cursor {
   scanner.scan(state)
 }
 
+pure expect_syntax(state: scanner.Cursor, expected: Str, message = "") -> scanner.Cursor {
+  return state unless state.diagnostics.is_empty()
+  return fail_token(state, "TS1005", if message == "" { f"'{expected}' expected." } else { message }) when state.text != expected
+  expect(state, expected)
+}
+
 pure top_level_await(state: scanner.Cursor) -> Int {
   if state.script { await_script } else { await_module }
 }
@@ -981,7 +987,7 @@ pure unique_binding(state: scanner.Cursor, mark: Int, target: model.SignatureTyp
 }
 
 pure imported_type(state: scanner.Cursor, depth: Int) -> ParsedType {
-  let spec = expect(expect(state, "import"), "(")
+  let spec = expect_syntax(expect(state, "import"), "(")
   return ParsedType(reject(spec, false), .ObjectType([])) when spec.kind != .Quoted or !spec.diagnostics.is_empty()
   var s = scanner.scan(spec)
   if s.text == "," {
@@ -1257,7 +1263,7 @@ pure signature_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pa
     let start = if abstract { scanner.scan(scanner.scan(state)) } else if construct { expect(state, "new") } else { state }
     let generic = parse_type_parameters(start, depth: depth + 1)
     let inputs = parameter_list(generic.cursor, depth + 1, loose: true)
-    let arrow = expect(inputs.cursor, "=")
+    let arrow = expect_syntax(inputs.cursor, "=", message: "'=>' expected.")
     if arrow.start != arrow.previous_end {
       return ParsedType(reject(arrow, false), .ObjectType([]))
     }
@@ -1328,7 +1334,7 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
         s = expect(s, ",")
         break when s.text == ">"
       }
-      s = expect(s, ">")
+      s = if s.text == "(" { expect_syntax(s, ">") } else { expect(s, ">") }
     }
   }
   TypeParameters(s, type_parameters)
@@ -3291,7 +3297,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   } else if operator_text(s) == "<" and !callee {
     let opening = expect(s, "<")
     var target: model.SignatureType = .NamedType(["const"], [])
-    if opening.text == "const" {
+    let modifier = opening.text == "const"
+    if modifier {
       s = expect(opening, "const")
     } else {
       let assertion = signature_type(opening, depth + 1)
@@ -3302,13 +3309,17 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         s = if assertion.cursor.diagnostics.is_empty() or opening.text == ">" { assertion.cursor } else { reject(opening, false) }
       }
     }
-    if s.diagnostics.is_empty() {
-      let operand = expression(expect(s, ">"), minimum: unary_precedence, depth: depth + 1)
+    let definite = !modifier and !s.source.name.ends_with(".tsx") and s.kind == .Word and (s.text in reserved_words or s.text == "is")
+    let close = if definite { expect_syntax(s, ">") } else { expect(s, ">") }
+    if close.diagnostics.is_empty() {
+      let operand = expression(close, minimum: unary_precedence, depth: depth + 1)
       value = .AsExpression(operand.value, target)
       s = operand.cursor
       if operator_text(s) == "**" {
         s = fail_span(s, state.start, s.previous_end, "TS17007", "A type assertion expression is not allowed in the left-hand side of an exponentiation expression. Consider enclosing the expression in parentheses.")
       }
+    } else {
+      s = close
     }
   } else if s.text == "super" {
     let after = scanner.scan(s)
@@ -3343,7 +3354,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   } else if s.text == "(" {
     let nested = sequence(expect(s, "("), depth + 1)
     value = .ParenthesizedValue(nested.value)
-    s = expect(nested.cursor, ")")
+    let close = nested.cursor
+    s = if !close.source.name.ends_with(".tsx") and close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
   } else if s.diagnostics.is_empty() and s.kind == .Word and s.text in ["true", "false", "null"] and !exact_word(s) {
     value = .Scalar(if s.text == "null" { .NullLiteral } else { .BooleanLiteral(s.text == "true") })
     s = scanner.scan(escaped_keyword(s))
@@ -3691,7 +3703,7 @@ pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
   var s = expect(state, "type")
   if s.newline { s = reject(s, false) }
   let generic = parse_type_parameters(type_name(s, "TS2457", "Type alias"), variance: true, constant: false, declaration: true)
-  let target = signature_type(expect(generic.cursor, "="), 0)
+  let target = signature_type(if generic.cursor.kind == .End { expect(generic.cursor, "=") } else { expect_syntax(generic.cursor, "=") }, 0)
   let declaration = model.AliasDeclaration(exported, generic.parameters, target.target)
   ParsedAlias(cursor: target.cursor, name: s.text, declaration:)
 }
@@ -3704,7 +3716,7 @@ pure suite(block: Block) -> model.Suite {
 
 pure function_block(state: scanner.Cursor, depth: Int, catching: List[Str] = [], switching = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
-  var s = expect(state, "{")
+  var s = if state.text == "," { expect_syntax(state, "{") } else { expect(state, "{") }
   let multiline = s.newline
   var labelled = false
   var defaulted = false
@@ -4431,7 +4443,11 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
     s = call.cursor
     statement = .Evaluate(call.value)
   }
-  if s.text == ";" or (!s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) { s = expect(s, ";") }
+  if s.text == ";" or (!s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
+    let bare = if let .Evaluate(.ReadName(_)) = statement { true } else { false }
+    let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len()
+    s = if !s.source.name.ends_with(".tsx") and !bare and (punctuation or s.text == "{") { expect_syntax(s, ";") } else { expect(s, ";") }
+  }
   Block(s, [statement])
 }
 
