@@ -1141,3 +1141,8 @@ let jsx_object_member = parser.parse(model.Source(id: model.FileId(0), name: "te
 assert jsx_object_member.statements.is_empty() and jsx_object_member.diagnostics.len() == 1
 assert jsx_object_member.diagnostics[0].category == .Unsupported
 print "parser tests passed"
+let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
+assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
+assert !checked.statements.is_empty()
+let unchecked = parse("enum E { A = \"a\", B }\nexport {};\n")
+assert unchecked.checks.is_empty() and unchecked.diagnostics.len() == 1 and unchecked.statements.is_empty()

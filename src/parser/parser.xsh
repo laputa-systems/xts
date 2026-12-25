@@ -5843,11 +5843,11 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
 }
 
 ## Parse complete statements atomically. Imports share their statement span. Whether await is a keyword at the top level depends on the file being a module, so a file that turns out to be a script is parsed again as one.
-export pure parse(source: model.Source) -> model.Parsed {
-  let assumed = parse_as(source, false)
-  return assumed when "await" not in source.text or (assumed.diagnostics.is_empty() and !assumed.module_await) or is_module(source, assumed.statements)
-  let script = parse_as(source, true)
-  if is_module(source, script.statements) or (!script.diagnostics.is_empty() and !assumed.diagnostics.is_empty()) { assumed } else { script }
+export pure parse(source: model.Source, checking = false) -> model.Parsed {
+  let assumed = parse_as(source, false, checking)
+  return assumed when "await" not in source.text or (assumed.diagnostics.is_empty() and assumed.checks.is_empty() and !assumed.module_await) or is_module(source, assumed.statements)
+  let script = parse_as(source, true, checking)
+  if is_module(source, script.statements) or ((!script.diagnostics.is_empty() or !script.checks.is_empty()) and (!assumed.diagnostics.is_empty() or !assumed.checks.is_empty())) { assumed } else { script }
 }
 
 pure is_module(source: model.Source, statements: List[model.Statement]) -> Bool {
@@ -5859,7 +5859,7 @@ pure external_module(source: model.Source, statements: List[model.Statement]) ->
   "import.meta" in source.text or model.has_module_syntax(source.text, statements)
 }
 
-pure parse_as(source: model.Source, script: Bool) -> model.Parsed {
+pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Parsed {
   var statements: List[model.Statement] = []
   var s = scanner.first(source)
   s.script = script
@@ -6540,6 +6540,7 @@ pure parse_as(source: model.Source, script: Bool) -> model.Parsed {
     }
   }
   var diagnostics = s.diagnostics
+  var checks: List[model.Diagnostic] = []
   let elsewhere = if is_module(source, statements) { in_script } else { in_module }
   s.deferred = [item for item in s.deferred if !item.code.starts_with(elsewhere)]
   if diagnostics.is_empty() and !s.deferred.is_empty() and !model.declaration_file(source.name) {
@@ -6550,8 +6551,8 @@ pure parse_as(source: model.Source, script: Bool) -> model.Parsed {
       earliest.message = f"Invalid use of '{source.text.byte_slice(earliest.span.start, earliest.span.end - earliest.span.start)}' in strict mode."
     }
     earliest.code = earliest.code.split(":")[-1]
-    diagnostics = [earliest]
+    if checking { checks = [earliest] } else { diagnostics = [earliest] }
   }
   if !diagnostics.is_empty() { statements = [] }
-  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks, escaped_keywords: s.escaped_keywords, module_await: s.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] })
+  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks, escaped_keywords: s.escaped_keywords, module_await: s.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:)
 }

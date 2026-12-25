@@ -25,7 +25,7 @@ for at in range(first, first + count) {
       let unit = entry.units[index]
       continue when unit.kind not in ["source", "jsx", "declaration"]
       if let Ok(text) = fp"{work}/cases/{entry.id}/src/{unit.name}".read_text() {
-        parsed[unit.name] = parser.parse(model.Source(id: model.FileId(index), name: unit.name, text:))
+        parsed[unit.name] = parser.parse(model.Source(id: model.FileId(index), name: unit.name, text:), checking: true)
       } else {
         yield unit.name
       }
@@ -42,7 +42,13 @@ for at in range(first, first + count) {
       } else if unit.kind == "declaration" {
         yield Row(name: unit.name, code: "", start: 0, output: null)
       } else if let Ok(output) = printer.emit(file, false, exports.proven_bindings(project, file)) {
-        yield Row(name: unit.name, code: "", start: 0, output: output.code)
+        if file.checks.is_empty() {
+          yield Row(name: unit.name, code: "", start: 0, output: output.code)
+        } else {
+          yield Row(name: unit.name, code: file.checks[0].code, start: file.checks[0].span.start, output: output.code, message: file.checks[0].message)
+        }
+      } else if !file.checks.is_empty() {
+        yield Row(name: unit.name, code: file.checks[0].code, start: file.checks[0].span.start, output: null, message: file.checks[0].message)
       } else {
         yield Row(name: unit.name, code: "unprinted", start: 0, output: null)
       }
