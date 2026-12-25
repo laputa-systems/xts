@@ -1454,6 +1454,7 @@ for row in [
   Form(source: "with (x) { y; }\nexport {};\n", code: "with (x) { y; }\nexport {};"),
   Form(source: "with (a, b) x;\nexport {};\n", code: "with (a, b) x;\nexport {};"),
   Form(source: "function f() { with (1) {} }\nexport {};\n", code: "function f() { with (1) { } }\nexport {};"),
+  Form(source: "// @ts-ignore\nwith (false) { }\n", code: "\"use strict\";\nwith (false) { }"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1101", row.source
@@ -1497,6 +1498,28 @@ for row in [
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1194", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## An import type with a non-string argument erases while the checker reports TS1141 at the argument.
+for row in [
+  Form(source: "export const x: import(Foo).Bar = undefined as any;\n", code: "export const x = undefined;"),
+  Form(source: "type T = import(import(\"./a\").Bar).Baz;\n", code: "\"use strict\";"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1141", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A computed member key that is not a literal or an entity erases while the checker reports TS1169 or TS1170 at the bracket.
+type KeyCheck = {source: Str, code: Str, check: Str}
+for row in [
+  KeyCheck(source: "interface I { [\"\" + \"\"](): void; }\n", code: "\"use strict\";", check: "TS1169"),
+  KeyCheck(source: "interface I<T> { [foo<T>()](): void; }\n", code: "\"use strict\";", check: "TS1169"),
+  KeyCheck(source: "var v: { [\"\" + \"\"](): void; };\n", code: "\"use strict\";\nvar v;", check: "TS1170"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.check, row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
