@@ -7437,7 +7437,10 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   return true when s.kind == .Word and s.text == "declare" and !after.newline and declaration_ahead(after)
   return true when abstract_declare_class_follows(s)
   return true when ambient_source(state.source.name) and s.start != state.start and s.kind == .Word and s.text == "default"
-  return declaration_ahead(s) when ambient_source(state.source.name)
+  if ambient_source(state.source.name) {
+    return true when declaration_ahead(s)
+    return s.kind == .Word or s.text in ["{", ";"]
+  }
   if s.start != state.start {
     return after.text not in ["class", "abstract", "interface"] when s.text == "default"
     return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "=" or (s.text == "export" and scanner.scan(s).text == "=")

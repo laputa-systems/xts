@@ -351,6 +351,8 @@ if let .AmbientInterface(shape) = literals.statements[3].kind {
     model.LiteralProperty("none", false, .NullLiteral),
   ]
 } else { exit 1 }
+let declaration_statements = parser.parse(model.Source(id: model.FileId(4), name: "x.d.ts", text: "for (;;) {}\nwhile (e) {}\nreturn;\nbreak;\n{}"))
+assert declaration_statements.diagnostics.is_empty() and declaration_statements.checks.is_empty() and declaration_statements.statements.len() == 5
 for bad in ["export const missing: ;", "export let a = 1;", "declare const b = null;", "export const c: 01;"] {
   let rejected = parser.parse(model.Source(id: model.FileId(4), name: "x.d.ts", text: bad))
   assert (!rejected.diagnostics.is_empty() and rejected.statements.is_empty()) or !rejected.withheld.is_empty(), bad
