@@ -5275,6 +5275,14 @@ pure overload_follows(state: scanner.Cursor, named: scanner.Cursor, exported: Bo
   postpone(state, named.start, named.end, "TS2391", "Function implementation is missing or not immediately following the declaration.")
 }
 
+pure module_element_modifier(state: scanner.Cursor) -> scanner.Cursor? {
+  return null unless state.kind == .Word and state.text in ["public", "private", "protected", "static"]
+  let next = scanner.scan(state)
+  return null when next.newline or next.kind != .Word
+  return null unless next.text in ["class", "interface", "namespace", "module", "enum", "function", "abstract", "declare", "const", "let", "var", "type"]
+  scanner.scan(postpone(state, state.start, state.end, "TS1044", f"'{state.text}' modifier cannot appear on a module or namespace element."))
+}
+
 pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> scanner.Cursor? {
   return null unless state.text in ["declare", "export", "import", "namespace", "module"]
   let next = scanner.scan(state)
@@ -6386,6 +6394,7 @@ pure space_name(state: scanner.Cursor) -> scanner.Cursor {
 }
 
 pure namespace_member(state: scanner.Cursor, depth: Int, exported: Bool) -> Block {
+  if let after = module_element_modifier(state) { return namespace_member(after, depth, exported) }
   let next = scanner.scan(state)
   if namespace_ahead(state) {
     let nested = namespace_declaration(space_name(state), depth + 1)
@@ -7126,6 +7135,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     var origin = s
     while s.kind != .End and s.diagnostics.is_empty() {
       origin = s
+      if let after = module_element_modifier(s) { s = after; continue }
       let start = s.start
       let declaring = if s.text == "export" { scanner.scan(s) } else { s }
       if start == general_at or (declaring.text in ["const", "let", "function"] and declared_name(declaring) == "await") {
