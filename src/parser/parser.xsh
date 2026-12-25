@@ -6211,6 +6211,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       var seen = []
       var abstract_at: model.Span? = null
       var accessor_at: model.Span? = null
+      var declare_at: model.Span? = null
+      var static_at: model.Span? = null
       let decorated_at = s.start
       let decorated = decorator_list(s, depth + 1)
       let decorators = decorated.decorators
@@ -6270,8 +6272,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           seen += [word]
           if rank > highest { highest = rank }
           if rank == 1 { access_seen = true }
-          if word == "static" { is_static = true }
-          if word == "declare" { erased = true }
+          if word == "static" { is_static = true; static_at = model.Span(start: s.start, end: s.end) }
+          if word == "declare" { erased = true; declare_at = model.Span(start: s.start, end: s.end) }
           if word == "accessor" { accessor_at = model.Span(start: s.start, end: s.end) }
           if word == "override" { overriding = true }
           if word == "async" { async_at = model.Span(start: s.start, end: s.end) }
@@ -6399,7 +6401,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       }
       if s.text == "(" or s.text == "<" {
         let named_constructor = written in ["constructor", "'constructor'", "\"constructor\""]
-        if is_static and named_constructor { s = unsupported_construct(at, "static constructor") }
+        if is_static and named_constructor and static_at != null { s = postpone(s, static_at.start, static_at.end, "TS1089", "'static' modifier cannot appear on a constructor declaration.") }
         let building = !is_static and role == .Plain and named_constructor
         if let marker = accessor_at { s = postpone(s, marker.start, marker.end, "TS1275", "'accessor' modifier can only appear on a property declaration.") }
         if let marker = abstract_at {
@@ -6409,7 +6411,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = postpone(s, marker.start, marker.end, "TS1244", "Abstract methods can only appear within an abstract class.")
           }
         }
-        if erased { s = unsupported_construct(at, "declare modifier on a method") }
+        if erased and declare_at != null { s = postpone(s, declare_at.start, declare_at.end, "TS1031", "'declare' modifier cannot appear on class elements of this kind.") }
         if role != .Plain and named_constructor {
           s = postpone(s, at.start, at.end, "TS1341", "Class constructor may not be an accessor.")
         }
