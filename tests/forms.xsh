@@ -1223,6 +1223,7 @@ for row in [
   Refusal(source: "class C { m() { static f = 3; } }\nexport {};\n", code: "TS1128", start: 16),
   Refusal(source: "namespace N { private y = 1; }\nexport {};\n", code: "TS1128", start: 14),
   Refusal(source: "class C { constructor() { public p1 = 0; } }\nexport {};\n", code: "TS1128", start: 26),
+  Refusal(source: "let x: C[#bar];\nexport {};\n", code: "TS1005", start: 9),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

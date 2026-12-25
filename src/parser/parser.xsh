@@ -1511,6 +1511,7 @@ pure operator_type(state: scanner.Cursor, depth: Int) -> ParsedType {
     if inside.text == "]" {
       parsed = ParsedType(expect(inside, "]"), .ArrayType(parsed.target))
     } else {
+      if inside.kind == .Punctuation and inside.text == "#" { return ParsedType(fail_token(inside, "TS1005", "']' expected."), parsed.target) }
       let index = signature_type(inside, level)
       parsed = ParsedType(expect(index.cursor, "]"), .IndexedAccess(parsed.target, index.target))
     }

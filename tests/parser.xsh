@@ -1489,6 +1489,15 @@ assert statement_modifier_decl.statements.is_empty() and statement_modifier_decl
 assert statement_modifier_decl.diagnostics[0].category == .Unsupported
 let statement_modifier_newline = parse("class C { m() { static\nf = 3; } }\nexport {};\n")
 assert statement_modifier_newline.diagnostics[0].code == "TS1213"
+let private_type_index = parse("let x: C[#bar];\nexport {};\n")
+assert private_type_index.statements.is_empty() and private_type_index.diagnostics.len() == 1
+assert private_type_index.diagnostics[0].code == "TS1005" and private_type_index.diagnostics[0].message == "']' expected."
+assert private_type_index.diagnostics[0].span == model.Span(start: 9, end: 10)
+let lone_hash_type_index = parse("type X = C[#];\nexport {};\n")
+assert lone_hash_type_index.statements.is_empty() and lone_hash_type_index.diagnostics.len() == 1
+assert lone_hash_type_index.diagnostics[0].code == "TS1127" and lone_hash_type_index.diagnostics[0].span == model.Span(start: 11, end: 12)
+let quoted_hash_type_index = parse("type X = C[\"#a\"];\nexport {};\n")
+assert quoted_hash_type_index.diagnostics.is_empty() and !quoted_hash_type_index.statements.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
