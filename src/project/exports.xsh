@@ -2,7 +2,9 @@
 use src.checker.suggest
 use src.core.model
 use src.emit.lowering
+use src.parser.parser
 use src.resolve.resolver
+use src.scanner.scanner
 
 ## Absent means the module does not declare the name, and Unknown means the sources do not decide it.
 export enum Meaning { Value, Inlined, Type, Unknown, Absent }
@@ -789,7 +791,7 @@ pure named_use(stmt: model.Statement) -> NamedUse? {
   null
 }
 
-pure named_target(project: Project, files: Map[Str], importer: Str, specifier: Str, mode: resolver.ResolutionMode) -> Str {
+pure resolve_target(project: Project, files: Map[Str], importer: Str, specifier: Str, mode: resolver.ResolutionMode) -> Str {
   return resolved(project, importer, specifier) when specifier.starts_with(".")
   if !project.manifests.is_empty() {
     let result = resolver.resolve(files, importer, specifier, mode:)
@@ -845,7 +847,7 @@ export pure named_diagnostics(project: Project) -> List[NamedDiagnostic] {
       for stmt in file.statements {
         guard let named = named_use(stmt) else { continue }
         let mode = resolution_mode_for(file, stmt)
-        let target = named_target(project, files, unit, named.specifier, mode)
+        let target = resolve_target(project, files, unit, named.specifier, mode)
         continue when target == ""
         guard let target_file = project.sources.get(target) else { continue }
         continue when script(target_file) or ambient_augmented(target_file)
@@ -955,6 +957,818 @@ pure declared_names(file: model.Parsed) -> List[Str] {
         yield @model.lexical_names(inner)
         yield @model.declared_functions(inner)
         yield @model.hoisted_vars([inner])
+      }
+    }
+  }
+}
+
+enum TaintKind { Plain, TypeImport, TypeExport, Missing, Undecided }
+
+type Lexeme = {kind: scanner.Kind, text: Str, start: Int, end: Int}
+
+type UseSite = {name: Str, start: Int}
+
+type AliasBinding = {name: Str, taint: TaintKind}
+
+pure taint_combine(found: TaintKind, incoming: TaintKind) -> TaintKind {
+  if incoming == .Missing {
+    found
+  } else if found == .Missing {
+    incoming
+  } else if found == .Plain or incoming == .Plain {
+    .Plain
+  } else if found == .Undecided or incoming == .Undecided {
+    .Undecided
+  } else if found == .TypeExport or incoming == .TypeExport {
+    .TypeExport
+  } else {
+    .TypeImport
+  }
+}
+
+pure token_punct(token: Lexeme, text: Str) -> Bool {
+  token.kind == .Punctuation and token.text == text
+}
+
+pure type_tokens(text: Str) -> List[Lexeme] {
+  let source = model.Source(id: model.FileId(0), name: "", text:)
+  var tokens: List[Lexeme] = []
+  var s = scanner.first(source)
+  var templates = []
+  while s.kind != .End {
+    if s.kind == .Punctuation and s.text == "}" and !templates.is_empty() {
+      let last = templates.len() - 1
+      if templates[last] == 0 { s = scanner.re_scan_template_token(s) }
+    }
+    tokens += [Lexeme(kind: s.kind, text: s.text, start: s.start, end: s.end)]
+    if s.kind == .TemplateHead {
+      templates += [0]
+    } else if s.kind == .TemplateMiddle {
+      if !templates.is_empty() {
+        let last = templates.len() - 1
+        templates[last] = 0
+      }
+    } else if s.kind == .TemplateTail or s.kind == .NoSubstitutionTemplate {
+      if !templates.is_empty() {
+        let last = templates.len() - 1
+        templates = templates[..last]
+      }
+    } else if !templates.is_empty() and s.kind == .Punctuation {
+      let last = templates.len() - 1
+      if s.text == "{" {
+        templates[last] = templates[last] + 1
+      } else if s.text == "}" {
+        let current = templates[last]
+        if current > 0 { templates[last] = current - 1 }
+      }
+    }
+    s = scanner.scan(s)
+  }
+  tokens
+}
+
+pure token_match(tokens: List[Lexeme], at: Int, hi: Int) -> Int {
+  let open = tokens[at].text
+  var close = ""
+  if open == "(" { close = ")" } else if open == "[" { close = "]" } else if open == "{" { close = "}" }
+  return at when close == ""
+  var depth = 0
+  var i = at
+  while i < hi {
+    let token = tokens[i]
+    if token.kind == .Punctuation {
+      if token.text == open {
+        depth += 1
+      } else if token.text == close {
+        depth -= 1
+        return i when depth == 0
+      }
+    }
+    i += 1
+  }
+  hi
+}
+
+pure token_top_stop(tokens: List[Lexeme], from: Int, hi: Int, stop: Str) -> Int {
+  var i = from
+  while i < hi {
+    let token = tokens[i]
+    if token.kind == .Punctuation and token.text in ["(", "[", "{"] {
+      let close = token_match(tokens, i, hi)
+      return hi when close >= hi
+      i = close + 1
+      continue
+    }
+    return i when token_punct(token, stop)
+    i += 1
+  }
+  hi
+}
+
+pure token_angle_skip(tokens: List[Lexeme], at: Int, hi: Int) -> Int {
+  return at when at == 0
+  let previous = tokens[at - 1]
+  let plausible = previous.kind == .Word or (previous.kind == .Punctuation and previous.text in [")", "]", ">"])
+  return at unless plausible
+  var depth = 0
+  var i = at
+  while i < hi {
+    let token = tokens[i]
+    if token.kind == .Punctuation {
+      if token.text == "<" {
+        depth += 1
+      } else if token.text == ">" {
+        depth -= 1
+        return i + 1 when depth == 0
+      }
+    }
+    i += 1
+  }
+  at
+}
+
+pure token_prefix(token: Lexeme) -> Bool {
+  if token.kind == .Punctuation {
+    return token.text in ["(", "[", "{", ",", ";", ":", "=", "?", "+", "-", "*", "/", "%", "!", "&", "|", "^", "~", "<", ">"]
+  }
+  if token.kind == .Word {
+    return token.text in ["return", "typeof", "new", "delete", "void", "await", "yield", "case", "throw", "in", "of", "instanceof"]
+  }
+  false
+}
+
+pure token_arrow_after(tokens: List[Lexeme], from: Int, hi: Int) -> Int {
+  return -1 when from >= hi
+  if from + 1 < hi and token_punct(tokens[from], "=") and token_punct(tokens[from + 1], ">") { return from }
+  return -1 unless token_punct(tokens[from], ":")
+  var round = 0
+  var square = 0
+  var brace = 0
+  var angle = 0
+  var i = from + 1
+  while i + 1 < hi {
+    let token = tokens[i]
+    if token.kind == .Punctuation {
+      if token.text == "(" {
+        round += 1
+      } else if token.text == ")" {
+        round -= 1
+      } else if token.text == "[" {
+        square += 1
+      } else if token.text == "]" {
+        square -= 1
+      } else if token.text == "{" {
+        brace += 1
+      } else if token.text == "}" {
+        brace -= 1
+      } else if token.text == "<" {
+        angle += 1
+      } else if token.text == ">" and angle > 0 {
+        angle -= 1
+      } else if token.text == "=" and token_punct(tokens[i + 1], ">") and round == 0 and square == 0 and brace == 0 and angle == 0 {
+        return i
+      }
+    }
+    i += 1
+  }
+  -1
+}
+
+pure token_use(token: Lexeme, taint: Map[TaintKind]) -> List[UseSite] {
+  guard token.kind == .Word else { return [] }
+  guard let kind = taint.get(token.text) else { return [] }
+  guard kind == .TypeImport or kind == .TypeExport else { return [] }
+  [UseSite(token.text, token.start)]
+}
+
+pure property_prefix(tokens: List[Lexeme], at: Int) -> Bool {
+  return false when at == 0
+  return true when token_punct(tokens[at - 1], "#")
+  return false unless token_punct(tokens[at - 1], ".")
+  if at >= 3 and token_punct(tokens[at - 2], ".") and token_punct(tokens[at - 3], ".") { return false }
+  true
+}
+
+pure scan_identifiers(tokens: List[Lexeme], lo: Int, hi: Int, taint: Map[TaintKind]) -> List[UseSite] {
+  var out: List[UseSite] = []
+  var i = lo
+  while i < hi {
+    let token = tokens[i]
+    if token.kind == .Punctuation {
+      if token.text == "{" {
+        let close = token_match(tokens, i, hi)
+        return out when close >= hi
+        out += scan_object_identifiers(tokens, i + 1, close, taint)
+        i = close + 1
+        continue
+      }
+      if token.text == "(" {
+        let close = token_match(tokens, i, hi)
+        return out when close >= hi
+        let arrow = token_arrow_after(tokens, close + 1, hi)
+        if arrow >= 0 {
+          var next = arrow + 2
+          if next < hi and token_punct(tokens[next], "{") {
+            let body = token_match(tokens, next, hi)
+            return out when body >= hi
+            next = body + 1
+          }
+          i = next
+          continue
+        }
+        out += scan_identifiers(tokens, i + 1, close, taint)
+        i = close + 1
+        continue
+      }
+      if token.text == "[" {
+        let close = token_match(tokens, i, hi)
+        return out when close >= hi
+        out += scan_identifiers(tokens, i + 1, close, taint)
+        i = close + 1
+        continue
+      }
+      if token.text == "<" {
+        let skip = token_angle_skip(tokens, i, hi)
+        if skip > i {
+          i = skip
+          continue
+        }
+      }
+      i += 1
+      continue
+    }
+    if token.kind != .Word {
+      i += 1
+      continue
+    }
+    if (token.text == "as" or token.text == "satisfies") and i > 0 and !token_prefix(tokens[i - 1]) {
+      return out
+    }
+    return out when token.text == "function" or token.text == "class"
+    if i + 2 < hi and token_punct(tokens[i + 1], "=") and token_punct(tokens[i + 2], ">") {
+      var next = i + 3
+      if next < hi and token_punct(tokens[next], "{") {
+        let body = token_match(tokens, next, hi)
+        return out when body >= hi
+        next = body + 1
+      }
+      i = next
+      continue
+    }
+    if !property_prefix(tokens, i) {
+      out += token_use(token, taint)
+    }
+    i += 1
+  }
+  out
+}
+
+pure scan_object_member(tokens: List[Lexeme], lo: Int, hi: Int, taint: Map[TaintKind]) -> List[UseSite] {
+  var i = lo
+  return [] when i >= hi
+  if i + 2 < hi and token_punct(tokens[i], ".") and token_punct(tokens[i + 1], ".") and token_punct(tokens[i + 2], ".") {
+    return scan_identifiers(tokens, i + 3, hi, taint)
+  }
+  while i < hi {
+    let token = tokens[i]
+    let modifier = token.kind == .Word and token.text in ["get", "set", "async"]
+    let star = token_punct(token, "*")
+    if modifier or star {
+      if i + 1 < hi {
+        let next = tokens[i + 1]
+        if !token_punct(next, ":") and !token_punct(next, "(") and !token_punct(next, "=") {
+          i += 1
+          continue
+        }
+      }
+      break
+    }
+    break
+  }
+  return [] when i >= hi
+  let key = tokens[i]
+  if token_punct(key, "[") {
+    let close = token_match(tokens, i, hi)
+    return [] when close >= hi
+    var out = scan_identifiers(tokens, i + 1, close, taint)
+    let rest = close + 1
+    if rest < hi {
+      if token_punct(tokens[rest], ":") {
+        out += scan_identifiers(tokens, rest + 1, hi, taint)
+      } else if token_punct(tokens[rest], "=") {
+        out += scan_identifiers(tokens, rest + 1, hi, taint)
+      }
+    }
+    return out
+  }
+  if i + 1 < hi {
+    let next = tokens[i + 1]
+    return scan_identifiers(tokens, i + 2, hi, taint) when token_punct(next, ":")
+    if token_punct(next, "(") or token_punct(next, "<") or token_punct(next, "=") {
+      return []
+    }
+  }
+  token_use(key, taint)
+}
+
+pure scan_object_identifiers(tokens: List[Lexeme], lo: Int, hi: Int, taint: Map[TaintKind]) -> List[UseSite] {
+  var i = lo
+  collect {
+    while i < hi {
+      if token_punct(tokens[i], ",") {
+        i += 1
+        continue
+      }
+      let end = token_top_stop(tokens, i, hi, ",")
+      yield @scan_object_member(tokens, i, end, taint)
+      i = end + 1
+    }
+  }
+}
+
+pure scan_declaration_identifiers(tokens: List[Lexeme], lo: Int, hi: Int, taint: Map[TaintKind]) -> List[UseSite] {
+  var out: List[UseSite] = []
+  var i = lo
+  var initializer = -1
+  while i < hi {
+    let token = tokens[i]
+    if token.kind == .Punctuation {
+      if token.text in ["(", "[", "{"] {
+        let close = token_match(tokens, i, hi)
+        return out when close >= hi
+        i = close + 1
+        continue
+      }
+      if token.text == "<" {
+        let skip = token_angle_skip(tokens, i, hi)
+        if skip > i {
+          i = skip
+          continue
+        }
+      }
+      if token.text == "," or token.text == ";" {
+        if initializer >= 0 {
+          out += scan_identifiers(tokens, initializer, i, taint)
+          initializer = -1
+        }
+        i += 1
+        continue
+      }
+      if token.text == "=" {
+        let arrow = i + 1 < hi and token_punct(tokens[i + 1], ">")
+        let equals = i + 1 < hi and token_punct(tokens[i + 1], "=")
+        let compared = i > lo and tokens[i - 1].kind == .Punctuation and tokens[i - 1].text in ["=", "!", "<", ">"]
+        if !arrow and !equals and !compared and initializer < 0 {
+          initializer = i + 1
+        }
+        i += 1
+        continue
+      }
+    }
+    i += 1
+  }
+  if initializer >= 0 { out += scan_identifiers(tokens, initializer, hi, taint) }
+  out
+}
+
+pure class_member_tail(tokens: List[Lexeme], from: Int, hi: Int) -> Int {
+  var i = from
+  while i < hi {
+    let token = tokens[i]
+    if token.kind == .Punctuation {
+      if token.text in ["(", "[", "{"] {
+        let close = token_match(tokens, i, hi)
+        return hi when close >= hi
+        i = close + 1
+        continue
+      }
+      return i when token.text == ";"
+    }
+    i += 1
+  }
+  hi
+}
+
+pure scan_class_identifiers(tokens: List[Lexeme], taint: Map[TaintKind]) -> List[UseSite] {
+  var out: List[UseSite] = []
+  let hi = tokens.len()
+  var body = hi
+  var angle = 0
+  var i = 0
+  while i < hi {
+    let token = tokens[i]
+    if token.kind == .Punctuation {
+      if token.text == "<" {
+        angle += 1
+      } else if token.text == ">" {
+        if angle > 0 { angle -= 1 }
+      } else if token.text == "(" {
+        let close = token_match(tokens, i, hi)
+        if close >= hi { body = hi; break }
+        i = close
+      } else if token.text == "{" and angle == 0 {
+        body = i
+        break
+      }
+    }
+    i += 1
+  }
+  return [] when body >= hi
+  angle = 0
+  var extends_at = -1
+  var h = 0
+  while h < body {
+    let token = tokens[h]
+    if token.kind == .Punctuation {
+      if token.text == "<" {
+        angle += 1
+      } else if token.text == ">" and angle > 0 {
+        angle -= 1
+      }
+    } else if token.kind == .Word and angle == 0 {
+      if token.text == "extends" and extends_at < 0 {
+        extends_at = h + 1
+      } else if token.text == "implements" and extends_at >= 0 {
+        if extends_at < h { out += scan_identifiers(tokens, extends_at, h, taint) }
+        extends_at = -1
+        h = body
+        break
+      }
+    }
+    h += 1
+  }
+  if extends_at >= 0 and extends_at < body { out += scan_identifiers(tokens, extends_at, body, taint) }
+  let close = token_match(tokens, body, hi)
+  return out when close >= hi
+  i = body + 1
+  while i < close {
+    if token_punct(tokens[i], ";") {
+      i += 1
+      continue
+    }
+    var abstract_or_declare = false
+    while i < close {
+      let token = tokens[i]
+      if token_punct(token, "*") {
+        i += 1
+        continue
+      }
+      if token.kind == .Word and token.text in ["public", "private", "protected", "readonly", "static", "override", "abstract", "declare", "accessor", "async", "get", "set"] {
+        let separator = i + 1 < close and tokens[i + 1].kind == .Punctuation and tokens[i + 1].text in [":", "(", "=", ";", "<", "?"]
+        break when separator
+        if token.text == "abstract" or token.text == "declare" { abstract_or_declare = true }
+        i += 1
+        continue
+      }
+      break
+    }
+    break when i >= close
+    if token_punct(tokens[i], "[") {
+      let key_close = token_match(tokens, i, close)
+      break when key_close >= close
+      if !abstract_or_declare { out += scan_identifiers(tokens, i + 1, key_close, taint) }
+      let end = class_member_tail(tokens, key_close + 1, close)
+      var initializer = -1
+      var k = key_close + 1
+      while k < end {
+        let token = tokens[k]
+        if token.kind == .Punctuation and token.text in ["(", "[", "{"] {
+          let group = token_match(tokens, k, end)
+          if group >= end { k = end; continue }
+          k = group + 1
+          continue
+        }
+        if token_punct(token, "=") {
+          let arrow = k + 1 < end and token_punct(tokens[k + 1], ">")
+          let equals = k + 1 < end and token_punct(tokens[k + 1], "=")
+          let compared = k > key_close + 1 and tokens[k - 1].kind == .Punctuation and tokens[k - 1].text in ["=", "!", "<", ">"]
+          if !arrow and !equals and !compared {
+            initializer = k + 1
+            break
+          }
+        }
+        k += 1
+      }
+      if initializer >= 0 { out += scan_identifiers(tokens, initializer, end, taint) }
+      i = end
+      continue
+    }
+    let next_semi = token_top_stop(tokens, i, close, ";")
+    break when next_semi >= close
+    i = next_semi + 1
+  }
+  out
+}
+
+pure statement_uses(stmt: model.Statement, tokens: List[Lexeme], taint: Map[TaintKind]) -> List[UseSite] {
+  let kind = stmt.kind
+  if let .ModuleStatement(_, inner) = kind {
+    if inner is .Evaluate(_) or inner is .Reassign(_, _) { return scan_identifiers(tokens, 0, tokens.len(), taint) }
+    if inner is .Declaration(_, _) { return scan_declaration_identifiers(tokens, 0, tokens.len(), taint) }
+    return []
+  }
+  if kind is .Invoke(_) or kind is .IdentifierExpression { return scan_identifiers(tokens, 0, tokens.len(), taint) }
+  if kind is .Print or kind is .PrintInteger(_) {
+    let start = if !tokens.is_empty() and tokens[0].kind == .Word { 1 } else { 0 }
+    return scan_identifiers(tokens, start, tokens.len(), taint)
+  }
+  if kind is .Constant(_) or kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportConstruction(_, _) or kind is .ExportMemberCall(_, _) {
+    return scan_declaration_identifiers(tokens, 0, tokens.len(), taint)
+  }
+  return scan_class_identifiers(tokens, taint) when kind is .ClassDeclared(_)
+  []
+}
+
+pure module_statements(file: model.Parsed) -> List[model.Statement] {
+  return file.statements unless file.statements.is_empty()
+  return file.statements when file.diagnostics.is_empty()
+  var semantic_only = true
+  for diagnostic in file.diagnostics {
+    if diagnostic.category == .Syntax { semantic_only = false }
+  }
+  if semantic_only {
+    let checked = parser.parse(file.source, checking: true)
+    return checked.statements unless checked.statements.is_empty()
+  }
+  var supported = true
+  for diagnostic in file.diagnostics {
+    if diagnostic.category != .Unsupported { supported = false }
+  }
+  return file.statements unless supported
+  let text = file.source.text
+  var at = file.diagnostics[0].span.start
+  if at > text.byte_len() { at = text.byte_len() }
+  while at > 0 and (text.byte_at(at - 1) ?? -1) != 10 and (text.byte_at(at - 1) ?? -1) != 13 { at -= 1 }
+  let prefix = text.byte_slice(0, at)
+  let source = model.Source(id: file.source.id, name: file.source.name, text: prefix)
+  let parsed = parser.parse(source)
+  return parsed.statements when parsed.diagnostics.is_empty()
+  file.statements
+}
+
+pure bare_type_equals(text: Str, span: model.Span) -> Bool {
+  var i = span.start
+  while i < span.end and whitespace_byte(text.byte_at(i) ?? -1) { i += 1 }
+  if word_at(text, i, "import") or word_at(text, i, "export") {
+    i += 6
+  } else {
+    return false
+  }
+  while i < span.end and whitespace_byte(text.byte_at(i) ?? -1) { i += 1 }
+  return false unless word_at(text, i, "type")
+  i += 4
+  while i < span.end and whitespace_byte(text.byte_at(i) ?? -1) { i += 1 }
+  (text.byte_at(i) ?? -1) == 61
+}
+
+pure import_equals_in(text: Str, span: model.Span) -> Bool {
+  var i = span.start
+  while i < span.end {
+    if (text.byte_at(i) ?? -1) == 61 {
+      var next = i + 1
+      while next < span.end and whitespace_byte(text.byte_at(next) ?? -1) { next += 1 }
+      return true when next + 6 < span.end and text.byte_slice(next, 7) == "require"
+    }
+    i += 1
+  }
+  false
+}
+
+pure identifier_spelling(name: Str) -> Bool {
+  return false when name == ""
+  var i = 0
+  while i < name.byte_len() {
+    let b = name.byte_at(i) ?? -1
+    if i == 0 {
+      return false when !((b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 36 or b == 95 or b >= 128)
+    } else if !identifier_byte(b) {
+      return false
+    }
+    i += 1
+  }
+  true
+}
+
+pure taint_local_values(stmts: List[model.Statement]) -> Map[Bool] {
+  var values: Map[Bool] = {}
+  for stmt in stmts {
+    if let .ModuleStatement(_, inner) = stmt.kind {
+      continue when inner is .EntityImport(_, _)
+      for name in model.lexical_names(inner) { values[name] = true }
+      for name in model.declared_functions(inner) { values[name] = true }
+      for name in model.hoisted_vars([inner]) { values[name] = true }
+    } else if stmt.name != "" and (value_name(stmt, stmt.name) or model.ambient_value(stmt.kind)) {
+      values[stmt.name] = true
+    }
+  }
+  values
+}
+
+pure taint_module_target(project: Project, files: Map[Str], unit: Str, file: model.Parsed, stmt: model.Statement) -> Str {
+  let mode = resolution_mode_for(file, stmt)
+  resolve_target(project, files, unit, stmt.specifier, mode)
+}
+
+pure taint_statement_binding(project: Project, files: Map[Str], unit: Str, file: model.Parsed, stmt: model.Statement, depth: Int) -> AliasBinding? {
+  if depth > depth_limit { return AliasBinding(stmt.name, .Undecided) when stmt.name != "" }
+  let kind = stmt.kind
+  if let .TypeOnly(.NamedImport) = kind {
+    return null when stmt.name == ""
+    let type_only = (exclusive_type_only(file, stmt) and !bare_type_equals(file.source.text, stmt.span)) or !import_equals_in(file.source.text, stmt.span)
+    if type_only {
+      if stmt.value == "default" {
+        let target = taint_module_target(project, files, unit, file, stmt)
+        return null when target == ""
+      }
+      return AliasBinding(stmt.name, .TypeImport)
+    }
+    let target = taint_module_target(project, files, unit, file, stmt)
+    return null when target == ""
+    let origin = taint_export_equals(project, files, target, depth + 1)
+    return AliasBinding(stmt.name, .Plain) when origin == .Missing
+    return AliasBinding(stmt.name, origin)
+  }
+  if let .Import(_) = kind {
+    return null when stmt.name == ""
+    let target = taint_module_target(project, files, unit, file, stmt)
+    return null when target == ""
+    let original = if stmt.value != "" { stmt.value } else { stmt.name }
+    let origin = taint_module_origin(project, files, target, original, depth + 1)
+    return null when origin == .Missing
+    return AliasBinding(stmt.name, origin)
+  }
+  if kind == .DefaultImport {
+    return null when stmt.name == ""
+    let target = taint_module_target(project, files, unit, file, stmt)
+    return null when target == ""
+    let origin = taint_module_origin(project, files, target, "default", depth + 1)
+    return null when origin == .Missing
+    return AliasBinding(stmt.name, origin)
+  }
+  if kind == .NamespaceImport {
+    return null when stmt.name == ""
+    let target = taint_module_target(project, files, unit, file, stmt)
+    return null when target == ""
+    let origin = taint_export_equals(project, files, target, depth + 1)
+    return AliasBinding(stmt.name, .Plain) when origin == .Missing
+    return AliasBinding(stmt.name, origin)
+  }
+  null
+}
+
+pure taint_local_bindings(project: Project, files: Map[Str], unit: Str, file: model.Parsed, stmts: List[model.Statement], depth: Int) -> Map[TaintKind] {
+  var bindings: Map[TaintKind] = {}
+  return bindings when depth > depth_limit
+  for stmt in stmts {
+    guard let binding = taint_statement_binding(project, files, unit, file, stmt, depth) else { continue }
+    let previous = bindings.get(binding.name) ?? .Missing
+    bindings[binding.name] = taint_combine(previous, binding.taint)
+  }
+  bindings
+}
+
+pure taint_local(project: Project, files: Map[Str], unit: Str, file: model.Parsed, stmts: List[model.Statement], local: Str, depth: Int) -> TaintKind {
+  return .Undecided when depth > depth_limit
+  let values = taint_local_values(stmts)
+  return .Plain when local in values
+  let bindings = taint_local_bindings(project, files, unit, file, stmts, depth)
+  bindings.get(local) ?? .Missing
+}
+
+pure taint_export_equals(project: Project, files: Map[Str], unit: Str, depth: Int) -> TaintKind {
+  return .Undecided when depth > depth_limit
+  guard let file = project.sources.get(unit) else { return .Missing }
+  let stmts = module_statements(file)
+  let text = file.source.text
+  for stmt in stmts {
+    continue unless stmt.kind == .ExportEquals
+    var i = stmt.span.start
+    while i < stmt.span.end and (text.byte_at(i) ?? -1) != 61 { i += 1 }
+    var start = i + 1
+    while start < stmt.span.end and whitespace_byte(text.byte_at(start) ?? -1) { start += 1 }
+    var j = start
+    while j < stmt.span.end {
+      let b = text.byte_at(j) ?? -1
+      break when whitespace_byte(b) or b == 59
+      j += 1
+    }
+    let name = text.byte_slice(start, j - start)
+    return .Undecided unless identifier_spelling(name)
+    return taint_local(project, files, unit, file, stmts, name, depth + 1)
+  }
+  .Missing
+}
+
+pure taint_statement_origin(project: Project, files: Map[Str], unit: Str, file: model.Parsed, stmts: List[model.Statement], stmt: model.Statement, name: Str, depth: Int) -> TaintKind {
+  let kind = stmt.kind
+  if let .TypeOnly(clause) = kind {
+    if clause == .NamedExport {
+      return if stmt.name == name { .TypeExport } else { .Missing }
+    }
+    if clause == .StarExport {
+      return .Missing when stmt.name != "" and stmt.name != name
+      return .TypeExport when stmt.name != ""
+      let target = taint_module_target(project, files, unit, file, stmt)
+      return .Undecided when target == ""
+      let inner = taint_module_origin(project, files, target, name, depth + 1)
+      return .Missing when inner == .Missing
+      return .Undecided when inner == .Undecided
+      return .TypeExport
+    }
+    return .Missing
+  }
+  if kind == .Reexport {
+    return .Missing unless stmt.name == name
+    let target = taint_module_target(project, files, unit, file, stmt)
+    return .Undecided when target == ""
+    let original = if stmt.value != "" { stmt.value } else { name }
+    return taint_module_origin(project, files, target, original, depth + 1)
+  }
+  if kind == .LocalExport {
+    return .Missing unless stmt.name == name
+    let local = if stmt.value != "" { stmt.value } else { name }
+    return taint_local(project, files, unit, file, stmts, local, depth + 1)
+  }
+  if kind == .ExportAll {
+    return .Plain when stmt.name != "" and stmt.name == name
+    return .Missing when stmt.name != ""
+    let target = taint_module_target(project, files, unit, file, stmt)
+    return .Undecided when target == ""
+    return taint_module_origin(project, files, target, name, depth + 1)
+  }
+  if let .ExportDefault(expression) = kind {
+    return .Missing unless name == "default"
+    if let .ReadName(local) = expression {
+      return taint_local(project, files, unit, file, stmts, local, depth + 1)
+    }
+    return .Plain
+  }
+  return .Missing when kind == .ExportEquals
+  if kind is .Import(_) or kind is .ImportEquals(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .SideEffectImport or kind == .ModuleMarker or kind == .NamespaceExport {
+    return .Missing
+  }
+  if statement_meaning(project, file, stmt, name, depth) == .Absent { .Missing } else { .Plain }
+}
+
+pure taint_module_origin(project: Project, files: Map[Str], unit: Str, name: Str, depth: Int) -> TaintKind {
+  return .Undecided when depth > depth_limit
+  guard let file = project.sources.get(unit) else { return .Missing }
+  let stmts = module_statements(file)
+  var found: TaintKind = .Missing
+  for stmt in stmts {
+    found = taint_combine(found, taint_statement_origin(project, files, unit, file, stmts, stmt, name, depth))
+  }
+  if name == "default" {
+    let equals = taint_export_equals(project, files, unit, depth + 1)
+    if equals != .Missing { found = taint_combine(found, equals) }
+  }
+  found
+}
+
+## A value use of a symbol that resolves to a type-only import or export alias.
+export type TypeOnlyDiagnostic = {unit: Str, code: Str, start: Int, message: Str}
+
+## Value uses of type-only import and export aliases, in source order.
+export pure type_only_diagnostics(project: Project) -> List[TypeOnlyDiagnostic] {
+  var files: Map[Str] = {}
+  if !project.manifests.is_empty() {
+    files["tsconfig.json"] = "{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"noLib\":true}}"
+    for unit in project.sources.keys() { files[unit] = "" }
+    for {key: path, value} in project.manifests { files[path] = value }
+  }
+  collect {
+    for unit in project.sources.keys() |> sort {
+      continue when model.declaration_file(unit)
+      let file = project.sources[unit]
+      let stmts = module_statements(file)
+      continue when stmts.is_empty()
+      let values = taint_local_values(stmts)
+      let bindings = taint_local_bindings(project, files, unit, file, stmts, 0)
+      var taints: Map[TaintKind] = {}
+      for name in bindings.keys() {
+        continue when name in values
+        let kind = bindings.get(name) ?? .Missing
+        if kind == .TypeImport or kind == .TypeExport { taints[name] = kind }
+      }
+      continue when taints.is_empty()
+      let tokens = type_tokens(file.source.text)
+      var last_start = -1
+      for stmt in stmts {
+        let stmt_tokens = [token for token in tokens if token.start >= stmt.span.start and token.start < stmt.span.end]
+        continue when stmt_tokens.is_empty()
+        let uses = statement_uses(stmt, stmt_tokens, taints)
+        for site in uses {
+          continue when site.start == last_start
+          last_start = site.start
+          let kind = taints.get(site.name) ?? .Missing
+          let code = if kind == .TypeImport { "TS1361" } else { "TS1362" }
+          let message = if kind == .TypeImport {
+            f"'{site.name}' cannot be used as a value because it was imported using 'import type'."
+          } else {
+            f"'{site.name}' cannot be used as a value because it was exported using 'export type'."
+          }
+          yield TypeOnlyDiagnostic(unit:, code:, start: site.start, message:)
+        }
       }
     }
   }
