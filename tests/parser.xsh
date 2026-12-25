@@ -1480,6 +1480,15 @@ assert type_as_as_import.diagnostics[0].code == "TS1003" and type_as_as_import.d
 assert type_as_as_import.diagnostics[0].span == model.Span(start: 20, end: 31)
 let type_as_as_name = parse("import { type as as } from \"./m\";\n")
 assert type_as_as_name.diagnostics.is_empty() and !type_as_as_name.statements.is_empty()
+let statement_modifier = parse("class C { m() { static f = 3; } }\nexport {};\n")
+assert statement_modifier.statements.is_empty() and statement_modifier.diagnostics.len() == 1
+assert statement_modifier.diagnostics[0].code == "TS1128" and statement_modifier.diagnostics[0].message == "Declaration or statement expected."
+assert statement_modifier.diagnostics[0].span == model.Span(start: 16, end: 22)
+let statement_modifier_decl = parse("class C { m() { static class C {} } }\nexport {};\n")
+assert statement_modifier_decl.statements.is_empty() and statement_modifier_decl.diagnostics.len() == 1
+assert statement_modifier_decl.diagnostics[0].category == .Unsupported
+let statement_modifier_newline = parse("class C { m() { static\nf = 3; } }\nexport {};\n")
+assert statement_modifier_newline.diagnostics[0].code == "TS1213"
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

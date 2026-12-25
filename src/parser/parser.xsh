@@ -128,6 +128,9 @@ const expression_continuations = [";", "}", ")", "]", ",", "=", "(", "[", ".", "
 const parameter_keywords = ["break", "case", "catch", "class", "continue", "debugger", "delete", "do", "else", "extends", "finally", "for", "function", "if", "instanceof", "return", "super", "switch", "throw", "try", "var", "enum", "with", "while"]
 
 const import_reserved_words = ["break", "case", "catch", "const", "continue", "debugger", "default", "do", "else", "export", "extends", "finally", "for", "if", "import", "in", "instanceof", "return", "switch", "throw", "try", "var", "while", "with", "enum"]
+const statement_modifiers = ["accessor", "public", "private", "protected", "static", "readonly"]
+
+const declaration_starters = ["var", "let", "const", "function", "class", "enum", "using", "await", "interface", "type", "defer", "source", "module", "namespace", "abstract", "accessor", "async", "declare", "private", "protected", "public", "readonly", "static", "global", "import", "export"]
 
 pure identifier(name: Str) -> Bool {
   name not in reserved_words
@@ -5953,6 +5956,12 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
   var s = state
   return if_statement(s, depth) when s.text == "if"
   if s.kind == .Word and identifier(s.text) and scanner.next_byte(s) == 58 { return labeled_statement(s, depth) }
+  if s.kind == .Word and s.text in statement_modifiers {
+    let after = scanner.scan(s)
+    if after.kind == .Word and !after.newline and after.text not in declaration_starters {
+      return Block(fail_token(s, "TS1128", "Declaration or statement expected."), [])
+    }
+  }
   if s.kind == .Word {
     if let misplaced = misplaced_declaration(s, depth) {
       return Block(misplaced.cursor, if misplaced.statements.is_empty() { [.Erased([], .Named)] } else { misplaced.statements })
