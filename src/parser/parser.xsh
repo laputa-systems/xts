@@ -5626,7 +5626,21 @@ pure declared_names(stmt: model.Statement) -> List[Declared] {
   []
 }
 
+pure opaque_enum(statements: List[model.Statement]) -> Bool {
+  for stmt in statements {
+    if let .ModuleStatement(_, inner) = stmt.kind {
+      if let .EnumDeclaration(_, members, _) = inner {
+        for member in members {
+          return true when member.initializer != null and member.value == constants.unfolded
+        }
+      }
+    }
+  }
+  false
+}
+
 pure scope_conflict(statements: List[model.Statement], namespace = false) -> Conflict? {
+  let merging = !opaque_enum(statements)
   var imports: Set[Str] = set.empty()
   var values: Set[Str] = set.empty()
   var lexical: Set[Str] = set.empty()
@@ -5653,15 +5667,17 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
       } else if role == .Import {
         clash = name in imports or local
       } else if role == .Function {
-        clash = if namespace { name in values } else { name in values or name in lexical }
+        clash = if merging { name in values } else { name in values or name in lexical }
       } else if role == .Lexical {
         if namespace and declared.alias {
           clash = name in aliases or name in values or name in lexical or name in functions
         } else {
-          clash = if namespace { name in values } else { name in values or name in lexical or name in functions }
+          clash = if merging { name in values } else { name in values or name in lexical or name in functions }
         }
       } else if role == .Var {
-        clash = if namespace { name in values } else { name in values or name in (if declared.exported { local_vars } else { exported_vars }) }
+        clash = if namespace and merging { name in values } else { name in values or name in (if declared.exported { local_vars } else { exported_vars }) }
+      } else if role == .Enum and merging {
+        clash = name in values
       }
       return Conflict(span: stmt.span, name:) when clash and !repeated and (watching or name in watched)
       watched = if watching { watched.add(name) } else { watched }
