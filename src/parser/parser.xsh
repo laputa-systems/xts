@@ -4716,7 +4716,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
   let binding = declared.binding
   var s = declared.cursor
   if s.text in [";", "}"] or s.kind == .End {
-    return Block(postpone(s, s.previous_end, s.previous_end, "TS1123", "Variable declaration list cannot be empty."), [])
+    return Block(postpone(s, s.previous_end, s.previous_end, "TS1123", "Variable declaration list cannot be empty."), [.Declaration(binding, [])])
   }
   let declarators = collect {
     while s.diagnostics.is_empty() {
