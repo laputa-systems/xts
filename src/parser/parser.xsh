@@ -2083,7 +2083,6 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
   var first = true
   var optional = false
   var modifier_led = false
-  var seen = []
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
       let start = s.start
@@ -2150,12 +2149,6 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         optional = true
       } else if optional and kind == .RequiredParameter and fallback == null {
         s = postpone(s, name_start, name_end, "TS1016", "A required parameter cannot follow an optional parameter.")
-      }
-      if kind != .ThisParameter {
-        for name in model.pattern_names(target) {
-          if name in seen { s = redeclaration(s, start, name) }
-          seen += [name]
-        }
       }
       yield model.ParameterBinding(target:, kind:, annotation:, fallback:)
       break when s.text != ","
@@ -3702,7 +3695,7 @@ pure suite(block: Block) -> model.Suite {
   model.Suite(statements: block.statements, bare: block.bare, multiline: block.multiline)
 }
 
-pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [], catching: List[Str] = [], destructured = false, switching = false) -> Block {
+pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [], catching: List[Str] = [], switching = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = expect(state, "{")
   let multiline = s.newline
@@ -3769,7 +3762,6 @@ pure function_block(state: scanner.Cursor, depth: Int, parameters: List[Str] = [
           functions += [name]
         }
         for name in model.hoisted_vars([statement]) {
-          if name in lexical or name in functions or (destructured and name in catching) { s = redeclaration(s, start, name) }
           vars += [name]
         }
       }
@@ -4118,23 +4110,15 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
     let source = if kind == "in" { sequence(expect(s, kind), depth + 1) } else { expression(expect(s, kind), depth: depth + 1) }
     let body = loop_body(expect_token(source.cursor, ")"), depth)
     s = body.cursor
-    if let .Declared(declared, pattern) = target {
-      let hoisted = model.hoisted_vars(body.statements)
-      for name in model.pattern_names(pattern) {
-        if declared != .Var and name in hoisted { s = redeclaration(s, state.start, name) }
-      }
-    }
     return Block(s, [.ForEach(each, target, source.value, suite(body))])
   }
   var init: model.ForInit? = null
-  var names = []
   if s.text != ";" {
     if declares {
       let declaration = variable_statement(s, depth)
       s = declaration.cursor
       if let .Declaration(kind_of, declarators) = declaration.statements[0] {
         init = .InitDeclaration(kind_of, declarators)
-        if kind_of != .Var { names = model.lexical_names(declaration.statements[0]) }
       }
     } else {
       let initial = sequence(s, depth + 1)
@@ -4158,10 +4142,6 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
   }
   let body = loop_body(expect(s, ")"), depth)
   s = body.cursor
-  let hoisted = model.hoisted_vars(body.statements)
-  for name in names {
-    if name in hoisted { s = redeclaration(s, state.start, name) }
-  }
   Block(s, [.ForLoop(init, condition, update, suite(body))])
 }
 
@@ -4389,12 +4369,10 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
       s = expect(s, "catch")
       var binding: model.Pattern? = null
       var caught = []
-      var destructured = false
       if s.text == "(" {
         let parameter = binding_pattern(expect(s, "("), depth + 1)
         binding = parameter.pattern
         caught = model.pattern_names(parameter.pattern)
-        destructured = !(parameter.pattern is .NamePattern(_))
         s = parameter.cursor
         if s.text == ":" {
           let annotation_start = expect(s, ":").start
@@ -4406,7 +4384,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
         }
         s = expect(s, ")")
       }
-      let block = function_block(s, depth + 1, catching: caught, destructured:)
+      let block = function_block(s, depth + 1, catching: caught)
       handler = model.CatchClause(binding:, body: suite(block))
       s = expect(block.cursor, "}")
     }

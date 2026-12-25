@@ -2579,6 +2579,7 @@ pass	emit	compiler/conflictingTypeParameterSymbolTransfer.ts#conflictingTypePara
 pass	emit	compiler/consistentAliasVsNonAliasRecordBehavior.ts#consistentAliasVsNonAliasRecordBehavior.ts
 pass	emit	compiler/constAssertionBindingPatternQueryOrder.ts#constAssertionBindingPatternQueryOrder.ts
 pass	emit	compiler/constAssertionInLoop.ts#constAssertionInLoop.ts
+pass	emit	compiler/constDeclarationShadowedByVarDeclaration.ts#constDeclarationShadowedByVarDeclaration.ts
 pass	emit	compiler/constDeclarationShadowedByVarDeclaration2.ts#constDeclarationShadowedByVarDeclaration2.ts
 pass	emit	compiler/constDeclarationShadowedByVarDeclaration3.ts#constDeclarationShadowedByVarDeclaration3.ts
 pass	emit	compiler/constDeclarations-access.ts#file1.ts
@@ -3079,6 +3080,7 @@ pass	emit	compiler/declarationEmitDefaultExportWithStaticAssignment.ts#index4.ts
 pass	emit	compiler/declarationEmitDefaultExportWithTempVarName.ts#pi.ts
 pass	emit	compiler/declarationEmitDefaultImportPrivateClass.ts#index.ts
 pass	emit	compiler/declarationEmitDestructuring1.ts#declarationEmitDestructuring1.ts
+pass	emit	compiler/declarationEmitDestructuring2.ts#declarationEmitDestructuring2.ts
 pass	emit	compiler/declarationEmitDestructuring3.ts#declarationEmitDestructuring3.ts
 pass	emit	compiler/declarationEmitDestructuring4.ts#declarationEmitDestructuring4.ts
 pass	emit	compiler/declarationEmitDestructuring5.ts#declarationEmitDestructuring5.ts
@@ -3695,6 +3697,8 @@ pass	emit	compiler/duplicateConstructorOverloadSignature2.ts#duplicateConstructo
 pass	emit	compiler/duplicateErrorAssignability.ts#duplicateErrorAssignability.ts
 pass	emit	compiler/duplicateErrorClassExpression.ts#duplicateErrorClassExpression.ts
 pass	emit	compiler/duplicateErrorNameNotFound.ts#duplicateErrorNameNotFound.ts
+pass	emit	compiler/duplicateIdentifierBindingElementInParameterDeclaration1.ts#duplicateIdentifierBindingElementInParameterDeclaration1.ts
+pass	emit	compiler/duplicateIdentifierBindingElementInParameterDeclaration2.ts#duplicateIdentifierBindingElementInParameterDeclaration2.ts
 pass	emit	compiler/duplicateIdentifierComputedName.ts#duplicateIdentifierComputedName.ts
 pass	emit	compiler/duplicateIdentifierEnum.ts#duplicateIdentifierEnum_B.ts
 pass	emit	compiler/duplicateIdentifierRelatedSpans1.ts#file1.ts
@@ -4335,6 +4339,7 @@ pass	emit	compiler/functionCall11.ts#functionCall11.ts
 pass	emit	compiler/functionCall12.ts#functionCall12.ts
 pass	emit	compiler/functionCall13.ts#functionCall13.ts
 pass	emit	compiler/functionCall14.ts#functionCall14.ts
+pass	emit	compiler/functionCall15.ts#functionCall15.ts
 pass	emit	compiler/functionCall16.ts#functionCall16.ts
 pass	emit	compiler/functionCall17.ts#functionCall17.ts
 pass	emit	compiler/functionCall2.ts#functionCall2.ts
@@ -6968,6 +6973,8 @@ pass	emit	compiler/setterBeforeGetter.ts#setterBeforeGetter.ts
 pass	emit	compiler/setterWithReturn.ts#setterWithReturn.ts
 pass	emit	compiler/settingsSimpleTest.ts#settingsSimpleTest.ts
 pass	emit	compiler/shadowPrivateMembers.ts#shadowPrivateMembers.ts
+pass	emit	compiler/shadowingViaLocalValue.ts#shadowingViaLocalValue.ts
+pass	emit	compiler/shadowingViaLocalValueOrBindingElement.ts#shadowingViaLocalValueOrBindingElement.ts
 pass	emit	compiler/sharedInterfaceBaseTypes.ts#sharedInterfaceBaseTypes.ts
 pass	emit	compiler/sharedMemberLayoutGenericBase1.ts#sharedMemberLayoutGenericBase1.ts
 pass	emit	compiler/sharedMemberLayoutGenericBase2.ts#sharedMemberLayoutGenericBase2.ts
@@ -8237,6 +8244,7 @@ pass	emit	conformance/async/es6/asyncMultiFile_es6.ts#a.ts
 pass	emit	conformance/async/es6/asyncMultiFile_es6.ts#b.ts
 pass	emit	conformance/async/es6/asyncQualifiedReturnType_es6.ts#asyncQualifiedReturnType_es6.ts
 pass	emit	conformance/async/es6/asyncUseStrict_es6.ts#asyncUseStrict_es6.ts
+pass	emit	conformance/async/es6/asyncWithVarShadowing_es6.ts#asyncWithVarShadowing_es6.ts
 pass	emit	conformance/async/es6/awaitBinaryExpression/awaitBinaryExpression1_es6.ts#awaitBinaryExpression1_es6.ts
 pass	emit	conformance/async/es6/awaitBinaryExpression/awaitBinaryExpression2_es6.ts#awaitBinaryExpression2_es6.ts
 pass	emit	conformance/async/es6/awaitBinaryExpression/awaitBinaryExpression3_es6.ts#awaitBinaryExpression3_es6.ts
@@ -9554,6 +9562,8 @@ pass	emit	conformance/es6/for-ofStatements/for-of49.ts#for-of49.ts
 pass	emit	conformance/es6/for-ofStatements/for-of5.ts#for-of5.ts
 pass	emit	conformance/es6/for-ofStatements/for-of50.ts#for-of50.ts
 pass	emit	conformance/es6/for-ofStatements/for-of52.ts#for-of52.ts
+pass	emit	conformance/es6/for-ofStatements/for-of53.ts#for-of53.ts
+pass	emit	conformance/es6/for-ofStatements/for-of54.ts#for-of54.ts
 pass	emit	conformance/es6/for-ofStatements/for-of55.ts#for-of55.ts
 pass	emit	conformance/es6/for-ofStatements/for-of57.ts#for-of57.ts
 pass	emit	conformance/es6/for-ofStatements/for-of58.ts#for-of58.ts
@@ -16124,6 +16134,7 @@ rejected	emit	conformance/types/objectTypeLiteral/callSignatures/callSignatureWi
 rejected	emit	conformance/types/objectTypeLiteral/callSignatures/callSignatureWithoutAnnotationsOrBody.ts#callSignatureWithoutAnnotationsOrBody.ts
 rejected	emit	conformance/types/objectTypeLiteral/callSignatures/callSignaturesThatDifferOnlyByReturnType.ts#callSignaturesThatDifferOnlyByReturnType.ts
 rejected	emit	conformance/types/objectTypeLiteral/callSignatures/callSignaturesWithAccessibilityModifiersOnParameters.ts#callSignaturesWithAccessibilityModifiersOnParameters.ts
+rejected	emit	conformance/types/objectTypeLiteral/callSignatures/callSignaturesWithDuplicateParameters.ts#callSignaturesWithDuplicateParameters.ts
 rejected	emit	conformance/types/objectTypeLiteral/callSignatures/callSignaturesWithOptionalParameters.ts#callSignaturesWithOptionalParameters.ts
 rejected	emit	conformance/types/objectTypeLiteral/callSignatures/callSignaturesWithOptionalParameters2.ts#callSignaturesWithOptionalParameters2.ts
 rejected	emit	conformance/types/objectTypeLiteral/callSignatures/callSignaturesWithParameterInitializers.ts#callSignaturesWithParameterInitializers.ts
@@ -16339,7 +16350,6 @@ unsupported	emit	compiler/conditionalExportsRequireTypesFallback.ts#index.cts
 unsupported	emit	compiler/conflictingDeclarationsImportFromNamespace1.ts#index.ts
 unsupported	emit	compiler/conflictingDeclarationsImportFromNamespace2.ts#index.ts
 unsupported	emit	compiler/conflictingTypeAnnotatedVar.ts#conflictingTypeAnnotatedVar.ts
-unsupported	emit	compiler/constDeclarationShadowedByVarDeclaration.ts#constDeclarationShadowedByVarDeclaration.ts
 unsupported	emit	compiler/constEnumErrors.ts#constEnumErrors.ts
 unsupported	emit	compiler/constEnumToStringNoComments.ts#constEnumToStringNoComments.ts
 unsupported	emit	compiler/constEnumToStringWithComments.ts#constEnumToStringWithComments.ts
@@ -16349,7 +16359,6 @@ unsupported	emit	compiler/constructorArgsErrors2.ts#constructorArgsErrors2.ts
 unsupported	emit	compiler/constructorArgsErrors5.ts#constructorArgsErrors5.ts
 unsupported	emit	compiler/constructorOverloads7.ts#constructorOverloads7.ts
 unsupported	emit	compiler/ctsFileInEsnextHelpers.ts#notmodule.cts
-unsupported	emit	compiler/declarationEmitDestructuring2.ts#declarationEmitDestructuring2.ts
 unsupported	emit	compiler/declarationEmitHigherOrderRetainedGenerics.ts#declarationEmitHigherOrderRetainedGenerics.ts
 unsupported	emit	compiler/declarationEmitNameConflicts3.ts#declarationEmitNameConflicts3.ts
 unsupported	emit	compiler/declareAbstractModifierOrder.ts#classes.ts
@@ -16358,8 +16367,6 @@ unsupported	emit	compiler/declareIdentifierAsBeginningOfStatementExpression01.ts
 unsupported	emit	compiler/deeplyNestedConditionalTypes.ts#deeplyNestedConditionalTypes.ts
 unsupported	emit	compiler/defaultKeywordWithoutExport1.ts#defaultKeywordWithoutExport1.ts
 unsupported	emit	compiler/downlevelLetConst1.ts#downlevelLetConst1.ts
-unsupported	emit	compiler/duplicateIdentifierBindingElementInParameterDeclaration1.ts#duplicateIdentifierBindingElementInParameterDeclaration1.ts
-unsupported	emit	compiler/duplicateIdentifierBindingElementInParameterDeclaration2.ts#duplicateIdentifierBindingElementInParameterDeclaration2.ts
 unsupported	emit	compiler/duplicateIdentifierEnum.ts#duplicateIdentifierEnum_A.ts
 unsupported	emit	compiler/duplicateIdentifierInCatchBlock.ts#duplicateIdentifierInCatchBlock.ts
 unsupported	emit	compiler/duplicateSymbolsExportMatching.ts#duplicateSymbolsExportMatching.ts
@@ -16401,7 +16408,6 @@ unsupported	emit	compiler/exportSameNameFuncVar.ts#exportSameNameFuncVar.ts
 unsupported	emit	compiler/fakeInfinity2.ts#fakeInfinity2.ts
 unsupported	emit	compiler/fakeInfinity3.ts#fakeInfinity3.ts
 unsupported	emit	compiler/funClodule.ts#funClodule.ts
-unsupported	emit	compiler/functionCall15.ts#functionCall15.ts
 unsupported	emit	compiler/functionCall18.ts#functionCall18.ts
 unsupported	emit	compiler/functionParameterArityMismatch.ts#functionParameterArityMismatch.ts
 unsupported	emit	compiler/functionsWithModifiersInBlocks1.ts#functionsWithModifiersInBlocks1.ts
@@ -16494,8 +16500,6 @@ unsupported	emit	compiler/restParameterWithBindingPattern3.ts#restParameterWithB
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#index.cts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#specifier.cts
 unsupported	emit	compiler/shadowedFunctionScopedVariablesByBlockScopedOnes.ts#shadowedFunctionScopedVariablesByBlockScopedOnes.ts
-unsupported	emit	compiler/shadowingViaLocalValue.ts#shadowingViaLocalValue.ts
-unsupported	emit	compiler/shadowingViaLocalValueOrBindingElement.ts#shadowingViaLocalValueOrBindingElement.ts
 unsupported	emit	compiler/sourceMap-LineBreaks.ts#sourceMap-LineBreaks.ts
 unsupported	emit	compiler/sourceMap-StringLiteralWithNewLine.ts#sourceMap-StringLiteralWithNewLine.ts
 unsupported	emit	compiler/sourceMapValidationEnums.ts#sourceMapValidationEnums.ts
@@ -16523,7 +16527,6 @@ unsupported	emit	conformance/async/es6/asyncClass_es6.ts#asyncClass_es6.ts
 unsupported	emit	conformance/async/es6/asyncEnum_es6.ts#asyncEnum_es6.ts
 unsupported	emit	conformance/async/es6/asyncInterface_es6.ts#asyncInterface_es6.ts
 unsupported	emit	conformance/async/es6/asyncModule_es6.ts#asyncModule_es6.ts
-unsupported	emit	conformance/async/es6/asyncWithVarShadowing_es6.ts#asyncWithVarShadowing_es6.ts
 unsupported	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractMergedDeclaration.ts#classAbstractMergedDeclaration.ts
 unsupported	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractOverloads.ts#classAbstractOverloads.ts
 unsupported	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractSingleLineDecl.ts#classAbstractSingleLineDecl.ts
@@ -16599,8 +16602,6 @@ unsupported	emit	conformance/es6/destructuring/destructuringSameNames.ts#destruc
 unsupported	emit	conformance/es6/destructuring/restElementWithInitializer1.ts#restElementWithInitializer1.ts
 unsupported	emit	conformance/es6/destructuring/restElementWithInitializer2.ts#restElementWithInitializer2.ts
 unsupported	emit	conformance/es6/destructuring/restPropertyWithBindingPattern.ts#restPropertyWithBindingPattern.ts
-unsupported	emit	conformance/es6/for-ofStatements/for-of53.ts#for-of53.ts
-unsupported	emit	conformance/es6/for-ofStatements/for-of54.ts#for-of54.ts
 unsupported	emit	conformance/es6/moduleExportsSystem/topLevelVarHoistingCommonJS.ts#topLevelVarHoistingCommonJS.ts
 unsupported	emit	conformance/es6/modules/defaultExportWithOverloads01.ts#defaultExportWithOverloads01.ts
 unsupported	emit	conformance/es6/templates/taggedTemplateStringsWithTagNamedDeclare.ts#taggedTemplateStringsWithTagNamedDeclare.ts
@@ -16745,7 +16746,6 @@ unsupported	emit	conformance/types/import/importWithTypeArguments.ts#importWithT
 unsupported	emit	conformance/types/mapped/mappedTypeProperties.ts#mappedTypeProperties.ts
 unsupported	emit	conformance/types/members/objectTypeWithDuplicateNumericProperty.ts#objectTypeWithDuplicateNumericProperty.ts
 unsupported	emit	conformance/types/members/objectTypeWithStringNamedPropertyOfIllegalCharacters.ts#objectTypeWithStringNamedPropertyOfIllegalCharacters.ts
-unsupported	emit	conformance/types/objectTypeLiteral/callSignatures/callSignaturesWithDuplicateParameters.ts#callSignaturesWithDuplicateParameters.ts
 unsupported	emit	conformance/types/objectTypeLiteral/indexSignatures/numericIndexerConstrainsPropertyDeclarations.ts#numericIndexerConstrainsPropertyDeclarations.ts
 unsupported	emit	conformance/types/objectTypeLiteral/indexSignatures/numericIndexerConstrainsPropertyDeclarations2.ts#numericIndexerConstrainsPropertyDeclarations2.ts
 unsupported	emit	conformance/types/objectTypeLiteral/indexSignatures/stringIndexerConstrainsPropertyDeclarations.ts#stringIndexerConstrainsPropertyDeclarations.ts

@@ -212,7 +212,6 @@ for row in [
 ## Forms the grammar accepts or rejects but this slice cannot decide stay Unsupported.
 for source in [
   "const f = <T>(x: T)\n=> x;\nexport {};\n",
-  "const f = <T>(x: T, x: T) => x;\nexport {};\n",
   "const f = <T>(x: T);\nexport {};\n",
   "const f = <T>(x: T) + 1;\nexport {};\n",
   "const f = <T extends>(x: T) => x;\nexport {};\n",

@@ -505,6 +505,8 @@ for row in [
   Form(source: "enum E { A = `t` }\nexport {};\n", code: "var E;\n(function(E) { E[\"A\"] = \"t\"; })(E || (E = {}));\nexport {};"),
   Form(source: "const enum E { A } f(E.A);\nexport {};\n", code: "f(0);\nexport {};"),
   Form(source: "export const enum E { A }\nexport {};\n", code: "export {};"),
+  Form(source: "function foo(a?: string, b?: number, ...b: number[]) {}\nexport {};\n", code: "function foo(a, b, ...b) { }\nexport {};"),
+  Form(source: "function f([a, a]) { }\nexport {};\n", code: "function f([a, a]) { }\nexport {};"),
   Form(source: "enum E { A = b }\nexport {};\n", code: "var E;\n(function(E) { E[E[\"A\"] = b] = \"A\"; })(E || (E = {}));\nexport {};"),
   Form(source: "enum E { A = B, B = 1 }\nexport {};\n", code: "var E;\n(function(E) { E[E[\"A\"] = 0] = \"A\"; E[E[\"B\"] = 1] = \"B\"; })(E || (E = {}));\nexport {};"),
   Form(source: "enum E { A = B }\nenum E { B = 1 }\nexport {};\n", code: "var E;\n(function(E) { E[E[\"A\"] = 0] = \"A\"; })(E || (E = {}));\n(function(E) { E[E[\"B\"] = 1] = \"B\"; })(E || (E = {}));\nexport {};"),
