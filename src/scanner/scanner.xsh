@@ -49,6 +49,8 @@ export type Cursor = {
   static_block: Bool,
   class_depth: Int,
   block_depth: Int = 0,
+  void_names: List[Str] = [],
+  void_callables: List[Str] = [],
   private_uses: List[Str],
   module_level: Bool,
   loop_depth: Int,

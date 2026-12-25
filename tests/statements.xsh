@@ -106,4 +106,50 @@ assert emitted("importer();\nthis.y = 1;") == "\"use strict\";\nimporter();\nthi
 assert emitted("importX.y;\nthis.y = 1;") == "\"use strict\";\nimportX.y;\nthis.y = 1;"
 assert emitted("functionName();\nexport {};\n") == "functionName();\nexport {};"
 assert emitted("const s = '\\u0061'; const r = /\\u0061/; s; r;\nexport {};\n") == "const s = '\\u0061';\nconst r = /\\u0061/;\ns;\nr;\nexport {};"
+## A void-typed expression tested for truthiness reports TS1345 at the operand start, as tsc does.
+type Truthiness = {source: Str, code: Str, column: Int}
+pure first_failure(text: Str) -> model.Diagnostic {
+  let found = parse(text).diagnostics
+  let none = model.Diagnostic(category: .Internal, code: "none", message: "", file: model.FileId(0), span: model.Span(start: -1, end: -1))
+  return none when found.is_empty()
+  found[0]
+}
+for row in [
+  Truthiness(source: "declare var v: void; if (v) {}", code: "TS1345", column: 26),
+  Truthiness(source: "declare var v: void; while (v) {}", code: "TS1345", column: 29),
+  Truthiness(source: "declare var v: void; do {} while (v);", code: "TS1345", column: 35),
+  Truthiness(source: "declare var v: void; for (; v;) {}", code: "TS1345", column: 29),
+  Truthiness(source: "declare var v: void; v ? 1 : 2;", code: "TS1345", column: 22),
+  Truthiness(source: "declare var v: void; !v;", code: "TS1345", column: 23),
+  Truthiness(source: "declare var v: void; (v) && a;", code: "TS1345", column: 22),
+  Truthiness(source: "declare var v: void; v && a;", code: "TS1345", column: 22),
+  Truthiness(source: "declare var v: void; v || a;", code: "TS1345", column: 22),
+  Truthiness(source: "declare var v: void; !v && a;", code: "TS1345", column: 23),
+  Truthiness(source: "declare var v: void; f(v && a);", code: "TS1345", column: 24),
+  Truthiness(source: "declare var v: void; var r = v && a;", code: "TS1345", column: 30),
+  Truthiness(source: "const v: void = undefined; if (v) {}", code: "TS1345", column: 32),
+  Truthiness(source: "function foo() {} if (foo()) {}", code: "TS1345", column: 23),
+  Truthiness(source: "function g(): void {} if (g()) {}", code: "TS1345", column: 27),
+  Truthiness(source: "const f = (): void => {}; if (f()) {}", code: "TS1345", column: 31),
+  Truthiness(source: "class C { static doIt: () => void; } C.doIt() ? 1 : 2;", code: "TS1345", column: 38),
+  Truthiness(source: "declare var v: void; if ((v)) {}", code: "TS1345", column: 26),
+  Truthiness(source: "declare var v: void; function g() { if (v) {} }", code: "TS1345", column: 41),
+] {
+  let failure = first_failure(row.source)
+  assert failure.code == row.code and failure.span.start == row.column - 1, row.source
+  assert failure.category == .Semantic, row.source
+}
+
+for source in [
+  "declare var v: void; a && v;",
+  "declare var v: void; a || v;",
+  "const n = 1; if (n) {}",
+  "declare var n: number; if (n) {}",
+  "const v = undefined; if (v) {}",
+  "declare var v: void; const r = 1; if (r) {}",
+] {
+  assert parse(source).diagnostics.is_empty(), source
+  assert emitted(source) != "emit error", source
+}
+
 print "expression statements pass"
