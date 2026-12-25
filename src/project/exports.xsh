@@ -1,12 +1,14 @@
 ##! Whether a name a module exports is a value or only a type, from the project's own sources.
+use src.checker.suggest
 use src.core.model
 use src.emit.lowering
+use src.resolve.resolver
 
 ## Absent means the module does not declare the name, and Unknown means the sources do not decide it.
 export enum Meaning { Value, Inlined, Type, Unknown, Absent }
 
-## The parsed sources by file name, and the project-relative names of files that are not sources (outside), such as generated modules. A relative specifier that names no source, or one the module resolver would decide differently, is not resolved. When whole is true the compile holds the whole program, so a specifier it does not resolve keeps its names as written. esm_packages lists node_modules package directories whose package.json sets "type": "module"; their declaration files have ESNext format and no synthetic default.
-export type Project = {sources: Map[model.Parsed], outside: Map[Str] = {}, whole: Bool = false, esm_packages: List[Str] = []}
+## The parsed sources by file name, and the project-relative names of files that are not sources (outside), such as generated modules. A relative specifier that names no source, or one the module resolver would decide differently, is not resolved. When whole is true the compile holds the whole program, so a specifier it does not resolve keeps its names as written. esm_packages lists node_modules package directories whose package.json sets "type": "module"; their declaration files have ESNext format and no synthetic default. manifests holds project-relative package.json text for package specifiers with conditional exports.
+export type Project = {sources: Map[model.Parsed], outside: Map[Str] = {}, whole: Bool = false, esm_packages: List[Str] = [], manifests: Map[Str] = {}}
 
 const depth_limit = 8
 
@@ -625,6 +627,204 @@ export pure default_diagnostics(project: Project) -> List[DefaultDiagnostic] {
         continue when default_status(project, target) != .DefaultAbsent
         guard let site = stmt.name_span else { continue }
         yield DefaultDiagnostic(unit:, code: "TS1192", start: site.start, message: f"Module '\"{stmt.specifier}\"' has no default export.")
+      }
+    }
+  }
+}
+
+## A named import or re-export whose resolved target module has no such exported member.
+export type NamedDiagnostic = {unit: Str, code: Str, start: Int, message: Str}
+
+enum AttributeMode { DefaultMode, ImportMode, RequireMode }
+
+type AttributeText = {value: Str, next: Int}
+
+type NamedUse = {member: Str, span: model.Span, specifier: Str}
+
+pure whitespace_byte(byte: Int) -> Bool {
+  byte in [9, 10, 11, 12, 13, 32]
+}
+
+pure identifier_byte(byte: Int) -> Bool {
+  byte >= 128 or (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte in [36, 95]
+}
+
+pure word_at(text: Str, at: Int, word: Str) -> Bool {
+  let end = at + word.byte_len()
+  return false when end > text.byte_len()
+  var i = 0
+  while i < word.byte_len() {
+    return false when (text.byte_at(at + i) ?? 0) != (word.byte_at(i) ?? 0)
+    i += 1
+  }
+  !identifier_byte(text.byte_at(end) ?? -1)
+}
+
+pure quoted_content(text: Str, at: Int, n: Int) -> AttributeText {
+  let quote = text.byte_at(at) ?? -1
+  var i = at + 1
+  var value = ""
+  while i < n {
+    let b = text.byte_at(i) ?? -1
+    if b == 92 {
+      guard i + 1 < n else { break }
+      value += text.byte_slice(i + 1, 1)
+      i += 2
+      continue
+    }
+    return AttributeText(value, i + 1) when b == quote
+    value += text.byte_slice(i, 1)
+    i += 1
+  }
+  AttributeText(value, n)
+}
+
+pure word_text(text: Str, at: Int, n: Int) -> AttributeText {
+  var i = at
+  while i < n and !whitespace_byte(text.byte_at(i) ?? -1) and (text.byte_at(i) ?? -1) not in [44, 58, 125] { i += 1 }
+  AttributeText(text.byte_slice(at, i - at), i)
+}
+
+pure attribute_mode(attributes: Str) -> AttributeMode {
+  let n = attributes.byte_len()
+  var i = 0
+  while i < n and (attributes.byte_at(i) ?? -1) != 123 { i += 1 }
+  return .DefaultMode when i >= n
+  i += 1
+  while i < n {
+    while i < n and (whitespace_byte(attributes.byte_at(i) ?? -1) or (attributes.byte_at(i) ?? -1) == 44) { i += 1 }
+    return .DefaultMode when i >= n
+    let first = attributes.byte_at(i) ?? -1
+    return .DefaultMode when first == 125
+    let key_quoted = first == 34 or first == 39
+    let key_text = if key_quoted { quoted_content(attributes, i, n) } else { word_text(attributes, i, n) }
+    i = key_text.next
+    while i < n and whitespace_byte(attributes.byte_at(i) ?? -1) { i += 1 }
+    guard (attributes.byte_at(i) ?? -1) == 58 else { return .DefaultMode }
+    i += 1
+    while i < n and whitespace_byte(attributes.byte_at(i) ?? -1) { i += 1 }
+    let value_quoted = (attributes.byte_at(i) ?? -1) == 34 or (attributes.byte_at(i) ?? -1) == 39
+    let value_text = if value_quoted { quoted_content(attributes, i, n) } else { word_text(attributes, i, n) }
+    i = value_text.next
+    if key_text.value == "resolution-mode" {
+      guard value_quoted else { return .DefaultMode }
+      return .ImportMode when value_text.value == "import"
+      return .RequireMode when value_text.value == "require"
+      return .DefaultMode
+    }
+    while i < n and (attributes.byte_at(i) ?? -1) not in [44, 125] { i += 1 }
+    if i < n and (attributes.byte_at(i) ?? -1) == 44 { i += 1 }
+  }
+  .DefaultMode
+}
+
+pure exclusive_type_only(file: model.Parsed, stmt: model.Statement) -> Bool {
+  let text = file.source.text
+  let end = stmt.span.end
+  var i = stmt.span.start
+  while i < end and whitespace_byte(text.byte_at(i) ?? -1) { i += 1 }
+  let keyword = if word_at(text, i, "import") { "import" } else if word_at(text, i, "export") { "export" } else { "" }
+  return false when keyword == ""
+  i += keyword.byte_len()
+  while i < end and whitespace_byte(text.byte_at(i) ?? -1) { i += 1 }
+  word_at(text, i, "type")
+}
+
+pure resolution_mode_for(file: model.Parsed, stmt: model.Statement) -> resolver.ResolutionMode {
+  let chosen = attribute_mode(stmt.attributes)
+  if chosen != .DefaultMode and exclusive_type_only(file, stmt) {
+    return if chosen == .ImportMode { resolver.TypesImport } else { resolver.TypesRequire }
+  }
+  if file.source.name.ends_with(".cts") or file.source.name.ends_with(".cjs") { return resolver.TypesRequire }
+  resolver.TypesImport
+}
+
+pure named_use(stmt: model.Statement) -> NamedUse? {
+  let specifier = stmt.specifier
+  return null when specifier == ""
+  if let .Import(site) = stmt.kind {
+    let member = if stmt.value != "" { stmt.value } else { stmt.name }
+    return null when member == ""
+    return NamedUse(member:, span: site.member, specifier:)
+  }
+  if let .TypeOnly(clause) = stmt.kind {
+    guard clause == .NamedImport or clause == .NamedExport else { return null }
+    guard let span = stmt.name_span else { return null }
+    let member = if stmt.value != "" { stmt.value } else { stmt.name }
+    return null when member == "" or member == "*"
+    return NamedUse(member:, span:, specifier:)
+  }
+  if stmt.kind == .Reexport {
+    guard let span = stmt.name_span else { return null }
+    let member = if stmt.value != "" { stmt.value } else { stmt.name }
+    return null when member == ""
+    return NamedUse(member:, span:, specifier:)
+  }
+  null
+}
+
+pure named_target(project: Project, files: Map[Str], importer: Str, specifier: Str, mode: resolver.ResolutionMode) -> Str {
+  return resolved(project, importer, specifier) when specifier.starts_with(".")
+  if !project.manifests.is_empty() {
+    let result = resolver.resolve(files, importer, specifier, mode:)
+    return result.name when result.status == .Found and result.name in project.sources
+    return "" when result.status == .Unsupported
+  }
+  resolved(project, importer, specifier)
+}
+
+pure ambient_augmented(file: model.Parsed) -> Bool {
+  for stmt in file.statements {
+    if let .ModuleStatement(_, .Erased(names, _)) = stmt.kind {
+      return true when names.is_empty()
+    }
+  }
+  false
+}
+
+pure all_module_names(project: Project, module: Str, depth: Int) -> List[Str] {
+  return [] when depth > depth_limit or module == ""
+  guard let file = project.sources.get(module) else { return [] }
+  collect {
+    for stmt in file.statements {
+      yield stmt.name when stmt.name != ""
+      if stmt.kind == .ExportAll and stmt.name == "" {
+        yield @all_module_names(project, resolved(project, module, stmt.specifier), depth + 1)
+      } else if stmt.kind is .TypeOnly(.StarExport) and stmt.name == "" {
+        yield @all_module_names(project, resolved(project, module, stmt.specifier), depth + 1)
+      }
+    }
+  }
+}
+
+pure named_absent(project: Project, target: Str, target_file: model.Parsed, member: Str) -> Bool {
+  return default_status(project, target) == .DefaultAbsent when member == "default"
+  return false when exported_meaning(project, target, member) != .Absent
+  return false when local_meaning(project, target_file, member, 0) != .Absent
+  suggest.closest(member, all_module_names(project, target, 0)) == null
+}
+
+## Named imports and re-exports whose resolved target module positively lacks the named export.
+export pure named_diagnostics(project: Project) -> List[NamedDiagnostic] {
+  var files: Map[Str] = {}
+  if !project.manifests.is_empty() {
+    files["tsconfig.json"] = "{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"noLib\":true}}"
+    for unit in project.sources.keys() { files[unit] = "" }
+    for {key: path, value} in project.manifests { files[path] = value }
+  }
+  collect {
+    for unit in project.sources.keys() |> sort {
+      continue when model.declaration_file(unit)
+      let file = project.sources[unit]
+      for stmt in file.statements {
+        guard let named = named_use(stmt) else { continue }
+        let mode = resolution_mode_for(file, stmt)
+        let target = named_target(project, files, unit, named.specifier, mode)
+        continue when target == ""
+        guard let target_file = project.sources.get(target) else { continue }
+        continue when script(target_file) or ambient_augmented(target_file)
+        continue unless named_absent(project, target, target_file, named.member)
+        yield NamedDiagnostic(unit:, code: "TS2305", start: named.span.start, message: f"Module '\"{named.specifier}\"' has no exported member '{named.member}'.")
       }
     }
   }

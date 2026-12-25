@@ -172,14 +172,14 @@ for files in unresolved {
   assert result.artifacts.is_empty() and result.diagnostics[0].category == .Unsupported, files["main.ts"]
 }
 
-pure whole_project(files: Map[Str], esm_packages: List[Str] = []) -> exports.Project {
+pure whole_project(files: Map[Str], esm_packages: List[Str] = [], manifests: Map[Str] = {}) -> exports.Project {
   var sources: Map[model.Parsed] = {}
   var at = 0
   for name in files.keys() |> sort {
     sources[name] = parser.parse(model.Source(id: model.FileId(index: at), name:, text: files[name]))
     at += 1
   }
-  exports.Project(sources:, whole: true, esm_packages:)
+  exports.Project(sources:, whole: true, esm_packages:, manifests:)
 }
 
 pure whole_emit(files: Map[Str]) -> Str {
@@ -282,6 +282,82 @@ for row in [
 ] {
   let project = whole_project(row.files, esm_packages: row.esm_packages)
   assert exports.default_diagnostics(project) == row.reported, row.files["main.ts"]
+}
+
+## A named specifier keeps the span of its imported or exported member name.
+let named_import = parse("import { absent as x } from \"./b\";")
+assert named_import.diagnostics.is_empty()
+assert named_import.statements[0].name_span == model.Span(start: 9, end: 15)
+let named_export = parse("export { absent as r } from \"./b\";")
+assert named_export.diagnostics.is_empty()
+assert named_export.statements[0].name_span == model.Span(start: 9, end: 15)
+
+## A named import or re-export reports TS2305 at its member name when the resolved target module positively lacks that export.
+type NamedCase = {files: Map[Str], manifests: Map[Str], reported: List[exports.NamedDiagnostic]}
+for row in [
+  NamedCase(files: {"main.ts": "import { absent } from \"./b\";\n", "b.ts": "export const a = 1;\n"}, manifests: {}, reported: [
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 9, message: "Module '\"./b\"' has no exported member 'absent'."),
+  ]),
+  NamedCase(files: {"main.ts": "import { absent as x } from \"./b\";\n", "b.ts": "export const a = 1;\n"}, manifests: {}, reported: [
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 9, message: "Module '\"./b\"' has no exported member 'absent'."),
+  ]),
+  NamedCase(files: {"main.ts": "import { default as d } from \"./b\";\n", "b.ts": "export const a = 1;\n"}, manifests: {}, reported: [
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 9, message: "Module '\"./b\"' has no exported member 'default'."),
+  ]),
+  NamedCase(files: {"main.ts": "import d, { absent } from \"./b\";\n", "b.ts": "export const a = 1;\n"}, manifests: {}, reported: [
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 12, message: "Module '\"./b\"' has no exported member 'absent'."),
+  ]),
+  NamedCase(files: {"main.ts": "import { a } from \"./b\";\n", "b.ts": "export const a = 1;\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "import { a as x } from \"./b\";\n", "b.ts": "export const a = 1;\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "import { T } from \"./b\";\nexport type A = T;\n", "b.ts": "export interface T { a: number }\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "import { a } from \"./b\";\n", "b.ts": "export { a } from \"./c\";\n", "c.ts": "export const a = 1;\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "import { a } from \"./b\";\n", "b.ts": "export * from \"./c\";\n", "c.ts": "export const a = 1;\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "import { absent } from \"./b\";\n", "b.ts": "export * from \"./c\";\n", "c.ts": "export const a = 1;\n"}, manifests: {}, reported: [
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 9, message: "Module '\"./b\"' has no exported member 'absent'."),
+  ]),
+  NamedCase(files: {"main.ts": "import type { absent } from \"./b\";\n", "b.ts": "export const a = 1;\n"}, manifests: {}, reported: [
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 14, message: "Module '\"./b\"' has no exported member 'absent'."),
+  ]),
+  NamedCase(files: {"main.ts": "import { type absent as x } from \"./b\";\n", "b.ts": "export const a = 1;\n"}, manifests: {}, reported: [
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 14, message: "Module '\"./b\"' has no exported member 'absent'."),
+  ]),
+  NamedCase(files: {"main.ts": "export { absent as r } from \"./b\";\n", "b.ts": "export const a = 1;\n"}, manifests: {}, reported: [
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 9, message: "Module '\"./b\"' has no exported member 'absent'."),
+  ]),
+  NamedCase(files: {"main.ts": "export { default } from \"./b\";\n", "b.ts": "export const a = 1;\n"}, manifests: {}, reported: [
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 9, message: "Module '\"./b\"' has no exported member 'default'."),
+  ]),
+  NamedCase(files: {"main.ts": "export type { absent as r } from \"./b\";\n", "b.ts": "export const a = 1;\n"}, manifests: {}, reported: [
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 14, message: "Module '\"./b\"' has no exported member 'absent'."),
+  ]),
+  NamedCase(files: {"main.ts": "export { a as r } from \"./b\";\n", "b.ts": "export const a = 1;\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "import * as ns from \"./b\";\n", "b.ts": "export {};\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "import { absent } from \"./missing\";\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "import { absent } from \"./b\";\n", "b.ts": "const a = 1;\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "export const a = 1;\n", "main.d.ts": "import { absent } from \"./main\";\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "export { absent };\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "import type d from \"./b\";\n", "b.ts": "export const a = 1;\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "import { absent } from \"pkg\";\n", "node_modules/pkg/index.d.ts": "export const a: number;\n"}, manifests: {}, reported: [
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 9, message: "Module '\"pkg\"' has no exported member 'absent'."),
+  ]),
+  NamedCase(files: {"main.ts": "import { default as d } from \"./b\";\n", "b.d.ts": "export const a: number;\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "import { default as d } from \"./b.mjs\";\n", "b.d.mts": "export const a: number;\n"}, manifests: {}, reported: [
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 9, message: "Module '\"./b.mjs\"' has no exported member 'default'."),
+  ]),
+  NamedCase(files: {"main.ts": "import { absent } from \"./b\";\n", "b.ts": "const absent = 1;\nexport const a = 1;\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "import { fooBar } from \"./b\";\n", "b.ts": "export const fooBaz = 1;\n"}, manifests: {}, reported: []),
+  NamedCase(files: {"main.ts": "import { a } from \"./b\";\n", "b.ts": "export const a = 1;\ndeclare module \"x\" { export const y: number; }\n"}, manifests: {}, reported: []),
+  NamedCase(files: {
+    "main.ts": "import type { RequireInterface } from \"pkg\" with { \"resolution-mode\": \"require\" };\nimport type { RequireInterface as R } from \"pkg\" with { \"resolution-mode\": \"foobar\" };\nimport {type RequireInterface as Req} from \"pkg\" with { \"resolution-mode\": \"require\" };\n",
+    "node_modules/pkg/import.d.ts": "export interface ImportInterface {}\n",
+    "node_modules/pkg/require.d.ts": "export interface RequireInterface {}\n",
+  }, manifests: {"node_modules/pkg/package.json": "{\"name\":\"pkg\",\"exports\":{\"import\":\"./import.js\",\"require\":\"./require.js\"}}"}, reported: [
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 97, message: "Module '\"pkg\"' has no exported member 'RequireInterface'."),
+    exports.NamedDiagnostic(unit: "main.ts", code: "TS2305", start: 183, message: "Module '\"pkg\"' has no exported member 'RequireInterface'."),
+  ]),
+] {
+  let project = whole_project(row.files, manifests: row.manifests)
+  assert exports.named_diagnostics(project) == row.reported, row.files["main.ts"]
 }
 
 print "re-export tests passed"
