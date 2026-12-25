@@ -32,14 +32,15 @@ for at in range(first, first + count) {
       }
     }
   }
-  var esm_packages: List[Str] = []
-  for unit in entry.units {
-    continue unless unit.kind == "asset" and unit.name.ends_with("/package.json") and "node_modules/" in unit.name
-    if let Ok(text) = fp"{work}/cases/{entry.id}/src/{unit.name}".read_text() {
-      if let Ok(decoded) = json.decode(text) {
-        if let Ok(manifest) = decoded.require(Manifest) {
-          if let kind = manifest.type {
-            if kind == "module" { esm_packages += [unit.name.byte_slice(0, unit.name.byte_len() - "/package.json".byte_len())] }
+  let esm_packages: List[Str] = collect {
+    for unit in entry.units {
+      continue unless unit.kind == "asset" and unit.name.ends_with("/package.json") and "node_modules/" in unit.name
+      if let Ok(text) = fp"{work}/cases/{entry.id}/src/{unit.name}".read_text() {
+        if let Ok(decoded) = json.decode(text) {
+          if let Ok(manifest) = decoded.require(Manifest) {
+            if let kind = manifest.type {
+              if kind == "module" { yield unit.name.byte_slice(0, unit.name.byte_len() - "/package.json".byte_len()) }
+            }
           }
         }
       }
