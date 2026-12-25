@@ -1244,6 +1244,18 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An instantiated namespace misplaced in a block is lowered like a top-level one, while an empty or type-only one is erased.
+for row in [
+  ModifierForm(source: "function f() { namespace N { export const x = 1; } }\nexport {};\n", printed: "function f() { let N; (function (N) { N.x = 1; })(N || (N = {})); }\nexport {};", error: "TS1235"),
+  ModifierForm(source: "if (true) { namespace C { export function g() {} } }\nexport {};\n", printed: "if (true) { let C; (function (C) { function g() { } C.g = g; })(C || (C = {})); }\nexport {};", error: "TS1235"),
+  ModifierForm(source: "function f() { namespace A.B { export const x = 1; } }\nexport {};\n", printed: "function f() { let A; (function (A) { var B; (function (B) { B.x = 1; })(B = A.B || (A.B = {})); })(A || (A = {})); }\nexport {};", error: "TS1235"),
+  ModifierForm(source: "function f() { namespace E { } namespace T { export type X = number; } }\nexport {};\n", printed: "function f() { }\nexport {};", error: "TS1235"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## A declaration misplaced in a block is erased while the checker reports TS1235.
 for row in [
   Form(source: "function f() { namespace M { } }\nexport {};\n", code: "function f() { }\nexport {};"),
