@@ -1284,6 +1284,45 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## A repeated modifier is erased with its declaration while the checker reports TS1030.
+type RepeatedModifier = {source: Str, start: Int, output: Str}
+for row in [
+  RepeatedModifier(source: "namespace M { export export var x = 1; }\nexport {};\n", start: 21, output: "var M;\n(function (M) { M.x = 1; })(M || (M = {}));\nexport {};"),
+  RepeatedModifier(source: "namespace M { declare declare var x; }\nexport {};\n", start: 22, output: "var M;\n(function (M) { })(M || (M = {}));\nexport {};"),
+  RepeatedModifier(source: "export export interface I {}\n", start: 7, output: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == "TS1030" and parsed.checks[0].span.start == row.start, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.output, row.source } else { assert false, row.source }
+}
+
+## A misplaced modifier sequence is reported while the declaration is erased.
+type ModifierError = {source: Str, code: Str, start: Int}
+for row in [
+  ModifierError(source: "declare export import a = x.c;\nexport {};\n", code: "TS1029", start: 8),
+  ModifierError(source: "declare export = x;\nexport {};\n", code: "TS1120", start: 0),
+  ModifierError(source: "export export = x;\nexport {};\n", code: "TS1120", start: 0),
+  ModifierError(source: "export public import a = x.c;\nexport {};\n", code: "TS1044", start: 7),
+  ModifierError(source: "function f() { declare export function g() { } }\nexport {};\n", code: "TS1184", start: 15),
+  ModifierError(source: "declare module \"m\" { declare export import a = x.c; }\nexport {};\n", code: "TS1038", start: 21),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
+}
+
+## A module element inside a block is erased while the checker reports TS1232 or TS1233.
+type BlockModule = {source: Str, code: Str, start: Int}
+for row in [
+  BlockModule(source: "{ import c = require(\"m\"); }\nexport {};\n", code: "TS1232", start: 2),
+  BlockModule(source: "{ export { a } from \"m\"; }\nexport {};\n", code: "TS1233", start: 2),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
+}
+
 ## An entity import alias rooted in a require import keeps its value form while the checker reports TS1202.
 for row in [
   Form(source: "import x = require(\"foo\");\nimport y = x;\ny.m.foo();\nexport {};\n", code: "var y = x;\ny.m.foo();\nexport {};"),
