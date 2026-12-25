@@ -154,6 +154,7 @@ export pure function_names(function: model.FunctionValue) -> List[Str] {
 export pure class_names(declaration: model.ClassImplementation) -> List[Str] {
   collect {
     if let base = declaration.base { yield @expression_names(base) }
+    for part in declaration.heritage { yield @expression_names(part.value) }
     for decorator in declaration.decorators { yield @expression_names(decorator) }
     for element in declaration.elements {
       for decorator in element.decorators { yield @expression_names(decorator) }

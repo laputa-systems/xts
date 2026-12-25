@@ -324,8 +324,14 @@ export enum ElementName { WrittenName(Str), ComputedName(ValueExpression) }
 ## A field keeps its optional initializer. A method, accessor or constructor shares the function body representation.
 export enum ElementKind { InitializedField(ValueExpression?), InstanceMethod(FunctionValue), GetAccessor(FunctionValue), SetAccessor(FunctionValue), ConstructorBody(FunctionValue), AccessorField(ValueExpression?), StaticBlock(Suite), EmptyMember }
 
-## Type annotations, modifiers other than static, and overload signatures are erased, so an element keeps only what JavaScript runs.
-export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = []}
+## Type annotations, modifiers other than static, and overload signatures are erased, so an element keeps only what JavaScript runs. An async modifier written before static is kept in written order.
+export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], async_first: Bool = false}
+
+## A later base is written after a comma or as another extends clause.
+export enum HeritageKind { Extends, Comma }
+
+## A later base of an invalid class heritage, which the checker rejects but the printer keeps.
+export type HeritagePart = {kind: HeritageKind, value: ValueExpression}
 
 ## A source class declaration. The name is empty only for an anonymous default export.
 export type ClassImplementation = {
@@ -336,6 +342,7 @@ export type ClassImplementation = {
   elements: List[ClassElement],
   decorators: List[ValueExpression] = [],
   exported_first: Bool = false,
+  heritage: List[HeritagePart] = [],
 }
 
 ## A named function with a block body may be the module's default export.
@@ -371,8 +378,8 @@ export enum Category { Syntax, Semantic, Unsupported, Internal }
 ## A diagnostic belongs to one source and a half-open byte range.
 export type Diagnostic = {category: Category, code: Str, message: Str, file: FileId, span: Span}
 
-## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one, the quote that delimits its specifier, and whether its named list ends with a comma. A phase is source or defer. Statements of one declaration share a span. A default import keeps the span of its binding name in name_span, and a named import or re-export keeps the span of its imported or exported member name there. An ambient variable and a global augmentation are erased and not modeled.
-export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, phase: Str = "", name_span: Span? = null}
+## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one, the quote that delimits its specifier, and whether its named list ends with a comma. A phase is source or defer. Statements of one declaration share a span. A default import keeps the span of its binding name in name_span, and a named import or re-export keeps the span of its imported or exported member name there. An ambient variable and a global augmentation are erased and not modeled. An import written with an `export` modifier reports TS1191 and stays printed with the modifier.
+export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, phase: Str = "", name_span: Span? = null, exported: Bool = false}
 
 ## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit.
 export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = []}

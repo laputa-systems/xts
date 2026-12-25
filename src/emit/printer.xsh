@@ -820,6 +820,14 @@ pure decorator_code(decorators: List[model.ValueExpression]) -> Result[Str, Fail
   Ok(code)
 }
 
+pure element_async(element: model.ClassElement) -> Bool {
+  if let .InstanceMethod(function) = element.kind { return function.asynchronous }
+  if let .GetAccessor(function) = element.kind { return function.asynchronous }
+  if let .SetAccessor(function) = element.kind { return function.asynchronous }
+  if let .ConstructorBody(function) = element.kind { return function.asynchronous }
+  false
+}
+
 pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
   var label = ""
   if let .WrittenName(text) = element.name {
@@ -827,22 +835,34 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
   } else if let .ComputedName(key) = element.name {
     label = "[" + expression_code(key)? + "]"
   }
-  let prefix = decorator_code(element.decorators)? + (if element.static { "static " } else { "" })
+  let asynchronous = element_async(element)
+  let modifiers = if element.static and asynchronous and element.async_first {
+    "async static "
+  } else if element.static and asynchronous {
+    "static async "
+  } else if element.static {
+    "static "
+  } else if asynchronous {
+    "async "
+  } else {
+    ""
+  }
+  let prefix = decorator_code(element.decorators)? + modifiers
   return Ok("; ") when element.kind == .EmptyMember
   if let .StaticBlock(suite) = element.kind { return Ok("static " + block_code(suite)? + " ") }
   if let .AccessorField(initial) = element.kind {
-    let head = prefix + "accessor " + label
+    let head = decorator_code(element.decorators)? + (if element.static { "static " } else { "" }) + "accessor " + label
     if let value = initial { return Ok(head + " = " + expression_code(value)? + "; ") }
     return Ok(head + "; ")
   }
   if let .InitializedField(initial) = element.kind {
-    if let value = initial { return Ok(prefix + label + " = " + expression_code(value)? + "; ") }
-    return Ok(prefix + label + "; ")
+    if let value = initial { return Ok(decorator_code(element.decorators)? + (if element.static { "static " } else { "" }) + label + " = " + expression_code(value)? + "; ") }
+    return Ok(decorator_code(element.decorators)? + (if element.static { "static " } else { "" }) + label + "; ")
   }
-  if let .InstanceMethod(function) = element.kind { return Ok(prefix + method_prefix(function) + label + method_tail(function)? + " ") }
+  if let .InstanceMethod(function) = element.kind { return Ok(prefix + (if function.generator { "*" } else { "" }) + label + method_tail(function)? + " ") }
   if let .GetAccessor(function) = element.kind { return Ok(prefix + "get " + label + method_tail(function)? + " ") }
   if let .SetAccessor(function) = element.kind { return Ok(prefix + "set " + label + method_tail(function)? + " ") }
-  if let .ConstructorBody(function) = element.kind { return Ok("constructor" + method_tail(function)? + " ") }
+  if let .ConstructorBody(function) = element.kind { return Ok(prefix + "constructor" + method_tail(function)? + " ") }
   Err(Unsupported)
 }
 
@@ -857,6 +877,9 @@ pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str
     code += " default_1"
   }
   if let base = declaration.base { code += " extends " + expression_code(base)? }
+  for part in declaration.heritage {
+    code += (if part.kind == .Comma { ", " } else { " extends " }) + expression_code(part.value)?
+  }
   code += " { "
   for element in declaration.elements { code += element_code(element)? }
   Ok(code + "}")
@@ -1229,7 +1252,8 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
     yield named_list(names, head.trailing) when namespaces.is_empty() and !names.is_empty()
   }
   return Ok("") when parts.is_empty()
-  Ok("import " + (if head.phase == "" { "" } else { head.phase + " " }) + parts.join(", ") + target)
+  let modifier = if head.exported { "export " } else { "" }
+  Ok(modifier + "import " + (if head.phase == "" { "" } else { head.phase + " " }) + parts.join(", ") + target)
 }
 
 ## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax.
@@ -1463,7 +1487,8 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       }
       return Err(Unsupported) when slots.rewrite and spec not in slots.outside and tsx_specifier(spec)
       let quote = if stmt.single_quoted { "'" } else { "\"" }
-      code = "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
+      let modifier = if stmt.exported { "export " } else { "" }
+      code = modifier + "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
     } else if stmt.kind is .Constant(_) {
       let expression = if spec == "" { value } else { f"{spec}({value})" }
       code = f"const {name} = {expression};"

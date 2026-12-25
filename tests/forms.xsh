@@ -1179,11 +1179,46 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An async modifier on an accessor, constructor or before static keeps its written place while the checker reports the modifier error.
+for row in [
+  Form(source: "class C { async constructor() {} }\nexport {};\n", code: "class C { async constructor() { } }\nexport {};"),
+  Form(source: "class C { async get x() { return 1; } async set y(v) {} }\nexport {};\n", code: "class C { async get x() { return 1; } async set y(v) { } }\nexport {};"),
+  Form(source: "const C = class { async static *g() { yield; } };\nexport {};\n", code: "const C = class { async static *g() { yield; } };\nexport {};"),
+  Form(source: "class C { static async get x() { return 1; } }\nexport {};\n", code: "class C { static async get x() { return 1; } }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A for-in or for-of head keeps its whole declaration list while the checker reports the head error.
 for row in [
   Form(source: "for (var a, b of X) {}\nexport {};\n", code: "for (var a, b of X) { }\nexport {};"),
   Form(source: "for (const a = 1 of X) {}\nexport {};\n", code: "for (const a = 1 of X) { }\nexport {};"),
   Form(source: "for (var of X) {}\nexport {};\n", code: "for (var  of X) { }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## An import written with an export modifier reports TS1191 and keeps the modifier when its binding is used.
+for row in [
+  Form(source: "export import x from \"m\";\nexport var y = x;\n", code: "export import x from \"m\";\nexport var y = x;"),
+  Form(source: "export import { a } from \"m\";\nexport var y = a;\n", code: "export import { a } from \"m\";\nexport var y = a;"),
+  Form(source: "export import \"server\";\n", code: "export import \"server\";"),
+  Form(source: "export import x from \"m\";\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1191", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## An extra class base after a comma or a second extends clause is reported by the checker and printed in place.
+for row in [
+  Form(source: "class C extends A, B { }\nexport {};\n", code: "class C extends A, B { }\nexport {};"),
+  Form(source: "class C extends A extends B { }\nexport {};\n", code: "class C extends A extends B { }\nexport {};"),
+  Form(source: "class C implements I { }\nclass D extends A, B { }\nexport {};\n", code: "class C { }\nclass D extends A, B { }\nexport {};"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
