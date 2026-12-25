@@ -650,20 +650,21 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
   let erased: List[Str] = collect {
     for stmt in file.statements {
       let imported = stmt.kind is .Import(_) or stmt.kind == .DefaultImport
-      continue unless imported or stmt.kind == .Reexport or stmt.kind == .NamespaceImport
+      let typed = stmt.kind is .TypeOnly(.NamedImport)
+      continue unless imported or typed or stmt.kind == .Reexport or stmt.kind == .NamespaceImport
       if stmt.kind == .NamespaceImport { values[stmt.name] = true }
       let target = resolved(project, file.source.name, stmt.specifier)
       if target == "" {
-        if project.whole and stmt.specifier != "" {
+        if !typed and project.whole and stmt.specifier != "" {
           values[if imported { stmt.name } else { "export " + stmt.name }] = true
         }
         continue
       }
-      if imported or stmt.kind == .NamespaceImport {
+      if imported or (typed and stmt.value != "*") or stmt.kind == .NamespaceImport {
         scope = lowering.aliased(scope, imported_scope(project, file, stmt, 0), stmt.name, stmt.name)
       }
 
-      continue when stmt.kind == .NamespaceImport
+      continue when typed or stmt.kind == .NamespaceImport
 
       let original = if stmt.kind == .DefaultImport {
         "default"

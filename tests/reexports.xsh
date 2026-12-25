@@ -235,6 +235,9 @@ for row in [
   assert printed == row.code, row.files["main.ts"]
 }
 
+## A type-only import of a const enum still inlines its member values and erases the import.
+assert whole_emit({"main.ts": "import type { SymbolFlags } from \"./a.ts\";\nSymbolFlags.Type;\n", "a.ts": "const enum SymbolFlags { Type = \"Type\" }\nexport { SymbolFlags };\n"}) == "\"Type\";\nexport {};"
+
 assert whole_emit({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.A;", "a.ts": "export class A {}"}) == "emit error"
 
 print "re-export tests passed"
