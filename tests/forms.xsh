@@ -978,6 +978,12 @@ for row in [
   Refusal(source: "export const r = /[😀-😁]/;\nexport {};\n", code: "TS1517", start: 19),
   Refusal(source: "export const r = /[^\\q{xy}b]/v;\nexport {};\n", code: "TS1518", start: 20),
   Refusal(source: "export const r = /(?<\\u0030>a)/;\nexport {};\n", code: "TS1514", start: 21),
+  Refusal(source: "\\ declare var v;\nexport {};\n", code: "TS1127", start: 0),
+  Refusal(source: "a\\u===\nexport {};\n", code: "TS1127", start: 1),
+  Refusal(source: "x = ¿;\nexport {};\n", code: "TS1127", start: 4),
+  Refusal(source: "export const \\u{} = 1;\nexport {};\n", code: "TS1127", start: 13),
+  Refusal(source: "Foo<A,B,\\ C>(4, 5, 6);\nexport {};\n", code: "TS1127", start: 8),
+  Refusal(source: "x;\n\u{fffd}\nexport {};\n", code: "TS1490", start: 0),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

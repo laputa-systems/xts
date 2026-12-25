@@ -268,10 +268,14 @@ for invalid in [
   "import { x } from \"x';",
   "const const: number = f(1);",
   "const x: return = f(1);",
-  "const\u{85}x: number = f(1);",
+  "const\u{2060}x: number = f(1);",
 ] {
   let result = parse(invalid)
   assert ! result.diagnostics.is_empty() and result.statements == [], invalid
+}
+for separator in ["\u{85}", "\u{200b}"] {
+  let spaced = parse("const" + separator + "x: number = f(1);")
+  assert spaced.diagnostics.is_empty() and spaced.statements[0].name == "x", separator
 }
 
 var many = ""

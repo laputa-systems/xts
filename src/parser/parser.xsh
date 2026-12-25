@@ -2795,6 +2795,7 @@ pure type_arguments_expression(state: scanner.Cursor, depth: Int) -> TypeArgumen
     if trailing >= 0 { s = fail_span(s, trailing, trailing + 1, "TS1009", "Trailing comma not allowed.") }
     return TypeArguments(cursor: s, status: type_arguments_found, open: state.start, close: close.end)
   }
+  return TypeArguments(cursor: s, status: type_arguments_unknown, open: state.start, close: close.end) when !s.diagnostics.is_empty()
   TypeArguments(cursor: unsupported_construct(state, "type arguments in an expression"), status: type_arguments_unknown, open: state.start, close: close.end)
 }
 

@@ -59,6 +59,9 @@ assert scan("'bad\r").diagnostics[0].code == "TS1002"
 assert scan("\"a\\\r\nb\"").diagnostics == []
 assert scan("😀").end == 4
 assert scan("\u{feff}变量").start == 3
+assert scan("\u{85}x").start == 2 and scan("\u{200b}x").start == 3
+let spaced_word = scan("a\u{85}b")
+assert spaced_word.text == "a" and scanner.scan(spaced_word).text == "b"
 assert scan("x\u{301}").end == 3
 for name in ["𐐀x", "हिन्दी", "日本語", "العربية", "℘", "x·y", "a\u{200c}\u{200d}", "\u{2ebf0}", "\u{323af}"] {
   let token = scan(name + ";")
@@ -83,11 +86,32 @@ assert scanner.scan(separated).text == "9"
 let extended = scan("\\u{00000061}β\\u{30}\\u00e9;")
 assert extended.text == "aβ0é" and extended.end == extended.source.text.byte_len() - 1
 assert scanner.scan(extended).text == ";"
-assert scan("\\u{30}").text == "\\"
+let digit_escape = scan("\\u{30}")
+assert digit_escape.text == "u" and digit_escape.start == 1
+assert digit_escape.diagnostics.len() == 1 and digit_escape.diagnostics[0].code == "TS1127"
+assert digit_escape.diagnostics[0].message == "Invalid character."
+assert digit_escape.diagnostics[0].span == model.Span(start: 0, end: 1)
 for invalid in ["\\u{}", "\\u{ff", "\\u{d800}", "\\u{1f600}", "\\u{110000}", "\\u{é}", "\\u123"] {
-  assert scan(invalid).text == "\\", invalid
-  assert scan("a" + invalid).text == "a", invalid
+  let rejected = scan(invalid)
+  assert rejected.start == 1 and rejected.diagnostics.len() == 1, invalid
+  assert rejected.diagnostics[0].code == "TS1127" and rejected.diagnostics[0].span == model.Span(start: 0, end: 1), invalid
+  let prefix = scan("a" + invalid)
+  assert prefix.text == "a" and prefix.diagnostics == [], invalid
 }
+let doubled = scan("\\\\===")
+assert doubled.text == "=" and doubled.start == 2 and doubled.diagnostics.len() == 2
+assert [d.span for d in doubled.diagnostics] == [model.Span(start: 0, end: 1), model.Span(start: 1, end: 2)]
+let equals = scanner.scan(scan("x = ¿;"))
+assert equals.text == "=" and equals.diagnostics == []
+let stray = scanner.scan(equals)
+assert stray.text == ";" and stray.start == 6 and stray.diagnostics.len() == 1
+assert stray.diagnostics[0].code == "TS1127" and stray.diagnostics[0].span == model.Span(start: 4, end: 6)
+let binary_file = scan("// x\n\u{fffd}")
+assert binary_file.kind == .End and binary_file.start == binary_file.source.text.byte_len()
+assert binary_file.diagnostics.len() == 1 and binary_file.diagnostics[0].code == "TS1490"
+assert binary_file.diagnostics[0].message == "File appears to be binary."
+assert binary_file.diagnostics[0].span == model.Span(start: 0, end: 0)
+assert scan("'\u{fffd}'").diagnostics == []
 assert scan(raw).diagnostics == [] and scan(raw).text == raw
 assert scan("'\\u{}'").diagnostics[0].code == "TS1125"
 let overflow = scan("'\\u{110000}'").diagnostics[0]
@@ -197,7 +221,11 @@ assert quoted.text == "'after'" and quoted.newline and quoted.directives.len() =
 let trailing = scanner.scan(scan("abc  \r\n  "))
 assert trailing.kind == .End and trailing.newline and trailing.start == 9 and trailing.end == 9
 let invalid_suffix = scan("ab12\\u0021")
-assert invalid_suffix.text == "ab12" and scanner.scan(invalid_suffix).text == "\\"
+assert invalid_suffix.text == "ab12" and invalid_suffix.diagnostics == []
+let invalid_char = scanner.scan(invalid_suffix)
+assert invalid_char.text == "u0021" and invalid_char.start == 5
+assert invalid_char.diagnostics.len() == 1 and invalid_char.diagnostics[0].code == "TS1127"
+assert invalid_char.diagnostics[0].span == model.Span(start: 4, end: 5)
 
 ## The byte lookahead finds the token a full scan finds.
 for gap in ["", " ", "\t\u{b}\u{c}", "\n", "\r\n", "\u{a0}", "\u{2028}", "\u{2029}", "\u{feff}", "/* c */", "// c\n", " /* a */ // b\n /* c */ "] {
