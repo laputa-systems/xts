@@ -4228,7 +4228,6 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       let named = if literal { inner } else { at }
       let member = if named.kind == .Quoted { constants.fold(.Scalar(.StringLiteral(named.text)), {}).text } else if bracketed { f"[{at.start}]" } else { at.text }
       guard let key = member else { s = unsupported_construct(s, "escaped enum member name"); break }
-      if key in known { s = redeclaration(s, at.start, key) }
       if bracketed {
         if literal and named.kind in [scanner.Integer, scanner.Numeric] {
           s = postpone(s, at.start, at.end, "TS2452", "An enum member cannot have a numeric name.")
@@ -5201,8 +5200,11 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
   for stmt in statements {
     let kind = stmt.kind
     let watching = kind is .ModuleStatement(_, _) or kind is .AmbientVariable(_, _) or kind is .Ambient(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .TypeOnly(.NamedImport)
+    var introduced: Set[Str] = set.empty()
     for declared in declared_names(stmt) {
       let {name, role, ..} = declared
+      let repeated = name in introduced
+      introduced = introduced.add(name)
       let local = name in lexical or name in functions or name in vars
       var clash = name in values or local
       continue when role == .Enum and name in enums
@@ -5217,7 +5219,7 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
       } else if role == .Var {
         clash = name in values or name in lexical or name in functions or name in (if declared.exported { local_vars } else { exported_vars })
       }
-      return Conflict(span: stmt.span, name:) when clash and (watching or name in watched)
+      return Conflict(span: stmt.span, name:) when clash and !repeated and (watching or name in watched)
       watched = if watching { watched.add(name) } else { watched }
       if role == .TypeImport {
         imports = imports.add(name)
