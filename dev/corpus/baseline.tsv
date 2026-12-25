@@ -8781,6 +8781,7 @@ pass	emit	compiler/unmatchedParameterPositions.ts#unmatchedParameterPositions.ts
 pass	emit	compiler/unmetTypeConstraintInImportCall.ts#file1.ts
 pass	emit	compiler/unmetTypeConstraintInImportCall.ts#file2.ts
 pass	emit	compiler/unqualifiedCallToClassStatic1.ts#unqualifiedCallToClassStatic1.ts
+pass	emit	compiler/unreachableDeclarations.ts#unreachableDeclarations.ts
 pass	emit	compiler/unreachableFlowAfterFinally.ts#unreachableFlowAfterFinally.ts
 pass	emit	compiler/unreachableFlowAfterThrowingForHead1.ts#unreachableFlowAfterThrowingForHead1.ts
 pass	emit	compiler/unreachableFlowAfterThrowingForHead2.ts#unreachableFlowAfterThrowingForHead2.ts
@@ -9427,6 +9428,7 @@ pass	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassSup
 pass	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperProperties.ts#derivedClassSuperProperties.ts
 pass	emit	conformance/classes/constructorDeclarations/superCalls/emitStatementsBeforeSuperCall.ts#emitStatementsBeforeSuperCall.ts
 pass	emit	conformance/classes/constructorDeclarations/superCalls/emitStatementsBeforeSuperCallWithDefineFields.ts#emitStatementsBeforeSuperCallWithDefineFields.ts
+pass	emit	conformance/classes/constructorDeclarations/superCalls/superCallInConstructorWithNoBaseType.ts#superCallInConstructorWithNoBaseType.ts
 pass	emit	conformance/classes/constructorDeclarations/superCalls/superPropertyInConstructorBeforeSuperCall.ts#superPropertyInConstructorBeforeSuperCall.ts
 pass	emit	conformance/classes/indexMemberDeclarations/privateIndexer.ts#privateIndexer.ts
 pass	emit	conformance/classes/indexMemberDeclarations/publicIndexer.ts#publicIndexer.ts
@@ -13444,6 +13446,7 @@ pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPro
 pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName31.ts#parserComputedPropertyName31.ts
 pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName32.ts#parserComputedPropertyName32.ts
 pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName34.ts#parserComputedPropertyName34.ts
+pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName35.ts#parserComputedPropertyName35.ts
 pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName36.ts#parserComputedPropertyName36.ts
 pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName37.ts#parserComputedPropertyName37.ts
 pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName38.ts#parserComputedPropertyName38.ts
@@ -17108,13 +17111,11 @@ rejected	emit	compiler/moduleElementsInWrongContext3.ts#moduleElementsInWrongCon
 rejected	emit	compiler/modulePreserve1.ts#main.ts
 rejected	emit	compiler/systemModule10.ts#systemModule10.ts
 rejected	emit	compiler/systemModule10_ES5.ts#systemModule10_ES5.ts
-rejected	emit	compiler/unreachableDeclarations.ts#unreachableDeclarations.ts
 rejected	emit	compiler/withStatementCommonJsEmit.ts#withStatementCommonJsEmit.cts
 rejected	emit	conformance/async/es5/asyncClass_es5.ts#asyncClass_es5.ts
 rejected	emit	conformance/async/es5/asyncEnum_es5.ts#asyncEnum_es5.ts
 rejected	emit	conformance/async/es6/asyncClass_es6.ts#asyncClass_es6.ts
 rejected	emit	conformance/async/es6/asyncEnum_es6.ts#asyncEnum_es6.ts
-rejected	emit	conformance/classes/constructorDeclarations/superCalls/superCallInConstructorWithNoBaseType.ts#superCallInConstructorWithNoBaseType.ts
 rejected	emit	conformance/classes/members/privateNames/privateNameAndPropertySignature.ts#privateNameAndPropertySignature.ts
 rejected	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-clause-bad-export.ts
 rejected	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-decls-bad-export.ts
@@ -17140,7 +17141,6 @@ rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsCl
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause4.ts#parserErrorRecovery_ExtendsOrImplementsClause4.ts
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause5.ts#parserErrorRecovery_ExtendsOrImplementsClause5.ts
 rejected	emit	conformance/parser/ecmascript5/RegressionTests/parser618973.ts#parser618973.ts
-rejected	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName35.ts#parserComputedPropertyName35.ts
 rejected	emit	conformance/types/typeParameters/typeArgumentLists/instantiationExpressions.ts#instantiationExpressions.ts
 rejected	emit	conformance/types/uniqueSymbol/uniqueSymbolsErrors.ts#uniqueSymbolsErrors.ts
 unsupported	declaration	compiler/ambientConstInitializerNonEnumReference.ts#a.d.ts

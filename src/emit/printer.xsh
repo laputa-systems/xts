@@ -573,6 +573,11 @@ pure method_prefix(function: model.FunctionValue) -> Str {
   (if function.asynchronous { "async " } else { "" }) + (if function.generator { "*" } else { "" })
 }
 
+pure computed_code(key: model.ValueExpression) -> Result[Str, Failure] {
+  let code = expression_code(key)?
+  Ok(if key is .Sequence(_, _) { "(" + code + ")" } else { code })
+}
+
 pure jsx_expression_code(expression: model.ValueExpression?) -> Result[Str, Failure] {
   guard let inner = expression else { return Ok("") }
   let code = expression_code(inner)?
@@ -693,7 +698,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
           yield expression_code(nested)?
         } else {
           var label = element.name
-          if let key = element.computed { label = "[" + expression_code(key)? + "]" }
+          if let key = element.computed { label = "[" + computed_code(key)? + "]" }
           if let .FunctionExpression(function) = nested {
             if function.form == .MethodForm {
               yield method_prefix(function) + label + method_tail(function)?
@@ -747,7 +752,7 @@ pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
     let parts = collect {
       for property in properties {
         var text = property.key
-        if let key = property.computed { text = "[" + expression_code(key)? + "]" }
+        if let key = property.computed { text = "[" + computed_code(key)? + "]" }
         if property.renamed or property.target != .NamePattern(text) { text += ": " + pattern_code(property.target)? }
         if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
         yield text
@@ -825,7 +830,7 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
   if let .WrittenName(text) = element.name {
     label = text
   } else if let .ComputedName(key) = element.name {
-    label = "[" + expression_code(key)? + "]"
+    label = "[" + computed_code(key)? + "]"
   }
   let words = if element.modifiers.is_empty() { "" } else { element.modifiers.join(" ") + " " }
   let prefix = decorator_code(element.decorators)? + words

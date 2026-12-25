@@ -411,7 +411,8 @@ pure suite(source: model.Suite, scope: Scope) -> model.Suite {
 }
 
 pure block(statements: List[model.FunctionStatement], scope: Scope, binding: model.VariableKind = .Let) -> List[model.FunctionStatement] {
-  return statements when idle(scope)
+  let has_namespace = [item for item in statements if item is .NamespaceDeclaration(_, _, _)] != []
+  return statements when idle(scope) and !has_namespace
   let bound = collect {
     for item in statements {
       yield @model.lexical_names(item)
@@ -426,7 +427,8 @@ pure block(statements: List[model.FunctionStatement], scope: Scope, binding: mod
     inner = made.scope
     before = made.before
   }
-  return statements when idle(inner)
+  return statements when idle(inner) and !has_namespace
+  var taken: List[Str] = bound
   var seen = []
   var lowered: List[model.FunctionStatement] = []
   for position in range(statements.len()) {
@@ -447,6 +449,18 @@ pure block(statements: List[model.FunctionStatement], scope: Scope, binding: mod
       } else {
         lowered += [item]
       }
+    } else if let .NamespaceDeclaration(name, members, names) = item {
+      guard model.instantiated(item) else {
+        lowered += [.Erased([], .Named)]
+        continue
+      }
+      if name not in seen {
+        lowered += [binding_of(binding, name)]
+        seen += [name]
+      }
+      guard let result = namespace_call(name, members, names, "", inner, [members, members], "", taken, true) else { return statements }
+      taken = result.taken
+      lowered += result.statements
     } else {
       lowered += [statement(item, inner)]
     }
@@ -930,7 +944,7 @@ export pure lower(statements: List[model.Statement], text: Str, bindings: Bindin
   let local = module_scope(statements)
   let peers = local + outside
   var scope = imported
-  scope.enums = "enum" in text
+  scope.enums = "enum" in text or "namespace" in text
   scope.toplevel = true
   for stmt in statements {
     if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport {

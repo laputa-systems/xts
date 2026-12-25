@@ -5725,8 +5725,10 @@ pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> Misplaced? {
     return Misplaced(postpone(entry, state.start, entry.previous_end, "TS1234", "An ambient module declaration is only allowed at the top level in a file."), [])
   }
   if namespace_ahead(item) {
-    let entry = if ambient { ambient_declaration(item, depth + 1).cursor } else { namespace_declaration(space_name(item), depth + 1).cursor }
-    return Misplaced(postpone(entry, state.start, entry.previous_end, "TS1235", "A namespace declaration is only allowed at the top level of a namespace or module."), [])
+    let parsed = if ambient { ambient_declaration(item, depth + 1) } else { namespace_declaration(space_name(item), depth + 1) }
+    let entry = parsed.cursor
+    let kept = if ambient { [] } else { parsed.statements }
+    return Misplaced(postpone(entry, state.start, entry.previous_end, "TS1235", "A namespace declaration is only allowed at the top level of a namespace or module."), kept)
   }
   return misplaced_declaration(next, depth) when ambient and next.text == "import"
   return null when item.start == state.start
@@ -6090,6 +6092,13 @@ pure private_scope(state: scanner.Cursor, members: List[PrivateMember]) -> scann
 }
 
 pure property_index(statements: List[model.FunctionStatement], derived: Bool) -> Int {
+  if !derived {
+    for index in range(statements.len()) {
+      if let .Evaluate(value) = statements[index] {
+        if let .Apply(callee, _) = value { return index + 1 when callee == .ReadName("super") }
+      }
+    }
+  }
   var index = 0
   for statement in statements {
     if let .Evaluate(value) = statement {
