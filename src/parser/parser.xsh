@@ -5907,7 +5907,8 @@ pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> Misplaced? {
   }
   if state.block_depth > 0 and state.text == "declare" and next.kind == .Word and !next.newline and next.text == "export" {
     let marked = scanner.scan(postpone(state, state.start, state.end, "TS1184", "Modifiers cannot appear here."))
-    return misplaced_declaration(marked, depth)
+    if let inner = misplaced_declaration(marked, depth) { return Misplaced(inner.cursor, []) }
+    return null
   }
   if state.text == "export" and clause_ahead(state, next, true) {
     return misplaced_export_clause(state, next, depth)
@@ -8045,9 +8046,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       }
       var exporting = s.text == "export"
       var export_modifier = false
+      var extra_exports = 0
       var phase = ""
       if exporting { s = expect(s, "export") }
       if exporting and s.kind == .Word and s.text == "export" and scanner.scan(s).text != "=" {
+        extra_exports += 1
         s = scanner.scan(postpone(s, s.start, s.end, "TS1030", "'export' modifier already seen."))
       }
       if exporting and s.kind == .Word and s.text in ["public", "private", "protected", "static"] {
@@ -8057,8 +8060,16 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             let parsed = module_statement(s)
             s = parsed.cursor
             break unless s.diagnostics.is_empty()
-            statements += parsed.statements
-            for item in parsed.statements { s = remember_values(s, item) }
+            let raised = collect {
+              for item in parsed.statements {
+                var copy = item
+                if let .ModuleStatement(_, inner) = item.kind { copy.kind = .ModuleStatement(true, inner) }
+                copy.span = model.Span(start:, end: s.previous_end)
+                yield copy
+              }
+            }
+            statements += raised
+            for item in raised { s = remember_values(s, item) }
             continue
           }
         }
@@ -8089,6 +8100,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           let parsed = module_statement(s)
           s = parsed.cursor
           break unless s.diagnostics.is_empty()
+          if import_equals_ahead(target) {
+            statements += [model.Statement(kind: .ModuleStatement(true, .Erased([], .Named)), span: model.Span(start: keyword.start, end: s.previous_end), name: "", annotation: "", value: "", specifier: "")]
+            continue
+          }
           statements += parsed.statements
           for item in parsed.statements { s = remember_values(s, item) }
           continue
@@ -8756,14 +8771,14 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       if ! implicit { s = expect(s, terminator) }
       break unless s.diagnostics.is_empty()
       if bindings.is_empty() {
-        let made = prefixed(pending, model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:, phase:, exported: export_modifier))
+        let made = prefixed(pending, model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:, phase:, exported: export_modifier, extra_exports:))
         pending = ""
         statements += [made]
         s = remember_values(s, made)
       } else {
         for binding in bindings {
           let name_span: model.Span? = if binding.kind == .DefaultImport { binding.named } else { binding.member }
-          let made = model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:, single_quoted:, trailing:, phase:, name_span:, exported: export_modifier)
+          let made = model.Statement(kind: binding.kind, span:, name: binding.name, annotation:, value: binding.original, specifier:, attributes:, single_quoted:, trailing:, phase:, name_span:, exported: export_modifier, extra_exports:)
           statements += [made]
           s = remember_values(s, made)
         }

@@ -1545,6 +1545,11 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
         code = code.byte_slice(7, code.byte_len() - 7)
       }
     }
+    var repeated = stmt.extra_exports
+    while repeated > 0 {
+      code = "export " + code
+      repeated -= 1
+    }
     guard let point = locations.locate(file.source.text, stmt.span, previous) else { return Err(InvalidSpan) }
     if file.source.name.ends_with(".tsx") { code = tsx_breaks(code) }
     lines += [code]
