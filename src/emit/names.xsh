@@ -120,12 +120,13 @@ export pure pattern_references(pattern: model.Pattern) -> List[Str] {
         if let fallback = property.fallback { yield @expression_names(fallback) }
       }
       if let tail = rest { yield @pattern_references(tail) }
-    } else if let .ArrayPattern(elements, rest, _) = pattern {
+    } else if let .ArrayPattern(elements, rest, assigned, _) = pattern {
       for element in elements {
         if let target = element.target { yield @pattern_references(target) }
         if let fallback = element.fallback { yield @expression_names(fallback) }
       }
       if let tail = rest { yield @pattern_references(tail) }
+      if let fallback = assigned { yield @expression_names(fallback) }
     }
   }
 }

@@ -2349,6 +2349,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
   if state.text == "[" {
     s = expect(s, "[")
     var rest: model.Pattern? = null
+    var rest_fallback: model.ValueExpression? = null
     let elements = collect {
       while s.diagnostics.is_empty() and s.text != "]" {
         if s.text == "," {
@@ -2364,6 +2365,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           if s.text == "=" {
             let eq = s
             let initial = expression(scanner.scan(eq), depth: depth + 1)
+            rest_fallback = initial.value
             s = postpone(initial.cursor, eq.start, eq.end, "TS1186", "A rest element cannot have an initializer.")
           }
           if s.text == "," {
@@ -2387,7 +2389,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         s = expect(s, ",")
       }
     }
-    return ParsedPattern(expect(s, "]"), .ArrayPattern(elements, rest, trailing_comma(s)))
+    return ParsedPattern(expect(s, "]"), .ArrayPattern(elements, rest, rest_fallback, trailing_comma(s)))
   }
   ParsedPattern(binding_name(state), .NamePattern(state.text))
 }
@@ -6354,7 +6356,7 @@ pure generated_class_name(state: scanner.Cursor, name: Str, declaration: model.C
   while f"default_{number}" in s.source.text or f"default_{number}" in s.default_classes { number += 1 }
   let generated = f"default_{number}"
   s.default_classes += [generated]
-  NamedClass(name: generated, cursor: s)
+  NamedClass(generated, s)
 }
 
 pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, default_export: Bool, depth: Int, abstract = false, ambient = false) -> ParsedClass {

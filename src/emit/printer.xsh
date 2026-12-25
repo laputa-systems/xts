@@ -763,7 +763,7 @@ pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
     return Ok("{}") when parts.is_empty()
     return Ok("{ " + parts.join(", ") + (if trailing { "," } else { "" }) + " }")
   }
-  if let .ArrayPattern(elements, rest, trailing) = pattern {
+  if let .ArrayPattern(elements, rest, assigned, trailing) = pattern {
     let parts = collect {
       for element in elements {
         var text = ""
@@ -771,7 +771,11 @@ pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
         if let fallback = element.fallback { text += " = " + expression_code(fallback)? }
         yield text
       }
-      if let tail = rest { yield "..." + pattern_code(tail)? }
+      if let tail = rest {
+        var text = "..." + pattern_code(tail)?
+        if let fallback = assigned { text += " = " + expression_code(fallback)? }
+        yield text
+      }
     }
     return Ok("[" + parts.join(", ") + (if trailing { "," } else { "" }) + "]")
   }
