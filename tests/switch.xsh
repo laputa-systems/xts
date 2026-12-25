@@ -117,24 +117,19 @@ assert duplicate_then_syntax.category != .Semantic
 
 ## The case block is one lexical scope and var declarations hoist through it, as in a function body.
 for source in [
-  "switch (a) { case 1: let x = 1; case 2: let x = 2 }",
-  "switch (a) { case 1: let x = 1; case 2: var x = 2 }",
-  "switch (a) { case 1: function g() {} case 2: function g() {} }",
-  "switch (a) { case 1: let g = 1; case 2: function g() {} }",
-  "let q = 1; { var q = 2 }",
-  "{ var q = 2 } let q = 1",
-  "switch (a) { case 1: var y = 1 } let y = 2",
-] {
-  let failure = first_error(shell(source))
-  assert failure.category == .Unsupported and failure.message.starts_with("Unsupported syntax: redeclaration of"), source
-}
-for source in [
   "{ let q = 1 } { let q = 2 }",
   "{ let q = 1 } let q = 2",
   "let q = 1; { let q = 2 }",
   "switch (a) { case 1: { let x = 1 } case 2: { let x = 2 } }",
   "switch (a) { case 1: let x = 1 } switch (b) { case 1: let x = 2 }",
   "var q = 1; { var q = 2 }",
+  "switch (a) { case 1: let x = 1; case 2: var x = 2 }",
+  "let q = 1; { var q = 2 }",
+  "switch (a) { case 1: let x = 1; case 2: let x = 2 }",
+  "switch (a) { case 1: function g() {} case 2: function g() {} }",
+  "switch (a) { case 1: let g = 1; case 2: function g() {} }",
+  "{ var q = 2 } let q = 1",
+  "switch (a) { case 1: var y = 1 } let y = 2",
 ] {
   assert first_error(shell(source)).code == "none", source
 }

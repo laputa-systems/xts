@@ -4,6 +4,7 @@ use src.parser.parser
 use src.project.program
 
 const broken_async_arrow = "const f = async\n<T>(x: T) => x;\nexport {};\n"
+const unclosed_arrow = "const f = <T>(x: T) => {;\nexport {};\n"
 
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "arrows.ts", text:))
@@ -211,7 +212,6 @@ for row in [
 ## Forms the grammar accepts or rejects but this slice cannot decide stay Unsupported.
 for source in [
   "const f = <T>(x: T)\n=> x;\nexport {};\n",
-  "const f = <T>(x: T, x: T) => x;\nexport {};\n",
   "const f = <T>(x: T);\nexport {};\n",
   "const f = <T>(x: T) + 1;\nexport {};\n",
   "const f = <T extends>(x: T) => x;\nexport {};\n",
@@ -220,7 +220,6 @@ for source in [
   "const f = <in T>(x: T) => x;\nexport {};\n",
   "const f = <const>(x: T) => x;\nexport {};\n",
   "const f = <const const T>(x: T) => x;\nexport {};\n",
-  "const f = <T>(x: T) => {;\nexport {};\n",
   "const f = <T>(x: T): => x;\nexport {};\n",
   "const f = <T>(x: T => x;\nexport {};\n",
   "const f = a || <T>(x: T) => x;\nexport {};\n",
@@ -238,6 +237,8 @@ for source in [
 }
 assert parse(broken_async_arrow).statements.is_empty()
 assert first_error(broken_async_arrow).code == "TS1005" and first_error(broken_async_arrow).span == model.Span(start: 21, end: 22)
+assert first_error(unclosed_arrow).code == "TS1005" and first_error(unclosed_arrow).message == "'}' expected."
+assert first_error(unclosed_arrow).span == model.Span(start: 37, end: 37)
 assert emitted(broken_async_arrow) == "emit error"
 
 ## Checking, linking and bundling decide none of them: each reports Unsupported for a module that declares one.

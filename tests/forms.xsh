@@ -7,6 +7,10 @@ pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text:))
 }
 
+pure parse_tsx(text: Str) -> model.Parsed {
+  parser.parse(model.Source(id: model.FileId(0), name: "forms.tsx", text:))
+}
+
 ## Each source is a module, and its output has the tokens tsc prints.
 type Form = {source: Str, code: Str}
 for row in [
@@ -356,6 +360,7 @@ for row in [
   Rejection(source: "({ a = 1 });\nexport {};\n", code: "TS1312", start: 5),
   Rejection(source: "f({ a = 1 });\nexport {};\n", code: "TS1312", start: 6),
   Rejection(source: "enum E { A = \"a\", B }\nexport {};\n", code: "TS1061", start: 18),
+  Rejection(source: "enum A { X = \"\".length, Y = X, Z }\nexport {};\n", code: "TS1061", start: 31),
   Rejection(source: "enum E { 1 = 2 }\nexport {};\n", code: "TS2452", start: 9),
   Rejection(source: "using q1;\nexport {};\n", code: "TS1155", start: 6),
   Rejection(source: "await using q1;\nexport {};\n", code: "TS1155", start: 12),
@@ -372,6 +377,20 @@ for row in [
   Rejection(source: "class A { [super.x]() {} }\nexport {};\n", code: "TS2466", start: 11),
   Rejection(source: "var o = { [super.x]: 1 };\nexport {};\n", code: "TS2466", start: 11),
   Rejection(source: "class B {}\nclass A extends B { constructor() { super(); () => { var obj = { [super()]() {} }; } } }\nexport {};\n", code: "TS2466", start: 77),
+  Rejection(source: "export as namespace R;\nexport {};\n", code: "TS1315", start: 0),
+  Rejection(source: "export as namespace R;\n", code: "TS1314", start: 0),
+  Rejection(source: "export as namespace default;\n", code: "TS1359", start: 20),
+  Rejection(source: "export as namespace \"R\";\n", code: "TS1003", start: 20),
+  Rejection(source: "export as namespace;\n", code: "TS1003", start: 19),
+  Rejection(source: "export as namespace R export {};\n", code: "TS1005", start: 22),
+  Rejection(source: "namespace N { export as namespace R; }\n", code: "TS1316", start: 14),
+  Rejection(source: "declare export as namespace R;\nexport {};\n", code: "TS1184", start: 0),
+  Rejection(source: "@dec export as namespace R;\n", code: "TS1184", start: 0),
+  Rejection(source: "export as namespace await;\nexport {};\n", code: "TS1315", start: 0),
+  Rejection(source: "export as namespace let;\nexport {};\n", code: "TS1315", start: 0),
+  Rejection(source: "if (a) type T = number;\nexport {};\n", code: "TS1156", start: 12),
+  Rejection(source: "if (a) interface I { }\nexport {};\n", code: "TS1156", start: 17),
+  Rejection(source: "if (a) using u = null;\nexport {};\n", code: "TS1156", start: 7),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -421,7 +440,7 @@ for source in [
   "export { a as \"default\" };\nexport {};\n",
   "export { \"a\" as z } from \"q\";\nexport {};\n",
   "type T6 = -a;\nexport {};\n",
-  "import * as ns from './a';\nexport import A = ns.A;\nexport {};\n",
+  "import type * as a from './a.ts';\nimport A = a.A;\n",
 ] {
   let parsed = parse(source)
   if parsed.diagnostics.is_empty() {
@@ -473,6 +492,11 @@ for row in [
   Form(source: "namespace N { export const x = 1; }\nimport y = N.x;\nexport {};", code: "var N;\n(function(N) { N.x = 1; })(N || (N = {}));\nexport {};"),
   Form(source: "namespace N { export const x = 1; }\nexport import y = N.x;", code: "var N;\n(function(N) { N.x = 1; })(N || (N = {}));\nexport var y = N.x;"),
   Form(source: "namespace N { export type T = 1; }\nimport t = N.T;\nlet v: t;\nexport {};", code: "let v;\nexport {};"),
+  Form(source: "import * as ns from './a.ts';\nexport import A = ns.A;\nexport {};\n", code: "import * as ns from './a.ts';\nexport var A = ns.A;"),
+  Form(source: "import * as ns from './a.ts';\nimport A = ns.A;\nexport {};\n", code: "export {};"),
+  Form(source: "import * as ns from './a.ts';\nimport A = ns.A;\nf(A);\n", code: "import * as ns from './a.ts';\nvar A = ns.A;\nf(A);"),
+  Form(source: "namespace ns { export type T = 1; }\nexport import X = ns.T;\n", code: "export {};"),
+  Form(source: "namespace ns { export const v = 1; }\nexport import X = ns.v;\n", code: "var ns;\n(function(ns) { ns.v = 1; })(ns || (ns = {}));\nexport var X = ns.v;"),
   Form(source: "import type fs = require(\"node:fs\");\nexport {};", code: "export {};"),
   Form(source: "import T = S.T;\n", code: "\"use strict\";\nvar T = S.T;"),
   Form(source: "export import T = S.T;\nvar y: T;\n", code: "export var T = S.T;\nvar y;"),
@@ -488,7 +512,13 @@ for row in [
   Form(source: "enum E { A = `t` }\nexport {};\n", code: "var E;\n(function(E) { E[\"A\"] = \"t\"; })(E || (E = {}));\nexport {};"),
   Form(source: "const enum E { A } f(E.A);\nexport {};\n", code: "f(0);\nexport {};"),
   Form(source: "export const enum E { A }\nexport {};\n", code: "export {};"),
+  Form(source: "function foo(a?: string, b?: number, ...b: number[]) {}\nexport {};\n", code: "function foo(a, b, ...b) { }\nexport {};"),
+  Form(source: "function f([a, a]) { }\nexport {};\n", code: "function f([a, a]) { }\nexport {};"),
   Form(source: "enum E { A = b }\nexport {};\n", code: "var E;\n(function(E) { E[E[\"A\"] = b] = \"A\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = B, B = 1 }\nexport {};\n", code: "var E;\n(function(E) { E[E[\"A\"] = 0] = \"A\"; E[E[\"B\"] = 1] = \"B\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = B }\nenum E { B = 1 }\nexport {};\n", code: "var E;\n(function(E) { E[E[\"A\"] = 0] = \"A\"; })(E || (E = {}));\n(function(E) { E[E[\"B\"] = 1] = \"B\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = x }\nconst x = 2;\nexport {};\n", code: "var E;\n(function(E) { E[E[\"A\"] = x] = \"A\"; })(E || (E = {}));\nconst x = 2;\nexport {};"),
+  Form(source: "namespace N { enum E { A = F.B } enum F { B = 2 } }\nexport {};\n", code: "var N;\n(function(N) { let E; (function(E) { E[E[\"A\"] = 0] = \"A\"; })(E || (E = {})); let F; (function(F) { F[F[\"B\"] = 2] = \"B\"; })(F || (F = {})); })(N || (N = {}));\nexport {};"),
   Form(source: "declare const enum CE { A }\nexport {};\n", code: "export {};"),
   Form(source: "export interface A { ['a']: number }", code: "export {};"),
   Form(source: "export type T = { -readonly [K in keyof B]: B[K] };", code: "export {};"),
@@ -631,6 +661,12 @@ for row in [
   Form(source: "const enum D { d = 10, e = 1 + f(), g = 2 }\nexport {};\n", code: "export {};"),
   Form(source: "const v: Color = Color.Green;\nconst v2: ConstColor = ConstColor.Green;\nenum Color { Red, Green, Blue }\nconst enum ConstColor { Red, Green, Blue }\nexport {};\n", code: "const v = Color.Green;\nconst v2 = 1;\nvar Color;\n(function(Color) { Color[Color[\"Red\"] = 0] = \"Red\"; Color[Color[\"Green\"] = 1] = \"Green\"; Color[Color[\"Blue\"] = 2] = \"Blue\"; })(Color || (Color = {}));\nexport {};"),
   Form(source: "const enum S { Type = \"Type\" }\nconst v = S.Type;\nexport {};\n", code: "const v = \"Type\";\nexport {};"),
+  Form(source: "enum A { X = \"\".length, Y = X }\nexport {};\n", code: "var A;\n(function(A) { A[A[\"X\"] = \"\".length] = \"X\"; A[A[\"Y\"] = A.X] = \"Y\"; })(A || (A = {}));\nexport {};"),
+  Form(source: "const enum En { A, B, C, D }\nfunction f(a: En) { return a === En[\"\\u{44}\"]; }\nexport {};\n", code: "function f(a) { return a === 3; }\nexport {};"),
+  Form(source: "const enum E { A }\nvar x = E[\"B\"];\nexport {};\n", code: "var x = E[\"B\"];\nexport {};"),
+  Form(source: "const enum G { A = 1 }\nvar z = G;\nexport {};\n", code: "var z = G;\nexport {};"),
+  Form(source: "function f(): number { return 2; }\nconst foo = f();\nconst enum E { A = foo, B }\nexport const x = E.B;\n", code: "function f() { return 2; }\nconst foo = f();\nexport const x = E.B;"),
+  Form(source: "function f(): number { return 2; }\nconst enum E { A = f(), B = 3 }\nexport const x = E.A;\nexport const y = E.B;\n", code: "function f() { return 2; }\nexport const x = E.A;\nexport const y = 3;"),
   Form(source: "namespace x {}\nnamespace d { export import a = x.A; }\nexport {};\n", code: "var d;\n(function(d) { d.a = x.A; })(d || (d = {}));\nexport {};"),
   Form(source: "declare namespace c { export const enum A { B } }\nnamespace d { export import B = c.A; }\nexport {};\n", code: "var d;\n(function(d) { })(d || (d = {}));\nexport {};"),
 ] {
@@ -828,6 +864,25 @@ for row in [
   Refusal(source: "const f = <yield>(x: yield) => x;\nexport {};\n", code: "TS1214", start: 11),
   Refusal(source: "import a, from './x';", code: "TS1005", start: 10),
   Refusal(source: "import a, b from './x';", code: "TS1005", start: 10),
+  Refusal(source: "import * n from './x';", code: "TS1005", start: 9),
+  Refusal(source: "import { a b } from './x';", code: "TS1005", start: 11),
+  Refusal(source: "export { a b };", code: "TS1005", start: 11),
+  Refusal(source: "import n = 5;\nexport {};\n", code: "TS1003", start: 11),
+  Refusal(source: "B.\nnamespace B {}\n", code: "TS1003", start: 2),
+  Refusal(source: "export { 1 };", code: "TS1003", start: 9),
+  Refusal(source: "export { a as };", code: "TS1003", start: 14),
+  Refusal(source: "export { 0n as foo };", code: "TS1003", start: 9),
+  Refusal(source: "export { foo as 0n };", code: "TS1003", start: 16),
+  Refusal(source: "import { 0n as foo } from './x';", code: "TS1003", start: 9),
+  Refusal(source: "import { * } from './x';", code: "TS1003", start: 9),
+  Refusal(source: "import a = b.", code: "TS1003", start: 13),
+  Refusal(source: "let a = (<unknown function foo() {});\nexport {};\n", code: "TS1005", start: 18),
+  Refusal(source: "if(<numOrStr is string>(x)) {}\nexport {};\n", code: "TS1005", start: 13),
+  Refusal(source: "export type X = typeof import.defer(\"./a\").Foo;\n", code: "TS1005", start: 29),
+  Refusal(source: "1\\u005F01234\nexport {};\n", code: "TS1005", start: 1),
+  Refusal(source: "var v = { *() { } }\nexport {};\n", code: "TS1003", start: 11),
+  Refusal(source: "var v = { * }\nexport {};\n", code: "TS1003", start: 12),
+  Refusal(source: "import { foo as 0n } from './x';\n", code: "TS1003", start: 16),
   Refusal(source: "export default class A { } export default class B { }", code: "TS2528", start: 21),
   Refusal(source: "export function f() { let implements = 1; }", code: "TS1214", start: 26),
   Refusal(source: "export function f() { let interface = 1; }", code: "TS1214", start: 26),
@@ -1026,10 +1081,72 @@ for row in [
   Refusal(source: "var v = [a;\nexport {};\n", code: "TS1005", start: 10),
   Refusal(source: "var v = [1, 2, 3\n4, 5, 6, 7];\nexport {};\n", code: "TS1005", start: 17),
   Refusal(source: "function boo {}\nexport {};\n", code: "TS1005", start: 13),
+  Refusal(source: "({x(A.#}=\nexport {};\n", code: "TS1005", start: 5),
+  Refusal(source: "function identity<T>(arg: T: T {\n}\nexport {};\n", code: "TS1005", start: 27),
+  Refusal(source: "export async function arrayFromAsync<T>(asyncIterable!: AsyncIterable<T>): Promise<T[]> {\n  return [];\n}\nexport {};\n", code: "TS1005", start: 53),
+  Refusal(source: "class C { constructor(public @dec p: number) {} }\nexport {};\n", code: "TS1005", start: 29),
+  Refusal(source: "function f(a {\n}\nexport {};\n", code: "TS1005", start: 13),
+  Refusal(source: "function f(a, {\n}\n", code: "TS1005", start: 18),
+  Refusal(source: "class C { constructor(...public rest: string[]) {} }\nexport {};\n", code: "TS1005", start: 32),
+  Refusal(source: "var { while } = { while: 1 };\nexport {};\n", code: "TS1005", start: 12),
+  Refusal(source: "function a({while}) { }\nexport {};\n", code: "TS1005", start: 17),
+  Refusal(source: "export default function getThing( { return 'thing'; }\n", code: "TS1005", start: 43),
+  Refusal(source: "export function getHtml({\n    return  \" string\"\n}\n", code: "TS1005", start: 38),
+  Refusal(source: "var v = { a; }\nexport {};\n", code: "TS1005", start: 11),
+  Refusal(source: "var v = { a b }\nexport {};\n", code: "TS1005", start: 12),
+  Refusal(source: "var v = { a.b }\nexport {};\n", code: "TS1005", start: 11),
+  Refusal(source: "var v = { a + }\nexport {};\n", code: "TS1005", start: 12),
+  Refusal(source: "var v = { a satisfies x }\nexport {};\n", code: "TS1005", start: 12),
+  Refusal(source: "var v = { a\nexport {};\n", code: "TS1005", start: 12),
+  Refusal(source: "class void {}\nexport {};\n", code: "TS1005", start: 6),
+  Refusal(source: "class function {}\nexport {};\n", code: "TS1005", start: 6),
+  Refusal(source: "export default class void {}\nexport {};\n", code: "TS1005", start: 21),
+  Refusal(source: "let x = class void {};\nexport {};\n", code: "TS1005", start: 14),
+  Refusal(source: "if (true) {", code: "TS1005", start: 11),
+  Refusal(source: "const f = <T>(x: T) => {;\nexport {};\n", code: "TS1005", start: 37),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
   assert parsed.diagnostics[0].code == row.code and parsed.diagnostics[0].span.start == row.start, row.source
+}
+
+## A global namespace export parses in a declaration file and erases from emit.
+for row in [
+  Form(source: "export as namespace R;\n", code: ""),
+  Form(source: "export as namespace R;\nexport {};\n", code: ""),
+] {
+  let declared = parser.parse(model.Source(id: model.FileId(0), name: "forms.d.ts", text: row.source))
+  assert declared.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(declared, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Type aliases parse in `.tsx` and erase like in `.ts`; JSX stays preserve-mode.
+for row in [
+  Form(source: "type T = number;\nexport {};\n", code: "export {};"),
+  Form(source: "export type U = string;\nexport {};\n", code: "export {};"),
+] {
+  let parsed = parse_tsx(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Declaration files with CommonJS export or require assignments parse in `.d.cts`.
+for row in [
+  "declare function foo(): void;\nexport = foo;\n",
+  "import foo = require(\"./other.cjs\");\nexport = foo;\n",
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.d.cts", text: row))
+  assert parsed.diagnostics.is_empty(), row
+}
+
+## Ambient declaration files accept the export-default forms tsc allows.
+for row in [
+  "export default class X { private x: number; }\n",
+  "export default function styled(tag: string): (o: object) => any;\n",
+  "export default 2 + 2;\n",
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.d.ts", text: row))
+  assert parsed.diagnostics.is_empty(), row
 }
 
 print "form tests passed"

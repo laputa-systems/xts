@@ -45,6 +45,7 @@ for row in [
   Row(source: "const x = 1;\nexport {};", code: "const x = 1;\nexport {};"),
   Row(source: "type T = 1;\nexport {};", code: "export {};"),
   Row(source: "var a = 1;\nvar a = 2;\nexport { a };", code: "var a = 1;\nvar a = 2;\nexport { a };"),
+  Row(source: "var a = [1];\nexport const a = 1;", code: "var a = [1];\nexport const a = 1;"),
   Row(source: "throw new Error('x');\nexport {};", code: "throw new Error('x');\nexport {};"),
   Row(source: "declare const o: any;\nif (o) { o.f(); }\nfor (const k of o) { k(); }\nexport {};", code: "if (o) { o.f(); }\nfor (const k of o) { k(); }\nexport {};"),
   Row(source: "declare function f(): void;\ndeclare const o: any;\nf();\no.b = 1;\nvoid f();\n'use strict';\no.c++;\nexport {};", code: "f();\no.b = 1;\nvoid f();\n'use strict';\no.c++;\nexport {};"),
@@ -158,7 +159,6 @@ for source in [
   "export const a = 1\n[1].forEach(f)",
   "export let n = 1\n[n].forEach(f)",
   "let a = [1];\nexport const a = 1;",
-  "var a = [1];\nexport const a = 1;",
   "export const a = 1;\nlet a = [1];",
   "export const a = 1;\nfunction a() {}",
   "function f() {}\nexport const f = 1;",
@@ -206,6 +206,13 @@ for row in [
   Rejection(source: "export const a = 1;\nreturn;", code: "TS1108", column: 21),
   Rejection(source: "export {};\nif (x) { return 1; }", code: "TS1108", column: 21),
   Rejection(source: "export default const a = 1;", code: "TS1109", column: 16),
+  Rejection(source: "function f( {}", code: "TS1005", column: 15),
+  Rejection(source: "if (1) {", code: "TS1005", column: 9),
+  Rejection(source: "import * ns from './x';", code: "TS1005", column: 10),
+  Rejection(source: "import { a b } from './x';", code: "TS1005", column: 12),
+  Rejection(source: "export { a b };", code: "TS1005", column: 12),
+  Rejection(source: "export { 1 };", code: "TS1003", column: 10),
+  Rejection(source: "export { a as };", code: "TS1003", column: 15),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -214,10 +221,10 @@ for source in ["const = 1;", "let eval = 1;", "function arguments() {}"] {
   assert !parse(source).diagnostics.is_empty() and parse(source).statements.is_empty(), source
 }
 for source in [
-  "function f( {}", "export default;", "import * ns from './x';", "import * as from './x';",
-  "const a = ;", "foo(;", "'use strict' 1", "export { a b };", "export { 1 };", "export { a as };",
+  "export default;", "import * as from './x';",
+  "const a = ;", "foo(;", "'use strict' 1",
   "import {a}, b from './x';",
-  "if (1) {", "a = 1 +;",
+  "a = 1 +;",
 ] {
   let failure = first_error(source)
   assert failure.category == .Unsupported, source

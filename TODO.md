@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 26
+Next: 27
 
 ### XTS-7 · P3 · An exported function whose body starts with an assignment is rejected unless it is a setter
 
@@ -136,3 +136,12 @@ Next: 26
 - **Recommendation:** Carry the raw spelling of an escaped identifier name through the model and print it verbatim; add TS1451 for a private name in expression position; then delete the `escaped_keywords` flag, the printer refusal and its scanner setter together.
 - **Fix with:** none
 - **Effort:** M
+
+### XTS-26 · P3 · TS1192 (no default export) needs a check-only diagnostic channel
+
+- **Area:** Project exports, corpus harness
+- **Where:** dev/corpus/candidate.xsh, dev/corpus/judge.mjs, src/project/exports.xsh; probes under `.work/tmp/scout-ts1192/`
+- **Problem:** 13 grammar units report TS1192 (`Module '...' has no default export.`) at the default binding name and pass emit today, so grammar shows `TS1192 | accepted`. The candidate runner reports only `parser.parse` diagnostics; there is no check-only diagnostic field in `Row` or `judge.mjs`, and a parser heuristic would preempt emit and lose those 13 emit passes. `src/project/exports.xsh` already resolves default meanings (`export default`, re-exports, `export *` exclusion) but exposes no diagnostics, maps `.ExportEquals` to `Unknown`, returns `Absent` on a depth cap, and has no local span for `.DefaultImport`. Declaration files allow synthetic defaults except on ESNext targets (`.d.mts` or `type: module` package), `export *` never provides a default, `export =` is not a real default, and package `type` metadata is absent from `exports.Project`. Ranked slices in the scout notes: slice 1 (project default check + local default-binding span + check-only channel in `candidate.xsh`/`judge.mjs`) recovers 11 of 13; slice 2 (package/format and `ExportEquals` synthetic-default rules) reaches 13 of 13; product `program.Check` stays blocked on declaration resolution and default-import graph edges.
+- **Recommendation:** Add a check-only diagnostic channel separate from no-check emit (a second field in `Row` and `judge.mjs`), then report TS1192 at the default binding name when the resolved module has no default meaning. Do it after the checker binder exists so the default-binding span comes from the model rather than source scanning.
+- **Fix with:** none
+- **Effort:** L

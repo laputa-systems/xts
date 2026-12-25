@@ -148,6 +148,8 @@ for row in [
   Rejection(source: "const o = { [...a]: 1 };\nexport {};\n", code: "TS1109", column: 14),
   Rejection(source: "const o = { class };\nexport {};\n", code: "TS1005", column: 19),
   Rejection(source: "const o = { default };\nexport {};\n", code: "TS1005", column: 21),
+  Rejection(source: "const o = { async\n'a'() {} };\nexport {};\n", code: "TS1005", column: 19),
+  Rejection(source: "const o = { async\n[a]() {} };\nexport {};\n", code: "TS1005", column: 19),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -161,8 +163,6 @@ for source in [
   "const o = { [a]: };\nexport {};\n",
   "const o = { []: 1 };\nexport {};\n",
   "const o = { '__\\u0070roto__': 1, __proto__: 2 };\nexport {};\n",
-  "const o = { async\n'a'() {} };\nexport {};\n",
-  "const o = { async\n[a]() {} };\nexport {};\n",
   "const o = { 0x10: 1, 1e3: 2, 1.5: 3, .5: 4 };\nexport {};\n",
   "const o = { a ? 1 : 2 };\nexport {};\n",
   "const o = { 9007199254740993: x, 9007199254740992: y };\nexport {};\n",

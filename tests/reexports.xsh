@@ -172,14 +172,14 @@ for files in unresolved {
   assert result.artifacts.is_empty() and result.diagnostics[0].category == .Unsupported, files["main.ts"]
 }
 
-pure whole_project(files: Map[Str]) -> exports.Project {
+pure whole_project(files: Map[Str], esm_packages: List[Str] = []) -> exports.Project {
   var sources: Map[model.Parsed] = {}
   var at = 0
   for name in files.keys() |> sort {
     sources[name] = parser.parse(model.Source(id: model.FileId(index: at), name:, text: files[name]))
     at += 1
   }
-  exports.Project(sources:, whole: true)
+  exports.Project(sources:, whole: true, esm_packages:)
 }
 
 pure whole_emit(files: Map[Str]) -> Str {
@@ -211,6 +211,77 @@ for row in [
 ] {
   let printed = whole_emit(row.files)
   assert printed == row.code, row.files["main.ts"]
+}
+
+## An entity import alias is elided when its target is proved type-only across modules and kept when it names a value, as tsc decides from the module exports.
+for row in [
+  Whole({"main.ts": "import * as ns from \"./a.ts\";\nexport import A = ns.A;", "a.ts": "export interface A {}"}, "export {};"),
+  Whole({"main.ts": "import * as ns from \"./a.ts\";\nexport import A = ns.A;", "a.ts": "export class A {}"}, "import * as ns from \"./a.ts\";\nexport var A = ns.A;"),
+  Whole({"main.ts": "import { Enum } from \"./enum.ts\";\nimport EnumA = Enum.A;\nexport type EnumA = string;", "enum.ts": "export enum Enum { A, B }"}, "export {};"),
+  Whole({"main.ts": "import { JSXInternal } from \"./jsx.ts\";\nexport import JSX = JSXInternal;\nexport const k = 1;", "jsx.ts": "export namespace JSXInternal { export type A = string; }"}, "export const k = 1;"),
+  Whole({"main.ts": "import { ns } from \"./a.ts\";\nimport A = ns.A;\nexport {};", "a.ts": "export namespace ns { export const A = 1; }"}, "export {};"),
+  Whole({"main.ts": "import * as ns from \"./a.ts\";\nexport import A = ns.A;", "a.ts": "export namespace A { export interface X {} }"}, "export {};"),
+] {
+  let printed = whole_emit(row.files)
+  assert printed == row.code, row.files["main.ts"]
+}
+
+## An import alias merged with a local uninstantiated namespace keeps a value meaning when its target is a const enum, so an export specifier and an importing module keep the name.
+for row in [
+  Whole({"main.ts": "import { Enum } from \"./merge.ts\";\nEnum.One;\n", "merge.ts": "import { Enum } from \"./enum.ts\";\nnamespace Enum { export type Foo = number; }\nexport { Enum };\n", "enum.ts": "export const enum Enum { One = 1 }"}, "import { Enum } from \"./merge.ts\";\n1;"),
+  Whole({"main.ts": "import { Enum } from \"./enum.ts\";\nnamespace Enum { export type Foo = number; }\nexport { Enum };\n", "enum.ts": "export const enum Enum { One = 1 }"}, "export { Enum };"),
+] {
+  let printed = whole_emit(row.files)
+  assert printed == row.code, row.files["main.ts"]
+}
+
+## A type-only import of a const enum still inlines its member values and erases the import.
+assert whole_emit({"main.ts": "import type { SymbolFlags } from \"./a.ts\";\nSymbolFlags.Type;\n", "a.ts": "const enum SymbolFlags { Type = \"Type\" }\nexport { SymbolFlags };\n"}) == "\"Type\";\nexport {};"
+
+assert whole_emit({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.A;", "a.ts": "export class A {}"}) == "emit error"
+
+## A default import records the name token span the project check anchors at.
+let default_import = parse("import d, { a } from \"./b\";")
+assert default_import.diagnostics.is_empty()
+assert default_import.statements[0].name_span == model.Span(start: 7, end: 8)
+
+## A default import reports TS1192 when its resolved target has no default export; synthetic defaults on declaration targets, explicit default exports, re-exports of default, export = and unresolved specifiers do not report.
+type DefaultCase = {files: Map[Str], esm_packages: List[Str], reported: List[exports.DefaultDiagnostic]}
+for row in [
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.ts": "export const a = 1;\n"}, esm_packages: [], reported: [exports.DefaultDiagnostic(unit: "main.ts", code: "TS1192", start: 7, message: "Module '\"./b\"' has no default export.")]),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.ts": "export default 1;\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.ts": "export default class A {}\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.ts": "export default function f() {}\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.ts": "export default interface I { a: number }\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.ts": "export default missing;\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d, { a } from \"./b\";\n", "b.ts": "export const a = 1;\n"}, esm_packages: [], reported: [exports.DefaultDiagnostic(unit: "main.ts", code: "TS1192", start: 7, message: "Module '\"./b\"' has no default export.")]),
+  DefaultCase(files: {"main.ts": "import d, * as ns from \"./b\";\n", "b.ts": "export const a = 1;\n"}, esm_packages: [], reported: [exports.DefaultDiagnostic(unit: "main.ts", code: "TS1192", start: 7, message: "Module '\"./b\"' has no default export.")]),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.ts": "export * from \"./c\";\n", "c.ts": "export default 1;\n"}, esm_packages: [], reported: [exports.DefaultDiagnostic(unit: "main.ts", code: "TS1192", start: 7, message: "Module '\"./b\"' has no default export.")]),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.ts": "export { default } from \"./c\";\n", "c.ts": "export default 1;\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.ts": "export { x as default } from \"./c\";\n", "c.ts": "export const x = 1;\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.ts": "const x = 1;\nexport { x as default };\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.ts": "export * as default from \"./c\";\n", "c.ts": "export const x = 1;\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.ts": "export type { X as default } from \"./c\";\n", "c.ts": "export interface X { a: number }\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.d.ts": "export const a: number;\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.d.ts": "import d from \"./b\";\nexport declare const y: d;\n", "b.ts": "export const a = 1;\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.d.ts": "declare const z: number;\nexport = z;\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.d.ts": "export const __esModule: boolean;\nexport const a: number;\n"}, esm_packages: [], reported: [exports.DefaultDiagnostic(unit: "main.ts", code: "TS1192", start: 7, message: "Module '\"./b\"' has no default export.")]),
+  DefaultCase(files: {"main.ts": "import d from \"./b.mjs\";\n", "b.d.mts": "export const a: number;\n"}, esm_packages: [], reported: [exports.DefaultDiagnostic(unit: "main.ts", code: "TS1192", start: 7, message: "Module '\"./b.mjs\"' has no default export.")]),
+  DefaultCase(files: {"main.ts": "import d from \"./b.mjs\";\n", "b.d.mts": "declare const z: number;\nexport = z;\n"}, esm_packages: [], reported: [exports.DefaultDiagnostic(unit: "main.ts", code: "TS1192", start: 7, message: "Module '\"./b.mjs\"' has no default export.")]),
+  DefaultCase(files: {"main.ts": "import d from \"./b.mjs\";\n", "b.mts": "export const a = 1;\n"}, esm_packages: [], reported: [exports.DefaultDiagnostic(unit: "main.ts", code: "TS1192", start: 7, message: "Module '\"./b.mjs\"' has no default export.")]),
+  DefaultCase(files: {"main.ts": "import d from \"./b.cjs\";\n", "b.cts": "export const a = 1;\n"}, esm_packages: [], reported: [exports.DefaultDiagnostic(unit: "main.ts", code: "TS1192", start: 7, message: "Module '\"./b.cjs\"' has no default export.")]),
+  DefaultCase(files: {"main.ts": "import d from \"./b.cjs\";\n", "b.d.cts": "export const a: number;\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"./b\";\n", "b.ts": "declare const z: number;\nexport = z;\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"pkg\";\n", "node_modules/pkg/index.d.ts": "export const a: number;\n"}, esm_packages: ["node_modules/pkg"], reported: [exports.DefaultDiagnostic(unit: "main.ts", code: "TS1192", start: 7, message: "Module '\"pkg\"' has no default export.")]),
+  DefaultCase(files: {"main.ts": "import d from \"pkg\";\n", "node_modules/pkg/index.d.ts": "export const a: number;\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import d from \"./missing\";\n"}, esm_packages: [], reported: []),
+  DefaultCase(files: {"main.ts": "import a from \"./b\";\nimport b, { c } from \"./b\";\n", "b.ts": "export const c = 1;\n"}, esm_packages: [], reported: [
+    exports.DefaultDiagnostic(unit: "main.ts", code: "TS1192", start: 7, message: "Module '\"./b\"' has no default export."),
+    exports.DefaultDiagnostic(unit: "main.ts", code: "TS1192", start: 28, message: "Module '\"./b\"' has no default export."),
+  ]),
+] {
+  let project = whole_project(row.files, esm_packages: row.esm_packages)
+  assert exports.default_diagnostics(project) == row.reported, row.files["main.ts"]
 }
 
 print "re-export tests passed"

@@ -5,8 +5,8 @@ use src.emit.lowering
 ## Absent means the module does not declare the name, and Unknown means the sources do not decide it.
 export enum Meaning { Value, Inlined, Type, Unknown, Absent }
 
-## The parsed sources by file name, and the project-relative names of files that are not sources (outside), such as generated modules. A relative specifier that names no source, or one the module resolver would decide differently, is not resolved. When whole is true the compile holds the whole program, so a specifier it does not resolve keeps its names as written.
-export type Project = {sources: Map[model.Parsed], outside: Map[Str] = {}, whole: Bool = false}
+## The parsed sources by file name, and the project-relative names of files that are not sources (outside), such as generated modules. A relative specifier that names no source, or one the module resolver would decide differently, is not resolved. When whole is true the compile holds the whole program, so a specifier it does not resolve keeps its names as written. esm_packages lists node_modules package directories whose package.json sets "type": "module"; their declaration files have ESNext format and no synthetic default.
+export type Project = {sources: Map[model.Parsed], outside: Map[Str] = {}, whole: Bool = false, esm_packages: List[Str] = []}
 
 const depth_limit = 8
 
@@ -110,9 +110,314 @@ pure entity_meaning(file: model.Parsed, stmt: model.Statement) -> Meaning {
   .Unknown
 }
 
+enum Target { Runtime, OnlyType, Open, Forbidden }
+
+type Resolution = {target: Target, space: Bool}
+
+type Match = {seen: Bool, target: Target, space: Bool}
+
+pure unresolved() -> Resolution {
+  Resolution(.Open, false)
+}
+
+pure no_match() -> Match {
+  Match(seen: false, target: .Open, space: false)
+}
+
+pure add_match(found: Match, next: Resolution) -> Match {
+  guard found.seen else { return Match(seen: true, ...next) }
+  if found.target == .Forbidden or next.target == .Forbidden { return Match(seen: true, target: .Forbidden, space: false) }
+  return found when found.target == .Runtime
+  if next.target == .Runtime { return Match(seen: true, target: .Runtime, space: found.space or next.space) }
+  if found.target == .Open or next.target == .Open { return Match(seen: true, target: .Open, space: found.space or next.space) }
+  Match(seen: true, target: .OnlyType, space: found.space or next.space)
+}
+
+pure finish_match(found: Match) -> Resolution {
+  guard found.seen else { return unresolved() }
+  Resolution(found.target, found.space)
+}
+
+pure bare_resolution(resolution: Resolution) -> Resolution {
+  return resolution when resolution.target == .Forbidden
+  return unresolved() unless resolution.space
+  resolution
+}
+
+pure member_named(item: model.FunctionStatement, name: Str) -> Bool {
+  if let .NamespaceDeclaration(own, _, _) = item { return own == name }
+  if let .EnumDeclaration(own, _, _) = item { return own == name }
+  if let .EntityImport(own, _) = item { return own == name }
+  if let .Erased(names, _) = item { return name in names }
+  if let .LocalFunction(function) = item { return function.name == name }
+  if let .LocalClass(own, _) = item { return own == name }
+  if let .LocalInterface(own, _) = item { return own == name }
+  if let .LocalType(own, _) = item { return own == name }
+  if let .Declaration(_, declarators) = item {
+    for declarator in declarators {
+      return true when name in model.pattern_names(declarator.target)
+    }
+  }
+  false
+}
+
+pure namespace_path(project: Project, file: model.Parsed, members: List[model.NamespaceMember], path: List[Str], depth: Int) -> Resolution {
+  return unresolved() when depth > depth_limit or path.is_empty()
+  var found = no_match()
+  for member in members {
+    guard member.exported else { continue }
+    continue unless member_named(member.statement, path[0])
+    found = add_match(found, member_resolution(project, file, member.statement, path, depth + 1))
+  }
+  finish_match(found)
+}
+
+pure member_resolution(project: Project, file: model.Parsed, item: model.FunctionStatement, path: List[Str], depth: Int) -> Resolution {
+  if let .NamespaceDeclaration(_, nested, _) = item {
+    if path.len() == 1 {
+      return Resolution(.Runtime, true) when model.instantiated(item)
+      return Resolution(.OnlyType, true)
+    }
+    return namespace_path(project, file, nested, path[1..], depth + 1)
+  }
+  if let .EnumDeclaration(_, entries, constant) = item {
+    if path.len() == 1 {
+      return Resolution(.OnlyType, true) when constant
+      return Resolution(.Runtime, true)
+    }
+    if path.len() == 2 {
+      for entry in entries {
+        return Resolution(.Runtime, false) when entry.key == path[1]
+      }
+    }
+    return unresolved()
+  }
+  if let .EntityImport(_, target) = item {
+    return resolve_entity(project, file, [@target, @path[1..]], false, depth + 1)
+  }
+  if let .Erased(names, .Space) = item {
+    if path.len() == 1 {
+      return Resolution(.OnlyType, true) when names.is_empty()
+      return Resolution(.Runtime, true)
+    }
+    return Resolution(.OnlyType, false) when names.is_empty()
+    return unresolved()
+  }
+  return unresolved() when path.len() > 1
+  if item is .LocalInterface(_, _) or item is .LocalType(_, _) { return Resolution(.OnlyType, false) }
+  if item is .LocalFunction(_) or item is .LocalClass(_, _) or item is .Declaration(_, _) { return Resolution(.Runtime, false) }
+  unresolved()
+}
+
+pure module_entry_named(stmt: model.Statement, inner: model.FunctionStatement, name: Str) -> Bool {
+  return true when member_named(inner, name)
+  return true when stmt.name == name and inner is .Erased(_, .Space)
+  false
+}
+
+pure exported_bare(project: Project, module: Str, name: Str, depth: Int) -> Resolution {
+  return unresolved() when depth > depth_limit
+  guard let file = project.sources.get(module) else { return unresolved() }
+  return unresolved() unless file.diagnostics.is_empty()
+  var found = no_match()
+  for stmt in file.statements {
+    if let .ModuleStatement(exported, inner) = stmt.kind {
+      continue when ! exported or ! module_entry_named(stmt, inner, name)
+      if let .EntityImport(_, target) = inner {
+        found = add_match(found, resolve_entity(project, file, target, true, depth + 1))
+      } else {
+        found = add_match(found, member_resolution(project, file, inner, [name], depth + 1))
+      }
+    } else if stmt.kind == .LocalExport and stmt.name == name {
+      found = add_match(found, resolve_entity(project, file, [stmt.value], true, depth + 1))
+    } else if stmt.kind == .Reexport and stmt.name == name {
+      let original = if stmt.value != "" { stmt.value } else { name }
+      let target = resolved(project, module, stmt.specifier)
+      if target != "" { found = add_match(found, exported_bare(project, target, original, depth + 1)) }
+    } else if stmt.kind is .TypeOnly(.NamedExport) and stmt.name == name {
+      found = add_match(found, Resolution(.OnlyType, false))
+    }
+  }
+  if !found.seen {
+    for stmt in file.statements {
+      if stmt.kind == .ExportAll and stmt.name == "" {
+        let target = resolved(project, module, stmt.specifier)
+        if target != "" { found = add_match(found, exported_bare(project, target, name, depth + 1)) }
+      } else if stmt.kind is .TypeOnly(.StarExport) and stmt.name == "" {
+        let target = resolved(project, module, stmt.specifier)
+        if target != "" {
+          let deeper = exported_bare(project, target, name, depth + 1)
+          if deeper.target != .Open { found = add_match(found, Resolution(.OnlyType, false)) }
+        }
+      }
+    }
+  }
+  finish_match(found)
+}
+
+pure module_path(project: Project, module: Str, path: List[Str], depth: Int) -> Resolution {
+  return unresolved() when depth > depth_limit or path.is_empty()
+  guard let file = project.sources.get(module) else { return unresolved() }
+  return unresolved() unless file.diagnostics.is_empty()
+  var found = no_match()
+  for stmt in file.statements {
+    if let .ModuleStatement(exported, inner) = stmt.kind {
+      continue when ! exported or ! module_entry_named(stmt, inner, path[0])
+      if let .EntityImport(_, target) = inner {
+        found = add_match(found, resolve_entity(project, file, [@target, @path[1..]], false, depth + 1))
+      } else {
+        found = add_match(found, member_resolution(project, file, inner, path, depth + 1))
+      }
+    } else if stmt.kind == .LocalExport and stmt.name == path[0] {
+      found = add_match(found, resolve_entity(project, file, [stmt.value, @path[1..]], false, depth + 1))
+    } else if stmt.kind == .Reexport and stmt.name == path[0] {
+      let original = if stmt.value != "" { stmt.value } else { path[0] }
+      let target = resolved(project, module, stmt.specifier)
+      if target != "" {
+        var next = [original]
+        if path.len() > 1 { next += path[1..] }
+        found = add_match(found, module_path(project, target, next, depth + 1))
+      }
+    }
+  }
+  if path.len() == 1 {
+    let meaning = exported_meaning(project, module, path[0], depth + 1)
+    if meaning == .Value {
+      found = add_match(found, Resolution(.Runtime, false))
+    } else if meaning == .Type or meaning == .Inlined {
+      found = add_match(found, Resolution(.OnlyType, false))
+    }
+  }
+  for stmt in file.statements {
+    if stmt.kind == .ExportAll and stmt.name == "" {
+      let target = resolved(project, module, stmt.specifier)
+      if target != "" { found = add_match(found, module_path(project, target, path, depth + 1)) }
+    } else if stmt.kind is .TypeOnly(.StarExport) and stmt.name == "" {
+      let target = resolved(project, module, stmt.specifier)
+      if target != "" {
+        let deeper = module_path(project, target, path, depth + 1)
+        if deeper.target != .Open { found = add_match(found, Resolution(.OnlyType, false)) }
+      }
+    }
+  }
+  finish_match(found)
+}
+
+pure imported_entity(project: Project, file: model.Parsed, path: List[Str], depth: Int) -> Resolution {
+  for stmt in file.statements {
+    if let .ModuleStatement(_, .EntityImport(own, target)) = stmt.kind {
+      if own == path[0] {
+        var next = [@target]
+        if path.len() > 1 { next += path[1..] }
+        return resolve_entity(project, file, next, false, depth + 1)
+      }
+    }
+  }
+  for stmt in file.statements {
+    if stmt.kind is .TypeOnly(.NamedImport) and stmt.name == path[0] {
+      return Resolution(.Forbidden, false)
+    }
+    let namespace = stmt.kind == .NamespaceImport or (stmt.kind is .TypeOnly(.NamedImport) and stmt.value == "*")
+    if namespace {
+      if stmt.name == path[0] {
+        let target = resolved(project, file.source.name, stmt.specifier)
+        return unresolved() when target == ""
+        return Resolution(.Runtime, true) when path.len() == 1
+        return module_path(project, target, path[1..], depth + 1)
+      }
+    } else if stmt.kind is .Import(_) or stmt.kind == .DefaultImport {
+      if stmt.name == path[0] {
+        let target = resolved(project, file.source.name, stmt.specifier)
+        return unresolved() when target == ""
+        let original = if stmt.kind == .DefaultImport { "default" } else if stmt.value != "" { stmt.value } else { stmt.name }
+        return exported_bare(project, target, original, depth + 1) when path.len() == 1
+        var next = [original]
+        next += path[1..]
+        return module_path(project, target, next, depth + 1)
+      }
+    }
+  }
+  unresolved()
+}
+
+pure resolve_entity(project: Project, file: model.Parsed, path: List[Str], bare: Bool, depth: Int) -> Resolution {
+  return unresolved() when depth > depth_limit or path.is_empty()
+  var result = unresolved()
+  if let real = lowering.entity_value(path, [lowering.module_scope(file.statements)]) {
+    if real {
+      result = Resolution(.Runtime, true)
+    } else {
+      result = Resolution(.OnlyType, true)
+    }
+  } else {
+    result = imported_entity(project, file, path, depth)
+  }
+  return result when result.target == .Forbidden
+  return bare_resolution(result) when bare
+  result
+}
+
+pure local_namespace_merged(file: model.Parsed, name: Str) -> Bool {
+  for stmt in file.statements {
+    if let .ModuleStatement(_, .NamespaceDeclaration(own, _, _)) = stmt.kind {
+      if own == name {
+        if let .ModuleStatement(_, inner) = stmt.kind { return !model.instantiated(inner) }
+      }
+    }
+  }
+  false
+}
+
+pure local_const_enum(file: model.Parsed, name: Str) -> Bool {
+  for stmt in file.statements {
+    if let .ModuleStatement(_, .EnumDeclaration(own, _, constant)) = stmt.kind {
+      return true when own == name and constant
+    }
+  }
+  false
+}
+
+pure exported_const_enum(project: Project, module: Str, name: Str, depth: Int) -> Bool {
+  return false when depth > depth_limit
+  guard let file = project.sources.get(module) else { return false }
+  return false unless file.diagnostics.is_empty()
+  for stmt in file.statements {
+    if let .ModuleStatement(exported, inner) = stmt.kind {
+      continue unless exported
+      if let .EnumDeclaration(own, _, constant) = inner {
+        return constant when own == name
+      }
+      continue
+    }
+    if stmt.kind == .LocalExport and stmt.name == name {
+      return true when local_const_enum(file, stmt.value)
+      for other in file.statements {
+        if other.name == stmt.value and (other.kind is .Import(_) or other.kind == .DefaultImport) {
+          let target = resolved(project, module, other.specifier)
+          return false when target == ""
+          let original = if other.kind == .DefaultImport { "default" } else if other.value != "" { other.value } else { other.name }
+          return true when exported_const_enum(project, target, original, depth + 1)
+        }
+      }
+    } else if stmt.kind == .Reexport and stmt.name == name {
+      let original = if stmt.value != "" { stmt.value } else { name }
+      let target = resolved(project, module, stmt.specifier)
+      if target != "" and exported_const_enum(project, target, original, depth + 1) { return true }
+    }
+  }
+  for stmt in file.statements {
+    if stmt.kind == .ExportAll and stmt.name == "" {
+      let target = resolved(project, module, stmt.specifier)
+      return true when target != "" and exported_const_enum(project, target, name, depth + 1)
+    }
+  }
+  false
+}
+
 pure local_meaning(project: Project, file: model.Parsed, local: Str, depth: Int) -> Meaning {
   return .Unknown when depth > depth_limit
   var found: Meaning = .Absent
+  let merged_namespace = local_namespace_merged(file, local)
   for stmt in file.statements {
     if stmt.kind is .ModuleStatement(_, .EntityImport(_, _)) and stmt.name == local {
       found = entity_meaning(file, stmt)
@@ -125,7 +430,9 @@ pure local_meaning(project: Project, file: model.Parsed, local: Str, depth: Int)
     } else if stmt.name == local and (stmt.kind is .Import(_) or stmt.kind == .DefaultImport) {
       let target = resolved(project, file.source.name, stmt.specifier)
       let original = if stmt.kind == .DefaultImport { "default" } else if stmt.value != "" { stmt.value } else { local }
-      found = meaning_rank(found, if target == "" { .Unknown } else { exported_meaning(project, target, original, depth + 1) })
+      var imported: Meaning = if target == "" { .Unknown } else { exported_meaning(project, target, original, depth + 1) }
+      if merged_namespace and target != "" and exported_const_enum(project, target, original, depth + 1) { imported = .Value }
+      found = meaning_rank(found, imported)
     } else if stmt.name == local and model.ambient_value(stmt.kind) {
       found = meaning_rank(found, .Value)
     } else if stmt.name == local and stmt.kind == .NamespaceImport {
@@ -198,6 +505,7 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
     return exported_meaning(project, target, if stmt.value != "" { stmt.value } else { name }, depth + 1)
   }
   if kind == .ExportAll { return if stmt.name != "" and stmt.name == name { .Unknown } else { .Absent } }
+  return .Absent when kind == .NamespaceExport
   if model.ambient_declaration(kind) or kind == .ExportEquals {
     return if stmt.name == name or kind == .ExportEquals { .Unknown } else { .Absent }
   }
@@ -229,6 +537,97 @@ export pure exported_meaning(project: Project, module: Str, name: Str, depth = 0
     }
   }
   found
+}
+
+enum DefaultPresence { DefaultPresent, DefaultAbsent, DefaultUnknown }
+
+## A default import whose resolved target module has no default export.
+export type DefaultDiagnostic = {unit: Str, code: Str, start: Int, message: Str}
+
+pure syntactic_default(file: model.Parsed, stmt: model.Statement) -> Bool {
+  return true when written_default(file, stmt)
+  return true when stmt.kind is .DefaultFunction(_)
+  if let .Implementation(implementation) = stmt.kind { return true when implementation.default_export }
+  if let .ClassDeclared(declaration) = stmt.kind { return true when declaration.default_export }
+  let explicit = stmt.kind == .LocalExport or stmt.kind == .Reexport or stmt.kind is .ExportAll or stmt.kind == .TypeOnly(.NamedExport)
+  stmt.name == "default" and explicit
+}
+
+pure under_node_modules(module: Str) -> Bool {
+  module.starts_with("node_modules/") or "/node_modules/" in module
+}
+
+pure esm_package(project: Project, module: Str) -> Bool {
+  return false unless under_node_modules(module)
+  var found = false
+  var best = 0
+  for package in project.esm_packages {
+    let dir = if package.ends_with("/") { package.byte_slice(0, package.byte_len() - 1) } else { package }
+    continue when dir == "" or !module.starts_with(dir + "/")
+    if !found or dir.byte_len() > best {
+      found = true
+      best = dir.byte_len()
+    }
+  }
+  found
+}
+
+pure implied_esnext(project: Project, module: Str) -> Bool {
+  if module.ends_with(".mts") or module.ends_with(".d.mts") or module.ends_with(".mjs") { return true }
+  if module.ends_with(".cts") or module.ends_with(".d.cts") or module.ends_with(".cjs") { return false }
+  esm_package(project, module)
+}
+
+pure has_export_equals(file: model.Parsed) -> Bool {
+  for stmt in file.statements {
+    return true when stmt.kind == .ExportEquals
+  }
+  false
+}
+
+pure has_es_module_marker(project: Project, file: model.Parsed) -> Bool {
+  for stmt in file.statements {
+    continue when stmt.kind == .ExportEquals
+    return true when statement_meaning(project, file, stmt, "__esModule", 0) != .Absent
+  }
+  false
+}
+
+pure has_synthetic_default(project: Project, module: Str, file: model.Parsed) -> Bool {
+  return false when implied_esnext(project, module)
+  if model.declaration_file(module) {
+    return false when has_es_module_marker(project, file)
+    return true
+  }
+  has_export_equals(file)
+}
+
+pure default_status(project: Project, module: Str) -> DefaultPresence {
+  guard let file = project.sources.get(module) else { return .DefaultUnknown }
+  return .DefaultUnknown unless file.diagnostics.is_empty()
+  for stmt in file.statements {
+    return .DefaultPresent when syntactic_default(file, stmt)
+  }
+  guard !has_synthetic_default(project, module, file) else { return .DefaultPresent }
+  .DefaultAbsent
+}
+
+## Default imports whose resolved target module has no default export, ordered by unit name and source position.
+export pure default_diagnostics(project: Project) -> List[DefaultDiagnostic] {
+  collect {
+    for unit in project.sources.keys() |> sort {
+      continue when model.declaration_file(unit)
+      let file = project.sources[unit]
+      for stmt in file.statements {
+        continue unless stmt.kind == .DefaultImport
+        let target = resolved(project, unit, stmt.specifier)
+        continue when target == ""
+        continue when default_status(project, target) != .DefaultAbsent
+        guard let site = stmt.name_span else { continue }
+        yield DefaultDiagnostic(unit:, code: "TS1192", start: site.start, message: f"Module '\"{stmt.specifier}\"' has no default export.")
+      }
+    }
+  }
 }
 
 pure exported_scope(project: Project, module: Str, name: Str, depth: Int) -> lowering.Scope {
@@ -323,7 +722,7 @@ pure global_meanings(project: Project, skipped: Str) -> Map[Meaning] {
 pure declared_names(file: model.Parsed) -> List[Str] {
   collect {
     for stmt in file.statements {
-      continue when stmt.kind == .LocalExport or stmt.kind == .Reexport or stmt.kind is .ExportAll or stmt.kind is .ExportDefault(_)
+      continue when stmt.kind == .LocalExport or stmt.kind == .Reexport or stmt.kind is .ExportAll or stmt.kind is .ExportDefault(_) or stmt.kind == .NamespaceExport
       continue when stmt.kind is .TypeOnly(.NamedExport) or stmt.kind is .TypeOnly(.StarExport) or stmt.kind == .ModuleMarker or stmt.kind == .SideEffectImport
       yield stmt.name when stmt.name != ""
       if let .ModuleStatement(_, inner) = stmt.kind {
@@ -342,20 +741,21 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
   let erased: List[Str] = collect {
     for stmt in file.statements {
       let imported = stmt.kind is .Import(_) or stmt.kind == .DefaultImport
-      continue unless imported or stmt.kind == .Reexport or stmt.kind == .NamespaceImport
+      let typed = stmt.kind is .TypeOnly(.NamedImport)
+      continue unless imported or typed or stmt.kind == .Reexport or stmt.kind == .NamespaceImport
       if stmt.kind == .NamespaceImport { values[stmt.name] = true }
       let target = resolved(project, file.source.name, stmt.specifier)
       if target == "" {
-        if project.whole and stmt.specifier != "" {
+        if !typed and project.whole and stmt.specifier != "" {
           values[if imported { stmt.name } else { "export " + stmt.name }] = true
         }
         continue
       }
-      if imported or stmt.kind == .NamespaceImport {
+      if imported or (typed and stmt.value != "*") or stmt.kind == .NamespaceImport {
         scope = lowering.aliased(scope, imported_scope(project, file, stmt, 0), stmt.name, stmt.name)
       }
 
-      continue when stmt.kind == .NamespaceImport
+      continue when typed or stmt.kind == .NamespaceImport
 
       let original = if stmt.kind == .DefaultImport {
         "default"
@@ -372,6 +772,9 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
         values[key] = true
       } else if found == .Type or found == .Inlined {
         values[key] = false
+      }
+      if imported and found == .Value and exported_const_enum(project, target, original, 0) {
+        values["inline alias " + stmt.name] = true
       }
     }
   }
@@ -390,6 +793,31 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
       values[name] = true
     } else if meaning == .Type or meaning == .Inlined {
       values[name] = false
+    }
+  }
+  for stmt in file.statements {
+    if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
+      let key = "entity " + path.join(".")
+      let resolution = resolve_entity(project, file, path, path.len() == 1, 0)
+      if resolution.target == .Forbidden {
+        values["refused entity " + path.join(".")] = true
+      } else if resolution.target == .Runtime {
+        values[key] = true
+      } else if resolution.target == .OnlyType {
+        values[key] = false
+      }
+    }
+  }
+  for stmt in file.statements {
+    if let .ModuleStatement(_, .NamespaceDeclaration(own, _, _)) = stmt.kind {
+      continue unless local_namespace_merged(file, own)
+      for alias in file.statements {
+        continue unless alias.name == own and (alias.kind is .Import(_) or alias.kind == .DefaultImport)
+        let target = resolved(project, file.source.name, alias.specifier)
+        continue when target == ""
+        let original = if alias.kind == .DefaultImport { "default" } else if alias.value != "" { alias.value } else { alias.name }
+        if exported_const_enum(project, target, original, 0) { values["kept specifier " + own] = true }
+      }
     }
   }
   lowering.Bindings(values:, erased:, scope:, outside:)

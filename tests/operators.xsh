@@ -181,13 +181,14 @@ assert parse(shell("return -a ** 2")).statements.is_empty()
 let prefix_literal = first_error(shell("++1"))
 assert prefix_literal.category == .Semantic and prefix_literal.code == "TS2357" and prefix_literal.span == model.Span(start: 35, end: 36)
 assert first_error(shell("--o.f()")).span == model.Span(start: 35, end: 40)
+type Chained = {source: Str, start: Int, end: Int}
 for chained in [
-  Unsupported(source: "++a++", construct: "", start: 36, end: 38),
-  Unsupported(source: "--a--", construct: "", start: 36, end: 38),
-  Unsupported(source: "++a --", construct: "", start: 37, end: 39),
+  Chained(source: "++a++", start: 36, end: 38),
+  Chained(source: "--a--", start: 36, end: 38),
+  Chained(source: "++a --", start: 37, end: 39),
 ] {
   let failure = first_error(shell(chained.source))
-  assert failure.category == .Unsupported and failure.message == "Unsupported syntax", chained.source
+  assert failure.category == .Syntax and failure.code == "TS1005" and failure.message == "';' expected.", chained.source
   assert failure.span == model.Span(start: chained.start, end: chained.end), chained.source
 }
 for operand in ["++a", "--a", "++o.x", "++(a)", "++o!", "++o[a]"] {
@@ -232,17 +233,11 @@ for form in [
   assert failure.code == form.code and failure.span.start == form.start, form.source
 }
 
-## Loop heads scope let and const; a var in the body collides with them.
-for source_text in ["for (let i = 0; i < 3; i++) { var i = 1 }", "for (const i of o) { var i }", "for (let i in o) { if (a) { var i } }"] {
-  let failure = first_error(shell(source_text))
-  assert failure.category == .Unsupported and failure.message == "Unsupported syntax: redeclaration of 'i'", source_text
-}
-for source_text in ["for (var i = 0; i < 3; i++) { var i }", "for (let i of o) { if (a) { let i = 1 } }", "for (let i = 0; i < 1; i++) { } let i = 2", "for (let i of o) { let j = i }"] {
+## Loop heads scope let and const; a var in the body still prints as written.
+for source_text in ["for (var i = 0; i < 3; i++) { var i }", "for (let i of o) { if (a) { let i = 1 } }", "for (let i = 0; i < 1; i++) { } let i = 2", "for (let i of o) { let j = i }", "for (let i = 0; i < 3; i++) { var i = 1 }", "for (const i of o) { var i }", "for (let i in o) { if (a) { var i } }"] {
   assert parse(shell(source_text)).diagnostics.is_empty(), source_text
 }
-let hoisted = parse(shell("for (var i = 0; i < 3; i++) { } let i = 2"))
-assert first_error(shell("for (var i = 0; i < 3; i++) { } let i = 2")).message == "Unsupported syntax: redeclaration of 'i'"
-assert hoisted.statements.is_empty()
+assert emitted(shell("for (var i = 0; i < 3; i++) { } let i = 2")) == "export default function host() { for (var i = 0; i < 3; i++) { } let i = 2; }"
 
 ## A line break before ++ or -- ends the statement; it never continues as a binary operator.
 for form in [

@@ -61,6 +61,12 @@ export function evaluator(acorn) {
     if (refused(row.code)) verdicts.push([profile, 'unsupported', row.message + ' at ' + word]);
     else if (syntax) verdicts.push([profile, at === unit.syntax[0] ? 'pass' : 'incorrect', unit.syntax[0].split('@')[0] + ' | ' + (at === '' ? 'accepted' : row.code)]);
     else if (at !== '' && unit.all === null) verdicts.push([profile, 'reference-failure', 'tsc did not check it']);
+    else if (typeof row.output === 'string') {
+      const differs = difference(unit.code, row.output);
+      if (differs === '') verdicts.push([profile, 'pass', '']);
+      else if (at !== '' && unit.all.includes(at)) verdicts.push([profile, 'rejected', (unit.all[0] ?? 'accepted').split('@')[0] + ' | ' + row.code]);
+      else verdicts.push([profile, 'incorrect', differs]);
+    }
     else if (at !== '') verdicts.push([profile, unit.all.includes(at) ? 'rejected' : 'incorrect', (unit.all[0] ?? 'accepted').split('@')[0] + ' | ' + row.code]);
     else if (unit.kind === 'declaration') verdicts.push([profile, 'pass', '']);
     else if (unit.code === null) verdicts.push([profile, 'reference-failure', 'no output']);
@@ -91,9 +97,14 @@ export function evaluator(acorn) {
       [status(null), 'missing'],
       [status({ code: 'hung' }), 'hung'],
       [status({ code: 'unsupported' }), 'unsupported'],
-      [status({ code: 'TS1100', start: 4 }), 'rejected'],
-      [status({ code: 'TS1100', start: 5 }), 'incorrect'],
-      [status({ code: 'TS1100', start: 4 }, { ...unit, all: null }), 'reference-failure'],
+      [status({ code: 'TS1100', start: 4, output: null }), 'rejected'],
+      [status({ code: 'TS1100', start: 5, output: null }), 'incorrect'],
+      [status({ code: 'TS1100', start: 4, output: null }, { ...unit, all: null }), 'reference-failure'],
+      [status({ code: 'TS1100', start: 4 }), 'pass'],
+      [judge(record, unit, { ...row, code: 'TS1100', start: 4 }, source)[1][1], 'pass'],
+      [status({ code: 'TS1100', start: 4, output: 'let a=2; export{};' }), 'rejected'],
+      [status({ code: 'TS1100', start: 5, output: 'let a=2; export{};' }), 'incorrect'],
+      [status({ code: 'TS1100', start: 4, output: 'let a=2; export{};' }, { ...unit, all: null }), 'reference-failure'],
       [status({}, broken), 'incorrect'],
       [status({ code: 'TS1005', start: 11 }, broken), 'pass'],
       [status({ code: 'TS1005', start: 12 }, broken), 'incorrect'],
