@@ -190,6 +190,8 @@ for row in [
   Rejection(source: "x = new void 0;\nexport {};\n", code: "TS1109", column: 9),
   Rejection(source: "x = new !a;\nexport {};\n", code: "TS1109", column: 9),
   Rejection(source: "x = new ++a;\nexport {};\n", code: "TS1109", column: 9),
+  Rejection(source: "const o = { e: () => { };\nexport {};\n", code: "TS1005", column: 25),
+  Rejection(source: "const o = { e: () => {}.x };\nexport {};\n", code: "TS1005", column: 24),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -206,8 +208,6 @@ for source in [
   "const o = { e: () = > 1 };\nexport {};\n",
   "const o = { e: ()\n=> 1 };\nexport {};\n",
   "const o = { e: () => };\nexport {};\n",
-  "const o = { e: () => { };\nexport {};\n",
-  "const o = { e: () => {}.x };\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source
