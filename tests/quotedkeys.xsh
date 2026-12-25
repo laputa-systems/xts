@@ -152,6 +152,8 @@ for row in [
   Rejection(source: "const o = { async\n[a]() {} };\nexport {};\n", code: "TS1005", column: 19),
   Rejection(source: "const o = { 'a': };\nexport {};\n", code: "TS1109", column: 18),
   Rejection(source: "const o = { [a]: };\nexport {};\n", code: "TS1109", column: 18),
+  Rejection(source: "const o = { `a`: 1 };\nexport {};\n", code: "TS1136", column: 13),
+  Rejection(source: "const o = { `a`() {} };\nexport {};\n", code: "TS1136", column: 13),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source

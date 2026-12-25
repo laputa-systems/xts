@@ -1233,6 +1233,42 @@ let tsx_local_alias = parser.parse(model.Source(id: model.FileId(0), name: "test
 assert tsx_local_alias.diagnostics.is_empty() and tsx_local_alias.statements.len() == 1
 let tsx_export_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "export type U = string;"))
 assert tsx_export_alias.diagnostics.is_empty() and tsx_export_alias.statements.len() == 1
+let anonymous_module = parse("module { }\n")
+assert anonymous_module.statements.is_empty() and anonymous_module.diagnostics.len() == 1
+assert anonymous_module.diagnostics[0].code == "TS1437" and anonymous_module.diagnostics[0].message == "Namespace must be given a name."
+assert anonymous_module.diagnostics[0].span == model.Span(start: 7, end: 8)
+let anonymous_namespace = parse("namespace { }\n")
+assert anonymous_namespace.statements.is_empty() and anonymous_namespace.diagnostics.len() == 1
+assert anonymous_namespace.diagnostics[0].code == "TS1437" and anonymous_namespace.diagnostics[0].span == model.Span(start: 10, end: 11)
+let anonymous_interface = parse("interface { }\n")
+assert anonymous_interface.statements.is_empty() and anonymous_interface.diagnostics.len() == 1
+assert anonymous_interface.diagnostics[0].code == "TS1438" and anonymous_interface.diagnostics[0].message == "Interface must be given a name."
+assert anonymous_interface.diagnostics[0].span == model.Span(start: 10, end: 11)
+let numeric_module_name = parse("module 1 { }\n")
+assert numeric_module_name.statements.is_empty() and numeric_module_name.diagnostics.len() == 1
+assert numeric_module_name.diagnostics[0].category == .Unsupported
+let stray_brace = parse("}\n")
+assert stray_brace.statements.is_empty() and stray_brace.diagnostics.len() == 1
+assert stray_brace.diagnostics[0].code == "TS1128" and stray_brace.diagnostics[0].message == "Declaration or statement expected."
+assert stray_brace.diagnostics[0].span == model.Span(start: 0, end: 1)
+let stray_dot = parse("._\n")
+assert stray_dot.statements.is_empty() and stray_dot.diagnostics.len() == 1
+assert stray_dot.diagnostics[0].code == "TS1128" and stray_dot.diagnostics[0].message == "Declaration or statement expected."
+assert stray_dot.diagnostics[0].span == model.Span(start: 0, end: 1)
+let stray_equals = parse("= 1;\n")
+assert stray_equals.statements.is_empty() and stray_equals.diagnostics.len() == 1
+assert stray_equals.diagnostics[0].code == "TS1128" and stray_equals.diagnostics[0].span == model.Span(start: 0, end: 1)
+let block_equals = parse("{ a, b } = fn();\n")
+assert block_equals.statements.is_empty() and block_equals.diagnostics.len() == 1
+assert block_equals.diagnostics[0].code == "TS2809" and block_equals.diagnostics[0].message == "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses."
+assert block_equals.diagnostics[0].span == model.Span(start: 9, end: 10)
+let semicolon_equals = parse("x = 2;\n= 1;\n")
+assert semicolon_equals.statements.is_empty() and semicolon_equals.diagnostics.len() == 1
+assert semicolon_equals.diagnostics[0].code == "TS1128" and semicolon_equals.diagnostics[0].span == model.Span(start: 7, end: 8)
+let template_key = parse("var x = { `a`: 1 };\nexport {};\n")
+assert template_key.statements.is_empty() and template_key.diagnostics.len() == 1
+assert template_key.diagnostics[0].code == "TS1136" and template_key.diagnostics[0].message == "Property assignment expected."
+assert template_key.diagnostics[0].span == model.Span(start: 10, end: 13)
 let empty_index = parse("var v = C[];\nexport {};\n")
 assert empty_index.statements.is_empty() and empty_index.diagnostics.len() == 1
 assert empty_index.diagnostics[0].code == "TS1011" and empty_index.diagnostics[0].message == "An element access expression should take an argument."

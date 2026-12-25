@@ -3491,7 +3491,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = scanner.scan(s)
           if s.text not in [":", "(", "<", "?", "!"] { s = if identifier(key_token.text) { reserved_use(s, key_token) } else { fail_token(s, "TS1005", "':' expected.") } }
         } else {
-          s = if generator { fail_token(s, "TS1003", "Identifier expected.") } else { name_token(s) }
+          s = if generator { fail_token(s, "TS1003", "Identifier expected.") } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] { fail_token(s, "TS1136", "Property assignment expected.") } else { name_token(s) }
         }
         break unless s.diagnostics.is_empty()
         let known = object_key_name(key_token, computed != null)
@@ -5754,7 +5754,7 @@ pure import_equals_ahead(state: scanner.Cursor) -> Bool {
 pure namespace_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text in ["namespace", "module"]
   let name = scanner.scan(state)
-  name.kind == .Word and !name.newline
+  (name.kind == .Word and !name.newline) or (name.text == "{" and !name.newline)
 }
 
 pure entity_import(state: scanner.Cursor, exported: Bool) -> Block {
@@ -6131,6 +6131,7 @@ pure namespace_export_tail(state: scanner.Cursor) -> NamespaceExportTail {
 
 pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
   return Block(reject(state, false), []) when depth >= 48
+  return Block(fail_token(state, "TS1437", "Namespace must be given a name."), []) when state.kind != .Word and state.text == "{"
   let name = state.text
   var s = name_token(state)
   if s.text == "." {
@@ -6648,6 +6649,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
       } else if s.text == "interface" {
         s = expect(s, "interface")
         if s.newline { s = reject(s, false); break }
+        if s.kind != .Word { s = fail_token(s, "TS1438", "Interface must be given a name."); break }
         name = s.text
         s = type_name(s, "TS2427", "Interface")
         if s.text == "<" and ambient_source(source.name) {
@@ -7027,6 +7029,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
         } else {
           kind = .IdentifierExpression
         }
+      } else if s.text in ["}", ")", "."] {
+        s = fail_token(s, "TS1128", "Declaration or statement expected.")
+      } else if s.text == "=" {
+        let after_block = s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125
+        s = if after_block { fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.") } else { fail_token(s, "TS1128", "Declaration or statement expected.") }
       } else {
         s = reject(s, false)
       }
