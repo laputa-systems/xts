@@ -1267,7 +1267,11 @@ assert anonymous_interface.diagnostics[0].code == "TS1438" and anonymous_interfa
 assert anonymous_interface.diagnostics[0].span == model.Span(start: 10, end: 11)
 let numeric_module_name = parse("module 1 { }\n")
 assert numeric_module_name.statements.is_empty() and numeric_module_name.diagnostics.len() == 1
-assert numeric_module_name.diagnostics[0].category == .Unsupported
+assert numeric_module_name.diagnostics[0].code == "TS2819" and numeric_module_name.diagnostics[0].message == "Namespace name cannot be '1'."
+assert numeric_module_name.diagnostics[0].span == model.Span(start: 7, end: 8)
+let numeric_namespace_name = parse("namespace 100 {}\nexport {};\n")
+assert numeric_namespace_name.statements.is_empty() and numeric_namespace_name.diagnostics.len() == 1
+assert numeric_namespace_name.diagnostics[0].code == "TS2819" and numeric_namespace_name.diagnostics[0].span == model.Span(start: 10, end: 13)
 let stray_brace = parse("}\n")
 assert stray_brace.statements.is_empty() and stray_brace.diagnostics.len() == 1
 assert stray_brace.diagnostics[0].code == "TS1128" and stray_brace.diagnostics[0].message == "Declaration or statement expected."
@@ -1457,6 +1461,25 @@ assert import_this_name.diagnostics[0].category == .Unsupported
 let import_class_name = parse("import class from './a';\n")
 assert import_class_name.statements.is_empty() and import_class_name.diagnostics.len() == 1
 assert import_class_name.diagnostics[0].category == .Unsupported
+let truncated_export = parse("export { x, from \"./t1\"\n")
+assert truncated_export.statements.is_empty() and truncated_export.diagnostics.len() == 1
+assert truncated_export.diagnostics[0].code == "TS1005" and truncated_export.diagnostics[0].message == "'}' expected."
+assert truncated_export.diagnostics[0].span == model.Span(start: 12, end: 16)
+let truncated_export_head = parse("export { from \"./t1\"\n")
+assert truncated_export_head.statements.is_empty() and truncated_export_head.diagnostics.len() == 1
+assert truncated_export_head.diagnostics[0].code == "TS1005" and truncated_export_head.diagnostics[0].span == model.Span(start: 9, end: 13)
+let missing_comma_export = parse("export { x as a from \"./t1\"\n")
+assert missing_comma_export.statements.is_empty() and missing_comma_export.diagnostics.len() == 1
+assert missing_comma_export.diagnostics[0].code == "TS1005" and missing_comma_export.diagnostics[0].message == "',' expected."
+assert missing_comma_export.diagnostics[0].span == model.Span(start: 16, end: 20)
+let export_from_name = parse("export { from } from \"./m\";\n")
+assert export_from_name.diagnostics.is_empty() and !export_from_name.statements.is_empty()
+let type_as_as_import = parse("import { type as as \"invalid 4\" } from \"./m\";\n")
+assert type_as_as_import.statements.is_empty() and type_as_as_import.diagnostics.len() == 1
+assert type_as_as_import.diagnostics[0].code == "TS1003" and type_as_as_import.diagnostics[0].message == "Identifier expected."
+assert type_as_as_import.diagnostics[0].span == model.Span(start: 20, end: 31)
+let type_as_as_name = parse("import { type as as } from \"./m\";\n")
+assert type_as_as_name.diagnostics.is_empty() and !type_as_as_name.statements.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
