@@ -1472,6 +1472,7 @@ pass	emit	compiler/abstractInterfaceIdentifierName.ts#abstractInterfaceIdentifie
 pass	emit	compiler/abstractMethodNonConsecutiveDeclarations.ts#abstractMethodNonConsecutiveDeclarations.ts
 pass	emit	compiler/abstractPropertyBasics.ts#abstractPropertyBasics.ts
 pass	emit	compiler/abstractPropertyInConstructor.ts#abstractPropertyInConstructor.ts
+pass	emit	compiler/abstractPropertyNegative.ts#abstractPropertyNegative.ts
 pass	emit	compiler/acceptSymbolAsWeakType.ts#acceptSymbolAsWeakType.ts
 pass	emit	compiler/acceptableAlias1.ts#acceptableAlias1.ts
 pass	emit	compiler/accessInstanceMemberFromStaticMethod01.ts#accessInstanceMemberFromStaticMethod01.ts
@@ -3587,6 +3588,7 @@ pass	emit	compiler/declareExternalModuleWithExportAssignedFundule.ts#declareExte
 pass	emit	compiler/declareFileExportAssignment.ts#declareFileExportAssignment.ts
 pass	emit	compiler/declareFileExportAssignmentWithVarFromVariableStatement.ts#declareFileExportAssignmentWithVarFromVariableStatement.ts
 pass	emit	compiler/declareIdentifierAsBeginningOfStatementExpression01.ts#declareIdentifierAsBeginningOfStatementExpression01.ts
+pass	emit	compiler/declareModifierOnImport1.ts#declareModifierOnImport1.ts
 pass	emit	compiler/declareModifierOnTypeAlias.ts#declareModifierOnTypeAlias.ts
 pass	emit	compiler/declaredExternalModule.ts#declaredExternalModule.ts
 pass	emit	compiler/declaredExternalModuleWithExportAssignment.ts#declaredExternalModuleWithExportAssignment.ts
@@ -5108,6 +5110,7 @@ pass	emit	compiler/gettersAndSetters.ts#gettersAndSetters.ts
 pass	emit	compiler/gettersAndSettersAccessibility.ts#gettersAndSettersAccessibility.ts
 pass	emit	compiler/gettersAndSettersErrors.ts#gettersAndSettersErrors.ts
 pass	emit	compiler/gettersAndSettersTypesAgree.ts#gettersAndSettersTypesAgree.ts
+pass	emit	compiler/giant.ts#giant.ts
 pass	emit	compiler/global.ts#global.ts
 pass	emit	compiler/globalArrayAugmentationWithAmbientModuleReexportMerge1.ts#augment.ts
 pass	emit	compiler/globalArrayAugmentationWithAmbientModuleReexportMerge1.ts#index.ts
@@ -13488,6 +13491,7 @@ pass	emit	conformance/references/library-reference-8.ts#test/foo.ts
 pass	emit	conformance/references/library-reference-scoped-packages.ts#a.ts
 pass	emit	conformance/salsa/classCanExtendConstructorFunction.ts#second.ts
 pass	emit	conformance/salsa/constructorNameInAccessor.ts#constructorNameInAccessor.ts
+pass	emit	conformance/salsa/constructorNameInGenerator.ts#constructorNameInGenerator.ts
 pass	emit	conformance/salsa/constructorNameInObjectLiteralAccessor.ts#constructorNameInObjectLiteralAccessor.ts
 pass	emit	conformance/salsa/inferingFromAny.ts#a.ts
 pass	emit	conformance/salsa/inferringClassMembersFromAssignments.ts#b.ts
@@ -17003,17 +17007,14 @@ pass	syntax	conformance/types/typeParameters/typeParameterLists/varianceAnnotati
 reference-failure	emit	compiler/requireOfJsonFileWithComputedPropertyName.ts#file1.ts
 reference-failure	emit	compiler/requireOfJsonFileWithErrors.ts#file1.ts
 reference-failure	emit	compiler/requireOfJsonFileWithoutResolveJsonModule.ts#file1.ts
-rejected	emit	compiler/abstractPropertyNegative.ts#abstractPropertyNegative.ts
 rejected	emit	compiler/anonymousClassDecoratorEs2022.ts#anonymousClassDecoratorEs2022.ts
 rejected	emit	compiler/classHeritageWithTrailingSeparator.ts#classHeritageWithTrailingSeparator.ts
 rejected	emit	compiler/constEnumNamespaceReferenceCausesNoImport2.ts#index.ts
 rejected	emit	compiler/constEnumNamespaceReferenceCausesNoImport2.ts#reexport.ts
-rejected	emit	compiler/declareModifierOnImport1.ts#declareModifierOnImport1.ts
 rejected	emit	compiler/emptyTypeArgumentList.ts#emptyTypeArgumentList.ts
 rejected	emit	compiler/emptyTypeArgumentListWithNew.ts#emptyTypeArgumentListWithNew.ts
 rejected	emit	compiler/es6ExportEqualsInterop.ts#main.ts
 rejected	emit	compiler/functionsWithModifiersInBlocks1.ts#functionsWithModifiersInBlocks1.ts
-rejected	emit	compiler/giant.ts#giant.ts
 rejected	emit	compiler/importDeclWithClassModifiers.ts#importDeclWithClassModifiers.ts
 rejected	emit	compiler/importDeclWithDeclareModifier.ts#importDeclWithDeclareModifier.ts
 rejected	emit	compiler/literalTypeNameAssertionNotTriggered.ts#a.ts
@@ -17056,7 +17057,6 @@ rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsCl
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause5.ts#parserErrorRecovery_ExtendsOrImplementsClause5.ts
 rejected	emit	conformance/parser/ecmascript5/RegressionTests/parser618973.ts#parser618973.ts
 rejected	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName35.ts#parserComputedPropertyName35.ts
-rejected	emit	conformance/salsa/constructorNameInGenerator.ts#constructorNameInGenerator.ts
 rejected	emit	conformance/types/typeParameters/typeArgumentLists/instantiationExpressions.ts#instantiationExpressions.ts
 rejected	emit	conformance/types/uniqueSymbol/uniqueSymbolsErrors.ts#uniqueSymbolsErrors.ts
 unsupported	declaration	compiler/ambientConstInitializerNonEnumReference.ts#a.d.ts

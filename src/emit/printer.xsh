@@ -842,7 +842,7 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
   if let .InstanceMethod(function) = element.kind { return Ok(prefix + (if function.generator { "*" } else { "" }) + label + method_tail(function)? + " ") }
   if let .GetAccessor(function) = element.kind { return Ok(prefix + "get " + label + method_tail(function)? + " ") }
   if let .SetAccessor(function) = element.kind { return Ok(prefix + "set " + label + method_tail(function)? + " ") }
-  if let .ConstructorBody(function) = element.kind { return Ok(prefix + "constructor" + method_tail(function)? + " ") }
+  if let .ConstructorBody(function) = element.kind { return Ok(prefix + (if function.generator { "*" } else { "" }) + "constructor" + method_tail(function)? + " ") }
   Err(Unsupported)
 }
 

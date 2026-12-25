@@ -6321,9 +6321,12 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         if role != .Plain {
           if !method.bodiless or abstract_at != null {
             s = accessor_grammar(s, at, first_parameter(opening), method.value, role == .Getter)
+          } else if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline {
+            s = fail_token(s, "TS1005", "'{' expected.")
           } else {
             let last = if s.text == ";" { s.start } else { s.previous_end - 1 }
             s = postpone(s, last, last + 1, "TS1005", "'{' expected.")
+            if s.text == ";" { s = expect(s, ";") }
           }
         }
         if abstract_at != null {
@@ -6345,7 +6348,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           }
         }
         let tracked = written != "" and role == .Plain
-        let overload = method.bodiless
+        let overload = method.bodiless and role == .Plain
         if overload and generator and !building {
           s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.")
         }
@@ -7426,10 +7429,11 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
     let parsed = ambient_declaration(head, 0)
     s = parsed.cursor
     return ModuleParsed(cursor: s, statements: []) unless s.diagnostics.is_empty()
-    var item = model.Statement(kind: .ModuleStatement(exporting, parsed.statements[0]), span: model.Span(start:, end: s.previous_end), name: declared_name(head), annotation: "", value: "", specifier: "")
     if declares and head.text == "import" {
       s = postpone(s, start, s.previous_end, "TS1079", "A 'declare' modifier cannot be used with an import declaration.")
+      return ModuleParsed(cursor: s, statements: [model.Statement(kind: .ModuleStatement(exporting, .Erased([], .Named)), span: model.Span(start:, end: s.previous_end), name: "", annotation: "", value: "", specifier: "")])
     }
+    var item = model.Statement(kind: .ModuleStatement(exporting, parsed.statements[0]), span: model.Span(start:, end: s.previous_end), name: declared_name(head), annotation: "", value: "", specifier: "")
     if let .Erased(names, variables) = parsed.statements[0] {
       if names.len() > 1 {
         let items = collect {
