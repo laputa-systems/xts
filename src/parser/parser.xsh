@@ -3958,6 +3958,24 @@ pure truthy_void(value: model.ValueExpression, state: scanner.Cursor) -> Bool {
   false
 }
 
+pure yielded_thenable(value: model.ValueExpression) -> Bool {
+  if let .ObjectLiteral(elements, _) = value {
+    for element in elements {
+      let written = element.name
+      var named = written == "then" or written == "\"then\"" or written == "'then'"
+      if let computed = element.computed {
+        if let .Scalar(.StringLiteral(text)) = computed { named = text == "then" or text == "\"then\"" or text == "'then'" }
+      }
+      continue unless named
+      guard let initializer = element.initializer else { continue }
+      if let .FunctionExpression(function) = initializer {
+        return true when function.form in [model.MethodForm, model.ExpressionForm, model.ArrowForm]
+      }
+    }
+  }
+  false
+}
+
 pure const_assertion_entity(value: model.ValueExpression, parens: Bool) -> List[Str]? {
   if let .ParenthesizedValue(inner) = value {
     return const_assertion_entity(inner, parens) when parens
@@ -4370,6 +4388,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let operand = expression(after, depth: depth + 1)
       value = .YieldValue(operand.value, false)
       s = operand.cursor
+      if after.async_context == await_body and after.yield_context == yield_body and yielded_thenable(operand.value) {
+        s = postpone(s, after.start, operand.cursor.previous_end, "TS1321", "Type of 'yield' operand in an async generator must either be a valid promise or must not contain a callable 'then' member.")
+      }
     } else {
       value = .YieldValue(null, false)
     }

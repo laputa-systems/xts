@@ -183,4 +183,35 @@ for source in [
   assert emitted(source) != "emit error", source
 }
 
+pure checked_statements(text: Str) -> model.Parsed {
+  parser.parse(model.Source(id: model.FileId(0), name: "statements.ts", text:), checking: true)
+}
+
+type ThenableYield = {source: Str, marker: Str}
+for row in [
+  ThenableYield(source: "async function* g() { yield { then() {} }; }\n", marker: "{ then"),
+  ThenableYield(source: "async function* g() { yield { \"then\"() {} }; }\n", marker: "{ \"then\""),
+  ThenableYield(source: "async function* g() { yield { then: () => {} }; }\n", marker: "{ then"),
+  ThenableYield(source: "async function* g() { const x = yield { then() {} }; return x; }\n", marker: "{ then"),
+] {
+  let parsed = checked_statements(row.source)
+  let at = row.source.find(row.marker) ?? -1
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == "TS1321" and parsed.checks[0].span.start == at, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code != "", row.source } else { assert false, row.source }
+}
+
+for source in [
+  "function* g() { yield { then() {} }; }\n",
+  "async function* g() { yield { then: 1 }; }\n",
+  "async function* g() { yield { get then() { return 1; } }; }\n",
+  "async function* g() { yield* { then() {} }; }\n",
+  "async function* g() { yield { then }; }\n",
+  "async function* g() { yield { a: 1 }; }\n",
+  "async function f() { return { then() {} }; }\n",
+] {
+  let parsed = checked_statements(source)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
 print "expression statements pass"
