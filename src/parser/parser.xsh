@@ -3558,7 +3558,12 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         value = .Apply(value, inputs.items)
         s = inputs.cursor
       } else {
-        let index = expression(expect(s, "["), depth: level)
+        let bracket = expect(s, "[")
+        if bracket.text == "]" {
+          s = fail_token(bracket, "TS1011", "An element access expression should take an argument.")
+          break
+        }
+        let index = expression(bracket, depth: level)
         value = .Indexed(value, index.value)
         s = expect(index.cursor, "]")
       }

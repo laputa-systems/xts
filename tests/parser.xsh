@@ -1229,6 +1229,10 @@ let tsx_local_alias = parser.parse(model.Source(id: model.FileId(0), name: "test
 assert tsx_local_alias.diagnostics.is_empty() and tsx_local_alias.statements.len() == 1
 let tsx_export_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "export type U = string;"))
 assert tsx_export_alias.diagnostics.is_empty() and tsx_export_alias.statements.len() == 1
+let empty_index = parse("var v = C[];\nexport {};\n")
+assert empty_index.statements.is_empty() and empty_index.diagnostics.len() == 1
+assert empty_index.diagnostics[0].code == "TS1011" and empty_index.diagnostics[0].message == "An element access expression should take an argument."
+assert empty_index.diagnostics[0].span == model.Span(start: 10, end: 11)
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
