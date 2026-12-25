@@ -992,7 +992,11 @@ pure imported_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   var s = scanner.scan(spec)
   if s.text == "," {
     s = expect_token(expect(s, ","), "{")
-    if s.text != "with" { s = reject(s, false) }
+    if s.text == "assert" {
+      s = fail_token(s, "TS2880", "Import assertions have been replaced by import attributes. Use 'with' instead of 'assert'.")
+    } else if s.text != "with" {
+      s = fail_token(s, "TS1005", "'with' expected.")
+    }
     s = expect_token(expect(s, "with"), ":")
     if s.text != "{" { s = reject(s, false) }
     s = expression(s, depth: depth + 1).cursor
@@ -5295,7 +5299,7 @@ type ImportAttributes = {cursor: scanner.Cursor, text: Str}
 
 pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
   return ImportAttributes(cursor: state, text: "") when state.text != "with" and !(state.text == "assert" and !state.newline)
-  return ImportAttributes(cursor: reject(state, false), text: "") when state.text == "assert"
+  return ImportAttributes(cursor: fail_token(state, "TS2880", "Import assertions have been replaced by import attributes. Use 'with' instead of 'assert'."), text: "") when state.text == "assert"
   let head = expect(state, "with")
   var s = expect_token(head, "{")
   let entries = collect {

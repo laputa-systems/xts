@@ -1280,6 +1280,14 @@ assert guarded_arrow_equal.diagnostics[0].category == .Unsupported
 let guarded_nested_unary = parse("3333%!!!\r\n")
 assert guarded_nested_unary.statements.is_empty() and guarded_nested_unary.diagnostics.len() == 1
 assert guarded_nested_unary.diagnostics[0].category == .Unsupported
+let import_assertion = parse("import data from \"./a.json\" assert { type: \"json\" };\nexport const x = data;\n")
+assert import_assertion.statements.is_empty() and import_assertion.diagnostics.len() == 1
+assert import_assertion.diagnostics[0].code == "TS2880" and import_assertion.diagnostics[0].message == "Import assertions have been replaced by import attributes. Use 'with' instead of 'assert'."
+assert import_assertion.diagnostics[0].span == model.Span(start: 28, end: 34)
+let import_missing_with = parse("type A = import(\"x\", { \"resolution-mode\": \"import\" }).B;\nexport {};\n")
+assert import_missing_with.statements.is_empty() and import_missing_with.diagnostics.len() == 1
+assert import_missing_with.diagnostics[0].code == "TS1005" and import_missing_with.diagnostics[0].message == "'with' expected."
+assert import_missing_with.diagnostics[0].span == model.Span(start: 23, end: 40)
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

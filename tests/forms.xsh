@@ -888,6 +888,8 @@ for row in [
   Refusal(source: "var v = { *() { } }\nexport {};\n", code: "TS1003", start: 11),
   Refusal(source: "var v = { * }\nexport {};\n", code: "TS1003", start: 12),
   Refusal(source: "import { foo as 0n } from './x';\n", code: "TS1003", start: 16),
+  Refusal(source: "type A = import(\"x\", { assert: { \"resolution-mode\": \"import\" } }).B;\nexport {};\n", code: "TS2880", start: 23),
+  Refusal(source: "type A = import(\"x\", { \"resolution-mode\": \"import\" }).B;\nexport {};\n", code: "TS1005", start: 23),
   Refusal(source: "export default class A { } export default class B { }", code: "TS2528", start: 21),
   Refusal(source: "export function f() { let implements = 1; }", code: "TS1214", start: 26),
   Refusal(source: "export function f() { let interface = 1; }", code: "TS1214", start: 26),
