@@ -1095,10 +1095,24 @@ for row in [
   MissingToken(source: "function identity<T>(arg: T: T {", start: 27, message: "')' expected."),
   MissingToken(source: "var { while } = o", start: 12, message: "':' expected."),
   MissingToken(source: "function a({while})", start: 17, message: "':' expected."),
+  MissingToken(source: "var v = { a; }", start: 11, message: "',' expected."),
+  MissingToken(source: "var v = { a b }", start: 12, message: "',' expected."),
+  MissingToken(source: "var v = { a.b }", start: 11, message: "',' expected."),
+  MissingToken(source: "var v = { a + }", start: 12, message: "',' expected."),
 ] {
   let failed = parse(row.source)
   assert failed.statements.is_empty() and failed.diagnostics.len() == 1, row.source
   assert failed.diagnostics[0].code == "TS1005" and failed.diagnostics[0].message == row.message, row.source
   assert failed.diagnostics[0].span == model.Span(start: row.start, end: row.start + 1), row.source
 }
+let unclosed_object = parse("var v = { a")
+assert unclosed_object.statements.is_empty() and unclosed_object.diagnostics.len() == 1
+assert unclosed_object.diagnostics[0].code == "TS1005" and unclosed_object.diagnostics[0].message == "'}' expected."
+assert unclosed_object.diagnostics[0].span == model.Span(start: 11, end: 11)
+let private_object_member = parse("var v = { get #foo() { return 1 } }")
+assert private_object_member.statements.is_empty() and private_object_member.diagnostics.len() == 1
+assert private_object_member.diagnostics[0].category == .Unsupported
+let jsx_object_member = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div>{p.b}</div>;"))
+assert jsx_object_member.statements.is_empty() and jsx_object_member.diagnostics.len() == 1
+assert jsx_object_member.diagnostics[0].category == .Unsupported
 print "parser tests passed"
