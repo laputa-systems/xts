@@ -4034,7 +4034,7 @@ pure truthy_void(value: model.ValueExpression, state: scanner.Cursor) -> Bool {
   if let .ParenthesizedValue(inner) = value { return truthy_void(inner, state) }
   if let .ReadName(name) = value { return name in state.void_names }
   if let .Apply(callee, _) = value {
-    if let .ReadName(name) = callee { return name in state.void_callables }
+    if let .ReadName(name) = callee { return name == "super" or name in state.void_callables }
     let path = constants.dotted(callee)
     return true when path != "" and path in state.void_callables
   }
