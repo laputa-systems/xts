@@ -6252,14 +6252,20 @@ pure namespace_ahead(state: scanner.Cursor) -> Bool {
   (name.kind == .Word and !name.newline) or (name.text == "{" and !name.newline)
 }
 
-pure entity_import(state: scanner.Cursor, exported: Bool) -> Block {
+pure entity_import(state: scanner.Cursor, exported: Bool, in_namespace = false) -> Block {
   let binding = expect(state, "import")
   let name = binding.text
   var s = name_token(binding)
   if !exported { s = bind_name(s, binding) }
   s = expect(s, "=")
   return Block(fail_token(s, "TS1003", "Identifier expected."), []) when s.kind not in [scanner.Word, scanner.End]
-  return Block(reject(s, false), []) when s.text == "require" and scanner.scan(s).text == "("
+  if s.text == "require" and scanner.scan(s).text == "(" {
+    guard in_namespace else { return Block(reject(s, false), []) }
+    let module = expect(expect(s, "require"), "(")
+    return Block(reject(module, false), []) when module.kind != .Quoted
+    let closed = declaration_end(expect(scanner.scan(module), ")"))
+    return Block(postpone(closed, module.start, module.end, "TS1147", "Import declarations in a namespace cannot reference a module."), [.Erased([], .Named)])
+  }
   var path = [s.text]
   s = name_token(s)
   while s.text == "." and s.diagnostics.is_empty() {
@@ -6291,7 +6297,7 @@ pure namespace_member(state: scanner.Cursor, depth: Int, exported: Bool) -> Bloc
     }
     return Block(s, nested.statements)
   }
-  if state.kind == .Word and state.text == "import" and next.kind == .Word and scanner.scan(next).text == "=" { return entity_import(state, exported) }
+  if state.kind == .Word and state.text == "import" and next.kind == .Word and scanner.scan(next).text == "=" { return entity_import(state, exported, in_namespace: true) }
   if state.kind == .Word and state.text == "declare" and next.kind == .Word and !next.newline {
     return ambient_declaration(next, depth + 1) when declaration_ahead(next)
   }
@@ -6723,7 +6729,7 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
     return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "="
   }
   return after.text in ["(", "."] or import_equals_ahead(s) when s.text == "import"
-  return false when s.text in ["class", "interface", "declare", "abstract"]
+  return false when s.text in ["class", "interface", "abstract"]
   return false when s.text in ["namespace", "module"] and after.kind == .Quoted and !after.newline
   return false when s.text == "type" and after.kind == .Word
   s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--", "/", ";", "<", "#"]
@@ -7085,6 +7091,14 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         if !(head.text == "class" or abstract_class_follows(head)) {
           if ambient_source(source.name) or !(exporting or head.text in ["function", "enum", "interface", "var", "let", "const", "type", "namespace", "module", "import", "export", "async"]) { s = reject(s, false); break }
           s = postpone(s, start, start + 1, "TS1206", "Decorators are not valid here.")
+          if !exporting and head.text in ["function", "enum", "var", "let", "const", "namespace", "module"] {
+            let parsed = module_statement(s)
+            s = parsed.cursor
+            break unless s.diagnostics.is_empty()
+            statements += parsed.statements
+            for item in parsed.statements { s = remember_values(s, item) }
+            continue
+          }
         }
       }
       if exporting and s.text == "default" and scanner.scan(s).text == "interface" {
@@ -7094,7 +7108,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       let declared_type = if s.text == "declare" { scanner.scan(s) } else { s }
       if s.text == "declare" and !declared_type.newline and (declared_type.text == "interface" or (declared_type.text == "type" and scanner.scan(declared_type).kind == .Word)) { s = expect(s, "declare") }
       let ambient_variable = exporting and ambient_source(source.name) and s.text in ["const", "let", "var"]
-      if (s.text == "declare" and !scanner.scan(s).newline) or ambient_variable {
+      let declare_next = scanner.scan(s)
+      if (s.text == "declare" and !declare_next.newline and (declaration_ahead(declare_next) or declare_next.text in ["export", "using"])) or ambient_variable {
         if ! ambient_variable { s = expect(s, "declare") }
         if s.text in ["const", "let", "var"] {
           var binding = model.Const

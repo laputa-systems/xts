@@ -460,7 +460,6 @@ for source in [
   "let { [a, b]: x } = o;\nexport {};\n",
   "enum E { A = 9007199254740993 }\nexport {};\n",
   "enum E { A = 1e3, B = 0x10 }\nexport {};\n",
-  "@f function fz() { }\nexport {};\n",
   "export { a as \"default\" };\nexport {};\n",
   "export { \"a\" as z } from \"q\";\nexport {};\n",
   "type T6 = -a;\nexport {};\n",
@@ -935,6 +934,10 @@ for row in [
   Refusal(source: "declare const dec: any;\n@dec export @dec class C6 {}\nexport {};\n", code: "TS8038", start: 36),
   Refusal(source: "declare const dec: any;\n@dec export default @dec class C7 {}\nexport {};\n", code: "TS8038", start: 44),
   Refusal(source: "declare const dec: any;\n@dec interface I {}\nexport {};\n", code: "TS1206", start: 24),
+  Refusal(source: "declare const dec: any;\n@dec function F() {}\nexport {};\n", code: "TS1206", start: 24),
+  Refusal(source: "declare const dec: any;\n@dec enum E {}\nexport {};\n", code: "TS1206", start: 24),
+  Refusal(source: "declare const dec: any;\n@dec var x: number;\nexport {};\n", code: "TS1206", start: 24),
+  Refusal(source: "declare const dec: any;\n@dec namespace M {}\nexport {};\n", code: "TS1206", start: 24),
   Refusal(source: "declare const dec: any;\n@dec type T = 1;\nexport {};\n", code: "TS1206", start: 24),
   Refusal(source: "declare const dec: any;\n@dec export {};\nexport {};\n", code: "TS1206", start: 24),
   Refusal(source: "declare const dec: any;\nclass C { @dec constructor() {} }\nexport {};\n", code: "TS1206", start: 34),
@@ -1329,6 +1332,16 @@ for row in [
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1123", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A require import inside a namespace body erases while the checker reports TS1147.
+for row in [
+  Form(source: "namespace m { import x = require(\"m\"); }\nexport {};\n", code: "export {};"),
+  Form(source: "namespace m { import x = require(\"m\"); var a = x.b; }\nexport {};\n", code: "var m;\n(function (m) { var a = x.b; })(m || (m = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1147", row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 

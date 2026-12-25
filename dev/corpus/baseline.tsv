@@ -3610,6 +3610,7 @@ pass	emit	compiler/declareDottedModuleName.ts#declareDottedModuleName.ts
 pass	emit	compiler/declareExternalModuleWithExportAssignedFundule.ts#declareExternalModuleWithExportAssignedFundule.ts
 pass	emit	compiler/declareFileExportAssignment.ts#declareFileExportAssignment.ts
 pass	emit	compiler/declareFileExportAssignmentWithVarFromVariableStatement.ts#declareFileExportAssignmentWithVarFromVariableStatement.ts
+pass	emit	compiler/declareIdentifierAsBeginningOfStatementExpression01.ts#declareIdentifierAsBeginningOfStatementExpression01.ts
 pass	emit	compiler/declareModifierOnTypeAlias.ts#declareModifierOnTypeAlias.ts
 pass	emit	compiler/declaredExternalModule.ts#declaredExternalModule.ts
 pass	emit	compiler/declaredExternalModuleWithExportAssignment.ts#declaredExternalModuleWithExportAssignment.ts
@@ -5260,6 +5261,7 @@ pass	emit	compiler/importDeclWithExportModifier.ts#importDeclWithExportModifier.
 pass	emit	compiler/importDeclWithExportModifierAndExportAssignment.ts#importDeclWithExportModifierAndExportAssignment.ts
 pass	emit	compiler/importDeclWithExportModifierAndExportAssignmentInAmbientContext.ts#importDeclWithExportModifierAndExportAssignmentInAmbientContext.ts
 pass	emit	compiler/importDeclWithExportModifierInAmbientContext.ts#importDeclWithExportModifierInAmbientContext.ts
+pass	emit	compiler/importDeclarationInModuleDeclaration1.ts#importDeclarationInModuleDeclaration1.ts
 pass	emit	compiler/importDeclarationUsedAsTypeQuery.ts#importDeclarationUsedAsTypeQuery_1.ts
 pass	emit	compiler/importDeclarationUsedAsTypeQuery.ts#importDeclarationUsedAsTypeQuery_require.ts
 pass	emit	compiler/importDeferCallCommonJS.ts#a.ts
@@ -5311,6 +5313,7 @@ pass	emit	compiler/importHelpersWithLocalCollisions.ts#a.ts
 pass	emit	compiler/importHelpersWithOriginalSourceFileCollision.ts#index.ts
 pass	emit	compiler/importInTypePosition.ts#importInTypePosition.ts
 pass	emit	compiler/importInsideModule.ts#importInsideModule_file1.ts
+pass	emit	compiler/importInsideModule.ts#importInsideModule_file2.ts
 pass	emit	compiler/importNonExportedMember.ts#a.ts
 pass	emit	compiler/importNonExportedMember.ts#b.ts
 pass	emit	compiler/importNonExportedMember1.ts#a.ts
@@ -7323,6 +7326,7 @@ pass	emit	compiler/privacyGloClass.ts#privacyGloClass.ts
 pass	emit	compiler/privacyGloFunc.ts#privacyGloFunc.ts
 pass	emit	compiler/privacyGloGetter.ts#privacyGloGetter.ts
 pass	emit	compiler/privacyGloImport.ts#privacyGloImport.ts
+pass	emit	compiler/privacyGloImportParseErrors.ts#privacyGloImportParseErrors.ts
 pass	emit	compiler/privacyGloInterface.ts#privacyGloInterface.ts
 pass	emit	compiler/privacyGloVar.ts#privacyGloVar.ts
 pass	emit	compiler/privacyImport.ts#privacyImport.ts
@@ -9891,9 +9895,13 @@ pass	emit	conformance/decorators/decoratorMetadataWithTypeOnlyImport.ts#componen
 pass	emit	conformance/decorators/decoratorMetadataWithTypeOnlyImport.ts#service.ts
 pass	emit	conformance/decorators/decoratorMetadataWithTypeOnlyImport2.ts#index.ts
 pass	emit	conformance/decorators/decoratorMetadataWithTypeOnlyImport2.ts#services.ts
+pass	emit	conformance/decorators/invalid/decoratorOnEnum.ts#decoratorOnEnum.ts
+pass	emit	conformance/decorators/invalid/decoratorOnFunctionDeclaration.ts#decoratorOnFunctionDeclaration.ts
 pass	emit	conformance/decorators/invalid/decoratorOnImportEquals2.ts#decoratorOnImportEquals2_0.ts
 pass	emit	conformance/decorators/invalid/decoratorOnInterface.ts#decoratorOnInterface.ts
+pass	emit	conformance/decorators/invalid/decoratorOnInternalModule.ts#decoratorOnInternalModule.ts
 pass	emit	conformance/decorators/invalid/decoratorOnTypeAlias.ts#decoratorOnTypeAlias.ts
+pass	emit	conformance/decorators/invalid/decoratorOnVar.ts#decoratorOnVar.ts
 pass	emit	conformance/decorators/legacyDecorators-contextualTypes.ts#legacyDecorators-contextualTypes.ts
 pass	emit	conformance/decorators/missingDecoratorType.ts#a.ts
 pass	emit	conformance/decorators/missingDecoratorType.ts#b.ts
@@ -10911,6 +10919,8 @@ pass	emit	conformance/es6/templates/taggedTemplateStringsWithOverloadResolution2
 pass	emit	conformance/es6/templates/taggedTemplateStringsWithOverloadResolution2_ES6.ts#taggedTemplateStringsWithOverloadResolution2_ES6.ts
 pass	emit	conformance/es6/templates/taggedTemplateStringsWithOverloadResolution3.ts#taggedTemplateStringsWithOverloadResolution3.ts
 pass	emit	conformance/es6/templates/taggedTemplateStringsWithOverloadResolution3_ES6.ts#taggedTemplateStringsWithOverloadResolution3_ES6.ts
+pass	emit	conformance/es6/templates/taggedTemplateStringsWithTagNamedDeclare.ts#taggedTemplateStringsWithTagNamedDeclare.ts
+pass	emit	conformance/es6/templates/taggedTemplateStringsWithTagNamedDeclareES6.ts#taggedTemplateStringsWithTagNamedDeclareES6.ts
 pass	emit	conformance/es6/templates/taggedTemplateStringsWithTagsTypedAsAny.ts#taggedTemplateStringsWithTagsTypedAsAny.ts
 pass	emit	conformance/es6/templates/taggedTemplateStringsWithTagsTypedAsAnyES6.ts#taggedTemplateStringsWithTagsTypedAsAnyES6.ts
 pass	emit	conformance/es6/templates/taggedTemplateStringsWithTypeErrorInFunctionExpressionsInSubstitutionExpression.ts#taggedTemplateStringsWithTypeErrorInFunctionExpressionsInSubstitutionExpression.ts
@@ -11716,6 +11726,7 @@ pass	emit	conformance/expressions/unaryOperators/voidOperator/voidOperatorWithNu
 pass	emit	conformance/expressions/unaryOperators/voidOperator/voidOperatorWithStringType.ts#voidOperatorWithStringType.ts
 pass	emit	conformance/expressions/valuesAndReferences/assignmentToParenthesizedIdentifiers.ts#assignmentToParenthesizedIdentifiers.ts
 pass	emit	conformance/expressions/valuesAndReferences/assignments.ts#assignments.ts
+pass	emit	conformance/externalModules/asiPreventsParsingAsAmbientExternalModule01.ts#asiPreventsParsingAsAmbientExternalModule01.ts
 pass	emit	conformance/externalModules/asiPreventsParsingAsAmbientExternalModule02.ts#asiPreventsParsingAsAmbientExternalModule02.ts
 pass	emit	conformance/externalModules/circularReference.ts#foo1.ts
 pass	emit	conformance/externalModules/circularReference.ts#foo2.ts
@@ -14888,6 +14899,7 @@ pass	grammar	compiler/importDecl.ts#importDecl_1.ts
 pass	grammar	compiler/importDecl.ts#importDecl_require4.ts
 pass	grammar	compiler/importDeclRefereingExternalModuleWithNoResolve.ts#importDeclRefereingExternalModuleWithNoResolve.ts
 pass	grammar	compiler/importDeclWithExportModifierAndExportAssignment.ts#importDeclWithExportModifierAndExportAssignment.ts
+pass	grammar	compiler/importDeclarationInModuleDeclaration1.ts#importDeclarationInModuleDeclaration1.ts
 pass	grammar	compiler/importDeclarationUsedAsTypeQuery.ts#importDeclarationUsedAsTypeQuery_1.ts
 pass	grammar	compiler/importHelpers.ts#external.ts
 pass	grammar	compiler/importHelpers.ts#script.ts
@@ -14897,6 +14909,7 @@ pass	grammar	compiler/importHelpersNoHelpers.ts#external.ts
 pass	grammar	compiler/importHelpersNoHelpers.ts#script.ts
 pass	grammar	compiler/importHelpersNoModule.ts#external.ts
 pass	grammar	compiler/importHelpersNoModule.ts#script.ts
+pass	grammar	compiler/importInsideModule.ts#importInsideModule_file2.ts
 pass	grammar	compiler/importNonExportedMember10.ts#a.ts
 pass	grammar	compiler/importNonExportedMember11.ts#a.ts
 pass	grammar	compiler/importNonExportedMember4.ts#a.ts
@@ -15221,8 +15234,12 @@ pass	grammar	conformance/decorators/class/method/parameter/decoratorOnClassMetho
 pass	grammar	conformance/decorators/class/method/parameter/decoratorOnClassMethodParameter2.ts#decoratorOnClassMethodParameter2.ts
 pass	grammar	conformance/decorators/class/method/parameter/decoratorOnClassMethodParameter3.ts#decoratorOnClassMethodParameter3.ts
 pass	grammar	conformance/decorators/decoratorInAmbientContext.ts#decoratorInAmbientContext.ts
+pass	grammar	conformance/decorators/invalid/decoratorOnEnum.ts#decoratorOnEnum.ts
+pass	grammar	conformance/decorators/invalid/decoratorOnFunctionDeclaration.ts#decoratorOnFunctionDeclaration.ts
 pass	grammar	conformance/decorators/invalid/decoratorOnInterface.ts#decoratorOnInterface.ts
+pass	grammar	conformance/decorators/invalid/decoratorOnInternalModule.ts#decoratorOnInternalModule.ts
 pass	grammar	conformance/decorators/invalid/decoratorOnTypeAlias.ts#decoratorOnTypeAlias.ts
+pass	grammar	conformance/decorators/invalid/decoratorOnVar.ts#decoratorOnVar.ts
 pass	grammar	conformance/decorators/legacyDecorators-contextualTypes.ts#legacyDecorators-contextualTypes.ts
 pass	grammar	conformance/dynamicImport/importCallExpressionInExportEqualsCJS.ts#index.ts
 pass	grammar	conformance/dynamicImport/importCallExpressionInExportEqualsCJS.ts#something.ts
@@ -16964,7 +16981,6 @@ unsupported	emit	compiler/ctsFileInEsnextHelpers.ts#notmodule.cts
 unsupported	emit	compiler/declarationEmitHigherOrderRetainedGenerics.ts#declarationEmitHigherOrderRetainedGenerics.ts
 unsupported	emit	compiler/declareAbstractModifierOrder.ts#classes.ts
 unsupported	emit	compiler/declareAlreadySeen.ts#declareAlreadySeen.ts
-unsupported	emit	compiler/declareIdentifierAsBeginningOfStatementExpression01.ts#declareIdentifierAsBeginningOfStatementExpression01.ts
 unsupported	emit	compiler/deeplyNestedConditionalTypes.ts#deeplyNestedConditionalTypes.ts
 unsupported	emit	compiler/defaultKeywordWithoutExport1.ts#defaultKeywordWithoutExport1.ts
 unsupported	emit	compiler/elidedEmbeddedStatementsReplacedWithSemicolon.ts#elidedEmbeddedStatementsReplacedWithSemicolon.ts
@@ -17010,9 +17026,7 @@ unsupported	emit	compiler/importAttributesWithValueComments.ts#b.ts
 unsupported	emit	compiler/importDeclWithClassModifiers.ts#importDeclWithClassModifiers.ts
 unsupported	emit	compiler/importDeclWithDeclareModifier.ts#importDeclWithDeclareModifier.ts
 unsupported	emit	compiler/importDeclWithDeclareModifierInAmbientContext.ts#importDeclWithDeclareModifierInAmbientContext.ts
-unsupported	emit	compiler/importDeclarationInModuleDeclaration1.ts#importDeclarationInModuleDeclaration1.ts
 unsupported	emit	compiler/importHelpersVerbatimModuleSyntax.ts#main.cts
-unsupported	emit	compiler/importInsideModule.ts#importInsideModule_file2.ts
 unsupported	emit	compiler/indexSignatureTypeCheck.ts#indexSignatureTypeCheck.ts
 unsupported	emit	compiler/indexSignatureTypeCheck2.ts#indexSignatureTypeCheck2.ts
 unsupported	emit	compiler/indexSignatureWithAccessibilityModifier.ts#indexSignatureWithAccessibilityModifier.ts
@@ -17054,7 +17068,6 @@ unsupported	emit	compiler/objectLiteralMemberWithoutBlock1.ts#objectLiteralMembe
 unsupported	emit	compiler/overloadModifiersMustAgree.ts#overloadModifiersMustAgree.ts
 unsupported	emit	compiler/overshifts.ts#overshifts.ts
 unsupported	emit	compiler/parseGenericArrowRatherThanLeftShift.ts#parseGenericArrowRatherThanLeftShift.ts
-unsupported	emit	compiler/privacyGloImportParseErrors.ts#privacyGloImportParseErrors.ts
 unsupported	emit	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.ts
 unsupported	emit	compiler/quotedModuleNameMustBeAmbient.ts#quotedModuleNameMustBeAmbient.ts
 unsupported	emit	compiler/regexInvalidUtf8WithUnicodeFlag.ts#regexInvalidUtf8WithUnicodeFlag.ts
@@ -17117,12 +17130,8 @@ unsupported	emit	conformance/classes/propertyMemberDeclarations/autoAccessorDisa
 unsupported	emit	conformance/classes/propertyMemberDeclarations/derivedUninitializedPropertyDeclaration.ts#derivedUninitializedPropertyDeclaration.ts
 unsupported	emit	conformance/classes/propertyMemberDeclarations/staticPropertyNameConflicts.ts#staticPropertyNameConflicts.ts
 unsupported	emit	conformance/decorators/decoratorMetadata-jsdoc.ts#decoratorMetadata-jsdoc.ts
-unsupported	emit	conformance/decorators/invalid/decoratorOnEnum.ts#decoratorOnEnum.ts
-unsupported	emit	conformance/decorators/invalid/decoratorOnFunctionDeclaration.ts#decoratorOnFunctionDeclaration.ts
 unsupported	emit	conformance/decorators/invalid/decoratorOnImportEquals1.ts#decoratorOnImportEquals1.ts
 unsupported	emit	conformance/decorators/invalid/decoratorOnImportEquals2.ts#decoratorOnImportEquals2_1.ts
-unsupported	emit	conformance/decorators/invalid/decoratorOnInternalModule.ts#decoratorOnInternalModule.ts
-unsupported	emit	conformance/decorators/invalid/decoratorOnVar.ts#decoratorOnVar.ts
 unsupported	emit	conformance/dynamicImport/importCallExpressionGrammarError.ts#importCallExpressionGrammarError.ts
 unsupported	emit	conformance/dynamicImport/importCallExpressionWithTypeArgument.ts#1.ts
 unsupported	emit	conformance/enums/enumConstantMembers.ts#enumConstantMembers.ts
@@ -17147,8 +17156,6 @@ unsupported	emit	conformance/es6/destructuring/restElementWithInitializer2.ts#re
 unsupported	emit	conformance/es6/destructuring/restPropertyWithBindingPattern.ts#restPropertyWithBindingPattern.ts
 unsupported	emit	conformance/es6/moduleExportsSystem/topLevelVarHoistingCommonJS.ts#topLevelVarHoistingCommonJS.ts
 unsupported	emit	conformance/es6/modules/defaultExportWithOverloads01.ts#defaultExportWithOverloads01.ts
-unsupported	emit	conformance/es6/templates/taggedTemplateStringsWithTagNamedDeclare.ts#taggedTemplateStringsWithTagNamedDeclare.ts
-unsupported	emit	conformance/es6/templates/taggedTemplateStringsWithTagNamedDeclareES6.ts#taggedTemplateStringsWithTagNamedDeclareES6.ts
 unsupported	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates10.ts#unicodeExtendedEscapesInTemplates10.ts
 unsupported	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates11.ts#unicodeExtendedEscapesInTemplates11.ts
 unsupported	emit	conformance/es6/yieldExpressions/generatorInAmbientContext1.ts#generatorInAmbientContext1.ts
@@ -17160,7 +17167,6 @@ unsupported	emit	conformance/expressions/objectLiterals/objectLiteralErrors.ts#o
 unsupported	emit	conformance/expressions/objectLiterals/objectLiteralGettersAndSetters.ts#objectLiteralGettersAndSetters.ts
 unsupported	emit	conformance/expressions/optionalChaining/elementAccessChain/elementAccessChain.3.ts#elementAccessChain.3.ts
 unsupported	emit	conformance/expressions/optionalChaining/propertyAccessChain/propertyAccessChain.3.ts#propertyAccessChain.3.ts
-unsupported	emit	conformance/externalModules/asiPreventsParsingAsAmbientExternalModule01.ts#asiPreventsParsingAsAmbientExternalModule01.ts
 unsupported	emit	conformance/externalModules/importNonStringLiteral.ts#vs/foo_0.ts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
@@ -17328,8 +17334,6 @@ unsupported	grammar	compiler/impliedNodeFormatEmit4.ts#i.cts
 unsupported	grammar	compiler/importDeclWithClassModifiers.ts#importDeclWithClassModifiers.ts
 unsupported	grammar	compiler/importDeclWithDeclareModifier.ts#importDeclWithDeclareModifier.ts
 unsupported	grammar	compiler/importDeclWithDeclareModifierInAmbientContext.ts#importDeclWithDeclareModifierInAmbientContext.ts
-unsupported	grammar	compiler/importDeclarationInModuleDeclaration1.ts#importDeclarationInModuleDeclaration1.ts
-unsupported	grammar	compiler/importInsideModule.ts#importInsideModule_file2.ts
 unsupported	grammar	compiler/indexSignatureMissingType.ts#indexSignatureMissingType.ts
 unsupported	grammar	compiler/indexSignatureTypeCheck.ts#indexSignatureTypeCheck.ts
 unsupported	grammar	compiler/indexSignatureTypeCheck2.ts#indexSignatureTypeCheck2.ts
@@ -17380,12 +17384,8 @@ unsupported	grammar	conformance/classes/propertyMemberDeclarations/staticPropert
 unsupported	grammar	conformance/classes/propertyMemberDeclarations/twoAccessorsWithSameName.ts#twoAccessorsWithSameName.ts
 unsupported	grammar	conformance/controlFlow/dependentDestructuredVariablesNoCrash1.ts#dependentDestructuredVariablesNoCrash1.ts
 unsupported	grammar	conformance/decorators/class/method/decoratorOnClassMethodOverload2.ts#decoratorOnClassMethodOverload2.ts
-unsupported	grammar	conformance/decorators/invalid/decoratorOnEnum.ts#decoratorOnEnum.ts
-unsupported	grammar	conformance/decorators/invalid/decoratorOnFunctionDeclaration.ts#decoratorOnFunctionDeclaration.ts
 unsupported	grammar	conformance/decorators/invalid/decoratorOnImportEquals1.ts#decoratorOnImportEquals1.ts
 unsupported	grammar	conformance/decorators/invalid/decoratorOnImportEquals2.ts#decoratorOnImportEquals2_1.ts
-unsupported	grammar	conformance/decorators/invalid/decoratorOnInternalModule.ts#decoratorOnInternalModule.ts
-unsupported	grammar	conformance/decorators/invalid/decoratorOnVar.ts#decoratorOnVar.ts
 unsupported	grammar	conformance/decorators/missingDecoratorType.ts#b.ts
 unsupported	grammar	conformance/dynamicImport/importCallExpressionGrammarError.ts#importCallExpressionGrammarError.ts
 unsupported	grammar	conformance/dynamicImport/importCallExpressionWithTypeArgument.ts#1.ts
