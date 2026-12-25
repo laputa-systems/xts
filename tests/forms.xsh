@@ -418,6 +418,13 @@ for row in [
   Rejection(source: "class A { # x = 1; }\nexport {};\n", code: "TS1127", start: 10),
   Rejection(source: "#\nexport {};\n", code: "TS1127", start: 0),
   Rejection(source: "foo\u{0}+bar;\nexport {};\n", code: "TS1127", start: 3),
+  Rejection(source: "abstract declare class B {}\nexport {};\n", code: "TS1029", start: 9),
+  Rejection(source: "export abstract declare class D {}\n", code: "TS1029", start: 16),
+  Rejection(source: "class A { constructor(static a: number) { } }\nexport {};\n", code: "TS1090", start: 22),
+  Rejection(source: "class A { constructor(public static a: number) { } }\nexport {};\n", code: "TS1090", start: 29),
+  Rejection(source: "class A { constructor(export a: number) { } }\nexport {};\n", code: "TS1090", start: 22),
+  Rejection(source: "class A { constructor(declare p) { } }\nexport {};\n", code: "TS1090", start: 22),
+  Rejection(source: "class A { m(override x: number) {} }\nexport {};\n", code: "TS2369", start: 12),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

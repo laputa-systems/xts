@@ -335,6 +335,7 @@ pass	declaration	compiler/declarationFilesWithTypeReferences4.ts#a/node_modules/
 pass	declaration	compiler/declarationTypecheckNoUseBeforeReferenceCheck.ts#index.d.ts
 pass	declaration	compiler/declarationsIndirectGeneratedAliasReference.ts#node_modules/mod/ctor.d.ts
 pass	declaration	compiler/declarationsIndirectGeneratedAliasReference.ts#node_modules/mod/index.d.ts
+pass	declaration	compiler/declareAbstractModifierOrder.ts#classes.d.ts
 pass	declaration	compiler/decoratorMetadataElidedImport.ts#observable.d.ts
 pass	declaration	compiler/decoratorMetadataElidedImportOnDeclare.ts#observable.d.ts
 pass	declaration	compiler/deduplicatePackages.ts#node_modules/a/index.d.ts
@@ -2699,8 +2700,11 @@ pass	emit	compiler/constraintsUsedInPrototypeProperty.ts#constraintsUsedInProtot
 pass	emit	compiler/constructSignatureWithInferReturnType.ts#constructSignatureWithInferReturnType.ts
 pass	emit	compiler/constructorArgWithGenericCallSignature.ts#constructorArgWithGenericCallSignature.ts
 pass	emit	compiler/constructorArgs.ts#constructorArgs.ts
+pass	emit	compiler/constructorArgsErrors1.ts#constructorArgsErrors1.ts
+pass	emit	compiler/constructorArgsErrors2.ts#constructorArgsErrors2.ts
 pass	emit	compiler/constructorArgsErrors3.ts#constructorArgsErrors3.ts
 pass	emit	compiler/constructorArgsErrors4.ts#constructorArgsErrors4.ts
+pass	emit	compiler/constructorArgsErrors5.ts#constructorArgsErrors5.ts
 pass	emit	compiler/constructorAsType.ts#constructorAsType.ts
 pass	emit	compiler/constructorInvocationWithTooFewTypeArgs.ts#constructorInvocationWithTooFewTypeArgs.ts
 pass	emit	compiler/constructorOverloads1.ts#constructorOverloads1.ts
@@ -3574,6 +3578,7 @@ pass	emit	compiler/declarationsForInferredTypeFromOtherFile.ts#file2.ts
 pass	emit	compiler/declarationsForInferredTypeFromOtherFile.ts#file3.ts
 pass	emit	compiler/declarationsIndirectGeneratedAliasReference.ts#index.ts
 pass	emit	compiler/declarationsWithRecursiveInternalTypesProduceUniqueTypeParams.ts#declarationsWithRecursiveInternalTypesProduceUniqueTypeParams.ts
+pass	emit	compiler/declareAbstractModifierOrder.ts#classes.ts
 pass	emit	compiler/declareAlreadySeen.ts#declareAlreadySeen.ts
 pass	emit	compiler/declareClassInterfaceImplementation.ts#declareClassInterfaceImplementation.ts
 pass	emit	compiler/declareDottedExtend.ts#declareDottedExtend.ts
@@ -6234,6 +6239,7 @@ pass	emit	compiler/mixingFunctionAndAmbientModule1.ts#mixingFunctionAndAmbientMo
 pass	emit	compiler/mixingStaticAndInstanceOverloads.ts#mixingStaticAndInstanceOverloads.ts
 pass	emit	compiler/modFunctionCrash.ts#modFunctionCrash.ts
 pass	emit	compiler/modKeyword.ts#modKeyword.ts
+pass	emit	compiler/modifierOnParameter1.ts#modifierOnParameter1.ts
 pass	emit	compiler/modifierParenCast.ts#modifierParenCast.ts
 pass	emit	compiler/modifiersInObjectLiterals.ts#modifiersInObjectLiterals.ts
 pass	emit	compiler/modifiersOnInterfaceIndexSignature1.ts#modifiersOnInterfaceIndexSignature1.ts
@@ -12760,6 +12766,7 @@ pass	emit	conformance/override/overrideDynamicName1.ts#overrideDynamicName1.ts
 pass	emit	conformance/override/overrideKeywordOrder.ts#overrideKeywordOrder.ts
 pass	emit	conformance/override/overrideLateBindableIndexSignature1.ts#overrideLateBindableIndexSignature1.ts
 pass	emit	conformance/override/overrideLateBindableName1.ts#overrideLateBindableName1.ts
+pass	emit	conformance/override/overrideParameterProperty.ts#overrideParameterProperty.ts
 pass	emit	conformance/override/overrideWithoutNoImplicitOverride1.ts#overrideWithoutNoImplicitOverride1.ts
 pass	emit	conformance/parser/ecmascript2018/asyncGenerators/parser.asyncGenerators.classMethods.es2018.ts#awaitAsTypeIsOk.ts
 pass	emit	conformance/parser/ecmascript2018/asyncGenerators/parser.asyncGenerators.classMethods.es2018.ts#awaitInParameterInitializerIsError.ts
@@ -14680,8 +14687,11 @@ pass	grammar	compiler/constEnumNamespaceReferenceCausesNoImport2.ts#index.ts
 pass	grammar	compiler/constEnumNamespaceReferenceCausesNoImport2.ts#reexport.ts
 pass	grammar	compiler/constInClassExpression.ts#constInClassExpression.ts
 pass	grammar	compiler/constantEnumAssert.ts#constantEnumAssert.ts
+pass	grammar	compiler/constructorArgsErrors1.ts#constructorArgsErrors1.ts
+pass	grammar	compiler/constructorArgsErrors2.ts#constructorArgsErrors2.ts
 pass	grammar	compiler/constructorArgsErrors3.ts#constructorArgsErrors3.ts
 pass	grammar	compiler/constructorArgsErrors4.ts#constructorArgsErrors4.ts
+pass	grammar	compiler/constructorArgsErrors5.ts#constructorArgsErrors5.ts
 pass	grammar	compiler/constructorOverloads6.ts#constructorOverloads6.ts
 pass	grammar	compiler/constructorStaticParamName.ts#constructorStaticParamName.ts
 pass	grammar	compiler/constructorStaticParamNameErrors.ts#constructorStaticParamNameErrors.ts
@@ -14735,6 +14745,7 @@ pass	grammar	compiler/declarationFileNoCrashOnExtraExportModifier.ts#input.ts
 pass	grammar	compiler/declarationImportTypeAliasInferredAndEmittable.ts#foo.ts
 pass	grammar	compiler/declarationMapsExportAssignmentExpression.ts#exportEquals.ts
 pass	grammar	compiler/declarationMapsExportAssignmentExpression.ts#exportEqualsClass.ts
+pass	grammar	compiler/declareAbstractModifierOrder.ts#classes.ts
 pass	grammar	compiler/declareAlreadySeen.ts#declareAlreadySeen.ts
 pass	grammar	compiler/declareModifierOnImport1.ts#declareModifierOnImport1.ts
 pass	grammar	compiler/decoratorMetadataElidedImport.ts#index.ts
@@ -15025,6 +15036,7 @@ pass	grammar	compiler/missingIdentifierInEnumComputedNameNoFlake.ts#missingIdent
 pass	grammar	compiler/missingImportAfterModuleImport.ts#missingImportAfterModuleImport_1.ts
 pass	grammar	compiler/missingModuleInEnumComputedNameNoFlake.ts#missingModuleInEnumComputedNameNoFlake.ts
 pass	grammar	compiler/misspelledIdentifierInEnumComputedNameNoFlake.ts#misspelledIdentifierInEnumComputedNameNoFlake.ts
+pass	grammar	compiler/modifierOnParameter1.ts#modifierOnParameter1.ts
 pass	grammar	compiler/modifiersInObjectLiterals.ts#modifiersInObjectLiterals.ts
 pass	grammar	compiler/modifiersOnInterfaceIndexSignature1.ts#modifiersOnInterfaceIndexSignature1.ts
 pass	grammar	compiler/moduleAliasAsFunctionArgument.ts#moduleAliasAsFunctionArgument_1.ts
@@ -15650,6 +15662,7 @@ pass	grammar	conformance/override/override5.ts#override5.ts
 pass	grammar	conformance/override/override7.ts#override7.ts
 pass	grammar	conformance/override/override9.ts#override9.ts
 pass	grammar	conformance/override/overrideKeywordOrder.ts#overrideKeywordOrder.ts
+pass	grammar	conformance/override/overrideParameterProperty.ts#overrideParameterProperty.ts
 pass	grammar	conformance/parser/ecmascript2018/asyncGenerators/parser.asyncGenerators.classMethods.es2018.ts#awaitParameterIsError.ts
 pass	grammar	conformance/parser/ecmascript2018/asyncGenerators/parser.asyncGenerators.classMethods.es2018.ts#nestedFunctionDeclarationNamedAwaitIsError.ts
 pass	grammar	conformance/parser/ecmascript2018/asyncGenerators/parser.asyncGenerators.classMethods.es2018.ts#nestedFunctionDeclarationNamedYieldIsError.ts
@@ -17045,7 +17058,6 @@ rejected	emit	conformance/types/typeParameters/typeArgumentLists/instantiationEx
 rejected	emit	conformance/types/uniqueSymbol/uniqueSymbolsErrors.ts#uniqueSymbolsErrors.ts
 unsupported	declaration	compiler/ambientConstInitializerNonEnumReference.ts#a.d.ts
 unsupported	declaration	compiler/ambientExportDefaultErrors.ts#foo2.d.ts
-unsupported	declaration	compiler/declareAbstractModifierOrder.ts#classes.d.ts
 unsupported	declaration	compiler/deduplicatePackages.ts#node_modules/b/node_modules/x/index.d.ts
 unsupported	declaration	compiler/duplicatePackage.ts#node_modules/b/node_modules/x/index.d.ts
 unsupported	declaration	compiler/duplicatePackage_withErrors.ts#node_modules/b/node_modules/x/index.d.ts
@@ -17086,12 +17098,8 @@ unsupported	emit	compiler/constEnumErrors.ts#constEnumErrors.ts
 unsupported	emit	compiler/constEnumToStringNoComments.ts#constEnumToStringNoComments.ts
 unsupported	emit	compiler/constEnumToStringWithComments.ts#constEnumToStringWithComments.ts
 unsupported	emit	compiler/constEnums.ts#constEnums.ts
-unsupported	emit	compiler/constructorArgsErrors1.ts#constructorArgsErrors1.ts
-unsupported	emit	compiler/constructorArgsErrors2.ts#constructorArgsErrors2.ts
-unsupported	emit	compiler/constructorArgsErrors5.ts#constructorArgsErrors5.ts
 unsupported	emit	compiler/ctsFileInEsnextHelpers.ts#notmodule.cts
 unsupported	emit	compiler/declarationEmitHigherOrderRetainedGenerics.ts#declarationEmitHigherOrderRetainedGenerics.ts
-unsupported	emit	compiler/declareAbstractModifierOrder.ts#classes.ts
 unsupported	emit	compiler/deeplyNestedConditionalTypes.ts#deeplyNestedConditionalTypes.ts
 unsupported	emit	compiler/defaultKeywordWithoutExport1.ts#defaultKeywordWithoutExport1.ts
 unsupported	emit	compiler/elidedEmbeddedStatementsReplacedWithSemicolon.ts#elidedEmbeddedStatementsReplacedWithSemicolon.ts
@@ -17132,7 +17140,6 @@ unsupported	emit	compiler/isolatedModulesSketchyAliasLocalMerge.ts#bad.ts
 unsupported	emit	compiler/malformedDestructuringAssignmentTransformVariants.ts#malformedDestructuringAssignmentTransformVariants.ts
 unsupported	emit	compiler/malformedObjectDestructuringAssignmentESDecorators.ts#malformedObjectDestructuringAssignmentESDecorators.ts
 unsupported	emit	compiler/misspelledNewMetaProperty.ts#misspelledNewMetaProperty.ts
-unsupported	emit	compiler/modifierOnParameter1.ts#modifierOnParameter1.ts
 unsupported	emit	compiler/moduleAugmentationGlobal6_1.ts#moduleAugmentationGlobal6_1.ts
 unsupported	emit	compiler/moduleAugmentationGlobal7_1.ts#moduleAugmentationGlobal7_1.ts
 unsupported	emit	compiler/moduleAugmentationGlobal8_1.ts#moduleAugmentationGlobal8_1.ts
@@ -17304,7 +17311,6 @@ unsupported	emit	conformance/node/nodeModulesResolveJsonModule.ts#index.cts
 unsupported	emit	conformance/node/nodeModulesTypesVersionPackageExports.ts#index.cts
 unsupported	emit	conformance/node/nodePackageSelfName.ts#index.cts
 unsupported	emit	conformance/node/nodePackageSelfNameScoped.ts#index.cts
-unsupported	emit	conformance/override/overrideParameterProperty.ts#overrideParameterProperty.ts
 unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression11.ts#fileTs.ts
 unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression12.ts#fileTs.ts
 unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression8.ts#fileTs.ts
@@ -17354,14 +17360,10 @@ unsupported	grammar	compiler/asiAbstract.ts#asiAbstract.ts
 unsupported	grammar	compiler/catchClauseWithInitializer1.ts#catchClauseWithInitializer1.ts
 unsupported	grammar	compiler/collisionArgumentsInType.ts#collisionArgumentsInType.ts
 unsupported	grammar	compiler/collisionArgumentsInterfaceMembers.ts#collisionArgumentsInterfaceMembers.ts
-unsupported	grammar	compiler/constructorArgsErrors1.ts#constructorArgsErrors1.ts
-unsupported	grammar	compiler/constructorArgsErrors2.ts#constructorArgsErrors2.ts
-unsupported	grammar	compiler/constructorArgsErrors5.ts#constructorArgsErrors5.ts
 unsupported	grammar	compiler/declFileExportAssignmentImportInternalModule.ts#declFileExportAssignmentImportInternalModule.ts
 unsupported	grammar	compiler/declFileImportModuleWithExportAssignment.ts#declFileImportModuleWithExportAssignment_0.ts
 unsupported	grammar	compiler/declarationMaps.ts#declarationMaps.ts
 unsupported	grammar	compiler/declarationMapsWithoutDeclaration.ts#declarationMapsWithoutDeclaration.ts
-unsupported	grammar	compiler/declareAbstractModifierOrder.ts#classes.ts
 unsupported	grammar	compiler/declareFileExportAssignment.ts#declareFileExportAssignment.ts
 unsupported	grammar	compiler/declareFileExportAssignmentWithVarFromVariableStatement.ts#declareFileExportAssignmentWithVarFromVariableStatement.ts
 unsupported	grammar	compiler/defaultKeywordWithoutExport1.ts#defaultKeywordWithoutExport1.ts
@@ -17383,7 +17385,6 @@ unsupported	grammar	compiler/indexSignatureWithInitializer.ts#indexSignatureWith
 unsupported	grammar	compiler/indexTypeCheck.ts#indexTypeCheck.ts
 unsupported	grammar	compiler/malformedDestructuringAssignmentTransformVariants.ts#malformedDestructuringAssignmentTransformVariants.ts
 unsupported	grammar	compiler/malformedObjectDestructuringAssignmentESDecorators.ts#malformedObjectDestructuringAssignmentESDecorators.ts
-unsupported	grammar	compiler/modifierOnParameter1.ts#modifierOnParameter1.ts
 unsupported	grammar	compiler/multipleExportAssignments.ts#multipleExportAssignments.ts
 unsupported	grammar	compiler/objectLiteralMemberWithoutBlock1.ts#objectLiteralMemberWithoutBlock1.ts
 unsupported	grammar	compiler/parserConstructorDeclaration12.ts#parserConstructorDeclaration12.ts
@@ -17449,7 +17450,6 @@ unsupported	grammar	conformance/node/nodeModulesImportAttributesModeDeclarationE
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmit1.ts#index.ts
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmit2.ts#index.ts
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmitErrors1.ts#index.ts
-unsupported	grammar	conformance/override/overrideParameterProperty.ts#overrideParameterProperty.ts
 unsupported	grammar	conformance/parser/ecmascript5/ConstructorDeclarations/parserConstructorDeclaration2.ts#parserConstructorDeclaration2.ts
 unsupported	grammar	conformance/parser/ecmascript5/ConstructorDeclarations/parserConstructorDeclaration4.ts#parserConstructorDeclaration4.ts
 unsupported	grammar	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserErrorRecovery_VariableList1.ts#parserErrorRecovery_VariableList1.ts
