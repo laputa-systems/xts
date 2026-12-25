@@ -463,6 +463,8 @@ for row in [
   Form(source: "(function a() { } as any)().foo();\nexport {};\n", code: "(function a() { }().foo());\nexport {};"),
   Form(source: "export default (class Foo {} as any);\n", code: "export default (class Foo { });"),
   Form(source: "class C extends (class {} as any) { }\nexport {};\n", code: "class C extends class { } { }\nexport {};"),
+  Form(source: "<unknown>class {}\nexport {};\n", code: "class { };\nexport {};"),
+  Form(source: "<unknown>class Foo {}\nexport {};\n", code: "class Foo { };\nexport {};"),
   Form(source: "class C extends (function () {} as any) { }\nexport {};\n", code: "class C extends function() { } { }\nexport {};"),
   Form(source: "export function f() { }\nexport default f;\n", code: "export function f() { }\nexport default f;"),
   Form(source: "export default xyzzy;\n", code: "export default xyzzy;"),

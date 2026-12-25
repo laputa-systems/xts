@@ -814,7 +814,7 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
     } else if let .Evaluate(written) = statement {
       let value = called_function(written)
       let text = expression_code(value)?
-      code += (if text.starts_with("{") or text.starts_with("function(") or text.starts_with("async function") or text.starts_with("function*") or text.starts_with("function ") or text.starts_with("class ") { "(" + text + ")" } else { text }) + "; "
+      code += (if text.starts_with("{") or text.starts_with("function(") or text.starts_with("async function") or text.starts_with("function*") or text.starts_with("function ") { "(" + text + ")" } else { text }) + "; "
     } else if let .Switch(subject, contents) = statement {
       code += "switch (" + expression_code(subject)? + ") " + block_code(model.inline(contents))? + " "
     } else if let .Case(test) = statement {
