@@ -2286,13 +2286,22 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
   if state.text == "{" {
     s = expect(s, "{")
     var rest: model.Pattern? = null
+    var rest_name = ""
     let properties = collect {
       while s.diagnostics.is_empty() and s.text != "}" {
         if s.text == "." {
           s = ellipsis(s)
-          let target_start = s.start
-          rest = .NamePattern(s.text)
+          let {start: target_start, text: property, ..} = s
+          rest = .NamePattern(property)
           s = if s.kind == .Word and s.text in reserved_words { reject(s, false) } else { binding_name(s) }
+          if s.text == ":" {
+            s = expect(s, ":")
+            rest_name = property
+            let bound = s
+            rest = .NamePattern(bound.text)
+            s = if bound.kind == .Word and bound.text in reserved_words { reject(bound, false) } else { binding_name(bound) }
+            s = postpone(s, bound.start, bound.end, "TS2566", "A rest element cannot have a property name.")
+          }
           if s.text == "=" {
             let eq = s
             let initial = expression(scanner.scan(eq), depth: depth + 1)
@@ -2344,7 +2353,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         s = expect(s, ",")
       }
     }
-    return ParsedPattern(expect(s, "}"), .ObjectPattern(properties, rest, trailing_comma(s)))
+    return ParsedPattern(expect(s, "}"), .ObjectPattern(properties, rest, trailing_comma(s), rest_name))
   }
   if state.text == "[" {
     s = expect(s, "[")

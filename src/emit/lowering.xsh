@@ -322,7 +322,7 @@ pure jsx_children(children: List[model.JsxChild], scope: Scope) -> List[model.Js
 }
 
 pure pattern(source: model.Pattern, scope: Scope) -> model.Pattern {
-  if let .ObjectPattern(properties, rest, trailing) = source {
+  if let .ObjectPattern(properties, rest, trailing, rest_name) = source {
     let next = collect {
       for property in properties {
         var changed = property
@@ -332,7 +332,7 @@ pure pattern(source: model.Pattern, scope: Scope) -> model.Pattern {
         yield changed
       }
     }
-    return .ObjectPattern(next, rest, trailing)
+    return .ObjectPattern(next, rest, trailing, rest_name)
   }
   if let .ArrayPattern(elements, rest, assigned, trailing) = source {
     let next = collect {
@@ -693,7 +693,7 @@ pure flattened(flat: Flattened, target: model.Pattern, source: model.ValueExpres
   var from = source
   if let .NamePattern(name) = target {
     next.writes += [assign(member_of(space, name), source)]
-  } else if let .ObjectPattern(properties, rest, _) = target {
+  } else if let .ObjectPattern(properties, rest, _, _) = target {
     return null when rest != null
     if properties.len() != 1 {
       let known = reused(next, from, text)

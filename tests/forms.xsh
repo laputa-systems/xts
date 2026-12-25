@@ -1999,4 +1999,16 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An object binding rest element with a property name keeps the name in the output and reports TS2566 at the bound name.
+type RenamedRest = {source: Str, code: Str, start: Int}
+for row in [
+  RenamedRest(source: "const { ...a: b } = {};\nexport {};\n", code: "const { ...a: b } = {};\nexport {};", start: 14),
+  RenamedRest(source: "function e(...{ 0: a = 1, ...rest: rest }) { }\nexport {};\n", code: "function e(...{ 0: a = 1, ...rest: rest }) { }\nexport {};", start: 35),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS2566", row.source
+  assert parsed.checks[0].span.start == row.start, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

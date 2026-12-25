@@ -192,7 +192,7 @@ export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpress
 export type PatternElement = {target: Pattern?, fallback: ValueExpression?}
 
 ## Binding patterns keep names, renames, defaults and rest targets in source order.
-export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?, Bool), ArrayPattern(List[PatternElement], Pattern?, ValueExpression?, Bool) }
+export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?, Bool, Str), ArrayPattern(List[PatternElement], Pattern?, ValueExpression?, Bool) }
 
 ## Parameters bind a pattern. The receiver parameter binds the name this and is erased.
 export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?, decorators: List[ValueExpression] = []}
@@ -551,7 +551,7 @@ export pure has_module_syntax(text: Str, statements: List[Statement]) -> Bool {
 export pure pattern_names(pattern: Pattern) -> List[Str] {
   if let .NamePattern(name) = pattern { return [name] }
   collect {
-    if let .ObjectPattern(properties, rest, _) = pattern {
+    if let .ObjectPattern(properties, rest, _, _) = pattern {
       for property in properties { yield @pattern_names(property.target) }
       if let tail = rest { yield @pattern_names(tail) }
     } else if let .ArrayPattern(elements, rest, _, _) = pattern {
