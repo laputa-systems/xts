@@ -99,7 +99,7 @@ export pure declared(outer: Scope, items: List[model.FunctionStatement]) -> Scop
       if let .EnumDeclaration(name, members, constant) = item {
         guard let settled = settled_members(name, members, scope) else { continue }
         for member in settled { scope.known[f"{name}.{member.key}"] = member.value when member.initializer == null }
-        if constant and name not in scope.inlined and [member for member in settled if member.initializer != null].is_empty() { scope.inlined += [name] }
+        if constant and name not in scope.inlined { scope.inlined += [name] }
       } else if let .Declaration(.Const, constants_of) = item {
         for declarator in constants_of {
           if let .NamePattern(name) = declarator.target {
