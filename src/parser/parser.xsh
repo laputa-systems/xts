@@ -5163,6 +5163,8 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
         clash = name in imports
       } else if role == .Import {
         clash = name in imports or local
+      } else if role == .Lexical {
+        clash = name in values or name in lexical or name in functions
       } else if role == .Var {
         clash = name in values or name in lexical or name in functions or name in (if declared.exported { local_vars } else { exported_vars })
       }
