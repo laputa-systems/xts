@@ -1119,6 +1119,21 @@ for row in [
   MissingToken(source: "import * n from './x';", start: 9, message: "'as' expected."),
   MissingToken(source: "import { a b } from './x';", start: 11, message: "',' expected."),
   MissingToken(source: "export { a b };", start: 11, message: "',' expected."),
+  MissingToken(source: "type T;\nexport {};\n", start: 6, message: "'=' expected."),
+  MissingToken(source: "export type T;\nexport {};\n", start: 13, message: "'=' expected."),
+  MissingToken(source: "function f(x: ()) {}\n", start: 16, message: "'=>' expected."),
+  MissingToken(source: "export type X = typeof import.defer(\"./a\").Foo;\n", start: 29, message: "'(' expected."),
+  MissingToken(source: "a = () => { } || a\nexport {};\n", start: 14, message: "';' expected."),
+  MissingToken(source: "enum E {\n e = -(3\n}\nexport {};\n", start: 18, message: "')' expected."),
+  MissingToken(source: "a = (() => { } || a)\nexport {};\n", start: 15, message: "')' expected."),
+  MissingToken(source: "class Foo {\n  f1() {\n    if (a.b) {\n  }\n  f2() {\n  }\n  f3() {\n  }\n}\nexport {};\n", start: 47, message: "';' expected."),
+  MissingToken(source: "foo(): Bar { }\nexport {};\n", start: 5, message: "';' expected."),
+  MissingToken(source: "class C<T extends C<T>> {\n    foo<U extends C<C<T>>(x: U) {\n        return null;\n    }\n}\nexport {};\n", start: 51, message: "'>' expected."),
+  MissingToken(source: "var v = { foo(x = 1), bar() {} };\nexport {};\n", start: 20, message: "'{' expected."),
+  MissingToken(source: "class A\n\n{\n    constructor() {\n        this.foo: any;\n    }\n}\nexport {};\n", start: 47, message: "';' expected."),
+  MissingToken(source: "x++ = 4;\nexport {};\n", start: 4, message: "';' expected."),
+  MissingToken(source: "a++ ++;\nexport {};\n", start: 4, message: "';' expected."),
+  MissingToken(source: "a--.toString();\nexport {};\n", start: 3, message: "';' expected."),
 ] {
   let failed = parse(row.source)
   assert failed.statements.is_empty() and failed.diagnostics.len() == 1, row.source
@@ -1151,6 +1166,54 @@ assert export_bigint_name.diagnostics[0].code == "TS1003" and export_bigint_name
 let entity_import_trailing_dot = parse("import a = b.")
 assert entity_import_trailing_dot.statements.is_empty() and entity_import_trailing_dot.diagnostics.len() == 1
 assert entity_import_trailing_dot.diagnostics[0].code == "TS1003" and entity_import_trailing_dot.diagnostics[0].span.start == 13
+let escaped_semicolon = parse("1\\u005F01234\nexport {};\n")
+assert escaped_semicolon.statements.is_empty() and escaped_semicolon.diagnostics.len() == 1
+assert escaped_semicolon.diagnostics[0].code == "TS1005" and escaped_semicolon.diagnostics[0].message == "';' expected."
+assert escaped_semicolon.diagnostics[0].span == model.Span(start: 1, end: 12)
+let prefix_of_update = parse("--ANY1--;\nexport {};\n")
+assert prefix_of_update.statements.is_empty() and prefix_of_update.diagnostics.len() == 1
+assert prefix_of_update.diagnostics[0].code == "TS1005" and prefix_of_update.diagnostics[0].message == "';' expected."
+assert prefix_of_update.diagnostics[0].span == model.Span(start: 6, end: 8)
+let guarded_this_assignment = parse("(this as any) = 1;\nexport {};\n")
+assert guarded_this_assignment.statements.is_empty() and guarded_this_assignment.diagnostics.len() == 1
+assert guarded_this_assignment.diagnostics[0].category == .Unsupported
+let generator_missing_name = parse("var v = { *() { } }\nexport {};\n")
+assert generator_missing_name.statements.is_empty() and generator_missing_name.diagnostics.len() == 1
+assert generator_missing_name.diagnostics[0].code == "TS1003" and generator_missing_name.diagnostics[0].message == "Identifier expected."
+assert generator_missing_name.diagnostics[0].span == model.Span(start: 11, end: 12)
+let import_alias_number = parse("import { foo as 0n } from './x';\n")
+assert import_alias_number.statements.is_empty() and import_alias_number.diagnostics.len() == 1
+assert import_alias_number.diagnostics[0].code == "TS1003" and import_alias_number.diagnostics[0].message == "Identifier expected."
+assert import_alias_number.diagnostics[0].span == model.Span(start: 16, end: 18)
+let guarded_plain_object_paren = parse("var v = { () { } }\nexport {};\n")
+assert guarded_plain_object_paren.statements.is_empty() and guarded_plain_object_paren.diagnostics.len() == 1
+assert guarded_plain_object_paren.diagnostics[0].category == .Unsupported
+let guarded_import_alias_default = parse("import { foo as default } from './x';\n")
+assert guarded_import_alias_default.statements.is_empty() and guarded_import_alias_default.diagnostics.len() == 1
+assert guarded_import_alias_default.diagnostics[0].category == .Unsupported
+let type_assertion_word = parse("let a = (<unknown function foo() {});\nexport {};\n")
+assert type_assertion_word.statements.is_empty() and type_assertion_word.diagnostics.len() == 1
+assert type_assertion_word.diagnostics[0].code == "TS1005" and type_assertion_word.diagnostics[0].message == "'>' expected."
+assert type_assertion_word.diagnostics[0].span == model.Span(start: 18, end: 26)
+let type_is_word = parse("if(<numOrStr is string>(x)) {}\nexport {};\n")
+assert type_is_word.statements.is_empty() and type_is_word.diagnostics.len() == 1
+assert type_is_word.diagnostics[0].code == "TS1005" and type_is_word.diagnostics[0].message == "'>' expected."
+assert type_is_word.diagnostics[0].span == model.Span(start: 13, end: 15)
+let guarded_arrow_params = parse("(a:number => { }\n")
+assert guarded_arrow_params.statements.is_empty() and guarded_arrow_params.diagnostics.len() == 1
+assert guarded_arrow_params.diagnostics[0].category == .Unsupported
+let guarded_method_semicolon = parse("var v = { foo(); }\nexport {};\n")
+assert guarded_method_semicolon.statements.is_empty() and guarded_method_semicolon.diagnostics.len() == 1
+assert guarded_method_semicolon.diagnostics[0].category == .Unsupported
+let guarded_decorated_abstract = parse("export default abstract @dec class C15 {}\nexport {};\n")
+assert guarded_decorated_abstract.statements.is_empty() and guarded_decorated_abstract.diagnostics.len() == 1
+assert guarded_decorated_abstract.diagnostics[0].category == .Unsupported
+let guarded_variance = parse("type T20<public T> = T;\nexport {};\n")
+assert guarded_variance.statements.is_empty() and guarded_variance.diagnostics.len() == 1
+assert guarded_variance.diagnostics[0].category == .Unsupported
+let guarded_from = parse("import Foo From './Foo';\nexport {};\n")
+assert guarded_from.statements.is_empty() and guarded_from.diagnostics.len() == 1
+assert guarded_from.diagnostics[0].category == .Unsupported
 let private_object_member = parse("var v = { get #foo() { return 1 } }")
 assert private_object_member.statements.is_empty() and private_object_member.diagnostics.len() == 1
 assert private_object_member.diagnostics[0].category == .Unsupported

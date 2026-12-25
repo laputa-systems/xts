@@ -322,9 +322,18 @@ assert first_error(shell("return `a`++")).code == "TS2356"
 assert first_error(shell("return 1++")).span == model.Span(start: 40, end: 41)
 assert first_error(shell("this++")).span == model.Span(start: 33, end: 37)
 assert first_error(shell("o.g()++")).span == model.Span(start: 33, end: 38)
-for chained in ["let x = 1; x++ ++", "let x = 1; x++ --", "let x = 1; return x++.y", "let x = 1; return x++(1)", "let x = 1; return x++[0]", "let x = 1; return x++!"] {
-  let failure = parse(shell(chained))
-  assert failure.statements.is_empty() and failure.diagnostics.len() == 1 and failure.diagnostics[0].category == .Unsupported, chained
+type Chained = {source: Str, start: Int}
+for chained in [
+  Chained("let x = 1; x++ ++", 48),
+  Chained("let x = 1; x++ --", 48),
+  Chained("let x = 1; return x++.y", 54),
+  Chained("let x = 1; return x++(1)", 54),
+  Chained("let x = 1; return x++[0]", 54),
+  Chained("let x = 1; return x++!", 54),
+] {
+  let failure = parse(shell(chained.source))
+  assert failure.statements.is_empty() and failure.diagnostics.len() == 1, chained.source
+  assert failure.diagnostics[0].code == "TS1005" and failure.diagnostics[0].span.start == chained.start, chained.source
 }
 assert emitted(shell("(x)++; x!++; o.p++; o[k]--; ((o.q))--")) == "export default function host() { (x)++; x++; o.p++; o[k]--; ((o.q))--; }"
 assert emitted(shell("let i = 0; return i++ !== j")) == "export default function host() { let i = 0; return i++ !== j; }"
