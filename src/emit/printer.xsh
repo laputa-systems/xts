@@ -776,8 +776,10 @@ pure binding_parameter_code(inputs: List[model.ParameterBinding]) -> Result[Str,
   let parameters = collect {
     for input in inputs {
       continue when input.kind == .ThisParameter
-      var text = pattern_code(input.target)?
-      if input.kind == .RestParameter { text = "..." + text }
+      var text = ""
+      for decorator in input.decorators { text += "@" + expression_code(decorator)? + " " }
+      if input.kind == .RestParameter { text += "..." }
+      text += pattern_code(input.target)?
       if let fallback = input.fallback { text += " = " + expression_code(fallback)? }
       yield text
     }

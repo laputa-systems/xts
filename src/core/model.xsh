@@ -195,7 +195,7 @@ export type PatternElement = {target: Pattern?, fallback: ValueExpression?}
 export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?, Bool), ArrayPattern(List[PatternElement], Pattern?, Bool) }
 
 ## Parameters bind a pattern. The receiver parameter binds the name this and is erased.
-export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?}
+export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?, decorators: List[ValueExpression] = []}
 
 ## Methods, object literal accessors, function expressions, arrows and local declarations share one body representation.
 export enum FunctionForm { MethodForm, GetterForm, SetterForm, ExpressionForm, ArrowForm, DeclarationForm }

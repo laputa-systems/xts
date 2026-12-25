@@ -1142,6 +1142,16 @@ for row in [
   assert parsed.diagnostics[0].code == row.code and parsed.diagnostics[0].span.start == row.start, row.source
 }
 
+## A parameter decorator prints before its parameter while the checker reports TS1206.
+for row in [
+  Form(source: "declare const dec: any;\nclass C { method(@dec p: number) {} }\nexport {};\n", code: "class C { method(@dec p) { } }\nexport {};"),
+  Form(source: "class C { constructor(@a @b(1) x: any) {} }\nexport {};\n", code: "class C { constructor(@a @b(1) x) { } }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1206", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A for-in or for-of head keeps its whole declaration list while the checker reports the head error.
 for row in [
   Form(source: "for (var a, b of X) {}\nexport {};\n", code: "for (var a, b of X) { }\nexport {};"),

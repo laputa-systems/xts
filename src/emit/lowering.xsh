@@ -358,6 +358,7 @@ pure function_body(function: model.FunctionValue, scope: Scope) -> model.Functio
       var changed = parameter
       changed.target = pattern(parameter.target, outer)
       changed.fallback = optional_value(parameter.fallback, outer)
+      changed.decorators = values(parameter.decorators, outer)
       yield changed
     }
   }

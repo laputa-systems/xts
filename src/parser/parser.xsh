@@ -2100,10 +2100,12 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       let start = s.start
       var spread_at = -1
       var kind = model.RequiredParameter
+      var decorators: List[model.ValueExpression] = []
       if s.text == "@" {
         if arrow { s = reject(s, false); break }
-        let misplaced = decorator_list(s, depth + 1).cursor
-        s = postpone(misplaced, s.start, misplaced.previous_end, "TS1206", "Decorators are not valid here.")
+        let decorated = decorator_list(s, depth + 1)
+        decorators = decorated.decorators
+        s = postpone(decorated.cursor, s.start, decorated.cursor.previous_end, "TS1206", "Decorators are not valid here.")
       }
       let property = property_modifier_ahead(s)
       let property_mark = s.deferred.len()
@@ -2162,7 +2164,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       } else if optional and kind == .RequiredParameter and fallback == null {
         s = postpone(s, name_start, name_end, "TS1016", "A required parameter cannot follow an optional parameter.")
       }
-      yield model.ParameterBinding(target:, kind:, annotation:, fallback:)
+      yield model.ParameterBinding(target:, kind:, annotation:, fallback:, decorators:)
       break when s.text != ","
       first = false
       let comma = s
