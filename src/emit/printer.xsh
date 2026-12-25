@@ -891,7 +891,7 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       continue
     }
     let statement = item
-    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_)
+    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_) or statement is .ExportClause(_)
     if statement == .Debugger {
       code += "debugger; "
       continue
@@ -954,6 +954,18 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
     }
     if let .LocalClass(name, declaration) = statement {
       code += class_code(name, declaration)? + " "
+      continue
+    }
+    if let .ExportAssignment(assigned) = statement {
+      code += "export = " + expression_code(assigned)? + "; "
+      continue
+    }
+    if let .ExportDefaultValue(assigned) = statement {
+      code += "export default " + expression_code(assigned)? + "; "
+      continue
+    }
+    if let .ExportDefaultFunction(function) = statement {
+      code += "default " + function_code_value(function)? + " "
       continue
     }
     if let .IfElse(condition, consequent, alternative) = statement {

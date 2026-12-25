@@ -295,6 +295,8 @@ export enum FunctionStatement {
   Debugger, OverloadSignature(Str), EnumDeclaration(Str, List[EnumMember], Bool),
   NamespaceDeclaration(Str, List[NamespaceMember], List[Str]), EntityImport(Str, List[Str]), Erased(List[Str], Erasure),
   Exported(FunctionStatement),
+  ExportAssignment(ValueExpression), ExportClause(Bool),
+  ExportDefaultValue(ValueExpression), ExportDefaultFunction(FunctionValue), AnonymousDefaultClass(ClassImplementation),
 }
 
 ## One statement of a namespace body and whether the namespace exports it. The inner part of a dotted name is its only member.
@@ -303,7 +305,7 @@ export type NamespaceMember = {exported: Bool, statement: FunctionStatement, dot
 ## Whether a declaration makes its namespace exist when the program runs, as opposed to one that only holds types.
 export pure instantiated(statement: FunctionStatement) -> Bool {
   if let .NamespaceDeclaration(_, members, _) = statement { return [member for member in members if instantiated(member.statement) or (member.exported and member.statement is .EntityImport(_, _))] != [] }
-  !(statement is .LocalInterface(_, _) or statement is .LocalType(_, _) or statement is .EntityImport(_, _) or statement is .EnumDeclaration(_, _, true) or statement is .Erased([], _))
+  !(statement is .LocalInterface(_, _) or statement is .LocalType(_, _) or statement is .EntityImport(_, _) or statement is .EnumDeclaration(_, _, true) or statement is .Erased([], _) or statement is .ExportClause(false))
 }
 
 ## A list written on one line without a trailing comma.

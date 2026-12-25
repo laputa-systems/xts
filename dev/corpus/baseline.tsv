@@ -2091,6 +2091,7 @@ pass	emit	compiler/chainedFilterPredicateInference.ts#chainedFilterPredicateInfe
 pass	emit	compiler/chainedImportAlias.ts#chainedImportAlias_file0.ts
 pass	emit	compiler/chainedImportAlias.ts#chainedImportAlias_file1.ts
 pass	emit	compiler/chainedSpecializationToObjectTypeLiteral.ts#chainedSpecializationToObjectTypeLiteral.ts
+pass	emit	compiler/checkChildrenAlwaysChecked.ts#exportAssignmentInNamespace.ts
 pass	emit	compiler/checkChildrenAlwaysChecked.ts#returnInStaticBlock.ts
 pass	emit	compiler/checkChildrenAlwaysChecked.ts#yieldOutsideGenerator.ts
 pass	emit	compiler/checkDestructuringShorthandAssigment2.ts#checkDestructuringShorthandAssigment2.ts
@@ -4193,6 +4194,7 @@ pass	emit	compiler/es5ExportDefaultFunctionDeclaration4.ts#es5ExportDefaultFunct
 pass	emit	compiler/es5ExportDefaultIdentifier.ts#es5ExportDefaultIdentifier.ts
 pass	emit	compiler/es5ExportEquals.ts#es5ExportEquals.ts
 pass	emit	compiler/es5ExportEqualsDts.ts#es5ExportEqualsDts.ts
+pass	emit	compiler/es5ModuleInternalNamedImports.ts#es5ModuleInternalNamedImports.ts
 pass	emit	compiler/es5ModuleWithModuleGenCommonjs.ts#es5ModuleWithModuleGenCommonjs.ts
 pass	emit	compiler/es5ModuleWithoutModuleGenTarget.ts#es5ModuleWithoutModuleGenTarget.ts
 pass	emit	compiler/es5SetterparameterDestructuringNotElided.ts#es5SetterparameterDestructuringNotElided.ts
@@ -4328,6 +4330,8 @@ pass	emit	compiler/es6ModuleConstEnumDeclaration2.ts#es6ModuleConstEnumDeclarati
 pass	emit	compiler/es6ModuleEnumDeclaration.ts#es6ModuleEnumDeclaration.ts
 pass	emit	compiler/es6ModuleFunctionDeclaration.ts#es6ModuleFunctionDeclaration.ts
 pass	emit	compiler/es6ModuleInternalImport.ts#es6ModuleInternalImport.ts
+pass	emit	compiler/es6ModuleInternalNamedImports.ts#es6ModuleInternalNamedImports.ts
+pass	emit	compiler/es6ModuleInternalNamedImports2.ts#es6ModuleInternalNamedImports2.ts
 pass	emit	compiler/es6ModuleLet.ts#es6ModuleLet.ts
 pass	emit	compiler/es6ModuleModuleDeclaration.ts#es6ModuleModuleDeclaration.ts
 pass	emit	compiler/es6ModuleVariableStatement.ts#es6ModuleVariableStatement.ts
@@ -4469,6 +4473,7 @@ pass	emit	compiler/exportClassExtendingIntersection.ts#Main.ts
 pass	emit	compiler/exportClassExtendingIntersection.ts#MixinClass.ts
 pass	emit	compiler/exportClassWithoutName.ts#exportClassWithoutName.ts
 pass	emit	compiler/exportDeclarationForModuleOrEnumWithMemberOfSameName.ts#exportDeclarationForModuleOrEnumWithMemberOfSameName.ts
+pass	emit	compiler/exportDeclarationInInternalModule.ts#exportDeclarationInInternalModule.ts
 pass	emit	compiler/exportDeclarationWithModuleSpecifierNameOnNextLine1.ts#t1.ts
 pass	emit	compiler/exportDeclarationWithModuleSpecifierNameOnNextLine1.ts#t2.ts
 pass	emit	compiler/exportDeclarationWithModuleSpecifierNameOnNextLine1.ts#t3.ts
@@ -4488,8 +4493,10 @@ pass	emit	compiler/exportDefaultAsyncFunction2.ts#c.ts
 pass	emit	compiler/exportDefaultAsyncFunction2.ts#d.ts
 pass	emit	compiler/exportDefaultAsyncFunction2.ts#e.ts
 pass	emit	compiler/exportDefaultClassAndValue.ts#exportDefaultClassAndValue.ts
+pass	emit	compiler/exportDefaultClassInNamespace.ts#exportDefaultClassInNamespace.ts
 pass	emit	compiler/exportDefaultDuplicateCrash.ts#exportDefaultDuplicateCrash.ts
 pass	emit	compiler/exportDefaultForNonInstantiatedModule.ts#exportDefaultForNonInstantiatedModule.ts
+pass	emit	compiler/exportDefaultFunctionInNamespace.ts#exportDefaultFunctionInNamespace.ts
 pass	emit	compiler/exportDefaultImportedType.ts#exported.ts
 pass	emit	compiler/exportDefaultImportedType.ts#main.ts
 pass	emit	compiler/exportDefaultInterface.ts#a.ts
@@ -6551,6 +6558,7 @@ pass	emit	compiler/multipleBaseInterfaesWithIncompatibleProperties2.ts#multipleB
 pass	emit	compiler/multipleClassPropertyModifiers.ts#multipleClassPropertyModifiers.ts
 pass	emit	compiler/multipleExportAssignments.ts#multipleExportAssignments.ts
 pass	emit	compiler/multipleExportAssignmentsInAmbientDeclaration.ts#multipleExportAssignmentsInAmbientDeclaration.ts
+pass	emit	compiler/multipleExports.ts#multipleExports.ts
 pass	emit	compiler/multipleInferenceContexts.ts#multipleInferenceContexts.ts
 pass	emit	compiler/multipleInheritance.ts#multipleInheritance.ts
 pass	emit	compiler/multivar.ts#multivar.ts
@@ -9713,6 +9721,7 @@ pass	emit	conformance/classes/propertyMemberDeclarations/staticAutoAccessors.ts#
 pass	emit	conformance/classes/propertyMemberDeclarations/staticAutoAccessorsWithDecorators.ts#staticAutoAccessorsWithDecorators.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/staticMemberInitialization.ts#staticMemberInitialization.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/staticPropertyAndFunctionWithSameName.ts#staticPropertyAndFunctionWithSameName.ts
+pass	emit	conformance/classes/propertyMemberDeclarations/staticPropertyNameConflicts.ts#staticPropertyNameConflicts.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/strictPropertyInitialization.ts#strictPropertyInitialization.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/thisInInstanceMemberInitializer.ts#thisInInstanceMemberInitializer.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/thisPropertyOverridesAccessors.ts#foo.ts
@@ -13000,9 +13009,11 @@ pass	emit	conformance/parser/ecmascript5/ErrorRecovery/parserModifierOnStatement
 pass	emit	conformance/parser/ecmascript5/ErrorRecovery/parserStatementIsNotAMemberVariableDeclaration1.ts#parserStatementIsNotAMemberVariableDeclaration1.ts
 pass	emit	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment1.ts#parserExportAssignment1.ts
 pass	emit	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment2.ts#parserExportAssignment2.ts
+pass	emit	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment5.ts#parserExportAssignment5.ts
 pass	emit	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment6.ts#parserExportAssignment6.ts
 pass	emit	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment7.ts#parserExportAssignment7.ts
 pass	emit	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment8.ts#parserExportAssignment8.ts
+pass	emit	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment9.ts#parserExportAssignment9.ts
 pass	emit	conformance/parser/ecmascript5/Expressions/parserConditionalExpression1.ts#parserConditionalExpression1.ts
 pass	emit	conformance/parser/ecmascript5/Expressions/parserInvocationOfMemberAccessOffOfObjectCreationExpression1.ts#parserInvocationOfMemberAccessOffOfObjectCreationExpression1.ts
 pass	emit	conformance/parser/ecmascript5/Expressions/parserObjectCreation2.ts#parserObjectCreation2.ts
@@ -14625,6 +14636,7 @@ pass	grammar	compiler/breakNotInIterationOrSwitchStatement2.ts#breakNotInIterati
 pass	grammar	compiler/breakTarget5.ts#breakTarget5.ts
 pass	grammar	compiler/breakTarget6.ts#breakTarget6.ts
 pass	grammar	compiler/chainedImportAlias.ts#chainedImportAlias_file1.ts
+pass	grammar	compiler/checkChildrenAlwaysChecked.ts#exportAssignmentInNamespace.ts
 pass	grammar	compiler/checkChildrenAlwaysChecked.ts#yieldOutsideGenerator.ts
 pass	grammar	compiler/checkJsTypeDefNoUnusedLocalMarked.ts#file.ts
 pass	grammar	compiler/circularOptionalityRemoval.ts#circularOptionalityRemoval.ts
@@ -14772,6 +14784,7 @@ pass	grammar	compiler/errorsOnImportedSymbol.ts#errorsOnImportedSymbol_1.ts
 pass	grammar	compiler/es5-umd4.ts#es5-umd4.ts
 pass	grammar	compiler/es5ExportEquals.ts#es5ExportEquals.ts
 pass	grammar	compiler/es5ExportEqualsDts.ts#es5ExportEqualsDts.ts
+pass	grammar	compiler/es5ModuleInternalNamedImports.ts#es5ModuleInternalNamedImports.ts
 pass	grammar	compiler/es6ExportAssignment.ts#es6ExportAssignment.ts
 pass	grammar	compiler/es6ExportAssignment2.ts#a.ts
 pass	grammar	compiler/es6ExportEquals.ts#es6ExportEquals.ts
@@ -14799,6 +14812,8 @@ pass	grammar	compiler/es6ImportNamedImportInIndirectExportAssignment.ts#es6Impor
 pass	grammar	compiler/es6ImportNamedImportNoNamedExports.ts#es6ImportNamedImportNoNamedExports_0.ts
 pass	grammar	compiler/es6ImportNamedImportWithExport.ts#client.ts
 pass	grammar	compiler/es6ImportWithoutFromClauseWithExport.ts#client.ts
+pass	grammar	compiler/es6ModuleInternalNamedImports.ts#es6ModuleInternalNamedImports.ts
+pass	grammar	compiler/es6ModuleInternalNamedImports2.ts#es6ModuleInternalNamedImports2.ts
 pass	grammar	compiler/esModuleInteropDefaultImports.ts#a.ts
 pass	grammar	compiler/escapedIdentifiers.ts#escapedIdentifiers.ts
 pass	grammar	compiler/esmModeDeclarationFileWithExportAssignment.ts#main.mts
@@ -14843,6 +14858,7 @@ pass	grammar	compiler/exportAssignmentWithExports.ts#exportAssignmentWithExports
 pass	grammar	compiler/exportAssignmentWithoutAllowSyntheticDefaultImportsError.ts#bar.ts
 pass	grammar	compiler/exportAssignmentWithoutIdentifier1.ts#exportAssignmentWithoutIdentifier1.ts
 pass	grammar	compiler/exportClassWithoutName.ts#exportClassWithoutName.ts
+pass	grammar	compiler/exportDeclarationInInternalModule.ts#exportDeclarationInInternalModule.ts
 pass	grammar	compiler/exportDeclarationsInAmbientNamespaces2.ts#exportDeclarationsInAmbientNamespaces2.ts
 pass	grammar	compiler/exportDeclareClass1.ts#exportDeclareClass1.ts
 pass	grammar	compiler/exportDefaultAsyncFunction2.ts#a.ts
@@ -14850,6 +14866,8 @@ pass	grammar	compiler/exportDefaultAsyncFunction2.ts#asyncawait.ts
 pass	grammar	compiler/exportDefaultAsyncFunction2.ts#c.ts
 pass	grammar	compiler/exportDefaultAsyncFunction2.ts#d.ts
 pass	grammar	compiler/exportDefaultAsyncFunction2.ts#e.ts
+pass	grammar	compiler/exportDefaultClassInNamespace.ts#exportDefaultClassInNamespace.ts
+pass	grammar	compiler/exportDefaultFunctionInNamespace.ts#exportDefaultFunctionInNamespace.ts
 pass	grammar	compiler/exportEqualCallable.ts#exportEqualCallable_0.ts
 pass	grammar	compiler/exportEqualCallable.ts#exportEqualCallable_1.ts
 pass	grammar	compiler/exportEqualErrorType.ts#exportEqualErrorType_1.ts
@@ -15021,6 +15039,7 @@ pass	grammar	compiler/multiImportExport.ts#Math/Math.ts
 pass	grammar	compiler/multiImportExport.ts#consumer.ts
 pass	grammar	compiler/multiLinePropertyAccessAndArrowFunctionIndent1.ts#multiLinePropertyAccessAndArrowFunctionIndent1.ts
 pass	grammar	compiler/multipleClassPropertyModifiers.ts#multipleClassPropertyModifiers.ts
+pass	grammar	compiler/multipleExports.ts#multipleExports.ts
 pass	grammar	compiler/multipleInheritance.ts#multipleInheritance.ts
 pass	grammar	compiler/namedImportNonExistentName.ts#foo2.ts
 pass	grammar	compiler/namespaceFunctionReservedDefaultParameter.ts#namespaceFunctionReservedDefaultParameter.ts
@@ -15261,6 +15280,7 @@ pass	grammar	conformance/classes/propertyMemberDeclarations/abstractPropertyInit
 pass	grammar	conformance/classes/propertyMemberDeclarations/accessibilityModifiers.ts#accessibilityModifiers.ts
 pass	grammar	conformance/classes/propertyMemberDeclarations/accessorsOverrideProperty7.ts#accessorsOverrideProperty7.ts
 pass	grammar	conformance/classes/propertyMemberDeclarations/autoAccessor5.ts#autoAccessor5.ts
+pass	grammar	conformance/classes/propertyMemberDeclarations/staticPropertyNameConflicts.ts#staticPropertyNameConflicts.ts
 pass	grammar	conformance/classes/staticIndexSignature/staticIndexSignature4.ts#staticIndexSignature4.ts
 pass	grammar	conformance/classes/staticIndexSignature/staticIndexSignature5.ts#staticIndexSignature5.ts
 pass	grammar	conformance/controlFlow/assertionTypePredicates1.ts#assertionTypePredicates1.ts
@@ -15703,8 +15723,10 @@ pass	grammar	conformance/parser/ecmascript5/ErrorRecovery/parserModifierOnStatem
 pass	grammar	conformance/parser/ecmascript5/ErrorRecovery/parserStatementIsNotAMemberVariableDeclaration1.ts#parserStatementIsNotAMemberVariableDeclaration1.ts
 pass	grammar	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment1.ts#parserExportAssignment1.ts
 pass	grammar	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment2.ts#parserExportAssignment2.ts
+pass	grammar	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment5.ts#parserExportAssignment5.ts
 pass	grammar	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment7.ts#parserExportAssignment7.ts
 pass	grammar	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment8.ts#parserExportAssignment8.ts
+pass	grammar	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment9.ts#parserExportAssignment9.ts
 pass	grammar	conformance/parser/ecmascript5/FunctionDeclarations/parserFunctionDeclaration1.ts#parserFunctionDeclaration1.ts
 pass	grammar	conformance/parser/ecmascript5/FunctionDeclarations/parserFunctionDeclaration2.ts#parserFunctionDeclaration2.ts
 pass	grammar	conformance/parser/ecmascript5/IndexMemberDeclarations/parserIndexMemberDeclaration7.ts#parserIndexMemberDeclaration7.ts
@@ -17022,7 +17044,6 @@ unsupported	emit	compiler/binderBinaryExpressionStress.ts#binderBinaryExpression
 unsupported	emit	compiler/bom-utf16be.ts#bom-utf16be.ts
 unsupported	emit	compiler/bom-utf16le.ts#bom-utf16le.ts
 unsupported	emit	compiler/catchClauseWithInitializer1.ts#catchClauseWithInitializer1.ts
-unsupported	emit	compiler/checkChildrenAlwaysChecked.ts#exportAssignmentInNamespace.ts
 unsupported	emit	compiler/classStaticPropertyAccess.ts#classStaticPropertyAccess.ts
 unsupported	emit	compiler/conditionalExportsRequireTypesFallback.ts#index.cts
 unsupported	emit	compiler/conflictingDeclarationsImportFromNamespace1.ts#index.ts
@@ -17047,22 +17068,16 @@ unsupported	emit	compiler/enumNaNValues.ts#enumNaNValues.ts
 unsupported	emit	compiler/enumWithQuotedElementName1.ts#enumWithQuotedElementName1.ts
 unsupported	emit	compiler/enumWithUnicodeEscape1.ts#enumWithUnicodeEscape1.ts
 unsupported	emit	compiler/erasableSyntaxOnly.ts#commonjs.cts
-unsupported	emit	compiler/es5ModuleInternalNamedImports.ts#es5ModuleInternalNamedImports.ts
 unsupported	emit	compiler/es6ImportDefaultBindingFollowedWithNamedImport1InEs5.ts#es6ImportDefaultBindingFollowedWithNamedImport1InEs5_1.ts
 unsupported	emit	compiler/es6ImportDefaultBindingMergeErrors.ts#es6ImportDefaultBindingMergeErrors_1.ts
 unsupported	emit	compiler/es6ImportNameSpaceImportMergeErrors.ts#es6ImportNameSpaceImportMergeErrors_1.ts
 unsupported	emit	compiler/es6ImportNamedImportMergeErrors.ts#es6ImportNamedImportMergeErrors_1.ts
-unsupported	emit	compiler/es6ModuleInternalNamedImports.ts#es6ModuleInternalNamedImports.ts
-unsupported	emit	compiler/es6ModuleInternalNamedImports2.ts#es6ModuleInternalNamedImports2.ts
 unsupported	emit	compiler/expandoFunctionContextualTypesNoValue.ts#expandoFunctionContextualTypesNoValue.ts
 unsupported	emit	compiler/exportAlreadySeen.ts#exportAlreadySeen.ts
 unsupported	emit	compiler/exportAssignmentImportMergeNoCrash.ts#user.ts
 unsupported	emit	compiler/exportAssignmentWithDeclareAndExportModifiers.ts#exportAssignmentWithDeclareAndExportModifiers.ts
 unsupported	emit	compiler/exportAssignmentWithDeclareModifier.ts#exportAssignmentWithDeclareModifier.ts
 unsupported	emit	compiler/exportAssignmentWithExportModifier.ts#exportAssignmentWithExportModifier.ts
-unsupported	emit	compiler/exportDeclarationInInternalModule.ts#exportDeclarationInInternalModule.ts
-unsupported	emit	compiler/exportDefaultClassInNamespace.ts#exportDefaultClassInNamespace.ts
-unsupported	emit	compiler/exportDefaultFunctionInNamespace.ts#exportDefaultFunctionInNamespace.ts
 unsupported	emit	compiler/exportDefaultInterfaceAndFunctionOverloads.ts#exportDefaultInterfaceAndFunctionOverloads.ts
 unsupported	emit	compiler/exportDefaultInterfaceClassAndFunctionOverloads.ts#exportDefaultInterfaceClassAndFunctionOverloads.ts
 unsupported	emit	compiler/exportDefaultTypeAndFunctionOverloads.ts#exportDefaultTypeAndFunctionOverloads.ts
@@ -17105,7 +17120,6 @@ unsupported	emit	compiler/modulePreserve4.ts#f.cts
 unsupported	emit	compiler/modulePreserveImportHelpers.ts#b.cts
 unsupported	emit	compiler/moduleSharesNameWithImportDeclarationInsideIt3.ts#moduleSharesNameWithImportDeclarationInsideIt3.ts
 unsupported	emit	compiler/moduleSharesNameWithImportDeclarationInsideIt5.ts#moduleSharesNameWithImportDeclarationInsideIt5.ts
-unsupported	emit	compiler/multipleExports.ts#multipleExports.ts
 unsupported	emit	compiler/nameCollisions.ts#nameCollisions.ts
 unsupported	emit	compiler/noMappedGetSet.ts#noMappedGetSet.ts
 unsupported	emit	compiler/nodeModulesPackageImportsRootWildcard.ts#index.cts
@@ -17171,7 +17185,6 @@ unsupported	emit	conformance/classes/members/privateNames/privateNamesInterfaceE
 unsupported	emit	conformance/classes/members/privateNames/privateNamesNotAllowedAsDestructuringPatterns.ts#privateNamesNotAllowedAsDestructuringPatterns.ts
 unsupported	emit	conformance/classes/propertyMemberDeclarations/autoAccessorDisallowedModifiers.ts#autoAccessorDisallowedModifiers.ts
 unsupported	emit	conformance/classes/propertyMemberDeclarations/derivedUninitializedPropertyDeclaration.ts#derivedUninitializedPropertyDeclaration.ts
-unsupported	emit	conformance/classes/propertyMemberDeclarations/staticPropertyNameConflicts.ts#staticPropertyNameConflicts.ts
 unsupported	emit	conformance/decorators/decoratorMetadata-jsdoc.ts#decoratorMetadata-jsdoc.ts
 unsupported	emit	conformance/decorators/invalid/decoratorOnImportEquals1.ts#decoratorOnImportEquals1.ts
 unsupported	emit	conformance/decorators/invalid/decoratorOnImportEquals2.ts#decoratorOnImportEquals2_1.ts
@@ -17278,8 +17291,6 @@ unsupported	emit	conformance/parser/ecmascript5/ConstructorDeclarations/parserCo
 unsupported	emit	conformance/parser/ecmascript5/ConstructorDeclarations/parserConstructorDeclaration4.ts#parserConstructorDeclaration4.ts
 unsupported	emit	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList6.ts#parserErrorRecovery_ParameterList6.ts
 unsupported	emit	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserErrorRecovery_VariableList1.ts#parserErrorRecovery_VariableList1.ts
-unsupported	emit	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment5.ts#parserExportAssignment5.ts
-unsupported	emit	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment9.ts#parserExportAssignment9.ts
 unsupported	emit	conformance/parser/ecmascript5/Expressions/parserAssignmentExpression1.ts#parserAssignmentExpression1.ts
 unsupported	emit	conformance/parser/ecmascript5/Generics/parserGreaterThanTokenAmbiguity11.ts#parserGreaterThanTokenAmbiguity11.ts
 unsupported	emit	conformance/parser/ecmascript5/Generics/parserGreaterThanTokenAmbiguity15.ts#parserGreaterThanTokenAmbiguity15.ts
@@ -17323,7 +17334,6 @@ unsupported	grammar	compiler/arraySigChecking.ts#arraySigChecking.ts
 unsupported	grammar	compiler/arrowFunctionErrorSpan.ts#arrowFunctionErrorSpan.ts
 unsupported	grammar	compiler/asiAbstract.ts#asiAbstract.ts
 unsupported	grammar	compiler/catchClauseWithInitializer1.ts#catchClauseWithInitializer1.ts
-unsupported	grammar	compiler/checkChildrenAlwaysChecked.ts#exportAssignmentInNamespace.ts
 unsupported	grammar	compiler/collisionArgumentsInType.ts#collisionArgumentsInType.ts
 unsupported	grammar	compiler/collisionArgumentsInterfaceMembers.ts#collisionArgumentsInterfaceMembers.ts
 unsupported	grammar	compiler/constructorArgsErrors1.ts#constructorArgsErrors1.ts
@@ -17341,19 +17351,13 @@ unsupported	grammar	compiler/defaultKeywordWithoutExport1.ts#defaultKeywordWitho
 unsupported	grammar	compiler/duplicateIdentifierChecks.ts#duplicateIdentifierChecks.ts
 unsupported	grammar	compiler/erasableSyntaxOnly.ts#commonjs.cts
 unsupported	grammar	compiler/es5-asyncFunctionWithStatements.ts#es5-asyncFunctionWithStatements.ts
-unsupported	grammar	compiler/es5ModuleInternalNamedImports.ts#es5ModuleInternalNamedImports.ts
 unsupported	grammar	compiler/es6ClassTest.ts#es6ClassTest.ts
-unsupported	grammar	compiler/es6ModuleInternalNamedImports.ts#es6ModuleInternalNamedImports.ts
-unsupported	grammar	compiler/es6ModuleInternalNamedImports2.ts#es6ModuleInternalNamedImports2.ts
 unsupported	grammar	compiler/exportAlreadySeen.ts#exportAlreadySeen.ts
 unsupported	grammar	compiler/exportAssignmentWithDeclareAndExportModifiers.ts#exportAssignmentWithDeclareAndExportModifiers.ts
 unsupported	grammar	compiler/exportAssignmentWithDeclareModifier.ts#exportAssignmentWithDeclareModifier.ts
 unsupported	grammar	compiler/exportAssignmentWithExportModifier.ts#exportAssignmentWithExportModifier.ts
 unsupported	grammar	compiler/exportAssignmentWithImportStatementPrivacyError.ts#exportAssignmentWithImportStatementPrivacyError.ts
 unsupported	grammar	compiler/exportAssignmentWithPrivacyError.ts#exportAssignmentWithPrivacyError.ts
-unsupported	grammar	compiler/exportDeclarationInInternalModule.ts#exportDeclarationInInternalModule.ts
-unsupported	grammar	compiler/exportDefaultClassInNamespace.ts#exportDefaultClassInNamespace.ts
-unsupported	grammar	compiler/exportDefaultFunctionInNamespace.ts#exportDefaultFunctionInNamespace.ts
 unsupported	grammar	compiler/exportEqualErrorType.ts#exportEqualErrorType_0.ts
 unsupported	grammar	compiler/exportEqualMemberMissing.ts#exportEqualMemberMissing_0.ts
 unsupported	grammar	compiler/externSyntax.ts#externSyntax.ts
@@ -17376,7 +17380,6 @@ unsupported	grammar	compiler/moduleElementsInWrongContext.ts#moduleElementsInWro
 unsupported	grammar	compiler/moduleElementsInWrongContext2.ts#moduleElementsInWrongContext2.ts
 unsupported	grammar	compiler/moduleElementsInWrongContext3.ts#moduleElementsInWrongContext3.ts
 unsupported	grammar	compiler/multipleExportAssignments.ts#multipleExportAssignments.ts
-unsupported	grammar	compiler/multipleExports.ts#multipleExports.ts
 unsupported	grammar	compiler/objectLiteralMemberWithoutBlock1.ts#objectLiteralMemberWithoutBlock1.ts
 unsupported	grammar	compiler/parserConstructorDeclaration12.ts#parserConstructorDeclaration12.ts
 unsupported	grammar	compiler/privacyGloImportParseErrors.ts#privacyGloImportParseErrors.ts
@@ -17396,7 +17399,6 @@ unsupported	grammar	conformance/classes/members/privateNames/privateNameInInExpr
 unsupported	grammar	conformance/classes/members/privateNames/privateNamesIncompatibleModifiers.ts#privateNamesIncompatibleModifiers.ts
 unsupported	grammar	conformance/classes/propertyMemberDeclarations/autoAccessorDisallowedModifiers.ts#autoAccessorDisallowedModifiers.ts
 unsupported	grammar	conformance/classes/propertyMemberDeclarations/derivedUninitializedPropertyDeclaration.ts#derivedUninitializedPropertyDeclaration.ts
-unsupported	grammar	conformance/classes/propertyMemberDeclarations/staticPropertyNameConflicts.ts#staticPropertyNameConflicts.ts
 unsupported	grammar	conformance/classes/propertyMemberDeclarations/twoAccessorsWithSameName.ts#twoAccessorsWithSameName.ts
 unsupported	grammar	conformance/controlFlow/dependentDestructuredVariablesNoCrash1.ts#dependentDestructuredVariablesNoCrash1.ts
 unsupported	grammar	conformance/decorators/class/method/decoratorOnClassMethodOverload2.ts#decoratorOnClassMethodOverload2.ts
@@ -17446,8 +17448,6 @@ unsupported	grammar	conformance/override/overrideParameterProperty.ts#overridePa
 unsupported	grammar	conformance/parser/ecmascript5/ConstructorDeclarations/parserConstructorDeclaration2.ts#parserConstructorDeclaration2.ts
 unsupported	grammar	conformance/parser/ecmascript5/ConstructorDeclarations/parserConstructorDeclaration4.ts#parserConstructorDeclaration4.ts
 unsupported	grammar	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserErrorRecovery_VariableList1.ts#parserErrorRecovery_VariableList1.ts
-unsupported	grammar	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment5.ts#parserExportAssignment5.ts
-unsupported	grammar	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment9.ts#parserExportAssignment9.ts
 unsupported	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature11.ts#parserIndexSignature11.ts
 unsupported	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature4.ts#parserIndexSignature4.ts
 unsupported	grammar	conformance/parser/ecmascript5/IndexSignatures/parserIndexSignature6.ts#parserIndexSignature6.ts

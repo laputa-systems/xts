@@ -478,6 +478,9 @@ pure statement(source: model.FunctionStatement, scope: Scope) -> model.FunctionS
   if let .Declaration(binding, items) = source { return .Declaration(binding, declarators(items, scope)) }
   if let .LocalFunction(function) = source { return .LocalFunction(function_body(function, scope)) }
   if let .LocalClass(name, declaration) = source { return .LocalClass(name, class_body(declaration, scope)) }
+  if let .ExportAssignment(assigned) = source { return .ExportAssignment(value(assigned, scope)) }
+  if let .ExportDefaultValue(assigned) = source { return .ExportDefaultValue(value(assigned, scope)) }
+  if let .ExportDefaultFunction(function) = source { return .ExportDefaultFunction(function_body(function, scope)) }
   if let .While(condition, body) = source { return .While(value(condition, scope), suite(body, scope)) }
   if let .DoWhile(body, condition) = source { return .DoWhile(suite(body, scope), value(condition, scope)) }
   if let .With(condition, body) = source { return .With(value(condition, scope), suite(body, scope)) }
@@ -795,6 +798,16 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
       seen += [own]
       body += [statement(item, inner)]
       if exported { body += [.Evaluate(assign(member_of(parameter, own), .ReadName(own)))] }
+    } else if let .ExportDefaultFunction(function) = item {
+      let own = if function.name == "" { fresh_name("default", text, taken) } else { function.name }
+      if function.name == "" { taken += [own] }
+      body += [statement(item, inner)]
+      body += [.Evaluate(assign(member_of(parameter, own), .ReadName(own)))]
+    } else if let .AnonymousDefaultClass(declaration) = item {
+      let own = fresh_name("default", text, taken)
+      taken += [own]
+      body += [statement(.LocalClass(own, declaration), inner)]
+      body += [.Evaluate(assign(member_of(parameter, own), .ReadName(own)))]
     } else if let .EnumDeclaration(own, entries, constant) = item {
       if constant {
         return Err(Undecided) unless own in inner.inlined and own not in needed

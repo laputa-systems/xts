@@ -7006,6 +7006,73 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
         yield model.NamespaceMember(exported: true, statement: .Erased([], .Named))
         continue
       }
+      if exported and head.text == "=" {
+        let assigned = expression(expect(head, "="), depth: depth + 1)
+        s = declaration_end(assigned.cursor)
+        s = postpone(s, start, s.previous_end, "TS1063", "An export assignment cannot be used in a namespace.")
+        yield model.NamespaceMember(exported: true, statement: .ExportAssignment(assigned.value))
+        continue
+      }
+      if exported and (head.text == "{" or head.text == "*" or (head.text == "type" and scanner.scan(head).text in ["{", "*"])) {
+        var t = head
+        if t.text == "type" { t = scanner.scan(t) }
+        var listed = true
+        if t.text == "*" {
+          t = scanner.scan(t)
+          if t.text == "as" { t = string_export_name(expect(t, "as")) }
+        } else {
+          listed = scanner.scan(t).text != "}"
+          t = specifier_list(t)
+        }
+        if t.text == "from" {
+          let source = expect(t, "from")
+          if source.kind == .Quoted {
+            s = clause_source(source)
+            s = postpone(s, source.start, source.end, "TS1194", "Export declarations are not permitted in a namespace.")
+          } else {
+            s = declaration_end(scanner.scan(source))
+            s = postpone(s, source.start, source.end, "TS1141", "String literal expected.")
+          }
+          yield model.NamespaceMember(exported: true, statement: .ExportClause(true))
+        } else {
+          s = declaration_end(t)
+          s = postpone(s, start, s.previous_end, "TS1194", "Export declarations are not permitted in a namespace.")
+          yield model.NamespaceMember(exported: true, statement: .ExportClause(listed))
+        }
+        continue
+      }
+      if exported and head.text == "default" {
+        let after = scanner.scan(head)
+        if after.text == "class" or abstract_class_follows(after) {
+          let abstract = after.text == "abstract"
+          let parsed = class_declaration(if abstract { scanner.scan(after) } else { after }, start, false, true, depth + 1, abstract:)
+          s = expect(parsed.cursor, "}")
+          s = postpone(s, head.start, head.end, "TS1319", "A default export can only be used in an ECMAScript-style module.")
+          var declaration = parsed.declaration
+          declaration.default_export = false
+          let statement: model.FunctionStatement = if parsed.name == "" { .AnonymousDefaultClass(declaration) } else { .LocalClass(parsed.name, declaration) }
+          yield model.NamespaceMember(exported: true, statement:)
+          continue
+        }
+        if after.text == "function" or async_function_follows(after) {
+          let asynchronous = after.text == "async"
+          s = expect(if asynchronous { expect(after, "async") } else { after }, "function")
+          let generator = s.text == "*"
+          if generator { s = expect(s, "*") }
+          var fn_name = ""
+          if s.text not in ["(", "<"] { fn_name = s.text; s = binding_name(s) }
+          let function = function_value(s, .DeclarationForm, fn_name, depth + 1, asynchronous:, generator:)
+          s = function.cursor
+          s = postpone(s, head.start, head.end, "TS1319", "A default export can only be used in an ECMAScript-style module.")
+          yield model.NamespaceMember(exported: true, statement: .ExportDefaultFunction(function.value))
+          continue
+        }
+        let value = expression(after, depth: depth + 1)
+        s = declaration_end(value.cursor)
+        s = postpone(s, start, s.previous_end, "TS1319", "A default export can only be used in an ECMAScript-style module.")
+        yield model.NamespaceMember(exported: true, statement: .ExportDefaultValue(value.value))
+        continue
+      }
       if exported and (head.kind != .Word or head.text in ["default", "as"]) { s = reject(head, false); break }
       let signature = head.text == "declare" and scanner.scan(head).text == "function"
       let parsed = namespace_member(head, depth, exported)
