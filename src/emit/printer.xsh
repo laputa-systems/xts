@@ -956,6 +956,10 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       code += class_code(name, declaration)? + " "
       continue
     }
+    if let .ExportAssignment(assigned) = statement {
+      code += "export = " + expression_code(assigned)? + "; "
+      continue
+    }
     if let .IfElse(condition, consequent, alternative) = statement {
       code += "if (" + expression_code(condition)? + ") " + block_code(consequent)? + " else " + block_code(alternative)? + " "
       continue

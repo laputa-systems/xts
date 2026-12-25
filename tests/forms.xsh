@@ -1402,6 +1402,15 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A namespace export assignment prints inside the namespace body while the checker reports TS1063.
+for row in [
+  Form(source: "namespace N { export = exportOperandName; }\n", code: "\"use strict\";\nvar N;\n(function (N) { export = exportOperandName; })(N || (N = {}));"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1063", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A global namespace export parses in a declaration file and erases from emit.
 for row in [
   Form(source: "export as namespace R;\n", code: ""),

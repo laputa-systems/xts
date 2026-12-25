@@ -241,6 +241,8 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
         yield @function_names(function)
       } else if let .LocalClass(_, declaration) = statement {
         yield @class_names(declaration)
+      } else if let .ExportAssignment(value) = statement {
+        yield @expression_names(value)
       } else if let .While(condition, contents) = statement {
         yield @expression_names(condition)
         yield @block_names(contents.statements)

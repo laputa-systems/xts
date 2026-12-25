@@ -7006,6 +7006,13 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
         yield model.NamespaceMember(exported: true, statement: .Erased([], .Named))
         continue
       }
+      if exported and head.text == "=" {
+        let assigned = expression(expect(head, "="), depth: depth + 1)
+        s = declaration_end(assigned.cursor)
+        s = postpone(s, start, s.previous_end, "TS1063", "An export assignment cannot be used in a namespace.")
+        yield model.NamespaceMember(exported: true, statement: .ExportAssignment(assigned.value))
+        continue
+      }
       if exported and (head.kind != .Word or head.text in ["default", "as"]) { s = reject(head, false); break }
       let signature = head.text == "declare" and scanner.scan(head).text == "function"
       let parsed = namespace_member(head, depth, exported)
