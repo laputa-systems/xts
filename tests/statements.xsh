@@ -93,10 +93,11 @@ for row in [
 ## import.meta alone makes a file a module in tsc, which the statement syntax does not show, so a file with no import or export fails closed.
 assert emitted("import.meta;") == "emit error"
 
-## Parentheses tsc removes around an assertion differently fail closed at emit.
-for source in ["(function () {} as any) || a;\nexport {};\n", "(function () {} as any)();\nexport {};\n", "x = (function () {} as any).x;\nexport {};\n", "(function () {} as any) + 1;\nexport {};\n"] {
-  assert emitted(source) == "emit error", source
-}
+## An assertion around a function expression is erased and the function is parenthesized where the expression needs it.
+assert emitted("(function () {} as any) || a;\nexport {};\n") == "(function() { } || a);\nexport {};"
+assert emitted("(function () {} as any)();\nexport {};\n") == "(function() { })();\nexport {};"
+assert emitted("x = (function () {} as any).x;\nexport {};\n") == "x = function() { }.x;\nexport {};"
+assert emitted("(function () {} as any) + 1;\nexport {};\n") == "(function() { } + 1);\nexport {};"
 
 ## An identifier escape prints as the character it names. A word that spells a keyword that way fails closed.
 assert emitted("x.\\u0061 = \\u{62};\nexport {};\n") == "x.a = b;\nexport {};"

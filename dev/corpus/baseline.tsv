@@ -2019,6 +2019,7 @@ pass	emit	compiler/caseInsensitiveFileSystemWithCapsImportTypeDeclarations.ts#Up
 pass	emit	compiler/caseInsensitiveFileSystemWithCapsImportTypeDeclarations.ts#Uppercased_Dir/src/type-a.ts
 pass	emit	compiler/caseInsensitiveFileSystemWithCapsImportTypeDeclarations.ts#Uppercased_Dir/src/type-b.ts
 pass	emit	compiler/caseInsensitiveFileSystemWithCapsImportTypeDeclarations.ts#Uppercased_Dir/src/types.ts
+pass	emit	compiler/castFunctionExpressionShouldBeParenthesized.ts#castFunctionExpressionShouldBeParenthesized.ts
 pass	emit	compiler/castNewObjectBug.ts#castNewObjectBug.ts
 pass	emit	compiler/castOfAwait.ts#castOfAwait.ts
 pass	emit	compiler/castParentheses.ts#castParentheses.ts
@@ -3853,6 +3854,7 @@ pass	emit	compiler/es5ExportDefaultFunctionDeclaration.ts#es5ExportDefaultFuncti
 pass	emit	compiler/es5ExportDefaultFunctionDeclaration2.ts#es5ExportDefaultFunctionDeclaration2.ts
 pass	emit	compiler/es5ExportDefaultFunctionDeclaration3.ts#es5ExportDefaultFunctionDeclaration3.ts
 pass	emit	compiler/es5ExportDefaultFunctionDeclaration4.ts#es5ExportDefaultFunctionDeclaration4.ts
+pass	emit	compiler/es5ExportDefaultIdentifier.ts#es5ExportDefaultIdentifier.ts
 pass	emit	compiler/es5ModuleWithModuleGenCommonjs.ts#es5ModuleWithModuleGenCommonjs.ts
 pass	emit	compiler/es5ModuleWithoutModuleGenTarget.ts#es5ModuleWithoutModuleGenTarget.ts
 pass	emit	compiler/es5SetterparameterDestructuringNotElided.ts#es5SetterparameterDestructuringNotElided.ts
@@ -3885,6 +3887,7 @@ pass	emit	compiler/es6ExportDefaultClassDeclaration2.ts#es6ExportDefaultClassDec
 pass	emit	compiler/es6ExportDefaultExpression.ts#es6ExportDefaultExpression.ts
 pass	emit	compiler/es6ExportDefaultFunctionDeclaration.ts#es6ExportDefaultFunctionDeclaration.ts
 pass	emit	compiler/es6ExportDefaultFunctionDeclaration2.ts#es6ExportDefaultFunctionDeclaration2.ts
+pass	emit	compiler/es6ExportDefaultIdentifier.ts#es6ExportDefaultIdentifier.ts
 pass	emit	compiler/es6ImportDefaultBinding.ts#es6ImportDefaultBinding_0.ts
 pass	emit	compiler/es6ImportDefaultBinding.ts#es6ImportDefaultBinding_1.ts
 pass	emit	compiler/es6ImportDefaultBindingDts.ts#client.ts
@@ -4075,9 +4078,11 @@ pass	emit	compiler/exportDefaultImportedType.ts#main.ts
 pass	emit	compiler/exportDefaultInterface.ts#a.ts
 pass	emit	compiler/exportDefaultInterface.ts#b.ts
 pass	emit	compiler/exportDefaultInterfaceAndValue.ts#exportDefaultInterfaceAndValue.ts
+pass	emit	compiler/exportDefaultMissingName.ts#exportDefaultMissingName.ts
 pass	emit	compiler/exportDefaultParenthesize.ts#comma.ts
 pass	emit	compiler/exportDefaultParenthesize.ts#commalist.ts
 pass	emit	compiler/exportDefaultParenthesize.ts#functionexpression.ts
+pass	emit	compiler/exportDefaultParenthesizeES6.ts#classexpr.ts
 pass	emit	compiler/exportDefaultProperty.ts#a.ts
 pass	emit	compiler/exportDefaultProperty.ts#b.ts
 pass	emit	compiler/exportDefaultProperty.ts#index.ts
@@ -4671,6 +4676,7 @@ pass	emit	compiler/importElisionTypeofImportTypeQualifier.ts#b.ts
 pass	emit	compiler/importElisionTypeofImportTypeQualifier.ts#c.ts
 pass	emit	compiler/importEqualsError45874.ts#globals.ts
 pass	emit	compiler/importEqualsError45874.ts#index.ts
+pass	emit	compiler/importExportInternalComments.ts#default.ts
 pass	emit	compiler/importExportInternalComments.ts#index.ts
 pass	emit	compiler/importHelpersBundler.ts#main.ts
 pass	emit	compiler/importHelpersES6.ts#a.ts
@@ -6605,6 +6611,7 @@ pass	emit	compiler/reachabilityChecksIgnored.ts#reachabilityChecksIgnored.ts
 pass	emit	compiler/reachabilityChecksIgnored_promoted.ts#reachabilityChecksIgnored_promoted.ts
 pass	emit	compiler/reactReduxLikeDeferredInferenceAllowsAssignment.ts#reactReduxLikeDeferredInferenceAllowsAssignment.ts
 pass	emit	compiler/reactTransitiveImportHasValidDeclaration.ts#index.ts
+pass	emit	compiler/readonlyAssignmentInSubclassOfClassExpression.ts#readonlyAssignmentInSubclassOfClassExpression.ts
 pass	emit	compiler/readonlyDefaultExport.ts#a.ts
 pass	emit	compiler/readonlyDefaultExport.ts#b.ts
 pass	emit	compiler/readonlyFloat32ArrayAssignableWithFloat32Array.ts#readonlyFloat32ArrayAssignableWithFloat32Array.ts
@@ -9914,6 +9921,7 @@ pass	emit	conformance/esDecorators/classDeclaration/accessors/esDecorators-class
 pass	emit	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-static.ts#esDecorators-classDeclaration-accessors-static.ts
 pass	emit	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-staticPrivate.ts#esDecorators-classDeclaration-accessors-staticPrivate.ts
 pass	emit	conformance/esDecorators/classDeclaration/classSuper/esDecorators-classDeclaration-classSuper.1.ts#esDecorators-classDeclaration-classSuper.1.ts
+pass	emit	conformance/esDecorators/classDeclaration/classSuper/esDecorators-classDeclaration-classSuper.2.ts#esDecorators-classDeclaration-classSuper.2.ts
 pass	emit	conformance/esDecorators/classDeclaration/classSuper/esDecorators-classDeclaration-classSuper.3.ts#esDecorators-classDeclaration-classSuper.3.ts
 pass	emit	conformance/esDecorators/classDeclaration/classSuper/esDecorators-classDeclaration-classSuper.4.ts#esDecorators-classDeclaration-classSuper.4.ts
 pass	emit	conformance/esDecorators/classDeclaration/classSuper/esDecorators-classDeclaration-classSuper.5.ts#esDecorators-classDeclaration-classSuper.5.ts
@@ -9976,6 +9984,7 @@ pass	emit	conformance/esDecorators/classDeclaration/methods/esDecorators-classDe
 pass	emit	conformance/esDecorators/classDeclaration/methods/esDecorators-classDeclaration-methods-nonStaticPrivate.ts#esDecorators-classDeclaration-methods-nonStaticPrivate.ts
 pass	emit	conformance/esDecorators/classDeclaration/methods/esDecorators-classDeclaration-methods-static.ts#esDecorators-classDeclaration-methods-static.ts
 pass	emit	conformance/esDecorators/classExpression/classSuper/esDecorators-classExpression-classSuper.1.ts#esDecorators-classExpression-classSuper.1.ts
+pass	emit	conformance/esDecorators/classExpression/classSuper/esDecorators-classExpression-classSuper.2.ts#esDecorators-classExpression-classSuper.2.ts
 pass	emit	conformance/esDecorators/classExpression/classSuper/esDecorators-classExpression-classSuper.3.ts#esDecorators-classExpression-classSuper.3.ts
 pass	emit	conformance/esDecorators/classExpression/classSuper/esDecorators-classExpression-classSuper.4.ts#esDecorators-classExpression-classSuper.4.ts
 pass	emit	conformance/esDecorators/classExpression/classSuper/esDecorators-classExpression-classSuper.5.ts#esDecorators-classExpression-classSuper.5.ts
@@ -16212,7 +16221,6 @@ unsupported	emit	compiler/binderBinaryExpressionStress.ts#binderBinaryExpression
 unsupported	emit	compiler/bom-utf16be.ts#bom-utf16be.ts
 unsupported	emit	compiler/bom-utf16le.ts#bom-utf16le.ts
 unsupported	emit	compiler/callOverloads2.ts#callOverloads2.ts
-unsupported	emit	compiler/castFunctionExpressionShouldBeParenthesized.ts#castFunctionExpressionShouldBeParenthesized.ts
 unsupported	emit	compiler/catchClauseWithInitializer1.ts#catchClauseWithInitializer1.ts
 unsupported	emit	compiler/checkChildrenAlwaysChecked.ts#exportAssignmentInNamespace.ts
 unsupported	emit	compiler/classCannotExtendVar.ts#classCannotExtendVar.ts
@@ -16270,9 +16278,7 @@ unsupported	emit	compiler/enumWithNonLiteralStringInitializer.ts#good.ts
 unsupported	emit	compiler/enumWithQuotedElementName1.ts#enumWithQuotedElementName1.ts
 unsupported	emit	compiler/enumWithUnicodeEscape1.ts#enumWithUnicodeEscape1.ts
 unsupported	emit	compiler/erasableSyntaxOnly.ts#commonjs.cts
-unsupported	emit	compiler/es5ExportDefaultIdentifier.ts#es5ExportDefaultIdentifier.ts
 unsupported	emit	compiler/es5ModuleInternalNamedImports.ts#es5ModuleInternalNamedImports.ts
-unsupported	emit	compiler/es6ExportDefaultIdentifier.ts#es6ExportDefaultIdentifier.ts
 unsupported	emit	compiler/es6ImportDefaultBindingFollowedWithNamedImport1InEs5.ts#es6ImportDefaultBindingFollowedWithNamedImport1InEs5_1.ts
 unsupported	emit	compiler/es6ImportDefaultBindingFollowedWithNamedImport1WithExport.ts#client.ts
 unsupported	emit	compiler/es6ImportDefaultBindingFollowedWithNamedImportWithExport.ts#client.ts
@@ -16295,8 +16301,6 @@ unsupported	emit	compiler/exportDefaultClassInNamespace.ts#exportDefaultClassInN
 unsupported	emit	compiler/exportDefaultFunctionInNamespace.ts#exportDefaultFunctionInNamespace.ts
 unsupported	emit	compiler/exportDefaultInterfaceAndFunctionOverloads.ts#exportDefaultInterfaceAndFunctionOverloads.ts
 unsupported	emit	compiler/exportDefaultInterfaceClassAndFunctionOverloads.ts#exportDefaultInterfaceClassAndFunctionOverloads.ts
-unsupported	emit	compiler/exportDefaultMissingName.ts#exportDefaultMissingName.ts
-unsupported	emit	compiler/exportDefaultParenthesizeES6.ts#classexpr.ts
 unsupported	emit	compiler/exportDefaultTypeAndFunctionOverloads.ts#exportDefaultTypeAndFunctionOverloads.ts
 unsupported	emit	compiler/exportInterfaceClassAndValue.ts#exportInterfaceClassAndValue.ts
 unsupported	emit	compiler/exportSameNameFuncVar.ts#exportSameNameFuncVar.ts
@@ -16325,7 +16329,6 @@ unsupported	emit	compiler/importDeclWithClassModifiers.ts#importDeclWithClassMod
 unsupported	emit	compiler/importDeclWithDeclareModifier.ts#importDeclWithDeclareModifier.ts
 unsupported	emit	compiler/importDeclWithDeclareModifierInAmbientContext.ts#importDeclWithDeclareModifierInAmbientContext.ts
 unsupported	emit	compiler/importDeclarationInModuleDeclaration1.ts#importDeclarationInModuleDeclaration1.ts
-unsupported	emit	compiler/importExportInternalComments.ts#default.ts
 unsupported	emit	compiler/importHelpersVerbatimModuleSyntax.ts#main.cts
 unsupported	emit	compiler/importInsideModule.ts#importInsideModule_file2.ts
 unsupported	emit	compiler/importedEnumMemberMergedWithExportedAliasIsError.ts#alias.ts
@@ -16393,7 +16396,6 @@ unsupported	emit	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.t
 unsupported	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithExport.ts#privacyTopLevelAmbientExternalModuleImportWithExport_core.ts
 unsupported	emit	compiler/privacyTopLevelAmbientExternalModuleImportWithoutExport.ts#privacyTopLevelAmbientExternalModuleImportWithoutExport_core.ts
 unsupported	emit	compiler/quotedModuleNameMustBeAmbient.ts#quotedModuleNameMustBeAmbient.ts
-unsupported	emit	compiler/readonlyAssignmentInSubclassOfClassExpression.ts#readonlyAssignmentInSubclassOfClassExpression.ts
 unsupported	emit	compiler/recursiveSpecializationOfSignatures.ts#recursiveSpecializationOfSignatures.ts
 unsupported	emit	compiler/redeclareParameterInCatchBlock.ts#redeclareParameterInCatchBlock.ts
 unsupported	emit	compiler/reexportMissingDefault8.ts#a.ts
@@ -16527,8 +16529,6 @@ unsupported	emit	conformance/es6/yieldExpressions/generatorInAmbientContext1.ts#
 unsupported	emit	conformance/es7/trailingCommasInBindingPatterns.ts#trailingCommasInBindingPatterns.ts
 unsupported	emit	conformance/es7/trailingCommasInFunctionParametersAndArguments.ts#trailingCommasInFunctionParametersAndArguments.ts
 unsupported	emit	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-nonStaticAbstract.ts#esDecorators-classDeclaration-accessors-nonStaticAbstract.ts
-unsupported	emit	conformance/esDecorators/classDeclaration/classSuper/esDecorators-classDeclaration-classSuper.2.ts#esDecorators-classDeclaration-classSuper.2.ts
-unsupported	emit	conformance/esDecorators/classExpression/classSuper/esDecorators-classExpression-classSuper.2.ts#esDecorators-classExpression-classSuper.2.ts
 unsupported	emit	conformance/esDecorators/esDecorators-privateFieldAccess.ts#esDecorators-privateFieldAccess.ts
 unsupported	emit	conformance/expressions/nullishCoalescingOperator/nullishCoalescingOperator5.ts#nullishCoalescingOperator5.ts
 unsupported	emit	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
