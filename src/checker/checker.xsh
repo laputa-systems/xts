@@ -1,4 +1,5 @@
 ##! Check assignments and identity calls, including required properties from tsrs 6afe1493 relater_2::report_unmatched_property.
+use src.checker.binder
 use src.checker.edits
 use src.checker.relations
 use src.core.model
@@ -367,21 +368,17 @@ pure primitive_export(file: model.FileId, stmt: model.Statement) -> PrimitiveExp
   PrimitiveExport(site:, target: if expected == "number" { 0 } else { 1 }, error:)
 }
 
-type Scope = {aliases: Map[Int], constants: Map[Int]}
+type Scope = {aliases: Map[Int]}
 
 pure bind(entry: model.Parsed, annotations: List[edits.Annotation]) -> Scope {
   var aliases: Map[Int] = {}
-  var constants: Map[Int] = {}
   for item in annotations {
     let stmt = entry.statements[item.statement]
-    let name = stmt.name
     if stmt.kind is .Import(_) {
-      aliases[name] = (aliases.get(name) ?? 0) + 1
-    } else if stmt.kind is .Constant(_) or stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) {
-      constants[name] = (constants.get(name) ?? 0) + 1
+      aliases[stmt.name] = (aliases.get(stmt.name) ?? 0) + 1
     }
   }
-  Scope(aliases:, constants:)
+  Scope(aliases:)
 }
 
 pure identity_signature(signature: model.Signature) -> Bool {
@@ -391,6 +388,33 @@ pure identity_signature(signature: model.Signature) -> Bool {
   let input = signature.parameters[0]
   let variable = model.NamedType([parameter.name], [])
   input.kind == .RequiredParameter and input.target == variable and signature.result == variable
+}
+
+pure merge_diagnostics(first: List[model.Diagnostic], second: List[model.Diagnostic]) -> List[model.Diagnostic] {
+  var all: List[model.Diagnostic] = [item for item in first]
+  for item in second { all += [item] }
+  var sorted: List[model.Diagnostic] = []
+  for item in all {
+    var at = sorted.len()
+    var i = 0
+    while i < sorted.len() {
+      guard item.span.start >= sorted[i].span.start else {
+        at = i
+        break
+      }
+      i += 1
+    }
+    sorted = sorted[..at] + [item] + sorted[at..sorted.len()]
+  }
+  sorted
+}
+
+pure simple_type_alias(alias: model.AliasDeclaration) -> Bool {
+  guard alias.type_parameters.is_empty() else { return false }
+  if let .NamedType(path, arguments) = alias.target {
+    return path.len() == 1 and arguments.is_empty() and path[0] in ["number", "string", "boolean", "any", "unknown", "never", "void", "undefined", "null", "object", "symbol", "bigint"]
+  }
+  alias.target is .LiteralTypeNode(_)
 }
 
 pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.Parsed, previous: edits.Snapshot?) -> Checked {
@@ -466,6 +490,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   }
   let {nodes, labels, ids, annotations, ..} = current
   let scope = bind(entry, annotations)
+  let bound = binder.bind(entry)
   var decisions: Map[edits.Decision] = {}
   var hits = 0
   for annotation in annotations {
@@ -485,9 +510,6 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
       return unsupported(file, span, "Unknown type")
     }
     if let .Import(site) = stmt.kind {
-      if scope.aliases[name] > 1 {
-        diagnostics += [problem(file, site.local, "TS2300", f"Duplicate identifier '{name}'.")]
-      }
       var exported = name
       if stmt.value != "" { exported = stmt.value }
       let members = exports.get(stmt.specifier) ?? {}
@@ -499,7 +521,8 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         continue
       }
       let type_only = members[exported] == .InterfaceType
-      let conflict = if type_only { name in current.field_names } else { name in scope.constants }
+      let local_flag = bound.local_flags.get(f"{site.local.start}") ?? 0
+      let conflict = if type_only { local_flag.bit_and(788968) != 0 } else { local_flag.bit_and(111551) != 0 }
       if conflict {
         let specifier = model.Span(start: site.member.start, end: site.local.end)
         diagnostics += [problem(file, specifier, "TS2440", f"Import declaration conflicts with local declaration of '{name}'.")]
@@ -522,10 +545,6 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
       if name in locals or name in imports { return unsupported(file, span, "Duplicate binding") }
       locals[name] = target
     } else if let .Constant(call) = stmt.kind {
-      if scope.constants[name] > 1 {
-        diagnostics += [problem(file, call.site, "TS2451", f"Cannot redeclare block-scoped variable '{name}'.")]
-      }
-
       if stmt.specifier == "" or stmt.specifier in imports {
         var argument = 0
         var access_errors: List[model.Diagnostic] = []
@@ -601,9 +620,6 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
 
       if name not in locals { locals[name] = target }
     } else if let primitive = primitive_export(file, stmt) {
-      if scope.constants[name] > 1 {
-        diagnostics += [problem(file, primitive.site, "TS2451", f"Cannot redeclare block-scoped variable '{name}'.")]
-      }
       if primitive.error != null { diagnostics += [primitive.error] }
       if name not in locals { locals[name] = primitive.target }
     } else if stmt.kind == .Print {
@@ -624,10 +640,22 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         diagnostics += [problem(file, span, "TS2304", f"Cannot find name '{name}'.")]
       }
     } else {
+      var diagnosed = false
+      for item in bound.diagnostics {
+        if item.span.start >= span.start and item.span.end <= span.end { diagnosed = true }
+      }
+      if diagnosed {
+        var decided = false
+        if let .ClassDeclared(implementation) = stmt.kind { decided = binder.simple_class(entry.source.text, span, implementation) }
+        if let .TypeAlias(alias) = stmt.kind { decided = simple_type_alias(alias) }
+        if let .ExportLet(_) = stmt.kind { decided = true }
+        continue when decided
+      }
       return unsupported(file, span, "Unsupported statement in entry module")
     }
   }
 
+  diagnostics = merge_diagnostics(bound.diagnostics, diagnostics)
   retained.decisions = decisions
   if ! by_file.is_empty() {
     by_file[entry.source.name] = diagnostics
