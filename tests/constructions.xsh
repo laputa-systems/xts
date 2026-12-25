@@ -34,7 +34,7 @@ for row in [
   Printed(source: "new (a, b)();\nexport {};\n", code: "new (a, b)();\nexport {};"),
   Printed(source: "new this();\nexport {};\n", code: "new this();\nexport {};"),
   Printed(source: "new this.x();\nexport {};\n", code: "new this.x();\nexport {};"),
-  Printed(source: "new function () {}();\nexport {};\n", code: "new function() { }();\nexport {};"),
+  Printed(source: "new function () {}();\nexport {};\n", code: "new function () { }();\nexport {};"),
   Printed(source: "new a.b().c.d();\nexport {};\n", code: "new a.b().c.d();\nexport {};"),
   Printed(source: "new new a.b()();\nexport {};\n", code: "new new a.b()();\nexport {};"),
   Printed(source: "new a.b()();\nexport {};\n", code: "new a.b()();\nexport {};"),
@@ -66,7 +66,7 @@ for row in [
   Printed(source: "new new new a;\nexport {};\n", code: "new (new (new a));\nexport {};"),
   Printed(source: "new a.b.c.d.e(1);\nexport {};\n", code: "new a.b.c.d.e(1);\nexport {};"),
   Printed(source: "f(new a.b(1), new c.d);\nexport {};\n", code: "f(new a.b(1), new c.d);\nexport {};"),
-  Printed(source: "new a.b(function () { });\nexport {};\n", code: "new a.b(function() { });\nexport {};"),
+  Printed(source: "new a.b(function () { });\nexport {};\n", code: "new a.b(function () { });\nexport {};"),
   Printed(source: "new a.b!.c();\nexport {};\n", code: "new a.b.c();\nexport {};"),
   Printed(source: "x = new a + b;\nexport {};\n", code: "x = new a + b;\nexport {};"),
   Printed(source: "x = new a < b;\nexport {};\n", code: "x = new a < b;\nexport {};"),
@@ -135,7 +135,7 @@ for row in [
   Printed(source: "x = new (await a)();\nexport {};\n", code: "x = new (await a)();\nexport {};"),
   Printed(source: "x = new (a as any)();\nexport {};\n", code: "x = new a();\nexport {};"),
   Printed(source: "x = new (a!)();\nexport {};\n", code: "x = new (a)();\nexport {};"),
-  Printed(source: "x = new (function () {})();\nexport {};\n", code: "x = new (function() { })();\nexport {};"),
+  Printed(source: "x = new (function () {})();\nexport {};\n", code: "x = new (function () { })();\nexport {};"),
   Printed(source: "x = new (() => 1)();\nexport {};\n", code: "x = new (() => 1)();\nexport {};"),
   Printed(source: "x = new a.b.c.d(1)(2).e;\nexport {};\n", code: "x = new a.b.c.d(1)(2).e;\nexport {};"),
   Printed(source: "x = new a\n.b\n.c();\nexport {};\n", code: "x = new a.b.c();\nexport {};"),
@@ -192,6 +192,10 @@ for row in [
   Rejection(source: "x = new ++a;\nexport {};\n", code: "TS1109", column: 9),
   Rejection(source: "const o = { e: () => { };\nexport {};\n", code: "TS1005", column: 25),
   Rejection(source: "const o = { e: () => {}.x };\nexport {};\n", code: "TS1005", column: 24),
+  Rejection(source: "new (;\nexport {};\n", code: "TS1109", column: 6),
+  Rejection(source: "new a(;\nexport {};\n", code: "TS1005", column: 7),
+  Rejection(source: "const o = { e: () = > 1 };\nexport {};\n", code: "TS1109", column: 17),
+  Rejection(source: "const o = { e: () => };\nexport {};\n", code: "TS1109", column: 22),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -202,12 +206,8 @@ for row in [
 ## Forms this slice cannot decide stay Unsupported.
 for source in [
   "new .a;\nexport {};\n",
-  "new (;\nexport {};\n",
-  "new a(;\nexport {};\n",
   "x = new a<T>...b;\nexport {};\n",
-  "const o = { e: () = > 1 };\nexport {};\n",
   "const o = { e: ()\n=> 1 };\nexport {};\n",
-  "const o = { e: () => };\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source

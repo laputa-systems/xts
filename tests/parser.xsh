@@ -1145,7 +1145,9 @@ assert unclosed_block.statements.is_empty() and unclosed_block.diagnostics.len()
 assert unclosed_block.diagnostics[0].code == "TS1005" and unclosed_block.diagnostics[0].message == "'}' expected."
 assert unclosed_block.diagnostics[0].span == model.Span(start: 11, end: 11)
 let missing_then = parse("if (x)")
-assert missing_then.diagnostics[0].category == .Unsupported
+assert missing_then.statements.is_empty() and missing_then.diagnostics.len() == 1
+assert missing_then.diagnostics[0].code == "TS1109" and missing_then.diagnostics[0].message == "Expression expected."
+assert missing_then.diagnostics[0].span == model.Span(start: 6, end: 6)
 let reserved_class_name = parse("class void {}")
 assert reserved_class_name.statements.is_empty() and reserved_class_name.diagnostics.len() == 1
 assert reserved_class_name.diagnostics[0].code == "TS1005" and reserved_class_name.diagnostics[0].message == "'{' expected."
@@ -1217,18 +1219,77 @@ assert guarded_from.diagnostics[0].category == .Unsupported
 let private_object_member = parse("var v = { get #foo() { return 1 } }")
 assert private_object_member.statements.is_empty() and private_object_member.diagnostics.len() == 1
 assert private_object_member.diagnostics[0].category == .Unsupported
-let jsx_object_member = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div>{p.b}</div>;"))
-assert jsx_object_member.statements.is_empty() and jsx_object_member.diagnostics.len() == 1
-assert jsx_object_member.diagnostics[0].category == .Unsupported
+let tsx_jsx = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div>{p.b}</div>;"))
+assert tsx_jsx.diagnostics.is_empty() and tsx_jsx.statements.len() == 1
+assert printer.emit(tsx_jsx, false)?.code == "\"use strict\";\nconst el = <div>{p.b}</div>;"
 for text in ["const el = <div>Hello</div>;", "const el = <></>;"] {
-  let refused = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text:))
-  assert refused.statements.is_empty() and refused.diagnostics.len() == 1, text
-  assert refused.diagnostics[0].category == .Unsupported, text
+  let jsx_form = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text:))
+  assert jsx_form.diagnostics.is_empty(), text
 }
+let tsx_jsx_malformed = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div>;"))
+assert tsx_jsx_malformed.statements.is_empty() and tsx_jsx_malformed.diagnostics.len() == 1
+assert tsx_jsx_malformed.diagnostics[0].category == .Unsupported
 let tsx_local_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "type T = number;"))
 assert tsx_local_alias.diagnostics.is_empty() and tsx_local_alias.statements.len() == 1
 let tsx_export_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "export type U = string;"))
 assert tsx_export_alias.diagnostics.is_empty() and tsx_export_alias.statements.len() == 1
+let empty_index = parse("var v = C[];\nexport {};\n")
+assert empty_index.statements.is_empty() and empty_index.diagnostics.len() == 1
+assert empty_index.diagnostics[0].code == "TS1011" and empty_index.diagnostics[0].message == "An element access expression should take an argument."
+assert empty_index.diagnostics[0].span == model.Span(start: 10, end: 11)
+let missing_value = parse("var v = ;\nexport {};\n")
+assert missing_value.statements.is_empty() and missing_value.diagnostics.len() == 1
+assert missing_value.diagnostics[0].code == "TS1109" and missing_value.diagnostics[0].message == "Expression expected."
+assert missing_value.diagnostics[0].span == model.Span(start: 8, end: 9)
+let argument_brace = parse("foo(\n}\n")
+assert argument_brace.statements.is_empty() and argument_brace.diagnostics.len() == 1
+assert argument_brace.diagnostics[0].code == "TS1135" and argument_brace.diagnostics[0].message == "Argument expression expected."
+assert argument_brace.diagnostics[0].span == model.Span(start: 5, end: 6)
+let argument_semicolon = parse("bar(;\n")
+assert argument_semicolon.statements.is_empty() and argument_semicolon.diagnostics.len() == 1
+assert argument_semicolon.diagnostics[0].code == "TS1005" and argument_semicolon.diagnostics[0].message == "')' expected."
+assert argument_semicolon.diagnostics[0].span == model.Span(start: 4, end: 5)
+let array_paren = parse("var v = [);\nexport {};\n")
+assert array_paren.statements.is_empty() and array_paren.diagnostics.len() == 1
+assert array_paren.diagnostics[0].code == "TS1137" and array_paren.diagnostics[0].message == "Expression or comma expected."
+assert array_paren.diagnostics[0].span == model.Span(start: 9, end: 10)
+let conflict_marker = parse("<<<<<<< B\n")
+assert conflict_marker.statements.is_empty() and conflict_marker.diagnostics.len() == 1
+assert conflict_marker.diagnostics[0].code == "TS1185" and conflict_marker.diagnostics[0].message == "Merge conflict marker encountered."
+assert conflict_marker.diagnostics[0].span == model.Span(start: 0, end: 1)
+let shift_equal = parse("1 >> = 2;\nexport {};\n")
+assert shift_equal.statements.is_empty() and shift_equal.diagnostics.len() == 1
+assert shift_equal.diagnostics[0].code == "TS1109" and shift_equal.diagnostics[0].span == model.Span(start: 5, end: 6)
+let greater_start = parse("1 > > 2;\nexport {};\n")
+assert greater_start.statements.is_empty() and greater_start.diagnostics.len() == 1
+assert greater_start.diagnostics[0].code == "TS1109" and greater_start.diagnostics[0].span == model.Span(start: 4, end: 5)
+let pipe_start = parse("var v = || b;\nexport {};\n")
+assert pipe_start.statements.is_empty() and pipe_start.diagnostics.len() == 1
+assert pipe_start.diagnostics[0].code == "TS1109" and pipe_start.diagnostics[0].span == model.Span(start: 8, end: 9)
+let missing_argument = parse("foo(\n")
+assert missing_argument.statements.is_empty() and missing_argument.diagnostics.len() == 1
+assert missing_argument.diagnostics[0].code == "TS1005" and missing_argument.diagnostics[0].message == "')' expected."
+assert missing_argument.diagnostics[0].span == model.Span(start: 5, end: 5)
+let guarded_paren_brace = parse("var a = () { };\nexport {};\n")
+assert guarded_paren_brace.statements.is_empty() and guarded_paren_brace.diagnostics.len() == 1
+assert guarded_paren_brace.diagnostics[0].category == .Unsupported
+let guarded_paren_colon = parse("function f(){ return ():void {}; }\n")
+assert guarded_paren_colon.statements.is_empty() and guarded_paren_colon.diagnostics.len() == 1
+assert guarded_paren_colon.diagnostics[0].category == .Unsupported
+let guarded_arrow_equal = parse("var v = => 1;\nexport {};\n")
+assert guarded_arrow_equal.statements.is_empty() and guarded_arrow_equal.diagnostics.len() == 1
+assert guarded_arrow_equal.diagnostics[0].category == .Unsupported
+let guarded_nested_unary = parse("3333%!!!\r\n")
+assert guarded_nested_unary.statements.is_empty() and guarded_nested_unary.diagnostics.len() == 1
+assert guarded_nested_unary.diagnostics[0].category == .Unsupported
+let import_assertion = parse("import data from \"./a.json\" assert { type: \"json\" };\nexport const x = data;\n")
+assert import_assertion.statements.is_empty() and import_assertion.diagnostics.len() == 1
+assert import_assertion.diagnostics[0].code == "TS2880" and import_assertion.diagnostics[0].message == "Import assertions have been replaced by import attributes. Use 'with' instead of 'assert'."
+assert import_assertion.diagnostics[0].span == model.Span(start: 28, end: 34)
+let import_missing_with = parse("type A = import(\"x\", { \"resolution-mode\": \"import\" }).B;\nexport {};\n")
+assert import_missing_with.statements.is_empty() and import_missing_with.diagnostics.len() == 1
+assert import_missing_with.diagnostics[0].code == "TS1005" and import_missing_with.diagnostics[0].message == "'with' expected."
+assert import_missing_with.diagnostics[0].span == model.Span(start: 23, end: 40)
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

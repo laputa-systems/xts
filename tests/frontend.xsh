@@ -104,7 +104,7 @@ if let .Implementation(host) = methods.statements[0].kind {
   } else { exit 1 }
 } else { exit 1 }
 assert emitted(shell("return { m<T extends object, U = T>(x: T, y?: U): U { return y }, n() {}, o(this: Host, a = 1, ...r: any[]) { return r } }")) == "export default function host() { return { m(x, y) { return y; }, n() { }, o(a = 1, ...r) { return r; } }; }"
-assert emitted(shell("return { on: (e: string) => e, off: function (e) { return e }, run() { return this } }")) == "export default function host() { return { on: (e) => e, off: function(e) { return e; }, run() { return this; } }; }"
+assert emitted(shell("return { on: (e: string) => e, off: function (e) { return e }, run() { return this } }")) == "export default function host() { return { on: (e) => e, off: function (e) { return e; }, run() { return this; } }; }"
 for rejected in ["return { m<T>(x: T) }"] {
   let failure = parse(shell(rejected))
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, rejected
@@ -144,7 +144,7 @@ for rejected in ["function () {}", "function g()"] {
   let failure = parse(shell(rejected))
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, rejected
 }
-for generated in ["return function*() { }", "return function* named() { }", "function* g() { } return g"] {
+for generated in ["return function* () { }", "return function* named() { }", "function* g() { } return g"] {
   assert generated in emitted(shell(generated)), generated
 }
 assert emitted(shell("let g = 1; function g() {}")) == "export default function host() { let g = 1; function g() { } }"
@@ -353,7 +353,7 @@ assert top_target.message == "Meta-property 'new.target' is only allowed in the 
 assert first_error("export let g = () => { return () => new.target };").code == "TS17013"
 assert first_error(shell("return { m() { return new.target } }")).code == "TS17013"
 assert parse(shell("return { m: () => new.target }")).diagnostics.is_empty()
-assert emitted(shell("return function () { return new.target }")) == "export default function host() { return function() { return new.target; }; }"
+assert emitted(shell("return function () { return new.target }")) == "export default function host() { return function () { return new.target; }; }"
 assert emitted(shell("function g() { return () => new.target } return g")) == "export default function host() { function g() { return () => new.target; } return g; }"
 assert parse("export function f() { return new.target }").diagnostics.is_empty()
 assert emitted("export class C { constructor() { const t = new.target; } }") == "export class C { constructor() { const t = new.target; } }"
@@ -418,7 +418,9 @@ assert first_error(shell("delete x; with (a) {}")).code == "TS1102"
 assert first_error(shell("const x; let y = ;")).span == model.Span(start: 50, end: 51)
 assert first_error(shell("const x; const [...r, q] = o")).code == "TS1155"
 assert first_error(shell("return 1++; const x")).code == "TS2357"
-assert first_error("export let g = () => new.target; let y = ;").category == .Unsupported
+let missing_assignment = first_error("export let g = () => new.target; let y = ;")
+assert missing_assignment.category == .Syntax and missing_assignment.code == "TS1109"
+assert missing_assignment.span == model.Span(start: 41, end: 42)
 
 ## A template with line breaks emits one mapping segment per generated line, so later statements keep their positions.
 pure map_of(text: Str) -> printer.Output {

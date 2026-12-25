@@ -12,7 +12,7 @@ type Lines = {lines: List[Str], segments: List[Str]}
 enum Hoist { Whole, Member, Entry }
 
 ## What a bundle gives one of its modules: the name its default export expression is bound to, and the specifier each import of a file outside the bundle is written with.
-export type Slots = {default_name: Str, outside: Map[Str], rewrite: Bool}
+export type Slots = {default_name: Str, outside: Map[Str], rewrite: Bool, preserve: Bool = false}
 
 ## Input errors never return a partial script or map.
 export enum Failure { ParseErrors, InvalidSpan, Unsupported }
@@ -92,9 +92,9 @@ pure source_extension_rewritten(spec: Str) -> Str {
   spec
 }
 
-pure emitted_specifier(spec: Str, attributes: Str, rewrite: Bool) -> Str {
+pure emitted_specifier(spec: Str, attributes: Str, rewrite: Bool, preserve: Bool) -> Str {
   let rewritten = if rewrite { source_extension_rewritten(spec) } else { spec }
-  return rewritten when rewritten != spec or attributes != "" or !spec.starts_with("./")
+  return rewritten when rewritten != spec or attributes != "" or !spec.starts_with("./") or preserve
   let name = spec.split("/")[-1]
   if "." in name { spec } else { spec + ".js" }
 }
@@ -132,6 +132,103 @@ pure value_names(statements: List[model.Statement]) -> List[Str] {
 
 type Uses = {names: Set[Str], decided: Bool, complete: Bool}
 
+type JsxFactory = {element: Str, fragment: Str}
+
+pure jsx_entity_root(value: Str) -> Str {
+  let parts = value.split(".")
+  return "" when parts.is_empty()
+  for part in parts {
+    return "" when part == ""
+    let first = part.byte_at(0) ?? -1
+    if !((first >= 65 and first <= 90) or (first >= 97 and first <= 122) or first == 36 or first == 95 or first >= 128) { return "" }
+    var i = 1
+    while i < part.byte_len() {
+      let b = part.byte_at(i) ?? -1
+      if (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 36 or b == 95 or b >= 128 { i += 1; continue }
+      return ""
+    }
+  }
+  parts[0]
+}
+
+pure jsx_leading_comments(text: Str) -> List[Str] {
+  var at = 0
+  let len = text.byte_len()
+  if len >= 3 and (text.byte_at(0) ?? 0) == 239 and (text.byte_at(1) ?? 0) == 187 and (text.byte_at(2) ?? 0) == 191 { at = 3 }
+  collect {
+    while at < len {
+      let b = text.byte_at(at) ?? -1
+      if b == 32 or (b >= 9 and b <= 13) { at += 1; continue }
+      if b == 47 and (text.byte_at(at + 1) ?? -1) == 47 {
+        at += 2
+        while at < len and (text.byte_at(at) ?? -1) not in [10, 13] { at += 1 }
+        continue
+      }
+      if b == 47 and (text.byte_at(at + 1) ?? -1) == 42 {
+        var end = at + 2
+        while end < len {
+          if (text.byte_at(end) ?? -1) == 42 and (text.byte_at(end + 1) ?? -1) == 47 { end += 2; break }
+          end += 1
+        }
+        yield text.byte_slice(at, end - at)
+        at = end
+        continue
+      }
+      break
+    }
+  }
+}
+
+type JsxPragma = {name: Str, value: Str}
+
+pure pragma_space(byte: Int) -> Bool {
+  byte == 32 or (byte >= 9 and byte <= 13)
+}
+
+pure jsx_line_pragma(line: Str) -> JsxPragma? {
+  var at = 0
+  while at < line.byte_len() and (line.byte_at(at) ?? -1) != 64 { at += 1 }
+  return null when at >= line.byte_len()
+  var start = at + 1
+  var end = start
+  while end < line.byte_len() and !pragma_space(line.byte_at(end) ?? -1) { end += 1 }
+  return null when end == start
+  let name = line.byte_slice(start, end - start).lower()
+  var value_start = end
+  while value_start < line.byte_len() and pragma_space(line.byte_at(value_start) ?? -1) { value_start += 1 }
+  var value_end = value_start
+  while value_end < line.byte_len() and !pragma_space(line.byte_at(value_end) ?? -1) { value_end += 1 }
+  JsxPragma(name:, value: if value_end == value_start { "" } else { line.byte_slice(value_start, value_end - value_start) })
+}
+
+pure jsx_factory_config(text: Str) -> JsxFactory {
+  var element_arg = ""
+  var fragment_arg = ""
+  var has_fragment = false
+  for comment in jsx_leading_comments(text) {
+    var body = comment
+    if body.ends_with("*/") { body = body.byte_slice(0, body.byte_len() - 2) }
+    for line in body.split("\n") {
+      let pragma = jsx_line_pragma(line)
+      if let found = pragma {
+        if found.name == "jsx" and found.value != "" { element_arg = found.value }
+        if found.name == "jsxfrag" and found.value != "" { fragment_arg = found.value; has_fragment = true }
+      }
+    }
+  }
+  var element = "React"
+  let element_root = jsx_entity_root(element_arg)
+  if element_root != "" { element = element_root }
+  var fragment = "React"
+  if has_fragment {
+    if fragment_arg == "null" { fragment = "" } else {
+      let fragment_root = jsx_entity_root(fragment_arg)
+      if fragment_root != "" { fragment = fragment_root }
+    }
+  }
+  JsxFactory(element:, fragment:)
+}
+
 pure procedure_names(statements: List[model.BodyStatement], bound: List[Str]) -> List[Str] {
   collect {
     for statement in statements {
@@ -145,7 +242,7 @@ pure procedure_names(statements: List[model.BodyStatement], bound: List[Str]) ->
   }
 }
 
-pure function_references(statements: List[model.Statement], linked: Bool) -> Result[Uses, Failure] {
+pure function_references(statements: List[model.Statement], linked: Bool, jsx: JsxFactory) -> Result[Uses, Failure] {
   var references: Set[Str] = set.empty()
   var found = false
   var mixed = false
@@ -232,6 +329,17 @@ pure function_references(statements: List[model.Statement], linked: Bool) -> Res
       }
     }
   }
+  var expanded: Set[Str] = set.empty()
+  for reference in references {
+    if reference == "@jsx" {
+      if jsx.element != "" { expanded = expanded.add(jsx.element) }
+    } else if reference == "@jsxFragment" {
+      if jsx.fragment != "" { expanded = expanded.add(jsx.fragment) }
+    } else {
+      expanded = expanded.add(reference)
+    }
+  }
+  references = expanded
   let decided = found or (inert and !linked)
   if decided {
     return Err(Unsupported) when mixed
@@ -247,7 +355,7 @@ export pure declared_names(file: model.Parsed) -> List[Str] {
 
 ## The names a module's statements read that no function or block inside it binds, or Unsupported when the references are not decided.
 export pure free_names(file: model.Parsed) -> Result[Set[Str], Failure] {
-  let uses = function_references(file.statements, false)?
+  let uses = function_references(file.statements, false, jsx_factory_config(file.source.text))?
   return Err(Unsupported) unless uses.complete
   Ok(uses.names)
 }
@@ -462,6 +570,46 @@ pure method_prefix(function: model.FunctionValue) -> Str {
   (if function.asynchronous { "async " } else { "" }) + (if function.generator { "*" } else { "" })
 }
 
+pure jsx_expression_code(expression: model.ValueExpression?) -> Result[Str, Failure] {
+  guard let inner = expression else { return Ok("") }
+  let code = expression_code(inner)?
+  Ok(if inner is .Sequence(_, _) { "(" + code + ")" } else { code })
+}
+
+pure jsx_attribute_value_code(value: model.JsxAttributeValue) -> Result[Str, Failure] {
+  match value {
+    model.JsxString(raw) => Ok(raw)
+    model.JsxAttributeExpression(expression) => Ok("{" + jsx_expression_code(expression)? + "}")
+    model.JsxAttributeElement(node) => expression_code(node)
+  }
+}
+
+pure jsx_attribute_code(attribute: model.JsxAttribute) -> Result[Str, Failure] {
+  if let .JsxSpread(expression) = attribute { return Ok("{..." + expression_code(expression)? + "}") }
+  if let .JsxNamed(name, value) = attribute {
+    return Ok(name) when value == null
+    return Ok(name + "=" + jsx_attribute_value_code(value)?)
+  }
+  Err(Unsupported)
+}
+
+pure jsx_attributes_code(attributes: List[model.JsxAttribute]) -> Result[Str, Failure] {
+  Ok([jsx_attribute_code(attribute)? for attribute in attributes].join(" "))
+}
+
+pure jsx_children_code(children: List[model.JsxChild]) -> Result[Str, Failure] {
+  var code = ""
+  for child in children {
+    let part = match child {
+      model.JsxText(text) => text
+      model.JsxChildExpression(expression) => if expression == null { "" } else { "{" + jsx_expression_code(expression)? + "}" }
+      model.JsxChildElement(node) => expression_code(node)?
+    }
+    code += part
+  }
+  Ok(code)
+}
+
 pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .ReadName(name) = value { return Ok(name) }
   if let .AsExpression(inner, _) = value { return expression_code(inner) }
@@ -525,7 +673,10 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
     guard let inner = operand else { return Ok("yield") }
     return Ok((if delegated { "yield* " } else { "yield " }) + expression_code(inner)?)
   }
-  if let .ArrayLiteral(items, layout) = value { return Ok("[" + [expression_code(item)? for item in items].join(", ") + (if layout.trailing { "," } else { "" }) + "]") }
+  if let .ArrayLiteral(items, layout) = value {
+    let body = [expression_code(item)? for item in items].join(", ") + (if layout.trailing { "," } else { "" })
+    return Ok(if layout.multiline { "[ " + body + " ]" } else { "[" + body + "]" })
+  }
   if let .FunctionExpression(function) = value { return function_code_value(function) }
   if let .ClassExpression(name, declaration) = value { return class_code(name, declaration) }
   if let .ObjectLiteral(elements, layout) = value {
@@ -576,6 +727,14 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
     return Ok(child_code(callee, 18, chain: true)? + "?.(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
   }
   if let .SpreadValue(inner) = value { return Ok("..." + expression_code(inner)?) }
+  if let .JsxElement(tag, attributes, children) = value {
+    let attrs = jsx_attributes_code(attributes)?
+    return Ok("<" + tag + (if attrs == "" { "" } else { " " + attrs }) + ">" + jsx_children_code(children)? + "</" + tag + ">")
+  }
+  if let .JsxSelfClosing(tag, attributes) = value {
+    return Ok("<" + tag + " " + jsx_attributes_code(attributes)? + "/>")
+  }
+  if let .JsxFragment(children) = value { return Ok("<>" + jsx_children_code(children)? + "</>") }
   Err(Unsupported)
 }
 
@@ -638,7 +797,7 @@ pure function_code_value(function: model.FunctionValue) -> Result[Str, Failure] 
     let block = block_code(suite)?
     return Ok(prefix + f"{function.name}({parameters}) " + block) when function.form == .MethodForm
     let keyword = if function.generator { "function*" } else { "function" }
-    let head = if function.name == "" { keyword } else { f"{keyword} {function.name}" }
+    let head = if function.name == "" { keyword + " " } else { f"{keyword} {function.name}" }
     return Ok(prefix + head + f"({parameters}) " + block)
   }
   Err(Unsupported)
@@ -814,7 +973,7 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
     } else if let .Evaluate(written) = statement {
       let value = called_function(written)
       let text = expression_code(value)?
-      code += (if text.starts_with("{") or text.starts_with("function(") or text.starts_with("async function") or text.starts_with("function*") or text.starts_with("function ") or text.starts_with("class ") { "(" + text + ")" } else { text }) + "; "
+      code += (if text.starts_with("{") or text.starts_with("function ") or text.starts_with("function(") or text.starts_with("function*") or text.starts_with("async function") { "(" + text + ")" } else { text }) + "; "
     } else if let .Switch(subject, contents) = statement {
       code += "switch (" + expression_code(subject)? + ") " + block_code(model.inline(contents))? + " "
     } else if let .Case(test) = statement {
@@ -1016,7 +1175,7 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
   let quote = if head.single_quoted { "'" } else { "\"" }
   let outer = head.specifier in slots.outside
   return Err(Unsupported) when slots.rewrite and !outer and tsx_specifier(head.specifier)
-  let written = if outer { slots.outside[head.specifier] } else { emitted_specifier(head.specifier, head.attributes, slots.rewrite) }
+  let written = if outer { slots.outside[head.specifier] } else { emitted_specifier(head.specifier, head.attributes, slots.rewrite, slots.preserve) }
   let target = " from " + quote + written + quote + head.attributes + ";"
   if hoist != .Whole {
     return Err(Unsupported) when head.phase != ""
@@ -1094,7 +1253,13 @@ pure enum_reads(statements: List[model.Statement]) -> List[Str] {
   }
 }
 
-pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings, hoist: Hoist, slots: Slots) -> Result[Lines, Failure] {
+pure tsx_breaks(code: Str) -> Str {
+  code.replace("; ", with: ";\n")
+}
+
+pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings, hoist: Hoist, input: Slots) -> Result[Lines, Failure] {
+  var slots = input
+  if source.source.name.ends_with(".tsx") { slots.preserve = true }
   var lines = []
   var segments = []
   var previous = locations.origin
@@ -1102,6 +1267,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   var mapped_column = 0
   return Err(ParseErrors) when ! source.diagnostics.is_empty()
   let scope = lowering.module_scope(source.statements)
+  let jsx = jsx_factory_config(source.source.text)
   let imports = bindings.values
   let typed_imports = [stmt.name for stmt in source.statements if stmt.kind is .TypeOnly(.NamedImport)]
   for stmt in source.statements {
@@ -1137,7 +1303,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   while !settled {
     settled = true
     let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports) and !(stmt.kind is .ModuleStatement(_, .EntityImport(_, _)) and stmt.name in elided)]
-    let trial = function_references(live, linked)?
+    let trial = function_references(live, linked, jsx)?
     for stmt in file.statements {
       if let .ModuleStatement(exported, .EntityImport(own, path)) = stmt.kind {
         continue when own in elided
@@ -1151,9 +1317,9 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     }
   }
   let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports) and !(stmt.kind is .ModuleStatement(_, .EntityImport(_, _)) and stmt.name in elided)]
-  var uses = function_references(live, linked)?
+  var uses = function_references(live, linked, jsx)?
   for name in enum_reads(source.statements) { uses.names = uses.names.add(name) when name in imported and name not in bindings.erased }
-  if let Ok(written) = function_references(source.statements, linked) {
+  if let Ok(written) = function_references(source.statements, linked, jsx) {
     for name in written.names {
       if name in imported and name not in uses.names and (imports.get("inline alias " + name) ?? false) {
         uses.names = uses.names.add(name)
@@ -1244,7 +1410,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
         code = f"const {slots.default_name} = " + expression_code(expression)? + ";"
       } else {
         let printed = expression_code(expression)?
-        code = "export default " + (if printed.starts_with("class ") or printed.starts_with("function(") or printed.starts_with("function ") or printed.starts_with("function*") or printed.starts_with("async function") { "(" + printed + ")" } else { printed }) + ";"
+        code = "export default " + (if printed.starts_with("class ") or printed.starts_with("function ") or printed.starts_with("function(") or printed.starts_with("function*") or printed.starts_with("async function") { "(" + printed + ")" } else { printed }) + ";"
       }
     } else if let .ExportFunction(signature, body) = stmt.kind {
       code = function_code(name, signature, body)?
@@ -1304,6 +1470,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       }
     }
     guard let point = locations.locate(file.source.text, stmt.span, previous) else { return Err(InvalidSpan) }
+    if file.source.name.ends_with(".tsx") { code = tsx_breaks(code) }
     lines += [code]
     if code.starts_with("import ") or code.starts_with("export ") { module_seen = true }
     if let .ClassDeclared(declaration) = stmt.kind {

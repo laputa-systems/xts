@@ -60,7 +60,7 @@ for row in [
   Print(source: "class A { m(a: string): void; m(a: number): void; m(a: any) { } }", code: "\"use strict\";\nclass A { m(a) { } }"),
   Print(source: "class A { constructor(); constructor(a?: number) { } }", code: "\"use strict\";\nclass A { constructor(a) { } }"),
   Print(source: "export class A<T extends B = C> extends D<T> implements E<T>, F { }", code: "export class A extends D { }"),
-  Print(source: "class A { f = () => this; g = function () { return 1 } }", code: "\"use strict\";\nclass A { f = () => this; g = function() { return 1; }; }"),
+  Print(source: "class A { f = () => this; g = function () { return 1 } }", code: "\"use strict\";\nclass A { f = () => this; g = function () { return 1; }; }"),
   Print(source: "class A { m(a = 1, { b }: any, ...c: number[]) { } }", code: "\"use strict\";\nclass A { m(a = 1, { b }, ...c) { } }"),
   Print(source: "class A { static() { } get() { } set() { } async() { } readonly = 1; declare = 2; static static() { } }", code: "\"use strict\";\nclass A { static() { } get() { } set() { } async() { } readonly = 1; declare = 2; static static() { } }"),
   Print(source: "class A extends a.b { } class B extends (C) { } class D extends f() { }", code: "\"use strict\";\nclass A extends a.b { }\nclass B extends (C) { }\nclass D extends f() { }"),

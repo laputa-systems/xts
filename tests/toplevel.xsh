@@ -45,7 +45,11 @@ for row in [
   Row(source: "const x = 1;\nexport {};", code: "const x = 1;\nexport {};"),
   Row(source: "type T = 1;\nexport {};", code: "export {};"),
   Row(source: "var a = 1;\nvar a = 2;\nexport { a };", code: "var a = 1;\nvar a = 2;\nexport { a };"),
+  Row(source: "function f() {}\nfunction f() {}\nexport {};", code: "function f() { }\nfunction f() { }\nexport {};"),
+  Row(source: "function f() {}\nexport function f() {}", code: "function f() { }\nexport function f() { }"),
+  Row(source: "export const a = 1;\nfunction f() {}\nfunction f() {}", code: "export const a = 1;\nfunction f() { }\nfunction f() { }"),
   Row(source: "var a = [1];\nexport const a = 1;", code: "var a = [1];\nexport const a = 1;"),
+  Row(source: "export let a = 1;\nvar a = 1;", code: "export let a = 1;\nvar a = 1;"),
   Row(source: "throw new Error('x');\nexport {};", code: "throw new Error('x');\nexport {};"),
   Row(source: "declare const o: any;\nif (o) { o.f(); }\nfor (const k of o) { k(); }\nexport {};", code: "if (o) { o.f(); }\nfor (const k of o) { k(); }\nexport {};"),
   Row(source: "declare function f(): void;\ndeclare const o: any;\nf();\no.b = 1;\nvoid f();\n'use strict';\no.c++;\nexport {};", code: "f();\no.b = 1;\nvoid f();\n'use strict';\no.c++;\nexport {};"),
@@ -152,7 +156,6 @@ assert emitted("import { b } from './x';\nexport function f(a: any) { for (const
 ## tsc 7.1.2 reports no diagnostic for a binding named eval or arguments in an import, but a module is strict, so the emitted JavaScript would be a SyntaxError; XTS fails closed.
 ## These parse but have no emit: a repeated declaration tsc reports (TS2393, TS2451), a bare name, an overload, an empty statement and TypeScript-only forms.
 for source in [
-  "function f() {}\nfunction f() {}\nexport {};",
   "let a = 1;\nlet a = 2;\nexport {};",
   "export default 1;\nexport default 2;",
   "export { default };",
@@ -163,9 +166,6 @@ for source in [
   "export const a = 1;\nfunction a() {}",
   "function f() {}\nexport const f = 1;",
   "var a = 1;\nexport var a = 2;",
-  "export let a = 1;\nvar a = 1;",
-  "function f() {}\nexport function f() {}",
-  "export const a = 1;\nfunction f() {}\nfunction f() {}",
   "import a from './x';\nimport a from './y';\nexport {};",
   "import a, * as a from './x';\nexport {};",
   "import * as n from './x';\nimport * as n from './y';\nexport {};",
@@ -213,6 +213,11 @@ for row in [
   Rejection(source: "export { a b };", code: "TS1005", column: 12),
   Rejection(source: "export { 1 };", code: "TS1003", column: 10),
   Rejection(source: "export { a as };", code: "TS1003", column: 15),
+  Rejection(source: "export default;", code: "TS1109", column: 15),
+  Rejection(source: "const a = ;", code: "TS1109", column: 11),
+  Rejection(source: "foo(;", code: "TS1005", column: 5),
+  Rejection(source: "a = 1 +;", code: "TS1109", column: 8),
+  Rejection(source: "return", code: "TS1108", column: 1),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -221,10 +226,8 @@ for source in ["const = 1;", "let eval = 1;", "function arguments() {}"] {
   assert !parse(source).diagnostics.is_empty() and parse(source).statements.is_empty(), source
 }
 for source in [
-  "export default;", "import * as from './x';",
-  "const a = ;", "foo(;", "'use strict' 1",
+  "import * as from './x';", "'use strict' 1",
   "import {a}, b from './x';",
-  "a = 1 +;",
 ] {
   let failure = first_error(source)
   assert failure.category == .Unsupported, source

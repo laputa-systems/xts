@@ -237,7 +237,17 @@ export enum ValueExpression {
   SpreadValue(ValueExpression), AwaitValue(ValueExpression), RegularExpression(Str), ClassExpression(Str, ClassImplementation),
   TaggedTemplate(ValueExpression, TemplateText, List[TemplateValueSpan]), Omitted, ImportMeta, ImportCall(Str, List[ValueExpression]),
   YieldValue(ValueExpression?, Bool), PrivateName(Str),
+  JsxElement(Str, List[JsxAttribute], List[JsxChild]), JsxSelfClosing(Str, List[JsxAttribute]), JsxFragment(List[JsxChild]),
 }
+
+## A JSX attribute value keeps string spelling, an embedded expression or a nested element.
+export enum JsxAttributeValue { JsxString(Str), JsxAttributeExpression(ValueExpression?), JsxAttributeElement(ValueExpression) }
+
+## A JSX attribute is named with an optional value, or a spread expression.
+export enum JsxAttribute { JsxNamed(Str, JsxAttributeValue?), JsxSpread(ValueExpression) }
+
+## JSX children keep raw text, embedded expressions and nested elements.
+export enum JsxChild { JsxText(Str), JsxChildExpression(ValueExpression?), JsxChildElement(ValueExpression) }
 
 ## Function bodies preserve evaluation order through the final return.
 export type FunctionAction = {binding: Str?, call: ValueExpression}
@@ -266,8 +276,8 @@ export type Folded = {number: Int?, text: Str?, beyond: Bool = false}
 ## An enum member keeps its constant value. An initializer that is not a constant by itself is kept instead, and a member after one has neither. Textual marks an initializer written as a string, whose member has no reverse mapping.
 export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?, textual: Bool = false}
 
-## What an erased declaration declared: variables, a namespace, or a function, class or enum.
-export enum Erasure { Variables, Space, Named }
+## What an erased declaration declared: variables, a namespace, a function, or a named class or enum.
+export enum Erasure { Variables, Space, Named, Function }
 
 ## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start. An overload signature is erased, and so is an enum marked constant. A namespace keeps its members and the names bound anywhere inside it. An entity import binds a name to a qualified name. An erased declaration keeps the values it names.
 export enum FunctionStatement {
@@ -361,7 +371,7 @@ export enum Category { Syntax, Semantic, Unsupported, Internal }
 ## A diagnostic belongs to one source and a half-open byte range.
 export type Diagnostic = {category: Category, code: Str, message: Str, file: FileId, span: Span}
 
-## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one, the quote that delimits its specifier, and whether its named list ends with a comma. A phase is source or defer. Statements of one declaration share a span. A default import keeps the span of its binding name in name_span. An ambient variable and a global augmentation are erased and not modeled.
+## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one, the quote that delimits its specifier, and whether its named list ends with a comma. A phase is source or defer. Statements of one declaration share a span. A default import keeps the span of its binding name in name_span, and a named import or re-export keeps the span of its imported or exported member name there. An ambient variable and a global augmentation are erased and not modeled.
 export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, phase: Str = "", name_span: Span? = null}
 
 ## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit.
