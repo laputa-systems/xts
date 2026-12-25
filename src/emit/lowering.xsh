@@ -67,8 +67,7 @@ pure settled_members(name: Str, members: List[model.EnumMember], scope: Scope) -
       found = constants.fold(written, inner.known)
       initializer = if found == constants.unfolded { value(written, inner) } else { null }
     } else if found == constants.unfolded {
-      guard let number = next else { return null }
-      found = constants.whole(number)
+      if let number = next { found = constants.whole(number) }
     }
     return null when found.beyond
     let textual = if let written = member.initializer { constants.string_form(written, strings) } else { false }
@@ -413,7 +412,13 @@ pure enum_call(name: Str, members: List[model.EnumMember], container: Str) -> mo
   let body = collect {
     for member in members {
       let key = folded_value(model.Folded(number: null, text: member.key))
-      let result = member.initializer ?? folded_value(member.value)
+      let result = if let written = member.initializer {
+        written
+      } else if member.value == constants.unfolded {
+        .Unary(.VoidOperator, .Scalar(.NumberLiteral("0")))
+      } else {
+        folded_value(member.value)
+      }
       let stored = assign(.Indexed(.ReadName(name), key), result)
       yield model.Evaluate(if member.textual or member.value.text != null { stored } else { assign(.Indexed(.ReadName(name), stored), key) })
     }
