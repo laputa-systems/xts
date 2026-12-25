@@ -2162,5 +2162,8 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
       }
     }
   }
+  for stmt in file.statements {
+    if stmt.kind == .LocalExport and require_alias(file, stmt.value) { values["kept specifier " + stmt.value] = true }
+  }
   lowering.Bindings(values:, erased:, scope:, outside:)
 }

@@ -1333,6 +1333,34 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## A side-effect import with a defer or source phase is erased, while a binding keeps the phase in the printed import.
+for row in [
+  ModifierForm(source: "import source \"./a.js\";\nexport {};\n", printed: "export {};", error: "TS18111"),
+  ModifierForm(source: "import defer \"./a.js\";\nexport {};\n", printed: "export {};", error: ""),
+  ModifierForm(source: "import defer foo from \"./a\";\nfoo();\nimport defer \"./a.js\";\n", printed: "import defer foo from \"./a.js\";\nfoo();", error: "TS18058"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  let codes = if parsed.checks.is_empty() { "" } else { parsed.checks[0].code }
+  assert codes == row.error and parsed.checks.len() <= 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## An async modifier on a class or enum and a static modifier on a namespace member are reported by the checker and kept in the printed declaration.
+for row in [
+  ModifierForm(source: "async class C { }\nexport {};\n", printed: "async class C { }\nexport {};", error: "TS1042"),
+  ModifierForm(source: "async enum E { Value }\nexport {};\n", printed: "async var E;\n(function (E) { E[E[\"Value\"] = 0] = \"Value\"; })(E || (E = {}));\nexport {};", error: "TS1042"),
+  ModifierForm(source: "namespace N { static var x = 0; }\nexport {};\n", printed: "var N;\n(function (N) { static var x = 0; })(N || (N = {}));\nexport {};", error: "TS1044"),
+  ModifierForm(source: "namespace N { static function fn(x: string) { } }\nexport {};\n", printed: "var N;\n(function (N) { static function fn(x) { } })(N || (N = {}));\nexport {};", error: "TS1044"),
+  ModifierForm(source: "namespace N { static class SC { } }\nexport {};\n", printed: "var N;\n(function (N) { static class SC { } })(N || (N = {}));\nexport {};", error: "TS1044"),
+  ModifierForm(source: "namespace N { static enum SE { X } }\nexport {};\n", printed: "var N;\n(function (N) { static let SE; (function (SE) { SE[SE[\"X\"] = 0] = \"X\"; })(SE || (SE = {})); })(N || (N = {}));\nexport {};", error: "TS1044"),
+  ModifierForm(source: "namespace N { static namespace M { class A { } } }\nexport {};\n", printed: "var N;\n(function (N) { static let M; (function (M) { class A { } })(M || (M = {})); })(N || (N = {}));\nexport {};", error: "TS1044"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## An abstract member with an implementation is reported by the checker and printed without the abstract modifier, while a bodiless one is erased.
 for row in [
   ModifierForm(source: "abstract class A { abstract constructor() {} }\nexport {};\n", printed: "class A { constructor() { } }\nexport {};", error: "TS1242"),

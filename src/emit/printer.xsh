@@ -855,7 +855,8 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
 pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str, Failure] {
   let decorated = decorator_code(declaration.decorators)?
   let exported = if declaration.default_export { "export default " } else if declaration.exported { "export " } else { "" }
-  var code = (if declaration.exported_first { exported + decorated } else { decorated + exported }) + "class"
+  let words = if declaration.modifiers.is_empty() { "" } else { declaration.modifiers.join(" ") + " " }
+  var code = (if declaration.exported_first { exported + decorated } else { decorated + exported }) + words + "class"
   let members_decorated = ![element for element in declaration.elements if !element.decorators.is_empty()].is_empty()
   if name != "" {
     code += " " + name
@@ -894,6 +895,10 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
   for item in body {
     if let .Exported(inner) = item {
       code += "export " + statements_code([inner])?
+      continue
+    }
+    if let .Prefixed(prefix, inner) = item {
+      code += prefix + " " + statements_code([inner])?
       continue
     }
     let statement = item
@@ -1488,6 +1493,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       return Err(Unsupported) when linked
       continue
     } else if stmt.kind == .SideEffectImport {
+      continue when stmt.phase != ""
       return Err(Unsupported) when linked
       if hoist != .Whole and local_specifier(spec) and spec not in slots.outside {
         return Err(Unsupported) when stmt.attributes != ""
