@@ -237,7 +237,17 @@ export enum ValueExpression {
   SpreadValue(ValueExpression), AwaitValue(ValueExpression), RegularExpression(Str), ClassExpression(Str, ClassImplementation),
   TaggedTemplate(ValueExpression, TemplateText, List[TemplateValueSpan]), Omitted, ImportMeta, ImportCall(Str, List[ValueExpression]),
   YieldValue(ValueExpression?, Bool), PrivateName(Str),
+  JsxElement(Str, List[JsxAttribute], List[JsxChild]), JsxSelfClosing(Str, List[JsxAttribute]), JsxFragment(List[JsxChild]),
 }
+
+## A JSX attribute value keeps string spelling, an embedded expression or a nested element.
+export enum JsxAttributeValue { JsxString(Str), JsxAttributeExpression(ValueExpression?), JsxAttributeElement(ValueExpression) }
+
+## A JSX attribute is named with an optional value, or a spread expression.
+export enum JsxAttribute { JsxNamed(Str, JsxAttributeValue?), JsxSpread(ValueExpression) }
+
+## JSX children keep raw text, embedded expressions and nested elements.
+export enum JsxChild { JsxText(Str), JsxChildExpression(ValueExpression?), JsxChildElement(ValueExpression) }
 
 ## Function bodies preserve evaluation order through the final return.
 export type FunctionAction = {binding: Str?, call: ValueExpression}

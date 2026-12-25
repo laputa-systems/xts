@@ -1,8 +1,53 @@
 ##! Free names of source expressions and statements.
 use src.core.model
 
+pure jsx_tag_references(tag: Str) -> List[Str] {
+  return [] when ":" in tag
+  let root = tag.split(".")[0]
+  return [] when root == "" or root == "this"
+  return [root] when "." in tag
+  let first = root.byte_at(0) ?? -1
+  return [] when (first >= 97 and first <= 122) or "-" in root
+  [root]
+}
+
+pure jsx_attribute_value_names(value: model.JsxAttributeValue) -> List[Str] {
+  match value {
+    model.JsxString(_) => []
+    model.JsxAttributeExpression(expression) => if let inner = expression { expression_names(inner) } else { [] }
+    model.JsxAttributeElement(node) => expression_names(node)
+  }
+}
+
+pure jsx_attribute_names(attribute: model.JsxAttribute) -> List[Str] {
+  if let .JsxSpread(expression) = attribute { return expression_names(expression) }
+  if let .JsxNamed(_, value) = attribute {
+    guard value != null else { return [] }
+    return jsx_attribute_value_names(value)
+  }
+  []
+}
+
+pure jsx_child_names(child: model.JsxChild) -> List[Str] {
+  match child {
+    model.JsxText(_) => []
+    model.JsxChildExpression(expression) => if let inner = expression { expression_names(inner) } else { [] }
+    model.JsxChildElement(node) => expression_names(node)
+  }
+}
+
+pure jsx_names(tag: Str, attributes: List[model.JsxAttribute], children: List[model.JsxChild], fragment: Bool) -> List[Str] {
+  var references = [if fragment { "@jsxFragment" } else { "@jsx" }, @jsx_tag_references(tag)]
+  for attribute in attributes { references += jsx_attribute_names(attribute) }
+  for child in children { references += jsx_child_names(child) }
+  references
+}
+
 ## Free names an expression reads or writes, with import.meta and import() as names of their own.
 export pure expression_names(value: model.ValueExpression) -> List[Str] {
+  if let .JsxElement(tag, attributes, children) = value { return jsx_names(tag, attributes, children, false) }
+  if let .JsxSelfClosing(tag, attributes) = value { return jsx_names(tag, attributes, [], false) }
+  if let .JsxFragment(children) = value { return jsx_names("", [], children, true) }
   if let .ReadName(name) = value { return [name] }
   if let .AsExpression(inner, _) = value { return expression_names(inner) }
   if let .Negate(input) = value { return expression_names(input) }

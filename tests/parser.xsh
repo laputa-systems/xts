@@ -1219,14 +1219,16 @@ assert guarded_from.diagnostics[0].category == .Unsupported
 let private_object_member = parse("var v = { get #foo() { return 1 } }")
 assert private_object_member.statements.is_empty() and private_object_member.diagnostics.len() == 1
 assert private_object_member.diagnostics[0].category == .Unsupported
-let jsx_object_member = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div>{p.b}</div>;"))
-assert jsx_object_member.statements.is_empty() and jsx_object_member.diagnostics.len() == 1
-assert jsx_object_member.diagnostics[0].category == .Unsupported
+let tsx_jsx = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div>{p.b}</div>;"))
+assert tsx_jsx.diagnostics.is_empty() and tsx_jsx.statements.len() == 1
+assert printer.emit(tsx_jsx, false)?.code == "\"use strict\";\nconst el = <div>{p.b}</div>;"
 for text in ["const el = <div>Hello</div>;", "const el = <></>;"] {
-  let refused = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text:))
-  assert refused.statements.is_empty() and refused.diagnostics.len() == 1, text
-  assert refused.diagnostics[0].category == .Unsupported, text
+  let jsx_form = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text:))
+  assert jsx_form.diagnostics.is_empty(), text
 }
+let tsx_jsx_malformed = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div>;"))
+assert tsx_jsx_malformed.statements.is_empty() and tsx_jsx_malformed.diagnostics.len() == 1
+assert tsx_jsx_malformed.diagnostics[0].category == .Unsupported
 let tsx_local_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "type T = number;"))
 assert tsx_local_alias.diagnostics.is_empty() and tsx_local_alias.statements.len() == 1
 let tsx_export_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "export type U = string;"))

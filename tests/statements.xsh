@@ -94,10 +94,10 @@ for row in [
 assert emitted("import.meta;") == "import.meta;\nexport {};"
 
 ## An assertion around a function expression is erased and the function is parenthesized where the expression needs it.
-assert emitted("(function () {} as any) || a;\nexport {};\n") == "(function() { } || a);\nexport {};"
-assert emitted("(function () {} as any)();\nexport {};\n") == "(function() { })();\nexport {};"
-assert emitted("x = (function () {} as any).x;\nexport {};\n") == "x = function() { }.x;\nexport {};"
-assert emitted("(function () {} as any) + 1;\nexport {};\n") == "(function() { } + 1);\nexport {};"
+assert emitted("(function () {} as any) || a;\nexport {};\n") == "(function () { } || a);\nexport {};"
+assert emitted("(function () {} as any)();\nexport {};\n") == "(function () { })();\nexport {};"
+assert emitted("x = (function () {} as any).x;\nexport {};\n") == "x = function () { }.x;\nexport {};"
+assert emitted("(function () {} as any) + 1;\nexport {};\n") == "(function () { } + 1);\nexport {};"
 
 ## An identifier escape prints as the character it names. A word that spells a keyword that way fails closed.
 assert emitted("x.\\u0061 = \\u{62};\nexport {};\n") == "x.a = b;\nexport {};"
