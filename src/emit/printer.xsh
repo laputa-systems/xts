@@ -582,7 +582,7 @@ pure jsx_expression_code(expression: model.ValueExpression?) -> Result[Str, Fail
 pure jsx_attribute_value_code(value: model.JsxAttributeValue) -> Result[Str, Failure] {
   match value {
     model.JsxString(raw) => Ok(raw)
-    model.JsxAttributeExpression(expression) => Ok("{" + jsx_expression_code(expression)? + "}")
+    model.JsxAttributeExpression(expression) => if expression == null { Ok("") } else { Ok("{" + jsx_expression_code(expression)? + "}") }
     model.JsxAttributeElement(node) => expression_code(node)
   }
 }
