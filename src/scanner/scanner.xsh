@@ -27,6 +27,7 @@ export type DefaultExport = {form: DefaultForm, start: Int, span: model.Span}
 ## parse finds no syntax error. The function depth counts enclosing non-arrow function bodies and the loop depth the enclosing loops in the current function.
 ## The async context is 0 where await is not a keyword, 1 in an async function body, 2 in its parameters, 3 at the top level of a module statement and 4 in a class static block.
 ## The yield context is 1 in a generator's body, 2 in its parameters and 0 elsewhere.
+## Arrow parameters are flagged while their defaults parse so async arrow recovery stays distinct from other async parameters.
 ## The class depth counts enclosing class bodies, and the private uses are the names read in them that no closed class declares.
 ## Module await is set once an await expression or for await loop is parsed at the top level of a module statement.
 ## Template breaks collect the offsets that start a line inside value templates.
@@ -43,6 +44,7 @@ export type Cursor = {
   deferred: List[model.Diagnostic],
   function_depth: Int,
   async_context: Int,
+  arrow_parameters: Bool = false,
   yield_context: Int,
   static_block: Bool,
   class_depth: Int,
@@ -617,6 +619,16 @@ export pure scan(state: Cursor) -> Cursor {
       s.end = start + 2
       s.text = "#!"
       return problem(s, "TS18026", "'#!' can only be used at the start of a file.")
+    } else if b == 0 {
+      s.kind = .Punctuation
+      s.end = start + 1
+      s.text = text.byte_slice(start, 1)
+      return problem(s, "TS1127", "Invalid character.")
+    } else if b == 35 and !identifier_part(scalar(text, start + 1), true) and text.byte_at(start + 1) != 92 {
+      s.kind = .Punctuation
+      s.end = start + 1
+      s.text = "#"
+      return problem(s, "TS1127", "Invalid character.")
     } else if b >= 128 or b == 92 {
       s.end = start
       s.text = ""

@@ -2410,6 +2410,8 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   if form in [model.ExpressionForm, model.DeclarationForm] { entry.function_depth += 1 }
   if form == .MethodForm { entry.function_depth = if constructing { 1 } else { 0 } }
   entry.async_context = if asynchronous { await_parameters } else { await_none }
+  let outer_arrow_parameters = entry.arrow_parameters
+  entry.arrow_parameters = form == .ArrowForm
   entry.yield_context = if generator { yield_parameters } else { yield_none }
   entry.module_level = false
   entry.static_block = false
@@ -2433,6 +2435,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   }
   let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm, constructing:, based: super_kind == super_derived_constructor)
   var s = inputs.cursor
+  s.arrow_parameters = outer_arrow_parameters
   s.async_context = if asynchronous { await_body } else { await_none }
   s.yield_context = if generator { yield_body } else { yield_none }
   var result: model.SignatureType? = null
@@ -3258,6 +3261,7 @@ pure missing_expression(state: scanner.Cursor, minimum: Int) -> Bool {
     "}" => true
     ">" => before != 61
     "|" => true
+    "<" => operator_text(state) in ["<=", "<<", "<<="]
     else => false
   }
 }
@@ -3782,7 +3786,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
   } else if s.text == "new" {
     s = expect(s, "new")
-    if s.text in ["+", "-", "~", "!", "typeof", "void", "delete", "++", "--"] { s = fail_token(s, "TS1109", "Expression expected.") }
+    if s.text in ["+", "-", "~", "!", "typeof", "void", "delete", "++", "--"] or operator_text(s).starts_with("<") { s = fail_token(s, "TS1109", "Expression expected.") }
     if s.text in ["await", "yield"] { s = reject(s, false) }
     let head = s
     let target = expression(s, minimum: unary_precedence, depth: depth + 1, callee: true)
@@ -4204,7 +4208,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
   } else {
     if s.text == "." or (s.kind == .Word and s.text in reserved_words) { s = fail_token(s, "TS1109", "Expression expected.") }
-    if merge_marker(s) {
+    if s.text == "=" and minimum == unary_precedence and !s.arrow_parameters and s.async_context in [await_body, await_parameters] and s.source.text.byte_at(s.end) == 62 {
+      s = fail_token(s, "TS1109", "Expression expected.")
+    } else if merge_marker(s) {
       s = if minimum == 0 { fail_token(s, "TS1185", "Merge conflict marker encountered.") } else { reject(s, false) }
     } else if missing_expression(s, minimum) {
       s = fail_token(s, "TS1109", "Expression expected.")

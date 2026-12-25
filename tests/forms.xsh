@@ -415,6 +415,9 @@ for row in [
   Rejection(source: "import {type A} from \"pkg\" with { \"resolution-mode\": \"require\" };\n", code: "TS1454", start: 32),
   Rejection(source: "export { A } from \"pkg\" with { \"resolution-mode\": \"require\" };\n", code: "TS1454", start: 29),
   Rejection(source: "type A = import(\"pkg\", { with: { \"resolution-mode\": \"foobar\" } }).A;\n", code: "TS1453", start: 52),
+  Rejection(source: "class A { # x = 1; }\nexport {};\n", code: "TS1127", start: 10),
+  Rejection(source: "#\nexport {};\n", code: "TS1127", start: 0),
+  Rejection(source: "foo\u{0}+bar;\nexport {};\n", code: "TS1127", start: 3),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -435,7 +438,6 @@ for source in [
   "class A { y = 1; constructor(protected override x: number) { } }\nexport {};\n",
   "class A { m() { return this.#y; } }\nexport {};\n",
   "class A { #x = 1; m() { return a + #x in o; } }\nexport {};\n",
-  "class A { # x = 1; }\nexport {};\n",
   "abstract\nclass A { }\nexport {};\n",
   "class A { accessor readonly x = 1; }\nexport {};\n",
   "[a, 1] = o;\nexport {};\n",
@@ -1170,6 +1172,10 @@ for row in [
   Refusal(source: "var void;\nexport {};\n", code: "TS1389", start: 4),
   Refusal(source: "enum E { @dec A }\nexport {};\n", code: "TS1132", start: 9),
   Refusal(source: "enum E { , }\nexport {};\n", code: "TS1132", start: 9),
+  Refusal(source: "new <T>Foo()\nexport {};\n", code: "TS1109", start: 4),
+  Refusal(source: "var x = <<T>(x: T) => T>f;\nexport {};\n", code: "TS1109", start: 8),
+  Refusal(source: "var x = <= 1;\nexport {};\n", code: "TS1109", start: 8),
+  Refusal(source: "async function foo(a = await => await): Promise<void> {}\nexport {};\n", code: "TS1109", start: 29),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
