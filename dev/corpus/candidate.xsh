@@ -57,6 +57,7 @@ for at in range(first, first + count) {
   let defaults = exports.default_diagnostics(project)
   let named = exports.named_diagnostics(project)
   let typeonly = exports.type_only_diagnostics(project)
+  let computed = exports.computed_property_diagnostics(project)
   let rows: List[Row] = collect {
     for unit in entry.units {
       if unit.name in unreadable { yield Row(name: unit.name, code: "unreadable", start: 0, output: null) }
@@ -92,6 +93,14 @@ for at in range(first, first + count) {
           }
         }
         for item in typeonly {
+          continue unless item.unit == unit.name
+          if code == "" or item.start < start {
+            code = item.code
+            start = item.start
+            message = item.message
+          }
+        }
+        for item in computed {
           continue unless item.unit == unit.name
           if code == "" or item.start < start {
             code = item.code
