@@ -5686,7 +5686,8 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
     let abstract = abstract_class_follows(s)
     if abstract { s = scanner.scan(s) }
     if s.text != "class" {
-      return Block(reject(s, false), []) unless s.text in ["function", "enum", "interface", "var", "let", "const", "type", "namespace", "module", "async"]
+      let skipped = if s.start == s.previous_end { fail_token(s, "TS1146", "Declaration expected.") } else { reject(s, false) }
+      return Block(skipped, []) unless s.text in ["function", "enum", "interface", "var", "let", "const", "type", "namespace", "module", "async"]
       return function_statement(postpone(s, state.start, state.start + 1, "TS1206", "Decorators are not valid here."), depth + 1, exported:)
     }
     let local = class_declaration(s, s.start, false, false, depth + 1, abstract:)
@@ -7726,7 +7727,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       if !decorated.decorators.is_empty() {
         let head = if exporting and s.text == "default" { scanner.scan(s) } else { s }
         if !(head.text == "class" or abstract_class_follows(head)) {
-          if ambient_source(source.name) or !(exporting or head.text in ["function", "enum", "interface", "var", "let", "const", "type", "namespace", "module", "import", "export", "async"]) { s = reject(s, false); break }
+          if ambient_source(source.name) or !(exporting or head.text in ["function", "enum", "interface", "var", "let", "const", "type", "namespace", "module", "import", "export", "async"]) {
+            s = if !exporting and !ambient_source(source.name) and s.start == s.previous_end { fail_token(s, "TS1146", "Declaration expected.") } else { reject(s, false) }
+            break
+          }
           s = postpone(s, start, start + 1, "TS1206", "Decorators are not valid here.")
           if !exporting and head.text in ["function", "enum", "var", "let", "const", "namespace", "module"] {
             let parsed = module_statement(s)

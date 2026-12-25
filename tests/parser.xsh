@@ -1406,6 +1406,16 @@ assert guarded_decorator_space.statements.is_empty() and guarded_decorator_space
 assert guarded_decorator_space.diagnostics[0].category == .Unsupported
 let accepted_decorator_class = parse("const cc = @f class { };\nexport {};\n")
 assert accepted_decorator_class.diagnostics.is_empty() and !accepted_decorator_class.statements.is_empty()
+let decorator_angle = parse("{ @g<number> class C {} }\nexport {};\n")
+assert decorator_angle.statements.is_empty() and decorator_angle.diagnostics.len() == 1
+assert decorator_angle.diagnostics[0].code == "TS1146" and decorator_angle.diagnostics[0].message == "Declaration expected."
+assert decorator_angle.diagnostics[0].span == model.Span(start: 4, end: 5)
+let decorator_top_angle = parse("@g<number> class C {}\nexport {};\n")
+assert decorator_top_angle.statements.is_empty() and decorator_top_angle.diagnostics.len() == 1
+assert decorator_top_angle.diagnostics[0].code == "TS1146" and decorator_top_angle.diagnostics[0].span == model.Span(start: 2, end: 3)
+let guarded_decorator_number = parse("@d 1;\nexport {};\n")
+assert guarded_decorator_number.statements.is_empty() and guarded_decorator_number.diagnostics.len() == 1
+assert guarded_decorator_number.diagnostics[0].category == .Unsupported
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
