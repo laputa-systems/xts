@@ -5191,7 +5191,6 @@ pure loop_body(state: scanner.Cursor, depth: Int) -> Block {
 }
 
 pure with_statement(state: scanner.Cursor, depth: Int) -> Block {
-  return Block(unsupported_construct(state, "with statement in a file that suppresses errors"), []) when "@ts-ignore" in state.source.text
   let strict = postpone(state, state.start, state.end, "TS1101", "'with' statements are not allowed in strict mode.")
   let scope = sequence(expect_token(expect(strict, "with"), "("), depth + 1)
   let body = branch(expect_token(scope.cursor, ")"), depth)

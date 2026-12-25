@@ -1454,6 +1454,7 @@ for row in [
   Form(source: "with (x) { y; }\nexport {};\n", code: "with (x) { y; }\nexport {};"),
   Form(source: "with (a, b) x;\nexport {};\n", code: "with (a, b) x;\nexport {};"),
   Form(source: "function f() { with (1) {} }\nexport {};\n", code: "function f() { with (1) { } }\nexport {};"),
+  Form(source: "// @ts-ignore\nwith (false) { }\n", code: "\"use strict\";\nwith (false) { }"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1101", row.source
