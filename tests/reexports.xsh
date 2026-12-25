@@ -27,7 +27,7 @@ pure emitted(text: Str) -> Str {
   if let Ok(output) = result { output.code } else { "emit error" }
 }
 
-## A default or local export of a type declared in the same module is dropped as tsc drops it, together with an import type or an inline type specifier, and a type that merges with a value keeps its export. A type of the same name as an ambient variable, function, class or namespace is not erased, and without the project a local export keeps a name the module does not declare or resolve while a default export of an import stays unsupported.
+## A default or local export of a type declared in the same module is dropped as tsc drops it, together with an import type or an inline type specifier, and a type that merges with a value keeps its export. A type of the same name as an ambient variable, function, class or namespace is not erased, and without the project a local export keeps a name the module does not declare or resolve while a default export keeps the expression it prints.
 type Printed = {source: Str, code: Str}
 for row in [
   Printed(source: "interface Q { a: number }\nexport default Q;", code: "export {};"),
@@ -57,7 +57,7 @@ for row in [
 ] {
   assert emitted(row.source) == row.code, row.source
 }
-assert emitted("import M from \"./m.ts\";\nexport default M;") == "emit error"
+assert emitted("import M from \"./m.ts\";\nexport default M;") == "import M from \"./m.ts\";\nexport default M;"
 
 ## A local export of a global keeps a value and drops a type or a const enum, as tsc reports and still emits it.
 for row in [

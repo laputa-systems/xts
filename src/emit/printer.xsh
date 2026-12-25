@@ -417,7 +417,7 @@ pure assertion_inner(value: model.ValueExpression) -> model.ValueExpression? {
 }
 
 pure kept_parentheses(core: model.ValueExpression) -> Bool {
-  return true when value_level(core) <= 2 or core is .FunctionExpression(_)
+  return true when value_level(core) <= 2
   if let .Binary(_, operator, _) = core { return operator == .LogicalOr or operator == .LogicalAnd or operator == .NullishCoalescing }
   false
 }
@@ -425,7 +425,6 @@ pure kept_parentheses(core: model.ValueExpression) -> Bool {
 pure child_code(value: model.ValueExpression, need: Int, chain: Bool = false) -> Result[Str, Failure] {
   if let .NonNull(inner) = value { return child_code(inner, need, chain) }
   if let core = assertion_inner(value) {
-    return Err(Unsupported) when core is .FunctionExpression(_) or core is .ClassExpression(_, _)
     let code = expression_code(core)?
     return Ok(if kept_parentheses(core) or value_level(core) < need or (need >= 18 and !chain and optional_chain(core)) { "(" + code + ")" } else { code })
   }
@@ -435,7 +434,6 @@ pure child_code(value: model.ValueExpression, need: Int, chain: Bool = false) ->
 pure operand_code(value: model.ValueExpression, operator: model.BinaryOperator, left_side: Bool) -> Result[Str, Failure] {
   if let .NonNull(inner) = value { return operand_code(inner, operator, left_side) }
   if let core = assertion_inner(value) {
-    return Err(Unsupported) when core is .FunctionExpression(_) or core is .ClassExpression(_, _)
     let code = expression_code(core)?
     return Ok("(" + code + ")") when kept_parentheses(core)
     let own = binary_level(operator)
@@ -710,6 +708,11 @@ pure called_function(value: model.ValueExpression) -> model.ValueExpression {
   if let .AsExpression(inner, _) = value { return called_function(inner) }
   if let .NonNull(inner) = value { return called_function(inner) }
   if let .Apply(.FunctionExpression(function), arguments) = value { return .Apply(.ParenthesizedValue(.FunctionExpression(function)), arguments) }
+  if let .Apply(callee, arguments) = value {
+    if let core = assertion_inner(callee) {
+      if let .FunctionExpression(function) = core { return .Apply(.ParenthesizedValue(.FunctionExpression(function)), arguments) }
+    }
+  }
   value
 }
 
@@ -1152,13 +1155,13 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       code = "export default " + function_code_value(function)?
     } else if let .ExportDefault(expression) = stmt.kind {
       return Err(Unsupported) when linked
-      if let .ReadName(local) = expression { return Err(Unsupported) when local not in locals and !(imports.get(local) ?? false) }
       if hoist == .Member {
         continue when expression is .ReadName(_) and slots.default_name == ""
         return Err(Unsupported) when slots.default_name == "" or anonymous_definition(expression)
         code = f"const {slots.default_name} = " + expression_code(expression)? + ";"
       } else {
-        code = "export default " + expression_code(expression)? + ";"
+        let printed = expression_code(expression)?
+        code = "export default " + (if printed.starts_with("class ") or printed.starts_with("function(") or printed.starts_with("function ") or printed.starts_with("function*") or printed.starts_with("async function") { "(" + printed + ")" } else { printed }) + ";"
       }
     } else if let .ExportFunction(signature, body) = stmt.kind {
       code = function_code(name, signature, body)?
