@@ -1129,4 +1129,14 @@ for row in [
   assert parsed.diagnostics.is_empty(), row
 }
 
+## Ambient declaration files accept the export-default forms tsc allows.
+for row in [
+  "export default class X { private x: number; }\n",
+  "export default function styled(tag: string): (o: object) => any;\n",
+  "export default 2 + 2;\n",
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.d.ts", text: row))
+  assert parsed.diagnostics.is_empty(), row
+}
+
 print "form tests passed"

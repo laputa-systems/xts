@@ -5709,6 +5709,7 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   if s.text == "export" { s = scanner.scan(s) }
   let after = scanner.scan(s)
   return true when s.kind == .Word and s.text == "declare" and !after.newline and declaration_ahead(after)
+  return true when ambient_source(state.source.name) and s.start != state.start and s.kind == .Word and s.text == "default"
   return declaration_ahead(s) when ambient_source(state.source.name)
   if s.start != state.start {
     return after.text not in ["class", "abstract", "interface"] when s.text == "default"
@@ -5754,8 +5755,14 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
         s = binding_name(s)
       }
       let named = if name == "" { model.Span(start:, end: s.previous_end) } else { model.Span(start: s.previous_end - name.byte_len(), end: s.previous_end) }
-      let function = function_value(s, .DeclarationForm, name, 1, asynchronous:, generator:)
-      s = defaulting(function.cursor, .FunctionDefault, start, named)
+      let bodiless = model.declaration_file(s.source.name)
+      let function = function_value(s, .DeclarationForm, name, 1, asynchronous:, generator:, bodiless:)
+      s = function.cursor
+      if bodiless and !function.bodiless {
+        s = postpone(s, function.body_start, function.body_start + 1, "TS1183", "An implementation cannot be declared in ambient contexts.")
+      }
+      s = defaulting(s, .FunctionDefault, start, named)
+      if bodiless and s.diagnostics.is_empty() { s = declaration_end(s) }
       let item = model.Statement(kind: .DefaultFunction(function.value), span: model.Span(start:, end: s.previous_end), name:, annotation: "", value: "", specifier: "")
       return ModuleParsed(cursor: s, statements: [item])
     }

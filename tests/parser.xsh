@@ -574,6 +574,15 @@ assert cts_import.diagnostics.is_empty() and cts_import.withheld.is_empty() and 
 assert cts_import.statements[0].kind is .TypeOnly(_) and cts_import.statements[1].kind == .ExportEquals
 let cts_source = parser.parse(model.Source(id: model.FileId(9), name: "other.cts", text: "export = foo;"))
 assert cts_source.statements.is_empty() and cts_source.diagnostics.len() == 1 and cts_source.diagnostics[0].category == .Unsupported
+let ambient_default_class = declaration_file("export default class X { private x: number; }")
+assert ambient_default_class.diagnostics.is_empty() and ambient_default_class.withheld.is_empty() and ambient_default_class.statements.len() == 1
+assert ambient_default_class.statements[0].kind is .ExportDefault(_)
+let ambient_default_function = declaration_file("export default function styled(tag: string): (o: object) => any;")
+assert ambient_default_function.diagnostics.is_empty() and ambient_default_function.withheld.is_empty() and ambient_default_function.statements.len() == 1
+assert ambient_default_function.statements[0].kind is .DefaultFunction(_)
+let ambient_default_value = declaration_file("export default 2 + 2;")
+assert ambient_default_value.diagnostics.is_empty() and ambient_default_value.statements.len() == 1
+assert ambient_default_value.statements[0].kind is .ExportDefault(_)
 
 let mapped = declaration_file("type PickKeys<A, B> = { [K in keyof A | keyof B]: K extends keyof B ? B[K] : K extends keyof A ? A[K] : never }")
 assert mapped.diagnostics.is_empty() and mapped.statements[0].name == "PickKeys"
