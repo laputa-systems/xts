@@ -1228,6 +1228,10 @@ for row in [
   Rejection(source: "const a = <a b=d />;", code: "TS1145", start: 15),
   Rejection(source: "const a = <div foo= />;", code: "TS1145", start: 20),
   Rejection(source: "const a = <div>stuff</div {p}>;", code: "TS1005", start: 26),
+  Rejection(source: "const a = <div>}</div>;", code: "TS1381", start: 15),
+  Rejection(source: "const a = <div>{\"foo\"}}</div>;", code: "TS1381", start: 22),
+  Rejection(source: "const a = <div>></div>;", code: "TS1382", start: 15),
+  Rejection(source: "const a = <div>a>b</div>;", code: "TS1382", start: 16),
 ] {
   let failure = parse_tsx(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

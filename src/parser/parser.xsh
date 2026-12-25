@@ -3332,7 +3332,14 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
       }
       end += 1
     }
-    if bad or end == pos {
+    if bad {
+      let closing = text.byte_at(end) == 62
+      let code = if closing { "TS1382" } else { "TS1381" }
+      let message = if closing { "Unexpected token. Did you mean `{'>'}` or `&gt;`?" } else { "Unexpected token. Did you mean `{'}'}` or `&rbrace;`?" }
+      let added = jsx_add(cursor, end, end + 1, code, message)
+      return JsxChildren(cursor: added, children: [], after: from, ok: false)
+    }
+    if end == pos {
       return JsxChildren(cursor: jsx_refuse(cursor, from), children: [], after: from, ok: false)
     }
     children += [.JsxText(text.byte_slice(pos, end - pos))]
