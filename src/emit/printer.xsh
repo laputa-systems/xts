@@ -1383,6 +1383,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     }
   }
   var consumed = 0
+  var overload_default = false
   for position in range(file.statements.len()) {
     continue when position < consumed
     let stmt = file.statements[position]
@@ -1394,12 +1395,13 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
         return Err(Unsupported) when stmt.name != overload or !(stmt.kind is .Overload(_) or stmt.kind is .Implementation(_))
       }
     }
-    if stmt.kind is .Overload(_) {
+    if let .Overload(signature) = stmt.kind {
       overload = stmt.name
+      overload_default = signature.default_export
       continue
     }
     if let .Implementation(implementation) = stmt.kind {
-      return Err(Unsupported) when overload != null and implementation.default_export
+      return Err(Unsupported) when overload != null and implementation.default_export != overload_default
       overload = null
     }
     let members = if clause_kind(stmt.kind) { file.statements[position..group_end(file.statements, position)] } else { [] }

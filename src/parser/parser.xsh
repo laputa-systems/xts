@@ -8195,9 +8195,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             s = parsed.cursor
           }
           if s.text != "{" {
-            if default_export { s = reject(s, false); break }
             guard let target = result else { s = reject(s, false); break }
-            kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: target))
+            kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: target, default_export:))
           } else {
             terminator = "}"
             let first = expect(s, "{")
@@ -8531,6 +8530,22 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   }
 
   if s.diagnostics.is_empty() {
+    for index in range(statements.len()) {
+      let stmt = statements[index]
+      if let .Overload(signature) = stmt.kind {
+        continue unless signature.default_export
+        let follows = if index + 1 < statements.len() {
+          let next = statements[index + 1]
+          next.name == stmt.name and (if let .Overload(other) = next.kind { other.default_export } else if let .Implementation(impl) = next.kind { impl.default_export } else { false })
+        } else { false }
+        continue when follows
+        let piece = s.source.text.byte_slice(stmt.span.start, stmt.span.end - stmt.span.start)
+        var offset = (piece.find("function") ?? 0) + 8
+        while offset < piece.byte_len() and (piece.byte_at(offset) ?? -1) in [32, 42] { offset += 1 }
+        let at = stmt.span.start + offset
+        s = postpone(s, at, at + stmt.name.byte_len(), "TS2391", "Function implementation is missing or not immediately following the declaration.")
+      }
+    }
     if !s.defaults.is_empty() { s = settled_defaults(s, statements) }
     if let conflict = scope_conflict(statements) { s = redeclaration_at(s, conflict.span, conflict.name) }
   }

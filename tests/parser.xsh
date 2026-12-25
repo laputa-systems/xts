@@ -963,6 +963,12 @@ assert printer.emit(contextual_type, false)?.code == "export default function tw
 let continuation = parse("export default function f(x: any) { x = get\n(x); return x }")
 assert printer.emit(continuation, false)?.code == "export default function f(x) { x = get(x); return x; }"
 assert printer.emit(parse("export function f(x: any): any; export default function f(x: any) { return x }"), false) is Err(.Unsupported)
+let default_overloads = parse("export default function f(x: number): number; export default function f(x: any) { return x }")
+assert default_overloads.diagnostics.is_empty() and default_overloads.checks.is_empty()
+assert printer.emit(default_overloads, false)?.code == "export default function f(x) { return x; }"
+let orphan_default = parse("export default function f(x: number): number;\nexport {};\n")
+assert orphan_default.statements.is_empty() and orphan_default.diagnostics.len() == 1
+assert orphan_default.diagnostics[0].code == "TS2391" and orphan_default.diagnostics[0].span.start == 24
 for invalid in [
   "function f<T>(x: T): T;",
   "function f<T extends>(x: T) {}", "function f() {} export default function g() {}",
