@@ -4891,6 +4891,7 @@ pass	emit	compiler/functionWithThrowButNoReturn1.ts#functionWithThrowButNoReturn
 pass	emit	compiler/functionsInClassExpressions.ts#functionsInClassExpressions.ts
 pass	emit	compiler/functionsMissingReturnStatementsAndExpressionsStrictNullChecks.ts#functionsMissingReturnStatementsAndExpressionsStrictNullChecks.ts
 pass	emit	compiler/functionsWithImplicitReturnTypeAssignableToUndefined.ts#functionsWithImplicitReturnTypeAssignableToUndefined.ts
+pass	emit	compiler/functionsWithModifiersInBlocks1.ts#functionsWithModifiersInBlocks1.ts
 pass	emit	compiler/funduleExportedClassIsUsedBeforeDeclaration.ts#funduleExportedClassIsUsedBeforeDeclaration.ts
 pass	emit	compiler/funduleOfFunctionWithoutReturnTypeAnnotation.ts#funduleOfFunctionWithoutReturnTypeAnnotation.ts
 pass	emit	compiler/funduleSplitAcrossFiles.ts#funduleSplitAcrossFiles_function.ts
@@ -5248,6 +5249,8 @@ pass	emit	compiler/importDecl.ts#importDecl_require3.ts
 pass	emit	compiler/importDecl.ts#importDecl_require4.ts
 pass	emit	compiler/importDeclRefereingExternalModuleWithNoResolve.ts#importDeclRefereingExternalModuleWithNoResolve.ts
 pass	emit	compiler/importDeclTypes.ts#a.ts
+pass	emit	compiler/importDeclWithClassModifiers.ts#importDeclWithClassModifiers.ts
+pass	emit	compiler/importDeclWithDeclareModifier.ts#importDeclWithDeclareModifier.ts
 pass	emit	compiler/importDeclWithDeclareModifierInAmbientContext.ts#importDeclWithDeclareModifierInAmbientContext.ts
 pass	emit	compiler/importDeclWithExportModifier.ts#importDeclWithExportModifier.ts
 pass	emit	compiler/importDeclWithExportModifierAndExportAssignment.ts#importDeclWithExportModifierAndExportAssignment.ts
@@ -6391,8 +6394,12 @@ pass	emit	compiler/moduleCrashBug1.ts#moduleCrashBug1.ts
 pass	emit	compiler/moduleDeclarationExportStarShadowingGlobalIsNameable.ts#index.ts
 pass	emit	compiler/moduleDeclarationExportStarShadowingGlobalIsNameable.ts#model/account.ts
 pass	emit	compiler/moduleDeclarationExportStarShadowingGlobalIsNameable.ts#model/index.ts
+pass	emit	compiler/moduleDeclarationsInNonScopeBlock.ts#moduleDeclarationsInNonScopeBlock.ts
 pass	emit	compiler/moduleDetectionIsolatedModulesCjsFileScope.ts#filename.mts
 pass	emit	compiler/moduleDuplicateIdentifiers.ts#moduleDuplicateIdentifiers.ts
+pass	emit	compiler/moduleElementsInWrongContext.ts#moduleElementsInWrongContext.ts
+pass	emit	compiler/moduleElementsInWrongContext2.ts#moduleElementsInWrongContext2.ts
+pass	emit	compiler/moduleElementsInWrongContext3.ts#moduleElementsInWrongContext3.ts
 pass	emit	compiler/moduleExportNonStructured.ts#index.mts
 pass	emit	compiler/moduleExports1.ts#moduleExports1.ts
 pass	emit	compiler/moduleExportsUnaryExpression.ts#moduleExportsUnaryExpression.ts
@@ -12283,6 +12290,7 @@ pass	emit	conformance/importAttributes/importAttributes9.ts#a.ts
 pass	emit	conformance/importAttributes/importAttributes9.ts#b.ts
 pass	emit	conformance/importDefer/dynamicImportDefer.ts#a.ts
 pass	emit	conformance/importDefer/dynamicImportDefer.ts#b.ts
+pass	emit	conformance/importDefer/dynamicImportDeferInvalidStandalone.ts#b.ts
 pass	emit	conformance/importDefer/exportDeferInvalid.ts#a.ts
 pass	emit	conformance/importDefer/importBindingDefer.ts#a.ts
 pass	emit	conformance/importDefer/importBindingDefer.ts#b.ts
@@ -12339,6 +12347,8 @@ pass	emit	conformance/importSource/importSource4.ts#c.ts
 pass	emit	conformance/importSource/importSource4.ts#d.ts
 pass	emit	conformance/importSource/importSource4.ts#e.ts
 pass	emit	conformance/importSource/importSource5.ts#a.ts
+pass	emit	conformance/importSource/importSource5.ts#b.ts
+pass	emit	conformance/importSource/importSource5.ts#e.ts
 pass	emit	conformance/importSource/importSource5.ts#f.ts
 pass	emit	conformance/importSource/importSource6.ts#a.ts
 pass	emit	conformance/importSource/importSource6.ts#b.ts
@@ -13252,6 +13262,7 @@ pass	emit	conformance/parser/ecmascript5/RegressionTests/parser536727.ts#parser5
 pass	emit	conformance/parser/ecmascript5/RegressionTests/parser553699.ts#parser553699.ts
 pass	emit	conformance/parser/ecmascript5/RegressionTests/parser579071.ts#parser579071.ts
 pass	emit	conformance/parser/ecmascript5/RegressionTests/parser596700.ts#parser596700.ts
+pass	emit	conformance/parser/ecmascript5/RegressionTests/parser618973.ts#parser618973.ts
 pass	emit	conformance/parser/ecmascript5/RegressionTests/parser630933.ts#parser630933.ts
 pass	emit	conformance/parser/ecmascript5/RegressionTests/parser642331.ts#parser642331.ts
 pass	emit	conformance/parser/ecmascript5/RegressionTests/parser642331_1.ts#parser642331_1.ts
@@ -17145,13 +17156,6 @@ rejected	emit	compiler/constEnumNamespaceReferenceCausesNoImport2.ts#reexport.ts
 rejected	emit	compiler/emptyTypeArgumentList.ts#emptyTypeArgumentList.ts
 rejected	emit	compiler/emptyTypeArgumentListWithNew.ts#emptyTypeArgumentListWithNew.ts
 rejected	emit	compiler/es6ExportEqualsInterop.ts#main.ts
-rejected	emit	compiler/functionsWithModifiersInBlocks1.ts#functionsWithModifiersInBlocks1.ts
-rejected	emit	compiler/importDeclWithClassModifiers.ts#importDeclWithClassModifiers.ts
-rejected	emit	compiler/importDeclWithDeclareModifier.ts#importDeclWithDeclareModifier.ts
-rejected	emit	compiler/moduleDeclarationsInNonScopeBlock.ts#moduleDeclarationsInNonScopeBlock.ts
-rejected	emit	compiler/moduleElementsInWrongContext.ts#moduleElementsInWrongContext.ts
-rejected	emit	compiler/moduleElementsInWrongContext2.ts#moduleElementsInWrongContext2.ts
-rejected	emit	compiler/moduleElementsInWrongContext3.ts#moduleElementsInWrongContext3.ts
 rejected	emit	compiler/withStatementCommonJsEmit.ts#withStatementCommonJsEmit.cts
 rejected	emit	conformance/classes/members/privateNames/privateNameAndPropertySignature.ts#privateNameAndPropertySignature.ts
 rejected	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-clause-bad-export.ts
@@ -17163,15 +17167,11 @@ rejected	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclar
 rejected	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file7.ts
 rejected	emit	conformance/expressions/optionalChaining/taggedTemplateChain/taggedTemplateChain.ts#taggedTemplateChain.ts
 rejected	emit	conformance/externalModules/typeOnly/importsNotUsedAsValues_error.ts#l.ts
-rejected	emit	conformance/importDefer/dynamicImportDeferInvalidStandalone.ts#b.ts
-rejected	emit	conformance/importSource/importSource5.ts#b.ts
-rejected	emit	conformance/importSource/importSource5.ts#e.ts
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause1.ts#parserErrorRecovery_ExtendsOrImplementsClause1.ts
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause2.ts#parserErrorRecovery_ExtendsOrImplementsClause2.ts
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause3.ts#parserErrorRecovery_ExtendsOrImplementsClause3.ts
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause4.ts#parserErrorRecovery_ExtendsOrImplementsClause4.ts
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause5.ts#parserErrorRecovery_ExtendsOrImplementsClause5.ts
-rejected	emit	conformance/parser/ecmascript5/RegressionTests/parser618973.ts#parser618973.ts
 rejected	emit	conformance/types/typeParameters/typeArgumentLists/instantiationExpressions.ts#instantiationExpressions.ts
 rejected	emit	conformance/types/uniqueSymbol/uniqueSymbolsErrors.ts#uniqueSymbolsErrors.ts
 unsupported	declaration	compiler/ambientConstInitializerNonEnumReference.ts#a.d.ts

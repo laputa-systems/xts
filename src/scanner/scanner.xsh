@@ -78,6 +78,7 @@ export type Cursor = {
   known: Map[model.Folded] = {},
   super_key_call: Bool = false,
   super_key_property: Bool = false,
+  namespace_body: Bool = false,
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.

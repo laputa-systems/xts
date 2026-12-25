@@ -901,6 +901,26 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       code += prefix + " " + statements_code([inner])?
       continue
     }
+    if let .MisplacedImport(clause) = item {
+      let quote = if clause.single_quoted { "'" } else { "\"" }
+      let source = quote + clause.specifier + quote + clause.attributes
+      if clause.side_effect {
+        code += "import " + source + "; "
+      } else {
+        code += "import " + (if clause.phase == "" { "" } else { clause.phase + " " }) + clause.parts.join(", ") + " from " + source + "; "
+      }
+      continue
+    }
+    if let .MisplacedExport(clause) = item {
+      let quote = if clause.single_quoted { "'" } else { "\"" }
+      let listed = if clause.star { "*" + (if clause.star_name == "" { "" } else { " as " + clause.star_name }) } else { "{ " + clause.names.join(", ") + (if clause.trailing { "," } else { "" }) + " }" }
+      code += "export " + listed + (if clause.specifier == "" { "" } else { " from " + quote + clause.specifier + quote + clause.attributes }) + "; "
+      continue
+    }
+    if let .MisplacedImportEquals(own, module) = item {
+      code += f"import {own} = require(" + module + "); "
+      continue
+    }
     let statement = item
     continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_) or statement is .ExportClause(_)
     if statement == .Debugger {
@@ -1524,6 +1544,11 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       } else if code.starts_with("export ") {
         code = code.byte_slice(7, code.byte_len() - 7)
       }
+    }
+    var repeated = stmt.extra_exports
+    while repeated > 0 {
+      code = "export " + code
+      repeated -= 1
     }
     guard let point = locations.locate(file.source.text, stmt.span, previous) else { return Err(InvalidSpan) }
     if file.source.name.ends_with(".tsx") { code = tsx_breaks(code) }

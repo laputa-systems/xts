@@ -279,7 +279,12 @@ export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?
 ## What an erased declaration declared: variables, a namespace, a function, or a named class or enum.
 export enum Erasure { Variables, Space, Named, Function }
 
-## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start. An overload signature is erased, and so is an enum marked constant. A namespace keeps its members and the names bound anywhere inside it. An entity import binds a name to a qualified name. An erased declaration keeps the values it names. An exported wrapper keeps a stray export modifier that the checker reports as TS1184 and the printer still writes. A prefixed wrapper keeps a stray async or static modifier that the checker reports as TS1042 or TS1044.
+## An import written inside a block keeps its written parts, source and attributes for printing.
+export type BlockImport = {parts: List[Str], specifier: Str, attributes: Str = "", single_quoted: Bool = false, side_effect: Bool = false, phase: Str = ""}
+
+## An export clause written inside a block keeps its written names and optional source.
+export type BlockExport = {names: List[Str], specifier: Str = "", attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, star: Bool = false, star_name: Str = ""}
+## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start. An overload signature is erased, and so is an enum marked constant. A namespace keeps its members and the names bound anywhere inside it. An entity import binds a name to a qualified name. An erased declaration keeps the values it names. An exported wrapper keeps a stray export modifier that the checker reports as TS1184 and the printer still writes. A prefixed wrapper keeps a stray async or static modifier that the checker reports as TS1042 or TS1044. A misplaced import or export clause keeps the written module syntax that the checker reports and the printer still writes.
 export enum FunctionStatement {
   Conditional(ValueExpression, Suite), ReturnValue(ValueExpression),
   ThrowValue(ValueExpression), Evaluate(ValueExpression),
@@ -297,6 +302,7 @@ export enum FunctionStatement {
   Exported(FunctionStatement), Prefixed(Str, FunctionStatement),
   ExportAssignment(ValueExpression), ExportClause(Bool),
   ExportDefaultValue(ValueExpression), ExportDefaultFunction(FunctionValue), AnonymousDefaultClass(ClassImplementation),
+  MisplacedImport(BlockImport), MisplacedExport(BlockExport), MisplacedImportEquals(Str, Str),
 }
 
 ## One statement of a namespace body and whether the namespace exports it. The inner part of a dotted name is its only member.
@@ -383,8 +389,8 @@ export enum Category { Syntax, Semantic, Unsupported, Internal }
 ## A diagnostic belongs to one source and a half-open byte range.
 export type Diagnostic = {category: Category, code: Str, message: Str, file: FileId, span: Span}
 
-## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one, the quote that delimits its specifier, and whether its named list ends with a comma. A phase is source or defer. Statements of one declaration share a span. A default import keeps the span of its binding name in name_span, and a named import or re-export keeps the span of its imported or exported member name there. An ambient variable and a global augmentation are erased and not modeled. An import written with an `export` modifier reports TS1191 and stays printed with the modifier.
-export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, phase: Str = "", name_span: Span? = null, exported: Bool = false}
+## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one, the quote that delimits its specifier, and whether its named list ends with a comma. A phase is source or defer. Statements of one declaration share a span. A default import keeps the span of its binding name in name_span, and a named import or re-export keeps the span of its imported or exported member name there. An ambient variable and a global augmentation are erased and not modeled. An import written with an `export` modifier reports TS1191 and stays printed with the modifier. Extra exports counts repeated `export` modifiers that the checker reports as TS1030 and the printer still writes.
+export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, phase: Str = "", name_span: Span? = null, exported: Bool = false, extra_exports: Int = 0}
 
 ## A bare non-typeof import type node, with the offset of its `import` keyword and the unquoted specifier.
 export type ImportTypeSite = {specifier: Str, start: Int}
