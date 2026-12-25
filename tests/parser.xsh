@@ -1091,6 +1091,8 @@ for row in [
   MissingToken(source: "foo(a;", start: 5, message: "')' expected."),
   MissingToken(source: "var v = [a;", start: 10, message: "']' expected."),
   MissingToken(source: "function boo {}", start: 13, message: "'(' expected."),
+  MissingToken(source: "function f(a {", start: 13, message: "')' expected."),
+  MissingToken(source: "function identity<T>(arg: T: T {", start: 27, message: "')' expected."),
 ] {
   let failed = parse(row.source)
   assert failed.statements.is_empty() and failed.diagnostics.len() == 1, row.source

@@ -1026,6 +1026,13 @@ for row in [
   Refusal(source: "var v = [a;\nexport {};\n", code: "TS1005", start: 10),
   Refusal(source: "var v = [1, 2, 3\n4, 5, 6, 7];\nexport {};\n", code: "TS1005", start: 17),
   Refusal(source: "function boo {}\nexport {};\n", code: "TS1005", start: 13),
+  Refusal(source: "({x(A.#}=\nexport {};\n", code: "TS1005", start: 5),
+  Refusal(source: "function identity<T>(arg: T: T {\n}\nexport {};\n", code: "TS1005", start: 27),
+  Refusal(source: "export async function arrayFromAsync<T>(asyncIterable!: AsyncIterable<T>): Promise<T[]> {\n  return [];\n}\nexport {};\n", code: "TS1005", start: 53),
+  Refusal(source: "class C { constructor(public @dec p: number) {} }\nexport {};\n", code: "TS1005", start: 29),
+  Refusal(source: "function f(a {\n}\nexport {};\n", code: "TS1005", start: 13),
+  Refusal(source: "function f(a, {\n}\n", code: "TS1005", start: 18),
+  Refusal(source: "class C { constructor(...public rest: string[]) {} }\nexport {};\n", code: "TS1005", start: 32),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
