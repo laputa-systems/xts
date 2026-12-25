@@ -20,6 +20,7 @@ const alias_flag = 2097152
 
 const enum_flag = 384
 const value_mask = 111551
+const type_mask = 788968
 const namespace_flag = 1920
 
 const function_scoped_variable_excludes = 111550
@@ -60,8 +61,8 @@ export type Declaration = {
 ## A symbol table entry with its declarations in binding order.
 export type Symbol = {name: Str, flags: Int, declarations: List[Declaration]}
 
-## Binder diagnostics, local symbols and the merged local flags at each declaration name offset.
-export type Bound = {diagnostics: List[model.Diagnostic], symbols: Map[Symbol], local_flags: Map[Int]}
+## Binder diagnostics, local symbols, merged local flags at each declaration name offset and suggestion names by meaning.
+export type Bound = {diagnostics: List[model.Diagnostic], symbols: Map[Symbol], local_flags: Map[Int], values: List[Str], types: List[Str]}
 
 type Declared = {table: Map[Symbol], fresh: Symbol?, issues: List[Issue]}
 
@@ -190,6 +191,11 @@ pure identifier_tokens(text: Str, start: Int, end: Int) -> List[model.Span] {
       i += 1
     }
   }
+}
+
+## Identifier token spans in a source range.
+export pure identifiers(text: Str, start: Int, end: Int) -> List[model.Span] {
+  identifier_tokens(text, start, end)
 }
 
 pure token_text(text: Str, span: model.Span) -> Str {
@@ -884,6 +890,19 @@ export pure simple_class(text: Str, span: model.Span, implementation: model.Clas
   true
 }
 
+pure collect_names(symbols: List[Symbol], mask: Int) -> List[Str] {
+  var seen: Set[Str] = set.empty()
+  let names: List[Str] = collect {
+    for symbol in symbols {
+      if symbol.flags.bit_and(mask) != 0 and symbol.name not in seen {
+        seen = seen.add(symbol.name)
+        yield symbol.name
+      }
+    }
+  }
+  names
+}
+
 ## Bind module-level declarations and report duplicate diagnostics in source order.
 export pure bind(entry: model.Parsed) -> Bound {
   var state = State(locals: {}, exports: {}, fresh_locals: [], fresh_exports: [], issues: [])
@@ -913,5 +932,11 @@ export pure bind(entry: model.Parsed) -> Bound {
     export_symbols += [fresh]
   }
   let issues = issues_for_symbols(symbols, export_symbols, state.issues)
-  Bound(diagnostics: finalize(entry.source.id, issues), symbols: state.locals, local_flags:)
+  Bound(
+    diagnostics: finalize(entry.source.id, issues),
+    symbols: state.locals,
+    local_flags:,
+    values: collect_names(symbols, value_mask),
+    types: collect_names(symbols, type_mask),
+  )
 }
