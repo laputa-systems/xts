@@ -958,6 +958,11 @@ pure leads_with_strict(statements: List[model.Statement]) -> Result[Bool, Failur
   Ok(false)
 }
 
+pure entity_proven(path: List[Str], bindings: lowering.Bindings, scope: lowering.Members) -> Bool? {
+  if let Ok(proven) = bindings.values.get("entity " + path.join(".")) { return proven }
+  lowering.entity_value(path, [scope])
+}
+
 pure type_names(statements: List[model.Statement]) -> List[Str] {
   collect {
     for stmt in statements {
@@ -1097,6 +1102,15 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   return Err(ParseErrors) when ! source.diagnostics.is_empty()
   let scope = lowering.module_scope(source.statements)
   let imports = bindings.values
+  let typed_imports = [stmt.name for stmt in source.statements if stmt.kind is .TypeOnly(.NamedImport)]
+  for stmt in source.statements {
+    if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
+      return Err(Unsupported) when path[0] in typed_imports
+      if let Ok(refused) = bindings.values.get("refused entity " + path.join(".")) {
+        return Err(Unsupported) when refused
+      }
+    }
+  }
   guard let lowered = lowering.lower(source.statements, source.source.text, bindings) else { return Err(Unsupported) }
   var file = source
   file.statements = lowered
@@ -1106,7 +1120,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let entity_types = collect {
     for stmt in file.statements {
       if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
-        if let real = lowering.entity_value(path, [scope]) {
+        if let real = entity_proven(path, bindings, scope) {
           yield stmt.name unless real
         }
       }
@@ -1115,21 +1129,27 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let locals = [name for name in value_names(file.statements) if name not in entity_types] + [stmt.name for stmt in file.statements if model.ambient_value(stmt.kind)]
   let shadowed = [stmt.name for stmt in file.statements if model.ambient_declaration(stmt.kind)]
   let imported = [stmt.name for stmt in file.statements if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport]
-  var nonlocal = imported + [stmt.name for stmt in file.statements if stmt.kind == .TypeOnly(.NamedImport)]
-  var grown = true
-  while grown {
-    grown = false
+  let types = [name for name in type_names(file.statements) if name not in shadowed and name not in imported] + entity_types
+  let text_module = has_module_syntax(file)
+  var elided: List[Str] = [name for name in entity_types]
+  var settled = false
+  while !settled {
+    settled = true
+    let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports) and !(stmt.kind is .ModuleStatement(_, .EntityImport(_, _)) and stmt.name in elided)]
+    let trial = function_references(live, linked)?
     for stmt in file.statements {
-      if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
-        if path[0] in nonlocal and stmt.name not in nonlocal {
-          nonlocal += [stmt.name]
-          grown = true
+      if let .ModuleStatement(exported, .EntityImport(own, path)) = stmt.kind {
+        continue when own in elided
+        let used = !trial.complete or own in trial.names
+        let aimed = entity_proven(path, bindings, scope) ?? true
+        if !aimed or !(used or exported or !text_module) {
+          elided += [own]
+          settled = false
         }
       }
     }
   }
-  let types = [name for name in type_names(file.statements) if name not in shadowed and name not in imported] + entity_types
-  let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports)]
+  let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports) and !(stmt.kind is .ModuleStatement(_, .EntityImport(_, _)) and stmt.name in elided)]
   var uses = function_references(live, linked)?
   for name in enum_reads(source.statements) { uses.names = uses.names.add(name) when name in imported and name not in bindings.erased }
   return Err(Unsupported) when linked and uses.decided
@@ -1199,12 +1219,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       continue when statement is .OverloadSignature(_) or statement is .Erased(_, _)
       let prefix = if exported { "export " } else { "" }
       if let .EntityImport(own, path) = statement {
-        let used = !uses.complete or own in uses.names
-        let real = lowering.entity_value(path, [scope])
-        let kept = (used or exported or !has_module_syntax(file)) and (real ?? true)
-        return Err(Unsupported) when real == null and !used and path[0] in nonlocal
-        return Err(Unsupported) when !kept and path[0] in imported
-        continue unless kept
+        continue when own in elided
         code = prefix + f"var {own} = " + path.join(".") + ";"
       } else {
         let body = statements_code([statement])?

@@ -213,4 +213,19 @@ for row in [
   assert printed == row.code, row.files["main.ts"]
 }
 
+## An entity import alias is elided when its target is proved type-only across modules and kept when it names a value, as tsc decides from the module exports.
+for row in [
+  Whole({"main.ts": "import * as ns from \"./a.ts\";\nexport import A = ns.A;", "a.ts": "export interface A {}"}, "export {};"),
+  Whole({"main.ts": "import * as ns from \"./a.ts\";\nexport import A = ns.A;", "a.ts": "export class A {}"}, "import * as ns from \"./a.ts\";\nexport var A = ns.A;"),
+  Whole({"main.ts": "import { Enum } from \"./enum.ts\";\nimport EnumA = Enum.A;\nexport type EnumA = string;", "enum.ts": "export enum Enum { A, B }"}, "export {};"),
+  Whole({"main.ts": "import { JSXInternal } from \"./jsx.ts\";\nexport import JSX = JSXInternal;\nexport const k = 1;", "jsx.ts": "export namespace JSXInternal { export type A = string; }"}, "export const k = 1;"),
+  Whole({"main.ts": "import { ns } from \"./a.ts\";\nimport A = ns.A;\nexport {};", "a.ts": "export namespace ns { export const A = 1; }"}, "export {};"),
+  Whole({"main.ts": "import * as ns from \"./a.ts\";\nexport import A = ns.A;", "a.ts": "export namespace A { export interface X {} }"}, "export {};"),
+] {
+  let printed = whole_emit(row.files)
+  assert printed == row.code, row.files["main.ts"]
+}
+
+assert whole_emit({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.A;", "a.ts": "export class A {}"}) == "emit error"
+
 print "re-export tests passed"
