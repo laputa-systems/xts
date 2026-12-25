@@ -1446,6 +1446,19 @@ for row in [
   assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
 }
 
+## Module syntax written inside a block reports its diagnostic and prints where it was written.
+type BlockSyntax = {source: Str, code: Str, error: Str}
+for row in [
+  BlockSyntax(source: "{\n  export { a } from \"exportNamed\";\n  export * from \"exportStar\";\n  import { b } from \"importNamed\";\n  import c = require(\"importEquals\");\n  import \"sideEffect\";\n}\n", code: "\"use strict\";\n{ export { a } from \"exportNamed\"; export * from \"exportStar\"; import { b } from \"importNamed\"; import c = require(\"importEquals\"); import \"sideEffect\"; }", error: "TS1233"),
+  BlockSyntax(source: "{\n  export = M;\n  export { foo };\n  export { baz as b } from \"ambient\";\n  export default v;\n  export default class C { }\n  export function bee() { }\n  import I = M;\n  import I2 = require(\"foo\");\n  import * as Foo from \"ambient\";\n  import bar from \"ambient\";\n  import { baz } from \"ambient\";\n  import \"ambient\";\n}\n", code: "\"use strict\";\n{ export = M; export { foo }; export { baz as b } from \"ambient\"; export default v; export default class C { } export function bee() { } var I = M; import I2 = require(\"foo\"); import * as Foo from \"ambient\"; import bar from \"ambient\"; import { baz } from \"ambient\"; import \"ambient\"; }", error: "TS1231"),
+  BlockSyntax(source: "namespace P { { export = M; import I = M; import I2 = require(\"foo\"); } }\n", code: "\"use strict\";\nvar P;\n(function (P) { { export = M; import I2 = require(\"foo\"); } })(P || (P = {}));", error: "TS1231"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  assert !parsed.checks.is_empty() and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## An entity import alias rooted in a require import keeps its value form while the checker reports TS1202.
 for row in [
   Form(source: "import x = require(\"foo\");\nimport y = x;\ny.m.foo();\nexport {};\n", code: "var y = x;\ny.m.foo();\nexport {};"),
