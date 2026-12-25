@@ -220,7 +220,7 @@ export type Declarator = {target: Pattern, annotation: SignatureType?, initializ
 export type TemplateValueSpan = {value: ValueExpression, literal: TemplateText}
 
 ## The binding is absent for a catch clause without a parameter.
-export type CatchClause = {binding: Pattern?, body: Suite}
+export type CatchClause = {binding: Pattern?, body: Suite, fallback: ValueExpression? = null}
 
 ## Nested expressions retain evaluation order through type erasure. Omitted is an array hole. A yield without an operand has none, and a delegating yield is written with a star.
 export enum ValueExpression {

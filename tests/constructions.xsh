@@ -203,11 +203,19 @@ for row in [
   assert emitted(row.source) == "emit error", row.source
 }
 
+## An arrow after a line terminator prints as tsc prints it while the checker reports TS1200.
+for row in [
+  Printed(source: "const o = { e: ()\n=> 1 };\nexport {};\n", code: "const o = { e: () => 1 };\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "constructions.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1200", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## Forms this slice cannot decide stay Unsupported.
 for source in [
   "new .a;\nexport {};\n",
   "x = new a<T>...b;\nexport {};\n",
-  "const o = { e: ()\n=> 1 };\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source

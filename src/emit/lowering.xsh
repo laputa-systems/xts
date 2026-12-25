@@ -533,7 +533,7 @@ pure statement(source: model.FunctionStatement, scope: Scope) -> model.FunctionS
         inner = hidden(scope, model.pattern_names(bound))
         binding = pattern(bound, inner)
       }
-      clause = model.CatchClause(binding:, body: suite(written.body, inner))
+      clause = model.CatchClause(binding:, body: suite(written.body, inner), fallback: optional_value(written.fallback, inner))
     }
     return .Try(suite(attempt, scope), clause, if let final = cleanup { suite(final, scope) } else { null })
   }

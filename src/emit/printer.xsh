@@ -975,7 +975,12 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
     if let .Try(attempt, handler, cleanup) = statement {
       code += "try " + block_code(attempt)? + " "
       if let clause = handler {
-        if let binding = clause.binding { code += "catch (" + pattern_code(binding)? + ") " } else { code += "catch " }
+        var caught = ""
+        if let binding = clause.binding {
+          caught = pattern_code(binding)?
+          if let fallback = clause.fallback { caught += " = " + expression_code(fallback)? }
+        }
+        code += if caught == "" { "catch " } else { "catch (" + caught + ") " }
         code += block_code(clause.body)? + " "
       }
       if let final = cleanup { code += "finally " + block_code(final)? + " " }

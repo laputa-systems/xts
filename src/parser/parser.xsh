@@ -2230,6 +2230,11 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           let target_start = s.start
           rest = .NamePattern(s.text)
           s = if s.kind == .Word and s.text in reserved_words { reject(s, false) } else { binding_name(s) }
+          if s.text == "=" {
+            let eq = s
+            let initial = expression(scanner.scan(eq), depth: depth + 1)
+            s = postpone(initial.cursor, eq.start, eq.end, "TS1186", "A rest element cannot have an initializer.")
+          }
           if s.text == "," {
             s = expect(rest_comma(s, target_start), ",")
             continue
@@ -2293,6 +2298,11 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           let nested = binding_pattern(ellipsis(s), depth + 1)
           rest = nested.pattern
           s = nested.cursor
+          if s.text == "=" {
+            let eq = s
+            let initial = expression(scanner.scan(eq), depth: depth + 1)
+            s = postpone(initial.cursor, eq.start, eq.end, "TS1186", "A rest element cannot have an initializer.")
+          }
           if s.text == "," {
             s = expect(rest_comma(s, target_start), ",")
             continue
@@ -2463,10 +2473,11 @@ type ParsedArrowBody = {cursor: scanner.Cursor, body: model.ArrowBody}
 
 pure arrow_body(state: scanner.Cursor, depth: Int) -> ParsedArrowBody {
   var s = state
-  if s.newline { s = reject(s, false) }
+  let {start: arrow_start, newline: arrow_newline, ..} = s
   s = expect(s, "=")
   if s.start != s.previous_end { s = reject(s, false) }
   s = expect(s, ">")
+  if arrow_newline and s.diagnostics.is_empty() { s = postpone(s, arrow_start, s.previous_end, "TS1200", "Line terminator not permitted before arrow.") }
   if arrow_statement_word(s) {
     return ParsedArrowBody(fail_token(s, "TS1005", "'{' expected."), .Concise(.ReadName("")))
   }
@@ -5750,6 +5761,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
       s = expect(s, "catch")
       var binding: model.Pattern? = null
       var caught = []
+      var fallback: model.ValueExpression? = null
       if s.text == "(" {
         let parameter = binding_pattern(expect(s, "("), depth + 1)
         binding = parameter.pattern
@@ -5763,10 +5775,16 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
             s = postpone(s, annotation_start, s.previous_end, "TS1196", "Catch clause variable type annotation must be 'any' or 'unknown' if specified.")
           }
         }
+        if s.text == "=" {
+          let eq = expect(s, "=")
+          let initial = expression(eq, depth: depth + 1)
+          fallback = initial.value
+          s = postpone(initial.cursor, eq.start, initial.cursor.previous_end, "TS1197", "Catch clause variable cannot have an initializer.")
+        }
         s = expect(s, ")")
       }
       let block = function_block(s, depth + 1, catching: caught)
-      handler = model.CatchClause(binding:, body: suite(block))
+      handler = model.CatchClause(binding:, body: suite(block), fallback:)
       s = expect(block.cursor, "}")
     }
     if s.text == "finally" {
