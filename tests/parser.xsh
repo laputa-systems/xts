@@ -1233,6 +1233,20 @@ let tsx_local_alias = parser.parse(model.Source(id: model.FileId(0), name: "test
 assert tsx_local_alias.diagnostics.is_empty() and tsx_local_alias.statements.len() == 1
 let tsx_export_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "export type U = string;"))
 assert tsx_export_alias.diagnostics.is_empty() and tsx_export_alias.statements.len() == 1
+let anonymous_module = parse("module { }\n")
+assert anonymous_module.statements.is_empty() and anonymous_module.diagnostics.len() == 1
+assert anonymous_module.diagnostics[0].code == "TS1437" and anonymous_module.diagnostics[0].message == "Namespace must be given a name."
+assert anonymous_module.diagnostics[0].span == model.Span(start: 7, end: 8)
+let anonymous_namespace = parse("namespace { }\n")
+assert anonymous_namespace.statements.is_empty() and anonymous_namespace.diagnostics.len() == 1
+assert anonymous_namespace.diagnostics[0].code == "TS1437" and anonymous_namespace.diagnostics[0].span == model.Span(start: 10, end: 11)
+let anonymous_interface = parse("interface { }\n")
+assert anonymous_interface.statements.is_empty() and anonymous_interface.diagnostics.len() == 1
+assert anonymous_interface.diagnostics[0].code == "TS1438" and anonymous_interface.diagnostics[0].message == "Interface must be given a name."
+assert anonymous_interface.diagnostics[0].span == model.Span(start: 10, end: 11)
+let numeric_module_name = parse("module 1 { }\n")
+assert numeric_module_name.statements.is_empty() and numeric_module_name.diagnostics.len() == 1
+assert numeric_module_name.diagnostics[0].category == .Unsupported
 let stray_brace = parse("}\n")
 assert stray_brace.statements.is_empty() and stray_brace.diagnostics.len() == 1
 assert stray_brace.diagnostics[0].code == "TS1128" and stray_brace.diagnostics[0].message == "Declaration or statement expected."

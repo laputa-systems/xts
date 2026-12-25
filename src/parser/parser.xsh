@@ -5754,7 +5754,7 @@ pure import_equals_ahead(state: scanner.Cursor) -> Bool {
 pure namespace_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text in ["namespace", "module"]
   let name = scanner.scan(state)
-  name.kind == .Word and !name.newline
+  (name.kind == .Word and !name.newline) or (name.text == "{" and !name.newline)
 }
 
 pure entity_import(state: scanner.Cursor, exported: Bool) -> Block {
@@ -6131,6 +6131,7 @@ pure namespace_export_tail(state: scanner.Cursor) -> NamespaceExportTail {
 
 pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
   return Block(reject(state, false), []) when depth >= 48
+  return Block(fail_token(state, "TS1437", "Namespace must be given a name."), []) when state.kind != .Word and state.text == "{"
   let name = state.text
   var s = name_token(state)
   if s.text == "." {
@@ -6648,6 +6649,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false) -> model.Par
       } else if s.text == "interface" {
         s = expect(s, "interface")
         if s.newline { s = reject(s, false); break }
+        if s.kind != .Word { s = fail_token(s, "TS1438", "Interface must be given a name."); break }
         name = s.text
         s = type_name(s, "TS2427", "Interface")
         if s.text == "<" and ambient_source(source.name) {
