@@ -5115,6 +5115,7 @@ pure statement_names(inner: model.FunctionStatement, exported: Bool) -> List[Dec
   return [] when inner is .NamespaceDeclaration(_, _, _) or inner is .Erased(_, .Space)
   if let .EnumDeclaration(name, _, _) = inner { return [Declared(name, .Enum, exported)] }
   if let .EntityImport(name, _) = inner { return [Declared(name, .Lexical, exported)] }
+  if let .Erased(names, .Variables) = inner { return [Declared(name, .Var, exported) for name in names] }
   let lexical: List[Declared] = [Declared(name, .Lexical, exported) for name in model.lexical_names(inner)]
   let functions: List[Declared] = [Declared(name, .Function, exported) for name in model.declared_functions(inner)]
   let vars: List[Declared] = [Declared(name, .Var, exported) for name in model.hoisted_vars([inner])]
@@ -5133,7 +5134,7 @@ pure declared_names(stmt: model.Statement) -> List[Declared] {
   }
   if kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ClassDeclared(_) { return [Declared(name, .Lexical, true)] }
   if let .AmbientVariable(binding, exported) = kind { return [Declared(name, if binding == .Var { .Var } else { .Lexical }, exported)] }
-  return [Declared(name, .Lexical, false)] when kind is .Ambient(_)
+  return [Declared(name, .Var, false)] when kind is .Ambient(_)
   if kind is .Implementation(_) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind is .DefaultFunction(_) or kind == .Identity {
     return [Declared(name, .Function, true)]
   }
@@ -5163,7 +5164,7 @@ pure scope_conflict(statements: List[model.Statement]) -> Conflict? {
       } else if role == .Import {
         clash = name in imports or local
       } else if role == .Var {
-        clash = name in values or name in lexical or name in functions or (declared.exported and name in exported_vars) or name in (if declared.exported { local_vars } else { exported_vars })
+        clash = name in values or name in lexical or name in functions or name in (if declared.exported { local_vars } else { exported_vars })
       }
       return Conflict(span: stmt.span, name:) when clash and (watching or name in watched)
       watched = if watching { watched.add(name) } else { watched }

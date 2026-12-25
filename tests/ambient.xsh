@@ -45,6 +45,8 @@ for row in [
   Printed(source: "export declare const x: number;\nexport const y = 1;\n", code: "export const y = 1;"),
   Printed(source: "export declare let x: number;\nexport declare var z: boolean;\nexport {};\n", code: "export {};"),
   Printed(source: "export declare var x: Array<string>;\nexport {};\n", code: "export {};"),
+  Printed(source: "export declare var x: number;\nexport var x = 1;\n", code: "export var x = 1;"),
+  Printed(source: "export var x = 1;\nexport var x = 2;\n", code: "export var x = 1;\nexport var x = 2;"),
   Printed(source: "declare let x: number;\nconst y = x + 1;\nexport { y };\n", code: "const y = x + 1;\nexport { y };"),
   Printed(source: "declare var x: number;\nvar x = 1;\nexport { x };\n", code: "var x = 1;\nexport { x };"),
   Printed(source: "declare var x: number;\ndeclare var x: number;\nexport {};\n", code: "export {};"),
@@ -162,8 +164,6 @@ for source in [
   "declare var x: number;\ndeclare let x: number;\nexport {};\n",
   "declare let x: number;\ndeclare let x: number;\nexport {};\n",
   "declare const x: number;\nconst x = 1;\nexport {};\n",
-  "export declare var x: number;\nexport var x = 1;\n",
-  "export var x = 1;\nexport var x = 2;\n",
   "import { x } from \"./a.js\";\ndeclare let x: number;\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
