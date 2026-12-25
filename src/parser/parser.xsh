@@ -4590,9 +4590,11 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         } else if value is .Update(_, _) or value is .AwaitValue(_) {
           s = fail_token(s, "TS1005", "';' expected.")
           break
-        } else if value is .AsExpression(_, _) or !operand_reference(value) or reference_name(value) in ["eval", "arguments"] {
+        } else if value is .AsExpression(_, _) or reference_name(value) in ["eval", "arguments"] or value is .Binary(_, _, _) or value is .Ternary(_, _, _) or value is .Unary(_, _) or value is .PrefixUpdate(_, _) or value is .DeleteValue(_) or value is .Negate(_) or value is .TypeOfValue(_) or value is .AwaitValue(_) or value is .YieldValue(_, _) {
           s = reject(s, false)
           break
+        } else if !operand_reference(value) {
+          s = postpone(s, state.start, s.previous_end, "TS2364", "The left-hand side of an assignment expression must be a variable or a property access.")
         }
         let right = expression(consume_operator(s, text), depth: level + 1)
         value = .Assignment(value, operator, right.value)
@@ -5358,24 +5360,40 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
     } else {
       let head_start = s.start
       if s.text == "async" and kind == "of" and !awaiting and scanner.scan(s).text == "of" { s = postpone(s, s.start, s.end, "TS1106", "The left-hand side of a 'for...of' statement may not be 'async'.") }
-      let assigned = expression(s, minimum: precedence(.InOperator), depth: depth + 1)
-      s = assigned.cursor
-      if assigned.value is .ArrayLiteral(_, _) or assigned.value is .ObjectLiteral(_, _) {
-        s = if kind == "of" { assignment_pattern(s, head_start, assigned.value) } else { postpone(s, head_start, s.previous_end, "TS2491", "The left-hand side of a 'for...in' statement cannot be a destructuring pattern.") }
-      } else if optional_reference(assigned.value) {
+      let head = expression(s, minimum: precedence(.InOperator), depth: depth + 1)
+      var assigned_cursor = head.cursor
+      var assigned_value: model.ValueExpression = head.value
+      var head_assigned = false
+      var head_plain_assign = false
+      if kind == "in" and head.cursor.diagnostics.is_empty() and operand_reference(head.value) {
+        let text = operator_text(head.cursor)
+        if let operator = assignment_operator(text) {
+          let right = expression(consume_operator(head.cursor, text), minimum: precedence(.InOperator), depth: depth + 2)
+          assigned_cursor = right.cursor
+          assigned_value = .Assignment(head.value, operator, right.value)
+          head_assigned = true
+          head_plain_assign = operator == .Assign
+        }
+      }
+      s = assigned_cursor
+      if assigned_value is .ArrayLiteral(_, _) or assigned_value is .ObjectLiteral(_, _) {
+        s = if kind == "of" { assignment_pattern(s, head_start, assigned_value) } else { postpone(s, head_start, s.previous_end, "TS2491", "The left-hand side of a 'for...in' statement cannot be a destructuring pattern.") }
+      } else if optional_reference(assigned_value) {
         s = postpone(s, head_start, s.previous_end, if kind == "of" { "TS2781" } else { "TS2780" }, f"The left-hand side of a 'for...{kind}' statement may not be an optional property access.")
-      } else if !operand_reference(assigned.value) {
+      } else if !operand_reference(assigned_value) {
         s = if kind == "of" {
           postpone(s, head_start, s.previous_end, "TS2487", "The left-hand side of a 'for...of' statement must be a variable or a property access.")
-        } else if assigned.value is .Apply(_, _) {
+        } else if head_assigned {
+          if head_plain_assign { postpone(s, head_start, s.previous_end, "TS2405", "The left-hand side of a 'for...in' statement must be of type 'string' or 'any'.") } else { postpone(s, head_start, s.previous_end, "TS2406", "The left-hand side of a 'for...in' statement must be a variable or a property access.") }
+        } else if assigned_value is .Apply(_, _) {
           postpone(s, head_start, s.previous_end, "TS2406", "The left-hand side of a 'for...in' statement must be a variable or a property access.")
-        } else if assigned.value is .Scalar(_) or assigned.value == .ReadName("this") {
+        } else if assigned_value is .Scalar(_) or assigned_value == .ReadName("this") {
           postpone(s, head_start, s.previous_end, "TS2405", "The left-hand side of a 'for...in' statement must be of type 'string' or 'any'.")
         } else {
           unsupported_construct(s, "for head target")
         }
       }
-      target = .Existing(assigned.value)
+      target = .Existing(assigned_value)
     }
     if awaiting and kind != "of" { s = fail_token(s, "TS1005", "'of' expected.") }
     let each = if awaiting { model.AwaitValues } else if kind == "of" { model.IterateValues } else { model.IterateKeys }

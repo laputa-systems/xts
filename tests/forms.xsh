@@ -426,7 +426,6 @@ for row in [
 
 ## Forms whose meaning XTS does not follow fail closed instead of printing a guess.
 for source in [
-  "(this as any) = 1;\nexport {};\n",
   "(eval) = 1;\nexport {};\n",
   "class A { get *x() { } }\nexport {};\n",
   "a++`x`;\nexport {};\n",
@@ -443,9 +442,7 @@ for source in [
   "[a, 1] = o;\nexport {};\n",
   "[f()] = o;\nexport {};\n",
   "[a + b] = o;\nexport {};\n",
-  "({ a: 1 }) = o;\nexport {};\n",
   "({ a: 1 } = o);\nexport {};\n",
-  "({ a }) = o;\nexport {};\n",
   "[a?.x] = o;\nexport {};\n",
   "[a, ...b, c] = o;\nexport {};\n",
   "({ ...a, b } = o);\nexport {};\n",
@@ -1480,6 +1477,23 @@ for row in [
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1319", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Assignment expressions whose target is not a reference print as written while the checker reports TS2364 or TS2405.
+type Checked = {source: Str, code: Str, check: Str}
+for row in [
+  Checked(source: "var x;\n(1, x)=0;\n", code: "\"use strict\";\nvar x;\n(1, x) = 0;", check: "TS2364"),
+  Checked(source: "declare var y: any;\nvar x = new y = 5;\n", code: "\"use strict\";\nvar x = new y = 5;", check: "TS2364"),
+  Checked(source: "(foo()) = bar;\n", code: "\"use strict\";\n(foo()) = bar;", check: "TS2364"),
+  Checked(source: "import.meta = foo;\n", code: "import.meta = foo;\nexport {};", check: "TS2364"),
+  Checked(source: "for (a = 1 in b) {\n}\n", code: "\"use strict\";\nfor (a = 1 in b) { }", check: "TS2405"),
+  Checked(source: "(this as any) = 1;\nexport {};\n", code: "this = 1;\nexport {};", check: "TS2364"),
+  Checked(source: "declare var o: any;\n({ a: 1 }) = o;\n", code: "\"use strict\";\n({ a: 1 }) = o;", check: "TS2364"),
+  Checked(source: "declare var o: any;\n({ a }) = o;\n", code: "\"use strict\";\n({ a }) = o;", check: "TS2364"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.check, row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
