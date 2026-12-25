@@ -1176,6 +1176,48 @@ for row in [
   assert parsed.diagnostics[0].code == row.code and parsed.diagnostics[0].span.start == row.start, row.source
 }
 
+## A numeric enum member name prints as its number text while the checker reports TS2452.
+for row in [
+  Form(source: "enum Nums { 1.0, 11e-1, 0.12e1, \"13e-1\", 0xF00D }\nexport {};\n", code: "var Nums;\n(function (Nums) { Nums[Nums[1] = 0] = 1; Nums[Nums[1.1] = 1] = 1.1; Nums[Nums[1.2] = 2] = 1.2; Nums[Nums[\"13e-1\"] = 3] = \"13e-1\"; Nums[Nums[61453] = 4] = 61453; })(Nums || (Nums = {}));\nexport {};"),
+  Form(source: "enum X { 1 = 1, [2] = 2, \"3\" = 3 }\nexport {};\n", code: "var X;\n(function (X) { X[X[1] = 1] = 1; X[X[2] = 2] = 2; X[X[\"3\"] = 3] = \"3\"; })(X || (X = {}));\nexport {};"),
+  Form(source: "enum E { 0n = 0 }\nexport {};\n", code: "var E;\n(function (E) { E[E[0n] = 0] = 0n; })(E || (E = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS2452", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A labeled enum is wrapped in a block, with var at module top level and let inside a block.
+for row in [
+  Form(source: "label: enum E { A }\nexport {};\n", code: "label: { var E; (function (E) { E[E[\"A\"] = 0] = \"A\"; })(E || (E = {})); }\nexport {};"),
+  Form(source: "if (x) { inner: enum F { B } }\nexport {};\n", code: "if (x) { inner: { let F; (function (F) { F[F[\"B\"] = 0] = \"B\"; })(F || (F = {})); } }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1344", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## An empty variable declaration keeps its keyword while the checker reports TS1123, or TS1344 under a label.
+for row in [
+  Form(source: "label: var;\nexport {};\n", code: "label: var ;\nexport {};"),
+  Form(source: "namespace N { var; export var a = 1; }\nexport {};\n", code: "var N;\n(function (N) { var ; N.a = 1; })(N || (N = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  let code = if row.source.starts_with("label") { "TS1344" } else { "TS1123" }
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == code, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A declaration misplaced in a block is erased while the checker reports TS1235.
+for row in [
+  Form(source: "function f() { namespace M { } }\nexport {};\n", code: "function f() { }\nexport {};"),
+  Form(source: "function f() { declare namespace M { } return 1; }\nexport {};\n", code: "function f() { return 1; }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1235", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## An entity import alias rooted in a require import keeps its value form while the checker reports TS1202.
 for row in [
   Form(source: "import x = require(\"foo\");\nimport y = x;\ny.m.foo();\nexport {};\n", code: "var y = x;\ny.m.foo();\nexport {};"),

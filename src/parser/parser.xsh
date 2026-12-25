@@ -5101,11 +5101,12 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       if bracketed and inner.kind == .NoSubstitutionTemplate { s = unsupported_construct(s, "template enum member name"); break }
       let literal = bracketed and scanner.scan(inner).text == "]" and inner.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric]
       let named = if literal { inner } else { at }
-      let member = if named.kind == .Quoted { constants.fold(.Scalar(.StringLiteral(named.text)), {}).text } else if bracketed { f"[{at.start}]" } else { at.text }
+      let numeric = named.kind in [scanner.Integer, scanner.Numeric]
+      let member = if named.kind == .Quoted { constants.fold(.Scalar(.StringLiteral(named.text)), {}).text } else if numeric { constants.number_name(named.text) } else if bracketed { f"[{at.start}]" } else { at.text }
       guard let key = member else { s = unsupported_construct(s, "escaped enum member name"); break }
       var computed: model.ValueExpression? = null
       if bracketed {
-        if literal and named.kind in [scanner.Integer, scanner.Numeric] {
+        if literal and numeric {
           s = postpone(s, at.start, at.end, "TS2452", "An enum member cannot have a numeric name.")
         } else if !literal {
           s = postpone(s, at.start, at.end, "TS1164", "Computed property names are not allowed in enums.")
@@ -5116,6 +5117,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       } else {
         s = scanner.scan(s)
       }
+      if numeric { computed = .Scalar(.NumberLiteral(constants.number_name(named.text))) }
       var value = if let number = next { constants.whole(number) } else { constants.unfolded }
       var initializer: model.ValueExpression? = null
       if s.text == "=" {
@@ -5208,7 +5210,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
   if s.kind == .Word and identifier(s.text) and scanner.next_byte(s) == 58 { return labeled_statement(s, depth) }
   if s.kind == .Word {
     let misplaced = misplaced_declaration(s, depth)
-    return Block(misplaced, [.EmptyStatement]) when misplaced != null
+    return Block(misplaced, [.Erased([], .Named)]) when misplaced != null
     return Block(fail_token(s, "TS1005", "'try' expected."), []) when s.text == "catch" or s.text == "finally"
     return while_statement(s, depth) when s.text == "while"
     return do_statement(s, depth) when s.text == "do"
