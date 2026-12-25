@@ -6295,9 +6295,12 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         if role != .Plain {
           if !method.bodiless or abstract_at != null {
             s = accessor_grammar(s, at, first_parameter(opening), method.value, role == .Getter)
+          } else if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline {
+            s = fail_token(s, "TS1005", "'{' expected.")
           } else {
             let last = if s.text == ";" { s.start } else { s.previous_end - 1 }
             s = postpone(s, last, last + 1, "TS1005", "'{' expected.")
+            if s.text == ";" { s = expect(s, ";") }
           }
         }
         if abstract_at != null {
@@ -6319,7 +6322,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           }
         }
         let tracked = written != "" and role == .Plain
-        let overload = method.bodiless
+        let overload = method.bodiless and role == .Plain
         if overload and generator and !building {
           s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.")
         }

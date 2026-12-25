@@ -1244,6 +1244,18 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A bodiless accessor outside an abstract member reports TS1005 and prints with an empty body, while a bodiless method stays erased.
+for row in [
+  ModifierForm(source: "class C { get x(): number; }\nexport {};\n", printed: "class C { get x() { } }\nexport {};", error: "TS1005"),
+  ModifierForm(source: "class C { set y(v: number); }\nexport {};\n", printed: "class C { set y(v) { } }\nexport {};", error: "TS1005"),
+  ModifierForm(source: "abstract class A { abstract get ax(): number; get sub(): number; }\nexport {};\n", printed: "class A { get sub() { } }\nexport {};", error: "TS1005"),
+  ModifierForm(source: "class C { m(a: any); m(a: any) { } }\nexport {};\n", printed: "class C { m(a) { } }\nexport {};", error: "TS7010"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## An abstract member with an implementation is reported by the checker and printed without the abstract modifier, while a bodiless one is erased.
 for row in [
   ModifierForm(source: "abstract class A { abstract constructor() {} }\nexport {};\n", printed: "class A { constructor() { } }\nexport {};", error: "TS1242"),
