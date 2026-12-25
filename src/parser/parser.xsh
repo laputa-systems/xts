@@ -218,8 +218,12 @@ pure name_token(state: scanner.Cursor) -> scanner.Cursor {
 }
 
 pure string_export_name(state: scanner.Cursor) -> scanner.Cursor {
-  return module_export_name(state) unless state.kind == .Quoted and state.diagnostics.is_empty()
-  return reject(state, false) when "\\" in state.text or state.text.byte_slice(1, state.text.byte_len() - 2) == "default"
+  return state unless state.diagnostics.is_empty()
+  if state.kind == .Quoted {
+    return reject(state, false) when "\\" in state.text or state.text.byte_slice(1, state.text.byte_len() - 2) == "default"
+    return scanner.scan(state)
+  }
+  return fail_token(state, "TS1003", "Identifier expected.") when state.kind != .Word
   scanner.scan(state)
 }
 
@@ -5281,6 +5285,10 @@ pure entity_import(state: scanner.Cursor, exported: Bool) -> Block {
   s = name_token(s)
   while s.text == "." and s.diagnostics.is_empty() {
     s = expect(s, ".")
+    if s.kind != .Word {
+      s = fail_token(s, "TS1003", "Identifier expected.")
+      break
+    }
     path += [s.text]
     s = module_export_name(s)
   }

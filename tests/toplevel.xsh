@@ -211,6 +211,8 @@ for row in [
   Rejection(source: "import * ns from './x';", code: "TS1005", column: 10),
   Rejection(source: "import { a b } from './x';", code: "TS1005", column: 12),
   Rejection(source: "export { a b };", code: "TS1005", column: 12),
+  Rejection(source: "export { 1 };", code: "TS1003", column: 10),
+  Rejection(source: "export { a as };", code: "TS1003", column: 15),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -220,7 +222,7 @@ for source in ["const = 1;", "let eval = 1;", "function arguments() {}"] {
 }
 for source in [
   "export default;", "import * as from './x';",
-  "const a = ;", "foo(;", "'use strict' 1", "export { 1 };", "export { a as };",
+  "const a = ;", "foo(;", "'use strict' 1",
   "import {a}, b from './x';",
   "a = 1 +;",
 ] {
