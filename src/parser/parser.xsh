@@ -8081,7 +8081,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       var star_name = model.Span(start: 0, end: 0)
       var terminator = ";"
       var decorated = decorator_list(s, 0)
+      let leading_decorators = decorated.decorators
       var decorated_default = false
+      var export_decorators: List[model.ValueExpression] = []
+      var default_after_decorators = false
       s = decorated.cursor
       var modified = !decorated.decorators.is_empty()
       if s.text == "declare" and !scanner.scan(s).newline and scanner.scan(s).text == "export" and scanner.scan(scanner.scan(s)).text == "as" and scanner.scan(scanner.scan(scanner.scan(s))).text == "namespace" {
@@ -8159,6 +8162,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         let after = written.cursor
         decorated_default = s.text == "default"
         s = after
+        export_decorators = written.decorators
+        default_after_decorators = s.text == "default"
         if !decorated.decorators.is_empty() { s = postpone(s, late.start, after.previous_end, "TS8038", "Decorators may not appear after 'export' or 'export default' if they also appear before 'export'.") }
         decorated = Decorated(after, decorated.decorators + written.decorators)
         if after.text == "default" { s = postpone(s, late.start, after.previous_end, "TS1206", "Decorators are not valid here.") }
@@ -8459,8 +8464,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         let parsed = class_declaration(inside, start, exporting, default_export, 0, abstract:)
         name = parsed.name
         var declaration = parsed.declaration
-        declaration.decorators = decorated.decorators
-        declaration.exported_first = late.text == "@"
+        declaration.decorators = leading_decorators
+        declaration.export_decorators = export_decorators
+        declaration.default_after_decorators = default_after_decorators
         kind = .ClassDeclared(declaration)
         s = parsed.cursor
         s.async_context = outer

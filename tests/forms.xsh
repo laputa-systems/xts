@@ -714,6 +714,21 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## Decorators written around export and default keep their written place while the checker reports the modifier error.
+for row in [
+  ModifierForm(source: "declare const dec: any;\nexport @dec default class C3 {}\nexport {};\n", printed: "export @dec default class C3 { }", error: "TS1206"),
+  ModifierForm(source: "declare const dec: any;\n@dec export @dec class C6 {}\nexport {};\n", printed: "@dec export @dec class C6 { }", error: "TS8038"),
+  ModifierForm(source: "declare const dec: any;\n@dec export default @dec class C7 {}\nexport {};\n", printed: "@dec export default @dec class C7 { }", error: "TS8038"),
+  ModifierForm(source: "declare const dec: any;\n@dec export default class C2 {}\nexport {};\n", printed: "@dec export default class C2 { }", error: ""),
+  ModifierForm(source: "declare const dec: any;\n@dec export class C1 {}\nexport {};\n", printed: "@dec export class C1 { }", error: ""),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  let code = if parsed.checks.is_empty() { "" } else { parsed.checks[0].code }
+  assert code == row.error and parsed.checks.len() <= 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## The first error of each source is tsc's, at tsc's position.
 type Refusal = {source: Str, code: Str, start: Int}
 for row in [

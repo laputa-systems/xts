@@ -343,7 +343,7 @@ export enum HeritageKind { Extends, Comma }
 ## A later base of an invalid class heritage, which the checker rejects but the printer keeps.
 export type HeritagePart = {kind: HeritageKind, value: ValueExpression}
 
-## A source class declaration. The name is empty only for an anonymous default export. Modifiers lists printable words kept from invalid syntax, such as async.
+## A source class declaration. The name is empty only for an anonymous default export. Modifiers lists printable words kept from invalid syntax, such as async. Decorators were written before export and export_decorators after it, where they print between export and default; default_after_decorators marks export @dec default.
 export type ClassImplementation = {
   exported: Bool,
   default_export: Bool,
@@ -351,7 +351,8 @@ export type ClassImplementation = {
   base: ValueExpression?,
   elements: List[ClassElement],
   decorators: List[ValueExpression] = [],
-  exported_first: Bool = false,
+  export_decorators: List[ValueExpression] = [],
+  default_after_decorators: Bool = false,
   heritage: List[HeritagePart] = [],
   modifiers: List[Str] = [],
 }
