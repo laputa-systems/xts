@@ -2499,6 +2499,61 @@ pure non_simple_parameter(parameter: model.ParameterBinding) -> Bool {
   !(parameter.target is .NamePattern(_))
 }
 
+pure type_node_path(target: model.SignatureType) -> Str {
+  if let .ParenthesizedType(inner) = target { return type_node_path(inner) }
+  if let .NamedType(path, _) = target { return path.join(".") }
+  ""
+}
+
+pure promise_aliases(statements: List[model.Statement]) -> List[Str] {
+  var heads: Map[Str] = {}
+  for stmt in statements {
+    if let .TypeAlias(declaration) = stmt.kind {
+      let head = type_node_path(declaration.target)
+      if stmt.name != "" and head != "" { heads[stmt.name] = head }
+    }
+  }
+  return [] when heads.is_empty()
+  collect {
+    for name in heads.keys() {
+      var current = name
+      var steps = 0
+      while steps < 8 {
+        let head = heads[current]
+        if head == "Promise" or head == "globalThis.Promise" { yield name; break }
+        break when head == "" or head == current or head not in heads
+        current = head
+        steps += 1
+      }
+    }
+  }
+}
+
+pure alias_head_is_promise(text: Str, start: Int, aliases: List[Str]) -> Bool {
+  var i = start
+  while i < text.byte_len() {
+    let b = text.byte_at(i) ?? -1
+    if b == 32 or b == 9 or b == 10 or b == 13 or b == 40 { i += 1; continue }
+    break
+  }
+  let first = i
+  while i < text.byte_len() {
+    let b = text.byte_at(i) ?? -1
+    if (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or (b >= 48 and b <= 57) or b in [36, 95] or b == 46 {
+      i += 1
+      continue
+    }
+    break
+  }
+  text.byte_slice(first, i - first) in aliases
+}
+
+pure promise_type(target: model.SignatureType) -> Bool {
+  if let .ParenthesizedType(inner) = target { return promise_type(inner) }
+  if let .NamedType(path, _) = target { return path == ["Promise"] or path == ["globalThis", "Promise"] }
+  false
+}
+
 pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, depth: Int, super_kind = super_outside, bodiless = false, asynchronous = false, generator = false) -> ParsedFunctionValue {
   let constructing = super_kind in [super_base_constructor, super_derived_constructor, super_null_constructor]
   var head = state
@@ -2538,12 +2593,14 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   s.yield_context = if generator { yield_body } else { yield_none }
   var result: model.SignatureType? = null
   var annotation_at: scanner.Cursor? = null
+  var annotation_end = 0
   if s.text == ":" {
     var annotation = expect(s, ":")
     if constructing { annotation = postpone(annotation, annotation.start, annotation.end, "TS1093", "Type annotation cannot appear on a constructor declaration.") }
     annotation_at = annotation
     let parsed = return_type(annotation)
     result = parsed.target
+    annotation_end = parsed.cursor.previous_end
     s = parsed.cursor
   }
   if let at = annotation_at {
@@ -2556,6 +2613,11 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
     } else {
       let bound = collect { for parameter in inputs.parameters { yield @model.pattern_names(parameter.target) } }
       s = check_predicate(s, result, bound, at)
+    }
+    if let target = result {
+      if asynchronous and !generator and !promise_type(target) {
+        s = postpone(s, at.start, annotation_end, "TS1064", "The return type of an async function or method must be the global Promise<T> type. Did you mean to write 'Promise<T>'?")
+      }
     }
   }
   var body = model.ArrowBlock(model.inline([]))
@@ -7860,6 +7922,12 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   var checks: List[model.Diagnostic] = []
   let elsewhere = if is_module(source, statements) { in_script } else { in_module }
   s.deferred = [item for item in s.deferred if !item.code.starts_with(elsewhere)]
+  if diagnostics.is_empty() and !s.deferred.is_empty() and !model.declaration_file(source.name) {
+    let aliases = promise_aliases(statements)
+    if !aliases.is_empty() {
+      s.deferred = [item for item in s.deferred if item.code != "TS1064" or !alias_head_is_promise(source.text, item.span.start, aliases)]
+    }
+  }
   if diagnostics.is_empty() and !s.deferred.is_empty() and !model.declaration_file(source.name) {
     var earliest = s.deferred[0]
     for item in s.deferred { if item.span.start < earliest.span.start { earliest = item } }
