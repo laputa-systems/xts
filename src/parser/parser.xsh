@@ -2329,6 +2329,12 @@ pure property_modifier_ahead(s: scanner.Cursor) -> Bool {
   after.kind == .Word or after.text in ["{", "["] or ellipsis_ahead(after)
 }
 
+pure misplaced_parameter_modifier(s: scanner.Cursor) -> Bool {
+  return false unless s.kind == .Word and s.text in ["static", "export", "declare"]
+  let after = scanner.scan(s)
+  after.kind == .Word or after.text in ["{", "[", "."]
+}
+
 pure property_modifier_sequence(state: scanner.Cursor, based: Bool) -> scanner.Cursor {
   var s = state
   var seen = []
@@ -2377,9 +2383,16 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         decorators = decorated.decorators
         s = postpone(decorated.cursor, s.start, decorated.cursor.previous_end, "TS1206", "Decorators are not valid here.")
       }
-      let property = property_modifier_ahead(s)
+      var property = false
       let property_mark = s.deferred.len()
-      if property { s = property_modifier_sequence(s, based) }
+      while s.diagnostics.is_empty() {
+        if property_modifier_ahead(s) {
+          property = true
+          s = property_modifier_sequence(s, based)
+        } else if misplaced_parameter_modifier(s) {
+          s = scanner.scan(postpone(s, s.start, s.end, "TS1090", f"'{s.text}' modifier cannot appear on a parameter."))
+        } else { break }
+      }
       if property and arrow and s.text in ["{", "["] { s = reject(s, false) }
       if s.text == "." {
         kind = .RestParameter
