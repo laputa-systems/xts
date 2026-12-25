@@ -440,8 +440,6 @@ for source in [
   "(eval) = 1;\nexport {};\n",
   "class A { get *x() { } }\nexport {};\n",
   "a++`x`;\nexport {};\n",
-  "import(...a);\nexport {};\n",
-  "import();\nexport {};\n",
   "0b11n;\nexport {};\n",
   "0o17n;\nexport {};\n",
   "class B { } class A extends B { constructor(private x: number) { if (a) { super(); } } }\nexport {};\n",
@@ -2038,6 +2036,30 @@ for row in [
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Dynamic import accepts any argument list and type arguments while the checker reports TS1325, TS1450 or TS1326.
+for row in [
+  Form(source: "import(\"./0\");\nimport(\"./0\", {}, {});\nimport(...a);\nexport {};\n", code: "import(\"./0\");\nimport(\"./0\", {}, {});\nimport(...a);\nexport {};"),
+  Form(source: "import<Promise<any>>(\"./0\");\nexport {};\n", code: "import(\"./0\");\nexport {};"),
+  Form(source: "import<T>\nconst a = import<string, number>\nexport {};\n", code: "import;\nconst a = import;\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+type DynamicImportCheck = {source: Str, code: Str, start: Int}
+for row in [
+  DynamicImportCheck(source: "import(...a);\nexport {};\n", code: "TS1325", start: 7),
+  DynamicImportCheck(source: "import();\nexport {};\n", code: "TS1450", start: 0),
+  DynamicImportCheck(source: "import(\"./0\", {}, {});\nexport {};\n", code: "TS1450", start: 0),
+  DynamicImportCheck(source: "import<Promise<any>>(\"./0\");\nexport {};\n", code: "TS1326", start: 0),
+  DynamicImportCheck(source: "import<T>\nconst a = import<string, number>\nexport {};\n", code: "TS1326", start: 0),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
 }
 
 print "form tests passed"

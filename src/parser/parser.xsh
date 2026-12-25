@@ -3486,7 +3486,7 @@ pure type_arguments_expression(state: scanner.Cursor, depth: Int) -> TypeArgumen
   TypeArguments(cursor: unsupported_construct(state, "type arguments in an expression"), status: type_arguments_unknown, open: state.start, close: close.end)
 }
 
-type Arguments = {cursor: scanner.Cursor, items: List[model.ValueExpression]}
+type Arguments = {cursor: scanner.Cursor, items: List[model.ValueExpression], spreads: List[Int] = []}
 
 pure ellipsis_ahead(state: scanner.Cursor) -> Bool {
   state.text == "." and (state.source.text.byte_at(state.start + 1) ?? -1) == 46 and (state.source.text.byte_at(state.start + 2) ?? -1) == 46
@@ -3525,6 +3525,7 @@ pure list_end(state: scanner.Cursor, closer: Str, after_spread: Bool) -> scanner
 pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
   var s = expect(state, "(")
   var spread_last = false
+  var spreads = []
   let items = collect {
     while s.text != ")" and s.diagnostics.is_empty() {
       break when s.kind == .End
@@ -3545,6 +3546,7 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
         break
       }
       spread_last = s.text == "."
+      if spread_last { spreads += [s.start] }
       let argument = if spread_last { spread_operand(s, depth, "TS1135", "Argument expression expected.") } else { expression(s, depth:) }
       yield argument.value
       s = argument.cursor
@@ -3552,7 +3554,7 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
       s = expect(s, ",")
     }
   }
-  Arguments(list_end(s, ")", spread_last), items)
+  Arguments(cursor: list_end(s, ")", spread_last), items:, spreads:)
 }
 
 pure for_head_paren(state: scanner.Cursor) -> Bool {
@@ -4523,6 +4525,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     s = if outside { scanner.scan(postpone(name, name.start - 1, name.end, "TS18016", "Private identifiers are not allowed outside class bodies.")) } else { private_use(name) }
     if s.text != "in" or minimum >= precedence(.InOperator) { s = reject(s, false) }
   } else if s.text == "import" and s.kind == .Word {
+    let keyword = s
     let after = scanner.scan(s)
     if after.text == "." {
       s = expect(after, ".")
@@ -4530,7 +4533,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         let phase = s.text
         s = scanner.scan(s)
         if s.text == "(" {
-          let called = import_call(s, phase, depth, callee)
+          let called = import_call(s, phase, depth, callee, keyword)
           value = called.value
           s = called.cursor
         } else {
@@ -4555,9 +4558,20 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         value = .ImportMeta
       }
     } else if after.text == "(" {
-      let called = import_call(after, "", depth, callee)
+      let called = import_call(after, "", depth, callee, keyword)
       value = called.value
       s = called.cursor
+    } else if after.text == "<" and !callee {
+      let closed = import_type_arguments(after, depth)
+      s = closed
+      if s.diagnostics.is_empty() and s.text == "(" {
+        let called = import_call(s, "", depth, callee, keyword)
+        value = called.value
+        s = called.cursor
+      } else {
+        value = .ReadName("import")
+      }
+      s = postpone(s, keyword.start, keyword.end, "TS1326", "This use of 'import' is invalid. 'import' calls can be written, but they must have parentheses and cannot have type arguments.")
     } else {
       s = reject(after, false)
     }
@@ -4987,11 +5001,35 @@ pure assignment_pattern(state: scanner.Cursor, start: Int, value: model.ValueExp
   s
 }
 
-pure import_call(opening: scanner.Cursor, phase: Str, depth: Int, callee: Bool) -> ParsedValue {
+pure import_call(opening: scanner.Cursor, phase: Str, depth: Int, callee: Bool, keyword: scanner.Cursor) -> ParsedValue {
   let inputs = argument_list(opening, depth + 1)
-  let spread = [item for item in inputs.items if item is .SpreadValue(_)]
-  let refused = callee or (phase == "" and (inputs.items.is_empty() or inputs.items.len() > 2 or !spread.is_empty()))
-  ParsedValue(if refused { reject(inputs.cursor, false) } else { inputs.cursor }, .ImportCall(phase, inputs.items))
+  if callee { return ParsedValue(reject(inputs.cursor, false), .ImportCall(phase, inputs.items)) }
+  if phase != "" { return ParsedValue(inputs.cursor, .ImportCall(phase, inputs.items)) }
+  var s = inputs.cursor
+  for at in inputs.spreads {
+    s = postpone(s, at, at + 3, "TS1325", "Argument of dynamic import cannot be spread element.")
+  }
+  if inputs.items.is_empty() or inputs.items.len() > 2 {
+    s = postpone(s, keyword.start, keyword.end, "TS1450", "Dynamic imports can only accept a module specifier and an optional set of attributes as arguments.")
+  }
+  ParsedValue(s, .ImportCall(phase, inputs.items))
+}
+
+pure import_type_arguments(state: scanner.Cursor, depth: Int) -> scanner.Cursor {
+  var single = state
+  single.end = state.start + 1
+  single.text = "<"
+  var s = scanner.scan(single)
+  return scanner.scan(s) when s.text == ">"
+  while s.diagnostics.is_empty() {
+    let argument = signature_type(s, depth + 1)
+    s = argument.cursor
+    break when s.text != ","
+    s = expect(s, ",")
+    break when s.text == ">"
+  }
+  s = expect(s, ">")
+  s
 }
 
 pure sequence(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedValue {
@@ -5918,7 +5956,7 @@ pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> Misplaced? {
   return null unless state.text in ["declare", "export", "import", "namespace", "module"]
   let next = scanner.scan(state)
   if state.text == "import" {
-    return null when next.text in ["(", "."]
+    return null when next.text in ["(", ".", "<"]
     return misplaced_import(state, depth)
   }
   if state.block_depth > 0 and state.text == "declare" and next.kind == .Word and !next.newline and next.text == "export" {
@@ -7737,7 +7775,7 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
     return after.text not in ["class", "abstract", "interface"] when s.text == "default"
     return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or (s.text == "await" and using_follows(s)) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "=" or (s.text == "export" and scanner.scan(s).text == "=")
   }
-  return after.text in ["(", "."] or import_equals_ahead(s) when s.text == "import"
+  return after.text in ["(", ".", "<"] or import_equals_ahead(s) when s.text == "import"
   return false when s.text == "class"
   return false when s.text == "abstract" and !after.newline
   return false when s.text == "interface" and !after.newline
