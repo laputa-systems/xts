@@ -152,4 +152,35 @@ for source in [
   assert emitted(source) != "emit error", source
 }
 
+## A const assertion only accepts literals, array and object literals, signed numeric literals and same-file enum members.
+type ConstAssertion = {source: Str, code: Str, column: Int}
+pure assertion_error(text: Str) -> model.Diagnostic {
+  let found = parse(text).diagnostics
+  let none = model.Diagnostic(category: .Internal, code: "none", message: "", file: model.FileId(0), span: model.Span(start: -1, end: -1))
+  return none when found.is_empty()
+  found[0]
+}
+for row in [
+  ConstAssertion(source: "let v1 = 1; let e1 = v1 as const;", code: "TS1355", column: 22),
+  ConstAssertion(source: "let e2 = (true ? 1 : 0) as const;", code: "TS1355", column: 10),
+  ConstAssertion(source: "declare function id<T>(x: T): T; let e3 = id(1) as const;", code: "TS1355", column: 43),
+  ConstAssertion(source: "const E5 = { a: 'a' }; let foo = { a: E5.a as const };", code: "TS1355", column: 39),
+  ConstAssertion(source: "let u = +10n as const;", code: "TS1355", column: 9),
+  ConstAssertion(source: "let x = null as const;", code: "TS1355", column: 9),
+  ConstAssertion(source: "let v = 1; let u = +v as const;", code: "TS1355", column: 20),
+] {
+  let failure = assertion_error(row.source)
+  assert failure.code == row.code and failure.span.start == row.column - 1, row.source
+  assert failure.category == .Semantic, row.source
+}
+
+for source in [
+  "enum E { A } let e = E.A as const;",
+  "enum E { A } let e = (E).A as const;",
+  "let s = 'abc' as const; let t = `abc` as const; let n = -10n as const; let b = true as const; let a = [1] as const; let o = { a: 1 } as const;",
+] {
+  assert parse(source).diagnostics.is_empty(), source
+  assert emitted(source) != "emit error", source
+}
+
 print "expression statements pass"

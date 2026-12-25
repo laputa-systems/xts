@@ -69,6 +69,7 @@ export type Cursor = {
   type_params: List[Str] = [],
   type_aliases: List[Str] = [],
   enum_names: List[Str] = [],
+  value_names: List[Str] = [],
   index_named_spans: List[model.Span] = [],
   index_named_names: List[Str] = [],
   known: Map[model.Folded] = {},

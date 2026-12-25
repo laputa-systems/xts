@@ -3148,11 +3148,14 @@ pure folded_constant(statement: model.Statement, known: Map[model.Folded]) -> Li
 }
 
 pure remember_values(state: scanner.Cursor, statement: model.Statement) -> scanner.Cursor {
-  let updates = folded_constant(statement, state.known)
-  return state when updates.is_empty()
-  var merged: Map[model.Folded] = {name: value for {key: name, value} in state.known}
-  for item in updates { merged[item.name] = item.value }
   var s = state
+  let kind = statement.kind
+  let bound = kind is .Constant(_) or kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ExportConstruction(_, _) or kind is .ExportMemberCall(_, _)
+  if bound and statement.name != "" and statement.name not in s.value_names { s.value_names += [statement.name] }
+  let updates = folded_constant(statement, s.known)
+  return s when updates.is_empty()
+  var merged: Map[model.Folded] = {name: value for {key: name, value} in s.known}
+  for item in updates { merged[item.name] = item.value }
   s.known = merged
   s
 }
@@ -3955,6 +3958,56 @@ pure truthy_void(value: model.ValueExpression, state: scanner.Cursor) -> Bool {
   false
 }
 
+pure const_assertion_entity(value: model.ValueExpression, parens: Bool) -> List[Str]? {
+  if let .ParenthesizedValue(inner) = value {
+    return const_assertion_entity(inner, parens) when parens
+    return null
+  }
+  if let .ReadName(name) = value { return [name] }
+  if let .PropertyAccess(inner, member) = value {
+    guard let base = const_assertion_entity(inner, false) else { return null }
+    return [@base, member]
+  }
+  if let .OptionalAccess(inner, member) = value {
+    guard let base = const_assertion_entity(inner, false) else { return null }
+    return [@base, member]
+  }
+  null
+}
+
+pure entity_const_assertion(value: model.ValueExpression, state: scanner.Cursor) -> Str {
+  var receiver = value
+  if let .PropertyAccess(inner, _) = value { receiver = inner } else if let .OptionalAccess(inner, _) = value { receiver = inner } else if let .Indexed(inner, _) = value { receiver = inner } else { return "TS1355" }
+  guard let path = const_assertion_entity(receiver, true) else { return "TS1355" }
+  let full = path.join(".")
+  let last = path[-1]
+  return "" when full in state.enum_names or last in state.enum_names
+  return "TS1355" when path[0] in state.value_names
+  ""
+}
+
+pure const_assertion_error(value: model.ValueExpression, state: scanner.Cursor) -> Str {
+  if let .ParenthesizedValue(inner) = value { return const_assertion_error(inner, state) }
+  if let .Scalar(.StringLiteral(_)) = value { return "" }
+  if let .Scalar(.NumberLiteral(_)) = value { return "" }
+  if let .Scalar(.BooleanLiteral(_)) = value { return "" }
+  if let .TemplateValue(_, _) = value { return "" }
+  if let .ArrayLiteral(_, _) = value { return "" }
+  if let .ObjectLiteral(_, _) = value { return "" }
+  if let .Unary(operator, inner) = value {
+    if let .Scalar(.NumberLiteral(raw)) = inner {
+      let bigint = raw.lower().ends_with("n")
+      return "" when operator == .Plus and !bigint
+      return "" when operator == .Minus
+    }
+    return "TS1355"
+  }
+  if value is .PropertyAccess(_, _) or value is .OptionalAccess(_, _) or value is .Indexed(_, _) {
+    return entity_const_assertion(value, state)
+  }
+  "TS1355"
+}
+
 pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when depth >= 48 or !state.diagnostics.is_empty()
   var s = state
@@ -4486,8 +4539,13 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       level += 1
       let keyword = expect(s, s.text)
       if keyword.text == "const" and s.text == "as" {
+        let verdict = const_assertion_error(value, s)
+        let operand_end = s.previous_end
         value = .AsExpression(value, .NamedType(["const"], []))
         s = expect(keyword, "const")
+        if verdict == "TS1355" {
+          s = postpone(s, state.start, operand_end, "TS1355", "A 'const' assertion can only be applied to references to enum members, or string, number, boolean, array, or object literals.")
+        }
         chain = chain_none
         continue
       }
@@ -5046,6 +5104,11 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
         s = postpone(s, comma.start, comma.end, "TS1009", "Trailing comma not allowed.")
         break
       }
+    }
+  }
+  for declarator in declarators {
+    for value_member in model.pattern_names(declarator.target) {
+      if value_member != "" and value_member not in s.value_names { s.value_names += [value_member] }
     }
   }
   Block(s, [.Declaration(binding, declarators)])
