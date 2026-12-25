@@ -2676,7 +2676,7 @@ pure generic_arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
   let generic = parse_type_parameters(state)
   return false unless generic.cursor.diagnostics.is_empty() and generic.cursor.text == "(" and arrow_follows(generic.cursor, annotated)
   return true unless state.source.name.ends_with(".tsx")
-  generic.trailing or [parameter for parameter in generic.parameters if parameter.constraint != null] != []
+  generic.parameters.len() != 1 or generic.trailing or [parameter for parameter in generic.parameters if parameter.constraint != null or parameter.fallback != null] != []
 }
 
 pure async_arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
@@ -3040,12 +3040,18 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
   let text = state.source.text
   let token = scanner.scan(jsx_at(state, from))
   guard let first = jsx_ident_at(text, token) else {
+    if token.diagnostics.is_empty() and token.kind == .Punctuation and token.text in ["#", "}"] {
+      return JsxName(start: token.start, cursor: jsx_add(state, token.start, token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
+    }
     return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
   }
   let colon = scanner.scan(jsx_at(token, first.end))
   if colon.diagnostics.is_empty() and colon.kind == .Punctuation and colon.text == ":" {
     let second_token = scanner.scan(jsx_at(colon, colon.end))
     guard let second = jsx_ident_at(text, second_token) else {
+      if second_token.diagnostics.is_empty() and second_token.kind != .End {
+        return JsxName(start: token.start, cursor: jsx_add(state, second_token.start, second_token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: true, ok: false)
+      }
       return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: true, ok: false)
     }
     return JsxName(start: token.start, cursor: second_token, at: second.end, name: first.text + ":" + second.text, namespaced: true, ok: true)
@@ -3057,8 +3063,18 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
     while true {
       let dot = scanner.scan(jsx_at(cursor, at))
       break unless dot.diagnostics.is_empty() and dot.kind == .Punctuation and dot.text == "."
+      break when ellipsis_ahead(dot)
       let part_token = scanner.scan(jsx_at(dot, dot.end))
       guard let part = jsx_ident_at(text, part_token) else {
+        if part_token.diagnostics.is_empty() and part_token.kind == .Punctuation and part_token.text == "#" {
+          let private = scanner.scan(jsx_at(part_token, part_token.end))
+          if private.diagnostics.is_empty() and private.kind == .Word and private.start == part_token.end {
+            return JsxName(start: token.start, cursor: jsx_add(state, private.end, private.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
+          }
+        }
+        if part_token.diagnostics.is_empty() and part_token.kind == .Punctuation {
+          return JsxName(start: token.start, cursor: jsx_add(state, part_token.start, part_token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
+        }
         return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
       }
       cursor = part_token
@@ -3159,6 +3175,9 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
   var pos = named.at
   let next = scanner.scan(jsx_at(cursor, pos))
   if !next.diagnostics.is_empty() {
+    if next.kind != .Word and next.kind != .End and next.kind != .Punctuation {
+      return JsxOpening(cursor: jsx_add(next, next.start, next.end, "TS1003", "Identifier expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
+    }
     return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
   }
   if next.kind == .Punctuation and next.text == "<" {
@@ -3175,6 +3194,9 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
   while true {
     let token = scanner.scan(jsx_at(cursor, pos))
     if !token.diagnostics.is_empty() {
+      if token.kind != .Word and token.kind != .End and token.kind != .Punctuation {
+        return JsxOpening(cursor: jsx_add(token, token.start, token.end, "TS1003", "Identifier expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
+      }
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     if token.kind == .Punctuation and token.text == ">" {
@@ -3213,6 +3235,9 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     if token.kind != .Word {
+      if token.diagnostics.is_empty() and token.kind != .End and !(token.kind == .Punctuation and token.text == "<") {
+        return JsxOpening(cursor: jsx_add(cursor, token.start, token.end, "TS1003", "Identifier expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
+      }
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     let attribute = jsx_name_at(token, token.start, false)

@@ -1210,6 +1210,8 @@ for row in [
   Form(source: "const k = <a>#<i/></a>;\nexport {};\n", code: "const k = <a>#<i /></a>;\nexport {};"),
   Form(source: "const f = <T,>(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
   Form(source: "const g = <T extends unknown>(x: T) => x;\nexport {};\n", code: "const g = (x) => x;\nexport {};"),
+  Form(source: "const f = <T, U>(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
+  Form(source: "const f = <T = string>(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
   Form(source: "const a = <div b={} c={1} />;\nexport {};\n", code: "const a = <div b= c={1}/>;\nexport {};"),
 ] {
   let parsed = parse_tsx(row.source)
@@ -1232,6 +1234,16 @@ for row in [
   Rejection(source: "const a = <div>{\"foo\"}}</div>;", code: "TS1381", start: 22),
   Rejection(source: "const a = <div>></div>;", code: "TS1382", start: 15),
   Rejection(source: "const a = <div>a>b</div>;", code: "TS1382", start: 16),
+  Rejection(source: "const a = <a[foo]></a>;", code: "TS1003", start: 12),
+  Rejection(source: "const a = <a: />;", code: "TS1003", start: 14),
+  Rejection(source: "const a = <a.></a.>;", code: "TS1003", start: 13),
+  Rejection(source: "const a = <a ... />;", code: "TS1003", start: 13),
+  Rejection(source: "const a = <a:b.c></a:b.c>;", code: "TS1003", start: 14),
+  Rejection(source: "const a = <a.b:c></a.b:c>;", code: "TS1003", start: 14),
+  Rejection(source: "const a = <a b=<} />;", code: "TS1003", start: 16),
+  Rejection(source: "const a = <div className\"app\">;", code: "TS1003", start: 24),
+  Rejection(source: "const a = <span className=\"a\", id=\"b\" />;", code: "TS1003", start: 29),
+  Rejection(source: "const a = <div #b />;", code: "TS1003", start: 15),
 ] {
   let failure = parse_tsx(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
