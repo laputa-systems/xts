@@ -479,6 +479,7 @@ pure index_parameter(state: scanner.Cursor, depth: Int) -> IndexParameter {
   if t.kind == .Word and t.diagnostics.is_empty() {
     name = t.text
     t = name_token(t)
+    t = strict_parameter(t, name, site.start, site.end)
   }
   var question: model.Span? = null
   if t.text == "?" and t.diagnostics.is_empty() {
@@ -1732,6 +1733,7 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
         s = name_token(s)
       }
       if property { s = postpone_at(s, property_mark, start, name_end, "TS2369", "A parameter property is only allowed in a constructor implementation.") }
+      if !pattern and kind != .ThisParameter { s = strict_parameter(s, name, name_start, name_end) }
       if s.text == "?" and kind == .RequiredParameter {
         kind = .OptionalParameter
         s = expect(s, "?")
@@ -2217,6 +2219,18 @@ pure bind_name(state: scanner.Cursor, token: scanner.Cursor) -> scanner.Cursor {
   var s = state
   if !s.bound.is_empty() { s.bound += [token.text] }
   guard let problem = strict_name(token) else { return s }
+  s.deferred += [problem]
+  s
+}
+
+pure strict_parameter(state: scanner.Cursor, name: Str, start: Int, end: Int) -> scanner.Cursor {
+  return state when state.ambient_depth > 0 or name not in ["eval", "arguments"]
+  var token = state
+  token.text = name
+  token.start = start
+  token.end = end
+  guard let problem = strict_name(token) else { return state }
+  var s = state
   s.deferred += [problem]
   s
 }
@@ -7173,11 +7187,15 @@ pure declaration_ahead(state: scanner.Cursor) -> Bool {
 
 pure ambient_declaration(state: scanner.Cursor, depth: Int) -> Block {
   let mark = state.deferred.len()
-  var parsed = ambient_statement(state, depth)
-  if parsed.cursor.deferred.len() > mark {
-    parsed.cursor.deferred = [item for item in parsed.cursor.deferred if item.span.start < state.start or !reserved_code(item.code)]
+  var entered = state
+  entered.ambient_depth += 1
+  let parsed = ambient_statement(entered, depth)
+  var ending = parsed.cursor
+  ending.ambient_depth = state.ambient_depth
+  if ending.deferred.len() > mark {
+    ending.deferred = [item for item in ending.deferred if item.span.start < state.start or !reserved_code(item.code)]
   }
-  parsed
+  Block(ending, parsed.statements, bare: parsed.bare, multiline: parsed.multiline)
 }
 
 pure reserved_code(code: Str) -> Bool {
@@ -7723,6 +7741,7 @@ pure external_module(source: model.Source, statements: List[model.Statement]) ->
 pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[model.Folded] = {}) -> model.Parsed {
   var statements: List[model.Statement] = []
   var s = self_references(scanner.first(source))
+  if model.declaration_file(source.name) { s.ambient_depth = 1 }
   if !known.is_empty() {
     s.known = {name: value for {key: name, value} in known}
   }
@@ -7848,8 +7867,13 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         let named = scanner.scan(scanner.scan(s))
         s = expect(defaulting(s, .TypeDefault, start, model.Span(start: named.start, end: named.end)), "default")
       }
+      var declared_ambient = false
       let declared_type = if s.text == "declare" { scanner.scan(s) } else { s }
-      if s.text == "declare" and !declared_type.newline and (declared_type.text == "interface" or (declared_type.text == "type" and scanner.scan(declared_type).kind == .Word)) { s = expect(s, "declare") }
+      if s.text == "declare" and !declared_type.newline and (declared_type.text == "interface" or (declared_type.text == "type" and scanner.scan(declared_type).kind == .Word)) {
+        s = expect(s, "declare")
+        s.ambient_depth += 1
+        declared_ambient = true
+      }
       let ambient_variable = exporting and ambient_source(source.name) and s.text in ["const", "let", "var"]
       let declare_next = scanner.scan(s)
       if (s.text == "declare" and !declare_next.newline and (declaration_ahead(declare_next) or declare_next.text in ["export", "using"])) or ambient_variable {
@@ -7913,9 +7937,12 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         } else if s.text == "function" {
           s = expect(s, "function")
           name = s.text
-          let parsed = function_signature(name_token(s), exporting)
+          var function_cursor = s
+          function_cursor.ambient_depth += 1
+          let parsed = function_signature(name_token(function_cursor), exporting)
           kind = .Declare(parsed.signature)
           s = parsed.cursor
+          s.ambient_depth -= 1
           if name != "" and parsed.signature.parameters.is_empty() and name not in s.zero_functions { s.zero_functions += [name] }
         } else {
           s = reject(s, false)
@@ -8456,6 +8483,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           s = remember_values(s, made)
         }
       }
+      if declared_ambient { s.ambient_depth -= 1 }
     }
 
     if !s.diagnostics.is_empty() and origin.start == general_at and !fallback.is_empty() {
