@@ -1586,6 +1586,7 @@ pass	emit	compiler/aliasUsageInTypeArgumentOfExtendsClause.ts#aliasUsageInTypeAr
 pass	emit	compiler/aliasUsageInVarAssignment.ts#aliasUsageInVarAssignment_backbone.ts
 pass	emit	compiler/aliasUsedAsNameValue.ts#aliasUsedAsNameValue_0.ts
 pass	emit	compiler/aliasUsedAsNameValue.ts#aliasUsedAsNameValue_1.ts
+pass	emit	compiler/aliasesInSystemModule2.ts#aliasesInSystemModule2.ts
 pass	emit	compiler/allowImportClausesToMergeWithTypes.ts#a.ts
 pass	emit	compiler/allowImportClausesToMergeWithTypes.ts#b.ts
 pass	emit	compiler/allowImportClausesToMergeWithTypes.ts#index.ts
@@ -3789,6 +3790,7 @@ pass	emit	compiler/enumPropertyAccess.ts#enumPropertyAccess.ts
 pass	emit	compiler/enumPropertyAccessBeforeInitalisation.ts#enumPropertyAccessBeforeInitalisation.ts
 pass	emit	compiler/enumPropertyExhaustiveNullableReceiver.ts#enumPropertyExhaustiveNullableReceiver.ts
 pass	emit	compiler/enumUnicodeEscapeMemberName.ts#enumUnicodeEscapeMemberName.ts
+pass	emit	compiler/enumUsedBeforeDeclaration.ts#enumUsedBeforeDeclaration.ts
 pass	emit	compiler/enumWithExport.ts#enumWithExport.ts
 pass	emit	compiler/enumWithInfinityProperty.ts#enumWithInfinityProperty.ts
 pass	emit	compiler/enumWithNaNProperty.ts#enumWithNaNProperty.ts
@@ -5197,6 +5199,7 @@ pass	emit	compiler/isolatedModulesImportConstEnum.ts#file2.ts
 pass	emit	compiler/isolatedModulesImportConstEnumTypeOnly.ts#enum.ts
 pass	emit	compiler/isolatedModulesImportConstEnumTypeOnly.ts#index.ts
 pass	emit	compiler/isolatedModulesImportExportElision.ts#file1.ts
+pass	emit	compiler/isolatedModulesMergedImportAlias.ts#a.ts
 pass	emit	compiler/isolatedModulesNoEmitOnError.ts#file1.ts
 pass	emit	compiler/isolatedModulesNoExternalModule.ts#file1.ts
 pass	emit	compiler/isolatedModulesNoExternalModuleMultiple.ts#file1.ts
@@ -10478,6 +10481,7 @@ pass	emit	conformance/externalModules/typeOnly/cjsImportInES2015.ts#project/inde
 pass	emit	conformance/externalModules/typeOnly/computedPropertyName.ts#component.ts
 pass	emit	conformance/externalModules/typeOnly/computedPropertyName.ts#framework-hooks.ts
 pass	emit	conformance/externalModules/typeOnly/enums.ts#a.ts
+pass	emit	conformance/externalModules/typeOnly/enums.ts#c.ts
 pass	emit	conformance/externalModules/typeOnly/exportDeclaration.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/exportDeclaration.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/exportDeclaration_moduleSpecifier-isolatedModules.ts#a.ts
@@ -16246,7 +16250,6 @@ unsupported	declaration	conformance/parser/ecmascript6/Iterators/parserForOfStat
 unsupported	declaration	conformance/salsa/sourceFileMergeWithFunction.ts#types.d.ts
 unsupported	emit	compiler/ParameterList5.ts#ParameterList5.ts
 unsupported	emit	compiler/ParameterList6.ts#ParameterList6.ts
-unsupported	emit	compiler/aliasesInSystemModule2.ts#aliasesInSystemModule2.ts
 unsupported	emit	compiler/ambientClassOverloadForFunction.ts#ambientClassOverloadForFunction.ts
 unsupported	emit	compiler/ambientFundule.ts#ambientFundule.ts
 unsupported	emit	compiler/anonymousClassDeclarationWithClassDecorator.ts#anonymousClassDeclarationWithClassDecorator.ts
@@ -16313,7 +16316,6 @@ unsupported	emit	compiler/enumAutoIncrementValue.ts#a.ts
 unsupported	emit	compiler/enumExponentiationInt64Boundary.ts#enumExponentiationInt64Boundary.ts
 unsupported	emit	compiler/enumGenericTypeClash.ts#enumGenericTypeClash.ts
 unsupported	emit	compiler/enumNaNValues.ts#enumNaNValues.ts
-unsupported	emit	compiler/enumUsedBeforeDeclaration.ts#enumUsedBeforeDeclaration.ts
 unsupported	emit	compiler/enumWithComputedMember.ts#enumWithComputedMember.ts
 unsupported	emit	compiler/enumWithQuotedElementName1.ts#enumWithQuotedElementName1.ts
 unsupported	emit	compiler/enumWithUnicodeEscape1.ts#enumWithUnicodeEscape1.ts
@@ -16384,7 +16386,6 @@ unsupported	emit	compiler/instantiateContextualTypes.ts#instantiateContextualTyp
 unsupported	emit	compiler/isolatedModulesExportImportUninstantiatedNamespace.ts#factory.ts
 unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum1.ts
 unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum2.ts
-unsupported	emit	compiler/isolatedModulesMergedImportAlias.ts#a.ts
 unsupported	emit	compiler/isolatedModulesSketchyAliasLocalMerge.ts#bad.ts
 unsupported	emit	compiler/letAndVarRedeclaration.ts#letAndVarRedeclaration.ts
 unsupported	emit	compiler/letAsIdentifier.ts#letAsIdentifier.ts
@@ -16577,7 +16578,6 @@ unsupported	emit	conformance/externalModules/exportNonInitializedVariablesUMD.ts
 unsupported	emit	conformance/externalModules/importNonStringLiteral.ts#vs/foo_0.ts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
-unsupported	emit	conformance/externalModules/typeOnly/enums.ts#c.ts
 unsupported	emit	conformance/externalModules/typeOnly/exportSpecifiers.ts#exports.ts
 unsupported	emit	conformance/externalModules/typeOnly/grammarErrors.ts#c.ts
 unsupported	emit	conformance/externalModules/typeOnly/importDefaultNamedType.ts#b.ts

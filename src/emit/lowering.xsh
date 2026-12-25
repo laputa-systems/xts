@@ -40,6 +40,10 @@ pure folded_value(found: model.Folded) -> model.ValueExpression {
   .Scalar(.StringLiteral("\"" + (found.text ?? "") + "\""))
 }
 
+pure literal_text(found: model.Folded) -> Str {
+  if let number = found.number { f"{number}" } else { "\"" + (found.text ?? "") + "\"" }
+}
+
 pure settled_members(name: Str, members: List[model.EnumMember], scope: Scope) -> List[model.EnumMember]? {
   var inner = hidden(scope, [name, @[member.key for member in members]])
   for path in scope.known.keys() {
@@ -645,8 +649,7 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
       let live = own in needed
       continue when !exported and !live
       if exported {
-        guard let real = entity_value(path, scopes) else { return Err(Undecided) }
-        continue unless real
+        if let real = entity_value(path, scopes) { continue unless real }
       }
       var target = value(.ReadName(path[0]), inner)
       for step in path[1..] { target = .PropertyAccess(target, step) }
@@ -663,7 +666,15 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
 export pure module_scope(statements: List[model.Statement]) -> Members {
   collect {
     for stmt in statements {
-      if let .ModuleStatement(exported, inner) = stmt.kind { yield model.NamespaceMember(exported:, statement: inner) }
+      if let .ModuleStatement(exported, inner) = stmt.kind {
+        if let .Erased(names, .Space) = inner {
+          if names.is_empty() and stmt.name != "" {
+            yield model.NamespaceMember(exported:, statement: .LocalInterface(stmt.name, model.InterfaceTemplate(exported:, parameters: [], bases: [], members: [])))
+            continue
+          }
+        }
+        yield model.NamespaceMember(exported:, statement: inner)
+      }
       let constant = if let .Constant(call) = stmt.kind { stmt.specifier == "" and call.targets.is_empty() } else { stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) }
       if constant {
         let literal = if stmt.value.starts_with("\"") or stmt.value.starts_with("'") { model.StringLiteral(stmt.value) } else { .NumberLiteral(stmt.value) }
@@ -679,6 +690,24 @@ pure settled_body(body: model.ArrowBody, bound: List[Str], scope: Scope) -> mode
     model.Concise(result) => .Concise(value(result, inner))
     model.ArrowBlock(contents) => .ArrowBlock(suite(contents, hidden(inner, model.hoisted_vars(contents.statements))))
   }
+}
+
+pure folded_constant(stmt: model.Statement, scope: Scope) -> model.Statement? {
+  if let .Constant(call) = stmt.kind {
+    if let .Access(root, segments) = call.argument {
+      let path = [root, @[segment.name for segment in segments]].join(".")
+      if path in scope.known and [owner for owner in scope.inlined if path.starts_with(owner + ".")] != [] {
+        let found = scope.known[path]
+        var next = stmt
+        next.value = literal_text(found)
+        var changed = call
+        changed.argument = if found.number != null { model.NumericArgument } else { model.QuotedArgument }
+        next.kind = .Constant(changed)
+        return next
+      }
+    }
+  }
+  null
 }
 
 pure module_statement(stmt: model.Statement, scope: Scope, text: Str) -> model.Statement? {
@@ -701,6 +730,8 @@ pure module_statement(stmt: model.Statement, scope: Scope, text: Str) -> model.S
     let bound = [parameter.name for parameter in implementation.parameters] + model.hoisted_vars(implementation.body.statements)
     changed.body = suite(implementation.body, hidden(scope, bound))
     next.kind = .Implementation(changed)
+  } else if let folded = folded_constant(stmt, scope) {
+    next = folded
   } else if !(model.ambient_declaration(stmt.kind) or stmt.kind is .TypeAlias(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .TypeOnly(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .GenericInterface(_)) or stmt.kind is .ImportEquals(_) {
     let written = text.byte_slice(stmt.span.start, stmt.span.end - stmt.span.start)
     return null when [path for path in scope.inlined if path + "." in written or path + "[" in written] != []
