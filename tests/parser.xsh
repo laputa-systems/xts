@@ -1228,11 +1228,50 @@ for text in ["const el = <div>Hello</div>;", "const el = <></>;"] {
 }
 let tsx_jsx_malformed = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div>;"))
 assert tsx_jsx_malformed.statements.is_empty() and tsx_jsx_malformed.diagnostics.len() == 1
-assert tsx_jsx_malformed.diagnostics[0].category == .Unsupported
+assert tsx_jsx_malformed.diagnostics[0].category == .Syntax and tsx_jsx_malformed.diagnostics[0].code == "TS17008"
+let tsx_jsx_mismatch = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div></span>;"))
+assert tsx_jsx_mismatch.statements.is_empty() and tsx_jsx_mismatch.diagnostics.len() == 1
+assert tsx_jsx_mismatch.diagnostics[0].code == "TS17002" and tsx_jsx_mismatch.diagnostics[0].span.start == 18
 let tsx_local_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "type T = number;"))
 assert tsx_local_alias.diagnostics.is_empty() and tsx_local_alias.statements.len() == 1
 let tsx_export_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "export type U = string;"))
 assert tsx_export_alias.diagnostics.is_empty() and tsx_export_alias.statements.len() == 1
+let anonymous_module = parse("module { }\n")
+assert anonymous_module.statements.is_empty() and anonymous_module.diagnostics.len() == 1
+assert anonymous_module.diagnostics[0].code == "TS1437" and anonymous_module.diagnostics[0].message == "Namespace must be given a name."
+assert anonymous_module.diagnostics[0].span == model.Span(start: 7, end: 8)
+let anonymous_namespace = parse("namespace { }\n")
+assert anonymous_namespace.statements.is_empty() and anonymous_namespace.diagnostics.len() == 1
+assert anonymous_namespace.diagnostics[0].code == "TS1437" and anonymous_namespace.diagnostics[0].span == model.Span(start: 10, end: 11)
+let anonymous_interface = parse("interface { }\n")
+assert anonymous_interface.statements.is_empty() and anonymous_interface.diagnostics.len() == 1
+assert anonymous_interface.diagnostics[0].code == "TS1438" and anonymous_interface.diagnostics[0].message == "Interface must be given a name."
+assert anonymous_interface.diagnostics[0].span == model.Span(start: 10, end: 11)
+let numeric_module_name = parse("module 1 { }\n")
+assert numeric_module_name.statements.is_empty() and numeric_module_name.diagnostics.len() == 1
+assert numeric_module_name.diagnostics[0].category == .Unsupported
+let stray_brace = parse("}\n")
+assert stray_brace.statements.is_empty() and stray_brace.diagnostics.len() == 1
+assert stray_brace.diagnostics[0].code == "TS1128" and stray_brace.diagnostics[0].message == "Declaration or statement expected."
+assert stray_brace.diagnostics[0].span == model.Span(start: 0, end: 1)
+let stray_dot = parse("._\n")
+assert stray_dot.statements.is_empty() and stray_dot.diagnostics.len() == 1
+assert stray_dot.diagnostics[0].code == "TS1128" and stray_dot.diagnostics[0].message == "Declaration or statement expected."
+assert stray_dot.diagnostics[0].span == model.Span(start: 0, end: 1)
+let stray_equals = parse("= 1;\n")
+assert stray_equals.statements.is_empty() and stray_equals.diagnostics.len() == 1
+assert stray_equals.diagnostics[0].code == "TS1128" and stray_equals.diagnostics[0].span == model.Span(start: 0, end: 1)
+let block_equals = parse("{ a, b } = fn();\n")
+assert block_equals.statements.is_empty() and block_equals.diagnostics.len() == 1
+assert block_equals.diagnostics[0].code == "TS2809" and block_equals.diagnostics[0].message == "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses."
+assert block_equals.diagnostics[0].span == model.Span(start: 9, end: 10)
+let semicolon_equals = parse("x = 2;\n= 1;\n")
+assert semicolon_equals.statements.is_empty() and semicolon_equals.diagnostics.len() == 1
+assert semicolon_equals.diagnostics[0].code == "TS1128" and semicolon_equals.diagnostics[0].span == model.Span(start: 7, end: 8)
+let template_key = parse("var x = { `a`: 1 };\nexport {};\n")
+assert template_key.statements.is_empty() and template_key.diagnostics.len() == 1
+assert template_key.diagnostics[0].code == "TS1136" and template_key.diagnostics[0].message == "Property assignment expected."
+assert template_key.diagnostics[0].span == model.Span(start: 10, end: 13)
 let empty_index = parse("var v = C[];\nexport {};\n")
 assert empty_index.statements.is_empty() and empty_index.diagnostics.len() == 1
 assert empty_index.diagnostics[0].code == "TS1011" and empty_index.diagnostics[0].message == "An element access expression should take an argument."
@@ -1290,9 +1329,64 @@ let import_missing_with = parse("type A = import(\"x\", { \"resolution-mode\": \
 assert import_missing_with.statements.is_empty() and import_missing_with.diagnostics.len() == 1
 assert import_missing_with.diagnostics[0].code == "TS1005" and import_missing_with.diagnostics[0].message == "'with' expected."
 assert import_missing_with.diagnostics[0].span == model.Span(start: 23, end: 40)
+let enum_reserved = parse("enum void {}\nexport {};\n")
+assert enum_reserved.statements.is_empty() and enum_reserved.diagnostics.len() == 1
+assert enum_reserved.diagnostics[0].code == "TS1359" and enum_reserved.diagnostics[0].message == "Identifier expected. 'void' is a reserved word that cannot be used here."
+assert enum_reserved.diagnostics[0].span == model.Span(start: 5, end: 9)
+let interface_reserved = parse("interface void {}\nexport {};\n")
+assert interface_reserved.statements.is_empty() and interface_reserved.diagnostics.len() == 1
+assert interface_reserved.diagnostics[0].code == "TS2427" and interface_reserved.diagnostics[0].message == "Interface name cannot be 'void'."
+assert interface_reserved.diagnostics[0].span == model.Span(start: 10, end: 14)
+let param_reserved = parse("function f(enum) {}\nexport {};\n")
+assert param_reserved.statements.is_empty() and param_reserved.diagnostics.len() == 1
+assert param_reserved.diagnostics[0].code == "TS1390" and param_reserved.diagnostics[0].message == "'enum' is not allowed as a parameter name."
+assert param_reserved.diagnostics[0].span == model.Span(start: 11, end: 15)
+let enum_member_missing = parse("enum E { @dec A }\nexport {};\n")
+assert enum_member_missing.statements.is_empty() and enum_member_missing.diagnostics.len() == 1
+assert enum_member_missing.diagnostics[0].code == "TS1132" and enum_member_missing.diagnostics[0].message == "Enum member expected."
+assert enum_member_missing.diagnostics[0].span == model.Span(start: 9, end: 10)
+let guarded_reserved_this = parse("function f(a: number, this: C): number { return 1; }\nexport {};\n")
+assert guarded_reserved_this.statements.is_empty() and guarded_reserved_this.diagnostics.len() == 1
+assert guarded_reserved_this.diagnostics[0].category == .Unsupported
+let guarded_for_in = parse("for (var in X) {}\nexport {};\n")
+assert guarded_for_in.statements.is_empty() and guarded_for_in.diagnostics.len() == 1
+assert guarded_for_in.diagnostics[0].category == .Unsupported
+let guarded_private_enum = parse("enum E { #x }\nexport {};\n")
+assert guarded_private_enum.statements.is_empty() and guarded_private_enum.diagnostics.len() == 1
+assert guarded_private_enum.diagnostics[0].category == .Unsupported
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
 assert !checked.statements.is_empty()
 let unchecked = parse("enum E { A = \"a\", B }\nexport {};\n")
 assert unchecked.checks.is_empty() and unchecked.diagnostics.len() == 1 and unchecked.statements.is_empty()
+
+let self_checked = parser.parse(model.Source(id: model.FileId(0), name: "selfReferencingFile3.ts", text: "// @target: es2015\n///<reference path='selfReferencingFile3.ts'/>\n\nclass selfReferencingFile3 {\n\n}"), checking: true)
+assert self_checked.diagnostics.is_empty() and self_checked.checks.len() == 1
+assert self_checked.checks[0].code == "TS1006" and self_checked.checks[0].message == "A file cannot have a reference to itself."
+assert self_checked.checks[0].span == model.Span(start: 39, end: 62) and !self_checked.statements.is_empty()
+let self_unchecked = parser.parse(model.Source(id: model.FileId(0), name: "selfReferencingFile3.ts", text: "// @target: es2015\n///<reference path='selfReferencingFile3.ts'/>\n\nclass selfReferencingFile3 {\n\n}"))
+assert self_unchecked.checks.is_empty() and self_unchecked.diagnostics.len() == 1
+assert self_unchecked.diagnostics[0].code == "TS1006" and self_unchecked.diagnostics[0].span.start == 39
+let self_dotted = parser.parse(model.Source(id: model.FileId(0), name: "sub/file.ts", text: "///<reference path='./file.ts'/>\nconst a = 1;\n"), checking: true)
+assert self_dotted.checks.len() == 1 and self_dotted.checks[0].code == "TS1006" and self_dotted.checks[0].span == model.Span(start: 20, end: 29)
+let self_parent = parser.parse(model.Source(id: model.FileId(0), name: "sub/file.ts", text: "///<reference path='../sub/file.ts'/>\nconst a = 1;\n"), checking: true)
+assert self_parent.checks.len() == 1 and self_parent.checks[0].code == "TS1006" and self_parent.checks[0].span.start == 20
+let self_spaced = parser.parse(model.Source(id: model.FileId(0), name: "file.ts", text: "/// <reference path = \"./file.ts\" />\n"), checking: true)
+assert self_spaced.checks.len() == 1 and self_spaced.checks[0].span.start == 23
+let self_extension = parser.parse(model.Source(id: model.FileId(0), name: "file.ts", text: "///<reference path='file'/>\n"), checking: true)
+assert self_extension.checks.len() == 1 and self_extension.checks[0].span.start == 20
+for text in [
+  "///<reference path='other.ts'/>\nconst a = 1;\n",
+  "///<reference path='../file.ts'/>\nconst a = 1;\n",
+  "const a = 1;\n///<reference path='file.ts'/>\n",
+  "///<reference lib='es5' path='file.ts'/>\nconst a = 1;\n",
+  "///<reference types='node' path='file.ts'/>\nconst a = 1;\n",
+  "///<reference path='file.ts' no-default-lib='true'/>\nconst a = 1;\n",
+  "// reference path='file.ts'\nconst a = 1;\n",
+] {
+  let quiet = parser.parse(model.Source(id: model.FileId(0), name: "file.ts", text:), checking: true)
+  assert quiet.checks.is_empty() and quiet.diagnostics.is_empty(), text
+}
+let declaration_self = parser.parse(model.Source(id: model.FileId(0), name: "file.d.ts", text: "///<reference path='file.d.ts'/>\ndeclare const a: number;\n"), checking: true)
+assert declaration_self.checks.is_empty() and declaration_self.diagnostics.is_empty()

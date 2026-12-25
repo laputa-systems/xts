@@ -195,7 +195,7 @@ export type PatternElement = {target: Pattern?, fallback: ValueExpression?}
 export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?, Bool), ArrayPattern(List[PatternElement], Pattern?, Bool) }
 
 ## Parameters bind a pattern. The receiver parameter binds the name this and is erased.
-export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?}
+export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?, decorators: List[ValueExpression] = []}
 
 ## Methods, object literal accessors, function expressions, arrows and local declarations share one body representation.
 export enum FunctionForm { MethodForm, GetterForm, SetterForm, ExpressionForm, ArrowForm, DeclarationForm }
@@ -262,7 +262,7 @@ export enum ForInit { InitDeclaration(VariableKind, List[Declarator]), InitExpre
 export enum ForEachKind { IterateValues, IterateKeys, AwaitValues }
 
 ## The loop variable is declared by the head or assigned from an existing reference.
-export enum ForEachTarget { Declared(VariableKind, Pattern), Existing(ValueExpression) }
+export enum ForEachTarget { Declared(VariableKind, List[Declarator]), Existing(ValueExpression) }
 
 ## A statement list as the source spelled it. A bare body is one statement without braces. A braced body is multiline when a line break follows its opening brace.
 export type Suite = {statements: List[FunctionStatement], bare: Bool, multiline: Bool}
@@ -274,7 +274,7 @@ export type Layout = {multiline: Bool, trailing: Bool}
 export type Folded = {number: Int?, text: Str?, beyond: Bool = false}
 
 ## An enum member keeps its constant value. An initializer that is not a constant by itself is kept instead, and a member after one has neither. Textual marks an initializer written as a string, whose member has no reverse mapping.
-export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?, textual: Bool = false}
+export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?, textual: Bool = false, computed: ValueExpression? = null}
 
 ## What an erased declaration declared: variables, a namespace, a function, or a named class or enum.
 export enum Erasure { Variables, Space, Named, Function }
@@ -287,7 +287,7 @@ export enum FunctionStatement {
   IfElse(ValueExpression, Suite, Suite), ReturnVoid,
   Declaration(VariableKind, List[Declarator]), LocalFunction(FunctionValue), LocalClass(Str, ClassImplementation),
   Try(Suite, CatchClause?, Suite?),
-  While(ValueExpression, Suite), DoWhile(Suite, ValueExpression),
+  While(ValueExpression, Suite), DoWhile(Suite, ValueExpression), With(ValueExpression, Suite),
   ForLoop(ForInit?, ValueExpression?, ValueExpression?, Suite),
   ForEach(ForEachKind, ForEachTarget, ValueExpression, Suite),
   Switch(ValueExpression, List[FunctionStatement]), Case(ValueExpression), DefaultCase, NestedBlock(Suite),
@@ -324,8 +324,14 @@ export enum ElementName { WrittenName(Str), ComputedName(ValueExpression) }
 ## A field keeps its optional initializer. A method, accessor or constructor shares the function body representation.
 export enum ElementKind { InitializedField(ValueExpression?), InstanceMethod(FunctionValue), GetAccessor(FunctionValue), SetAccessor(FunctionValue), ConstructorBody(FunctionValue), AccessorField(ValueExpression?), StaticBlock(Suite), EmptyMember }
 
-## Type annotations, modifiers other than static, and overload signatures are erased, so an element keeps only what JavaScript runs.
-export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = []}
+## Type annotations, modifiers other than static, and overload signatures are erased, so an element keeps only what JavaScript runs. An async modifier written before static is kept in written order.
+export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], async_first: Bool = false}
+
+## A later base is written after a comma or as another extends clause.
+export enum HeritageKind { Extends, Comma }
+
+## A later base of an invalid class heritage, which the checker rejects but the printer keeps.
+export type HeritagePart = {kind: HeritageKind, value: ValueExpression}
 
 ## A source class declaration. The name is empty only for an anonymous default export.
 export type ClassImplementation = {
@@ -336,6 +342,7 @@ export type ClassImplementation = {
   elements: List[ClassElement],
   decorators: List[ValueExpression] = [],
   exported_first: Bool = false,
+  heritage: List[HeritagePart] = [],
 }
 
 ## A named function with a block body may be the module's default export.
@@ -371,8 +378,8 @@ export enum Category { Syntax, Semantic, Unsupported, Internal }
 ## A diagnostic belongs to one source and a half-open byte range.
 export type Diagnostic = {category: Category, code: Str, message: Str, file: FileId, span: Span}
 
-## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one, the quote that delimits its specifier, and whether its named list ends with a comma. A phase is source or defer. Statements of one declaration share a span. A default import keeps the span of its binding name in name_span, and a named import or re-export keeps the span of its imported or exported member name there. An ambient variable and a global augmentation are erased and not modeled.
-export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, phase: Str = "", name_span: Span? = null}
+## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one, the quote that delimits its specifier, and whether its named list ends with a comma. A phase is source or defer. Statements of one declaration share a span. A default import keeps the span of its binding name in name_span, and a named import or re-export keeps the span of its imported or exported member name there. An ambient variable and a global augmentation are erased and not modeled. An import written with an `export` modifier reports TS1191 and stays printed with the modifier.
+export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, phase: Str = "", name_span: Span? = null, exported: Bool = false}
 
 ## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit.
 export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = []}
@@ -462,6 +469,8 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
         yield @hoisted_vars(body.statements)
       } else if let .DoWhile(body, _) = statement {
         yield @hoisted_vars(body.statements)
+      } else if let .With(_, body) = statement {
+        yield @hoisted_vars(body.statements)
       } else if let .ForLoop(init, _, _, body) = statement {
         if let clause = init {
           if let .InitDeclaration(binding, declarators) = clause {
@@ -472,8 +481,8 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
         }
         yield @hoisted_vars(body.statements)
       } else if let .ForEach(_, target, _, body) = statement {
-        if let .Declared(binding, pattern) = target {
-          yield @pattern_names(pattern) when binding == .Var
+        if let .Declared(binding, declarators) = target {
+          if binding == .Var { for declarator in declarators { yield @pattern_names(declarator.target) } }
         }
         yield @hoisted_vars(body.statements)
       } else if let .Try(body, handler, cleanup) = statement {

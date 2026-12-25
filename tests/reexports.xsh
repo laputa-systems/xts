@@ -176,7 +176,7 @@ pure whole_project(files: Map[Str], esm_packages: List[Str] = [], manifests: Map
   var sources: Map[model.Parsed] = {}
   var at = 0
   for name in files.keys() |> sort {
-    sources[name] = parser.parse(model.Source(id: model.FileId(index: at), name:, text: files[name]))
+    sources[name] = parser.parse(model.Source(id: model.FileId(index: at), name:, text: files[name]), checking: true)
     at += 1
   }
   exports.Project(sources:, whole: true, esm_packages:, manifests:)

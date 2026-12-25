@@ -396,6 +396,25 @@ for row in [
   Rejection(source: "class C { p!; }\n", code: "TS1264", start: 11),
   Rejection(source: "class C { p! = 1; }\n", code: "TS1263", start: 11),
   Rejection(source: "class C { static p!: number; }\n", code: "TS1255", start: 18),
+  Rejection(source: "class eval {}\nexport {};\n", code: "TS1210", start: 6),
+  Rejection(source: "const C = class eval {};\n", code: "TS1210", start: 16),
+  Rejection(source: "class C { *f(): void; *f() { } }\nexport {};\n", code: "TS1222", start: 10),
+  Rejection(source: "@x().y class C {}\nexport {};\n", code: "TS1497", start: 1),
+  Rejection(source: "function foo(a = 1) { 'use strict'; }\nexport {};\n", code: "TS1346", start: 13),
+  Rejection(source: "function bar({ a }: any) {\n  \"use strict\";\n}\nexport {};\n", code: "TS1346", start: 13),
+  Rejection(source: "function baz(...rest: any[]) {\n  'use strict';\n}\nexport {};\n", code: "TS1346", start: 13),
+  Rejection(source: "var x: this is string;\nexport {};\n", code: "TS1228", start: 7),
+  Rejection(source: "class C { p: this is C; }\nexport {};\n", code: "TS1228", start: 13),
+  Rejection(source: "interface A { f(x: any): x is string; g(x: any): asserts x; readonly x: this is string }\nexport {};", code: "TS1228", start: 72),
+  Rejection(source: "function isTypeA(_value: any): value is number { return true }\nexport {};\n", code: "TS1225", start: 31),
+  Rejection(source: "function assertCondition(_condition: boolean): asserts condition { }\nexport {};\n", code: "TS1225", start: 55),
+  Rejection(source: "declare enum E2 {\n    x = 'foo'.length\n}\nexport {};\n", code: "TS1066", start: 26),
+  Rejection(source: "declare enum E { A, B = 1, C = 'x'.length }\nexport {};", code: "TS1066", start: 31),
+  Rejection(source: "import type { A } from \"pkg\" with { \"resolution-mode\": \"foobar\" };\n", code: "TS1453", start: 55),
+  Rejection(source: "import { A } from \"pkg\" with { \"resolution-mode\": \"import\" };\n", code: "TS1454", start: 29),
+  Rejection(source: "import {type A} from \"pkg\" with { \"resolution-mode\": \"require\" };\n", code: "TS1454", start: 32),
+  Rejection(source: "export { A } from \"pkg\" with { \"resolution-mode\": \"require\" };\n", code: "TS1454", start: 29),
+  Rejection(source: "type A = import(\"pkg\", { with: { \"resolution-mode\": \"foobar\" } }).A;\n", code: "TS1453", start: 52),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -437,7 +456,6 @@ for source in [
   "enum E { A = 1.5 }\nexport {};\n",
   "enum E { A = 1 / 2 }\nexport {};\n",
   "let { [a, b]: x } = o;\nexport {};\n",
-  "enum E { A } const E = 1;\nexport {};\n",
   "enum E { A = 9007199254740993 }\nexport {};\n",
   "enum E { A = 1e3, B = 0x10 }\nexport {};\n",
   "@f function fz() { }\nexport {};\n",
@@ -522,6 +540,7 @@ for row in [
   Form(source: "function foo(a?: string, b?: number, ...b: number[]) {}\nexport {};\n", code: "function foo(a, b, ...b) { }\nexport {};"),
   Form(source: "function f([a, a]) { }\nexport {};\n", code: "function f([a, a]) { }\nexport {};"),
   Form(source: "enum E { A = b }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = b] = \"A\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A } const E = 1;\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 0] = \"A\"; })(E || (E = {}));\nconst E = 1;\nexport {};"),
   Form(source: "enum E { A, A }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 0] = \"A\"; E[E[\"A\"] = 1] = \"A\"; })(E || (E = {}));\nexport {};"),
   Form(source: "enum E { A = B, B = 1 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 0] = \"A\"; E[E[\"B\"] = 1] = \"B\"; })(E || (E = {}));\nexport {};"),
   Form(source: "enum E { A = B }\nenum E { B = 1 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 0] = \"A\"; })(E || (E = {}));\n(function (E) { E[E[\"B\"] = 1] = \"B\"; })(E || (E = {}));\nexport {};"),
@@ -549,7 +568,6 @@ for row in [
   Form(source: "type A = import(\"x\", { with: { \"resolution-mode\": \"import\" } }).B;\nexport {};", code: "export {};"),
   Form(source: "function f(x: any): x is string { return true }\nexport {};", code: "function f(x) { return true; }\nexport {};"),
   Form(source: "let f = (x: any): asserts x is string => { };\nexport {};", code: "let f = (x) => { };\nexport {};"),
-  Form(source: "interface A { f(x: any): x is string; g(x: any): asserts x; readonly x: this is string }\nexport {};", code: "export {};"),
   Form(source: "interface A extends B, C { }\nexport {};", code: "export {};"),
   Form(source: "interface A extends B.C<string> { }\nexport {};", code: "export {};"),
   Form(source: "interface A extends string { }\nexport {};", code: "export {};"),
@@ -595,7 +613,6 @@ for row in [
   Form(source: "declare const x = 4;\nexport {};", code: "export {};"),
   Form(source: "declare const x = 'a', y = -1, z = true, w = 1n;\nexport {};", code: "export {};"),
   Form(source: "declare let {a}: any;\nexport {};", code: "export {};"),
-  Form(source: "declare enum E { A, B = 1, C = 'x'.length }\nexport {};", code: "export {};"),
   Form(source: "declare const enum E { A }\nexport {};", code: "export {};"),
   Form(source: "declare abstract class A { abstract f(): void; }\nexport {};", code: "export {};"),
   Form(source: "declare interface A { }\nexport {};", code: "export {};"),
@@ -617,6 +634,11 @@ for row in [
   Form(source: "declare class C { }\nexport default C;\nexport {};\n", code: "export default C;"),
   Form(source: "let f = (x: any): asserts x is string => { };\nexport {};\n", code: "let f = (x) => { };\nexport {};"),
   Form(source: "declare class A {}\nnamespace A { export const x = 1; }\nexport {};\n", code: "var A;\n(function (A) { A.x = 1; })(A || (A = {}));\nexport {};"),
+  Form(source: "declare class eval {}\nexport {};\n", code: "export {};"),
+  Form(source: "function simple(a: number) {\n  'use strict';\n}\nexport {};\n", code: "function simple(a) { 'use strict'; }\nexport {};"),
+  Form(source: "function ok(value: any): value is number { return true }\nexport {};\n", code: "function ok(value) { return true; }\nexport {};"),
+  Form(source: "declare enum ok { A = 1, B }\nexport {};\n", code: "export {};"),
+  Form(source: "declare enum ok { A = 1 << 2 }\nexport {};\n", code: "export {};"),
   Form(source: "declare namespace A { const x: 1 }\nclass A {}\nexport {};\n", code: "class A { }\nexport {};"),
   Form(source: "declare function A(): void\ndeclare namespace A { const y: 1 }\nexport {};\n", code: "export {};"),
   Form(source: "declare class C { private x; #y; private z(); }\nexport {};\n", code: "export {};"),
@@ -1106,6 +1128,14 @@ for row in [
   Refusal(source: "export function getHtml({\n    return  \" string\"\n}\n", code: "TS1005", start: 38),
   Refusal(source: "var v = { a; }\nexport {};\n", code: "TS1005", start: 11),
   Refusal(source: "var v = C[];\nexport {};\n", code: "TS1011", start: 10),
+  Refusal(source: "module { }\n", code: "TS1437", start: 7),
+  Refusal(source: "namespace { }\n", code: "TS1437", start: 10),
+  Refusal(source: "interface { }\n", code: "TS1438", start: 10),
+  Refusal(source: "}\n", code: "TS1128", start: 0),
+  Refusal(source: ")\n", code: "TS1128", start: 0),
+  Refusal(source: "._\n", code: "TS1128", start: 0),
+  Refusal(source: "= 1;\n", code: "TS1128", start: 0),
+  Refusal(source: "{ a, b } = fn();\n", code: "TS2809", start: 9),
   Refusal(source: "var v = ;\nexport {};\n", code: "TS1109", start: 8),
   Refusal(source: "1 >> = 2;\nexport {};\n", code: "TS1109", start: 5),
   Refusal(source: "1 > > 2;\nexport {};\n", code: "TS1109", start: 4),
@@ -1128,10 +1158,130 @@ for row in [
   Refusal(source: "if (true) {", code: "TS1005", start: 11),
   Refusal(source: "const f = <T>(x: T) => {;\nexport {};\n", code: "TS1005", start: 37),
   Refusal(source: "export type { type a };\n", code: "TS2207", start: 14),
+  Refusal(source: "enum void {}\nexport {};\n", code: "TS1359", start: 5),
+  Refusal(source: "var { while: while } = { while: 1 };\nexport {};\n", code: "TS1359", start: 13),
+  Refusal(source: "var { \"while\": while } = { while: 1 };\nexport {};\n", code: "TS1359", start: 15),
+  Refusal(source: "type T1<in in> = T1;\nexport {};\n", code: "TS1359", start: 11),
+  Refusal(source: "var export;\nexport {};\n", code: "TS1389", start: 4),
+  Refusal(source: "function f(enum) {}\nexport {};\n", code: "TS1390", start: 11),
+  Refusal(source: "interface void {}\nexport {};\n", code: "TS2427", start: 10),
+  Refusal(source: "type void = 1;\nexport {};\n", code: "TS2457", start: 5),
+  Refusal(source: "var [if] = x;\nexport {};\n", code: "TS1181", start: 5),
+  Refusal(source: "var void;\nexport {};\n", code: "TS1389", start: 4),
+  Refusal(source: "enum E { @dec A }\nexport {};\n", code: "TS1132", start: 9),
+  Refusal(source: "enum E { , }\nexport {};\n", code: "TS1132", start: 9),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
   assert parsed.diagnostics[0].code == row.code and parsed.diagnostics[0].span.start == row.start, row.source
+}
+
+## An entity import alias rooted in a require import keeps its value form while the checker reports TS1202.
+for row in [
+  Form(source: "import x = require(\"foo\");\nimport y = x;\ny.m.foo();\nexport {};\n", code: "var y = x;\ny.m.foo();\nexport {};"),
+  Form(source: "import x = require(\"foo\");\nimport y = x;\nexport {};\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1202", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A parameter decorator prints before its parameter while the checker reports TS1206.
+for row in [
+  Form(source: "declare const dec: any;\nclass C { method(@dec p: number) {} }\nexport {};\n", code: "class C { method(@dec p) { } }\nexport {};"),
+  Form(source: "class C { constructor(@a @b(1) x: any) {} }\nexport {};\n", code: "class C { constructor(@a @b(1) x) { } }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1206", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## An async modifier on an accessor, constructor or before static keeps its written place while the checker reports the modifier error.
+for row in [
+  Form(source: "class C { async constructor() {} }\nexport {};\n", code: "class C { async constructor() { } }\nexport {};"),
+  Form(source: "class C { async get x() { return 1; } async set y(v) {} }\nexport {};\n", code: "class C { async get x() { return 1; } async set y(v) { } }\nexport {};"),
+  Form(source: "const C = class { async static *g() { yield; } };\nexport {};\n", code: "const C = class { async static *g() { yield; } };\nexport {};"),
+  Form(source: "class C { static async get x() { return 1; } }\nexport {};\n", code: "class C { static async get x() { return 1; } }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A for-in or for-of head keeps its whole declaration list while the checker reports the head error.
+for row in [
+  Form(source: "for (var a, b of X) {}\nexport {};\n", code: "for (var a, b of X) { }\nexport {};"),
+  Form(source: "for (const a = 1 of X) {}\nexport {};\n", code: "for (const a = 1 of X) { }\nexport {};"),
+  Form(source: "for (var of X) {}\nexport {};\n", code: "for (var  of X) { }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## An import written with an export modifier reports TS1191 and keeps the modifier when its binding is used.
+for row in [
+  Form(source: "export import x from \"m\";\nexport var y = x;\n", code: "export import x from \"m\";\nexport var y = x;"),
+  Form(source: "export import { a } from \"m\";\nexport var y = a;\n", code: "export import { a } from \"m\";\nexport var y = a;"),
+  Form(source: "export import \"server\";\n", code: "export import \"server\";"),
+  Form(source: "export import x from \"m\";\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1191", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## An extra class base after a comma or a second extends clause is reported by the checker and printed in place.
+for row in [
+  Form(source: "class C extends A, B { }\nexport {};\n", code: "class C extends A, B { }\nexport {};"),
+  Form(source: "class C extends A extends B { }\nexport {};\n", code: "class C extends A extends B { }\nexport {};"),
+  Form(source: "class C implements I { }\nclass D extends A, B { }\nexport {};\n", code: "class C { }\nclass D extends A, B { }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## An export assignment is erased from ESNext output while the checker reports TS1203, and a name it references keeps its import.
+for row in [
+  Form(source: "import { foo } from \"m\";\nexport = foo;\n", code: "import { foo } from \"m\";"),
+  Form(source: "const a = 1;\nexport = { a };\n", code: "const a = 1;\nexport {};"),
+  Form(source: "export = class { x = 1 };\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1203", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A computed enum member name prints its expression in both the key and reverse mapping while the checker reports TS1164.
+for row in [
+  Form(source: "enum E { [e] = 1 }\nexport {};\n", code: "var E;\n(function (E) { E[E[e] = 1] = e; })(E || (E = {}));\nexport {};"),
+  Form(source: "declare const o: { v: number };\nenum E { [o.v] = 1 }\nexport {};\n", code: "var E;\n(function (E) { E[E[o.v] = 1] = o.v; })(E || (E = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1164", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A strict-mode `with` statement emits its condition and body while the checker reports TS1101.
+for row in [
+  Form(source: "with (x) { y; }\nexport {};\n", code: "with (x) { y; }\nexport {};"),
+  Form(source: "with (a, b) x;\nexport {};\n", code: "with (a, b) x;\nexport {};"),
+  Form(source: "function f() { with (1) {} }\nexport {};\n", code: "function f() { with (1) { } }\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1101", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## An empty variable declaration prints as written while the checker reports TS1123.
+for row in [
+  Form(source: "var;\nexport {};\n", code: "var ;\nexport {};"),
+  Form(source: "const;\nexport {};\n", code: "const ;\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1123", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
 ## A global namespace export parses in a declaration file and erases from emit.
@@ -1170,10 +1320,64 @@ for row in [
   Form(source: "const k = <a>#<i/></a>;\nexport {};\n", code: "const k = <a>#<i /></a>;\nexport {};"),
   Form(source: "const f = <T,>(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
   Form(source: "const g = <T extends unknown>(x: T) => x;\nexport {};\n", code: "const g = (x) => x;\nexport {};"),
+  Form(source: "const f = <T, U>(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
+  Form(source: "const f = <T = string>(x: T) => x;\nexport {};\n", code: "const f = (x) => x;\nexport {};"),
+  Form(source: "const a = <div b={} c={1} />;\nexport {};\n", code: "const a = <div b= c={1}/>;\nexport {};"),
+  Form(source: "const x = </**/div></div>;\nexport {};\n", code: "const x = <div></div>;\nexport {};"),
 ] {
   let parsed = parse_tsx(row.source)
   assert parsed.diagnostics.is_empty(), row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Malformed JSX reports tsc's syntax diagnostics at the same positions.
+for row in [
+  Rejection(source: "const a = <div>;", code: "TS17008", start: 11),
+  Rejection(source: "const a = <a></b>;", code: "TS17002", start: 15),
+  Rejection(source: "const a = <a:b></b>;", code: "TS17002", start: 17),
+  Rejection(source: "const a = <>hi</div>;", code: "TS17015", start: 16),
+  Rejection(source: "const a = <>hi;", code: "TS17014", start: 10),
+  Rejection(source: "const a = <div {props} />;", code: "TS1005", start: 16),
+  Rejection(source: "const a = <a b=d />;", code: "TS1145", start: 15),
+  Rejection(source: "const a = <div foo= />;", code: "TS1145", start: 20),
+  Rejection(source: "const a = <div>stuff</div {p}>;", code: "TS1005", start: 26),
+  Rejection(source: "const a = <div>}</div>;", code: "TS1381", start: 15),
+  Rejection(source: "const a = <div>{\"foo\"}}</div>;", code: "TS1381", start: 22),
+  Rejection(source: "const a = <div>></div>;", code: "TS1382", start: 15),
+  Rejection(source: "const a = <div>a>b</div>;", code: "TS1382", start: 16),
+  Rejection(source: "const a = <a[foo]></a>;", code: "TS1003", start: 12),
+  Rejection(source: "const a = <a: />;", code: "TS1003", start: 14),
+  Rejection(source: "const a = <a.></a.>;", code: "TS1003", start: 13),
+  Rejection(source: "const a = <a ... />;", code: "TS1003", start: 13),
+  Rejection(source: "const a = <a:b.c></a:b.c>;", code: "TS1003", start: 14),
+  Rejection(source: "const a = <a.b:c></a.b:c>;", code: "TS1003", start: 14),
+  Rejection(source: "const a = <a b=<} />;", code: "TS1003", start: 16),
+  Rejection(source: "const a = <div className\"app\">;", code: "TS1003", start: 24),
+  Rejection(source: "const a = <span className=\"a\", id=\"b\" />;", code: "TS1003", start: 29),
+  Rejection(source: "const a = <div #b />;", code: "TS1003", start: 15),
+  Rejection(source: "const a = <div></div><div></div>;", code: "TS2657", start: 10),
+  Rejection(source: "const a = <X a=<b/><c/> />;", code: "TS2657", start: 10),
+  Rejection(source: "const a = <div attr=<span /><span /> />;", code: "TS2657", start: 10),
+  Rejection(source: "const a = <:a />;", code: "TS1109", start: 10),
+  Rejection(source: "const a = <.a></.a>;", code: "TS1109", start: 10),
+  Rejection(source: "const a = </div>;", code: "TS1109", start: 10),
+  Rejection(source: "</>;", code: "TS1128", start: 0),
+] {
+  let failure = parse_tsx(row.source)
+  assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
+  assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span.start == row.start, row.source
+}
+
+## Resolution-mode attributes are accepted only with valid values on type-only imports and exports.
+for source in [
+  "import type { A } from \"pkg\" with { \"resolution-mode\": \"require\" };\nexport {};\n",
+  "import type { A } from \"pkg\" with { \"resolution-mode\": \"import\" };\nexport {};\n",
+  "export type { A } from \"pkg\" with { \"resolution-mode\": \"require\" };\n",
+  "import { A } from \"pkg\" with { \"resolution-mode\": \"foobar\" };\nexport {};\n",
+  "import { A } from \"pkg\" with { type: \"json\" };\nexport {};\n",
+] {
+  let parsed = parse(source)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
 }
 
 ## Declaration files with CommonJS export or require assignments parse in `.d.cts`.
