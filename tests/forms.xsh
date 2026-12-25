@@ -400,6 +400,9 @@ for row in [
   Rejection(source: "const C = class eval {};\n", code: "TS1210", start: 16),
   Rejection(source: "class C { *f(): void; *f() { } }\nexport {};\n", code: "TS1222", start: 10),
   Rejection(source: "@x().y class C {}\nexport {};\n", code: "TS1497", start: 1),
+  Rejection(source: "function foo(a = 1) { 'use strict'; }\nexport {};\n", code: "TS1346", start: 13),
+  Rejection(source: "function bar({ a }: any) {\n  \"use strict\";\n}\nexport {};\n", code: "TS1346", start: 13),
+  Rejection(source: "function baz(...rest: any[]) {\n  'use strict';\n}\nexport {};\n", code: "TS1346", start: 13),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -622,6 +625,7 @@ for row in [
   Form(source: "let f = (x: any): asserts x is string => { };\nexport {};\n", code: "let f = (x) => { };\nexport {};"),
   Form(source: "declare class A {}\nnamespace A { export const x = 1; }\nexport {};\n", code: "var A;\n(function (A) { A.x = 1; })(A || (A = {}));\nexport {};"),
   Form(source: "declare class eval {}\nexport {};\n", code: "export {};"),
+  Form(source: "function simple(a: number) {\n  'use strict';\n}\nexport {};\n", code: "function simple(a) { 'use strict'; }\nexport {};"),
   Form(source: "declare namespace A { const x: 1 }\nclass A {}\nexport {};\n", code: "class A { }\nexport {};"),
   Form(source: "declare function A(): void\ndeclare namespace A { const y: 1 }\nexport {};\n", code: "export {};"),
   Form(source: "declare class C { private x; #y; private z(); }\nexport {};\n", code: "export {};"),

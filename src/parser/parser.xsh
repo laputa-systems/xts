@@ -2052,7 +2052,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
 
 type ParameterProperty = {name: Str, span: model.Span}
 
-type BindingParameters = {cursor: scanner.Cursor, parameters: List[model.ParameterBinding], properties: List[ParameterProperty]}
+type BindingParameters = {cursor: scanner.Cursor, parameters: List[model.ParameterBinding], properties: List[ParameterProperty], starts: List[Int]}
 
 pure property_modifier_ahead(s: scanner.Cursor) -> Bool {
   return false unless s.kind == .Word and s.text in property_modifiers
@@ -2091,6 +2091,7 @@ pure rest_position(state: scanner.Cursor, comma: scanner.Cursor, start: Int) -> 
 
 pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constructing = false, based = false) -> BindingParameters {
   var properties = []
+  var starts = []
   var s = expect_token(state, "(")
   var first = true
   var optional = false
@@ -2164,6 +2165,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       } else if optional and kind == .RequiredParameter and fallback == null {
         s = postpone(s, name_start, name_end, "TS1016", "A required parameter cannot follow an optional parameter.")
       }
+      starts += [start]
       yield model.ParameterBinding(target:, kind:, annotation:, fallback:, decorators:)
       break when s.text != ","
       first = false
@@ -2173,7 +2175,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
     }
   }
   var close = if s.text == ")" or (s.kind == .Word and modifier_led) { expect(s, ")") } else { expect_token(s, ")") }
-  BindingParameters(cursor: close, parameters:, properties:)
+  BindingParameters(cursor: close, parameters:, properties:, starts:)
 }
 
 type ParsedFunctionValue = {cursor: scanner.Cursor, value: model.FunctionValue, bodiless: Bool, body_start: Int, calls_super: Bool, properties: List[Str]}
@@ -2225,6 +2227,24 @@ pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool) -> P
   s.super_key_property = state.super_key_property
   let value = model.FunctionValue(form: .ArrowForm, asynchronous:, name: "", type_parameters: [], parameters: [parameter], result: null, body: arrow.body, bare_parameter: !asynchronous)
   ParsedParameterArrow(cursor: s, value:)
+}
+
+pure use_strict_prologue(statements: List[model.FunctionStatement]) -> Bool {
+  for statement in statements {
+    if let .Evaluate(value) = statement {
+      if let .Scalar(.StringLiteral(raw)) = value {
+        return true when raw == "\"use strict\"" or raw == "'use strict'"
+        continue
+      }
+    }
+    return false
+  }
+  false
+}
+
+pure non_simple_parameter(parameter: model.ParameterBinding) -> Bool {
+  return true when parameter.fallback != null or parameter.kind == .RestParameter
+  !(parameter.target is .NamePattern(_))
 }
 
 pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, depth: Int, super_kind = super_outside, bodiless = false, asynchronous = false, generator = false) -> ParsedFunctionValue {
@@ -2283,6 +2303,15 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
     let block = function_block(s, depth + 1)
     body = .ArrowBlock(suite(block))
     s = expect(block.cursor, "}")
+  }
+  if let .ArrowBlock(contents) = body {
+    if use_strict_prologue(contents.statements) {
+      for index in range(inputs.starts.len()) {
+        if index < inputs.parameters.len() and non_simple_parameter(inputs.parameters[index]) {
+          s = postpone(s, inputs.starts[index], inputs.starts[index], "TS1346", "This parameter is not allowed with 'use strict' directive.")
+        }
+      }
+    }
   }
   s.function_depth = state.function_depth
   s.async_context = state.async_context
