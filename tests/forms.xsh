@@ -449,18 +449,9 @@ for source in [
   "class A { m() { return this.#y; } }\nexport {};\n",
   "class A { #x = 1; m() { return a + #x in o; } }\nexport {};\n",
   "class A { accessor readonly x = 1; }\nexport {};\n",
-  "[a, 1] = o;\nexport {};\n",
-  "[f()] = o;\nexport {};\n",
-  "[a + b] = o;\nexport {};\n",
-  "({ a: 1 } = o);\nexport {};\n",
-  "[a?.x] = o;\nexport {};\n",
-  "[a, ...b, c] = o;\nexport {};\n",
-  "({ ...a, b } = o);\nexport {};\n",
   "[...a = 1] = o;\nexport {};\n",
-  "[...a,] = o;\nexport {};\n",
   "[a = { b = 1 }] = o;\nexport {};\n",
   "({ m() { } } = o);\nexport {};\n",
-  "[this] = o;\nexport {};\n",
   "[eval] = o;\nexport {};\n",
   "enum E { A = 1.5 }\nexport {};\n",
   "enum E { A = 1 / 2 }\nexport {};\n",
@@ -2030,6 +2021,23 @@ for row in [
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.code, row.source
+}
+
+## Destructuring assignment targets whose elements are not plain references print as written.
+for row in [
+  Form(source: "[a, 1] = o;\nexport {};\n", code: "[a, 1] = o;\nexport {};"),
+  Form(source: "[f()] = o;\nexport {};\n", code: "[f()] = o;\nexport {};"),
+  Form(source: "[a + b] = o;\nexport {};\n", code: "[a + b] = o;\nexport {};"),
+  Form(source: "({ a: 1 } = o);\nexport {};\n", code: "({ a: 1 } = o);\nexport {};"),
+  Form(source: "[a?.x] = o;\nexport {};\n", code: "[a?.x] = o;\nexport {};"),
+  Form(source: "[a, ...b, c] = o;\nexport {};\n", code: "[a, ...b, c] = o;\nexport {};"),
+  Form(source: "({ ...a, b } = o);\nexport {};\n", code: "({ ...a, b } = o);\nexport {};"),
+  Form(source: "[...a,] = o;\nexport {};\n", code: "[...a,] = o;\nexport {};"),
+  Form(source: "[this] = o;\nexport {};\n", code: "[this] = o;\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
 print "form tests passed"

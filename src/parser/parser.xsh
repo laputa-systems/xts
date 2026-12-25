@@ -4927,29 +4927,29 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   ParsedValue(s, value)
 }
 
-pure pattern_targets(value: model.ValueExpression, defaulted: Bool) -> Int {
-  if let .Assignment(target, operator, _) = value {
-    return -1 when !defaulted or operator != .Assign or pattern_targets(target, false) < 0
+pure pattern_targets(value: model.ValueExpression) -> Int {
+  if let .Assignment(_, operator, _) = value {
+    return -1 when operator != .Assign
     return 0
   }
-  if let .ArrayLiteral(items, layout) = value {
+  if let .ArrayLiteral(items, _) = value {
     var total = 0
     for index in range(items.len()) {
       let item = items[index]
       continue when item == .Omitted
       var found = 0
       if let .SpreadValue(inner) = item {
-        return -1 when index != items.len() - 1 or layout.trailing
-        found = pattern_targets(inner, false)
+        return -1 when inner is .Assignment(_, _, _)
+        found = pattern_targets(inner)
       } else {
-        found = pattern_targets(item, true)
+        found = pattern_targets(item)
       }
       return -1 when found < 0
       total += found
     }
     return total
   }
-  if let .ObjectLiteral(elements, layout) = value {
+  if let .ObjectLiteral(elements, _) = value {
     var total = 0
     for index in range(elements.len()) {
       let element = elements[index]
@@ -4960,25 +4960,25 @@ pure pattern_targets(value: model.ValueExpression, defaulted: Bool) -> Int {
       }
       var found = 0
       if element.name == "" and element.computed == null {
-        found = -1
+        found = 0
         if let .SpreadValue(inner) = nested {
-          return -1 when index != elements.len() - 1 or layout.trailing or inner is .ArrayLiteral(_, _) or inner is .ObjectLiteral(_, _)
-          found = pattern_targets(inner, false)
+          return -1 when inner is .Assignment(_, _, _)
+          found = pattern_targets(inner)
         }
       } else {
-        found = pattern_targets(nested, true)
+        found = pattern_targets(nested)
       }
       return -1 when found < 0
       total += found
     }
     return total
   }
-  return -1 when optional_reference(value) or !operand_reference(value) or reference_name(value) in ["eval", "arguments"]
+  return -1 when value is .FunctionExpression(_) or reference_name(value) in ["eval", "arguments"]
   0
 }
 
 pure assignment_pattern(state: scanner.Cursor, start: Int, value: model.ValueExpression) -> scanner.Cursor {
-  let defaults = pattern_targets(value, false)
+  let defaults = pattern_targets(value)
   return unsupported_span(state, start, state.previous_end, "destructuring target") when defaults < 0
   let shorthand = [item for item in state.deferred if item.code == "TS1312" and item.span.start >= start]
   return unsupported_span(state, start, state.previous_end, "shorthand default inside a destructuring default") when shorthand.len() != defaults
