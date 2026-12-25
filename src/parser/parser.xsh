@@ -3975,8 +3975,16 @@ pure labeled_statement(state: scanner.Cursor, depth: Int) -> Block {
   let name = state.text
   var s = skip(state, 2)
   if name in state.labels { s = postpone(s, state.start, state.end, "TS1114", f"Duplicate label '{name}'.") }
-  if s.kind == .Word and (s.text in ["let", "const", "var", "function", "class"] or (s.text == "type" and scanner.scan(s).kind == .Word)) {
-    s = postpone(s, state.start, state.end, "TS1344", "A label is not allowed here.")
+  if s.kind == .Word {
+    let next = scanner.scan(s)
+    var declaration = s.text in ["let", "const", "var", "function", "class", "export"]
+    if s.text in ["namespace", "module", "interface", "abstract"] and declaration_ahead(s) { declaration = true }
+    if s.text == "type" and next.kind == .Word { declaration = true }
+    if s.text == "enum" and next.kind == .Word { declaration = true }
+    if s.text in ["using", "await"] and using_follows(s) { declaration = true }
+    if s.text == "import" and next.text not in ["(", "."] { declaration = true }
+    if s.text == "declare" and !next.newline and declaration_ahead(next) { declaration = true }
+    if declaration { s = postpone(s, state.start, state.end, "TS1344", "A label is not allowed here.") }
   }
   var entry = s
   entry.labels += [name]
