@@ -210,16 +210,11 @@ assert first_error(shell("while (a) { break } break")).span == model.Span(start:
 let mixed = first_error(shell("break; return ("))
 assert mixed.code != "TS1107" and mixed.category != .Semantic
 
-## Unsupported forms name themselves in source order.
+## A nullish coalescing operator mixed with a logical operator prints as written; the checker reports TS5076.
 type Unsupported = {source: Str, construct: Str, start: Int, end: Int}
-for form in [
-  Unsupported(source: "return a ?? b || c", construct: "mixed ?? with || or &&", start: 47, end: 49),
-  Unsupported(source: "return a || b ?? c", construct: "mixed ?? with || or &&", start: 47, end: 49),
-  Unsupported(source: "return a ?? b && c", construct: "mixed ?? with || or &&", start: 42, end: 44),
-] {
-  let failure = first_error(shell(form.source))
-  assert failure.category == .Unsupported and failure.message == f"Unsupported syntax: {form.construct}", form.source
-  assert failure.span == model.Span(start: form.start, end: form.end), form.source
+for source_text in ["return a ?? b || c;", "return a || b ?? c;", "return a ?? b && c;"] {
+  assert parse(shell(source_text)).diagnostics.is_empty(), source_text
+  assert emitted(shell(source_text)) == shell(source_text), source_text
 }
 
 ## A loop head declares one variable without a type or an initializer.

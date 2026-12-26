@@ -270,8 +270,8 @@ export type Suite = {statements: List[FunctionStatement], bare: Bool, multiline:
 ## Source spelling of a bracketed list. It is multiline when a line break follows the opening bracket, and trailing when a comma precedes the closing one.
 export type Layout = {multiline: Bool, trailing: Bool}
 
-## A constant that is known to be one but whose value is not computed is beyond the evaluator. With no number, no text and no such mark, the expression is not a constant.
-export type Folded = {number: Int?, text: Str?, beyond: Bool = false}
+## A constant that is known to be one but whose value is not computed is beyond the evaluator. A number holds an integer a double holds exactly, a float holds any other double, and a text holds a string. With none of number, float, text and no such mark, the expression is not a constant.
+export type Folded = {number: Int?, text: Str?, beyond: Bool = false, float: Float? = null}
 
 ## An enum member keeps its constant value. An initializer that is not a constant by itself is kept instead, and a member after one has neither. Textual marks an initializer written as a string, whose member has no reverse mapping. A numeric member name stores its normalized number text as a numeric scalar in computed.
 export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?, textual: Bool = false, computed: ValueExpression? = null}

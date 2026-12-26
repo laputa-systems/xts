@@ -108,7 +108,7 @@ assert emitted(shell("return { on: (e: string) => e, off: function (e) { return 
 for rejected in ["return { m<T>(x: T) }"] {
   let failure = parse(shell(rejected))
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, rejected
-  assert failure.diagnostics[0].category == .Unsupported and failure.diagnostics[0].code == "unsupported", rejected
+  assert failure.diagnostics[0].code == "TS1005" and failure.diagnostics[0].message == "'{' expected.", rejected
 }
 let unclosed_call = parse(shell("return { m(x, y }"))
 assert unclosed_call.statements.is_empty() and unclosed_call.diagnostics.len() == 1
@@ -306,8 +306,9 @@ assert first_error(shell("try { a() } return 1")).span == model.Span(start: 45, 
 let scanner_first = parse(shell("return 'a\n'; with (a) {}"))
 assert scanner_first.diagnostics.len() == 1 and scanner_first.diagnostics[0].code == "TS1002"
 assert scanner_first.diagnostics[0].span == model.Span(start: 40, end: 42)
-let unsupported_first = parse(shell("a ?? b || c; return 'a\n'"))
-assert unsupported_first.diagnostics.len() == 1 and unsupported_first.diagnostics[0].span == model.Span(start: 40, end: 42)
+let scanner_after_expression = parse(shell("a ?? b || c; return 'a\n'"))
+assert scanner_after_expression.diagnostics.len() == 1 and scanner_after_expression.diagnostics[0].code == "TS1002"
+assert scanner_after_expression.diagnostics[0].span == model.Span(start: 53, end: 55)
 let method_first = parse(shell("return { m() { with (a) {} }, async n() {} }"))
 assert method_first.diagnostics.len() == 1 and method_first.diagnostics[0].span == model.Span(start: 48, end: 52)
 for repeated in [shell("return { get x() {} }"), shell("const {a};"), shell("function* g() {}")] {

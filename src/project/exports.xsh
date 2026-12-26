@@ -1790,12 +1790,12 @@ pure exported_constants(file: model.Parsed) -> Map[model.Folded] {
     } else if let .ExportString(_) = stmt.kind {
       if stmt.annotation == "" and stmt.name != "" {
         let folded = constants.fold(.Scalar(.StringLiteral(stmt.value)), {})
-        if folded.number != null or folded.text != null { values[stmt.name] = folded }
+        if constants.valued(folded) { values[stmt.name] = folded }
       }
     } else if let .ModuleStatement(true, inner) = stmt.kind {
       if let .EnumDeclaration(name, members, _) = inner {
         for member in members {
-          if member.value.number != null or member.value.text != null { values[f"{name}.{member.key}"] = member.value }
+          if constants.valued(member.value) { values[f"{name}.{member.key}"] = member.value }
         }
       } else if let .Declaration(.Const, declarators) = inner {
         for declarator in declarators {
@@ -1803,7 +1803,7 @@ pure exported_constants(file: model.Parsed) -> Map[model.Folded] {
             if let .NamePattern(name) = declarator.target {
               if let initializer = declarator.initializer {
                 let folded = parser.literal_folded(initializer, values)
-                if folded.number != null or folded.text != null { values[name] = folded }
+                if constants.valued(folded) { values[name] = folded }
               }
             }
           }

@@ -275,6 +275,6 @@ let transcript_lines = collect {
 }
 assert transcript_lines.len() == 2766
 let digest = bytes.from_text(transcript_lines.join("\n") + "\n").sha256().hex()
-assert digest == "df3153e36880951932e579e7f1a3bd64370f259f1b308a39a7fac32b19946774"
+assert digest == "5df76c4aca1a3acb9312993b3048ef1106066781e5a04234c5eb87b9ab37fb80"
 
 print "scanner tests passed"

@@ -1222,7 +1222,8 @@ assert guarded_arrow_params.statements.is_empty() and guarded_arrow_params.diagn
 assert guarded_arrow_params.diagnostics[0].category == .Unsupported
 let guarded_method_semicolon = parse("var v = { foo(); }\nexport {};\n")
 assert guarded_method_semicolon.statements.is_empty() and guarded_method_semicolon.diagnostics.len() == 1
-assert guarded_method_semicolon.diagnostics[0].category == .Unsupported
+assert guarded_method_semicolon.diagnostics[0].code == "TS1005" and guarded_method_semicolon.diagnostics[0].message == "'{' expected."
+assert guarded_method_semicolon.diagnostics[0].span == model.Span(start: 15, end: 16)
 let guarded_decorated_abstract = parse("export default abstract @dec class C15 {}\nexport {};\n")
 assert guarded_decorated_abstract.statements.is_empty() and guarded_decorated_abstract.diagnostics.len() == 1
 assert guarded_decorated_abstract.diagnostics[0].category == .Unsupported
@@ -1404,7 +1405,7 @@ assert guarded_reserved_this.statements.is_empty() and guarded_reserved_this.dia
 assert guarded_reserved_this.diagnostics[0].category == .Unsupported
 let guarded_for_in = parse("for (var in X) {}\nexport {};\n")
 assert guarded_for_in.statements.is_empty() and guarded_for_in.diagnostics.len() == 1
-assert guarded_for_in.diagnostics[0].category == .Unsupported
+assert guarded_for_in.diagnostics[0].code == "TS1123"
 let guarded_private_enum = parse("enum E { #x }\nexport {};\n")
 assert guarded_private_enum.statements.is_empty() and guarded_private_enum.diagnostics.len() == 1
 assert guarded_private_enum.diagnostics[0].category == .Unsupported

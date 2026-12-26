@@ -440,8 +440,6 @@ for source in [
   "(eval) = 1;\nexport {};\n",
   "class A { get *x() { } }\nexport {};\n",
   "a++`x`;\nexport {};\n",
-  "import(...a);\nexport {};\n",
-  "import();\nexport {};\n",
   "0b11n;\nexport {};\n",
   "0o17n;\nexport {};\n",
   "class B { } class A extends B { constructor(private x: number) { if (a) { super(); } } }\nexport {};\n",
@@ -453,11 +451,7 @@ for source in [
   "[a = { b = 1 }] = o;\nexport {};\n",
   "({ m() { } } = o);\nexport {};\n",
   "[eval] = o;\nexport {};\n",
-  "enum E { A = 1.5 }\nexport {};\n",
-  "enum E { A = 1 / 2 }\nexport {};\n",
   "let { [a, b]: x } = o;\nexport {};\n",
-  "enum E { A = 9007199254740993 }\nexport {};\n",
-  "enum E { A = 1e3, B = 0x10 }\nexport {};\n",
   "export { a as \"default\" };\nexport {};\n",
   "export { \"a\" as z } from \"q\";\nexport {};\n",
   "type T6 = -a;\nexport {};\n",
@@ -2037,6 +2031,71 @@ for row in [
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Dynamic import accepts any argument list and type arguments while the checker reports TS1325, TS1450 or TS1326.
+for row in [
+  Form(source: "import(\"./0\");\nimport(\"./0\", {}, {});\nimport(...a);\nexport {};\n", code: "import(\"./0\");\nimport(\"./0\", {}, {});\nimport(...a);\nexport {};"),
+  Form(source: "import<Promise<any>>(\"./0\");\nexport {};\n", code: "import(\"./0\");\nexport {};"),
+  Form(source: "import<T>\nconst a = import<string, number>\nexport {};\n", code: "import;\nconst a = import;\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+type DynamicImportCheck = {source: Str, code: Str, start: Int}
+for row in [
+  DynamicImportCheck(source: "import(...a);\nexport {};\n", code: "TS1325", start: 7),
+  DynamicImportCheck(source: "import();\nexport {};\n", code: "TS1450", start: 0),
+  DynamicImportCheck(source: "import(\"./0\", {}, {});\nexport {};\n", code: "TS1450", start: 0),
+  DynamicImportCheck(source: "import<Promise<any>>(\"./0\");\nexport {};\n", code: "TS1326", start: 0),
+  DynamicImportCheck(source: "import<T>\nconst a = import<string, number>\nexport {};\n", code: "TS1326", start: 0),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
+}
+
+## Enum members fold decimal, non-finite and out-of-range numbers as JavaScript doubles.
+for row in [
+  Form(source: "enum E { A = 1.5 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 1.5] = \"A\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = 1 / 2 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 0.5] = \"A\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = 9007199254740993 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 9007199254740992] = \"A\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = 1e3, B = 0x10 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 1000] = \"A\"; E[E[\"B\"] = 16] = \"B\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = 0 / 0, B }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = NaN] = \"A\"; E[E[\"B\"] = NaN] = \"B\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { A = 1e999, B = -1e999 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = Infinity] = \"A\"; E[E[\"B\"] = -Infinity] = \"B\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "const enum F { Y = 0.5, Z = 2., N = -1.5 }\nlet y = F.Y.toString();\nlet z = F.Z.toString();\nlet n = F.N.toString();\nexport {};\n", code: "let y = 0.5.toString();\nlet z = 2..toString();\nlet n = (-1.5).toString();\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Quoted module names, mixed nullish operators, empty loop heads, ambient forms, bodiless object methods and generic-arrow calls print tsc's shape with their grammar errors.
+for row in [
+  Form(source: "a ?? b || c;\nexport {};\n", code: "a ?? b || c;\nexport {};"),
+  Form(source: "declare var [a, b];\n", code: "\"use strict\";"),
+  Form(source: "declare const a: number;\nfunction foo<T>(_x: T) {}\nconst b = foo<<T>(x: T) => number>(() => 1);\n", code: "\"use strict\";\nfunction foo(_x) { }\nconst b = foo(() => 1);"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+type RecoveryForm = {source: Str, code: Str, error: Str, start: Int}
+for row in [
+  RecoveryForm(source: "module \"Foo\" {\n}\n", code: "\"use strict\";", error: "TS1035", start: 7),
+  RecoveryForm(source: "for (var in X) {}\nexport {};\n", code: "for (var  in X) { }\nexport {};", error: "TS1123", start: 8),
+  RecoveryForm(source: "for (new foo() in b) {}\nexport {};\n", code: "for (new foo() in b) { }\nexport {};", error: "TS2406", start: 5),
+  RecoveryForm(source: "declare class C {\n  *g(): any;\n}\n", code: "\"use strict\";", error: "TS1221", start: 20),
+  RecoveryForm(source: "global {\n  interface A { x }\n}\n", code: "\"use strict\";", error: "TS2669", start: 0),
+  RecoveryForm(source: "var v = { foo(); }\n", code: "\"use strict\";\nvar v = {};", error: "TS1005", start: 15),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.error and parsed.checks[0].span.start == row.start, row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
