@@ -2321,6 +2321,36 @@ pure cjs_import_equals(stmt: model.Statement) -> Bool {
   stmt.kind is .TypeOnly(.NamedImport) and stmt.name != "" and stmt.specifier != "" and stmt.name_span == null and stmt.value == ""
 }
 
+pure cjs_iife_name(value: model.ValueExpression) -> Str? {
+  if let .Apply(callee, arguments) = value {
+    return null unless arguments.len() == 1
+    if let .ParenthesizedValue(.FunctionExpression(function)) = callee {
+      return null unless function.parameters.len() == 1
+      if let .NamePattern(parameter) = function.parameters[0].target {
+        if let .Binary(.ReadName(name), .LogicalOr, .ParenthesizedValue(.Assignment(.ReadName(target), .Assign, .ObjectLiteral([], _)))) = arguments[0] {
+          return name when name == parameter and target == name
+        }
+      }
+    }
+  }
+  null
+}
+
+pure cjs_exported_object(name: Str, exported: List[Str]) -> model.ValueExpression {
+  var assignment: model.ValueExpression = .Assignment(.ReadName(name), .Assign, .ObjectLiteral([], model.flat))
+  for target in exported {
+    assignment = .Assignment(.PropertyAccess(.ReadName("exports"), target), .Assign, assignment)
+  }
+  .Binary(.ReadName(name), .LogicalOr, .ParenthesizedValue(assignment))
+}
+
+pure cjs_binding_kind(kind: model.Kind) -> Bool {
+  kind is .ClassDeclared(_) or kind is .Implementation(_) or kind is .DefaultFunction(_) or kind is .ExportProcedure(_)
+  or kind == .Identity or kind is .Constant(_) or kind is .ExportInteger(_) or kind is .ExportString(_)
+  or kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_)
+  or kind is .ExportConstruction(_, _) or kind is .ExportMemberCall(_, _)
+}
+
 pure cjs_erased_kind(kind: model.Kind) -> Bool {
   kind is .Interface(_) or kind is .Generic(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_)
   or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientClass(_)
@@ -2361,7 +2391,40 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
   }
   let function_names = collect {
     for stmt in statements {
-      if let .ModuleStatement(_, .LocalFunction(function)) = stmt.kind { yield function.name } else if stmt.kind is .Implementation(_) { yield stmt.name }
+      if let .ModuleStatement(_, .LocalFunction(function)) = stmt.kind {
+        yield function.name
+      } else if stmt.kind is .Implementation(_) or stmt.kind is .ExportProcedure(_) {
+        yield stmt.name
+      }
+    }
+  }
+  let bound_values = collect {
+    for stmt in statements {
+      if let .ModuleStatement(_, inner) = stmt.kind { yield @cjs_declared([inner]) }
+      yield stmt.name when cjs_binding_kind(stmt.kind) and stmt.name != ""
+    }
+  }
+  let iife_names = collect {
+    for stmt in statements {
+      if let .ModuleStatement(false, .Evaluate(value)) = stmt.kind {
+        if let name = cjs_iife_name(value) { yield name }
+      }
+    }
+  }
+  var enum_exports: Map[List[Str]] = {name: [] for name in iife_names}
+  for stmt in statements {
+    if let .ModuleStatement(true, .Declaration(_, declarators)) = stmt.kind {
+      for declarator in declarators {
+        if let .NamePattern(name) = declarator.target {
+          if name in iife_names and declarator.initializer == null and name not in enum_exports[name] {
+            enum_exports[name] = [@enum_exports[name], name]
+          }
+        }
+      }
+    }
+    if stmt.kind == .LocalExport and stmt.value in iife_names {
+      let targets = enum_exports[stmt.value]
+      if stmt.name not in targets { enum_exports[stmt.value] = [@targets, stmt.name] }
     }
   }
   var chain = []
@@ -2385,6 +2448,10 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
         for declarator in declarators {
           var name = ""
           if let .NamePattern(written) = declarator.target { name = written } else { return Err(Unsupported) }
+          if name in iife_names {
+            for target in enum_exports[name] { if target not in chain { chain += [target] } }
+            continue
+          }
           return Err(Unsupported) when declarator.initializer == null
           if name not in chain { chain += [name] }
           direct += [name]
@@ -2407,10 +2474,17 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
     if kind == .LocalExport {
       let local = stmt.value
       if local in function_names {
-        hoisted += [f"exports.{stmt.name} = {local};"]
+        let line = f"exports.{stmt.name} = {local};"
+        if line not in hoisted { hoisted += [line] }
         continue
       }
+      continue when local not in bound_values and local not in iife_names and local not in ambient_names
       if stmt.name not in chain { chain += [stmt.name] }
+      continue
+    }
+    if kind is .ExportProcedure(_) {
+      let line = f"exports.{stmt.name} = {stmt.name};"
+      if line not in hoisted { hoisted += [line] }
       continue
     }
     if kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) {
@@ -2604,7 +2678,7 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
     }
     if kind == .LocalExport {
       let local = stmt.value
-      continue when local in function_names or local in ambient_names
+      continue when local in function_names or local in ambient_names or local in iife_names or local not in bound_values
       var value = local
       if let Ok(ref) = rename.get(local) { value = f"{ref.base}.{ref.member}" }
       lines += [f"exports.{stmt.name} = {value};"]
@@ -2617,18 +2691,33 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
     }
     if let .ModuleStatement(exported, inner) = kind {
       guard exported else {
-        continue when inner is .Erased(_, _) or inner is .LocalType(_, _) or inner is .LocalInterface(_, _) or inner is .OverloadSignature(_)
+        continue when inner is .Erased(_, _) or inner is .LocalType(_, _) or inner is .LocalInterface(_, _) or inner is .OverloadSignature(_) or inner is .AmbientGlobal(_) or inner is .AmbientModule(_, _)
+        if let .Evaluate(value) = inner {
+          if let name = cjs_iife_name(value) {
+            let targets = enum_exports[name]
+            if !targets.is_empty() {
+              if let .Apply(callee, _) = value {
+                guard let mapped = cjs_statement(.Evaluate(.Apply(callee, [cjs_exported_object(name, targets)])), rename) else { return Err(Unsupported) }
+                lines += [cjs_line(mapped)?]
+                continue
+              }
+            }
+          }
+        }
         guard let mapped = cjs_statement(inner, rename) else { return Err(Unsupported) }
         lines += [cjs_line(mapped)?]
         continue
       }
-      continue when inner is .Erased(_, _) or inner is .OverloadSignature(_)
+      continue when inner is .Erased(_, _) or inner is .OverloadSignature(_) or inner is .AmbientGlobal(_) or inner is .AmbientModule(_, _)
       if let .Declaration(binding, declarators) = inner {
         var assigns = []
         for declarator in declarators {
           var name = ""
           if let .NamePattern(written) = declarator.target { name = written } else { return Err(Unsupported) }
-          guard let initializer = declarator.initializer else { continue }
+          guard let initializer = declarator.initializer else {
+            if name in iife_names { lines += [f"{variable_keyword(binding)} {name};"] }
+            continue
+          }
           guard let mapped = cjs_value(initializer, rename) else { return Err(Unsupported) }
           if mapped is .FunctionExpression(_) or mapped is .ClassExpression(_, _) {
             lines += [f"{variable_keyword(binding)} {name} = " + expression_code(mapped)? + ";"]
@@ -2677,6 +2766,10 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       let bound = [parameter.name for parameter in implementation.parameters if parameter.kind != .ThisParameter]
       guard let body = cjs_suite(implementation.body, cjs_without(rename, bound)) else { return Err(Unsupported) }
       lines += [f"function {stmt.name}(" + parameter_code(implementation.parameters) + ") " + block_code(body)?]
+      continue
+    }
+    if let .ExportProcedure(procedure) = kind {
+      lines += [f"function {stmt.name}() " + procedure_body(procedure)]
       continue
     }
     if let .DefaultFunction(function) = kind {
