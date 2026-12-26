@@ -1640,30 +1640,31 @@ pure operator_type(state: scanner.Cursor, depth: Int, conditional = true, dotted
   parsed
 }
 
-pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = false, conditional = true, dotted = true) -> ParsedType {
+pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = false, conditional = true, dotted = true, first_checked = false) -> ParsedType {
   let operator = if intersection { "&" } else { "|" }
   let leading = state.text == operator
   var s = if leading { expect(state, operator) } else { state }
-  let types = collect {
-    while s.diagnostics.is_empty() {
-      let part = if depth < 48 and function_type_ahead(s) {
-        let parsed = function_or_constructor_type(s, depth)
-        let construct = parsed.target is .ConstructorType(_, _, _, _)
-        let code = if construct { if intersection { "TS1388" } else { "TS1386" } } else { if intersection { "TS1387" } else { "TS1385" } }
-        let message = if construct { if intersection { "Constructor type notation must be parenthesized when used in an intersection type." } else { "Constructor type notation must be parenthesized when used in a union type." } } else { if intersection { "Function type notation must be parenthesized when used in an intersection type." } else { "Function type notation must be parenthesized when used in a union type." } }
-        ParsedType(postpone(parsed.cursor, s.previous_end, parsed.cursor.previous_end, code, message), parsed.target)
-      } else if intersection {
-        operator_type(s, depth, conditional:, dotted:)
-      } else {
-        union_or_intersection(s, depth, intersection: true, conditional:, dotted:)
-      }
-      s = part.cursor
-      yield part.target
-      break when s.text != operator
-      # Leave && and || to the expression enclosing an assertion.
-      break when s.source.text.byte_at(s.end) == operator.byte_at(0)
-      s = expect(s, operator)
+  var checked = first_checked and !leading
+  var types: List[model.SignatureType] = []
+  while s.diagnostics.is_empty() {
+    let part = if !checked and depth < 48 and function_type_ahead(s) {
+      let parsed = function_or_constructor_type(s, depth)
+      let construct = parsed.target is .ConstructorType(_, _, _, _)
+      let code = if construct { if intersection { "TS1388" } else { "TS1386" } } else { if intersection { "TS1387" } else { "TS1385" } }
+      let message = if construct { if intersection { "Constructor type notation must be parenthesized when used in an intersection type." } else { "Constructor type notation must be parenthesized when used in a union type." } } else { if intersection { "Function type notation must be parenthesized when used in an intersection type." } else { "Function type notation must be parenthesized when used in a union type." } }
+      ParsedType(postpone(parsed.cursor, s.previous_end, parsed.cursor.previous_end, code, message), parsed.target)
+    } else if intersection {
+      operator_type(s, depth, conditional:, dotted:)
+    } else {
+      union_or_intersection(s, depth, intersection: true, conditional:, dotted:, first_checked: true)
     }
+    checked = false
+    s = part.cursor
+    types += [part.target]
+    break when s.text != operator
+    # Leave && and || to the expression enclosing an assertion.
+    break when s.source.text.byte_at(s.end) == operator.byte_at(0)
+    s = expect(s, operator)
   }
   return ParsedType(s, types[0]) when ! leading and types.len() == 1
   return ParsedType(s, .IntersectionType(types)) when intersection
@@ -1732,10 +1733,11 @@ pure function_or_constructor_type(state: scanner.Cursor, depth: Int) -> ParsedTy
 }
 
 pure signature_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true) -> ParsedType {
-  if function_type_ahead(state) and state.diagnostics.is_empty() and depth < 48 {
+  let leads_function = function_type_ahead(state)
+  if leads_function and state.diagnostics.is_empty() and depth < 48 {
     return function_or_constructor_type(state, depth)
   }
-  let check = union_or_intersection(state, depth, conditional:, dotted:)
+  let check = union_or_intersection(state, depth, conditional:, dotted:, first_checked: !leads_function or depth >= 48)
   var s = check.cursor
   return check when !conditional or s.text != "extends" or s.newline or ! s.diagnostics.is_empty()
   var checks: List[model.SignatureType] = []
