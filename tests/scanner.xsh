@@ -204,7 +204,7 @@ assert scanner.cook_template(scan("`a\r\nb\rc\\\r\nd\\\u{2028}e`"), tagged: true
 assert scanner.cook_template(scan(r"""`\x41\u03b2\u{1F600}\uD83D\u{DE00}`"""), tagged: false).value == "Aβ😀😀"
 assert scanner.cook_template(scan(r"""`\n\t\v\b\f\r\0\z\\\``"""), tagged: false).value == "\n\t\u{b}\u{8}\u{c}\r\u{0}z\\`"
 let lone = scanner.cook_template(scan("`\\ud800`"), tagged: true)
-assert lone.value == null and lone.diagnostics[0].category == .Unsupported
+assert lone.value == "\\ud800" and lone.diagnostics.is_empty()
 let bad_tail = scanner.re_scan_template_token(scanner.scan(scanner.scan(scan(r"""`a${x}β\x1z\8`"""))))
 assert scanner.cook_template(bad_tail, tagged: true) == scanner.TemplateValue(null, [])
 let bad_value = scanner.cook_template(bad_tail, tagged: false)

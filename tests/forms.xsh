@@ -2427,4 +2427,14 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A lone surrogate escape in a template stays spelled as written, as tsc prints it.
+for row in [
+  Form(source: "var x = `\\u{D800}`;\nexport {};\n", code: "var x = `\\u{D800}`;\nexport {};"),
+  Form(source: "var x = `\\u{DC00}`;\nexport {};\n", code: "var x = `\\u{DC00}`;\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

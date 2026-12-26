@@ -409,7 +409,7 @@ export pure cook_template(state: Cursor, tagged: Bool) -> TemplateValue {
           if let decoded = decode_point(parsed.point) {
             value += decoded
           } else {
-            s = problem_at(s, start, "unsupported", "Unrepresentable UTF-16 escape", category: .Unsupported)
+            value += text.byte_slice(start, s.end - start)
           }
         }
       } else if rx"^[0-9]$".matches(escape) and (escape != "0" or rx"^[0-9]$".matches(scalar(text, s.end))) {
