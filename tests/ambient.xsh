@@ -122,6 +122,8 @@ for row in [
   Rejection(source: "import data from \"./a.json\" with { 1: \"json\" };\nexport const x = data;\n", code: "TS1478", column: 36),
   Rejection(source: "import data from \"./a.json\" with { , };\nexport const x = data;\n", code: "TS1478", column: 36),
   Rejection(source: "import data from \"./a.json\" with { type: \"json\",, };\nexport const x = data;\n", code: "TS1478", column: 49),
+  Rejection(source: "import data from \"./a.json\" with {", code: "TS1005", column: 35),
+  Rejection(source: "import data from \"./a.json\" with {\n", code: "TS1005", column: 36),
   Rejection(source: "declare global { var a: number var b: string }\nexport {};\n", code: "TS1005", column: 32),
   Rejection(source: "declare global { var a number; }\nexport {};\n", code: "TS1005", column: 24),
   Rejection(source: "declare global { var a: ; }\nexport {};\n", code: "TS1110", column: 25),

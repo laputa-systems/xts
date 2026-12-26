@@ -8009,7 +8009,7 @@ pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
   var value_spans: List[model.Span] = []
   let entries = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
-      guard s.kind == .Word or s.kind == .Quoted else { s = fail_token(s, "TS1478", "Identifier or string literal expected."); break }
+      guard s.kind == .Word or s.kind == .Quoted else { s = if s.kind == .End { fail_token(s, "TS1005", "'}' expected.") } else { fail_token(s, "TS1478", "Identifier or string literal expected.") }; break }
       let key = s.text
       let key_name = unquoted_attribute(s)
       let colon = scanner.scan(s)
