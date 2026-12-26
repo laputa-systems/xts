@@ -762,6 +762,12 @@ if let .TypeAlias(unwrapped) = objects.statements[2].kind {
   let infer = model.ObjectType([.TypedProperty("value", false, .InferType("U", null))])
   assert unwrapped.target == .ConditionalType(.NamedType(["T"], []), infer, .NamedType(["U"], []), .NamedType(["never"], []))
 } else { exit 1 }
+let conditional_infer = declaration_file("type Inner<T> = T extends (infer U extends number ? 1 : 0) ? 1 : 0")
+assert conditional_infer.diagnostics.is_empty()
+if let .TypeAlias(alias) = conditional_infer.statements[0].kind {
+  let branch = model.ConditionalType(.InferType("U", null), .NamedType(["number"], []), .LiteralTypeNode(.NumberLiteral("1")), .LiteralTypeNode(.NumberLiteral("0")))
+  assert alias.target == .ConditionalType(.NamedType(["T"], []), .ParenthesizedType(branch), .LiteralTypeNode(.NumberLiteral("1")), .LiteralTypeNode(.NumberLiteral("0")))
+} else { exit 1 }
 if let .AmbientInterface(api) = objects.statements[3].kind {
   let input_type = model.ObjectType([.RequiredProperty(model.Property("path", string_ref))])
   let read = model.Signature(exported: false, type_parameters: [], parameters: [model.Parameter("input", .RequiredParameter, input_type)], result: .ThisType)
