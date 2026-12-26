@@ -267,12 +267,14 @@ for invalid in [
   "const x: number = f(1); )",
   "import { x } from \"x';",
   "const const: number = f(1);",
-  "const x: return = f(1);",
   "const\u{2060}x: number = f(1);",
 ] {
   let result = parse(invalid)
   assert ! result.diagnostics.is_empty() and result.statements == [], invalid
 }
+let keyword_type = parse("const x: return = f(1);")
+assert keyword_type.diagnostics.is_empty() and keyword_type.statements.len() == 1 and keyword_type.statements[0].name == "x"
+
 for separator in ["\u{85}", "\u{200b}"] {
   let spaced = parse("const" + separator + "x: number = f(1);")
   assert spaced.diagnostics.is_empty() and spaced.statements[0].name == "x", separator

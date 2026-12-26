@@ -2572,4 +2572,43 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A class member named with an escaped keyword keeps its written spelling and is not a keyword; a private name read alone reports TS1451.
+for row in [
+  Form(source: "class A {\n    a = 1\n    \\u{69}n\n    b = 2\n}\nexport {};\n", code: "class A { a = 1; \\u{69}n; b = 2; }\nexport {};"),
+  Form(source: "class C {\n    \\u0069n() { }\n}\nexport {};\n", code: "class C { \\u0069n() { } }\nexport {};"),
+  Form(source: "class E {\n    \\u0069n = 2\n    b = 3\n}\nexport {};\n", code: "class E { \\u0069n = 2; b = 3; }\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+for row in [
+  ModifierForm(source: "class A {\n    #a;\n    b = #a\n    \\u0069n\n}\nexport {};\n", printed: "class A { #a; b = #a; \\u0069n; }\nexport {};", error: "TS1451"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## `import type from './a'` imports a default binding named `type`; `type` is a modifier only when what follows can be an import clause.
+for row in [
+  Form(source: "import type from './a';\nexport {};\n", code: "export {};"),
+  Form(source: "import type from from './a';\nfrom;\n", code: "from;\nexport {};"),
+  Form(source: "import type, { Y } from './a';\nY;\n", code: "import { Y } from './a.js';\nY;"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A keyword written where a type name belongs is recovered as a type name and its annotation is erased.
+for row in [
+  Form(source: "class Foo {\n    public banana (x: break) { }\n}\nexport {};\n", code: "class Foo { banana(x) { } }\nexport {};"),
+  Form(source: "const x: return = f(1);\nexport {};\n", code: "const x = f(1);\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

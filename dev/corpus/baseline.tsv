@@ -13126,6 +13126,7 @@ pass	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClause
 pass	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause5.ts#parserErrorRecovery_ExtendsOrImplementsClause5.ts
 pass	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause6.ts#parserErrorRecovery_ExtendsOrImplementsClause6.ts
 pass	emit	conformance/parser/ecmascript5/ErrorRecovery/IncompleteMemberVariables/parserErrorRecovery_IncompleteMemberVariable1.ts#parserErrorRecovery_IncompleteMemberVariable1.ts
+pass	emit	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList6.ts#parserErrorRecovery_ParameterList6.ts
 pass	emit	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserErrorRecovery_VariableList1.ts#parserErrorRecovery_VariableList1.ts
 pass	emit	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserVariableStatement1.ts#parserVariableStatement1.ts
 pass	emit	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserVariableStatement2.ts#parserVariableStatement2.ts
@@ -13674,6 +13675,8 @@ pass	emit	conformance/scanner/ecmascript5/scannerS7.2_A1.5_T2.ts#scannerS7.2_A1.
 pass	emit	conformance/scanner/ecmascript5/scannerS7.3_A1.1_T2.ts#scannerS7.3_A1.1_T2.ts
 pass	emit	conformance/scanner/ecmascript5/scannerS7.6_A4.2_T1.ts#scannerS7.6_A4.2_T1.ts
 pass	emit	conformance/scanner/ecmascript5/scannerStringLiteralWithContainingNullCharacter1.ts#scannerStringLiteralWithContainingNullCharacter1.ts
+pass	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#a.ts
+pass	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
 pass	emit	conformance/scanner/ecmascript5/scannertest1.ts#scannertest1.ts
 pass	emit	conformance/simpleTest.ts#simpleTest.ts
 pass	emit	conformance/statements/VariableStatements/everyTypeWithAnnotationAndInitializer.ts#everyTypeWithAnnotationAndInitializer.ts
@@ -16174,6 +16177,7 @@ pass	grammar	conformance/salsa/constructorNameInAccessor.ts#constructorNameInAcc
 pass	grammar	conformance/salsa/constructorNameInGenerator.ts#constructorNameInGenerator.ts
 pass	grammar	conformance/salsa/moduleExportAlias.ts#a.ts
 pass	grammar	conformance/scanner/ecmascript5/scanner10.1.1-8gs.ts#scanner10.1.1-8gs.ts
+pass	grammar	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
 pass	grammar	conformance/statements/VariableStatements/usingDeclarations/awaitUsingDeclarations.10.ts#awaitUsingDeclarations.10.ts
 pass	grammar	conformance/statements/VariableStatements/usingDeclarations/awaitUsingDeclarations.11.ts#awaitUsingDeclarations.11.ts
 pass	grammar	conformance/statements/VariableStatements/usingDeclarations/awaitUsingDeclarations.16.ts#awaitUsingDeclarations.16.ts
@@ -16942,6 +16946,7 @@ pass	syntax	conformance/classes/classDeclarations/classHeritageSpecification/cla
 pass	syntax	conformance/classes/classDeclarations/classWithPredefinedTypesAsNames2.ts#classWithPredefinedTypesAsNames2.ts
 pass	syntax	conformance/classes/classStaticBlock/classStaticBlock26.ts#classStaticBlock26.ts
 pass	syntax	conformance/classes/classStaticBlock/classStaticBlock6.ts#classStaticBlock6.ts
+pass	syntax	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperCallsInNonConstructorMembers.ts#derivedClassSuperCallsInNonConstructorMembers.ts
 pass	syntax	conformance/classes/indexMemberDeclarations/privateIndexer2.ts#privateIndexer2.ts
 pass	syntax	conformance/classes/members/accessibility/privateInstanceMemberAccessibility.ts#privateInstanceMemberAccessibility.ts
 pass	syntax	conformance/classes/members/privateNames/privateNameHashCharName.ts#privateNameHashCharName.ts
@@ -17492,9 +17497,6 @@ unsupported	emit	conformance/node/nodeModulesResolveJsonModule.ts#index.cts
 unsupported	emit	conformance/node/nodeModulesTypesVersionPackageExports.ts#index.cts
 unsupported	emit	conformance/node/nodePackageSelfName.ts#index.cts
 unsupported	emit	conformance/node/nodePackageSelfNameScoped.ts#index.cts
-unsupported	emit	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList6.ts#parserErrorRecovery_ParameterList6.ts
-unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#a.ts
-unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
 unsupported	emit	conformance/types/members/objectTypeWithStringNamedPropertyOfIllegalCharacters.ts#objectTypeWithStringNamedPropertyOfIllegalCharacters.ts
 unsupported	emit	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	grammar	compiler/erasableSyntaxOnly.ts#commonjs.cts
@@ -17515,7 +17517,6 @@ unsupported	grammar	conformance/node/nodeModulesImportAttributesModeDeclarationE
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmit1.ts#index.ts
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmit2.ts#index.ts
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmitErrors1.ts#index.ts
-unsupported	grammar	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
 unsupported	grammar	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	jsx	compiler/conflictMarkerTrivia3.tsx#conflictMarkerTrivia3.tsx
 unsupported	jsx	compiler/parseUnaryExpressionNoTypeAssertionInJsx4.ts#index.tsx
@@ -17547,7 +17548,6 @@ unsupported	syntax	conformance/ambient/ambientModuleDeclarationWithReservedIdent
 unsupported	syntax	conformance/async/es2017/asyncArrowFunction/asyncArrowFunction9_es2017.ts#asyncArrowFunction9_es2017.ts
 unsupported	syntax	conformance/async/es5/asyncArrowFunction/asyncArrowFunction9_es5.ts#asyncArrowFunction9_es5.ts
 unsupported	syntax	conformance/async/es6/asyncArrowFunction/asyncArrowFunction9_es6.ts#asyncArrowFunction9_es6.ts
-unsupported	syntax	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperCallsInNonConstructorMembers.ts#derivedClassSuperCallsInNonConstructorMembers.ts
 unsupported	syntax	conformance/classes/members/privateNames/privateNameInInExpressionTransform.ts#privateNameInInExpressionTransform.ts
 unsupported	syntax	conformance/classes/propertyMemberDeclarations/canFollowGetSetKeyword.ts#canFollowGetSetKeyword.ts
 unsupported	syntax	conformance/decorators/class/method/parameter/decoratorOnClassMethodThisParameter.ts#decoratorOnClassMethodThisParameter.ts

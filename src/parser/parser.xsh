@@ -1510,7 +1510,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
     return ParsedType(scanner.scan(escaped_keyword(state)), .NamedType([state.text], []))
   }
   var path = [state.text]
-  var s = if state.text == "await" { module_export_name(state) } else { name_token(state) }
+  var s = if state.text == "await" { module_export_name(state) } else if state.kind == .Word and state.text in reserved_words { scanner.scan(state) } else { name_token(state) }
   while s.text == "." and s.diagnostics.is_empty() {
     s = expect(s, ".")
     if s.kind != .Word { s = fail_token(s, "TS1003", "Identifier expected.") }
@@ -1965,6 +1965,15 @@ pure import_phase(state: scanner.Cursor) -> Bool {
   return false unless state.text in ["source", "defer"]
   let next = scanner.scan(state)
   if next.text == "from" { scanner.scan(next).kind != .Quoted } else { next.text not in [",", "="] }
+}
+
+pure import_type_modifier(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.text == "type"
+  let next = scanner.scan(state)
+  let following = scanner.scan(next)
+  let modifier = next.text != "from" or (next.kind == .Word and following.text in ["from", "="])
+  let produces = next.kind == .Word or next.text in ["*", "{"]
+  modifier and produces
 }
 
 pure type_modifier(state: scanner.Cursor) -> Bool {
@@ -5023,7 +5032,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .PrivateName("#" + name.text)
     let outside = name.class_depth == 0 and name.diagnostics.is_empty() and scanner.scan(name).text == "in"
     s = if outside { scanner.scan(postpone(name, name.start - 1, name.end, "TS18016", "Private identifiers are not allowed outside class bodies.")) } else { private_use(name) }
-    if s.text != "in" or minimum >= precedence(.InOperator) {
+    if s.text != "in" or !exact_word(s) or minimum >= precedence(.InOperator) {
       if name.class_depth > 0 and name.diagnostics.is_empty() and s.diagnostics.is_empty() {
         s = postpone(s, name.start - 1, name.end, "TS1451", "Private identifiers are only allowed in class bodies and may only be used as part of a class member declaration, property access, or on the left-hand-side of an 'in' expression")
       } else {
@@ -7468,9 +7477,11 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         private_names += [PrivateMember(name: written, static: is_static, role:, span: model.Span(start: hash.start, end: named.end))]
         at.end = named.end
       } else if s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] {
-        written = s.text
-        element_name = .WrittenName(s.text)
+        let escaped_word = s.kind == .Word and s.end - s.start != s.text.byte_len()
+        written = if escaped_word { s.source.text.byte_slice(s.start, s.end - s.start) } else { s.text }
+        element_name = .WrittenName(written)
         s = scanner.scan(s)
+        if escaped_word { s.escaped_keywords = false }
       } else if s.text == "@" or !decorators.is_empty() {
         s = if s.text == "}" { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { reject(s, false) }
         break
@@ -7703,6 +7714,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() {
           if initial != null {
             s = fail_token(s, "TS1005", "';' expected.")
+          } else if typed and s.text == "(" {
+            s = fail_token(s, "TS1441", "Cannot start a function call in a type annotation.")
           } else if typed {
             s = fail_token(s, "TS1442", "Expected '=' for property initializer.")
           } else if at.kind == .Word and at.start == member_start and at.text in class_member_keywords {
@@ -10020,8 +10033,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           }
         }
         let type_mark = s
-        let after_type = scanner.scan(s)
-        let erased = phase == "" and s.text == "type" and (exporting or after_type.text != "from" or scanner.scan(after_type).text in ["from", "="])
+        let erased = phase == "" and s.text == "type" and (exporting or import_type_modifier(s))
         var default_binding = false
         if erased { s = expect(s, "type") }
         if !exporting and !erased and s.kind == .Word and s.text in import_reserved_words {

@@ -2,7 +2,7 @@ use src.core.model
 use src.emit.printer
 use src.parser.parser
 
-const syntax_codes = ["TS1005", "TS1068", "TS1097", "TS1434", "TS1442", "TS1034"]
+const syntax_codes = ["TS1005", "TS1068", "TS1097", "TS1434", "TS1441", "TS1442", "TS1034"]
 
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "classes.ts", text:))
@@ -135,6 +135,7 @@ for row in [
   Rejection(source: "class A { x: number = 1, y = 2 }", code: "TS1005", column: 24),
   Rejection(source: "class A { x: number y: number }", code: "TS1442", column: 21),
   Rejection(source: "class A { x: number )", code: "TS1442", column: 21),
+  Rejection(source: "class A { x: super(); }", code: "TS1441", column: 19),
   Rejection(source: "class A extends a ? B : C {}", code: "TS1005", column: 19),
   Rejection(source: "class void {}", code: "TS1005", column: 7),
   Rejection(source: "class function {}", code: "TS1005", column: 7),
