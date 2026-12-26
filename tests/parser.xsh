@@ -1980,6 +1980,74 @@ let parameter_question = parse("function f(?) {}\n")
 assert parameter_question.diagnostics[0].code == "TS1003" and parameter_question.diagnostics[0].span == model.Span(start: 11, end: 12)
 let arrow_trailing_comma = parse("let g = (,) => 1;\n")
 assert arrow_trailing_comma.diagnostics[0].category == .Unsupported
+let instantiation_trailing_dot = parse("f<number,string>.\n")
+assert instantiation_trailing_dot.statements.is_empty() and instantiation_trailing_dot.diagnostics.len() == 1
+assert instantiation_trailing_dot.diagnostics[0].code == "TS1477" and instantiation_trailing_dot.diagnostics[0].message == "An instantiation expression cannot be followed by a property access."
+assert instantiation_trailing_dot.diagnostics[0].span == model.Span(start: 1, end: 16)
+let instantiation_property = parse("f<number>.g;\n")
+assert instantiation_property.diagnostics[0].code == "TS1477" and instantiation_property.diagnostics[0].span == model.Span(start: 1, end: 9)
+let instantiation_property_chain = parse("f<number>.g<number>;\n")
+assert instantiation_property_chain.diagnostics[0].code == "TS1477" and instantiation_property_chain.diagnostics[0].span == model.Span(start: 1, end: 9)
+let instantiation_optional_property = parse("f<number>?.g;\n")
+assert instantiation_optional_property.diagnostics[0].code == "TS1477" and instantiation_optional_property.diagnostics[0].span == model.Span(start: 1, end: 9)
+let instantiation_new_property = parse("new f<number>.g;\n")
+assert instantiation_new_property.diagnostics[0].code == "TS1477" and instantiation_new_property.diagnostics[0].span == model.Span(start: 5, end: 13)
+let instantiation_newline_property = parse("f<number>\n.g;\n")
+assert instantiation_newline_property.diagnostics[0].code == "TS1477" and instantiation_newline_property.diagnostics[0].span == model.Span(start: 1, end: 9)
+let instantiation_later_error = parse("f<number>.g;\nf<number><number>;\n")
+assert instantiation_later_error.diagnostics[0].code == "TS1477" and instantiation_later_error.diagnostics[0].span == model.Span(start: 1, end: 9)
+let earlier_error_before_instantiation = parse("x = ; f<number>.g;\n")
+assert earlier_error_before_instantiation.diagnostics[0].code == "TS1109" and earlier_error_before_instantiation.diagnostics[0].span == model.Span(start: 4, end: 5)
+let instantiation_call = parse("f<number>();\n")
+assert instantiation_call.diagnostics.is_empty() and instantiation_call.statements.len() == 1
+let instantiation_value = parse("f<number>;\n")
+assert instantiation_value.diagnostics.is_empty() and instantiation_value.statements.len() == 1
+let instantiation_template = parse("f<number>`x`;\n")
+assert instantiation_template.diagnostics.is_empty() and instantiation_template.statements.len() == 1
+let instantiation_element = parse("f<number>[0];\n")
+assert instantiation_element.diagnostics.is_empty() and instantiation_element.statements.len() == 1
+let instantiation_parenthesized = parse("(f<number>).g;\n")
+assert instantiation_parenthesized.diagnostics.is_empty() and instantiation_parenthesized.statements.len() == 1
+let empty_let_for_in = parse("for (let in) {}\n")
+assert empty_let_for_in.statements.is_empty() and empty_let_for_in.diagnostics.len() == 1
+assert empty_let_for_in.diagnostics[0].code == "TS1109" and empty_let_for_in.diagnostics[0].message == "Expression expected."
+assert empty_let_for_in.diagnostics[0].span == model.Span(start: 11, end: 12)
+let empty_const_for_in = parse("for (const in) {}\n")
+assert empty_const_for_in.diagnostics[0].code == "TS1109" and empty_const_for_in.diagnostics[0].span == model.Span(start: 13, end: 14)
+let empty_var_for_in = parse("for (var in) {}\n")
+assert empty_var_for_in.diagnostics[0].code == "TS1109" and empty_var_for_in.diagnostics[0].span == model.Span(start: 11, end: 12)
+let empty_let_for_in_newline = parse("for (let in\n) {}\n")
+assert empty_let_for_in_newline.diagnostics[0].code == "TS1109" and empty_let_for_in_newline.diagnostics[0].span == model.Span(start: 12, end: 13)
+let nonempty_let_for_in = parse("for (let in x) {}\n")
+assert nonempty_let_for_in.diagnostics[0].code == "TS1123" and nonempty_let_for_in.diagnostics[0].span == model.Span(start: 8, end: 8)
+let valid_for_in = parse("for (const x in y) {}\n")
+assert valid_for_in.diagnostics.is_empty() and valid_for_in.statements.len() == 1
+let valid_for_of = parse("for (let x of y) {}\n")
+assert valid_for_of.diagnostics.is_empty() and valid_for_of.statements.len() == 1
+let valid_for_loop = parse("for (let i = 0; i < 2; i++) {}\n")
+assert valid_for_loop.diagnostics.is_empty() and valid_for_loop.statements.len() == 1
+let for_of_empty = parse("for (let of) {}\n")
+assert for_of_empty.diagnostics[0].code == "TS1005" and for_of_empty.diagnostics[0].message == "';' expected."
+let import_number = parse("import 10;\n")
+assert import_number.statements.is_empty() and import_number.diagnostics.len() == 1
+assert import_number.diagnostics[0].code == "TS1128" and import_number.diagnostics[0].message == "Declaration or statement expected."
+assert import_number.diagnostics[0].span == model.Span(start: 0, end: 6)
+let import_number_default = parse("import 1 from \"x\";\n")
+assert import_number_default.diagnostics[0].code == "TS1128" and import_number_default.diagnostics[0].span == model.Span(start: 0, end: 6)
+let import_hex = parse("import 0x10;\n")
+assert import_hex.diagnostics[0].code == "TS1128" and import_hex.diagnostics[0].span == model.Span(start: 0, end: 6)
+let import_float = parse("import 1.5;\n")
+assert import_float.diagnostics[0].code == "TS1128" and import_float.diagnostics[0].span == model.Span(start: 0, end: 6)
+let import_named_from = parse("import { a } from \"x\";\n")
+assert import_named_from.diagnostics.is_empty() and import_named_from.statements.len() == 1
+let import_star_from = parse("import * as a from \"x\";\n")
+assert import_star_from.diagnostics.is_empty() and import_star_from.statements.len() == 1
+let import_type_only = parse("import type { A } from \"x\";\n")
+assert import_type_only.diagnostics.is_empty() and import_type_only.statements.len() == 1
+let import_require_name = parse("import require from \"x\";\n")
+assert import_require_name.diagnostics.is_empty() and import_require_name.statements.len() == 1
+let import_after_default_number = parse("import a, 10;\n")
+assert import_after_default_number.diagnostics[0].code == "TS1005" and import_after_default_number.diagnostics[0].message == "'{' expected."
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

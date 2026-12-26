@@ -26,7 +26,6 @@ incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty6.ts#decoratorOnClassProperty6.ts
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty7.ts#decoratorOnClassProperty7.ts
 incorrect	grammar	conformance/es6/decorators/class/property/decoratorOnClassProperty1.es6.ts#decoratorOnClassProperty1.es6.ts
-incorrect	syntax	compiler/genericCallWithoutArgs.ts#genericCallWithoutArgs.ts
 incorrect	syntax	compiler/invalidReferenceSyntax1.ts#invalidReferenceSyntax1.ts
 incorrect	syntax	conformance/es6/functionDeclarations/FunctionDeclaration10_es6.ts#FunctionDeclaration10_es6.ts
 incorrect	syntax	conformance/es6/templates/taggedTemplatesWithTypeArguments2.ts#taggedTemplatesWithTypeArguments2.ts
@@ -16809,6 +16808,7 @@ pass	syntax	compiler/es5-oldStyleOctalLiteralInEnums.ts#es5-oldStyleOctalLiteral
 pass	syntax	compiler/es6ClassTest9.ts#es6ClassTest9.ts
 pass	syntax	compiler/es6ImportNamedImportIdentifiersParsing.ts#es6ImportNamedImportIdentifiersParsing.ts
 pass	syntax	compiler/es6ImportNamedImportParsingError.ts#es6ImportNamedImportParsingError_1.ts
+pass	syntax	compiler/es6ImportParseErrors.ts#es6ImportParseErrors.ts
 pass	syntax	compiler/exponentiationWithErasedUnaryExpression.ts#invalid.ts
 pass	syntax	compiler/exportInFunction.ts#exportInFunction.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#base.d.ts
@@ -16823,6 +16823,7 @@ pass	syntax	compiler/fatarrowfunctionsOptionalArgsErrors3.ts#fatarrowfunctionsOp
 pass	syntax	compiler/for.ts#for.ts
 pass	syntax	compiler/functionTypesLackingReturnTypes.ts#functionTypesLackingReturnTypes.ts
 pass	syntax	compiler/functionsMissingReturnStatementsAndExpressions.ts#functionsMissingReturnStatementsAndExpressions.ts
+pass	syntax	compiler/genericCallWithoutArgs.ts#genericCallWithoutArgs.ts
 pass	syntax	compiler/identifierStartAfterNumericLiteral.ts#identifierStartAfterNumericLiteral.ts
 pass	syntax	compiler/importAssertionsDeprecated.ts#a.ts
 pass	syntax	compiler/importAssertionsDeprecated.ts#b.ts
@@ -16879,6 +16880,7 @@ pass	syntax	compiler/optionalChainWithInstantiationExpression1.ts#optionalChainW
 pass	syntax	compiler/optionalPropertiesSyntax.ts#optionalPropertiesSyntax.ts
 pass	syntax	compiler/overloadConsecutiveness.ts#overloadConsecutiveness.ts
 pass	syntax	compiler/overloadingStaticFunctionsInFunctions.ts#overloadingStaticFunctionsInFunctions.ts
+pass	syntax	compiler/panicForInEmptyDeclarationList.ts#panicForInEmptyDeclarationList.ts
 pass	syntax	compiler/parametersSyntaxErrorNoCrash1.ts#parametersSyntaxErrorNoCrash1.ts
 pass	syntax	compiler/parametersSyntaxErrorNoCrash2.ts#parametersSyntaxErrorNoCrash2.ts
 pass	syntax	compiler/parametersSyntaxErrorNoCrash3.ts#parametersSyntaxErrorNoCrash3.ts
@@ -17459,6 +17461,7 @@ pass	syntax	conformance/types/specifyingTypes/predefinedTypes/objectTypesWithPre
 pass	syntax	conformance/types/specifyingTypes/typeQueries/invalidTypeOfTarget.ts#invalidTypeOfTarget.ts
 pass	syntax	conformance/types/spread/objectSpreadNegativeParse.ts#objectSpreadNegativeParse.ts
 pass	syntax	conformance/types/typeAliases/reservedNamesInAliases.ts#reservedNamesInAliases.ts
+pass	syntax	conformance/types/typeParameters/typeArgumentLists/instantiationExpressionErrors.ts#instantiationExpressionErrors.ts
 pass	syntax	conformance/types/typeParameters/typeParameterLists/varianceAnnotationsWithCircularlyReferencesError.ts#varianceAnnotationsWithCircularlyReferencesError.ts
 reference-failure	emit	compiler/requireOfJsonFileWithComputedPropertyName.ts#file1.ts
 reference-failure	emit	compiler/requireOfJsonFileWithErrors.ts#file1.ts
@@ -17559,13 +17562,10 @@ unsupported	syntax	compiler/TransportStream.ts#TransportStream.ts
 unsupported	syntax	compiler/bigintPropertyName.ts#g.ts
 unsupported	syntax	compiler/conflictMarkerTrivia4.ts#conflictMarkerTrivia4.ts
 unsupported	syntax	compiler/destructuringControlFlowNoCrash.ts#destructuringControlFlowNoCrash.ts
-unsupported	syntax	compiler/es6ImportParseErrors.ts#es6ImportParseErrors.ts
 unsupported	syntax	compiler/expressionWithJSDocTypeArguments.ts#expressionWithJSDocTypeArguments.ts
 unsupported	syntax	compiler/extension.ts#extension.ts
 unsupported	syntax	compiler/nestedUnaryExpressionHang.ts#nestedUnaryExpressionHang.ts
-unsupported	syntax	compiler/panicForInEmptyDeclarationList.ts#panicForInEmptyDeclarationList.ts
 unsupported	syntax	compiler/parseUnmatchedTypeAssertion.ts#parseUnmatchedTypeAssertion.ts
 unsupported	syntax	compiler/reservedWords2.ts#reservedWords2.ts
 unsupported	syntax	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList5.ts#parserErrorRecovery_ParameterList5.ts
 unsupported	syntax	conformance/types/thisType/thisTypeInFunctionsNegative.ts#thisTypeInFunctionsNegative.ts
-unsupported	syntax	conformance/types/typeParameters/typeArgumentLists/instantiationExpressionErrors.ts#instantiationExpressionErrors.ts

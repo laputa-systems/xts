@@ -6626,6 +6626,9 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
       let each = if awaiting { model.AwaitValues } else if first.text == "of" { model.IterateValues } else { model.IterateKeys }
       return Block(body.cursor, [.ForEach(each, .Declared(binding, []), source.value, suite(body))])
     }
+    if first.text == "in" and second.text == ")" and second.diagnostics.is_empty() {
+      return Block(fail_span(second, second.start, second.end, "TS1109", "Expression expected."), [])
+    }
   }
   let kind = head_kind(s, declares)
   if awaiting and kind not in ["of", "in"] {
@@ -10665,7 +10668,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       } else if exporting or s.text == "import" {
         kind = .Reexport
         if ! exporting {
+          let keyword = s
           s = expect(s, "import")
+          if s.kind in [scanner.Integer, scanner.Numeric] { s = fail_span(s, keyword.start, keyword.end, "TS1128", "Declaration or statement expected.") }
         }
 
         if !exporting and import_phase(s) {
@@ -11037,6 +11042,14 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     }
     earliest.code = earliest.code.split(":")[-1]
     if checking { checks = [earliest] } else { diagnostics = [earliest] }
+  }
+  if !diagnostics.is_empty() and !model.declaration_file(source.name) {
+    let released = [item for item in s.deferred if item.code == "TS1477" and item.span.start < diagnostics[0].span.start]
+    if !released.is_empty() {
+      var earliest = released[0]
+      for item in released { if item.span.start < earliest.span.start { earliest = item } }
+      diagnostics = [earliest]
+    }
   }
   if !diagnostics.is_empty() { statements = [] }
   model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks, escaped_keywords: s.escaped_keywords > 0, module_await: s.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.import_types)
