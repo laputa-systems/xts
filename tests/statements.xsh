@@ -597,4 +597,72 @@ for source in [
   assert entry_checks(source).is_empty(), source
 }
 
+## A comma expression whose left operand has no side effects reports TS2695 at the operand start.
+type CommaRow = {source: Str, count: Int, starts: List[Int]}
+for row in [
+  CommaRow("let x = 1, y = 2;\nconst r = (x, y);\nexport {};\n", 1, [29]),
+  CommaRow("let x = 1, y = 2;\nconst r = (x + 1, y);\nexport {};\n", 1, [29]),
+  CommaRow("const r = (1, 2);\nexport {};\n", 1, [11]),
+  CommaRow("let x = 1;\nconst r = (`a\${x}`, 1);\nexport {};\n", 1, [22]),
+  CommaRow("let x = 1;\nconst r = (typeof x, 1);\nexport {};\n", 1, [22]),
+  CommaRow("let x = 1;\nconst r = (!x, 1);\nexport {};\n", 1, [22]),
+  CommaRow("let x = 1;\nconst r = (-x, 1);\nexport {};\n", 1, [22]),
+  CommaRow("const r = (function () {}, 1);\nexport {};\n", 1, [11]),
+  CommaRow("const r = (class {}, 1);\nexport {};\n", 1, [11]),
+  CommaRow("const r = ([1], 2);\nexport {};\n", 1, [11]),
+  CommaRow("const r = ({ a: 1 }, 2);\nexport {};\n", 1, [11]),
+  CommaRow("let x = 1;\nconst r = (x, 1, 2);\nexport {};\n", 2, [22, 22]),
+  CommaRow("let x = 1;\nfor (x, 1; false;) {}\nexport {};\n", 1, [16]),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == row.count, row.source
+  for index in range(found.len()) {
+    assert found[index].code == "TS2695" and found[index].span.start == row.starts[index], row.source
+    assert found[index].message == "Left side of comma operator is unused and has no side effects.", row.source
+  }
+}
+for source in [
+  "function f() { return 1; }\nconst r = (f(), 1);\nexport {};\n",
+  "let x = 1, o = { a: 2 };\nconst r = (o.a, 2);\nexport {};\n",
+  "let x = 1;\nconst r = (x = 2, 1);\nexport {};\n",
+  "let x = 1;\nconst r = (void x, 1);\nexport {};\n",
+  "let x = 1;\nconst r = (x as number, 1);\nexport {};\n",
+  "let x = 1;\nconst r = (x++, 1);\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## Redeclaring a block-scoped binding reports TS2451 and duplicate classes report TS2300 on each declaration.
+type DuplicateRow = {source: Str, code: Str, starts: List[Int]}
+for row in [
+  DuplicateRow(source: "const x = 1;\nconst x = 2;\nexport {};\n", code: "TS2451", starts: [6, 19]),
+  DuplicateRow(source: "let x = 1;\nlet x = 2;\nexport {};\n", code: "TS2451", starts: [4, 15]),
+  DuplicateRow(source: "declare const d: number;\ndeclare const d: number;\nexport {};\n", code: "TS2451", starts: [14, 39]),
+  DuplicateRow(source: "export const e = 1;\nexport const e = 2;\nexport {};\n", code: "TS2451", starts: [13, 33]),
+  DuplicateRow(source: "class A {}\nclass A {}\nexport {};\n", code: "TS2300", starts: [6, 17]),
+  DuplicateRow(source: "declare class A {}\ndeclare class A {}\nexport {};\n", code: "TS2300", starts: [14, 33]),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == row.starts.len(), row.source
+  for index in range(found.len()) {
+    assert found[index].code == row.code and found[index].span.start == row.starts[index], row.source
+  }
+}
+assert entry_checks("const x = 1;\nconst x = 2;\nexport {};\n")[0].message == "Cannot redeclare block-scoped variable 'x'."
+assert entry_checks("class A {}\nclass A {}\nexport {};\n")[1].message == "Duplicate identifier 'A'."
+for source in [
+  "let x = 1;\n{ const x = 2; }\nexport {};\n",
+  "{ let x = 1; }\n{ let x = 2; }\nexport {};\n",
+  "var a = 1;\nvar a = 2;\nexport {};\n",
+  "class A {}\n{ class A {} }\nexport {};\n",
+  "const x = 1;\nfunction g() { const x = 2; }\nexport {};\n",
+  "let x = 1;\nfor (let x = 0; x < 1; x++) {}\nexport {};\n",
+  "const o = 1;\nnamespace N { export const o = 2; }\nexport {};\n",
+  "class A {}\nnamespace A { export const x = 1; }\nexport {};\n",
+  "interface A { x: number }\nclass A {}\nexport {};\n",
+  "declare namespace A { const x: number; }\ndeclare namespace B { const x: number; }\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
 print "expression statements pass"

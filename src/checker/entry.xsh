@@ -67,17 +67,58 @@ const global_types = [
   "XMLHttpRequest",
 ]
 
+type EntryIndex = {
+  globals: Set[Str],
+  type_globals: Set[Str],
+  types: Map[Bool],
+  bindings: Map[List[scanner.ScopedBinding]],
+  immutables: Map[List[model.ImmutableDeclaration]],
+  decls: Map[List[model.ValueDeclSite]]
+}
+
+pure index_context(context: scanner.CursorContext) -> EntryIndex {
+  var globals: Set[Str] = set.empty()
+  for name in global_values { globals = globals.add(name) }
+  var type_globals: Set[Str] = set.empty()
+  for name in global_types { type_globals = type_globals.add(name) }
+  var bindings: Map[List[scanner.ScopedBinding]] = {}
+  for binding in context.bindings {
+    if let Ok(existing) = bindings.get(binding.name) {
+      bindings[binding.name] = existing + [binding]
+    } else {
+      bindings[binding.name] = [binding]
+    }
+  }
+  var immutables: Map[List[model.ImmutableDeclaration]] = {}
+  for declaration in context.immutable_decls {
+    if let Ok(existing) = immutables.get(declaration.name) {
+      immutables[declaration.name] = existing + [declaration]
+    } else {
+      immutables[declaration.name] = [declaration]
+    }
+  }
+  var decls: Map[List[model.ValueDeclSite]] = {}
+  for site in context.value_decls {
+    if let Ok(existing) = decls.get(site.name) {
+      decls[site.name] = existing + [site]
+    } else {
+      decls[site.name] = [site]
+    }
+  }
+  EntryIndex(globals:, type_globals:, types: context.declared_types, bindings:, immutables:, decls:)
+}
+
 pure chain_visible(declared: List[Int], site: List[Int]) -> Bool {
   return false when declared.len() > site.len()
   for index in range(declared.len()) { return false when declared[index] != site[index] }
   true
 }
 
-pure resolved_immutable(name: Str, scopes: List[Int], context: scanner.CursorContext) -> model.ImmutableDeclaration? {
+pure resolved_immutable(name: Str, scopes: List[Int], index: EntryIndex) -> model.ImmutableDeclaration? {
+  let declarations = index.immutables.get(name) ?? []
   var best = -1
   var found: model.ImmutableDeclaration? = null
-  for declaration in context.immutable_decls {
-    continue unless declaration.name == name
+  for declaration in declarations {
     continue unless chain_visible(declaration.scopes, scopes)
     if declaration.scopes.len() > best {
       best = declaration.scopes.len()
@@ -85,8 +126,8 @@ pure resolved_immutable(name: Str, scopes: List[Int], context: scanner.CursorCon
     }
   }
   guard let resolved = found else { return null }
-  for binding in context.bindings {
-    continue unless binding.name == name
+  let bindings = index.bindings.get(name) ?? []
+  for binding in bindings {
     continue unless chain_visible(binding.scopes, scopes)
     return null when binding.scopes.len() > best
   }
@@ -113,33 +154,22 @@ pure immutable_message(name: Str, kind: Str) -> Str {
   ""
 }
 
-pure visible_binding(name: Str, scopes: List[Int], context: scanner.CursorContext) -> Bool {
-  for binding in context.bindings {
-    return true when binding.name == name and chain_visible(binding.scopes, scopes)
-  }
-  false
-}
-
-pure visible_immutable(name: Str, scopes: List[Int], context: scanner.CursorContext) -> Bool {
-  for declaration in context.immutable_decls {
-    return true when declaration.name == name and chain_visible(declaration.scopes, scopes)
-  }
-  false
-}
-
-pure known_value_name(name: Str, scopes: List[Int], nested: Bool, context: scanner.CursorContext) -> Bool {
-  return true when name in global_values
+pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIndex) -> Bool {
+  return true when name in index.globals
   return true when name == "arguments" and nested
-  return true when name in context.declared_types
-  return true when visible_binding(name, scopes, context)
-  visible_immutable(name, scopes, context)
+  return true when name in index.types
+  let bindings = index.bindings.get(name) ?? []
+  for binding in bindings { return true when chain_visible(binding.scopes, scopes) }
+  let declarations = index.immutables.get(name) ?? []
+  for declaration in declarations { return true when chain_visible(declaration.scopes, scopes) }
+  false
 }
 
-pure known_type_name(name: Str, context: scanner.CursorContext) -> Bool {
-  return true when name in global_types
-  return true when name in context.declared_types
-  for binding in context.bindings { return true when binding.name == name }
-  for declaration in context.immutable_decls { return true when declaration.name == name }
+pure known_type_name(name: Str, index: EntryIndex) -> Bool {
+  return true when name in index.type_globals
+  return true when name in index.types
+  if let Ok(_) = index.bindings.get(name) { return true }
+  if let Ok(_) = index.immutables.get(name) { return true }
   false
 }
 
@@ -211,13 +241,13 @@ pure declaration_primitive(declaration: model.ImmutableDeclaration) -> Primitive
   null
 }
 
-pure expression_primitive(value: model.ValueExpression, scopes: List[Int], context: scanner.CursorContext) -> Primitive? {
+pure expression_primitive(value: model.ValueExpression, scopes: List[Int], index: EntryIndex) -> Primitive? {
   if let .ReadName(name) = value {
-    guard let declaration = resolved_immutable(name, scopes, context) else { return null }
+    guard let declaration = resolved_immutable(name, scopes, index) else { return null }
     return null when declaration.kind != "const"
     return declaration_primitive(declaration)
   }
-  if let .ParenthesizedValue(inner) = value { return expression_primitive(inner, scopes, context) }
+  if let .ParenthesizedValue(inner) = value { return expression_primitive(inner, scopes, index) }
   literal_expression(value)
 }
 
@@ -260,6 +290,51 @@ pure comparison_message(left: Primitive, right: Primitive) -> Str {
   f"This comparison appears to be unintentional because the types '{a}' and '{b}' have no overlap."
 }
 
+pure same_scopes(left: List[Int], right: List[Int]) -> Bool {
+  return false when left.len() != right.len()
+  for index in range(left.len()) { return false when left[index] != right[index] }
+  true
+}
+
+pure pure_expression(value: model.ValueExpression) -> Bool {
+  if let .ReadName(name) = value { return name != "this" and name != "super" }
+  if let .Scalar(_) = value { return true }
+  if let .RegularExpression(_) = value { return true }
+  if let .ParenthesizedValue(inner) = value { return pure_expression(inner) }
+  if let .NonNull(inner) = value { return pure_expression(inner) }
+  if let .Negate(_) = value { return true }
+  if let .TypeOfValue(_) = value { return true }
+  if let .Unary(operator, _) = value { return operator != .VoidOperator }
+  if let .TemplateValue(_, _) = value { return true }
+  if let .Binary(left, _, right) = value { return pure_expression(left) and pure_expression(right) }
+  if let .Sequence(left, right) = value { return pure_expression(left) and pure_expression(right) }
+  if let .Ternary(test, yes, no) = value { return pure_expression(test) and pure_expression(yes) and pure_expression(no) }
+  if let .ArrayLiteral(_, _) = value { return true }
+  if let .ObjectLiteral(_, _) = value { return true }
+  if let .ClassExpression(_, _) = value { return true }
+  if let .FunctionExpression(_) = value { return true }
+  false
+}
+
+pure duplicate_code(site: model.ValueDeclSite, sites: List[model.ValueDeclSite]) -> Str {
+  var total = 0
+  var classes = 0
+  for other in sites {
+    continue unless other.name == site.name and other.kind in ["let", "const", "class"]
+    continue unless same_scopes(other.scopes, site.scopes)
+    total += 1
+    if other.kind == "class" { classes += 1 }
+  }
+  return "" when total < 2
+  return "TS2300" when classes == total
+  "TS2451"
+}
+
+pure duplicate_message(code: Str, name: Str) -> Str {
+  return f"Duplicate identifier '{name}'." when code == "TS2300"
+  f"Cannot redeclare block-scoped variable '{name}'."
+}
+
 pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
   var sorted: List[model.Diagnostic] = []
   for item in items {
@@ -279,26 +354,36 @@ pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
 
 ## Semantic diagnostics for one entry module decided after its statements are built.
 export pure checks(source: model.Source, context: scanner.CursorContext) -> List[model.Diagnostic] {
+  let index = index_context(context)
   let found = collect {
     for site in context.assign_sites {
-      guard let resolved = resolved_immutable(site.name, site.scopes, context) else { continue }
+      guard let resolved = resolved_immutable(site.name, site.scopes, index) else { continue }
       let code = immutable_code(resolved.kind)
       continue when code == ""
       yield model.Diagnostic(category: .Semantic, code:, message: immutable_message(site.name, resolved.kind), file: source.id, span: site.span)
     }
     for site in context.compare_sites {
-      guard let left = expression_primitive(site.left, site.scopes, context) else { continue }
-      guard let right = expression_primitive(site.right, site.scopes, context) else { continue }
+      guard let left = expression_primitive(site.left, site.scopes, index) else { continue }
+      guard let right = expression_primitive(site.right, site.scopes, index) else { continue }
       continue when primitives_overlap(left, right)
       yield model.Diagnostic(category: .Semantic, code: "TS2367", message: comparison_message(left, right), file: source.id, span: site.span)
     }
     for site in context.value_refs {
-      continue when known_value_name(site.name, site.scopes, site.nested, context)
+      continue when known_value_name(site.name, site.scopes, site.nested, index)
       yield model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{site.name}'.", file: source.id, span: site.span)
     }
     for site in context.type_refs {
-      continue when known_type_name(site.name, context)
+      continue when known_type_name(site.name, index)
       yield model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{site.name}'.", file: source.id, span: site.span)
+    }
+    for site in context.comma_sites {
+      continue unless pure_expression(site.left)
+      yield model.Diagnostic(category: .Semantic, code: "TS2695", message: "Left side of comma operator is unused and has no side effects.", file: source.id, span: site.span)
+    }
+    for site in context.value_decls {
+      let code = duplicate_code(site, index.decls.get(site.name) ?? [])
+      continue when code == ""
+      yield model.Diagnostic(category: .Semantic, code:, message: duplicate_message(code, site.name), file: source.id, span: site.span)
     }
   }
   sort_diagnostics(found)

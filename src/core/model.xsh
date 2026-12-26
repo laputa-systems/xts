@@ -620,3 +620,9 @@ export type ValueRefSite = {span: Span, name: Str, scopes: List[Int], nested: Bo
 
 ## A type name reference with its span.
 export type TypeRefSite = {span: Span, name: Str}
+
+## A comma expression's left operand with its span and scope chain.
+export type CommaSite = {span: Span, left: ValueExpression, scopes: List[Int]}
+
+## A block-scoped value declaration name with its span, scope chain and kind: let, const or class.
+export type ValueDeclSite = {span: Span, name: Str, scopes: List[Int], kind: Str}
