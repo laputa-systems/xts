@@ -6528,7 +6528,9 @@ pass	emit	compiler/moduleSameValueDuplicateExportedBindings2.ts#c.ts
 pass	emit	compiler/moduleScopingBug.ts#moduleScopingBug.ts
 pass	emit	compiler/moduleSharesNameWithImportDeclarationInsideIt.ts#moduleSharesNameWithImportDeclarationInsideIt.ts
 pass	emit	compiler/moduleSharesNameWithImportDeclarationInsideIt2.ts#moduleSharesNameWithImportDeclarationInsideIt2.ts
+pass	emit	compiler/moduleSharesNameWithImportDeclarationInsideIt3.ts#moduleSharesNameWithImportDeclarationInsideIt3.ts
 pass	emit	compiler/moduleSharesNameWithImportDeclarationInsideIt4.ts#moduleSharesNameWithImportDeclarationInsideIt4.ts
+pass	emit	compiler/moduleSharesNameWithImportDeclarationInsideIt5.ts#moduleSharesNameWithImportDeclarationInsideIt5.ts
 pass	emit	compiler/moduleSharesNameWithImportDeclarationInsideIt6.ts#moduleSharesNameWithImportDeclarationInsideIt6.ts
 pass	emit	compiler/moduleSymbolMerging.ts#A.ts
 pass	emit	compiler/moduleSymbolMerging.ts#B.ts
@@ -6979,6 +6981,7 @@ pass	emit	compiler/objectBindingPattern_restElementWithPropertyName.ts#objectBin
 pass	emit	compiler/objectCreate-errors.ts#objectCreate-errors.ts
 pass	emit	compiler/objectCreate.ts#objectCreate.ts
 pass	emit	compiler/objectCreate2.ts#objectCreate2.ts
+pass	emit	compiler/objectCreationOfElementAccessExpression.ts#objectCreationOfElementAccessExpression.ts
 pass	emit	compiler/objectEntriesGenericMappedValues.ts#objectEntriesGenericMappedValues.ts
 pass	emit	compiler/objectEntriesMapBroadKeyLookup.ts#objectEntriesMapBroadKeyLookup.ts
 pass	emit	compiler/objectEntriesObjectArrayNarrowing.ts#objectEntriesObjectArrayNarrowing.ts
@@ -13555,6 +13558,7 @@ pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPro
 pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName25.ts#parserComputedPropertyName25.ts
 pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName26.ts#parserComputedPropertyName26.ts
 pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName28.ts#parserComputedPropertyName28.ts
+pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName29.ts#parserComputedPropertyName29.ts
 pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName3.ts#parserComputedPropertyName3.ts
 pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName31.ts#parserComputedPropertyName31.ts
 pass	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName32.ts#parserComputedPropertyName32.ts
@@ -17408,15 +17412,12 @@ unsupported	emit	compiler/isolatedModulesSketchyAliasLocalMerge.ts#bad.ts
 unsupported	emit	compiler/moduleNodeDefaultImports.ts#mod.cts
 unsupported	emit	compiler/modulePreserve4.ts#f.cts
 unsupported	emit	compiler/modulePreserveImportHelpers.ts#b.cts
-unsupported	emit	compiler/moduleSharesNameWithImportDeclarationInsideIt3.ts#moduleSharesNameWithImportDeclarationInsideIt3.ts
-unsupported	emit	compiler/moduleSharesNameWithImportDeclarationInsideIt5.ts#moduleSharesNameWithImportDeclarationInsideIt5.ts
 unsupported	emit	compiler/nameCollisions.ts#nameCollisions.ts
 unsupported	emit	compiler/nodeModulesPackageImportsRootWildcard.ts#index.cts
 unsupported	emit	compiler/nodeNextCjsNamespaceImportDefault1.ts#src/a.cts
 unsupported	emit	compiler/nodeNextCjsNamespaceImportDefault2.ts#src/a.cts
 unsupported	emit	compiler/nodeNextImportModeImplicitIndexResolution2.ts#index.cts
 unsupported	emit	compiler/nodeNextPackageSelfNameExportsEqualsDeclarationDir.ts#main.cts
-unsupported	emit	compiler/objectCreationOfElementAccessExpression.ts#objectCreationOfElementAccessExpression.ts
 unsupported	emit	compiler/regexInvalidUtf8WithUnicodeFlag.ts#regexInvalidUtf8WithUnicodeFlag.ts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#index.cts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#specifier.cts
@@ -17492,7 +17493,6 @@ unsupported	emit	conformance/node/nodeModulesTypesVersionPackageExports.ts#index
 unsupported	emit	conformance/node/nodePackageSelfName.ts#index.cts
 unsupported	emit	conformance/node/nodePackageSelfNameScoped.ts#index.cts
 unsupported	emit	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList6.ts#parserErrorRecovery_ParameterList6.ts
-unsupported	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName29.ts#parserComputedPropertyName29.ts
 unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#a.ts
 unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
 unsupported	emit	conformance/types/members/objectTypeWithStringNamedPropertyOfIllegalCharacters.ts#objectTypeWithStringNamedPropertyOfIllegalCharacters.ts
