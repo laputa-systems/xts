@@ -6247,7 +6247,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     s = function.cursor
     if name != "" and function.value.parameters.is_empty() and name not in s.zero_functions { s.zero_functions += [name] }
     if generator { s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.") }
-    if s.text == ";" { s = expect(s, ";") } else if !s.newline and s.text != "}" and s.kind != .End { s = fail_token(s, "TS1005", "'{' expected.") }
+    if s.text == ";" { s = expect(s, ";") } else if !s.newline and s.text != "}" and s.kind != .End { s = fail_token(s, "TS1144", "'{' or ';' expected.") }
     if function.value.result == null { s = implicit_result(s, named.start, named.end) }
     return Block(overload_follows(s, named, exported), [.OverloadSignature(name)])
   }

@@ -1555,6 +1555,12 @@ assert class_identifier_member.statements.is_empty() and class_identifier_member
 assert class_identifier_member.diagnostics[0].code == "TS1434" and class_identifier_member.diagnostics[0].span == model.Span(start: 10, end: 13)
 let class_modifier_member = parse("class C { static f = 1; any: number; }\nexport {};\n")
 assert class_modifier_member.diagnostics.is_empty() and class_modifier_member.statements.len() == 2
+let function_missing_body = parse("function f() => 4;\nexport {};\n")
+assert function_missing_body.statements.is_empty() and function_missing_body.diagnostics.len() == 1
+assert function_missing_body.diagnostics[0].code == "TS1144" and function_missing_body.diagnostics[0].message == "'{' or ';' expected."
+assert function_missing_body.diagnostics[0].span == model.Span(start: 13, end: 14)
+let function_overload_comma = parse("function f() {}\nfunction g() => 1;\nexport {};\n")
+assert function_overload_comma.diagnostics[0].code == "TS1144" and function_overload_comma.diagnostics[0].span == model.Span(start: 29, end: 30)
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
