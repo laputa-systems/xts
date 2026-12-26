@@ -1252,7 +1252,7 @@ assert guarded_decorated_abstract.statements.is_empty() and guarded_decorated_ab
 assert guarded_decorated_abstract.diagnostics[0].category == .Unsupported
 let guarded_variance = parse("type T20<public T> = T;\nexport {};\n")
 assert guarded_variance.statements.is_empty() and guarded_variance.diagnostics.len() == 1
-assert guarded_variance.diagnostics[0].category == .Unsupported
+assert guarded_variance.diagnostics[0].code == "TS1273" and guarded_variance.diagnostics[0].span == model.Span(start: 9, end: 15)
 let missing_equals_import = parse("import Foo From './Foo';\nexport {};\n")
 assert missing_equals_import.statements.is_empty() and missing_equals_import.diagnostics.len() == 1
 assert missing_equals_import.diagnostics[0].code == "TS1005" and missing_equals_import.diagnostics[0].message == "'=' expected."
