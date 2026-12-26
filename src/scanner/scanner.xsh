@@ -760,6 +760,10 @@ pure word_start_byte(b: Int) -> Bool {
   (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 36 or b == 95
 }
 
+pure punct_start(b: Int) -> Bool {
+  b >= 33 and b < 128 and b != 35 and b != 39 and b != 34 and b != 46 and b != 47 and b != 92 and b != 96 and (b < 48 or b > 57)
+}
+
 ## Scan one token, accumulating diagnostics until drained by the consumer.
 export pure scan(state: Cursor) -> Cursor {
   var s = state
@@ -781,7 +785,7 @@ export pure scan(state: Cursor) -> Cursor {
       if space == 10 or space == 13 { newline = true }
       start += 1
     }
-    s.newline = newline
+    if newline or state.newline { s.newline = newline }
     let leading = text.byte_at(start) ?? -1
     if leading == 47 or leading >= 128 {
       s.end = start
@@ -805,6 +809,9 @@ export pure scan(state: Cursor) -> Cursor {
       } else {
         s.kind = .Word
       }
+    } else if punct_start(b) or (b == 46 and !digit(text.byte_at(end) ?? -1, 10)) {
+      s.kind = .Punctuation
+      if (b == 43 or b == 45) and text.byte_at(end) == 61 { end += 1 }
     } else if b < 0 {
       s.kind = .End
       end = start
@@ -867,7 +874,6 @@ export pure scan(state: Cursor) -> Cursor {
       tail = false
     } else {
       s.kind = .Punctuation
-      if (b == 43 or b == 45) and text.byte_at(end) == 61 { end += 1 }
     }
     if tail {
       s.end = end
