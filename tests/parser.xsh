@@ -1660,6 +1660,18 @@ let static_modifier_junk = parse("function f() { static class C {} }\nexport {};
 assert static_modifier_junk.diagnostics[0].category == .Unsupported
 let ambient_word_junk = parser.parse(model.Source(id: model.FileId(0), name: "x.d.ts", text: "content not parsed\n\n"))
 assert ambient_word_junk.diagnostics[0].category == .Unsupported
+let private_type_reference = parse("class C {\n    m(): any.#a { return \"\"; }\n}\n")
+assert private_type_reference.statements.is_empty() and private_type_reference.diagnostics.len() == 1
+assert private_type_reference.diagnostics[0].code == "TS1003" and private_type_reference.diagnostics[0].message == "Identifier expected."
+assert private_type_reference.diagnostics[0].span == model.Span(start: 25, end: 25)
+let private_type_reference_dotted = parse("class C {\n    m(): any.#a.b { return \"\"; }\n}\n")
+assert private_type_reference_dotted.diagnostics[0].code == "TS1003" and private_type_reference_dotted.diagnostics[0].span == model.Span(start: 25, end: 25)
+let private_type_reference_type_alias = parse("type T = A.#b;\n")
+assert private_type_reference_type_alias.diagnostics[0].code == "TS1003" and private_type_reference_type_alias.diagnostics[0].span == model.Span(start: 13, end: 13)
+let bare_hashed_type = parse("class C {\n    m(): any.# { return \"\"; }\n}\n")
+assert bare_hashed_type.diagnostics[0].code == "TS1127"
+let dotted_type_reference = parse("class C {\n    m(): A.B { return 1; }\n}\n")
+assert dotted_type_reference.diagnostics.is_empty()
 let negative_octal = parse("x = -01;\n")
 assert negative_octal.statements.is_empty() and negative_octal.diagnostics.len() == 1
 assert negative_octal.diagnostics[0].code == "TS1121" and negative_octal.diagnostics[0].message == "Octal literals are not allowed. Use the syntax '-0o1'."

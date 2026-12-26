@@ -1518,6 +1518,11 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
   var s = if state.text == "await" { module_export_name(state) } else if state.kind == .Word and state.text in reserved_words { scanner.scan(state) } else { name_token(state) }
   while s.text == "." and s.diagnostics.is_empty() {
     s = expect(s, ".")
+    if s.kind == .Punctuation and s.text == "#" and scanner.scan(s).kind == .Word {
+      s = scanner.scan(scanner.scan(s))
+      s = fail_span(s, s.previous_end, s.previous_end, "TS1003", "Identifier expected.")
+      break
+    }
     if s.kind != .Word { s = fail_token(s, "TS1003", "Identifier expected.") }
     path += [s.text]
     s = module_export_name(s)
