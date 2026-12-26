@@ -695,12 +695,13 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
     let properties = collect {
       for element in elements {
         let nested = element.initializer
+        let written = if element.written != "" { element.written } else { element.name }
         if nested == null {
-          yield if let fallback = element.fallback { element.name + " = " + expression_code(fallback)? } else { element.name }
+          yield if let fallback = element.fallback { written + " = " + expression_code(fallback)? } else { written }
         } else if element.name == "" and element.computed == null {
           yield expression_code(nested)?
         } else {
-          var label = element.name
+          var label = written
           if let key = element.computed { label = "[" + computed_code(key)? + "]" }
           if let .FunctionExpression(function) = nested {
             if function.form == .MethodForm {

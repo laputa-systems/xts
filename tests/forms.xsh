@@ -2632,6 +2632,9 @@ for row in [
   Form(source: "class A {\n    a = 1\n    \\u{69}n\n    b = 2\n}\nexport {};\n", code: "class A { a = 1; \\u{69}n; b = 2; }\nexport {};"),
   Form(source: "class C {\n    \\u0069n() { }\n}\nexport {};\n", code: "class C { \\u0069n() { } }\nexport {};"),
   Form(source: "class E {\n    \\u0069n = 2\n    b = 3\n}\nexport {};\n", code: "class E { \\u0069n = 2; b = 3; }\nexport {};"),
+  Form(source: "x = { \\u0069f: 1 };\nclass C { \\u0061 = 1; }\nexport {};\n", code: "x = { \\u0069f: 1 };\nclass C { \\u0061 = 1; }\nexport {};"),
+  Form(source: "x = { \\u0061: 1, \\u0062() { }, get \\u0063() { return 1; } };\nexport {};\n", code: "x = { \\u0061: 1, \\u0062() { }, get \\u0063() { return 1; } };\nexport {};"),
+  Form(source: "y = 1;\nx = { \\u0061 };\nexport {};\n", code: "y = 1;\nx = { \\u0061 };\nexport {};"),
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
@@ -2643,6 +2646,13 @@ for row in [
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+for text in [
+  "x.\\u0069f;\nexport {};\n",
+  "y = \\u0069f;\nexport {};\n",
+  "const { \\u0069f: v } = o;\nexport {};\n",
+] {
+  assert printer.emit(parse(text), false) is Err(_), text
 }
 
 ## `import type from './a'` imports a default binding named `type`; `type` is a modifier only when what follows can be an import clause.

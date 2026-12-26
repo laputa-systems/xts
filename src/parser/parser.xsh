@@ -4828,6 +4828,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         var key = s.text
         var computed: model.ValueExpression? = null
         var literal = false
+        var written_key = ""
         if key == "[" {
           let {super_key_call: outer_call_key, super_key_property: outer_property_key, ..} = s
           var opening = expect(s, "[")
@@ -4849,7 +4850,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           literal = true
           s = scanner.scan(s)
         } else if s.kind == .Word {
+          let keyword_escape = scanner.escaped_keyword_word(s)
+          if s.end - s.start != s.text.byte_len() { written_key = s.source.text.byte_slice(s.start, s.end - s.start) }
           s = scanner.scan(s)
+          if keyword_escape and s.escaped_keywords > 0 { s.escaped_keywords -= 1 }
           if s.text not in [":", "(", "<", "?", "!"] { s = if identifier(key_token.text) { reserved_use(s, key_token) } else { fail_token(s, "TS1005", "':' expected.") } }
         } else {
           s = if generator { fail_token(s, "TS1003", "Identifier expected.") } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] { fail_token(s, "TS1136", "Property assignment expected.") } else { name_token(s) }
@@ -4892,7 +4896,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           let shaped = accessor.value
           s = accessor.cursor
           s = if accessor.bodiless { postpone(s, s.previous_end - 1, s.previous_end, "TS1005", "'{' expected.") } else { accessor_grammar(s, key_token, first_parameter(opening), shaped, accessor_form == .GetterForm) }
-          yield model.ObjectElement(name: key, initializer: .FunctionExpression(model.FunctionValue(form: accessor_form, asynchronous: false, name: shaped.name, type_parameters: shaped.type_parameters, parameters: shaped.parameters, result: shaped.result, body: shaped.body)), computed:, at: key_token.start)
+          yield model.ObjectElement(name: key, initializer: .FunctionExpression(model.FunctionValue(form: accessor_form, asynchronous: false, name: shaped.name, type_parameters: shaped.type_parameters, parameters: shaped.parameters, result: shaped.result, body: shaped.body)), computed:, at: key_token.start, written: written_key)
         } else if s.text in ["(", "<"] {
           if known.name in used_keys {
             let earlier = used_keys[known.name]
@@ -4912,14 +4916,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
             if s.text == "," {
               let empty = model.FunctionValue(form: .MethodForm, asynchronous:, name: key, type_parameters: method.value.type_parameters, parameters: method.value.parameters, result: method.value.result, body: .ArrowBlock(model.inline([])), generator:)
               s = postpone(s, s.start, s.end, "TS1005", "'{' expected.")
-              yield model.ObjectElement(name: key, initializer: .FunctionExpression(empty), computed:, at: key_token.start)
+              yield model.ObjectElement(name: key, initializer: .FunctionExpression(empty), computed:, at: key_token.start, written: written_key)
               s = expect(s, ",")
               continue
             }
             s = postpone(s, s.previous_end - 1, s.previous_end, "TS1005", "'{' expected.")
             break
           }
-          yield model.ObjectElement(name: key, initializer: .FunctionExpression(method.value), computed:, at: key_token.start)
+          yield model.ObjectElement(name: key, initializer: .FunctionExpression(method.value), computed:, at: key_token.start, written: written_key)
         } else if s.text == ":" {
           var property_key = known
           if computed != null and property_key.name == "" and s.function_depth == 0 and s.block_depth == 0 and s.class_depth == 0 {
@@ -4940,7 +4944,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           }
           s = expect(s, ":")
           let nested = expression(s, depth: depth + 1)
-          yield model.ObjectElement(name: key, initializer: nested.value, computed:)
+          yield model.ObjectElement(name: key, initializer: nested.value, computed:, written: written_key)
           s = nested.cursor
         } else {
           if literal or computed != null {
@@ -4960,7 +4964,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
             fallback = initial.value
             s = initial.cursor
           }
-          yield model.ObjectElement(name: key, initializer: null, fallback:)
+          yield model.ObjectElement(name: key, initializer: null, fallback:, written: written_key)
         }
         break when s.text != ","
         s = expect(s, ",")
@@ -7571,10 +7575,11 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         at.end = named.end
       } else if s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] {
         let escaped_word = s.kind == .Word and s.end - s.start != s.text.byte_len()
+        let keyword_escape = scanner.escaped_keyword_word(s)
         written = if escaped_word { s.source.text.byte_slice(s.start, s.end - s.start) } else { s.text }
         element_name = .WrittenName(written)
         s = scanner.scan(s)
-        if escaped_word { s.escaped_keywords = false }
+        if keyword_escape and s.escaped_keywords > 0 { s.escaped_keywords -= 1 }
       } else if s.text == "@" or !decorators.is_empty() {
         s = if s.text == "}" { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { reject(s, false) }
         break
@@ -10588,5 +10593,5 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     if checking { checks = [earliest] } else { diagnostics = [earliest] }
   }
   if !diagnostics.is_empty() { statements = [] }
-  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks, escaped_keywords: s.escaped_keywords, module_await: s.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.import_types)
+  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks, escaped_keywords: s.escaped_keywords > 0, module_await: s.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.import_types)
 }
