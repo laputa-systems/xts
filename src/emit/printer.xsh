@@ -878,9 +878,13 @@ pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str
   if name != "" {
     code += " " + name
   }
-  if let base = declaration.base { code += " extends " + expression_code(base)? }
+  if let base = declaration.base {
+    let text = expression_code(base)?
+    code += " extends " + (if optional_chain(base) { "(" + text + ")" } else { text })
+  }
   for part in declaration.heritage {
-    code += (if part.kind == .Comma { ", " } else { " extends " }) + expression_code(part.value)?
+    let text = expression_code(part.value)?
+    code += (if part.kind == .Comma { ", " } else { " extends " }) + (if optional_chain(part.value) { "(" + text + ")" } else { text })
   }
   code += " { "
   for element in declaration.elements { code += element_code(element)? }
@@ -1536,7 +1540,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       return Err(Unsupported) when slots.rewrite and spec not in slots.outside and tsx_specifier(spec)
       let quote = if stmt.single_quoted { "'" } else { "\"" }
       let modifier = if stmt.exported { "export " } else { "" }
-      code = modifier + "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
+      code = (if stmt.prefix == "" { "" } else { stmt.prefix + " " }) + modifier + "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
     } else if stmt.kind is .Constant(_) {
       let expression = if spec == "" { value } else { f"{spec}({value})" }
       code = f"const {name} = {expression};"

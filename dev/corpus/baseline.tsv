@@ -1,6 +1,5 @@
 incorrect	emit	compiler/duplicateVarsAcrossFileBoundaries.ts#duplicateVarsAcrossFileBoundaries_4.ts
 incorrect	emit	compiler/moduleDetectionIsolatedModulesCjsFileScope.ts#filename.cts
-incorrect	emit	conformance/classes/classDeclarations/classHeritageSpecification/classExtendingOptionalChain.ts#classExtendingOptionalChain.ts
 incorrect	emit	conformance/externalModules/moduleResolutionWithoutExtension8.ts#src/bar.cts
 incorrect	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression10.ts#fileTs.ts
 incorrect	grammar	compiler/checkOrderAwaitedCycle.ts#a.ts
@@ -9364,6 +9363,7 @@ pass	emit	conformance/classes/classDeclarations/classExtendingNonConstructor.ts#
 pass	emit	conformance/classes/classDeclarations/classExtendingNull.ts#classExtendingNull.ts
 pass	emit	conformance/classes/classDeclarations/classHeritageSpecification/classAppearsToHaveMembersOfObject.ts#classAppearsToHaveMembersOfObject.ts
 pass	emit	conformance/classes/classDeclarations/classHeritageSpecification/classExtendingClass.ts#classExtendingClass.ts
+pass	emit	conformance/classes/classDeclarations/classHeritageSpecification/classExtendingOptionalChain.ts#classExtendingOptionalChain.ts
 pass	emit	conformance/classes/classDeclarations/classHeritageSpecification/classExtendsItself.ts#classExtendsItself.ts
 pass	emit	conformance/classes/classDeclarations/classHeritageSpecification/classExtendsItselfIndirectly.ts#classExtendsItselfIndirectly.ts
 pass	emit	conformance/classes/classDeclarations/classHeritageSpecification/classExtendsItselfIndirectly2.ts#classExtendsItselfIndirectly2.ts
@@ -9741,6 +9741,7 @@ pass	emit	conformance/classes/propertyMemberDeclarations/autoAccessor7.ts#autoAc
 pass	emit	conformance/classes/propertyMemberDeclarations/autoAccessor8.ts#autoAccessor8.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/autoAccessor9.ts#autoAccessor9.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/autoAccessorAllowedModifiers.ts#autoAccessorAllowedModifiers.ts
+pass	emit	conformance/classes/propertyMemberDeclarations/autoAccessorDisallowedModifiers.ts#autoAccessorDisallowedModifiers.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/autoAccessorExperimentalDecorators.ts#autoAccessorExperimentalDecorators.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/autoAccessorNoUseDefineForClassFields.ts#again/file3.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/autoAccessorNoUseDefineForClassFields.ts#file1.ts
@@ -17352,7 +17353,6 @@ reference-failure	emit	compiler/requireOfJsonFileWithErrors.ts#file1.ts
 reference-failure	emit	compiler/requireOfJsonFileWithoutResolveJsonModule.ts#file1.ts
 rejected	emit	compiler/es6ExportEqualsInterop.ts#main.ts
 rejected	emit	compiler/withStatementCommonJsEmit.ts#withStatementCommonJsEmit.cts
-rejected	emit	conformance/classes/propertyMemberDeclarations/autoAccessorDisallowedModifiers.ts#autoAccessorDisallowedModifiers.ts
 unsupported	declaration	compiler/ambientConstInitializerNonEnumReference.ts#a.d.ts
 unsupported	declaration	compiler/ambientExportDefaultErrors.ts#foo2.d.ts
 unsupported	declaration	compiler/deduplicatePackages.ts#node_modules/b/node_modules/x/index.d.ts

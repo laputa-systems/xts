@@ -391,7 +391,7 @@ export enum Category { Syntax, Semantic, Unsupported, Internal }
 export type Diagnostic = {category: Category, code: Str, message: Str, file: FileId, span: Span}
 
 ## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one, the quote that delimits its specifier, and whether its named list ends with a comma. A phase is source or defer. Statements of one declaration share a span. A default import keeps the span of its binding name in name_span, and a named import or re-export keeps the span of its imported or exported member name there. An ambient variable and a global augmentation are erased and not modeled. An import written with an `export` modifier reports TS1191 and stays printed with the modifier. Extra exports counts repeated `export` modifiers that the checker reports as TS1030 and the printer still writes.
-export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, phase: Str = "", name_span: Span? = null, exported: Bool = false, extra_exports: Int = 0}
+export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, phase: Str = "", name_span: Span? = null, exported: Bool = false, extra_exports: Int = 0, prefix: Str = ""}
 
 ## A bare non-typeof import type node, with the offset of its `import` keyword and the unquoted specifier.
 export type ImportTypeSite = {specifier: Str, start: Int}
