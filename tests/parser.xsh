@@ -1414,6 +1414,29 @@ assert sum_parenthesized.diagnostics[0].code == "TS1005" and sum_parenthesized.d
 assert sum_parenthesized.diagnostics[0].span == model.Span(start: 16, end: 17)
 let guarded_paren_arrow = parse("var c = (x): void => { };\n")
 assert guarded_paren_arrow.diagnostics.is_empty() and guarded_paren_arrow.statements.len() == 1
+let nested_paren_parameters = parse("var tt = (a, (b, c)) => a+b+c;\n")
+assert nested_paren_parameters.statements.is_empty() and nested_paren_parameters.diagnostics.len() == 1
+assert nested_paren_parameters.diagnostics[0].code == "TS1005" and nested_paren_parameters.diagnostics[0].message == "';' expected."
+assert nested_paren_parameters.diagnostics[0].span == model.Span(start: 21, end: 22)
+let parenthesized_first_parameter = parse("var tt2 = ((a), b, c) => a+b+c;\n")
+assert parenthesized_first_parameter.diagnostics[0].code == "TS1005" and parenthesized_first_parameter.diagnostics[0].span == model.Span(start: 22, end: 23)
+let call_before_arrow = parse("foo() => 1;\n")
+assert call_before_arrow.diagnostics[0].code == "TS1005" and call_before_arrow.diagnostics[0].message == "';' expected."
+assert call_before_arrow.diagnostics[0].span == model.Span(start: 6, end: 7)
+let initializer_before_arrow = parse("var x = 1 => 2;\n")
+assert initializer_before_arrow.diagnostics[0].code == "TS1005" and initializer_before_arrow.diagnostics[0].message == "';' expected."
+assert initializer_before_arrow.diagnostics[0].span == model.Span(start: 10, end: 11)
+let declaration_junk_guard = parse("var x = 1 2;\n")
+assert declaration_junk_guard.diagnostics[0].code == "TS1005" and declaration_junk_guard.diagnostics[0].message == "',' expected."
+let default_parenthesized_guard = parse("var f = (a = (b)) => a;\n")
+assert default_parenthesized_guard.diagnostics.is_empty() and default_parenthesized_guard.statements.len() == 1
+let type_argument_function_guard = parse("var f = (a: Map<string, (x: number) => void>) => a;\n")
+assert type_argument_function_guard.diagnostics.is_empty()
+let annotated_function_parameter_guard = parse("var f = (a: (b: number) => void, c) => c;\n")
+assert annotated_function_parameter_guard.diagnostics.is_empty()
+let nested_paren_brace = parse("var c = (a, (b)) { };\n")
+assert nested_paren_brace.diagnostics[0].code == "TS1005" and nested_paren_brace.diagnostics[0].message == "',' expected."
+assert nested_paren_brace.diagnostics[0].span == model.Span(start: 17, end: 18)
 let guarded_arrow_equal = parse("var v = => 1;\nexport {};\n")
 assert guarded_arrow_equal.statements.is_empty() and guarded_arrow_equal.diagnostics.len() == 1
 assert guarded_arrow_equal.diagnostics[0].category == .Unsupported
