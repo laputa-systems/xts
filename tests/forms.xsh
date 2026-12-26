@@ -2663,6 +2663,8 @@ for row in [
 ## A `*` type in an annotation reports TS8020 and erases like any other type.
 for row in [
   ModifierForm(source: "class X { a?: *; }\nexport {};\n", printed: "class X { a; }\nexport {};", error: "TS8020"),
+  ModifierForm(source: "type A = B.<T>;\nexport {};\n", printed: "export {};", error: "TS8020"),
+  ModifierForm(source: "var ara: Array.<number> = [1, 2, 3];\nexport {};\n", printed: "var ara = [1, 2, 3];\nexport {};", error: "TS8020"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source

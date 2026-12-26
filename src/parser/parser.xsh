@@ -1451,7 +1451,7 @@ pure mapped_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   ParsedType(s, .MappedType(model.Mapping(name: binding.text, keys: keys.target, target:, rename:, readonly:, optional:)))
 }
 
-pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> ParsedType {
+pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true) -> ParsedType {
   return tuple_type(state, depth) when state.text == "["
   if state.text == "(" {
     let nested = signature_type(expect(state, "("), depth + 1)
@@ -1530,7 +1530,12 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
   var path = [state.text]
   var s = if state.text == "await" { module_export_name(state) } else if state.kind == .Word and state.text in reserved_words { scanner.scan(state) } else { name_token(state) }
   while s.text == "." and s.diagnostics.is_empty() {
+    let dot = s
     s = expect(s, ".")
+    if dotted and s.text == "<" and !s.newline {
+      s = postpone(s, dot.start, dot.end, "TS8020", "JSDoc types can only be used inside documentation comments.")
+      break
+    }
     if s.kind == .Punctuation and s.text == "#" and scanner.scan(s).kind == .Word {
       s = scanner.scan(scanner.scan(s))
       s = fail_span(s, s.previous_end, s.previous_end, "TS1003", "Identifier expected.")
@@ -1568,19 +1573,19 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
   ParsedType(s, .NamedType(path, arguments))
 }
 
-pure operator_type(state: scanner.Cursor, depth: Int, conditional = true) -> ParsedType {
+pure operator_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true) -> ParsedType {
   if depth >= 48 or ! state.diagnostics.is_empty() {
     return ParsedType(reject(state, false), .ObjectType([]))
   }
   if state.text in ["keyof", "readonly"] and scanner.scan(state).text != "." {
-    let operand = operator_type(expect(state, state.text), depth + 1, conditional:)
+    let operand = operator_type(expect(state, state.text), depth + 1, conditional:, dotted:)
     if state.text == "readonly" {
       let listed = operand.target is .ArrayType(_) or operand.target is .TupleType(_)
       return ParsedType(if listed { operand.cursor } else { postpone(operand.cursor, state.start, operand.cursor.previous_end, "TS1354", "'readonly' type modifier is only permitted on array and tuple literal types.") }, .ReadonlyType(operand.target))
     }
     return ParsedType(operand.cursor, .KeyOf(operand.target))
   }
-  var parsed = primary_type(state, depth, conditional:)
+  var parsed = primary_type(state, depth, conditional:, dotted:)
   var level = depth
   let postfix = parsed.cursor
   if postfix.kind == .Punctuation and !postfix.newline and postfix.text in ["?", "!"] and postfix.diagnostics.is_empty() {
@@ -1604,7 +1609,7 @@ pure operator_type(state: scanner.Cursor, depth: Int, conditional = true) -> Par
   parsed
 }
 
-pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = false, conditional = true) -> ParsedType {
+pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = false, conditional = true, dotted = true) -> ParsedType {
   let operator = if intersection { "&" } else { "|" }
   let leading = state.text == operator
   var s = if leading { expect(state, operator) } else { state }
@@ -1617,9 +1622,9 @@ pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = fal
         let message = if construct { if intersection { "Constructor type notation must be parenthesized when used in an intersection type." } else { "Constructor type notation must be parenthesized when used in a union type." } } else { if intersection { "Function type notation must be parenthesized when used in an intersection type." } else { "Function type notation must be parenthesized when used in a union type." } }
         ParsedType(postpone(parsed.cursor, s.previous_end, parsed.cursor.previous_end, code, message), parsed.target)
       } else if intersection {
-        operator_type(s, depth, conditional:)
+        operator_type(s, depth, conditional:, dotted:)
       } else {
-        union_or_intersection(s, depth, intersection: true, conditional:)
+        union_or_intersection(s, depth, intersection: true, conditional:, dotted:)
       }
       s = part.cursor
       yield part.target
@@ -1695,11 +1700,11 @@ pure function_or_constructor_type(state: scanner.Cursor, depth: Int) -> ParsedTy
   ParsedType(output.cursor, .FunctionType(generic.parameters, inputs.parameters, output.target))
 }
 
-pure signature_type(state: scanner.Cursor, depth: Int, conditional = true) -> ParsedType {
+pure signature_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true) -> ParsedType {
   if function_type_ahead(state) and state.diagnostics.is_empty() and depth < 48 {
     return function_or_constructor_type(state, depth)
   }
-  let check = union_or_intersection(state, depth, conditional:)
+  let check = union_or_intersection(state, depth, conditional:, dotted:)
   let s = check.cursor
   return check when !conditional or s.text != "extends" or s.newline or ! s.diagnostics.is_empty()
   var clause = expect(s, "extends")
@@ -1979,7 +1984,7 @@ pure interface_template(header: TypeParameters, exported: Bool) -> ParsedInterfa
       s = expect(s, "extends")
       while s.diagnostics.is_empty() {
         let site = s
-        let parent = if s.kind == .Word and identifier(s.text) { primary_type(s, 0) } else { ParsedType(s, .ObjectType([])) }
+        let parent = if s.kind == .Word and identifier(s.text) { primary_type(s, 0, dotted: false) } else { ParsedType(s, .ObjectType([])) }
         if parent.target is .NamedType(_, _) and parent.cursor.text not in ["(", "?", "[", "!"] {
           s = parent.cursor
           yield parent.target
@@ -7805,7 +7810,7 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
           if s.text == "<" { s = erase_type_arguments(s, depth) }
           s = postpone(s, start, s.previous_end, "TS2500", "A class can only implement an identifier/qualified-name with optional type arguments.")
         } else {
-          let parsed = signature_type(s, depth + 1, conditional: false)
+          let parsed = signature_type(s, depth + 1, conditional: false, dotted: false)
           s = parsed.cursor
         }
         break when s.text != ","

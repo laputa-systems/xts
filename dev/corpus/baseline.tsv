@@ -26,7 +26,6 @@ incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty6.ts#decoratorOnClassProperty6.ts
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty7.ts#decoratorOnClassProperty7.ts
 incorrect	grammar	conformance/es6/decorators/class/property/decoratorOnClassProperty1.es6.ts#decoratorOnClassProperty1.es6.ts
-incorrect	syntax	conformance/jsdoc/jsdocDisallowedInTypescript.ts#jsdocDisallowedInTypescript.ts
 pass	declaration	compiler/aliasDoesNotDuplicateSignatures.ts#demo.d.ts
 pass	declaration	compiler/allowJsCrossMonorepoPackage.ts#node_modules/pkg/index.d.ts
 pass	declaration	compiler/allowSyntheticDefaultImports1.ts#b.d.ts
@@ -17158,6 +17157,7 @@ pass	syntax	conformance/importSource/importSource5.ts#c.ts
 pass	syntax	conformance/importSource/importSource5.ts#d.ts
 pass	syntax	conformance/interfaces/interfaceDeclarations/interfacesWithPredefinedTypesAsNames.ts#interfacesWithPredefinedTypesAsNames.ts
 pass	syntax	conformance/interfaces/interfacesExtendingClasses/interfaceExtendingClass2.ts#interfaceExtendingClass2.ts
+pass	syntax	conformance/jsdoc/jsdocDisallowedInTypescript.ts#jsdocDisallowedInTypescript.ts
 pass	syntax	conformance/jsdoc/jsdocParseErrorsInTypescript.ts#jsdocParseErrorsInTypescript.ts
 pass	syntax	conformance/node/nodeModulesImportAttributesTypeModeDeclarationEmitErrors.ts#other.ts
 pass	syntax	conformance/node/nodeModulesImportAttributesTypeModeDeclarationEmitErrors.ts#other3.ts
