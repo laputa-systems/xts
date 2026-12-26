@@ -1561,6 +1561,12 @@ assert function_missing_body.diagnostics[0].code == "TS1144" and function_missin
 assert function_missing_body.diagnostics[0].span == model.Span(start: 13, end: 14)
 let function_overload_comma = parse("function f() {}\nfunction g() => 1;\nexport {};\n")
 assert function_overload_comma.diagnostics[0].code == "TS1144" and function_overload_comma.diagnostics[0].span == model.Span(start: 29, end: 30)
+let super_type_arguments = parse("class C { m() { super<T>(0); } }\nexport {};\n")
+assert super_type_arguments.statements.is_empty() and super_type_arguments.diagnostics.len() == 1
+assert super_type_arguments.diagnostics[0].code == "TS2754" and super_type_arguments.diagnostics[0].message == "'super' may not use type arguments."
+assert super_type_arguments.diagnostics[0].span == model.Span(start: 21, end: 24)
+let super_compared = parse("class C { m() { super < 1; } }\nexport {};\n")
+assert super_compared.diagnostics[0].code == "TS1034" and super_compared.diagnostics[0].span == model.Span(start: 22, end: 23)
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

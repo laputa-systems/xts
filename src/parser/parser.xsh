@@ -4701,7 +4701,15 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
   } else if s.text == "super" {
     let after = scanner.scan(s)
-    if after.text not in ["(", ".", "["] {
+    var type_arguments: TypeArguments? = null
+    if operator_text(after) == "<" {
+      let attempt = type_arguments_expression(after, depth + 1)
+      if attempt.status == type_arguments_found { type_arguments = attempt }
+    }
+    if let arguments = type_arguments {
+      s = fail_span(arguments.cursor, arguments.open, arguments.close, "TS2754", "'super' may not use type arguments.")
+      if arguments.cursor.text == "(" and s.super_kind == super_derived_constructor { s.super_calls += 1 }
+    } else if after.text not in ["(", ".", "["] {
       s = fail_token(after, "TS1034", "'super' must be followed by an argument list or member access.")
     } else {
       let called = after.text == "("

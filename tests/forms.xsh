@@ -1230,6 +1230,7 @@ for row in [
   Refusal(source: "class C { try { } }\nexport {};\n", code: "TS1068", start: 10),
   Refusal(source: "class C { foo bar; }\nexport {};\n", code: "TS1434", start: 10),
   Refusal(source: "function f() => 4;\nexport {};\n", code: "TS1144", start: 13),
+  Refusal(source: "class C { m() { super<T>(0); } }\nexport {};\n", code: "TS2754", start: 21),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
