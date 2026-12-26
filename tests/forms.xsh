@@ -2245,4 +2245,14 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## A unique type that does not name symbol reports TS1005 and the declaration stays erased.
+for row in [
+  ModifierForm(source: "declare const x: unique number;\nexport {};\n", printed: "export {};", error: "TS1005"),
+  ModifierForm(source: "let a: unique number;\n", printed: "\"use strict\";\nlet a;", error: "TS1005"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

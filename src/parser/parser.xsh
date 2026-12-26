@@ -1135,7 +1135,8 @@ pure unique_symbol(state: scanner.Cursor) -> ParsedType {
   if operand.kind == .End or operand.text in [";", ")", ",", "}", "]", "=", ">", "|", "&", "?", ":"] {
     return ParsedType(fail_token(operand, "TS1110", "Type expected."), .UniqueSymbol)
   }
-  ParsedType(fail_token(operand, "TS1005", "'symbol' expected."), .UniqueSymbol)
+  let following = signature_type(operand, 1)
+  ParsedType(postpone(following.cursor, operand.start, operand.end, "TS1005", "'symbol' expected."), following.target)
 }
 
 pure bare_unique(target: model.SignatureType) -> Bool {
