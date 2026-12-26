@@ -3865,7 +3865,7 @@ type JsxNode = {cursor: scanner.Cursor, value: model.ValueExpression?, after: In
 
 type JsxOpening = {cursor: scanner.Cursor, name: Str, attributes: List[model.JsxAttribute], after: Int, self_closing: Bool, ok: Bool, start: Int = 0, name_start: Int = 0}
 
-type JsxValue = {cursor: scanner.Cursor, value: model.JsxAttributeValue?, at: Int, ok: Bool}
+type JsxValue = {cursor: scanner.Cursor, value: model.JsxAttributeValue?, at: Int, ok: Bool, abandoned: Bool = false}
 
 type JsxChildren = {cursor: scanner.Cursor, children: List[model.JsxChild], after: Int, ok: Bool, eof: Bool = false, parent_closed: Bool = false}
 
@@ -4168,7 +4168,11 @@ pure jsx_attribute_value(state: scanner.Cursor, from: Int, depth: Int) -> JsxVal
     }
     return JsxValue(cursor: jsx_refuse(state, from), value: null, at: from, ok: false)
   }
-  return JsxValue(cursor: postpone(state, at, at + 1, "TS1145", "'{' or JSX element expected."), value: null, at: at + 1, ok: true) when b == 125
+  if b == 125 {
+    let marked = jsx_add(state, at, at + 1, "TS1145", "'{' or JSX element expected.")
+    let abandon = state.brace_lists > 0
+    return JsxValue(cursor: marked, value: null, at: if abandon { at } else { at + 1 }, ok: true, abandoned: abandon)
+  }
   JsxValue(cursor: jsx_add(state, at, at + 1, "TS1145", "'{' or JSX element expected."), value: null, at: from, ok: false)
 }
 
@@ -4282,6 +4286,10 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       if !value.ok {
         return JsxOpening(cursor: jsx_failure(value.cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
+      if value.abandoned {
+        let finish = scanner.scan(jsx_at(value.cursor, value.at))
+        return JsxOpening(cursor: finish, name: named.name, attributes:, after: value.at, self_closing: true, ok: true, start: at, name_start: named.start)
+      }
       attributes += [.JsxNamed(attribute.name, value.value)]
       cursor = value.cursor
       pos = value.at
@@ -4295,6 +4303,14 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
 }
 
 pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragment: Bool, start: Int, name_start: Int, parent: Str) -> JsxChildren {
+  var entered = state
+  entered.brace_lists += 1
+  var result = jsx_children_inner(entered, from, depth, tag, fragment, start, name_start, parent)
+  result.cursor.brace_lists = state.brace_lists
+  result
+}
+
+pure jsx_children_inner(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragment: Bool, start: Int, name_start: Int, parent: Str) -> JsxChildren {
   let text = state.source.text
   var cursor = state
   var pos = from
@@ -5060,7 +5076,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     s = template.cursor
   } else if s.text == "{" {
     s = expect(s, "{")
-    let multiline = s.newline
+    let {newline: multiline, brace_lists: outer_braces, ..} = s
+    s.brace_lists += 1
     var spread_last = false
     var used_keys: Map[KeyUse] = {}
     var opaque_key = false
@@ -5255,6 +5272,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         s = expect(s, ",")
       }
     }
+    s.brace_lists = outer_braces
     value = .ObjectLiteral(elements, model.Layout(multiline:, trailing: trailing_comma(s)))
     s = list_end(s, "}", spread_last)
   } else if s.text == "[" {
@@ -6084,12 +6102,13 @@ pure suite(block: Block) -> model.Suite {
 pure function_block(state: scanner.Cursor, depth: Int, switching = false, var_scope = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = if state.text == "," { expect_syntax(state, "{") } else { expect(state, "{") }
-  let outer_block = s.block_depth
+  let {block_depth: outer_block, brace_lists: outer_braces, ..} = s
   let outer_scopes = current_scopes(s)
   let outer_function_scope = s.function_scope
   s = push_scope(s)
   if var_scope { s.function_scope = current_scopes(s) }
   s.block_depth += 1
+  s.brace_lists += 1
   let multiline = s.newline
   var labelled = false
   var defaulted = false
@@ -6152,6 +6171,7 @@ pure function_block(state: scanner.Cursor, depth: Int, switching = false, var_sc
   }
   if s.kind == .End and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "'}' expected.") }
   s.block_depth = outer_block
+  s.brace_lists = outer_braces
   s.scopes = outer_scopes
   s.function_scope = outer_function_scope
   Block(s, statements, multiline:)
@@ -6408,6 +6428,8 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
   if s.text in [";", "}"] or s.kind == .End {
     return Block(postpone(s, s.previous_end, s.previous_end, "TS1123", "Variable declaration list cannot be empty."), [.Declaration(binding, [])])
   }
+  let outer_braces = s.brace_lists
+  s.brace_lists += 1
   let declarators = collect {
     while s.diagnostics.is_empty() {
       let start = s.start
@@ -6477,6 +6499,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
       }
     }
   }
+  s.brace_lists = outer_braces
   for declarator in declarators {
     for value_member in model.pattern_names(declarator.target) {
       if value_member != "" and value_member not in s.value_names { s.value_names += [value_member] }
@@ -7918,6 +7941,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   let outer_uses = s.private_uses
   s.private_uses = []
   s.class_depth += 1
+  s.brace_lists += 1
   var private_names: List[PrivateMember] = []
   var properties = []
   var unterminated = false
@@ -8394,6 +8418,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   let elements = [model.ClassElement(name: .WrittenName(property), static: false, kind: .InitializedField(null)) for property in properties] + written_elements
   s = private_scope(s, private_names)
   s.class_depth -= 1
+  s.brace_lists -= 1
   s.private_uses = outer_uses + s.private_uses
   s.super_kind = state.super_kind
   s.super_key_call = state.super_key_call
@@ -11177,7 +11202,23 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       earliest.message = f"Invalid use of '{source.text.byte_slice(earliest.span.start, earliest.span.end - earliest.span.start)}' in strict mode."
     }
     earliest.code = earliest.code.split(":")[-1]
-    if checking { checks = [earliest] } else { diagnostics = [earliest] }
+    if checking {
+      checks = [earliest]
+      var private_due = [item for item in s.deferred if item.code == "TS18024"]
+      while !private_due.is_empty() {
+        var first = private_due[0]
+        var index = 0
+        var at = 0
+        for item in private_due {
+          if item.span.start < first.span.start { first = item; index = at }
+          at += 1
+        }
+        private_due = [@private_due[0..index], @private_due[index + 1..private_due.len()]]
+        if first.span.start != earliest.span.start or first.code != earliest.code { checks += [first] }
+      }
+    } else {
+      diagnostics = [earliest]
+    }
   }
   if !diagnostics.is_empty() and !model.declaration_file(source.name) {
     let released = [item for item in s.deferred if item.code == "TS1477" and item.span.start < diagnostics[0].span.start]
