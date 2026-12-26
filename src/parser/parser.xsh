@@ -3849,12 +3849,28 @@ pure jsx_refuse(state: scanner.Cursor, at: Int) -> scanner.Cursor {
 
 pure jsx_add(state: scanner.Cursor, start: Int, end: Int, code: Str, message: Str) -> scanner.Cursor {
   var s = state
+  for item in s.diagnostics {
+    return s when item.span.start == start
+  }
   let stop = if end > start { end } else { start + 1 }
   let item = model.Diagnostic(category: .Syntax, code:, message:, file: s.source.id, span: model.Span(start:, end: stop))
   var at = 0
   while at < s.diagnostics.len() and s.diagnostics[at].span.start <= start { at += 1 }
   s.diagnostics = [@s.diagnostics[0..at], item, @s.diagnostics[at..s.diagnostics.len()]]
   s
+}
+
+pure jsx_new_unsupported(before: List[model.Diagnostic], after: List[model.Diagnostic]) -> Bool {
+  for item in after {
+    if item.category == .Unsupported {
+      var found = false
+      for old in before {
+        if old.category == .Unsupported and old.code == item.code and old.span.start == item.span.start { found = true }
+      }
+      return true unless found
+    }
+  }
+  false
 }
 
 pure jsx_failure(cursor: scanner.Cursor, at: Int) -> scanner.Cursor {
@@ -3911,7 +3927,7 @@ pure jsx_unicode_escape_end(text: Str, at: Int) -> Int {
 }
 
 pure jsx_ident_at(text: Str, token: scanner.Cursor) -> JsxIdent? {
-  return null unless token.diagnostics.is_empty() and token.kind == .Word
+  return null unless token.kind == .Word
   let slice = text.byte_slice(token.start, token.end - token.start)
   var escaped = slice != token.text
   var end = token.end
@@ -3933,9 +3949,19 @@ pure jsx_ident_at(text: Str, token: scanner.Cursor) -> JsxIdent? {
 pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
   let text = state.source.text
   let token = scanner.scan(jsx_at(state, from))
+  if token.diagnostics.len() > state.diagnostics.len() {
+    return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
+  }
   guard let first = jsx_ident_at(text, token) else {
-    if token.diagnostics.is_empty() and token.kind == .Punctuation and token.text in ["#", "}"] {
+    if token.kind == .Punctuation and token.text == "<" {
+      let stop = if (text.byte_at(token.end) ?? -1) == 47 { token.end + 1 } else { token.end }
+      return JsxName(start: token.start, cursor: jsx_add(state, token.start, stop, "TS1003", "Identifier expected."), at: token.start, name: "", namespaced: false, ok: true)
+    }
+    if token.kind == .Punctuation and token.text in ["#", "}"] {
       return JsxName(start: token.start, cursor: jsx_add(state, token.start, token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
+    }
+    if token.kind in [scanner.Integer, scanner.Numeric] {
+      return JsxName(start: token.start, cursor: jsx_add(state, token.start, token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: true)
     }
     return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
   }
@@ -3943,10 +3969,14 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
     return JsxName(start: token.start, cursor: jsx_add(state, first.start, first.end, "TS17021", "Unicode escape sequence cannot appear here."), at: from, name: "", namespaced: false, ok: false)
   }
   let colon = scanner.scan(jsx_at(token, first.end))
-  if colon.diagnostics.is_empty() and colon.kind == .Punctuation and colon.text == ":" {
+  let colon_failed = colon.diagnostics.len() > token.diagnostics.len()
+  if !colon_failed and colon.kind == .Punctuation and colon.text == ":" {
     let second_token = scanner.scan(jsx_at(colon, colon.end))
+    if second_token.diagnostics.len() > colon.diagnostics.len() {
+      return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: true, ok: false)
+    }
     guard let second = jsx_ident_at(text, second_token) else {
-      if second_token.diagnostics.is_empty() and second_token.kind != .End {
+      guard second_token.kind == .End else {
         return JsxName(start: token.start, cursor: jsx_add(state, second_token.start, second_token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: true, ok: false)
       }
       return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: true, ok: false)
@@ -3962,17 +3992,20 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
   if member {
     while true {
       let dot = scanner.scan(jsx_at(cursor, at))
-      break unless dot.diagnostics.is_empty() and dot.kind == .Punctuation and dot.text == "."
+      break unless dot.diagnostics.len() == cursor.diagnostics.len() and dot.kind == .Punctuation and dot.text == "."
       break when ellipsis_ahead(dot)
       let part_token = scanner.scan(jsx_at(dot, dot.end))
+      if part_token.diagnostics.len() > dot.diagnostics.len() {
+        return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
+      }
       guard let part = jsx_ident_at(text, part_token) else {
-        if part_token.diagnostics.is_empty() and part_token.kind == .Punctuation and part_token.text == "#" {
+        if part_token.kind == .Punctuation and part_token.text == "#" {
           let private = scanner.scan(jsx_at(part_token, part_token.end))
-          if private.diagnostics.is_empty() and private.kind == .Word and private.start == part_token.end {
+          if private.diagnostics.len() == part_token.diagnostics.len() and private.kind == .Word and private.start == part_token.end {
             return JsxName(start: token.start, cursor: jsx_add(state, private.end, private.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
           }
         }
-        if part_token.diagnostics.is_empty() and part_token.kind == .Punctuation {
+        if part_token.kind == .Punctuation {
           return JsxName(start: token.start, cursor: jsx_add(state, part_token.start, part_token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
         }
         return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
@@ -3988,13 +4021,46 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
   JsxName(start: token.start, cursor:, at:, name:, namespaced: false, ok: true)
 }
 
+pure jsx_stripped(state: scanner.Cursor) -> scanner.Cursor {
+  var s = state
+  s.diagnostics = []
+  s
+}
+
+pure jsx_reattach(state: scanner.Cursor, carried: List[model.Diagnostic]) -> scanner.Cursor {
+  return state when carried.is_empty()
+  var s = state
+  var left = 0
+  var right = 0
+  let previous = s.diagnostics
+  s.diagnostics = collect {
+    while left < carried.len() or right < previous.len() {
+      if right >= previous.len() or (left < carried.len() and carried[left].span.start <= previous[right].span.start) {
+        yield carried[left]
+        left += 1
+      } else {
+        yield previous[right]
+        right += 1
+      }
+    }
+  }
+  s
+}
+
+pure jsx_has_error_at(state: scanner.Cursor, pos: Int) -> Bool {
+  for item in state.diagnostics {
+    return true when item.span.start == pos
+  }
+  false
+}
+
 pure jsx_container(state: scanner.Cursor, from: Int, depth: Int, need_expression: Bool) -> JsxContainer {
   let open = scanner.scan(jsx_at(state, from))
-  if !open.diagnostics.is_empty() or open.kind != .Punctuation or open.text != "{" {
+  if open.diagnostics.len() > state.diagnostics.len() or open.kind != .Punctuation or open.text != "{" {
     return JsxContainer(cursor: jsx_refuse(state, from), expression: null, at: from, ok: false)
   }
   let first = scanner.scan(jsx_at(open, open.end))
-  if !first.diagnostics.is_empty() {
+  if first.diagnostics.len() > open.diagnostics.len() {
     return JsxContainer(cursor: jsx_refuse(state, from), expression: null, at: from, ok: false)
   }
   if first.kind == .Punctuation and first.text == "}" {
@@ -4007,19 +4073,17 @@ pure jsx_container(state: scanner.Cursor, from: Int, depth: Int, need_expression
     }
     return JsxContainer(cursor: spread.cursor, expression: spread.value, at: spread.cursor.end, ok: true)
   }
-  let parsed = sequence(first, depth + 1)
-  if !parsed.cursor.diagnostics.is_empty() {
-    let syntax = parsed.cursor.diagnostics[0].category == .Syntax
-    return JsxContainer(cursor: if syntax { parsed.cursor } else { jsx_refuse(state, from) }, expression: null, at: from, ok: false)
+  let carried = first.diagnostics
+  let parsed = sequence(jsx_stripped(first), depth + 1)
+  var s = jsx_reattach(parsed.cursor, carried)
+  if jsx_new_unsupported(carried, parsed.cursor.diagnostics) {
+    return JsxContainer(cursor: s, expression: null, at: from, ok: false)
   }
-  if parsed.cursor.kind == .Punctuation and parsed.cursor.text == "}" {
-    return JsxContainer(cursor: parsed.cursor, expression: parsed.value, at: parsed.cursor.end, ok: true)
+  if s.kind == .Punctuation and s.text == "}" {
+    return JsxContainer(cursor: s, expression: parsed.value, at: s.end, ok: true)
   }
-  if !need_expression and parsed.cursor.kind == .Punctuation and parsed.cursor.text == ";" {
-    let failed = fail_token(parsed.cursor, "TS1005", "'}' expected.")
-    return JsxContainer(cursor: failed, expression: null, at: from, ok: false)
-  }
-  JsxContainer(cursor: jsx_refuse(state, from), expression: null, at: from, ok: false)
+  s = jsx_add(s, s.start, s.end, "TS1005", "'}' expected.")
+  JsxContainer(cursor: s, expression: parsed.value, at: s.start, ok: true)
 }
 
 pure jsx_attribute_value(state: scanner.Cursor, from: Int, depth: Int) -> JsxValue {
@@ -4061,11 +4125,11 @@ pure jsx_attribute_value(state: scanner.Cursor, from: Int, depth: Int) -> JsxVal
 
 pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
   let open = scanner.scan(jsx_at(state, at))
-  if !open.diagnostics.is_empty() or open.kind != .Punctuation or open.text != "<" {
+  if open.diagnostics.len() > state.diagnostics.len() or open.kind != .Punctuation or open.text != "<" {
     return JsxOpening(cursor: jsx_refuse(state, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
   }
   let after_open = scanner.scan(jsx_at(open, open.end))
-  if !after_open.diagnostics.is_empty() {
+  if after_open.diagnostics.len() > open.diagnostics.len() {
     return JsxOpening(cursor: jsx_refuse(state, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
   }
   if after_open.kind == .Punctuation and after_open.text == ">" {
@@ -4075,18 +4139,21 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
   if !named.ok {
     return JsxOpening(cursor: jsx_failure(named.cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
   }
+  if named.name == "" {
+    return JsxOpening(cursor: named.cursor, name: "", attributes: [], after: named.at, self_closing: true, ok: true, start: at, name_start: named.start)
+  }
   var cursor = named.cursor
   var pos = named.at
   let next = scanner.scan(jsx_at(cursor, pos))
-  if !next.diagnostics.is_empty() {
+  if next.diagnostics.len() > cursor.diagnostics.len() {
     if next.kind != .Word and next.kind != .End and next.kind != .Punctuation {
       return JsxOpening(cursor: jsx_add(next, next.start, next.end, "TS1003", "Identifier expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
   }
-  if next.kind == .Punctuation and next.text == "<" {
+  if next.kind == .Punctuation and next.text == "<" and (state.source.text.byte_at(next.end) ?? -1) != 47 {
     let args = type_arguments_list(next, depth)
-    if !args.cursor.diagnostics.is_empty() {
+    if args.cursor.diagnostics.len() > next.diagnostics.len() {
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     cursor = args.cursor
@@ -4097,7 +4164,7 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
   var after = at
   while true {
     let token = scanner.scan(jsx_at(cursor, pos))
-    if !token.diagnostics.is_empty() {
+    if token.diagnostics.len() > cursor.diagnostics.len() {
       if token.kind != .Word and token.kind != .End and token.kind != .Punctuation {
         return JsxOpening(cursor: jsx_add(token, token.start, token.end, "TS1003", "Identifier expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
@@ -4110,7 +4177,7 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     }
     if token.kind == .Punctuation and token.text == "/" {
       let gt = scanner.scan(jsx_at(token, token.end))
-      if !gt.diagnostics.is_empty() or gt.kind != .Punctuation or gt.text != ">" {
+      if gt.diagnostics.len() > token.diagnostics.len() or gt.kind != .Punctuation or gt.text != ">" {
         return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       cursor = gt
@@ -4120,14 +4187,14 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     }
     if token.kind == .Punctuation and token.text == "{" {
       let dots = scanner.scan(jsx_at(token, token.end))
-      if !dots.diagnostics.is_empty() {
+      if dots.diagnostics.len() > token.diagnostics.len() {
         return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       if !ellipsis_ahead(dots) {
         return JsxOpening(cursor: jsx_add(dots, dots.start, dots.end, "TS1005", "'...' expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       let spread = spread_operand(dots, depth, "TS1109", "Expression expected.")
-      if !spread.cursor.diagnostics.is_empty() or spread.cursor.kind != .Punctuation or spread.cursor.text != "}" {
+      if spread.cursor.diagnostics.len() > dots.diagnostics.len() or spread.cursor.kind != .Punctuation or spread.cursor.text != "}" {
         return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       if let .SpreadValue(inner) = spread.value {
@@ -4139,10 +4206,16 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     if token.kind == .Punctuation and token.text == "<" {
+      if (state.source.text.byte_at(token.end) ?? -1) == 47 {
+        return JsxOpening(cursor: jsx_add(cursor, token.start, token.end + 1, "TS1003", "Identifier expected."), name: named.name, attributes:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
+      }
       return JsxOpening(cursor: jsx_add(cursor, at, at + 1, "TS2657", "JSX expressions must have one parent element."), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
+    if token.kind != .Word and jsx_has_error_at(cursor, token.start) {
+      return JsxOpening(cursor:, name: named.name, attributes:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
+    }
     if token.kind != .Word {
-      if token.diagnostics.is_empty() and token.kind != .End {
+      if token.diagnostics.len() == cursor.diagnostics.len() and token.kind != .End {
         return JsxOpening(cursor: jsx_add(cursor, token.start, token.end, "TS1003", "Identifier expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
@@ -4152,7 +4225,7 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     let equal = scanner.scan(jsx_at(attribute.cursor, attribute.at))
-    if !equal.diagnostics.is_empty() {
+    if equal.diagnostics.len() > attribute.cursor.diagnostics.len() {
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     if equal.kind == .Punctuation and equal.text == "=" {
@@ -4191,7 +4264,7 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
       if (text.byte_at(pos + 1) ?? -1) == 47 {
         if fragment {
           let close = scanner.scan(jsx_at(cursor, pos + 2))
-          if !close.diagnostics.is_empty() {
+          if close.diagnostics.len() > cursor.diagnostics.len() {
             return JsxChildren(cursor: close, children: [], after: from, ok: false)
           }
           if close.kind != .Punctuation or close.text != ">" {
@@ -4205,7 +4278,7 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
           return JsxChildren(cursor: jsx_failure(closing.cursor, from), children: [], after: from, ok: false)
         }
         let gt = scanner.scan(jsx_at(closing.cursor, closing.at))
-        if !gt.diagnostics.is_empty() {
+        if gt.diagnostics.len() > closing.cursor.diagnostics.len() {
           return JsxChildren(cursor: gt, children: [], after: from, ok: false)
         }
         if gt.kind != .Punctuation or gt.text != ">" {
@@ -4254,35 +4327,30 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
       continue
     }
     var end = pos
-    var bad = false
+    var scanned = cursor
     while end < text.byte_len() {
       let c = text.byte_at(end) ?? -1
       break when c == 123
       if c == 60 {
         if conflict_marker_at(text, end) {
-          var added = jsx_add(cursor, end, end + 7, "TS1185", "Merge conflict marker encountered.")
+          var added = jsx_add(scanned, end, end + 7, "TS1185", "Merge conflict marker encountered.")
           added = jsx_add(added, from, from, "TS1005", "'</' expected.")
           return JsxChildren(cursor: added, children: [], after: from, ok: false)
         }
         break
       }
-      if c == 62 or c == 125 {
-        bad = true
-        break
+      if c == 62 {
+        scanned = jsx_add(scanned, end, end + 1, "TS1382", "Unexpected token. Did you mean `{'>'}` or `&gt;`?")
+      } else if c == 125 {
+        scanned = jsx_add(scanned, end, end + 1, "TS1381", "Unexpected token. Did you mean `{'}'}` or `&rbrace;`?")
       }
       end += 1
     }
-    if bad {
-      let closing = text.byte_at(end) == 62
-      let code = if closing { "TS1382" } else { "TS1381" }
-      let message = if closing { "Unexpected token. Did you mean `{'>'}` or `&gt;`?" } else { "Unexpected token. Did you mean `{'}'}` or `&rbrace;`?" }
-      let added = jsx_add(cursor, end, end + 1, code, message)
-      return JsxChildren(cursor: added, children: [], after: from, ok: false)
-    }
     if end == pos {
-      return JsxChildren(cursor: jsx_refuse(cursor, from), children: [], after: from, ok: false)
+      return JsxChildren(cursor: jsx_refuse(scanned, from), children: [], after: from, ok: false)
     }
     children += [.JsxText(text.byte_slice(pos, end - pos))]
+    cursor = scanned
     pos = end
   }
 }

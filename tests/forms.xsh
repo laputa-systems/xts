@@ -2004,11 +2004,37 @@ for row in [
   assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span.start == row.start, row.source
 }
 
+## A numeric JSX tag name reports TS1003 and recovers as a self-closing missing name, and JSX text keeps scanning past `>` and `}` as tsc recovers.
+let numeric_jsx = parse_tsx("const a = + <number> x;\nconst b = + <> x;\nconst c = + <1234> x;\n")
+assert numeric_jsx.statements.is_empty() and numeric_jsx.diagnostics.len() == 4
+assert numeric_jsx.diagnostics[0].code == "TS17008" and numeric_jsx.diagnostics[0].span.start == 13
+assert numeric_jsx.diagnostics[1].code == "TS17014" and numeric_jsx.diagnostics[1].span.start == 36
+assert numeric_jsx.diagnostics[2].code == "TS1003" and numeric_jsx.diagnostics[2].span.start == 55
+assert numeric_jsx.diagnostics[3].code == "TS1382" and numeric_jsx.diagnostics[3].span.start == 59
+
 ## A merge conflict marker in JSX children reports TS1005 at the children start and TS1185 at the marker.
 let conflict_jsx = parse_tsx("const x = <div>\n<<<<<<< HEAD")
 assert conflict_jsx.statements.is_empty() and conflict_jsx.diagnostics.len() == 2
 assert conflict_jsx.diagnostics[0].code == "TS1005" and conflict_jsx.diagnostics[0].span.start == 15
 assert conflict_jsx.diagnostics[1].code == "TS1185" and conflict_jsx.diagnostics[1].span.start == 16
+
+## A JSX expression container whose expression is not followed by `}` reports TS1005 at that token and the children keep scanning from it, as tsc recovers.
+let unclosed_container = parse_tsx("x = <any> { test: 1 };\n")
+assert unclosed_container.statements.is_empty() and unclosed_container.diagnostics.len() == 3
+assert unclosed_container.diagnostics[0].code == "TS17008" and unclosed_container.diagnostics[0].span.start == 5
+assert unclosed_container.diagnostics[1].code == "TS1005" and unclosed_container.diagnostics[1].span.start == 16
+assert unclosed_container.diagnostics[2].code == "TS1381" and unclosed_container.diagnostics[2].span.start == 20
+
+## A `<` where a JSX element or attribute name belongs reports TS1003 at that token and recovers as a self-closing missing name, as tsc recovers.
+let unclosed_angle = parse_tsx("var donkey = <div>\n    <\n</div>;\n")
+assert unclosed_angle.statements.is_empty() and unclosed_angle.diagnostics.len() == 1
+assert unclosed_angle.diagnostics[0].code == "TS1003" and unclosed_angle.diagnostics[0].span.start == 25
+let unclosed_tag_attrs = parse_tsx("var donkey = <div>\n    <diddy\n</div>;\n")
+assert unclosed_tag_attrs.statements.is_empty() and unclosed_tag_attrs.diagnostics.len() == 1
+assert unclosed_tag_attrs.diagnostics[0].code == "TS1003" and unclosed_tag_attrs.diagnostics[0].span.start == 30
+let unclosed_nested_angle = parse_tsx("var donkey = <div>\n    <\n    <diddy/>\n</div>;\n")
+assert unclosed_nested_angle.statements.is_empty() and unclosed_nested_angle.diagnostics.len() == 1
+assert unclosed_nested_angle.diagnostics[0].code == "TS1003" and unclosed_nested_angle.diagnostics[0].span.start == 29
 
 ## Resolution-mode attributes are accepted only with valid values on type-only imports and exports.
 for source in [
