@@ -1776,6 +1776,24 @@ assert field_brace_junk.diagnostics[0].code == "TS1434" and field_brace_junk.dia
 let quoted_field_junk = parse("class C { \"x\" y }\n")
 assert quoted_field_junk.diagnostics[0].code == "TS1005"
 assert quoted_field_junk.diagnostics[0].span == model.Span(start: 14, end: 15)
+let getter_trailing_comma = parse("class X { get x(,) { return 0; } }\n")
+assert getter_trailing_comma.statements.is_empty() and getter_trailing_comma.diagnostics.len() == 1
+assert getter_trailing_comma.diagnostics[0].code == "TS1138" and getter_trailing_comma.diagnostics[0].message == "Parameter declaration expected."
+assert getter_trailing_comma.diagnostics[0].span == model.Span(start: 16, end: 17)
+let parameter_colon = parse("function f(:) {}\n")
+assert parameter_colon.diagnostics[0].code == "TS1138" and parameter_colon.diagnostics[0].span == model.Span(start: 11, end: 12)
+let parameter_semicolon = parse("function f(;) {}\n")
+assert parameter_semicolon.diagnostics[0].code == "TS1138" and parameter_semicolon.diagnostics[0].span == model.Span(start: 11, end: 12)
+let parameter_equals = parse("function f(= 1) {}\n")
+assert parameter_equals.diagnostics[0].code == "TS1138" and parameter_equals.diagnostics[0].span == model.Span(start: 11, end: 12)
+let parameter_brace = parse("function f(}) {}\n")
+assert parameter_brace.diagnostics[0].code == "TS1138" and parameter_brace.diagnostics[0].span == model.Span(start: 11, end: 12)
+let parameter_paren = parse("function f((a)) {}\n")
+assert parameter_paren.diagnostics[0].code == "TS1138" and parameter_paren.diagnostics[0].span == model.Span(start: 11, end: 12)
+let parameter_question = parse("function f(?) {}\n")
+assert parameter_question.diagnostics[0].code == "TS1003" and parameter_question.diagnostics[0].span == model.Span(start: 11, end: 12)
+let arrow_trailing_comma = parse("let g = (,) => 1;\n")
+assert arrow_trailing_comma.diagnostics[0].category == .Unsupported
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

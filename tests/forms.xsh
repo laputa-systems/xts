@@ -1298,6 +1298,10 @@ for row in [
   Refusal(source: "class C { static static [x: string]: string; }\n", code: "TS1434", start: 17),
   Refusal(source: "class C { x [y: string]: string; }\n", code: "TS1434", start: 10),
   Refusal(source: "class C { x { } }\n", code: "TS1434", start: 10),
+  Refusal(source: "class X { get x(,) { return 0; } }\n", code: "TS1138", start: 16),
+  Refusal(source: "function f(:, 1) {}\n", code: "TS1138", start: 11),
+  Refusal(source: "function f(;) {}\n", code: "TS1138", start: 11),
+  Refusal(source: "function f((a)) {}\n", code: "TS1138", start: 11),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
