@@ -2225,6 +2225,7 @@ pass	emit	compiler/classSideInheritance1.ts#classSideInheritance1.ts
 pass	emit	compiler/classSideInheritance2.ts#classSideInheritance2.ts
 pass	emit	compiler/classSideInheritance3.ts#classSideInheritance3.ts
 pass	emit	compiler/classStaticInitializersUsePropertiesBeforeDeclaration.ts#classStaticInitializersUsePropertiesBeforeDeclaration.ts
+pass	emit	compiler/classStaticPropertyAccess.ts#classStaticPropertyAccess.ts
 pass	emit	compiler/classStaticPropertyNoSpuriousCircularityError1.ts#classStaticPropertyNoSpuriousCircularityError1.ts
 pass	emit	compiler/classStaticPropertyTypeGuard.ts#classStaticPropertyTypeGuard.ts
 pass	emit	compiler/classTypeParametersInStatics.ts#classTypeParametersInStatics.ts
@@ -2574,6 +2575,8 @@ pass	emit	compiler/conditionalTypesASI.ts#conditionalTypesASI.ts
 pass	emit	compiler/conditionalTypesSimplifyWhenTrivial.ts#conditionalTypesSimplifyWhenTrivial.ts
 pass	emit	compiler/conditionallyDuplicateOverloadsCausedByOverloadResolution.ts#conditionallyDuplicateOverloadsCausedByOverloadResolution.ts
 pass	emit	compiler/configFileExtendsAsList.ts#index.ts
+pass	emit	compiler/conflictingDeclarationsImportFromNamespace1.ts#index.ts
+pass	emit	compiler/conflictingDeclarationsImportFromNamespace2.ts#index.ts
 pass	emit	compiler/conflictingMemberTypesInBases.ts#conflictingMemberTypesInBases.ts
 pass	emit	compiler/conflictingTypeAnnotatedVar.ts#conflictingTypeAnnotatedVar.ts
 pass	emit	compiler/conflictingTypeParameterSymbolTransfer.ts#conflictingTypeParameterSymbolTransfer.ts
@@ -4372,6 +4375,7 @@ pass	emit	compiler/expandoFunctionAsAssertion.ts#expandoFunctionAsAssertion.ts
 pass	emit	compiler/expandoFunctionBlockShadowing.ts#expandoFunctionBlockShadowing.ts
 pass	emit	compiler/expandoFunctionContextualTypes.ts#expandoFunctionContextualTypes.ts
 pass	emit	compiler/expandoFunctionContextualTypesJSDocInTs.ts#expandoFunctionContextualTypesJSDocInTs.ts
+pass	emit	compiler/expandoFunctionContextualTypesNoValue.ts#expandoFunctionContextualTypesNoValue.ts
 pass	emit	compiler/expandoFunctionExpressionsWithDynamicNames.ts#expandoFunctionExpressionsWithDynamicNames.ts
 pass	emit	compiler/expandoFunctionExpressionsWithDynamicNames2.ts#expandoFunctionExpressionsWithDynamicNames2.ts
 pass	emit	compiler/expandoFunctionNestedAssigments.ts#expandoFunctionNestedAssigments.ts
@@ -4404,6 +4408,7 @@ pass	emit	compiler/exportAssignmentExpressionIsExpressionNode.ts#index.ts
 pass	emit	compiler/exportAssignmentFunction.ts#exportAssignmentFunction_A.ts
 pass	emit	compiler/exportAssignmentFunction.ts#exportAssignmentFunction_B.ts
 pass	emit	compiler/exportAssignmentImportMergeNoCrash.ts#assignment.ts
+pass	emit	compiler/exportAssignmentImportMergeNoCrash.ts#user.ts
 pass	emit	compiler/exportAssignmentInterface.ts#exportAssignmentInterface_A.ts
 pass	emit	compiler/exportAssignmentInterface.ts#exportAssignmentInterface_B.ts
 pass	emit	compiler/exportAssignmentInternalModule.ts#exportAssignmentInternalModule_A.ts
@@ -9439,6 +9444,7 @@ pass	emit	conformance/classes/constructorDeclarations/constructorParameters/read
 pass	emit	conformance/classes/constructorDeclarations/constructorParameters/readonlyReadonly.ts#readonlyReadonly.ts
 pass	emit	conformance/classes/constructorDeclarations/constructorWithAssignableReturnExpression.ts#constructorWithAssignableReturnExpression.ts
 pass	emit	conformance/classes/constructorDeclarations/constructorWithExpressionLessReturn.ts#constructorWithExpressionLessReturn.ts
+pass	emit	conformance/classes/constructorDeclarations/quotedConstructors.ts#quotedConstructors.ts
 pass	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassConstructorWithoutSuperCall.ts#derivedClassConstructorWithoutSuperCall.ts
 pass	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassParameterProperties.ts#derivedClassParameterProperties.ts
 pass	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperCallsWithThisArg.ts#derivedClassSuperCallsWithThisArg.ts
@@ -17379,10 +17385,7 @@ unsupported	declaration	compiler/duplicatePackage_withErrors.ts#node_modules/b/n
 unsupported	emit	compiler/binderBinaryExpressionStress.ts#binderBinaryExpressionStress.ts
 unsupported	emit	compiler/bom-utf16be.ts#bom-utf16be.ts
 unsupported	emit	compiler/bom-utf16le.ts#bom-utf16le.ts
-unsupported	emit	compiler/classStaticPropertyAccess.ts#classStaticPropertyAccess.ts
 unsupported	emit	compiler/conditionalExportsRequireTypesFallback.ts#index.cts
-unsupported	emit	compiler/conflictingDeclarationsImportFromNamespace1.ts#index.ts
-unsupported	emit	compiler/conflictingDeclarationsImportFromNamespace2.ts#index.ts
 unsupported	emit	compiler/ctsFileInEsnextHelpers.ts#notmodule.cts
 unsupported	emit	compiler/deeplyNestedConditionalTypes.ts#deeplyNestedConditionalTypes.ts
 unsupported	emit	compiler/erasableSyntaxOnly.ts#commonjs.cts
@@ -17390,8 +17393,6 @@ unsupported	emit	compiler/es6ImportDefaultBindingFollowedWithNamedImport1InEs5.t
 unsupported	emit	compiler/es6ImportDefaultBindingMergeErrors.ts#es6ImportDefaultBindingMergeErrors_1.ts
 unsupported	emit	compiler/es6ImportNameSpaceImportMergeErrors.ts#es6ImportNameSpaceImportMergeErrors_1.ts
 unsupported	emit	compiler/es6ImportNamedImportMergeErrors.ts#es6ImportNamedImportMergeErrors_1.ts
-unsupported	emit	compiler/expandoFunctionContextualTypesNoValue.ts#expandoFunctionContextualTypesNoValue.ts
-unsupported	emit	compiler/exportAssignmentImportMergeNoCrash.ts#user.ts
 unsupported	emit	compiler/impliedNodeFormatEmit1.ts#c.cts
 unsupported	emit	compiler/impliedNodeFormatEmit1.ts#i.cts
 unsupported	emit	compiler/impliedNodeFormatEmit2.ts#c.cts
@@ -17425,7 +17426,6 @@ unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEx
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape2.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape3.ts
 unsupported	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractOverloads.ts#classAbstractOverloads.ts
-unsupported	emit	conformance/classes/constructorDeclarations/quotedConstructors.ts#quotedConstructors.ts
 unsupported	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperStatementPosition.ts#derivedClassSuperStatementPosition.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameAccessorsAccess.ts#privateNameAccessorsAccess.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameBadAssignment.ts#privateNameBadAssignment.ts

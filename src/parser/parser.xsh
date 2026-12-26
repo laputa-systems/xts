@@ -7225,6 +7225,11 @@ pure generated_class_name(state: scanner.Cursor, name: Str, declaration: model.C
   NamedClass(generated, s)
 }
 
+pure member_name_text(written: Str) -> Str {
+  return written unless written.starts_with("\"") or written.starts_with("'")
+  constants.decoded_string(written) ?? written
+}
+
 pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, default_export: Bool, depth: Int, abstract = false, ambient = false) -> ParsedClass {
   var s = expect(state, "class")
   var name = ""
@@ -7462,9 +7467,6 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         if written == "#constructor" { s = postpone(s, hash.start, named.end, "TS18012", "'#constructor' is a reserved word.") }
         private_names += [PrivateMember(name: written, static: is_static, role:, span: model.Span(start: hash.start, end: named.end))]
         at.end = named.end
-      } else if s.kind == .Quoted and "\\" in s.text {
-        s = unsupported_construct(s, "escaped member name")
-        break
       } else if s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] {
         written = s.text
         element_name = .WrittenName(s.text)
@@ -7491,7 +7493,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         s = expect(s, "!")
       }
       if s.text == "(" or s.text == "<" {
-        let named_constructor = written in ["constructor", "'constructor'", "\"constructor\""]
+        let named_constructor = member_name_text(written) == "constructor"
         if is_static and named_constructor and static_at != null { s = postpone(s, static_at.start, static_at.end, "TS1089", "'static' modifier cannot appear on a constructor declaration.") }
         let building = !is_static and role == .Plain and named_constructor
         if let marker = accessor_at { s = postpone(s, marker.start, marker.end, "TS1275", "'accessor' modifier can only appear on a property declaration.") }
@@ -7643,7 +7645,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           if !abstract { s = postpone(s, marker.start, marker.end, "TS1253", "Abstract properties can only appear within an abstract class.") }
           if s.text == "=" { s = postpone(s, at.start, at.end, "TS1267", f"Property '{s.source.text.byte_slice(at.start, at.end - at.start)}' cannot have an initializer because it is marked abstract.") }
         }
-        if written in ["'constructor'", "\"constructor\""] {
+        if member_name_text(written) == "constructor" {
           s = postpone(s, at.start, at.end, "TS18006", "Classes may not have a field named 'constructor'.")
         }
         if pending != "" {
@@ -7885,6 +7887,7 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
   var watched: Set[Str] = set.empty()
   var enums: Set[Str] = set.empty()
   var aliases: Set[Str] = set.empty()
+  var exported_locals: Set[Str] = set.empty()
   for stmt in statements {
     let kind = stmt.kind
     let watching = kind is .ModuleStatement(_, _) or kind is .AmbientVariable(_, _) or kind is .Ambient(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .TypeOnly(.NamedImport)
@@ -7899,19 +7902,20 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
       if role == .TypeImport {
         clash = name in imports
       } else if role == .Import {
-        clash = name in imports or local
+        clash = name in imports or (local and (namespace or name not in exported_locals))
       } else if role == .Function {
-        clash = if merging { name in values } else { name in values or name in lexical }
+        clash = if merging { name in values and !declared.exported } else { name in values or name in lexical }
       } else if role == .Lexical {
         if namespace and declared.alias {
           clash = name in aliases or name in values or name in lexical or name in functions
         } else {
-          clash = if merging { name in values } else { name in values or name in lexical or name in functions }
+          clash = if merging { name in values and !declared.exported } else { name in values or name in lexical or name in functions }
         }
       } else if role == .Var {
-        clash = if namespace and merging { name in values } else { name in values or name in (if declared.exported { local_vars } else { exported_vars }) }
+        let mixed = name in (if declared.exported { local_vars } else { exported_vars })
+        clash = if namespace and merging { name in values } else { (name in values and !declared.exported) or mixed }
       } else if role == .Enum and merging {
-        clash = name in values
+        clash = name in values and !declared.exported
       }
       return Conflict(span: stmt.span, name:) when clash and !repeated and (watching or name in watched)
       watched = if watching { watched.add(name) } else { watched }
@@ -7929,6 +7933,7 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
         vars = vars.add(name)
         if declared.exported { exported_vars = exported_vars.add(name) } else { local_vars = local_vars.add(name) }
       }
+      if declared.exported and role != .Import and role != .TypeImport { exported_locals = exported_locals.add(name) }
     }
   }
   null
