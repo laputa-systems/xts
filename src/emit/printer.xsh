@@ -2359,6 +2359,10 @@ pure cjs_erased_kind(kind: model.Kind) -> Bool {
   or kind is .Declare(_) or kind is .Overload(_)
 }
 
+pure cjs_imported(member: model.Statement) -> Str {
+  if member.value == "" { member.name } else { member.value }
+}
+
 pure cjs_helpers(star: Bool, default_helper: Bool, export_star: Bool) -> List[Str] {
   collect {
     yield "var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) { if (k2 === undefined) k2 = k; var desc = Object.getOwnPropertyDescriptor(m, k); if (!desc || (\"get\" in desc ? !m.__esModule : desc.writable || desc.configurable)) { desc = { enumerable: true, get: function() { return m[k]; } }; } Object.defineProperty(o, k2, desc); }) : (function(o, m, k, k2) { if (k2 === undefined) k2 = k; o[k2] = m[k]; }));" when star or export_star
@@ -2586,15 +2590,16 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       continue
     }
     if head.kind == .Reexport {
-      for member in members { return Err(Unsupported) when member.name == "default" or member.value == "default" }
       let generated = cjs_ident(head.specifier) |> cjs_unique(_, taken)
       taken += [generated]
       let rules = collect {
         for member in members {
-          let imported = if member.value == "" { member.name } else { member.value }
-          yield "\nObject.defineProperty(exports, \"" + member.name + "\", { enumerable: true, get: function () { return " + generated + "." + imported + "; } });"
+          let imported = cjs_imported(member)
+          let value = if imported == "default" { f"__importDefault({generated}).default" } else { f"{generated}.{imported}" }
+          yield "\nObject.defineProperty(exports, \"" + member.name + "\", { enumerable: true, get: function () { return " + value + "; } });"
         }
       }
+      if [member for member in members if cjs_imported(member) == "default"] != [] { need_default = true }
       heads[start] = f"var {generated} = require({source});" + rules.join("")
       continue
     }
@@ -2634,23 +2639,22 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       rename[default_live] = CjsRef(base: generated, member: "default")
       continue
     }
-    if default_live != "" {
+    let default_refs = [member for member in names_live if cjs_imported(member) == "default"]
+    if default_live == "" and default_refs.len() == names_live.len() {
+      need_default = true
+      heads[start] = f"const {generated} = __importDefault(require({source}));"
+      for member in names_live { rename[member.name] = CjsRef(base: generated, member: "default") }
+      continue
+    }
+    if default_live != "" or !default_refs.is_empty() {
       need_star = true
       heads[start] = f"const {generated} = __importStar(require({source}));"
-      rename[default_live] = CjsRef(base: generated, member: "default")
-      for member in names_live {
-        return Err(Unsupported) when member.value == "default"
-        let imported = if member.value == "" { member.name } else { member.value }
-        rename[member.name] = CjsRef(base: generated, member: imported)
-      }
+      if default_live != "" { rename[default_live] = CjsRef(base: generated, member: "default") }
+      for member in names_live { rename[member.name] = CjsRef(base: generated, member: cjs_imported(member)) }
       continue
     }
     heads[start] = f"const {generated} = require({source});"
-    for member in names_live {
-      return Err(Unsupported) when member.value == "default"
-      let imported = if member.value == "" { member.name } else { member.value }
-      rename[member.name] = CjsRef(base: generated, member: imported)
-    }
+    for member in names_live { rename[member.name] = CjsRef(base: generated, member: cjs_imported(member)) }
   }
   var lines = []
   if !has_export_equals {

@@ -190,6 +190,33 @@ let alias = emitted("a.cts", "export * as ns from \"./m\";\n").split("\n")
 assert alias.len() == 7 and alias[3].starts_with("var __importStar = ")
 assert alias[4] == esmodule and alias[5] == "exports.ns = void 0;" and alias[6] == "exports.ns = __importStar(require(\"./m\"));"
 
+let re_default = emitted("a.cts", "export { default as x } from \"./m\";\n").split("\n")
+assert re_default.len() == 6 and re_default[0] == strict and re_default[1].starts_with("var __importDefault = ")
+assert re_default[2] == esmodule and re_default[3] == "exports.x = void 0;" and re_default[4] == "var m_1 = require(\"./m\");"
+assert re_default[5] == "Object.defineProperty(exports, \"x\", { enumerable: true, get: function () { return __importDefault(m_1).default; } });"
+
+let re_default_name = emitted("a.cts", "export { a as default } from \"./m\";\n").split("\n")
+assert re_default_name.len() == 5 and re_default_name[1] == esmodule and re_default_name[2] == "exports.default = void 0;"
+assert re_default_name[3] == "var m_1 = require(\"./m\");"
+assert re_default_name[4] == "Object.defineProperty(exports, \"default\", { enumerable: true, get: function () { return m_1.a; } });"
+
+let re_mixed = emitted("a.cts", "export { default as x, a } from \"./m\";\n").split("\n")
+assert re_mixed.len() == 7 and re_mixed[1].starts_with("var __importDefault = ") and re_mixed[3] == "exports.a = exports.x = void 0;"
+assert re_mixed[5] == "Object.defineProperty(exports, \"x\", { enumerable: true, get: function () { return __importDefault(m_1).default; } });"
+assert re_mixed[6] == "Object.defineProperty(exports, \"a\", { enumerable: true, get: function () { return m_1.a; } });"
+
+let named_default = emitted("a.cts", "import { default as d } from \"./m\";\nd();\n").split("\n")
+assert named_default.len() == 5 and named_default[1].starts_with("var __importDefault = ")
+assert named_default[3] == "const m_1 = __importDefault(require(\"./m\"));" and named_default[4] == "(0, m_1.default)();"
+
+let named_default_unused = emitted("a.cts", "import { default as d } from \"./m\";\n").split("\n")
+assert named_default_unused.len() == 2 and named_default_unused[1] == esmodule
+
+let named_default_mixed = emitted("a.cts", "import { default as d, a } from \"./m\";\nd();\na();\n").split("\n")
+assert named_default_mixed.len() == 8 and named_default_mixed[1].starts_with("var __createBinding = ")
+assert named_default_mixed[5] == "const m_1 = __importStar(require(\"./m\"));"
+assert named_default_mixed[6] == "(0, m_1.default)();" and named_default_mixed[7] == "(0, m_1.a)();"
+
 let checks = parsed("a.cts", "import foo = require(\"./other.cjs\");\nexport = foo;\n").checks
 assert checks.len() == 1 and checks[0].code == "TS1202" and checks[0].span.start == 0
 assert parsed("a.cts", "export = foo;\n").checks.is_empty()
