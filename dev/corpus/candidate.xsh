@@ -9,6 +9,65 @@ type Case = {id: Str, units: List[CorpusUnit]}
 type Row = {name: Str, code: Str, start: Int, output: Str?, message: Str = ""}
 type Manifest = {type: Str?}
 
+pure hex4(n: Int) -> Str {
+  let digits = "0123456789abcdef"
+  digits.byte_slice(n / 4096, 1) + digits.byte_slice(n / 256 % 16, 1) + digits.byte_slice(n / 16 % 16, 1) + digits.byte_slice(n % 16, 1)
+}
+
+pure decode_point(point: Int) -> Str? {
+  let escaped = if point > 65535 {
+    let n = point - 65536
+    "\\u" + hex4(55296 + n / 1024) + "\\u" + hex4(56320 + n % 1024)
+  } else {
+    "\\u" + hex4(point)
+  }
+  guard let decoded = json.decode("\"" + escaped + "\"") else { return null }
+  guard let value = decoded.require(Str) else { return null }
+  value
+}
+
+pure utf16_text(bytes: Bytes, little: Bool) -> Str {
+  var out = ""
+  let limit = bytes.len()
+  var at = 2
+  while at + 1 < limit {
+    let first = bytes.byte_at(at) ?? 0
+    let second = bytes.byte_at(at + 1) ?? 0
+    let unit = if little { first + second * 256 } else { first * 256 + second }
+    at += 2
+    var point = unit
+    if unit >= 55296 and unit <= 56319 {
+      if at + 1 < limit {
+        let low_first = bytes.byte_at(at) ?? 0
+        let low_second = bytes.byte_at(at + 1) ?? 0
+        let low = if little { low_first + low_second * 256 } else { low_first * 256 + low_second }
+        if low >= 56320 and low <= 57343 {
+          point = 65536 + (unit - 55296) * 1024 + (low - 56320)
+          at += 2
+        } else {
+          point = 65533
+        }
+      } else {
+        point = 65533
+      }
+    } else if unit >= 56320 and unit <= 57343 {
+      point = 65533
+    }
+    out += decode_point(point) ?? "\u{fffd}"
+  }
+  out
+}
+
+pure decode_source(bytes: Bytes) -> Str {
+  if bytes.len() >= 2 {
+    let first = bytes.byte_at(0) ?? -1
+    let second = bytes.byte_at(1) ?? -1
+    return utf16_text(bytes, true) when first == 255 and second == 254
+    return utf16_text(bytes, false) when first == 254 and second == 255
+  }
+  bytes.decode_lossy()
+}
+
 guard args.len() == 3 else {
   print "usage: xsh dev/corpus/candidate.xsh -- WORK FIRST COUNT"
   exit 2
@@ -25,7 +84,8 @@ for at in range(first, first + count) {
     for index in range(entry.units.len()) {
       let unit = entry.units[index]
       continue when unit.kind not in ["source", "jsx", "declaration"]
-      if let Ok(text) = fp"{work}/cases/{entry.id}/src/{unit.name}".read_text() {
+      if let Ok(bytes) = fp"{work}/cases/{entry.id}/src/{unit.name}".read_bytes() {
+        let text = decode_source(bytes)
         parsed[unit.name] = parser.parse(model.Source(id: model.FileId(index), name: unit.name, text:), checking: true)
       } else {
         yield unit.name
