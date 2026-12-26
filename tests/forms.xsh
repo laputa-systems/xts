@@ -2728,4 +2728,16 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## A private name on a value outside a class body prints as written; its diagnostic depends on the type.
+for row in [
+  Form(source: "x.#foo;\nexport {};\n", code: "x.#foo;\nexport {};"),
+  Form(source: "@dec(x => x.#foo)\nclass A { #foo = 3; }\nexport {};\n", code: "@dec(x => x.#foo) class A { #foo = 3; }\nexport {};"),
+  Form(source: "a.b.#c = 1;\nexport {};\n", code: "a.b.#c = 1;\nexport {};"),
+  Form(source: "new A().#foo;\nexport {};\n", code: "new A().#foo;\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"
