@@ -5230,6 +5230,7 @@ pass	emit	compiler/importAndVariableDeclarationConflict3.ts#importAndVariableDec
 pass	emit	compiler/importAndVariableDeclarationConflict4.ts#importAndVariableDeclarationConflict4.ts
 pass	emit	compiler/importAsBaseClass.ts#importAsBaseClass_0.ts
 pass	emit	compiler/importAsBaseClass.ts#importAsBaseClass_1.ts
+pass	emit	compiler/importAssertionNonstring.ts#mod.mts
 pass	emit	compiler/importAttributeArbitraryExtension.ts#bar.ts
 pass	emit	compiler/importAttributeArbitraryExtension.ts#foo.ts
 pass	emit	compiler/importAttributeArbitraryExtension.ts#index.ts
@@ -5245,6 +5246,7 @@ pass	emit	compiler/importAttributeType2.ts#index.ts
 pass	emit	compiler/importAttributeTypeOnlyImports.ts#index.ts
 pass	emit	compiler/importAttributeTypeOnlyImports.ts#reexports.ts
 pass	emit	compiler/importAttributeTypeScope.ts#index.ts
+pass	emit	compiler/importAttributeValueCheckOrder.ts#importAttributeValueCheckOrder.ts
 pass	emit	compiler/importAttributesDeclarationEmit.ts#index.ts
 pass	emit	compiler/importAttributesWithValueComments.ts#a.ts
 pass	emit	compiler/importAttributesWithValueComments.ts#b.ts
@@ -11207,6 +11209,8 @@ pass	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplat
 pass	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates06.ts#unicodeExtendedEscapesInTemplates06.ts
 pass	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates08.ts#unicodeExtendedEscapesInTemplates08.ts
 pass	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates09.ts#unicodeExtendedEscapesInTemplates09.ts
+pass	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates10.ts#unicodeExtendedEscapesInTemplates10.ts
+pass	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates11.ts#unicodeExtendedEscapesInTemplates11.ts
 pass	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates13.ts#unicodeExtendedEscapesInTemplates13.ts
 pass	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates15.ts#unicodeExtendedEscapesInTemplates15.ts
 pass	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates16.ts#unicodeExtendedEscapesInTemplates16.ts
@@ -12359,6 +12363,7 @@ pass	emit	conformance/importAttributes/importAttributes2.ts#2.ts
 pass	emit	conformance/importAttributes/importAttributes3.ts#0.ts
 pass	emit	conformance/importAttributes/importAttributes3.ts#1.ts
 pass	emit	conformance/importAttributes/importAttributes3.ts#2.ts
+pass	emit	conformance/importAttributes/importAttributes6.ts#mod.mts
 pass	emit	conformance/importAttributes/importAttributes7.ts#a.ts
 pass	emit	conformance/importAttributes/importAttributes7.ts#b.ts
 pass	emit	conformance/importAttributes/importAttributes8.ts#a.ts
@@ -16317,6 +16322,7 @@ pass	jsx	compiler/jsxIntrinsicDeclaredUsingTemplateLiteralTypeSignatures.tsx#jsx
 pass	jsx	compiler/jsxIntrinsicElementsCompatability.tsx#jsxIntrinsicElementsCompatability.tsx
 pass	jsx	compiler/jsxIntrinsicElementsExtendsRecord.tsx#index.tsx
 pass	jsx	compiler/jsxIntrinsicElementsTypeArgumentErrorSkipsTrivia.tsx#jsxIntrinsicElementsTypeArgumentErrorSkipsTrivia.tsx
+pass	jsx	compiler/jsxIntrinsicElementsTypeArgumentErrors.tsx#jsxIntrinsicElementsTypeArgumentErrors.tsx
 pass	jsx	compiler/jsxIntrinsicUnions.tsx#jsxIntrinsicUnions.tsx
 pass	jsx	compiler/jsxIssuesErrorWhenTagExpectsTooManyArguments.tsx#jsxIssuesErrorWhenTagExpectsTooManyArguments.tsx
 pass	jsx	compiler/jsxLibraryManagedAttributesUnexpectedType.tsx#jsxLibraryManagedAttributesUnexpectedType.tsx
@@ -17384,8 +17390,6 @@ unsupported	emit	compiler/impliedNodeFormatEmit3.ts#c.cts
 unsupported	emit	compiler/impliedNodeFormatEmit3.ts#i.cts
 unsupported	emit	compiler/impliedNodeFormatEmit4.ts#c.cts
 unsupported	emit	compiler/impliedNodeFormatEmit4.ts#i.cts
-unsupported	emit	compiler/importAssertionNonstring.ts#mod.mts
-unsupported	emit	compiler/importAttributeValueCheckOrder.ts#importAttributeValueCheckOrder.ts
 unsupported	emit	compiler/importHelpersVerbatimModuleSyntax.ts#main.cts
 unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum2.ts
 unsupported	emit	compiler/isolatedModulesSketchyAliasLocalMerge.ts#bad.ts
@@ -17431,8 +17435,6 @@ unsupported	emit	conformance/classes/members/privateNames/privateNamesInGenericC
 unsupported	emit	conformance/classes/members/privateNames/privateNamesInterfaceExtendingClass.ts#privateNamesInterfaceExtendingClass.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNamesNotAllowedAsDestructuringPatterns.ts#privateNamesNotAllowedAsDestructuringPatterns.ts
 unsupported	emit	conformance/es6/modules/defaultExportWithOverloads01.ts#defaultExportWithOverloads01.ts
-unsupported	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates10.ts#unicodeExtendedEscapesInTemplates10.ts
-unsupported	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates11.ts#unicodeExtendedEscapesInTemplates11.ts
 unsupported	emit	conformance/esDecorators/esDecorators-privateFieldAccess.ts#esDecorators-privateFieldAccess.ts
 unsupported	emit	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
 unsupported	emit	conformance/expressions/objectLiterals/objectLiteralGettersAndSetters.ts#objectLiteralGettersAndSetters.ts
@@ -17442,7 +17444,6 @@ unsupported	emit	conformance/externalModules/typeOnly/importDefaultNamedType.ts#
 unsupported	emit	conformance/externalModules/typeOnly/importEquals3.ts#c.ts
 unsupported	emit	conformance/externalModules/typeOnly/typeOnlyESMImportFromCJS.ts#common.cts
 unsupported	emit	conformance/functions/functionOverloadErrors.ts#functionOverloadErrors.ts
-unsupported	emit	conformance/importAttributes/importAttributes6.ts#mod.mts
 unsupported	emit	conformance/importSource/importSource13.ts#c.cts
 unsupported	emit	conformance/importSource/importSource14.ts#b.cts
 unsupported	emit	conformance/moduleResolution/bundler/bundlerImportESM.ts#not-actually-cjs.cts
@@ -17516,7 +17517,6 @@ unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmitErrors1
 unsupported	grammar	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
 unsupported	grammar	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	jsx	compiler/conflictMarkerTrivia3.tsx#conflictMarkerTrivia3.tsx
-unsupported	jsx	compiler/jsxIntrinsicElementsTypeArgumentErrors.tsx#jsxIntrinsicElementsTypeArgumentErrors.tsx
 unsupported	jsx	compiler/parseUnaryExpressionNoTypeAssertionInJsx4.ts#index.tsx
 unsupported	jsx	conformance/jsx/jsxAndTypeAssertion.tsx#jsxAndTypeAssertion.tsx
 unsupported	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#28.tsx
