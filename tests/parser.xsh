@@ -701,6 +701,30 @@ for invalid in ["A |", "{ [K in ]: T }", "{ [K in A]: }", "A[K", "A extends B ? 
   let failed = declaration_file(f"type Ok = A; type Invalid = {invalid}")
   assert failed.statements.is_empty() and (failed.diagnostics[0].category == .Unsupported or failed.diagnostics[0].code in ["TS1110", "TS1005"]), invalid
 }
+var conditional_chain = "never"
+for _ in range(100) { conditional_chain = "T extends 0 ? '0' : " + conditional_chain }
+let deep_conditional = declaration_file(f"type Chain<T> = {conditional_chain}")
+assert deep_conditional.diagnostics.is_empty() and deep_conditional.statements.len() == 1
+if let .TypeAlias(alias) = deep_conditional.statements[0].kind {
+  var branches = 0
+  var current = alias.target
+  while true {
+    if let .ConditionalType(_, _, _, alternate) = current {
+      branches += 1
+      current = alternate
+    } else {
+      break
+    }
+  }
+  assert branches == 100 and current == .NamedType(["never"], [])
+} else { exit 1 }
+let deep_conditional_module = parse(f"type Chain<T> = {conditional_chain};\nexport {{}};\n")
+assert deep_conditional_module.diagnostics.is_empty()
+if let Ok(output) = printer.emit(deep_conditional_module, false) { assert output.code == "export {};" } else { assert false }
+let function_alternate = declaration_file("type F<T> = T extends 1 ? 2 : (x: T) => T")
+assert function_alternate.diagnostics.is_empty()
+let constructor_alternate = declaration_file("type C<T> = T extends 1 ? 2 : new () => T")
+assert constructor_alternate.diagnostics.is_empty()
 for invalid in ["type X<K extends> = K", "type X<K => = K"] {
   assert reported(invalid)
 }

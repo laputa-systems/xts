@@ -3591,6 +3591,7 @@ pass	emit	compiler/deeplyNestedArrayTypes.ts#deeplyNestedArrayTypes.ts
 pass	emit	compiler/deeplyNestedAssignabilityErrorsCombined.ts#deeplyNestedAssignabilityErrorsCombined.ts
 pass	emit	compiler/deeplyNestedAssignabilityIssue.ts#deeplyNestedAssignabilityIssue.ts
 pass	emit	compiler/deeplyNestedCheck.ts#deeplyNestedCheck.ts
+pass	emit	compiler/deeplyNestedConditionalTypes.ts#deeplyNestedConditionalTypes.ts
 pass	emit	compiler/deeplyNestedConstraints.ts#deeplyNestedConstraints.ts
 pass	emit	compiler/deeplyNestedMappedTypes.ts#deeplyNestedMappedTypes.ts
 pass	emit	compiler/deeplyNestedTemplateLiteralIntersection.ts#deeplyNestedTemplateLiteralIntersection.ts
@@ -17489,7 +17490,6 @@ unsupported	declaration	compiler/duplicatePackage_withErrors.ts#node_modules/b/n
 unsupported	emit	compiler/binderBinaryExpressionStress.ts#binderBinaryExpressionStress.ts
 unsupported	emit	compiler/conditionalExportsRequireTypesFallback.ts#index.cts
 unsupported	emit	compiler/ctsFileInEsnextHelpers.ts#notmodule.cts
-unsupported	emit	compiler/deeplyNestedConditionalTypes.ts#deeplyNestedConditionalTypes.ts
 unsupported	emit	compiler/erasableSyntaxOnly.ts#commonjs.cts
 unsupported	emit	compiler/impliedNodeFormatEmit1.ts#c.cts
 unsupported	emit	compiler/impliedNodeFormatEmit1.ts#i.cts

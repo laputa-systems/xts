@@ -1705,15 +1705,44 @@ pure signature_type(state: scanner.Cursor, depth: Int, conditional = true, dotte
     return function_or_constructor_type(state, depth)
   }
   let check = union_or_intersection(state, depth, conditional:, dotted:)
-  let s = check.cursor
+  var s = check.cursor
   return check when !conditional or s.text != "extends" or s.newline or ! s.diagnostics.is_empty()
-  var clause = expect(s, "extends")
-  clause.infers = true
-  var bound = signature_type(clause, depth + 1, conditional: false)
-  bound.cursor.infers = state.infers
-  let yes = signature_type(expect(bound.cursor, "?"), depth + 1)
-  let no = signature_type(expect(yes.cursor, ":"), depth + 1)
-  ParsedType(no.cursor, .ConditionalType(check.target, bound.target, yes.target, no.target))
+  var checks: List[model.SignatureType] = []
+  var bounds: List[model.SignatureType] = []
+  var yeses: List[model.SignatureType] = []
+  var first = check.target
+  var tail: model.SignatureType = .NamedType([], [])
+  while true {
+    var clause = expect(s, "extends")
+    clause.infers = true
+    var bound = signature_type(clause, depth + 1, conditional: false)
+    bound.cursor.infers = state.infers
+    let yes = signature_type(expect(bound.cursor, "?"), depth + 1)
+    checks += [first]
+    bounds += [bound.target]
+    yeses += [yes.target]
+    s = expect(yes.cursor, ":")
+    if function_type_ahead(s) and s.diagnostics.is_empty() and depth + 1 < 48 {
+      let functions = function_or_constructor_type(s, depth + 1)
+      tail = functions.target
+      s = functions.cursor
+      break
+    }
+    let next = union_or_intersection(s, depth + 1, conditional: true, dotted: true)
+    s = next.cursor
+    if !s.diagnostics.is_empty() or s.text != "extends" or s.newline {
+      tail = next.target
+      break
+    }
+    first = next.target
+  }
+  var result = tail
+  var index = checks.len() - 1
+  while index >= 0 {
+    result = .ConditionalType(checks[index], bounds[index], yeses[index], result)
+    index -= 1
+  }
+  ParsedType(s, result)
 }
 
 type TypeParameters = {cursor: scanner.Cursor, parameters: List[model.TypeParameter], trailing: Bool = false}
