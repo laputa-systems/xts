@@ -2313,4 +2313,13 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## A `*` type in an annotation reports TS8020 and erases like any other type.
+for row in [
+  ModifierForm(source: "class X { a?: *; }\nexport {};\n", printed: "class X { a; }\nexport {};", error: "TS8020"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

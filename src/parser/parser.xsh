@@ -1488,6 +1488,9 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
     let inner = operator_type(scanner.scan(state), depth + 1)
     return ParsedType(postpone(inner.cursor, state.start, inner.cursor.previous_end, "TS17020", f"'{state.text}' at the start of a type is not valid TypeScript syntax."), inner.target)
   }
+  if state.kind == .Punctuation and state.text == "*" {
+    return ParsedType(postpone(scanner.scan(state), state.start, state.end, "TS8020", "JSDoc types can only be used inside documentation comments."), .ObjectType([]))
+  }
   if state.text == "this" {
     let after = expect(state, "this")
     return ParsedType(after, .ThisType) when after.text != "is" or after.newline
