@@ -264,6 +264,8 @@ for row in [
   AwaitedCycle("type S = Promise<S>;\ndeclare const p: S;\nasync function f() { await p; }\n"),
   AwaitedCycle("type T1 = 1 | Promise<T1> | T1[];\nasync function f(param: T1) { const x = await param; }\n"),
   AwaitedCycle("type S = string | Promise<S>;\nconst p: Promise<S> = null as any;\nasync function f() { await (p); }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\ndeclare const xs: any;\nasync function f() { for (let p of xs) { } await p; }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { try {} catch (p) {} await p; }\n"),
 ] {
   let parsed = checked_statements(row.source)
   let at = row.source.find("await") ?? -1
@@ -281,6 +283,9 @@ for source in [
   "type S = string | Promise<S>;\ndeclare const p: Promise<S>;\nasync function f() { const p = 1; await p; }\n",
   "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\") { await p; } }\n",
   "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\") await p; }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\ndeclare const cond: boolean;\nasync function f() { if (cond) { var p: any = 1; } await p; }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\ndeclare const cond: boolean;\nasync function f() { if (cond) { var p = 1; } await p; }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\ndeclare const xs: any;\nasync function f() { for (var p of xs) { } await p; }\n",
 ] {
   let parsed = checked_statements(source)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
@@ -296,6 +301,7 @@ for source in [
   "declare const g: () => void;\nconst x = 1 satisfies typeof g;\n",
   "const f = () => 42;\nconst x = \"s\" satisfies typeof f;\n",
   "function h(f: () => void) { const x = 1 satisfies typeof f; }\n",
+  "function f() {}\nif (f) { var f = 1; }\nconst x = 1 satisfies typeof f;\n",
 ] {
   let parsed = checked_statements(source)
   let at = source.find("satisfies") ?? -1
@@ -311,6 +317,7 @@ for source in [
   "const f = () => 42;\nconst x = 1 as typeof f;\n",
   "namespace N { export const v = 1; }\nconst x = 1 satisfies typeof N.v;\n",
   "const g = (f: () => void) => {};\nconst x = 1 satisfies typeof f;\n",
+  "let f: () => void;\nfunction h() { if (f) { var f = 1; } const x = 1 satisfies typeof f; }\n",
 ] {
   let parsed = checked_statements(source)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source

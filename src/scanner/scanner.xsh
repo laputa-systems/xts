@@ -143,6 +143,7 @@ export type Cursor = {
   then_receivers: List[ThenReceiver] = [],
   member_decorators: List[MemberDecoratorSite] = [],
   scopes: List[Int] = [],
+  function_scope: List[Int] = [0],
   next_scope: Int = 1,
   bindings: List[ScopedBinding] = [],
   destructured_sites: List[DestructuredSite] = [],

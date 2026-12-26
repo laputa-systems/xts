@@ -2685,6 +2685,7 @@ pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool, anno
   let arrow_scopes = current_scopes(state)
   var entry = if state.kind == .Word and state.text in reserved_words { reject(state, false) } else { binding_name(state) }
   entry = note_binding(push_scope(entry), state.text)
+  entry.function_scope = current_scopes(entry)
   entry.async_context = if asynchronous { await_body } else { await_none }
   entry.yield_context = yield_none
   entry.super_key_call = false
@@ -2697,6 +2698,7 @@ pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool, anno
   let arrow = arrow_body(entry, depth, annotated:)
   var s = arrow.cursor
   s.scopes = arrow_scopes
+  s.function_scope = state.function_scope
   s.async_context = state.async_context
   s.yield_context = state.yield_context
   s.super_key_call = state.super_key_call
@@ -2835,6 +2837,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   let generic = parse_type_parameters(head, depth: depth + 1)
   let outer_scopes = current_scopes(state)
   var entry = push_scope(generic.cursor)
+  entry.function_scope = current_scopes(entry)
   if form in [model.ExpressionForm, model.DeclarationForm] { entry.function_depth += 1 }
   if form == .MethodForm { entry.function_depth = if constructing { 1 } else { 0 } }
   entry.async_context = if asynchronous { await_parameters } else { await_none }
@@ -2934,6 +2937,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   let calls = s.super_calls > 0
   if form != .ArrowForm { s.super_calls = state.super_calls }
   s.scopes = outer_scopes
+  s.function_scope = state.function_scope
   ParsedFunctionValue(cursor: s, value: model.FunctionValue(form:, asynchronous:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:, generator:), bodiless: absent, body_start:, calls_super: calls, properties: [property.name for property in inputs.properties])
 }
 
@@ -4627,6 +4631,28 @@ pure note_binding(state: scanner.Cursor, name: Str) -> scanner.Cursor {
   s
 }
 
+pure current_function_scope(state: scanner.Cursor) -> List[Int] {
+  return [0] when state.function_scope.is_empty()
+  state.function_scope
+}
+
+pure note_var_binding(state: scanner.Cursor, name: Str) -> scanner.Cursor {
+  return state when name == ""
+  var s = state
+  s.bindings += [scanner.ScopedBinding(name:, scopes: current_function_scope(s))]
+  s
+}
+
+pure note_var_typed_name(state: scanner.Cursor, name: Str, target: model.SignatureType) -> scanner.Cursor {
+  return state when name == "" or name == "this"
+  var s = state
+  s.typed_names += [scanner.TypedName(name:, target:, scopes: current_function_scope(s))]
+  if target is .FunctionType(_, _, _) or target is .ConstructorType(_, _, _, _) {
+    s.callables += [scanner.ScopedBinding(name:, scopes: current_function_scope(s))]
+  }
+  s
+}
+
 pure note_typed_name(state: scanner.Cursor, name: Str, target: model.SignatureType) -> scanner.Cursor {
   return state when name == "" or name == "this"
   var s = state
@@ -5801,12 +5827,14 @@ pure suite(block: Block) -> model.Suite {
   model.Suite(statements: block.statements, bare: block.bare, multiline: block.multiline)
 }
 
-pure function_block(state: scanner.Cursor, depth: Int, switching = false) -> Block {
+pure function_block(state: scanner.Cursor, depth: Int, switching = false, var_scope = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = if state.text == "," { expect_syntax(state, "{") } else { expect(state, "{") }
   let outer_block = s.block_depth
   let outer_scopes = current_scopes(s)
+  let outer_function_scope = s.function_scope
   s = push_scope(s)
+  if var_scope { s.function_scope = current_scopes(s) }
   s.block_depth += 1
   let multiline = s.newline
   var labelled = false
@@ -5860,6 +5888,7 @@ pure function_block(state: scanner.Cursor, depth: Int, switching = false) -> Blo
   if s.kind == .End and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "'}' expected.") }
   s.block_depth = outer_block
   s.scopes = outer_scopes
+  s.function_scope = outer_function_scope
   Block(s, statements, multiline:)
 }
 
@@ -6007,7 +6036,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
         annotation = typed.target
         s = typed.cursor
         if target.pattern is .NamePattern(_) { s = unique_binding(s, mark, typed.target, binding, start, target.cursor.previous_end) }
-        if let .NamePattern(bound_name) = target.pattern { s = note_typed_name(s, bound_name, typed.target) }
+        if let .NamePattern(bound_name) = target.pattern { s = if binding == .Var { note_var_typed_name(s, bound_name, typed.target) } else { note_typed_name(s, bound_name, typed.target) } }
         if void_annotation(typed.target) {
           if let .NamePattern(bound_name) = target.pattern { s = note_void_name(s, bound_name) }
         }
@@ -6047,7 +6076,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
   for declarator in declarators {
     for value_member in model.pattern_names(declarator.target) {
       if value_member != "" and value_member not in s.value_names { s.value_names += [value_member] }
-      s = note_binding(s, value_member)
+      s = if binding == .Var { note_var_binding(s, value_member) } else { note_binding(s, value_member) }
     }
     if let .ObjectPattern(_, _) = declarator.target {
       var destructured_source = ""
@@ -6057,7 +6086,8 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
     if let .NamePattern(bound_name) = declarator.target {
       if let initializer = declarator.initializer {
         if initializer is .FunctionExpression(_) or initializer is .ClassExpression(_, _) {
-          s.callables += [scanner.ScopedBinding(name: bound_name, scopes: current_scopes(s))]
+          let scope = if binding == .Var { current_function_scope(s) } else { current_scopes(s) }
+          s.callables += [scanner.ScopedBinding(name: bound_name, scopes: scope)]
         }
       }
     }
@@ -6212,7 +6242,7 @@ pure head_declaration(state: scanner.Cursor, kind: Str, depth: Int) -> HeadDecla
     s = next.cursor
     pattern = next.pattern
   }
-  for declarator in declarators { for bound_name in model.pattern_names(declarator.target) { s = note_binding(s, bound_name) } }
+  for declarator in declarators { for bound_name in model.pattern_names(declarator.target) { s = if declared.binding == .Var { note_var_binding(s, bound_name) } else { note_binding(s, bound_name) } } }
   let head = f"for...{kind}"
   let iterates = kind == "of"
   if let extra = second {
@@ -6283,6 +6313,8 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
   }
   if kind in ["of", "in"] {
     var target = model.Existing(.ReadName(""))
+    let loop_scopes = current_scopes(s)
+    if declares { s = push_scope(s) }
     if declares {
       let declared = head_declaration(s, kind, depth)
       s = declared.cursor
@@ -6330,9 +6362,12 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
     let source = if kind == "in" { sequence(expect(s, kind), depth + 1) } else { expression(expect(s, kind), depth: depth + 1) }
     let body = loop_body(expect_token(source.cursor, ")"), depth)
     s = body.cursor
+    s.scopes = loop_scopes
     return Block(s, [.ForEach(each, target, source.value, suite(body))])
   }
   var init: model.ForInit? = null
+  let head_scopes = current_scopes(s)
+  if declares { s = push_scope(s) }
   if s.text != ";" {
     if declares {
       let declaration = variable_statement(s, depth)
@@ -6367,6 +6402,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
   }
   let body = loop_body(expect(s, ")"), depth)
   s = body.cursor
+  s.scopes = head_scopes
   Block(s, [.ForLoop(init, condition, update, suite(body))])
 }
 
@@ -7045,7 +7081,9 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       s = expect(s, "catch")
       var binding: model.Pattern? = null
       var fallback: model.ValueExpression? = null
+      let catch_scopes = current_scopes(s)
       if s.text == "(" {
+        s = push_scope(s)
         let parameter = binding_pattern(expect(s, "("), depth + 1)
         binding = parameter.pattern
         s = parameter.cursor
@@ -7069,6 +7107,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       let block = function_block(s, depth + 1)
       handler = model.CatchClause(binding:, body: suite(block), fallback:)
       s = expect(block.cursor, "}")
+      s.scopes = catch_scopes
     }
     if s.text == "finally" {
       let block = function_block(expect(s, "finally"), depth + 1)
@@ -7534,7 +7573,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         inside.switch_depth = 0
         inside.labels = []
         inside.loop_labels = []
-        let block = function_block(inside, depth + 1)
+        let block = function_block(inside, depth + 1, var_scope: true)
         s = expect_token(block.cursor, "}")
         s.super_key_call = outer.super_key_call
         s.super_key_property = outer.super_key_property
@@ -8699,6 +8738,7 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
   s = expect_token(s, "{")
   let namespace_scopes = current_scopes(s)
   s = push_scope(s)
+  s.function_scope = current_scopes(s)
   s.bound = [""]
   s.namespace_body = true
   s.module_level = true
@@ -8833,6 +8873,7 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
   s = expect_token(s, "}")
   s.bound = if state.bound.is_empty() { [] } else { state.bound + bound }
   s.scopes = namespace_scopes
+  s.function_scope = state.function_scope
   s.namespace_body = state.namespace_body
   s.module_level = state.module_level
   s.async_context = state.async_context
