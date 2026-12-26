@@ -659,6 +659,8 @@ type TypeBinding = {name: Str, target: model.SignatureType}
 
 type InterfaceInstance = {declaration: Str, bindings: List[TypeBinding]}
 
+type EntryFunction = {parameters: List[DefaultParameter], result: model.SignatureType?}
+
 enum ArgumentVerdict { ArgumentOk, ArgumentUnmodeled, ArgumentMismatch(Str) }
 
 enum ConstraintVerdict { ConstraintOk, ConstraintUnmodeled, ConstraintViolated(List[Str]) }
@@ -2022,6 +2024,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   var imports = []
   var default_functions: Map[Str] = {}
   var interface_values: Map[InterfaceInstance] = {}
+  var handlers: Map[EntryFunction] = {}
   var locals: Map[Int] = {}
   let prior = previous?.arena
   var retained = edits.empty_snapshot()
@@ -2315,6 +2318,24 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
                       }
                     }
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+      if let .ModuleStatement(_, .Declaration(_, declarators)) = stmt.kind {
+        if declarators.len() == 1 {
+          let declarator = declarators[0]
+          if declarator.annotation == null {
+            if let .NamePattern(_) = declarator.target {
+              if let initializer = declarator.initializer {
+                if let .FunctionExpression(function) = initializer {
+                  if let reason = function_value_problem(function, [stmt.name, @value_candidates], entry_scope, 0) {
+                    return unsupported(file, span, f"Unsupported function declaration: {reason}")
+                  }
+                  handlers[stmt.name] = EntryFunction(parameters: binding_parameters(function.parameters), result: function.result)
+                  continue
                 }
               }
             }
