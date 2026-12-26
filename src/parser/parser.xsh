@@ -1831,6 +1831,7 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
   var s = expect_token(state, "(")
   var first = true
   var optional = false
+  var this_span: model.Span? = null
   var parameters_seen = 0
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
@@ -1860,7 +1861,16 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
         name = s.source.text.byte_slice(name_start, s.previous_end - name_start)
       } else if name == "this" and kind == .RequiredParameter {
         kind = .ThisParameter
-        if !first and s.diagnostics.is_empty() { s = postpone(s, s.start, s.end, "TS2680", "A 'this' parameter must be the first parameter.") }
+        if s.diagnostics.is_empty() {
+          if optional { s = postpone(s, s.start, s.end, "TS1016", "A required parameter cannot follow an optional parameter.") }
+          if let earlier = this_span {
+            s = postpone(s, earlier.start, earlier.end, "TS2300", "Duplicate identifier 'this'.")
+            s = postpone(s, s.start, s.end, "TS2300", "Duplicate identifier 'this'.")
+          } else {
+            this_span = model.Span(start: s.start, end: s.end)
+          }
+          if !first { s = postpone(s, s.start, s.end, "TS2680", "A 'this' parameter must be the first parameter.") }
+        }
         s = expect(s, "this")
       } else if s.kind == .Word and s.text in reserved_words and s.text not in ["this", "export"] {
         s = if kind == .RequiredParameter and s.text in parameter_keywords { fail_token(s, "TS1390", f"'{s.text}' is not allowed as a parameter name.") } else { fail_token(s, "TS1359", f"Identifier expected. '{s.text}' is a reserved word that cannot be used here.") }
@@ -2614,6 +2624,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
   var s = expect_token(state, "(")
   var first = true
   var optional = false
+  var this_span: model.Span? = null
   var modifier_led = false
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
@@ -2655,6 +2666,13 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       if s.text == "this" and kind == .RequiredParameter {
         kind = .ThisParameter
         if s.diagnostics.is_empty() {
+          if optional { s = postpone(s, s.start, s.end, "TS1016", "A required parameter cannot follow an optional parameter.") }
+          if let earlier = this_span {
+            s = postpone(s, earlier.start, earlier.end, "TS2300", "Duplicate identifier 'this'.")
+            s = postpone(s, s.start, s.end, "TS2300", "Duplicate identifier 'this'.")
+          } else {
+            this_span = model.Span(start: s.start, end: s.end)
+          }
           if !first { s = postpone(s, s.start, s.end, "TS2680", "A 'this' parameter must be the first parameter.") }
           if arrow { s = postpone(s, s.start, s.end, "TS2730", "An arrow function cannot have a 'this' parameter.") }
         }

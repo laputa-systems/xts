@@ -1269,6 +1269,8 @@ for row in [
   Refusal(source: "function f(this: any, @dec this: any) {}\nexport {};\n", code: "TS1433", start: 21),
   Refusal(source: "function f(this: any,   @dec this: any) {}\nexport {};\n", code: "TS1433", start: 21),
   Refusal(source: "function f(a: number, this: C) { }\nexport {};\n", code: "TS2680", start: 22),
+  Refusal(source: "function f(a?: number, this: any) {}\nexport {};\n", code: "TS1016", start: 23),
+  Refusal(source: "function f(this: any, this: any) {}\nexport {};\n", code: "TS2300", start: 11),
   Refusal(source: "function f(a: number, async this: C) { }\nexport {};\n", code: "TS1433", start: 21),
   Refusal(source: "declare function f(public this: C): void;\n", code: "TS1433", start: 19),
   Refusal(source: "class C { m() { static f = 3; } }\nexport {};\n", code: "TS1128", start: 16),

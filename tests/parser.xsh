@@ -1579,6 +1579,19 @@ for row in [
   assert failed.statements.is_empty() and failed.diagnostics.len() == 1, row.text
   assert failed.diagnostics[0].code == "TS1433" and failed.diagnostics[0].span.start == row.start, row.text
 }
+## A this parameter after an optional parameter reports TS1016 before TS2680, and a repeated this parameter reports TS2300 at both names.
+let optional_before_this = parse("function f(a?: number, this: any) {}\n")
+assert optional_before_this.statements.is_empty() and optional_before_this.diagnostics.len() == 1
+assert optional_before_this.diagnostics[0].code == "TS1016" and optional_before_this.diagnostics[0].span == model.Span(start: 23, end: 27)
+let repeated_this = parse("function f(this: any, this: any) {}\n")
+assert repeated_this.statements.is_empty() and repeated_this.diagnostics.len() == 1
+assert repeated_this.diagnostics[0].code == "TS2300" and repeated_this.diagnostics[0].span == model.Span(start: 11, end: 15)
+let checked_optional_this = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "const g = (a?: number, this: any) => {};\n"), checking: true)
+assert checked_optional_this.diagnostics.is_empty() and checked_optional_this.checks[0].code == "TS1016"
+assert checked_optional_this.checks[0].span == model.Span(start: 23, end: 27)
+if let Ok(output) = printer.emit(checked_optional_this, false) { assert output.code == "\"use strict\";\nconst g = (a) => { };" } else { assert false }
+let signature_optional_this = declaration_file("declare function f(a?: number, this: any): void;\n")
+assert signature_optional_this.diagnostics.is_empty() and signature_optional_this.withheld[0].code == "TS1016" and signature_optional_this.withheld[1].code == "TS2680"
 let guarded_for_in = parse("for (var in X) {}\nexport {};\n")
 assert guarded_for_in.statements.is_empty() and guarded_for_in.diagnostics.len() == 1
 assert guarded_for_in.diagnostics[0].code == "TS1123"
