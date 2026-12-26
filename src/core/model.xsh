@@ -542,7 +542,7 @@ export pure has_module_syntax(text: Str, statements: List[Statement]) -> Bool {
     if let .ClassDeclared(declaration) = stmt.kind { return true when declaration.exported }
     continue when stmt.kind == .NamespaceExport
     return true when keyword_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116])
-    continue when stmt.kind is .TypeOnly(.NamedImport) and stmt.specifier == ""
+    continue when stmt.kind is .TypeOnly(.NamedImport) and stmt.specifier == "" and keyword_at(text, stmt.span.start + 7, [116, 121, 112, 101])
     return true when keyword_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116]) and !(stmt.kind is .ModuleStatement(_, _))
   }
   false
