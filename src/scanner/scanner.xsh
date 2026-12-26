@@ -793,6 +793,55 @@ pure punct_start(b: Int) -> Bool {
 
 ## Scan one token, accumulating diagnostics until drained by the consumer.
 export pure scan(state: Cursor) -> Cursor {
+  let text = state.source.text
+  let limit = text.byte_len()
+  var start = state.end
+  var newline = false
+  var result = state
+  var taken = false
+  if start == 0 and text.byte_at(0) == 35 and text.byte_at(1) == 33 {
+    result = scan_slow(state)
+  } else {
+    while start < limit and space_byte(text.byte_at(start) ?? -1) {
+      let space = text.byte_at(start) ?? -1
+      if space == 10 or space == 13 { newline = true }
+      start += 1
+    }
+    let b = text.byte_at(start) ?? -1
+    var end = start + 1
+    if word_start_byte(b) {
+      while end < limit and word_byte(text.byte_at(end) ?? -1) { end += 1 }
+      let stop = text.byte_at(end) ?? -1
+      if stop < 128 and stop != 92 {
+        taken = true
+        result = word_at(state, start, end, newline)
+      }
+    } else if punct_start(b) or (b == 46 and !digit(text.byte_at(end) ?? -1, 10)) {
+      if (b == 43 or b == 45) and text.byte_at(end) == 61 { end += 1 }
+      taken = true
+      result = punct_at(state, start, end, newline)
+    } else if b < 0 {
+      taken = true
+      result = end_at(state, start, newline)
+    }
+    if !taken { result = scan_slow(state) }
+  }
+  result
+}
+
+pure word_at(state: Cursor, start: Int, end: Int, newline: Bool) -> Cursor {
+  Cursor(source: state.source, previous_end: state.end, start:, end:, kind: kind_word, text: state.source.text.byte_slice(start, end - start), newline:, diagnostics: state.diagnostics, directives: state.directives, deferred: state.deferred, context: state.context)
+}
+
+pure punct_at(state: Cursor, start: Int, end: Int, newline: Bool) -> Cursor {
+  Cursor(source: state.source, previous_end: state.end, start:, end:, kind: kind_punct, text: state.source.text.byte_slice(start, end - start), newline:, diagnostics: state.diagnostics, directives: state.directives, deferred: state.deferred, context: state.context)
+}
+
+pure end_at(state: Cursor, start: Int, newline: Bool) -> Cursor {
+  Cursor(source: state.source, previous_end: state.end, start:, end: start, kind: kind_end, text: "", newline:, diagnostics: state.diagnostics, directives: state.directives, deferred: state.deferred, context: state.context)
+}
+
+pure scan_slow(state: Cursor) -> Cursor {
   var s = state
   s.previous_end = state.end
   let text = state.source.text
