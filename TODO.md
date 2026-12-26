@@ -1,12 +1,12 @@
 Prefix: XTS
-Next: 27
+Next: 30
 
 ### XTS-21 · P2 · Two emit choices need the owner
 
 - **Area:** Emitter
 - **Where:** src/emit/printer.xsh; dev/corpus/judge.mjs `difference`; dev/corpus/parked.tsv
-- **Problem:** (1) XTS adds `.js` to an extensionless relative specifier, and tsc keeps it as written. It is the only cause that keeps 7 of the 46 Tier 1 files from token identity, and it turns `./` into `./.js`, `./sub/` into `./sub/.js` and `./data?raw` into `./data?raw.js`. The evaluator accepts the suffix today. (2) tsc prints CommonJS for `.cts` files and XTS has no CommonJS printer. 76 corpus files wait for it and are parked.
-- **Recommendation:** Keep specifiers as written, and drop the tolerance from the evaluator in the same change. Decide `.cts` by whether Bun's transpiler, the product contract, ever prints CommonJS for a consumer of XTS. A plan for the CommonJS printer exists: all 54 emit-profile `.cts` units parse and meet one refusal (`printer.xsh` `!script and name.ends_with(".cts")`); grouped by feature: prologue only 10, `exports.x = void 0;` chain and `exports.x = expr;` 12, hoisted `exports.f = f;` 2, `export default` 3, named `require` bindings 3, `import * as` `__importStar` with `__createBinding`/`__setModuleDefault` 15, dynamic `import()` `Promise.resolve().then(() => __importStar(require(...)))` 5, `import source` and `__importDefault` 2, JSON mix 1, decorator 1; new `src/emit/commonjs.xsh`, printer-only prologue first, then the chain and default, named imports, namespace helpers, dynamic import, default import, decorator; risks are byte-exact helper texts and refusing when `uses.complete` is false. The remaining 12 unsupported `.cts` units need `export =`, `import = require` and re-export lowering.
+- **Problem:** (1) XTS adds `.js` to an extensionless relative specifier, and tsc keeps it as written. It is the only cause that keeps 7 of the 46 Tier 1 files from token identity, and it turns `./` into `./.js`, `./sub/` into `./sub/.js` and `./data?raw` into `./data?raw.js`. The evaluator accepts the suffix today. (2) Done 2026-12-26: the CommonJS printer for `.cts` files landed (prologue, exports chain, require bindings, helpers, re-exports, dynamic import; 78 corpus rows gained); residuals are tracked in XTS-29.
+- **Recommendation:** Keep specifiers as written, and drop the tolerance from the evaluator in the same change. The `.cts` choice is settled: the CommonJS printer exists (XTS-29). A plan for the CommonJS printer exists: all 54 emit-profile `.cts` units parse and meet one refusal (`printer.xsh` `!script and name.ends_with(".cts")`); grouped by feature: prologue only 10, `exports.x = void 0;` chain and `exports.x = expr;` 12, hoisted `exports.f = f;` 2, `export default` 3, named `require` bindings 3, `import * as` `__importStar` with `__createBinding`/`__setModuleDefault` 15, dynamic `import()` `Promise.resolve().then(() => __importStar(require(...)))` 5, `import source` and `__importDefault` 2, JSON mix 1, decorator 1; new `src/emit/commonjs.xsh`, printer-only prologue first, then the chain and default, named imports, namespace helpers, dynamic import, default import, decorator; risks are byte-exact helper texts and refusing when `uses.complete` is false. The remaining 12 unsupported `.cts` units need `export =`, `import = require` and re-export lowering.
 - **Fix with:** none
 - **Effort:** S
 
@@ -144,5 +144,23 @@ Next: 27
 - **Where:** src/emit/printer.xsh `escaped_keywords` refusal; src/parser/parser.xsh `scan_word`; src/core/model.xsh
 - **Problem:** `scan_word` flags a word whose decoded text is a keyword, and the printer refuses the whole file while that flag is set. Retiring the refusal turns three tsc-accepted units `incorrect` (`conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#a.ts`, `#e.ts`): XTS prints decoded names (`in`, `default`, `class`) where tsc keeps the raw spelling (`\u{69}n`, `def\u0061ult`, `\u0063lass`), one class-field-name position diverges, and `#e.ts` needs TS1451 (`'#a'` as a bare field value) which XTS does not report. The measured removal patch is `.work/tmp/escaped-keywords-removal.patch` in the primary checkout (scratch).
 - **Recommendation:** Carry the raw spelling of an escaped identifier name through the model and print it verbatim; add TS1451 for a private name in expression position; then delete the `escaped_keywords` flag, the printer refusal and its scanner setter together.
+- **Fix with:** none
+- **Effort:** M
+
+### XTS-28 · P3 · Three JSON-import emit rows are unjudgeable in the corpus oracle
+
+- **Area:** Corpus
+- **Where:** dev/corpus/reference.mjs `answer` (`unchecked`), dev/corpus/judge.mjs (`unit.all === null`); compiler/requireOfJsonFileWithComputedPropertyName.ts#file1.ts, compiler/requireOfJsonFileWithErrors.ts#file1.ts, compiler/requireOfJsonFileWithoutResolveJsonModule.ts#file1.ts
+- **Problem:** Each case imports an invalid `b.json` asset (`import b1 = require('./b.json')`). tsc 7.1.2 parses the JSON as a source file and reports its syntax errors under `b.json(…)` (TS1327 at 2:5 for the first two cases, TS1005/TS1136 at 1:1–1:18 for the third) in both the `--noCheck` emit pass and the `--noEmit` check pass. reference.mjs's `unchecked` test (`Object.keys(syntactic).some((name) => every[name] !== undefined)`) sees `b.json` in both maps and sets `all = null` for every unit of the case, so judge.mjs classifies any diagnostic on `file1.ts` as `reference-failure: tsc did not check it`. XTS emits the same tokens as tsc and reports TS1202@1:1, the same check tsc reports for the same file when `b.json` is valid; tsc skips semantic checks after the b.json syntax errors, so file1.ts records no tsc error at all.
+- **Recommendation:** Restrict `unchecked` to program inputs (ignore error keys that are not roots such as `b.json` assets), or record asset syntax errors separately, then regenerate the oracle and baseline. These three rows are corpus debt, not XTS defects.
+- **Fix with:** none
+- **Effort:** S
+
+### XTS-29 · P3 · CommonJS emitter residuals
+
+- **Area:** Emitter
+- **Where:** src/emit/printer.xsh CommonJS emitter, tests/commonjs.xsh; verified on e2816d0
+- **Problem:** After the CommonJS emitter landed (78 rows gained; emit 13457 pass, 1 unsupported, 3 reference-failure, 1 rejected; grammar 1557 pass, 1 unsupported, 26 incorrect) these shapes still refuse or diverge: exported non-const enum and namespace bindings in `.cts` (`exports.E = E = {}` rewrite of the lowered IIFE); `export { default as x } from "m"`, `export { a as default } from "m"`, `import { default as d }`, namespace+named mixes, exported destructuring patterns, `import.meta`; and the one emit incorrect row `moduleDetectionIsolatedModulesCjsFileScope.ts#filename.cts` (helper ordering/format diff).
+- **Recommendation:** Remove the IIFE rewrite refusal for exported enums/namespaces, add the default re-export getter through `__importDefault(m_1).default`, then the remaining import/export mixes and the moduleDetection diff.
 - **Fix with:** none
 - **Effort:** M
