@@ -16787,6 +16787,7 @@ pass	syntax	compiler/conflictMarkerDiff3Trivia1.ts#conflictMarkerDiff3Trivia1.ts
 pass	syntax	compiler/conflictMarkerDiff3Trivia2.ts#conflictMarkerDiff3Trivia2.ts
 pass	syntax	compiler/conflictMarkerTrivia1.ts#conflictMarkerTrivia1.ts
 pass	syntax	compiler/conflictMarkerTrivia2.ts#conflictMarkerTrivia2.ts
+pass	syntax	compiler/conflictMarkerTrivia4.ts#conflictMarkerTrivia4.ts
 pass	syntax	compiler/constructorWithIncompleteTypeAnnotation.ts#constructorWithIncompleteTypeAnnotation.ts
 pass	syntax	compiler/corrupted.ts#corrupted.ts
 pass	syntax	compiler/createArray.ts#createArray.ts
@@ -17564,7 +17565,6 @@ unsupported	grammar	conformance/node/esmModuleExports3.ts#importer-cts.cts
 unsupported	grammar	conformance/node/nodeModules1.ts#index.cts
 unsupported	syntax	compiler/TransportStream.ts#TransportStream.ts
 unsupported	syntax	compiler/bigintPropertyName.ts#g.ts
-unsupported	syntax	compiler/conflictMarkerTrivia4.ts#conflictMarkerTrivia4.ts
 unsupported	syntax	compiler/expressionWithJSDocTypeArguments.ts#expressionWithJSDocTypeArguments.ts
 unsupported	syntax	compiler/extension.ts#extension.ts
 unsupported	syntax	compiler/nestedUnaryExpressionHang.ts#nestedUnaryExpressionHang.ts

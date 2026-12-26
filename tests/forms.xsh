@@ -2050,7 +2050,6 @@ for row in [
   Rejection(source: "const t = <\\u0061></a>;", code: "TS17021", start: 11),
   Rejection(source: "const t = <\\u{61}></a>;", code: "TS17021", start: 11),
   Rejection(source: "const t = <x.\\u0076ideo />;", code: "TS17021", start: 13),
-  Rejection(source: "<a b=}>;", code: "TS17008", start: 1),
 ] {
   let failure = parse_tsx(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -2065,17 +2064,57 @@ assert numeric_jsx.diagnostics[1].code == "TS17014" and numeric_jsx.diagnostics[
 assert numeric_jsx.diagnostics[2].code == "TS1003" and numeric_jsx.diagnostics[2].span.start == 55
 assert numeric_jsx.diagnostics[3].code == "TS1382" and numeric_jsx.diagnostics[3].span.start == 59
 
-## A merge conflict marker in JSX children reports TS1005 at the children start and TS1185 at the marker.
-let conflict_jsx = parse_tsx("const x = <div>\n<<<<<<< HEAD")
-assert conflict_jsx.statements.is_empty() and conflict_jsx.diagnostics.len() == 2
-assert conflict_jsx.diagnostics[0].code == "TS1005" and conflict_jsx.diagnostics[0].span.start == 15
-assert conflict_jsx.diagnostics[1].code == "TS1185" and conflict_jsx.diagnostics[1].span.start == 16
+## A merge conflict marker in JSX children reports TS1005 at the children start or the end of the last element or expression child, and TS1185 at the marker.
+type ConflictJsx = {source: Str, missing: Int, marker: Int}
+for row in [
+  ConflictJsx(source: "const x = <div>\n<<<<<<< HEAD", missing: 15, marker: 16),
+  ConflictJsx(source: "const x = <div><a/>\n<<<<<<< HEAD\n</div>;\n", missing: 19, marker: 20),
+  ConflictJsx(source: "const x = <div>{foo}\n<<<<<<< HEAD\n</div>;\n", missing: 20, marker: 21),
+  ConflictJsx(source: "const x = <div>\n<span/>\ntext\n<<<<<<< HEAD\n</div>;\n", missing: 23, marker: 29),
+  ConflictJsx(source: "const x = <div>text\n<<<<<<< HEAD\n</div>;\n", missing: 15, marker: 20),
+] {
+  let conflict_jsx = parse_tsx(row.source)
+  assert conflict_jsx.statements.is_empty() and conflict_jsx.diagnostics.len() == 2, row.source
+  assert conflict_jsx.diagnostics[0].code == "TS1005" and conflict_jsx.diagnostics[0].span.start == row.missing, row.source
+  assert conflict_jsx.diagnostics[1].code == "TS1185" and conflict_jsx.diagnostics[1].span.start == row.marker, row.source
+}
 ## Other conflict-marker shaped lines are plain JSX text, as in tsc.
 let conflict_equals_text = parse_tsx("const x = <div>\n======= HEAD\n</div>;")
 assert conflict_equals_text.diagnostics.is_empty()
 if let Ok(output) = printer.emit(conflict_equals_text, false) { assert output.code == "\"use strict\";\nconst x = <div>\n======= HEAD\n</div>;" } else { assert false }
 let conflict_base_text = parse_tsx("const x = <div>\n||||||| base\n</div>;")
 assert conflict_base_text.diagnostics.is_empty()
+
+## A merge conflict marker in a JSX expression or attribute value reports TS1185 at the marker and parsing continues on the next line.
+let conflict_attr = parse_tsx("const x = <div a={1 +\n<<<<<<< HEAD\n} />;\n")
+assert conflict_attr.statements.is_empty() and conflict_attr.diagnostics.len() == 1
+assert conflict_attr.diagnostics[0].code == "TS1185" and conflict_attr.diagnostics[0].span.start == 22
+let conflict_child = parse_tsx("const x = <div>{1 +\n<<<<<<< HEAD\n}</div>;\n")
+assert conflict_child.statements.is_empty() and conflict_child.diagnostics.len() == 1
+assert conflict_child.diagnostics[0].code == "TS1185" and conflict_child.diagnostics[0].span.start == 20
+let mid_text_marker = parse_tsx("const x = <div>abc <<<<<<< HEAD</div>;\n")
+assert mid_text_marker.statements.is_empty()
+assert mid_text_marker.diagnostics[0].code == "TS1003" and mid_text_marker.diagnostics[0].span.start == 20
+let conflict_eof_operand = parse("const x = <div>\n<<<<<<< HEAD\n")
+assert conflict_eof_operand.statements.is_empty() and conflict_eof_operand.diagnostics.len() == 2
+assert conflict_eof_operand.diagnostics[0].code == "TS1109" and conflict_eof_operand.diagnostics[0].span.start == 15
+assert conflict_eof_operand.diagnostics[1].code == "TS1185" and conflict_eof_operand.diagnostics[1].span.start == 16
+
+## A `}` where a JSX attribute value belongs reports TS1145 at the brace; inside a declaration, block or JSX children the tag is abandoned at the brace, while at the top level of an expression statement the attribute list continues past it.
+let brace_value_const = parse_tsx("const x = <a b=} c=\"d\" />;\n")
+assert brace_value_const.statements.is_empty() and brace_value_const.diagnostics.len() == 1
+assert brace_value_const.diagnostics[0].code == "TS1145" and brace_value_const.diagnostics[0].span.start == 15
+let brace_value_top = parse_tsx("<a b=}>;\n\n")
+assert brace_value_top.statements.is_empty() and brace_value_top.diagnostics.len() == 2
+assert brace_value_top.diagnostics[0].code == "TS17008" and brace_value_top.diagnostics[0].span.start == 1
+assert brace_value_top.diagnostics[1].code == "TS1145" and brace_value_top.diagnostics[1].span.start == 5
+let brace_value_child = parse_tsx("const x = <div><a b=} c=\"d\" /></div>;\n")
+assert brace_value_child.statements.is_empty() and brace_value_child.diagnostics.len() == 2
+assert brace_value_child.diagnostics[0].code == "TS1145" and brace_value_child.diagnostics[0].span.start == 20
+assert brace_value_child.diagnostics[1].code == "TS1382" and brace_value_child.diagnostics[1].span.start == 29
+let brace_value_block = parse_tsx("function f() { const x = <a b=} c=\"d\" />; }\n")
+assert brace_value_block.statements.is_empty() and brace_value_block.diagnostics.len() == 1
+assert brace_value_block.diagnostics[0].code == "TS1145" and brace_value_block.diagnostics[0].span.start == 30
 
 ## A JSX expression container whose expression is not followed by `}` reports TS1005 at that token and the children keep scanning from it, as tsc recovers.
 let unclosed_container = parse_tsx("x = <any> { test: 1 };\n")
@@ -2532,6 +2571,16 @@ for row in [
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
+
+## Every private-name enum member reports TS18024 in the check channel, at the hash.
+let two_private_enum = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "enum E { #x, #y }\nexport {};\n"), checking: true)
+assert two_private_enum.diagnostics.is_empty() and two_private_enum.checks.len() == 2
+assert two_private_enum.checks[0].code == "TS18024" and two_private_enum.checks[0].span.start == 9
+assert two_private_enum.checks[1].code == "TS18024" and two_private_enum.checks[1].span.start == 13
+let spaced_private_enum = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "enum E { #x, A, #y }\nexport {};\n"), checking: true)
+assert spaced_private_enum.diagnostics.is_empty() and spaced_private_enum.checks.len() == 2
+assert spaced_private_enum.checks[0].code == "TS18024" and spaced_private_enum.checks[0].span.start == 9
+assert spaced_private_enum.checks[1].code == "TS18024" and spaced_private_enum.checks[1].span.start == 16
 
 ## A quoted local export name reports TS1003 while the clause prints as written, or is erased when type-only.
 for row in [
