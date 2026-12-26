@@ -1510,7 +1510,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
     s = module_export_name(s)
   }
   let arguments = collect {
-    if s.text == "<" and !(path.len() == 1 and path[0] in predefined_types) {
+    if s.text == "<" and !s.newline and !(path.len() == 1 and path[0] in predefined_types) {
       let open = s
       s = expect(s, "<")
       if s.text == ">" { s = postpone(s, open.start, s.end, "TS1099", "Type argument list cannot be empty.") }
