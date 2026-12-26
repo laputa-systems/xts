@@ -4556,8 +4556,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   } else if s.text == "@" or (s.kind == .Word and s.text == "class") {
     let decorated = decorator_list(s, depth + 1)
     s = decorated.cursor
-    if s.text != "class" and s.start == s.previous_end {
-      s = fail_token(s, "TS1109", "Expression expected.")
+    if s.text != "class" {
+      s = fail_span(s, s.previous_end, s.end, "TS1109", "Expression expected.")
     } else {
       let expressed = class_declaration(s, s.start, false, true, depth + 1)
       value = .ClassExpression(expressed.name, model.ClassImplementation(exported: false, default_export: false, type_parameters: expressed.declaration.type_parameters, base: expressed.declaration.base, elements: expressed.declaration.elements, decorators: decorated.decorators, heritage: expressed.declaration.heritage))

@@ -1252,6 +1252,11 @@ for row in [
   Refusal(source: "async function f() { ++ await 42; }\nexport {};\n", code: "TS1109", start: 24),
   Refusal(source: "var x = 1;\n++\n++\nx;\nexport {};\n", code: "TS1109", start: 14),
   Refusal(source: "+++x;\nexport {};\n", code: "TS1109", start: 2),
+  Refusal(source: "var F = @dec () => {\n}\n", code: "TS1109", start: 15),
+  Refusal(source: "var F = @dec function () {\n}\n", code: "TS1109", start: 12),
+  Refusal(source: "var x = @d 1;\nexport {};\n", code: "TS1109", start: 10),
+  Refusal(source: "x = @dec 1;\nexport {};\n", code: "TS1109", start: 8),
+  Refusal(source: "for await (@d of y) {}\nexport {};\n", code: "TS1109", start: 13),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

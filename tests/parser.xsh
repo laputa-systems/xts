@@ -1450,9 +1450,19 @@ let decorator_spread = parse("({...@d} = {});\n")
 assert decorator_spread.statements.is_empty() and decorator_spread.diagnostics.len() == 1
 assert decorator_spread.diagnostics[0].code == "TS1109" and decorator_spread.diagnostics[0].message == "Expression expected."
 assert decorator_spread.diagnostics[0].span == model.Span(start: 7, end: 8)
-let guarded_decorator_space = parse("var x = @d 1;\nexport {};\n")
-assert guarded_decorator_space.statements.is_empty() and guarded_decorator_space.diagnostics.len() == 1
-assert guarded_decorator_space.diagnostics[0].category == .Unsupported
+let spaced_decorator_value = parse("var x = @d 1;\nexport {};\n")
+assert spaced_decorator_value.statements.is_empty() and spaced_decorator_value.diagnostics.len() == 1
+assert spaced_decorator_value.diagnostics[0].code == "TS1109" and spaced_decorator_value.diagnostics[0].message == "Expression expected."
+assert spaced_decorator_value.diagnostics[0].span == model.Span(start: 10, end: 12)
+let decorator_arrow = parse("var F = @dec () => {\n}\n")
+assert decorator_arrow.statements.is_empty() and decorator_arrow.diagnostics.len() == 1
+assert decorator_arrow.diagnostics[0].code == "TS1109" and decorator_arrow.diagnostics[0].span == model.Span(start: 15, end: 17)
+let decorator_function_expression = parse("var F = @dec function () {\n}\n")
+assert decorator_function_expression.statements.is_empty() and decorator_function_expression.diagnostics.len() == 1
+assert decorator_function_expression.diagnostics[0].code == "TS1109" and decorator_function_expression.diagnostics[0].span == model.Span(start: 12, end: 21)
+let decorator_assigned_value = parse("x = @dec 1;\nexport {};\n")
+assert decorator_assigned_value.statements.is_empty() and decorator_assigned_value.diagnostics.len() == 1
+assert decorator_assigned_value.diagnostics[0].code == "TS1109" and decorator_assigned_value.diagnostics[0].span == model.Span(start: 8, end: 10)
 let accepted_decorator_class = parse("const cc = @f class { };\nexport {};\n")
 assert accepted_decorator_class.diagnostics.is_empty() and !accepted_decorator_class.statements.is_empty()
 let decorator_angle = parse("{ @g<number> class C {} }\nexport {};\n")
