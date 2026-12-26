@@ -1959,4 +1959,44 @@ for row in [
   assert parsed.checks.len() == 1 and parsed.checks[0].code == row.code and parsed.checks[0].span.start == 7, row.source
 }
 
+## A line break after `type` or `interface` keeps the word as an identifier, not a declaration.
+for row in [
+  Form(source: "var type;\nvar Foo;\ntype\nFoo = type;\nexport {};\n", code: "var type;\nvar Foo;\ntype;\nFoo = type;\nexport {};"),
+  Form(source: "var interface: number;\ninterface\nI\n{ }\nexport {};\n", code: "var interface;\ninterface;\nI;\n{ }\nexport {};"),
+  Form(source: "var interface: number = 123;\ninterface\nI\n{ }\nexport {};\n", code: "var interface = 123;\ninterface;\nI;\n{ }\nexport {};"),
+  Form(source: "function f() { type\nAlias = T }\nexport {};\n", code: "function f() { type; Alias = T; }\nexport {};"),
+  Form(source: "namespace container { type\nFoo = container; }\nexport {};\n", code: "var container;\n(function (container) { type; Foo = container; })(container || (container = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+for row in [
+  Form(source: "var interface: number;\ninterface\nI\n{ }\n", code: "TS1212"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.code, row.source
+  assert parsed.checks[0].span == model.Span(start: 4, end: 13), row.source
+}
+
+## A quoted module name outside an ambient context reports TS1035 at the quoted name and erases the block.
+for row in [
+  Form(source: "module 'M' {}\n", code: "TS1035"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.code, row.source
+  assert parsed.checks[0].span == model.Span(start: 7, end: 10), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == "\"use strict\";", row.source } else { assert false, row.source }
+}
+
+## A line break after `throw` reports TS1142 at the line break and prints an empty expression.
+for row in [
+  Form(source: "throw\na;\nexport {};\n", code: "throw ;\na;\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1142", row.source
+  assert parsed.checks[0].span == model.Span(start: 5, end: 5), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

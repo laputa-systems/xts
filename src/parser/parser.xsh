@@ -6096,7 +6096,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     if handler == null and cleanup == null { s = fail_token(s, "TS1472", "'catch' or 'finally' expected.") }
     return Block(s, [.Try(suite(body), handler, cleanup)])
   }
-  if s.text == "type" and scanner.scan(s).kind == .Word {
+  if s.text == "type" and scanner.scan(s).kind == .Word and !scanner.scan(s).newline {
     let alias = type_alias(s, false)
     s = alias.cursor
     statement = .LocalType(alias.name, alias.declaration)
@@ -6109,11 +6109,15 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     return Block(s, [statement])
   } else if s.text in ["throw", "return"] {
     let keyword = s.text
+    let keyword_token = s
     if keyword == "return" and s.static_block { s = postpone(s, s.start, s.end, "TS18041", "A 'return' statement cannot be used inside a class static block.") }
     if keyword == "return" and s.module_level { s = postpone(s, s.start, s.end, "TS1108", "A 'return' statement can only be used within a function body.") }
     s = expect(s, keyword)
     if keyword == "return" and (s.newline or s.kind == .End or s.text in [";", "}"]) {
       statement = .ReturnVoid
+    } else if keyword == "throw" and s.newline {
+      statement = .ThrowValue(.ReadName(""))
+      s = postpone(s, keyword_token.end, keyword_token.end, "TS1142", "Line break not permitted here.")
     } else {
       if s.newline { s = reject(s, false); return Block(s, []) }
       let result = sequence(s, depth + 1)
@@ -7119,7 +7123,8 @@ pure import_equals_ahead(state: scanner.Cursor) -> Bool {
 pure namespace_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text in ["namespace", "module"]
   let name = scanner.scan(state)
-  (name.kind == .Word and !name.newline) or (name.text == "{" and !name.newline) or (name.kind in [scanner.Integer, scanner.Numeric] and !name.newline)
+  let named = (name.kind == .Word and !name.newline and (identifier(name.text) or !exact_word(name))) or (name.kind == .Quoted and !name.newline)
+  named or (name.text == "{" and !name.newline) or (name.kind in [scanner.Integer, scanner.Numeric] and !name.newline)
 }
 
 pure entity_import(state: scanner.Cursor, exported: Bool, in_namespace = false) -> Block {
@@ -7154,6 +7159,7 @@ pure space_name(state: scanner.Cursor) -> scanner.Cursor {
   let keyword = if exact_word(state) { state } else { escaped_keyword(state) }
   let next = scanner.scan(keyword)
   return next unless state.text == "module"
+  return next when next.kind == .Quoted
   postpone(next, next.start, next.end, "TS1540", "A 'namespace' declaration should not be declared using the 'module' keyword. Please use the 'namespace' keyword instead.")
 }
 
@@ -7543,6 +7549,14 @@ pure namespace_export_tail(state: scanner.Cursor) -> NamespaceExportTail {
 
 pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
   return Block(reject(state, false), []) when depth >= 48
+  if state.kind == .Quoted {
+    let quoted = state
+    var s = scanner.scan(quoted)
+    if state.ambient_depth == 0 { s = postpone(s, quoted.start, quoted.end, "TS1035", "Only ambient modules can use quoted names.") }
+    return Block(declaration_end(s), [.Erased([], .Named)]) when s.text != "{"
+    let body = ambient_members(s, depth, .Quoted)
+    return Block(body.cursor, [.Erased([], .Named)])
+  }
   return Block(fail_token(state, "TS1437", "Namespace must be given a name."), []) when state.kind != .Word and state.text == "{"
   if state.kind in [scanner.Integer, scanner.Numeric] { return Block(fail_token(state, "TS2819", f"Namespace name cannot be '{state.text}'."), []) }
   let name = state.text
@@ -7715,9 +7729,9 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
     return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or (s.text == "await" and using_follows(s)) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "=" or (s.text == "export" and scanner.scan(s).text == "=")
   }
   return after.text in ["(", "."] or import_equals_ahead(s) when s.text == "import"
-  return false when s.text in ["class", "interface", "abstract"]
-  return false when s.text in ["namespace", "module"] and after.kind == .Quoted and !after.newline
-  return false when s.text == "type" and after.kind == .Word
+  return false when s.text in ["class", "abstract"]
+  return false when s.text == "interface" and !after.newline
+  return false when s.text == "type" and after.kind == .Word and !after.newline
   s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--", "/", ";", "<", "#"]
 }
 
@@ -8329,7 +8343,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           s = name_token(s)
         }
         kind = .ImportEquals(model.ImportAlias(exported: exporting, path:))
-      } else if s.text == "type" and scanner.scan(s).kind == .Word {
+      } else if s.text == "type" and scanner.scan(s).kind == .Word and !scanner.scan(s).newline {
         let alias = type_alias(s, exporting)
         name = alias.name
         kind = .TypeAlias(alias.declaration)
@@ -8426,9 +8440,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             s = scanner.scan(s)
           }
         }
-      } else if s.text == "interface" {
+      } else if s.text == "interface" and !scanner.scan(s).newline {
         s = expect(s, "interface")
-        if s.newline { s = reject(s, false); break }
         if s.kind != .Word { s = fail_token(s, "TS1438", "Interface must be given a name."); break }
         name = s.text
         s = type_name(s, "TS2427", "Interface")

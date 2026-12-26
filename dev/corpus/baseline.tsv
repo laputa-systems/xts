@@ -7485,6 +7485,7 @@ pass	emit	compiler/quotedAccessorName1.ts#quotedAccessorName1.ts
 pass	emit	compiler/quotedAccessorName2.ts#quotedAccessorName2.ts
 pass	emit	compiler/quotedFunctionName1.ts#quotedFunctionName1.ts
 pass	emit	compiler/quotedFunctionName2.ts#quotedFunctionName2.ts
+pass	emit	compiler/quotedModuleNameMustBeAmbient.ts#quotedModuleNameMustBeAmbient.ts
 pass	emit	compiler/quotedPropertyName1.ts#quotedPropertyName1.ts
 pass	emit	compiler/quotedPropertyName2.ts#quotedPropertyName2.ts
 pass	emit	compiler/quotedPropertyName3.ts#quotedPropertyName3.ts
@@ -8408,6 +8409,7 @@ pass	emit	compiler/this_inside-object-literal-getters-and-setters.ts#this_inside
 pass	emit	compiler/thislessFunctionsNotContextSensitive1.ts#thislessFunctionsNotContextSensitive1.ts
 pass	emit	compiler/thislessFunctionsNotContextSensitive2.ts#thislessFunctionsNotContextSensitive2.ts
 pass	emit	compiler/thislessFunctionsNotContextSensitive3.ts#thislessFunctionsNotContextSensitive3.ts
+pass	emit	compiler/throwWithoutNewLine2.ts#throwWithoutNewLine2.ts
 pass	emit	compiler/toStringOnPrimitives.ts#toStringOnPrimitives.ts
 pass	emit	compiler/tooFewArgumentsInGenericFunctionTypedArgument.ts#tooFewArgumentsInGenericFunctionTypedArgument.ts
 pass	emit	compiler/tooManyTypeParameters1.ts#tooManyTypeParameters1.ts
@@ -12417,8 +12419,11 @@ pass	emit	conformance/interfaces/declarationMerging/twoInterfacesDifferentRootMo
 pass	emit	conformance/interfaces/declarationMerging/twoInterfacesDifferentRootModule2.ts#twoInterfacesDifferentRootModule2.ts
 pass	emit	conformance/interfaces/declarationMerging/twoMergedInterfacesWithDifferingOverloads.ts#twoMergedInterfacesWithDifferingOverloads.ts
 pass	emit	conformance/interfaces/declarationMerging/twoMergedInterfacesWithDifferingOverloads2.ts#twoMergedInterfacesWithDifferingOverloads2.ts
+pass	emit	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface01.ts#asiPreventsParsingAsInterface01.ts
 pass	emit	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface02.ts#asiPreventsParsingAsInterface02.ts
 pass	emit	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface03.ts#asiPreventsParsingAsInterface03.ts
+pass	emit	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface04.ts#asiPreventsParsingAsInterface04.ts
+pass	emit	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface05.ts#asiPreventsParsingAsInterface05.ts
 pass	emit	conformance/interfaces/interfaceDeclarations/derivedInterfaceDoesNotHideBaseSignatures.ts#derivedInterfaceDoesNotHideBaseSignatures.ts
 pass	emit	conformance/interfaces/interfaceDeclarations/derivedInterfaceIncompatibleWithBaseIndexer.ts#derivedInterfaceIncompatibleWithBaseIndexer.ts
 pass	emit	conformance/interfaces/interfaceDeclarations/interfaceExtendingOptionalChain.ts#interfaceExtendingOptionalChain.ts
@@ -12544,6 +12549,7 @@ pass	emit	conformance/internalModules/moduleDeclarations/InvalidNonInstantiatedM
 pass	emit	conformance/internalModules/moduleDeclarations/asiPreventsParsingAsNamespace01.ts#asiPreventsParsingAsNamespace01.ts
 pass	emit	conformance/internalModules/moduleDeclarations/asiPreventsParsingAsNamespace02.ts#asiPreventsParsingAsNamespace02.ts
 pass	emit	conformance/internalModules/moduleDeclarations/asiPreventsParsingAsNamespace03.ts#asiPreventsParsingAsNamespace03.ts
+pass	emit	conformance/internalModules/moduleDeclarations/asiPreventsParsingAsNamespace04.ts#asiPreventsParsingAsNamespace04.ts
 pass	emit	conformance/internalModules/moduleDeclarations/asiPreventsParsingAsNamespace05.ts#asiPreventsParsingAsNamespace05.ts
 pass	emit	conformance/internalModules/moduleDeclarations/instantiatedModule.ts#instantiatedModule.ts
 pass	emit	conformance/internalModules/moduleDeclarations/invalidInstantiatedModule.ts#invalidInstantiatedModule.ts
@@ -13216,6 +13222,7 @@ pass	emit	conformance/parser/ecmascript5/MethodSignatures/parserMethodSignature7
 pass	emit	conformance/parser/ecmascript5/MethodSignatures/parserMethodSignature8.ts#parserMethodSignature8.ts
 pass	emit	conformance/parser/ecmascript5/MethodSignatures/parserMethodSignature9.ts#parserMethodSignature9.ts
 pass	emit	conformance/parser/ecmascript5/ModuleDeclarations/parserModule1.ts#parserModule1.ts
+pass	emit	conformance/parser/ecmascript5/ModuleDeclarations/parserModuleDeclaration1.ts#parserModuleDeclaration1.ts
 pass	emit	conformance/parser/ecmascript5/ModuleDeclarations/parserModuleDeclaration10.ts#parserModuleDeclaration10.ts
 pass	emit	conformance/parser/ecmascript5/ModuleDeclarations/parserModuleDeclaration11.ts#parserModuleDeclaration11.ts
 pass	emit	conformance/parser/ecmascript5/ModuleDeclarations/parserModuleDeclaration12.ts#parserModuleDeclaration12.ts
@@ -14284,6 +14291,8 @@ pass	emit	conformance/types/tuple/wideningTuples4.ts#wideningTuples4.ts
 pass	emit	conformance/types/tuple/wideningTuples5.ts#wideningTuples5.ts
 pass	emit	conformance/types/tuple/wideningTuples6.ts#wideningTuples6.ts
 pass	emit	conformance/types/tuple/wideningTuples7.ts#wideningTuples7.ts
+pass	emit	conformance/types/typeAliases/asiPreventsParsingAsTypeAlias01.ts#asiPreventsParsingAsTypeAlias01.ts
+pass	emit	conformance/types/typeAliases/asiPreventsParsingAsTypeAlias02.ts#asiPreventsParsingAsTypeAlias02.ts
 pass	emit	conformance/types/typeAliases/builtinIteratorReturn.ts#builtinIteratorReturn.ts
 pass	emit	conformance/types/typeAliases/circularTypeAliasForUnionWithClass.ts#circularTypeAliasForUnionWithClass.ts
 pass	emit	conformance/types/typeAliases/circularTypeAliasForUnionWithInterface.ts#circularTypeAliasForUnionWithInterface.ts
@@ -15239,6 +15248,7 @@ pass	grammar	compiler/privacyGloImportParseErrors.ts#privacyGloImportParseErrors
 pass	grammar	compiler/privacyTopLevelAmbientExternalModuleImportWithExport.ts#privacyTopLevelAmbientExternalModuleImportWithExport_core.ts
 pass	grammar	compiler/privacyTopLevelAmbientExternalModuleImportWithoutExport.ts#privacyTopLevelAmbientExternalModuleImportWithoutExport_core.ts
 pass	grammar	compiler/propertyIdentityWithPrivacyMismatch.ts#propertyIdentityWithPrivacyMismatch_1.ts
+pass	grammar	compiler/quotedModuleNameMustBeAmbient.ts#quotedModuleNameMustBeAmbient.ts
 pass	grammar	compiler/recursiveExportAssignmentAndFindAliasedType1.ts#recursiveExportAssignmentAndFindAliasedType1_moduleA.ts
 pass	grammar	compiler/recursiveExportAssignmentAndFindAliasedType1.ts#recursiveExportAssignmentAndFindAliasedType1_moduleB.ts
 pass	grammar	compiler/recursiveExportAssignmentAndFindAliasedType2.ts#recursiveExportAssignmentAndFindAliasedType2_moduleA.ts
@@ -15336,6 +15346,7 @@ pass	grammar	compiler/systemModule10_ES5.ts#systemModule10_ES5.ts
 pass	grammar	compiler/systemModule18.ts#index.ts
 pass	grammar	compiler/systemModule2.ts#systemModule2.ts
 pass	grammar	compiler/systemModule9.ts#systemModule9.ts
+pass	grammar	compiler/throwWithoutNewLine2.ts#throwWithoutNewLine2.ts
 pass	grammar	compiler/typeAliasDeclarationEmit3.ts#typeAliasDeclarationEmit3.ts
 pass	grammar	compiler/typeCheckObjectCreationExpressionWithUndefinedCallResolutionData.ts#file2.ts
 pass	grammar	compiler/typeInterfaceDeclarationsInBlockStatements1.ts#typeInterfaceDeclarationsInBlockStatements1.ts
@@ -15772,8 +15783,11 @@ pass	grammar	conformance/importDefer/importEqualsBindingDefer.ts#b.ts
 pass	grammar	conformance/importSource/importSource3.ts#d.ts
 pass	grammar	conformance/importSource/importSource5.ts#b.ts
 pass	grammar	conformance/importSource/importSource5.ts#e.ts
+pass	grammar	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface01.ts#asiPreventsParsingAsInterface01.ts
 pass	grammar	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface02.ts#asiPreventsParsingAsInterface02.ts
 pass	grammar	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface03.ts#asiPreventsParsingAsInterface03.ts
+pass	grammar	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface04.ts#asiPreventsParsingAsInterface04.ts
+pass	grammar	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface05.ts#asiPreventsParsingAsInterface05.ts
 pass	grammar	conformance/interfaces/interfaceDeclarations/interfaceThatInheritsFromItself.ts#interfaceThatInheritsFromItself.ts
 pass	grammar	conformance/interfaces/interfaceDeclarations/interfaceWithAccessibilityModifiers.ts#interfaceWithAccessibilityModifiers.ts
 pass	grammar	conformance/internalModules/exportDeclarations/NonInitializedExportInInternalModule.ts#NonInitializedExportInInternalModule.ts
@@ -15941,6 +15955,7 @@ pass	grammar	conformance/parser/ecmascript5/MemberFunctionDeclarations/parserMem
 pass	grammar	conformance/parser/ecmascript5/MemberVariableDeclarations/parserMemberVariableDeclaration1.ts#parserMemberVariableDeclaration1.ts
 pass	grammar	conformance/parser/ecmascript5/MemberVariableDeclarations/parserMemberVariableDeclaration3.ts#parserMemberVariableDeclaration3.ts
 pass	grammar	conformance/parser/ecmascript5/MemberVariableDeclarations/parserMemberVariableDeclaration4.ts#parserMemberVariableDeclaration4.ts
+pass	grammar	conformance/parser/ecmascript5/ModuleDeclarations/parserModuleDeclaration1.ts#parserModuleDeclaration1.ts
 pass	grammar	conformance/parser/ecmascript5/ModuleDeclarations/parserModuleDeclaration3.ts#parserModuleDeclaration3.ts
 pass	grammar	conformance/parser/ecmascript5/ModuleDeclarations/parserModuleDeclaration5.ts#parserModuleDeclaration5.ts
 pass	grammar	conformance/parser/ecmascript5/ObjectTypes/parserObjectType6.ts#parserObjectType6.ts
@@ -17286,14 +17301,12 @@ unsupported	emit	compiler/overloadModifiersMustAgree.ts#overloadModifiersMustAgr
 unsupported	emit	compiler/overshifts.ts#overshifts.ts
 unsupported	emit	compiler/parseGenericArrowRatherThanLeftShift.ts#parseGenericArrowRatherThanLeftShift.ts
 unsupported	emit	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.ts
-unsupported	emit	compiler/quotedModuleNameMustBeAmbient.ts#quotedModuleNameMustBeAmbient.ts
 unsupported	emit	compiler/regexInvalidUtf8WithUnicodeFlag.ts#regexInvalidUtf8WithUnicodeFlag.ts
 unsupported	emit	compiler/restParameterWithBindingPattern3.ts#restParameterWithBindingPattern3.ts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#index.cts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#specifier.cts
 unsupported	emit	compiler/sourceMap-LineBreaks.ts#sourceMap-LineBreaks.ts
 unsupported	emit	compiler/sourceMap-StringLiteralWithNewLine.ts#sourceMap-StringLiteralWithNewLine.ts
-unsupported	emit	compiler/throwWithoutNewLine2.ts#throwWithoutNewLine2.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEscape1.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEscape2.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEscape3.ts
@@ -17374,10 +17387,6 @@ unsupported	emit	conformance/importAttributes/importAttributes1.ts#3.ts
 unsupported	emit	conformance/importAttributes/importAttributes6.ts#mod.mts
 unsupported	emit	conformance/importSource/importSource13.ts#c.cts
 unsupported	emit	conformance/importSource/importSource14.ts#b.cts
-unsupported	emit	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface01.ts#asiPreventsParsingAsInterface01.ts
-unsupported	emit	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface04.ts#asiPreventsParsingAsInterface04.ts
-unsupported	emit	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface05.ts#asiPreventsParsingAsInterface05.ts
-unsupported	emit	conformance/internalModules/moduleDeclarations/asiPreventsParsingAsNamespace04.ts#asiPreventsParsingAsNamespace04.ts
 unsupported	emit	conformance/moduleResolution/bundler/bundlerImportESM.ts#not-actually-cjs.cts
 unsupported	emit	conformance/moduleResolution/bundler/bundlerNodeModules1.ts#main.cts
 unsupported	emit	conformance/node/esmModuleExports1.ts#importer-cts.cts
@@ -17422,7 +17431,6 @@ unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserA
 unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression8.ts#fileTs.ts
 unsupported	emit	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList6.ts#parserErrorRecovery_ParameterList6.ts
 unsupported	emit	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserErrorRecovery_VariableList1.ts#parserErrorRecovery_VariableList1.ts
-unsupported	emit	conformance/parser/ecmascript5/ModuleDeclarations/parserModuleDeclaration1.ts#parserModuleDeclaration1.ts
 unsupported	emit	conformance/parser/ecmascript5/Statements/parserForInStatement2.ts#parserForInStatement2.ts
 unsupported	emit	conformance/parser/ecmascript5/Statements/parserForStatement7.ts#parserForStatement7.ts
 unsupported	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName29.ts#parserComputedPropertyName29.ts
@@ -17439,8 +17447,6 @@ unsupported	emit	conformance/types/rest/objectRestPropertyMustBeLast.ts#objectRe
 unsupported	emit	conformance/types/rest/restElementMustBeLast.ts#restElementMustBeLast.ts
 unsupported	emit	conformance/types/tuple/named/namedTupleMembersErrors.ts#namedTupleMembersErrors.ts
 unsupported	emit	conformance/types/tuple/restTupleElements1.ts#restTupleElements1.ts
-unsupported	emit	conformance/types/typeAliases/asiPreventsParsingAsTypeAlias01.ts#asiPreventsParsingAsTypeAlias01.ts
-unsupported	emit	conformance/types/typeAliases/asiPreventsParsingAsTypeAlias02.ts#asiPreventsParsingAsTypeAlias02.ts
 unsupported	emit	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	grammar	compiler/anonymousClassDeclarationWithClassDecorator.ts#anonymousClassDeclarationWithClassDecorator.ts
 unsupported	grammar	compiler/asiAbstract.ts#asiAbstract.ts
@@ -17454,9 +17460,7 @@ unsupported	grammar	compiler/malformedDestructuringAssignmentTransformVariants.t
 unsupported	grammar	compiler/malformedObjectDestructuringAssignmentESDecorators.ts#malformedObjectDestructuringAssignmentESDecorators.ts
 unsupported	grammar	compiler/objectLiteralMemberWithoutBlock1.ts#objectLiteralMemberWithoutBlock1.ts
 unsupported	grammar	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.ts
-unsupported	grammar	compiler/quotedModuleNameMustBeAmbient.ts#quotedModuleNameMustBeAmbient.ts
 unsupported	grammar	compiler/restParameterWithBindingPattern3.ts#restParameterWithBindingPattern3.ts
-unsupported	grammar	compiler/throwWithoutNewLine2.ts#throwWithoutNewLine2.ts
 unsupported	grammar	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractWithInterface.ts#classAbstractWithInterface.ts
 unsupported	grammar	conformance/classes/classStaticBlock/classStaticBlock22.ts#classStaticBlock22.ts
 unsupported	grammar	conformance/classes/members/privateNames/privateNameInInExpression.ts#privateNameInInExpression.ts
@@ -17479,9 +17483,6 @@ unsupported	grammar	conformance/externalModules/typeOnly/importEquals3.ts#b.ts
 unsupported	grammar	conformance/externalModules/typeOnly/importEquals3.ts#c.ts
 unsupported	grammar	conformance/importAssertion/importAssertion1.ts#3.ts
 unsupported	grammar	conformance/importAttributes/importAttributes1.ts#3.ts
-unsupported	grammar	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface01.ts#asiPreventsParsingAsInterface01.ts
-unsupported	grammar	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface04.ts#asiPreventsParsingAsInterface04.ts
-unsupported	grammar	conformance/interfaces/interfaceDeclarations/asiPreventsParsingAsInterface05.ts#asiPreventsParsingAsInterface05.ts
 unsupported	grammar	conformance/node/esmModuleExports1.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports2.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports3.ts#importer-cts.cts
@@ -17493,7 +17494,6 @@ unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmit1.ts#in
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmit2.ts#index.ts
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmitErrors1.ts#index.ts
 unsupported	grammar	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserErrorRecovery_VariableList1.ts#parserErrorRecovery_VariableList1.ts
-unsupported	grammar	conformance/parser/ecmascript5/ModuleDeclarations/parserModuleDeclaration1.ts#parserModuleDeclaration1.ts
 unsupported	grammar	conformance/parser/ecmascript5/Statements/parserForInStatement2.ts#parserForInStatement2.ts
 unsupported	grammar	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
 unsupported	grammar	conformance/statements/tryStatements/catchClauseWithTypeAnnotation.ts#catchClauseWithTypeAnnotation.ts
