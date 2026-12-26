@@ -3729,7 +3729,10 @@ pure type_arguments_extent(state: scanner.Cursor) -> Bool {
       } else if s.text == "." {
         return false when !atom or was_this
         atom = false
-      } else if s.text in ["?", ":"] {
+      } else if s.text == "?" {
+        return false when operator.byte_len() > 1
+        atom = false
+      } else if s.text == ":" {
         return false when !extends_seen or operator.byte_len() > 1
         atom = false
       } else if s.text == "-" {

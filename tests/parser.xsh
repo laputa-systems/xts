@@ -2266,6 +2266,38 @@ for text in ["const a = b < c;\n", "const a = b < c > d;\n"] {
   let quiet = parse(text)
   assert quiet.diagnostics.is_empty(), text
 }
+## A '?' in type argument position parses as a JSDoc nullable type and reports the missing type or the invalid position.
+let jsdoc_arg_empty = parse("const WhatFoo = foo<?>;\n")
+assert jsdoc_arg_empty.statements.is_empty() and jsdoc_arg_empty.diagnostics.len() == 1
+assert jsdoc_arg_empty.diagnostics[0].code == "TS1110" and jsdoc_arg_empty.diagnostics[0].message == "Type expected."
+assert jsdoc_arg_empty.diagnostics[0].span == model.Span(start: 21, end: 22)
+let jsdoc_arg_empty_call = parse("const WhatFoo = foo<?>();\n")
+assert jsdoc_arg_empty_call.diagnostics[0].code == "TS1110" and jsdoc_arg_empty_call.diagnostics[0].span == model.Span(start: 21, end: 22)
+let jsdoc_arg_second = parse("const x = foo<number, ?>;\n")
+assert jsdoc_arg_second.diagnostics[0].code == "TS1110" and jsdoc_arg_second.diagnostics[0].span == model.Span(start: 23, end: 24)
+let jsdoc_arg_first = parse("const x = foo<?, number>;\n")
+assert jsdoc_arg_first.diagnostics[0].code == "TS1110" and jsdoc_arg_first.diagnostics[0].span == model.Span(start: 15, end: 16)
+let jsdoc_arg_union = parse("const x = foo<A | ?>(1);\n")
+assert jsdoc_arg_union.diagnostics[0].code == "TS1110" and jsdoc_arg_union.diagnostics[0].span == model.Span(start: 19, end: 20)
+let jsdoc_arg_array = parse("type T = Array<?>;\n")
+assert jsdoc_arg_array.diagnostics[0].code == "TS1110" and jsdoc_arg_array.diagnostics[0].span == model.Span(start: 16, end: 17)
+let jsdoc_arg_trailing = parse("const HuhFoo = foo<string?>;\n")
+assert jsdoc_arg_trailing.statements.is_empty() and jsdoc_arg_trailing.diagnostics.len() == 1
+assert jsdoc_arg_trailing.diagnostics[0].code == "TS17019" and jsdoc_arg_trailing.diagnostics[0].span == model.Span(start: 19, end: 26)
+let jsdoc_arg_leading = parse("const NopeFoo = foo<?string>;\n")
+assert jsdoc_arg_leading.diagnostics[0].code == "TS17020" and jsdoc_arg_leading.diagnostics[0].span == model.Span(start: 20, end: 27)
+let jsdoc_arg_start = parse("type T = Array<?number>;\n")
+assert jsdoc_arg_start.diagnostics[0].code == "TS17020" and jsdoc_arg_start.diagnostics[0].span == model.Span(start: 15, end: 22)
+for text in [
+  "const x = a < b ? c : d;\n",
+  "const x = foo<A extends B ? C : D>();\n",
+  "f<number>(1);\n",
+  "const x = foo<-1>(1);\n",
+  "function f() { return <T>x; }\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
