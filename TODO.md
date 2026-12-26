@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 30
+Next: 32
 
 ### XTS-21 · P2 · Two emit choices need the owner
 
@@ -153,5 +153,23 @@ Next: 30
 - **Where:** src/emit/printer.xsh CommonJS emitter, tests/commonjs.xsh; verified on e2816d0
 - **Problem:** After the CommonJS emitter and its residuals landed (`e2816d0`, `420aff1`: exported destructuring, default re-exports, default named imports, exported enums and namespaces via `exports.E = E = {}`; 0 corpus rows moved, since these shapes are outside the corpus) what remains: `export { a as default } from "m"`, namespace+named import mixes, `import.meta` in `.cts`, and the one emit incorrect row `moduleDetectionIsolatedModulesCjsFileScope.ts#filename.cts` (helper ordering/format diff).
 - **Recommendation:** Add the default getter through `__importDefault(m_1).default`, then the remaining import/export mixes and the moduleDetection diff.
+- **Fix with:** none
+- **Effort:** M
+
+### XTS-30 · P3 · Differential harness shares one global JSX declaration across cases
+
+- **Area:** Differential harness
+- **Where:** dev/differential/ generator (jsx template) and runner; verified on seed 20 report (`632` classes: 14 `accepted-tsc-error TS2717`)
+- **Problem:** Every generated jsx case declares `declare global { namespace JSX { interface IntrinsicElements { ... } } }`. When a mutated case changes a property (e.g. `id` mutated to `idasync`), every later syntax-clean jsx case in the same 200-file tsc check pass reports TS2717 (`Subsequent property declarations must have the same type`), so 14 rows mismatch even though each file checks clean alone.
+- **Recommendation:** Check jsx cases per file (or give each case local JSX types instead of `declare global`), then re-baseline the seed-20 numbers. Harness artifact, not an XTS defect.
+- **Fix with:** none
+- **Effort:** S
+
+### XTS-31 · P3 · Differential seed-20 parser diagnostic classes still differing from tsc
+
+- **Area:** Parser
+- **Where:** src/parser/parser.xsh; seed 20 (800 generated cases) after `aa5f0e6`: match 679, mismatch 85 (47 checker diagnostics XTS accepts, 14 jsx TS2717 harness artifact, 24 parser diagnostic-differs), xts-unsupported 36
+- **Problem:** The 24 parser diagnostic-differs rows, by tsc code: TS1134 vs TS1003 (3: missing binding name in a declaration list, tsc `Variable declaration expected.`), TS1068 position (2, unclosed class then `export {};` at 2:1 vs 2:8), TS1193 vs TS1030 (2, `export\nexport {};`), TS1435 vs TS1434 (2, tsc suggests a keyword), TS1440 vs TS1127 (2, `let \{62} source 2;`), and singletons: TS1359 vs TS1005 (reserved word in parameter list), TS2657 vs TS1005 (one JSX parent), TS17008 vs TS1005 (truncated `<`), TS1005 vs TS1359, TS1128 vs TS1109 (`.superm()`), TS1005 vs TS1003 (`... ,v`), TS1005 vs TS1138 (`...: unknown[]`), TS1005 `'}'` vs TS1109, TS1005 `']'` vs TS1110, TS1005 position (2), TS2451 before TS2391, TS2695 before TS1107 (checker-first rows).
+- **Recommendation:** Work the largest general rules first (TS1134 for a missing declaration name; then TS1193/TS1435/TS1440/TS1068 position), probing pinned tsc 7.1.2 on the exact shapes and rerunning the seed-20 harness after each fix; leave the 36 honest refusals parked.
 - **Fix with:** none
 - **Effort:** M
