@@ -6447,7 +6447,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       let literal = bracketed and scanner.scan(inner).text == "]" and inner.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric]
       let named = if literal { inner } else { at }
       let numeric = named.kind in [scanner.Integer, scanner.Numeric]
-      let member = if named.kind == .Quoted { constants.fold(.Scalar(.StringLiteral(named.text)), {}).text } else if numeric { constants.number_name(named.text) } else if bracketed { f"[{at.start}]" } else { at.text }
+      let member = if named.kind == .Quoted { constants.decoded_string(named.text) } else if numeric { constants.number_name(named.text) } else if bracketed { f"[{at.start}]" } else { at.text }
       guard let key = member else { s = unsupported_construct(s, "escaped enum member name"); break }
       var computed: model.ValueExpression? = null
       if bracketed {
