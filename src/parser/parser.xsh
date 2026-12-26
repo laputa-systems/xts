@@ -7261,6 +7261,10 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         unterminated = false
         continue
       }
+      if merge_marker(s) {
+        s = fail_token(s, "TS1185", "Merge conflict marker encountered.")
+        break
+      }
       unterminated = true
       let member_start = s.start
       s.super_kind = state.super_kind

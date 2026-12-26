@@ -1648,6 +1648,12 @@ assert import_type_numeric_attribute.diagnostics[0].code == "TS1478" and import_
 assert import_type_numeric_attribute.diagnostics[0].span == model.Span(start: 32, end: 36)
 let import_type_string_attribute = parse("type A = import(\"pkg\", { with: { \"resolution-mode\": \"import\" } }).B;\nexport {};\n")
 assert import_type_string_attribute.diagnostics.is_empty() and !import_type_string_attribute.statements.is_empty()
+let class_conflict_marker = parse("class C {\n<<<<<<< HEAD\n    v = 1;\n=======\n    v = 2;\n>>>>>>> Branch-a\n}\n")
+assert class_conflict_marker.statements.is_empty() and class_conflict_marker.diagnostics.len() == 1
+assert class_conflict_marker.diagnostics[0].code == "TS1185" and class_conflict_marker.diagnostics[0].message == "Merge conflict marker encountered."
+assert class_conflict_marker.diagnostics[0].span == model.Span(start: 10, end: 11)
+let class_member_clean = parse("class C {\n  m() {}\n}\n")
+assert class_member_clean.diagnostics.is_empty() and !class_member_clean.statements.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
