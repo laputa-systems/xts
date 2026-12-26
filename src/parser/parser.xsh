@@ -1151,6 +1151,12 @@ pure type_query(state: scanner.Cursor, depth: Int) -> ParsedType {
     let private = s.text == "#" and s.kind == .Punctuation
     if private and s.class_depth == 0 { return ParsedType(fail_token(s, "TS18016", "Private identifiers are not allowed outside class bodies."), .ObjectType([])) }
     if private { s = expect(s, "#") }
+    if s.newline and s.kind == .Word {
+      let following = scanner.scan(s)
+      if following.kind == .Word and !following.newline {
+        return ParsedType(fail_span(s, s.previous_end, s.previous_end, "TS1003", "Identifier expected."), .TypeQuery(path, []))
+      }
+    }
     if s.kind != .Word { return ParsedType(fail_token(s, "TS1003", "Identifier expected."), .ObjectType([])) }
     path += [if private { "#" + s.text } else { s.text }]
     s = scanner.scan(s)

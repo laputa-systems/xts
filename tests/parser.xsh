@@ -1466,6 +1466,26 @@ let qualified_type_nested = parse("var x: A.\nB.C;\n")
 assert qualified_type_nested.diagnostics.is_empty()
 let qualified_type_alias = parse("type T = A.\nB;\n")
 assert qualified_type_alias.diagnostics.is_empty()
+let typeof_type_newline = parse("var x: typeof A.\nfoo bar;\n")
+assert typeof_type_newline.statements.is_empty() and typeof_type_newline.diagnostics.len() == 1
+assert typeof_type_newline.diagnostics[0].code == "TS1003" and typeof_type_newline.diagnostics[0].message == "Identifier expected."
+assert typeof_type_newline.diagnostics[0].span == model.Span(start: 16, end: 16)
+let typeof_type_conditional = parse("type T = typeof A.\nB extends string ? 1 : 2;\n")
+assert typeof_type_conditional.statements.is_empty() and typeof_type_conditional.diagnostics.len() == 1
+assert typeof_type_conditional.diagnostics[0].code == "TS1003" and typeof_type_conditional.diagnostics[0].span == model.Span(start: 18, end: 18)
+let keyof_typeof_type_conditional = parse("type T = keyof typeof A.\nB extends string ? 1 : 2;\n")
+assert keyof_typeof_type_conditional.diagnostics[0].code == "TS1003" and keyof_typeof_type_conditional.diagnostics[0].span == model.Span(start: 24, end: 24)
+for text in [
+  "type T = typeof A.\nB;\n",
+  "type T = typeof A.\nB.C;\n",
+  "type T = typeof A.\nnamespace;\n",
+  "type T = typeof A.\nB<C>;\n",
+  "type T = typeof A.\nB\nC;\n",
+  "type T = typeof A.B;\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
 let guarded_arrow_equal = parse("var v = => 1;\nexport {};\n")
 assert guarded_arrow_equal.statements.is_empty() and guarded_arrow_equal.diagnostics.len() == 1
 assert guarded_arrow_equal.diagnostics[0].category == .Unsupported

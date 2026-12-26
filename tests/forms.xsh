@@ -1331,6 +1331,8 @@ for row in [
   Refusal(source: "var x = 1 => 2;\n", code: "TS1005", start: 10),
   Refusal(source: "var x: TypeModule1.\nnamespace TypeModule2 {\n}\n", code: "TS1003", start: 19),
   Refusal(source: "var x: A.\nfoo bar;\n", code: "TS1003", start: 9),
+  Refusal(source: "type T = typeof A.\nB extends string ? 1 : 2;\n", code: "TS1003", start: 18),
+  Refusal(source: "var x: typeof A.\nfoo bar;\n", code: "TS1003", start: 16),
   Refusal(source: "class C { static static p: string; }\n", code: "TS1434", start: 17),
   Refusal(source: "class C { static static [x: string]: string; }\n", code: "TS1434", start: 17),
   Refusal(source: "class C { x [y: string]: string; }\n", code: "TS1434", start: 10),
