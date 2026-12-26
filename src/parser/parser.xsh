@@ -2585,7 +2585,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
   var modifier_led = false
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
-      let start = s.start
+      let {start, previous_end: lead, ..} = s
       var spread_at = -1
       var kind = model.RequiredParameter
       var decorators: List[model.ValueExpression] = []
@@ -2612,7 +2612,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         s = ellipsis(s)
       }
       if s.text == "this" and kind == .RequiredParameter and (!decorators.is_empty() or property) {
-        s = fail_span(s, start, s.previous_end, "TS1433", "Neither decorators nor modifiers may be applied to 'this' parameters.")
+        s = fail_span(s, lead, s.previous_end, "TS1433", "Neither decorators nor modifiers may be applied to 'this' parameters.")
       }
       var target = model.NamePattern("this")
       let name_start = s.start
@@ -7440,8 +7440,9 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     statement = .Evaluate(call.value)
     if call.value is .ReadName("abstract") and abstract_statement_error(at) { s = fail_span(s, at.start, at.end, "TS1434", "Unexpected keyword or identifier.") }
   }
-  if s.text == ";" or (!s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
-    let bare = if let .Evaluate(.ReadName(_)) = statement { true } else { false }
+  let bare = if let .Evaluate(.ReadName(_)) = statement { true } else { false }
+  let silent_declare = bare and state.text == "declare" and s.text not in [";", "}", "export", "using"] and !(s.text == "await" and using_follows(s)) and s.kind != .End
+  if s.text == ";" or (!silent_declare and !s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
     let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len() or spelled(s, "=>")
     s = if s.text == "=" and s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125 {
       fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.")
@@ -8515,10 +8516,14 @@ pure import_equals_ahead(state: scanner.Cursor) -> Bool {
   after.text == "=" or (name.text == "type" and after.kind == .Word and scanner.scan(after).text == "=")
 }
 
+pure namespace_name(name: scanner.Cursor) -> Bool {
+  (name.kind == .Word and (identifier(name.text) or !exact_word(name) or name.text not in ["in", "instanceof"])) or name.kind in [scanner.Quoted, scanner.TemplateHead, scanner.NoSubstitutionTemplate]
+}
+
 pure namespace_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text in ["namespace", "module"]
   let name = scanner.scan(state)
-  let named = (name.kind == .Word and !name.newline and (identifier(name.text) or !exact_word(name) or name.text not in ["in", "instanceof"])) or (name.kind == .Quoted and !name.newline) or (name.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] and !name.newline)
+  let named = namespace_name(name) and !name.newline
   named or (name.text == "{" and !name.newline) or (name.kind in [scanner.Integer, scanner.Numeric] and !name.newline)
 }
 
@@ -8916,7 +8921,7 @@ pure declaration_ahead(state: scanner.Cursor) -> Bool {
   return true when state.text in ["const", "let", "var"] and (next.kind == .Word or next.text in ["{", "["] or (state.text != "let" and next.text in [";", "#"]))
   return true when state.text in ["function", "class", "enum"] or async_function_follows(state) or abstract_class_follows(state) or abstract_declare_class_follows(state)
   return next.kind == .Word and !next.newline when state.text in ["interface", "type"]
-  return next.kind in [scanner.Word, scanner.Quoted, scanner.TemplateHead, scanner.NoSubstitutionTemplate] and !next.newline when state.text in ["namespace", "module"]
+  return namespace_name(next) and !next.newline when state.text in ["namespace", "module"]
   return next.text == "{" when state.text == "global"
   state.text == "import" and import_equals_ahead(state)
 }
@@ -9407,14 +9412,20 @@ pure quoted_argument(text: Str, pos: Int) -> QuotedArgument? {
   QuotedArgument(text.byte_slice(pos + 1, close - pos - 1), close + 1)
 }
 
-pure reference_path(comment: Str) -> ReferencePath? {
-  return null unless comment.byte_at(0) == 47 and comment.byte_at(1) == 47 and comment.byte_at(2) == 47
+type ReferenceMode = {value: Str, start: Int, end: Int}
+
+type ReferenceDirective = {path: ReferencePath?, mode: ReferenceMode?}
+
+pure reference_directive(comment: Str) -> ReferenceDirective {
+  let none = ReferenceDirective(path: null, mode: null)
+  return none unless comment.byte_at(0) == 47 and comment.byte_at(1) == 47 and comment.byte_at(2) == 47
   var pos = blank_end(comment, 3)
-  return null unless (comment.byte_at(pos) ?? -1) == 60
-  return null unless pragma_name(comment, pos + 1) == "reference"
+  return none unless (comment.byte_at(pos) ?? -1) == 60
+  return none unless pragma_name(comment, pos + 1) == "reference"
   pos += 10
   var values: Map[Str] = {}
   var path: ReferencePath? = null
+  var mode: ReferenceMode? = null
   while pos <= comment.byte_len() {
     pos = blank_end(comment, pos)
     break when (comment.byte_at(pos) ?? -1) == 47 and (comment.byte_at(pos + 1) ?? -1) == 62
@@ -9426,11 +9437,17 @@ pure reference_path(comment: Str) -> ReferencePath? {
     guard let argument = quoted_argument(comment, pos) else { break }
     values[name] = argument.value
     if name == "path" { path = ReferencePath(value: argument.value, start: pos + 1, end: argument.end - 1) }
+    if name == "resolution-mode" { mode = ReferenceMode(value: argument.value, start: pos + 1, end: argument.end - 1) }
     pos = argument.end
   }
-  return null when (values.get("no-default-lib") ?? "") == "true"
-  return null when "types" in values or "lib" in values
-  path
+  let no_default_lib = (values.get("no-default-lib") ?? "") == "true"
+  var chosen: ReferencePath? = null
+  if !no_default_lib and !("types" in values) and !("lib" in values) { chosen = path }
+  var invalid: ReferenceMode? = null
+  if let found = mode {
+    if !no_default_lib and "types" in values and found.value not in ["import", "require"] { invalid = found }
+  }
+  ReferenceDirective(path: chosen, mode: invalid)
 }
 
 pure resolved_reference(base: List[Str], path: Str) -> Str {
@@ -9464,7 +9481,6 @@ pure self_reference(path: ReferencePath, base: List[Str], source: Str) -> Bool {
 pure self_references(state: scanner.Cursor) -> scanner.Cursor {
   let source = state.source
   let text = source.text
-  return state when model.declaration_file(source.name)
   let parts = source.name.split("/")
   let last = parts.len() - 1
   let base = if last == 0 { [] } else { parts[..last] }
@@ -9483,10 +9499,14 @@ pure self_references(state: scanner.Cursor) -> scanner.Cursor {
       let start = pos
       while pos < text.byte_len() and (text.byte_at(pos) ?? -1) not in [10, 13] { pos += 1 }
       let comment = text.byte_slice(start, pos - start)
-      if let found = reference_path(comment) {
-        if self_reference(found, base, source.name) {
+      let directive = reference_directive(comment)
+      if let found = directive.path {
+        if !model.declaration_file(source.name) and self_reference(found, base, source.name) {
           s = postpone(s, start + found.start, start + found.end, "TS1006", "A file cannot have a reference to itself.")
         }
+      }
+      if let found = directive.mode {
+        s = fail_span(s, start + found.start, start + found.end, "TS1453", "`resolution-mode` should be either `require` or `import`.")
       }
       continue
     }

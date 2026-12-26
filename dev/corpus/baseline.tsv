@@ -31,7 +31,6 @@ incorrect	syntax	compiler/invalidReferenceSyntax1.ts#invalidReferenceSyntax1.ts
 incorrect	syntax	conformance/es6/functionDeclarations/FunctionDeclaration10_es6.ts#FunctionDeclaration10_es6.ts
 incorrect	syntax	conformance/es6/templates/taggedTemplatesWithTypeArguments2.ts#taggedTemplatesWithTypeArguments2.ts
 incorrect	syntax	conformance/jsdoc/jsdocDisallowedInTypescript.ts#jsdocDisallowedInTypescript.ts
-incorrect	syntax	conformance/node/nodeModulesTripleSlashReferenceModeOverrideModeError.ts#index.ts
 pass	declaration	compiler/aliasDoesNotDuplicateSignatures.ts#demo.d.ts
 pass	declaration	compiler/allowJsCrossMonorepoPackage.ts#node_modules/pkg/index.d.ts
 pass	declaration	compiler/allowSyntheticDefaultImports1.ts#b.d.ts
@@ -17150,6 +17149,7 @@ pass	syntax	conformance/node/nodeModulesImportTypeModeDeclarationEmitErrors1.ts#
 pass	syntax	conformance/node/nodeModulesImportTypeModeDeclarationEmitErrors1.ts#other3.ts
 pass	syntax	conformance/node/nodeModulesImportTypeModeDeclarationEmitErrors1.ts#other4.ts
 pass	syntax	conformance/node/nodeModulesImportTypeModeDeclarationEmitErrors1.ts#other5.ts
+pass	syntax	conformance/node/nodeModulesTripleSlashReferenceModeOverrideModeError.ts#index.ts
 pass	syntax	conformance/parser/ecmascript2018/asyncGenerators/parser.asyncGenerators.classMethods.es2018.ts#asyncGeneratorGetAccessorIsError.ts
 pass	syntax	conformance/parser/ecmascript2018/asyncGenerators/parser.asyncGenerators.classMethods.es2018.ts#asyncGeneratorPropertyIsError.ts
 pass	syntax	conformance/parser/ecmascript2018/asyncGenerators/parser.asyncGenerators.classMethods.es2018.ts#asyncGeneratorSetAccessorIsError.ts

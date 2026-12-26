@@ -2017,6 +2017,30 @@ for text in [
 let declaration_self = parser.parse(model.Source(id: model.FileId(0), name: "file.d.ts", text: "///<reference path='file.d.ts'/>\ndeclare const a: number;\n"), checking: true)
 assert declaration_self.checks.is_empty() and declaration_self.diagnostics.is_empty()
 
+## A reference types directive validates resolution-mode at its quoted value.
+let reference_mode = parser.parse(model.Source(id: model.FileId(0), name: "file.ts", text: "/// <reference types=\"pkg\" resolution-mode=\"esm\"/>\nfoo;\n"), checking: true)
+assert reference_mode.statements.is_empty() and reference_mode.checks.is_empty() and reference_mode.diagnostics.len() == 1
+assert reference_mode.diagnostics[0].code == "TS1453" and reference_mode.diagnostics[0].message == "`resolution-mode` should be either `require` or `import`."
+assert reference_mode.diagnostics[0].span == model.Span(start: 44, end: 47)
+let reference_mode_empty = parse("/// <reference types=\"pkg\" resolution-mode=\"\"/>\nfoo;\n")
+assert reference_mode_empty.diagnostics.len() == 1 and reference_mode_empty.diagnostics[0].code == "TS1453"
+assert reference_mode_empty.diagnostics[0].span == model.Span(start: 44, end: 44)
+let reference_mode_declaration = declaration_file("/// <reference types=\"pkg\" resolution-mode=\"esm\"/>\ndeclare const a: number;\n")
+assert reference_mode_declaration.diagnostics.len() == 1 and reference_mode_declaration.diagnostics[0].code == "TS1453"
+assert reference_mode_declaration.diagnostics[0].span == model.Span(start: 44, end: 47)
+for text in [
+  "/// <reference types=\"pkg\" resolution-mode=\"import\"/>\nfoo;\n",
+  "/// <reference types=\"pkg\" resolution-mode=\"require\"/>\nfoo;\n",
+  "/// <reference types='pkg' resolution-mode='import'/>\nfoo;\n",
+  "/// <reference path=\"x.ts\" resolution-mode=\"esm\"/>\nfoo;\n",
+  "/// <reference lib=\"dom\" resolution-mode=\"esm\"/>\nfoo;\n",
+  "/// <reference no-default-lib=\"true\" types=\"pkg\" resolution-mode=\"esm\"/>\nfoo;\n",
+  "/// <reference types=\"pkg\" resolution-mode=esm/>\nfoo;\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
+
 ## Invalid namespace and module declaration names.
 let reserved_namespace = parse("declare namespace debugger {}\n")
 assert reserved_namespace.statements.is_empty() and reserved_namespace.diagnostics.len() == 1
@@ -2026,6 +2050,28 @@ let dotted_namespace = parser.parse(model.Source(id: model.FileId(0), name: "tes
 assert dotted_namespace.diagnostics.is_empty() and dotted_namespace.checks.len() == 1 and dotted_namespace.checks[0].code == "TS1038" and !dotted_namespace.statements.is_empty()
 let operator_namespace = parse("module in {}\n")
 assert operator_namespace.diagnostics.is_empty() and !operator_namespace.statements.is_empty()
+## An operator word after declare names an expression, not a module, so declare ends as its own statement.
+let declared_module_in = parse("declare module in {}\n")
+assert declared_module_in.diagnostics.is_empty() and declared_module_in.statements.len() == 2
+if let Ok(output) = printer.emit(declared_module_in, false) { assert output.code == "\"use strict\";\ndeclare;\nmodule in {};" } else { assert false }
+let declared_namespace_in = parse("declare namespace in {}\n")
+assert declared_namespace_in.diagnostics.is_empty() and declared_namespace_in.statements.len() == 2
+if let Ok(output) = printer.emit(declared_namespace_in, false) { assert output.code == "\"use strict\";\ndeclare;\nnamespace in {};" } else { assert false }
+let declared_module_instanceof = parse("declare module instanceof {}\n")
+assert declared_module_instanceof.diagnostics.is_empty() and declared_module_instanceof.statements.len() == 2
+if let Ok(output) = printer.emit(declared_module_instanceof, false) { assert output.code == "\"use strict\";\ndeclare;\nmodule instanceof {};" } else { assert false }
+let declared_namespace_instanceof = parse("declare namespace instanceof {}\n")
+assert declared_namespace_instanceof.diagnostics.is_empty() and declared_namespace_instanceof.statements.len() == 2
+if let Ok(output) = printer.emit(declared_namespace_instanceof, false) { assert output.code == "\"use strict\";\ndeclare;\nnamespace instanceof {};" } else { assert false }
+let declared_identifier = parse("declare x;\n")
+assert declared_identifier.diagnostics.is_empty() and declared_identifier.statements.len() == 2
+if let Ok(output) = printer.emit(declared_identifier, false) { assert output.code == "\"use strict\";\ndeclare;\nx;" } else { assert false }
+let declared_module_number = parse("declare module 1 {}\n")
+assert declared_module_number.statements.is_empty() and declared_module_number.diagnostics.len() == 1
+assert declared_module_number.diagnostics[0].code == "TS2819" and declared_module_number.diagnostics[0].span == model.Span(start: 15, end: 16)
+let declared_module_anonymous = parse("declare module { }\n")
+assert declared_module_anonymous.statements.is_empty() and declared_module_anonymous.diagnostics.len() == 1
+assert declared_module_anonymous.diagnostics[0].code == "TS1437" and declared_module_anonymous.diagnostics[0].span == model.Span(start: 15, end: 16)
 let template_module = parse("declare module `M1` {\n}\n")
 assert template_module.statements.is_empty() and template_module.diagnostics.len() == 1
 assert template_module.diagnostics[0].code == "TS1443" and template_module.diagnostics[0].message == "Module declaration names may only use ' or \" quoted strings."
@@ -2035,6 +2081,15 @@ assert template_module.diagnostics[0].span == model.Span(start: 15, end: 19)
 let decorated_this_parameter = parse("class C {\n    method(@dec this: C) {}\n}\n")
 assert decorated_this_parameter.diagnostics.len() == 1
 assert decorated_this_parameter.diagnostics[0].code == "TS1433" and decorated_this_parameter.diagnostics[0].span == model.Span(start: 21, end: 25)
+let decorated_later_this = parse("function f(this: any, @dec this: any) {}\n")
+assert decorated_later_this.diagnostics.len() == 1
+assert decorated_later_this.diagnostics[0].code == "TS1433" and decorated_later_this.diagnostics[0].span == model.Span(start: 21, end: 26)
+let decorated_spaced_this = parse("function f(  @dec this: any) {}\n")
+assert decorated_spaced_this.diagnostics.len() == 1
+assert decorated_spaced_this.diagnostics[0].code == "TS1433" and decorated_spaced_this.diagnostics[0].span == model.Span(start: 11, end: 17)
+let modified_later_this = parse("class C { constructor(this: any, private this: any) {} }\n")
+assert modified_later_this.diagnostics.len() == 1
+assert modified_later_this.diagnostics[0].code == "TS1433" and modified_later_this.diagnostics[0].span.start == 32
 let decorated_await = parse("@dec\nawait 1\n")
 assert decorated_await.diagnostics.len() == 1 and decorated_await.diagnostics[0].code == "TS1146" and decorated_await.diagnostics[0].span == model.Span(start: 4, end: 5)
 let decorated_using = parse("@dec\nusing 1\n")
