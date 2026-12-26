@@ -6578,6 +6578,7 @@ pass	emit	compiler/mutuallyRecursiveGenericBaseTypes2.ts#mutuallyRecursiveGeneri
 pass	emit	compiler/mutuallyRecursiveInference.ts#mutuallyRecursiveInference.ts
 pass	emit	compiler/mutuallyRecursiveInterfaceDeclaration.ts#mutuallyRecursiveInterfaceDeclaration.ts
 pass	emit	compiler/nameCollisionWithBlockScopedVariable1.ts#nameCollisionWithBlockScopedVariable1.ts
+pass	emit	compiler/nameCollisions.ts#nameCollisions.ts
 pass	emit	compiler/nameCollisionsInPropertyAssignments.ts#nameCollisionsInPropertyAssignments.ts
 pass	emit	compiler/namedFunctionExpressionAssignedToClassProperty.ts#namedFunctionExpressionAssignedToClassProperty.ts
 pass	emit	compiler/namedFunctionExpressionCall.ts#namedFunctionExpressionCall.ts
@@ -9321,6 +9322,7 @@ pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstra
 pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractMethodInNonAbstractClass.ts#classAbstractMethodInNonAbstractClass.ts
 pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractMethodWithImplementation.ts#classAbstractMethodWithImplementation.ts
 pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractMixedWithModifiers.ts#classAbstractMixedWithModifiers.ts
+pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractOverloads.ts#classAbstractOverloads.ts
 pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractOverrideWithAbstract.ts#classAbstractOverrideWithAbstract.ts
 pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractProperties.ts#classAbstractProperties.ts
 pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractSingleLineDecl.ts#classAbstractSingleLineDecl.ts
@@ -17417,7 +17419,6 @@ unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum2.ts
 unsupported	emit	compiler/moduleNodeDefaultImports.ts#mod.cts
 unsupported	emit	compiler/modulePreserve4.ts#f.cts
 unsupported	emit	compiler/modulePreserveImportHelpers.ts#b.cts
-unsupported	emit	compiler/nameCollisions.ts#nameCollisions.ts
 unsupported	emit	compiler/nodeModulesPackageImportsRootWildcard.ts#index.cts
 unsupported	emit	compiler/nodeNextCjsNamespaceImportDefault1.ts#src/a.cts
 unsupported	emit	compiler/nodeNextCjsNamespaceImportDefault2.ts#src/a.cts
@@ -17432,7 +17433,6 @@ unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEs
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape1.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape2.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape3.ts
-unsupported	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractOverloads.ts#classAbstractOverloads.ts
 unsupported	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperStatementPosition.ts#derivedClassSuperStatementPosition.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameAccessorsAccess.ts#privateNameAccessorsAccess.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameBadAssignment.ts#privateNameBadAssignment.ts
