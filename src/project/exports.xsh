@@ -546,7 +546,7 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
     if let .ReadName(local) = value { return local_meaning(project, file, local, depth + 1) }
     return .Value
   }
-  if let .AmbientVariable(_, exported) = kind { return if exported and stmt.name == name { .Value } else { .Absent } }
+  if let .AmbientVariable(_, exported, _) = kind { return if exported and stmt.name == name { .Value } else { .Absent } }
   if let .Declare(signature) = kind { return if signature.exported and stmt.name == name { .Value } else { .Absent } }
   if let .Ambient(variable) = kind { return if variable.exported and stmt.name == name { .Value } else { .Absent } }
   if let .AmbientTyped(_, true, _) = kind { return if stmt.name == name { .Value } else { .Absent } }
@@ -2192,7 +2192,7 @@ pure local_value_symbol(file: model.Parsed, name: Str) -> Bool {
     }
     continue unless stmt.name == name
     let kind = stmt.kind
-    return true when kind is .Constant(_) or kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ExportMemberCall(_, _) or kind is .ExportConstruction(_, _) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind is .Implementation(_) or kind is .Overload(_) or kind is .DefaultFunction(_) or kind is .Declare(_) or kind is .Ambient(_) or kind is .AmbientTyped(_, _, _) or kind is .AmbientLiteral(_, _, _) or kind is .AmbientInitializer(_, _) or kind is .AmbientVariable(_, _) or kind is .AmbientNamespace(_)
+    return true when kind is .Constant(_) or kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ExportMemberCall(_, _) or kind is .ExportConstruction(_, _) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind is .Implementation(_) or kind is .Overload(_) or kind is .DefaultFunction(_) or kind is .Declare(_) or kind is .Ambient(_) or kind is .AmbientTyped(_, _, _) or kind is .AmbientLiteral(_, _, _) or kind is .AmbientInitializer(_, _) or kind is .AmbientVariable(_, _, _) or kind is .AmbientNamespace(_)
   }
   false
 }

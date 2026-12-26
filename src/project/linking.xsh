@@ -373,7 +373,7 @@ pure build(project: exports.Project, name: Str, free: Set[Str], tables: Map[Buil
         let meaning = exports.statement_meaning(project, file, stmt, owned_name, 0)
         return failed_module(f"{name} declares {owned_name} in a form the linker cannot follow") when meaning == .Unknown
         continue unless meaning == .Value
-        return failed_module(f"{name} exports {owned_name}, which it only declares") when stmt.kind is .AmbientVariable(_, _)
+        return failed_module(f"{name} exports {owned_name}, which it only declares") when stmt.kind is .AmbientVariable(_, _, _)
         if owned_name == "default" {
           let chosen = default_target(project, file, stmt, name, slot, entry, bound, kinds)
           return failed_module(chosen.problem) unless chosen.problem == ""

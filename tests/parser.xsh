@@ -581,7 +581,11 @@ let cts_import = parser.parse(model.Source(id: model.FileId(9), name: "commonjs.
 assert cts_import.diagnostics.is_empty() and cts_import.withheld.is_empty() and cts_import.statements.len() == 2
 assert cts_import.statements[0].kind is .TypeOnly(_) and cts_import.statements[1].kind == .ExportEquals
 let cts_source = parser.parse(model.Source(id: model.FileId(9), name: "other.cts", text: "export = foo;"))
-assert cts_source.statements.is_empty() and cts_source.diagnostics.len() == 1 and cts_source.diagnostics[0].category == .Unsupported
+assert cts_source.diagnostics.is_empty() and cts_source.checks.is_empty() and cts_source.statements.len() == 1
+assert cts_source.statements[0].kind == .ExportEquals and cts_source.statements[0].name == "foo"
+let cts_require = parser.parse(model.Source(id: model.FileId(9), name: "require.cts", text: "import x = require(\"./m\");\nx;"), checking: true)
+assert cts_require.diagnostics.is_empty() and cts_require.statements.len() == 2
+assert cts_require.checks.len() == 1 and cts_require.checks[0].code == "TS1202" and cts_require.checks[0].span.start == 0
 let ambient_default_class = declaration_file("export default class X { private x: number; }")
 assert ambient_default_class.diagnostics.is_empty() and ambient_default_class.withheld.is_empty() and ambient_default_class.statements.len() == 1
 assert ambient_default_class.statements[0].kind is .ExportDefault(_)
@@ -701,6 +705,30 @@ for invalid in ["A |", "{ [K in ]: T }", "{ [K in A]: }", "A[K", "A extends B ? 
   let failed = declaration_file(f"type Ok = A; type Invalid = {invalid}")
   assert failed.statements.is_empty() and (failed.diagnostics[0].category == .Unsupported or failed.diagnostics[0].code in ["TS1110", "TS1005"]), invalid
 }
+var conditional_chain = "never"
+for _ in range(100) { conditional_chain = "T extends 0 ? '0' : " + conditional_chain }
+let deep_conditional = declaration_file(f"type Chain<T> = {conditional_chain}")
+assert deep_conditional.diagnostics.is_empty() and deep_conditional.statements.len() == 1
+if let .TypeAlias(alias) = deep_conditional.statements[0].kind {
+  var branches = 0
+  var current = alias.target
+  while true {
+    if let .ConditionalType(_, _, _, alternate) = current {
+      branches += 1
+      current = alternate
+    } else {
+      break
+    }
+  }
+  assert branches == 100 and current == .NamedType(["never"], [])
+} else { exit 1 }
+let deep_conditional_module = parse(f"type Chain<T> = {conditional_chain};\nexport {{}};\n")
+assert deep_conditional_module.diagnostics.is_empty()
+if let Ok(output) = printer.emit(deep_conditional_module, false) { assert output.code == "export {};" } else { assert false }
+let function_alternate = declaration_file("type F<T> = T extends 1 ? 2 : (x: T) => T")
+assert function_alternate.diagnostics.is_empty()
+let constructor_alternate = declaration_file("type C<T> = T extends 1 ? 2 : new () => T")
+assert constructor_alternate.diagnostics.is_empty()
 for invalid in ["type X<K extends> = K", "type X<K => = K"] {
   assert reported(invalid)
 }
@@ -2242,6 +2270,80 @@ for text in ["const a = b < c;\n", "const a = b < c > d;\n"] {
   let quiet = parse(text)
   assert quiet.diagnostics.is_empty(), text
 }
+## A '?' in type argument position parses as a JSDoc nullable type and reports the missing type or the invalid position.
+let jsdoc_arg_empty = parse("const WhatFoo = foo<?>;\n")
+assert jsdoc_arg_empty.statements.is_empty() and jsdoc_arg_empty.diagnostics.len() == 1
+assert jsdoc_arg_empty.diagnostics[0].code == "TS1110" and jsdoc_arg_empty.diagnostics[0].message == "Type expected."
+assert jsdoc_arg_empty.diagnostics[0].span == model.Span(start: 21, end: 22)
+let jsdoc_arg_empty_call = parse("const WhatFoo = foo<?>();\n")
+assert jsdoc_arg_empty_call.diagnostics[0].code == "TS1110" and jsdoc_arg_empty_call.diagnostics[0].span == model.Span(start: 21, end: 22)
+let jsdoc_arg_second = parse("const x = foo<number, ?>;\n")
+assert jsdoc_arg_second.diagnostics[0].code == "TS1110" and jsdoc_arg_second.diagnostics[0].span == model.Span(start: 23, end: 24)
+let jsdoc_arg_first = parse("const x = foo<?, number>;\n")
+assert jsdoc_arg_first.diagnostics[0].code == "TS1110" and jsdoc_arg_first.diagnostics[0].span == model.Span(start: 15, end: 16)
+let jsdoc_arg_union = parse("const x = foo<A | ?>(1);\n")
+assert jsdoc_arg_union.diagnostics[0].code == "TS1110" and jsdoc_arg_union.diagnostics[0].span == model.Span(start: 19, end: 20)
+let jsdoc_arg_array = parse("type T = Array<?>;\n")
+assert jsdoc_arg_array.diagnostics[0].code == "TS1110" and jsdoc_arg_array.diagnostics[0].span == model.Span(start: 16, end: 17)
+let jsdoc_arg_trailing = parse("const HuhFoo = foo<string?>;\n")
+assert jsdoc_arg_trailing.statements.is_empty() and jsdoc_arg_trailing.diagnostics.len() == 1
+assert jsdoc_arg_trailing.diagnostics[0].code == "TS17019" and jsdoc_arg_trailing.diagnostics[0].span == model.Span(start: 19, end: 26)
+let jsdoc_arg_leading = parse("const NopeFoo = foo<?string>;\n")
+assert jsdoc_arg_leading.diagnostics[0].code == "TS17020" and jsdoc_arg_leading.diagnostics[0].span == model.Span(start: 20, end: 27)
+let jsdoc_arg_start = parse("type T = Array<?number>;\n")
+assert jsdoc_arg_start.diagnostics[0].code == "TS17020" and jsdoc_arg_start.diagnostics[0].span == model.Span(start: 15, end: 22)
+for text in [
+  "const x = a < b ? c : d;\n",
+  "const x = foo<A extends B ? C : D>();\n",
+  "f<number>(1);\n",
+  "const x = foo<-1>(1);\n",
+  "function f() { return <T>x; }\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
+## A bigint literal is a numeric member name, and a dot access to one reports the statement's TS1434 ahead of the scanner's TS1353.
+let bigint_member_name = parse("interface G {\n    2n: string;\n}\n")
+assert bigint_member_name.diagnostics.is_empty() and bigint_member_name.statements.len() == 1
+let bigint_member_many = parse("interface G { 2n: string; 3n: number }\n")
+assert bigint_member_many.diagnostics.is_empty()
+let bigint_class_member = parse("class K {\n    4n = 0;\n}\n")
+assert bigint_class_member.diagnostics.is_empty() and bigint_class_member.statements.len() == 1
+let bigint_type_union = parse("type Q = 6n | 7n;\n")
+assert bigint_type_union.diagnostics.is_empty()
+let bigint_dot_access = parse("g.2n;\n")
+assert bigint_dot_access.statements.is_empty() and bigint_dot_access.diagnostics.len() == 2
+assert bigint_dot_access.diagnostics[0].code == "TS1434" and bigint_dot_access.diagnostics[0].message == "Unexpected keyword or identifier."
+assert bigint_dot_access.diagnostics[0].span == model.Span(start: 0, end: 1)
+assert bigint_dot_access.diagnostics[1].code == "TS1353" and bigint_dot_access.diagnostics[1].span == model.Span(start: 1, end: 4)
+let bigint_dot_tail = parse("g.2n.x;\n")
+assert bigint_dot_tail.diagnostics[0].code == "TS1434" and bigint_dot_tail.diagnostics[0].span == model.Span(start: 0, end: 1)
+let bigint_dot_spaced = parse("g .2n;\n")
+assert bigint_dot_spaced.diagnostics[0].code == "TS1434" and bigint_dot_spaced.diagnostics[0].span == model.Span(start: 0, end: 1)
+let bigint_object_key = parse("const a = { 2n: 123 };\n")
+assert bigint_object_key.diagnostics[0].code == "TS1539" and bigint_object_key.diagnostics[0].span == model.Span(start: 12, end: 14)
+let numeric_dot_access = parse("const x = 1; x.toString;\n")
+assert numeric_dot_access.diagnostics.is_empty() and numeric_dot_access.statements.len() == 2
+let bigint_jsx_attribute = parser.parse(model.Source(id: model.FileId(0), name: "form.tsx", text: "<test1 32data={32} />;\n"))
+assert bigint_jsx_attribute.statements.is_empty() and bigint_jsx_attribute.diagnostics[0].code == "TS1003"
+assert bigint_jsx_attribute.diagnostics[0].span == model.Span(start: 7, end: 9)
+
+## A replacement character anywhere the scanner reaches reports TS1490 at the start of the file before parsing.
+let binary_pre_scan = parse("G@\u{0004}\u{fffd}\u{0004}\n")
+assert binary_pre_scan.statements.is_empty() and binary_pre_scan.diagnostics.len() == 1
+assert binary_pre_scan.diagnostics[0].code == "TS1490" and binary_pre_scan.diagnostics[0].message == "File appears to be binary."
+assert binary_pre_scan.diagnostics[0].span == model.Span(start: 0, end: 0)
+let binary_after_division = parse("const a = b / c;\n\u{fffd}\n")
+assert binary_after_division.diagnostics.len() == 1 and binary_after_division.diagnostics[0].code == "TS1490"
+assert binary_after_division.diagnostics[0].span == model.Span(start: 0, end: 0)
+let binary_marker = parse("x;\n\u{fffd}\nexport {};\n")
+assert binary_marker.diagnostics.len() == 1 and binary_marker.diagnostics[0].code == "TS1490"
+let binary_regex_character = parse("const r = /[\u{fffd}]/;\n")
+assert binary_regex_character.diagnostics.is_empty() and binary_regex_character.statements.len() == 1
+let binary_string_character = parse("const s = \"a\u{fffd}b\";\n")
+assert binary_string_character.diagnostics.is_empty() and binary_string_character.statements.len() == 1
+let binary_comment_character = parse("// \u{fffd}\nconst x = 1;\n")
+assert binary_comment_character.diagnostics.is_empty() and binary_comment_character.statements.len() == 1
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
@@ -2650,3 +2752,47 @@ assert async_arrow_script_var_nocolon.diagnostics[0].code == "TS1005" and async_
 assert async_arrow_script_var_nocolon.diagnostics[0].span == model.Span(start: 37, end: 38)
 let call_assignment = parse("var value: any;\nfoo() = value;\n")
 assert call_assignment.diagnostics.len() == 1 and call_assignment.diagnostics[0].code == "TS2364" and call_assignment.diagnostics[0].span == model.Span(start: 16, end: 21)
+
+## An export in a namespace body whose next token cannot start a declaration reports TS1128 at the export keyword.
+let namespace_export_valid = parse("declare namespace M {\n    export class C {}\n    export abstract class D {}\n    export interface I {}\n    export type T = number;\n    export namespace N {}\n    export let x: number;\n    export const enum E { A }\n    export function f(): void;\n    export import q = Other.y;\n}\n")
+assert namespace_export_valid.diagnostics.is_empty() and namespace_export_valid.statements.len() == 1
+let namespace_export_valid_body = parse("namespace M {\n    export class C {}\n    export abstract class D {}\n    export interface I {}\n    export type T = number;\n    export namespace N {}\n    export let x: number;\n    export enum E { A }\n    export function f() {}\n    export import q = Other.y;\n}\n")
+assert namespace_export_valid_body.diagnostics.is_empty() and namespace_export_valid_body.statements.len() == 1
+type ExportKeywordError = {source: Str, code: Str, start: Int, end: Int}
+for row in [
+  ExportKeywordError(source: "declare namespace M {\n    export extension class C {}\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "namespace M {\n    export extension class C {}\n}\n", code: "TS1128", start: 18, end: 24),
+  ExportKeywordError(source: "declare module \"m\" {\n    export extension class C {}\n}\n", code: "TS1128", start: 25, end: 31),
+  ExportKeywordError(source: "declare global {\n    export extension class C {}\n}\n", code: "TS1128", start: 21, end: 27),
+  ExportKeywordError(source: "declare namespace M {\n    export foo;\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "declare namespace M {\n    export 1;\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "declare namespace M {\n    export (1);\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "declare namespace M {\n    export \"s\";\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "declare namespace M {\n    export extension;\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "namespace M {\n    export override class C {}\n}\n", code: "TS1128", start: 18, end: 24),
+  ExportKeywordError(source: "declare namespace M {\n    export with class C {}\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "declare namespace M {\n    export\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "namespace M {\n    export 1;\n}\n", code: "TS1128", start: 18, end: 24),
+  ExportKeywordError(source: "namespace M {\n    export (1);\n}\n", code: "TS1128", start: 18, end: 24),
+] {
+  let outcome = parse(row.source)
+  assert outcome.statements.is_empty() and outcome.diagnostics.len() == 1, row.source
+  assert outcome.diagnostics[0].code == row.code and outcome.diagnostics[0].message == "Declaration or statement expected.", row.source
+  assert outcome.diagnostics[0].span == model.Span(start: row.start, end: row.end), row.source
+}
+let namespace_export_as_namespace = parse("declare namespace M {\n    export as namespace X;\n}\n")
+assert namespace_export_as_namespace.diagnostics.len() == 1 and namespace_export_as_namespace.diagnostics[0].code == "TS1316"
+let namespace_export_static_class = parse("namespace M {\n    export static class C {}\n}\n")
+assert namespace_export_static_class.diagnostics.len() == 1 and namespace_export_static_class.diagnostics[0].code == "TS1044"
+let namespace_export_static_class_ambient = parse("declare namespace M {\n    export static class C {}\n}\n")
+assert namespace_export_static_class_ambient.diagnostics[0].category == .Unsupported
+let namespace_export_readonly_class = parse("declare namespace M {\n    export readonly class C {}\n}\n")
+assert namespace_export_readonly_class.diagnostics[0].category == .Unsupported
+let namespace_export_using = parse("declare namespace M {\n    export using x = y;\n}\n")
+assert namespace_export_using.diagnostics[0].category == .Unsupported
+let namespace_export_decorator = parse("declare namespace M {\n    export @dec class C {}\n}\n")
+assert namespace_export_decorator.diagnostics[0].category == .Unsupported and namespace_export_decorator.diagnostics[0].span == model.Span(start: 33, end: 34)
+let namespace_export_as_class = parse("declare namespace M {\n    export as class C {}\n}\n")
+assert namespace_export_as_class.diagnostics[0].category == .Unsupported
+let namespace_export_static_junk = parse("namespace M {\n    export static foo;\n}\n")
+assert namespace_export_static_junk.diagnostics.len() == 1 and namespace_export_static_junk.diagnostics[0].code == "TS1128" and namespace_export_static_junk.diagnostics[0].span == model.Span(start: 25, end: 31)

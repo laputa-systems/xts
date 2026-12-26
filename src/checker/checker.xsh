@@ -581,7 +581,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
       known_types = known_types.add(stmt.name)
       type_candidates += [stmt.name]
       value_candidates += [stmt.name]
-    } else if stmt.kind is .Declare(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind is .Ambient(_) or stmt.kind is .AmbientTyped(_, _, _) or stmt.kind is .AmbientLiteral(_, _, _) or stmt.kind is .AmbientInitializer(_, _) {
+    } else if stmt.kind is .Declare(_) or stmt.kind is .AmbientVariable(_, _, _) or stmt.kind is .Ambient(_) or stmt.kind is .AmbientTyped(_, _, _) or stmt.kind is .AmbientLiteral(_, _, _) or stmt.kind is .AmbientInitializer(_, _) {
       value_candidates += [stmt.name]
     }
   }

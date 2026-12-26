@@ -1,3 +1,4 @@
+use src.checker.decorators
 use src.core.model
 use src.emit.printer
 use src.parser.parser
@@ -417,6 +418,58 @@ for source in [
 ] {
   let parsed = checked_statements(source)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
+## A member decorator whose resolved call signature disagrees with the standard decorator context reports TS1240 for a field or accessor and TS1241 for a method, getter or setter: at the `@` when the arity disagrees and at the decorator expression when an argument type disagrees.
+type DecoratorSignature = {source: Str, code: Str, start: Int}
+for row in [
+  DecoratorSignature(source: "declare function dec(target: any, propertyKey: string): void;\nclass C {\n  @dec method() {}\n}\n", code: "TS1241", start: 75),
+  DecoratorSignature(source: "declare function dec(a?: string): void;\nclass C {\n  @dec method() {}\n}\n", code: "TS1241", start: 53),
+  DecoratorSignature(source: "namespace N {\n  export function dec(v: any, k: string): void {}\n}\nclass C {\n  @N.dec method() {}\n}\n", code: "TS1241", start: 79),
+  DecoratorSignature(source: "declare function dec(a?: string, b?: string): void;\nclass C {\n  @dec foo: string;\n}\n", code: "TS1240", start: 65),
+  DecoratorSignature(source: "declare function dec(a: string): void;\nclass C {\n  @dec foo: string;\n}\n", code: "TS1240", start: 52),
+  DecoratorSignature(source: "declare function dec(target: any, propertyKey: string): void;\nclass C {\n  @dec prop;\n}\n", code: "TS1240", start: 75),
+  DecoratorSignature(source: "declare function dec(a: any, b: any, c: any): void;\nclass C {\n  @dec method() {}\n}\n", code: "TS1241", start: 64),
+  DecoratorSignature(source: "declare function dec(a: any, b: any, c: any): void;\nclass C {\n  @dec prop;\n}\n", code: "TS1240", start: 64),
+  DecoratorSignature(source: "declare function dec(a: any, b: string): void;\nclass C {\n  @dec accessor a: any;\n}\n", code: "TS1240", start: 60),
+  DecoratorSignature(source: "type Dec = (target: any, key: string) => void;\ndeclare const d: Dec;\nclass C {\n  @d x = 1;\n}\n", code: "TS1240", start: 82),
+  DecoratorSignature(source: "const dec = (value: any, key: string) => {};\nclass C {\n  @dec method() {}\n}\n", code: "TS1241", start: 58),
+  DecoratorSignature(source: "declare function d(): PropertyDecorator;\nclass C {\n  @d() x: number;\n}\n", code: "TS1240", start: 54),
+  DecoratorSignature(source: "declare const d: PropertyDecorator;\nclass C {\n  @d x = 1;\n}\n", code: "TS1240", start: 49),
+  DecoratorSignature(source: "declare const d: PropertyDecorator;\nclass C {\n  @d method() {}\n}\n", code: "TS1241", start: 49),
+  DecoratorSignature(source: "declare const d: MethodDecorator;\nclass C {\n  @d method() {}\n}\n", code: "TS1241", start: 46),
+  DecoratorSignature(source: "function filter(handler: any) {\n  return function (target: any, propertyKey: string) {};\n}\nclass C {\n  @filter(1) method() {}\n}\n", code: "TS1241", start: 104),
+  DecoratorSignature(source: "declare var dec: (target: any, key: string, desc: any) => void;\nclass C {\n  @dec accessor a: any;\n}\n", code: "TS1240", start: 76),
+  DecoratorSignature(source: "namespace N {\n  export function inject(target: any, key: string): void {}\n  export class Person {\n    @inject left: number;\n  }\n}\n", code: "TS1240", start: 103),
+  DecoratorSignature(source: "declare function dec(): void;\nclass C {\n  @dec() method() {}\n}\n", code: "TS1241", start: 43),
+  DecoratorSignature(source: "declare function dec(...args: [any, any, any]): void;\nclass C {\n  @dec method() {}\n}\n", code: "TS1241", start: 66),
+  DecoratorSignature(source: "declare function dec(a: any, b?: string): void;\nclass C {\n  @dec method() {}\n}\n", code: "TS1241", start: 61),
+  DecoratorSignature(source: "declare const dec: number;\nclass C {\n  @dec method() {}\n}\n", code: "TS1241", start: 40),
+  DecoratorSignature(source: "type Dec = PropertyDecorator;\ndeclare const d: Dec;\nclass C {\n  @d x = 1;\n}\n", code: "TS1240", start: 65),
+  DecoratorSignature(source: "declare function d(a: any, b: string, c: string): void;\nclass C {\n  @d method() {}\n}\n", code: "TS1241", start: 68),
+  DecoratorSignature(source: "declare const d: (v: any, c: ClassGetterDecoratorContext) => void;\nclass C {\n  @d get g() { return 1; }\n  @d set g(v: number) {}\n}\n", code: "TS1241", start: 107),
+] {
+  let parsed = checked_statements(row.source)
+  let found = decorators.member_decorators(parsed)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start, row.source
+}
+for source in [
+  "declare function dec(a: any, b: any): void;\nclass C {\n  @dec get g() { return 1; }\n  @dec set g(v: number) {}\n}\n",
+  "declare function Input(bindingPropertyName?: string): any;\nclass FooComponent {\n  @Input foo: string;\n}\n",
+  "declare function dec(value: any, context: ClassMethodDecoratorContext): void;\nclass C {\n  @dec method() {}\n}\n",
+  "declare const d: any;\nclass C {\n  @d method() {}\n}\n",
+  "type Dec = (value: any, context: ClassFieldDecoratorContext) => void;\ndeclare const d: Dec;\nclass C {\n  @d x = 1;\n}\n",
+  "const dec = (value: any, context: ClassMethodDecoratorContext) => {};\nclass C {\n  @dec method() {}\n}\n",
+  "const dec = (value: any) => {};\nclass C {\n  @dec method() {}\n}\n",
+  "declare function dec(...args: any[]): void;\nclass C {\n  @dec method() {}\n}\n",
+  "declare function dec<T>(target: T): void;\nclass C {\n  @dec method() {}\n}\n",
+  "declare function dec(): (v: any, c: ClassMethodDecoratorContext) => void;\nclass C {\n  @dec() method() {}\n}\n",
+  "const dec = () => (v: any, c: ClassMethodDecoratorContext) => {};\nclass C {\n  @dec() method() {}\n}\n",
+  "declare function d(a: any): void;\ndeclare function d(a: any, b: any): void;\nclass C {\n  @d method() {}\n}\n",
+] {
+  let parsed = checked_statements(source)
+  assert decorators.member_decorators(parsed).is_empty(), source
 }
 
 print "expression statements pass"
