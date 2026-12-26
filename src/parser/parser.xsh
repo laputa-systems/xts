@@ -6239,6 +6239,10 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let abstract = abstract_class_follows(s)
     if abstract { s = scanner.scan(s) }
     if s.text != "class" {
+      if s.text == "import" and import_equals_ahead(s) {
+        let parsed = entity_import(s, exported, in_namespace: true)
+        return Block(postpone(parsed.cursor, state.start, state.start + 1, "TS1206", "Decorators are not valid here."), parsed.statements)
+      }
       let skipped = if s.start == s.previous_end { fail_token(s, "TS1146", "Declaration expected.") } else { reject(s, false) }
       return Block(skipped, []) unless s.text in ["function", "enum", "interface", "var", "let", "const", "type", "namespace", "module", "async"]
       return function_statement(postpone(s, state.start, state.start + 1, "TS1206", "Decorators are not valid here."), depth + 1, exported:)

@@ -1778,6 +1778,7 @@ for row in [
   Checked(source: "interface I {\n  [a = 0]\n}\n", code: "\"use strict\";", check: "TS1169"),
   Checked(source: "type T = { [y = 0]: string };\n", code: "\"use strict\";", check: "TS1170"),
   Checked(source: "@dec\nimport lib = require('./x');\n", code: "export {};", check: "TS1206"),
+  Checked(source: "declare function dec(x: any): any;\nnamespace M2 { @dec import X = M1.X; }\nexport {};\n", code: "export {};", check: "TS1206"),
   Checked(source: "(this as any) = 1;\nexport {};\n", code: "this = 1;\nexport {};", check: "TS2364"),
   Checked(source: "declare var o: any;\n({ a: 1 }) = o;\n", code: "\"use strict\";\n({ a: 1 }) = o;", check: "TS2364"),
   Checked(source: "declare var o: any;\n({ a }) = o;\n", code: "\"use strict\";\n({ a }) = o;", check: "TS2364"),
