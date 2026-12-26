@@ -319,6 +319,10 @@ for row in [
   Rejection(source: "a?.b`x`;\nexport {};\n", code: "TS1358", start: 4),
   Rejection(source: "<any>a ** 2;\nexport {};\n", code: "TS17007", start: 0),
   Rejection(source: "for (a of b, c) {}\nexport {};\n", code: "TS1005", start: 11),
+  Rejection(source: "for (let in of x);\nexport {};\n", code: "TS1005", start: 15),
+  Rejection(source: "for (let in in o);\nexport {};\n", code: "TS1109", start: 12),
+  Rejection(source: "for (let in; ;);\nexport {};\n", code: "TS1109", start: 11),
+  Rejection(source: "for (let in) ;\nexport {};\n", code: "TS1109", start: 11),
   Rejection(source: "class A { constructor(private x: number); constructor(private x: any) { } }\nexport {};\n", code: "TS2369", start: 22),
   Rejection(source: "class A { m(private x: number) { } }\nexport {};\n", code: "TS2369", start: 12),
   Rejection(source: "function q1(public x: any) { }\nexport {};\n", code: "TS2369", start: 12),
@@ -2072,6 +2076,11 @@ assert numeric_jsx.diagnostics[0].code == "TS17008" and numeric_jsx.diagnostics[
 assert numeric_jsx.diagnostics[1].code == "TS17014" and numeric_jsx.diagnostics[1].span.start == 36
 assert numeric_jsx.diagnostics[2].code == "TS1003" and numeric_jsx.diagnostics[2].span.start == 55
 assert numeric_jsx.diagnostics[3].code == "TS1382" and numeric_jsx.diagnostics[3].span.start == 59
+
+## A `let` declaration immediately followed by `in` in a for head is an empty declaration list, as tsc reports TS1123.
+let for_let_in = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "for (let in o) {}\nexport {};\n"), checking: true)
+assert for_let_in.diagnostics.is_empty() and for_let_in.checks.len() == 1 and for_let_in.checks[0].code == "TS1123", "for (let in o)"
+if let Ok(output) = printer.emit(for_let_in, false) { assert output.code == "for (let  in o) { }\nexport {};" } else { assert false }
 
 ## A merge conflict marker in JSX children reports TS1005 at the children start or the end of the last element or expression child, and TS1185 at the marker.
 type ConflictJsx = {source: Str, missing: Int, marker: Int}

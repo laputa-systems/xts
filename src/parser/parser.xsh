@@ -6790,9 +6790,9 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
     let keyword = if s.text == "await" { scanner.scan(s) } else { s }
     let first = scanner.scan(keyword)
     let second = scanner.scan(first)
-    if first.text in ["of", "in"] and second.kind == .Word and scanner.scan(second).text == ")" {
+    if first.text in ["of", "in"] and (first.text == "in" or (second.kind == .Word and scanner.scan(second).text == ")")) {
       let source = expression(expect(postpone(first, keyword.end, keyword.end, "TS1123", "Variable declaration list cannot be empty."), first.text), depth: depth + 1)
-      let body = loop_body(expect(source.cursor, ")"), depth)
+      let body = loop_body(expect_token(source.cursor, ")"), depth)
       let binding = if keyword.text == "var" { model.Var } else if keyword.text == "const" { model.Const } else if keyword.text == "let" { model.Let } else if s.text == "await" { model.AwaitUsing } else { model.Using }
       let each = if awaiting { model.AwaitValues } else if first.text == "of" { model.IterateValues } else { model.IterateKeys }
       return Block(body.cursor, [.ForEach(each, .Declared(binding, []), source.value, suite(body))])
