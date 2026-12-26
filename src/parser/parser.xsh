@@ -6105,11 +6105,15 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     return Block(s, [statement])
   } else if s.text in ["throw", "return"] {
     let keyword = s.text
+    let keyword_token = s
     if keyword == "return" and s.static_block { s = postpone(s, s.start, s.end, "TS18041", "A 'return' statement cannot be used inside a class static block.") }
     if keyword == "return" and s.module_level { s = postpone(s, s.start, s.end, "TS1108", "A 'return' statement can only be used within a function body.") }
     s = expect(s, keyword)
     if keyword == "return" and (s.newline or s.kind == .End or s.text in [";", "}"]) {
       statement = .ReturnVoid
+    } else if keyword == "throw" and s.newline {
+      statement = .ThrowValue(.ReadName(""))
+      s = postpone(s, keyword_token.end, keyword_token.end, "TS1142", "Line break not permitted here.")
     } else {
       if s.newline { s = reject(s, false); return Block(s, []) }
       let result = sequence(s, depth + 1)

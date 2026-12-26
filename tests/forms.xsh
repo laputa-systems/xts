@@ -1946,4 +1946,14 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == "\"use strict\";", row.source } else { assert false, row.source }
 }
 
+## A line break after `throw` reports TS1142 at the line break and prints an empty expression.
+for row in [
+  Form(source: "throw\na;\nexport {};\n", code: "throw ;\na;\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1142", row.source
+  assert parsed.checks[0].span == model.Span(start: 5, end: 5), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

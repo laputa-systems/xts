@@ -1244,6 +1244,10 @@ let interface_line_break = parser.parse(model.Source(id: model.FileId(0), name: 
 assert interface_line_break.diagnostics.is_empty() and interface_line_break.statements.len() == 4
 assert interface_line_break.checks.len() == 1 and interface_line_break.checks[0].code == "TS1212" and interface_line_break.checks[0].span == model.Span(start: 4, end: 13)
 if let Ok(output) = printer.emit(interface_line_break, false) { assert output.code == "\"use strict\";\nvar interface;\ninterface;\nI;\n{ }" } else { assert false }
+let throw_line_break = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "throw\na;\n"), checking: true)
+assert throw_line_break.diagnostics.is_empty() and throw_line_break.checks.len() == 1
+assert throw_line_break.checks[0].code == "TS1142" and throw_line_break.checks[0].span == model.Span(start: 5, end: 5)
+if let Ok(output) = printer.emit(throw_line_break, false) { assert output.code == "\"use strict\";\nthrow ;\na;" } else { assert false }
 let enum_member_continuation = parse("enum E { A = 1 B = 2 }\nexport {};\n")
 assert enum_member_continuation.statements.is_empty() and enum_member_continuation.diagnostics.len() == 1
 assert enum_member_continuation.diagnostics[0].code == "TS1357" and enum_member_continuation.diagnostics[0].message == "An enum member name must be followed by a ',', '=', or '}'."
