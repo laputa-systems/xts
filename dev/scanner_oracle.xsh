@@ -41,28 +41,28 @@ export pure trace(source: model.Source) -> Result[Transcript, Error] {
 export pure controls() -> Result[List[Transcript], Error] {
   let shift_source = model.Source(id: model.FileId(0), name: "control:shift", text: ">>>= // @ts-ignore\r\n /* α */ \\u0074ype 'bad\\xZ\\u9?'")
   var mark = scanner.first(shift_source)
-  mark.function_depth = 1
-  mark.async_context = 1
-  mark.loop_depth = 1
-  mark.block_depth = 1
-  mark.function_scope = [0, 7]
-  mark.ambient_depth = 2
-  mark.import_types = [model.ImportTypeSite("first", 1), model.ImportTypeSite("second", 3)]
-  mark.namespace_body = true
-  mark.default_classes = ["Example", "Other"]
-  mark.arrow_parameters = true
-  mark.void_names = ["voidValue"]
-  mark.void_callables = ["voidCall"]
-  mark.type_params = ["T"]
-  mark.type_aliases = ["Alias"]
-  mark.enum_names = ["Choice"]
-  mark.value_names = ["value"]
-  mark.zero_functions = ["zero"]
-  mark.index_named_spans = [model.Span(start: 0, end: 1)]
-  mark.index_named_names = ["key"]
-  mark.known = {answer: model.Folded(number: 42, text: null), message: model.Folded(number: null, text: "β")}
-  mark.labels = ["outer"]
-  mark.loop_labels = ["outer"]
+  mark.context.function_depth = 1
+  mark.context.async_context = 1
+  mark.context.loop_depth = 1
+  mark.context.block_depth = 1
+  mark.context.function_scope = [0, 7]
+  mark.context.ambient_depth = 2
+  mark.context.import_types = [model.ImportTypeSite("first", 1), model.ImportTypeSite("second", 3)]
+  mark.context.namespace_body = true
+  mark.context.default_classes = ["Example", "Other"]
+  mark.context.arrow_parameters = true
+  mark.context.void_names = ["voidValue"]
+  mark.context.void_callables = ["voidCall"]
+  mark.context.type_params = ["T"]
+  mark.context.type_aliases = ["Alias"]
+  mark.context.enum_names = ["Choice"]
+  mark.context.value_names = ["value"]
+  mark.context.zero_functions = ["zero"]
+  mark.context.index_named_spans = [model.Span(start: 0, end: 1)]
+  mark.context.index_named_names = ["key"]
+  mark.context.known = {answer: model.Folded(number: 42, text: null), message: model.Folded(number: null, text: "β")}
+  mark.context.labels = ["outer"]
+  mark.context.loop_labels = ["outer"]
   let shift = scanner.re_scan_greater_than_token(mark)
   let word = scanner.scan(shift)
   let bad = scanner.scan(word)
@@ -138,27 +138,27 @@ export pure lines(transcript: Transcript) -> Result[List[Str], Error] {
       file: d.file.index, span: d.span} for d in c.diagnostics]
     let deferred = [{category: category_name(d.category), code: d.code, message: d.message,
       file: d.file.index, span: d.span} for d in c.deferred]
-    let defaults = [{form: default_name(d.form), start: d.start, span: d.span} for d in c.defaults]
+    let defaults = [{form: default_name(d.form), start: d.start, span: d.span} for d in c.context.defaults]
     output += [json.encode({action: observation.action, cursor: {
       source: {id: c.source.id.index, name: c.source.name},
       previous_end: c.previous_end, start: c.start, end: c.end,
       kind: kind_name(c.kind), text: c.text, newline: c.newline,
       diagnostics: diagnostics, directives: c.directives, deferred: deferred,
-      function_depth: c.function_depth, async_context: c.async_context, arrow_parameters: c.arrow_parameters,
-      function_scope: c.function_scope,
-      yield_context: c.yield_context, static_block: c.static_block,
-      class_depth: c.class_depth, ambient_depth: c.ambient_depth, block_depth: c.block_depth,
-      void_names: c.void_names, void_callables: c.void_callables,
-      private_uses: c.private_uses, module_level: c.module_level,
-      loop_depth: c.loop_depth, labels: c.labels, loop_labels: c.loop_labels,
-      switch_depth: c.switch_depth, super_kind: c.super_kind, super_calls: c.super_calls,
-      template_breaks: c.template_breaks, escaped_keywords: c.escaped_keywords > 0,
-      module_await: c.module_await, defaults: defaults, script: c.script, infers: c.infers,
-      bound: c.bound, type_params: c.type_params, type_aliases: c.type_aliases,
-      enum_names: c.enum_names, value_names: c.value_names, zero_functions: c.zero_functions,
-      index_named_spans: c.index_named_spans, index_named_names: c.index_named_names, known: c.known,
-      import_types: c.import_types, namespace_body: c.namespace_body, default_classes: c.default_classes,
-      super_key_call: c.super_key_call, super_key_property: c.super_key_property,
+      function_depth: c.context.function_depth, async_context: c.context.async_context, arrow_parameters: c.context.arrow_parameters,
+      function_scope: c.context.function_scope,
+      yield_context: c.context.yield_context, static_block: c.context.static_block,
+      class_depth: c.context.class_depth, ambient_depth: c.context.ambient_depth, block_depth: c.context.block_depth,
+      void_names: c.context.void_names, void_callables: c.context.void_callables,
+      private_uses: c.context.private_uses, module_level: c.context.module_level,
+      loop_depth: c.context.loop_depth, labels: c.context.labels, loop_labels: c.context.loop_labels,
+      switch_depth: c.context.switch_depth, super_kind: c.context.super_kind, super_calls: c.context.super_calls,
+      template_breaks: c.context.template_breaks, escaped_keywords: c.context.escaped_keywords > 0,
+      module_await: c.context.module_await, defaults: defaults, script: c.context.script, infers: c.context.infers,
+      bound: c.context.bound, type_params: c.context.type_params, type_aliases: c.context.type_aliases,
+      enum_names: c.context.enum_names, value_names: c.context.value_names, zero_functions: c.context.zero_functions,
+      index_named_spans: c.context.index_named_spans, index_named_names: c.context.index_named_names, known: c.context.known,
+      import_types: c.context.import_types, namespace_body: c.context.namespace_body, default_classes: c.context.default_classes,
+      super_key_call: c.context.super_key_call, super_key_property: c.context.super_key_property,
     }})?]
   }
   Ok(output)

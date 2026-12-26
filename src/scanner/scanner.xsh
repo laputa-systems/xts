@@ -83,17 +83,7 @@ export type TypeofSatisfies = {span: model.Span, name: Str, kind: Str, scopes: L
 ## The class depth counts enclosing class bodies, and the private uses are the names and spans read in them that no closed class declares.
 ## Module await is set once an await expression or for await loop is parsed at the top level of a module statement.
 ## Template breaks collect the offsets that start a line inside value templates.
-export type Cursor = {
-  source: model.Source,
-  previous_end: Int,
-  start: Int,
-  end: Int,
-  kind: Kind,
-  text: Str,
-  newline: Bool,
-  diagnostics: List[model.Diagnostic],
-  directives: List[model.Span],
-  deferred: List[model.Diagnostic],
+export type CursorContext = {
   function_depth: Int,
   async_context: Int,
   arrow_parameters: Bool = false,
@@ -150,7 +140,23 @@ export type Cursor = {
   next_scope: Int = 1,
   bindings: List[ScopedBinding] = [],
   destructured_sites: List[DestructuredSite] = [],
-  narrowed: List[Str] = [],
+  narrowed: List[Str] = []
+}
+
+## A scanned token and the parser context carried across scans. Writes to the token fields
+## copy only this record; the context record is shared until a parser context change writes it.
+export type Cursor = {
+  source: model.Source,
+  previous_end: Int,
+  start: Int,
+  end: Int,
+  kind: Kind,
+  text: Str,
+  newline: Bool,
+  diagnostics: List[model.Diagnostic],
+  directives: List[model.Span],
+  deferred: List[model.Diagnostic],
+  context: CursorContext
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.
@@ -606,7 +612,7 @@ pure scan_word(state: Cursor) -> Cursor {
   if s.end > s.start {
     s.kind = .Word
     s.text += text.byte_slice(part, s.end - part)
-    if part != s.start and s.text in keywords { s.escaped_keywords += 1 }
+    if part != s.start and s.text in keywords { s.context.escaped_keywords += 1 }
   }
   s
 }
@@ -1049,7 +1055,7 @@ export pure drain(state: Cursor) -> Cursor {
 
 ## Return the first significant token or EOF.
 export pure first(source: model.Source) -> Cursor {
-  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, async_context: 0, yield_context: 0, static_block: false, class_depth: 0, private_uses: [], module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], escaped_keywords: 0, module_await: false, bound: []))
+  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], context: CursorContext(function_depth: 0, async_context: 0, yield_context: 0, static_block: false, class_depth: 0, private_uses: [], module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], escaped_keywords: 0, module_await: false, bound: [])))
 }
 
 ## In expression context a single type closer may begin a shift or comparison.
