@@ -21,7 +21,9 @@ and runs `run.mjs`. The harness runs the pinned tsc from `XTS_CLIMB_HOME` (defau
 
 Cases are checked in chunks by one tsc invocation per pass with the pinned flags unchanged.
 Every generated program ends with `export {};` appended after mutation, so each case is a module and
-cases in the same tsc invocation cannot collide on global names.
+cases in the same tsc invocation cannot collide on global names. Each `.tsx` case is checked in its
+own invocation: the jsx template declares global JSX intrinsic elements, and two cases with different
+declarations in one invocation conflict (TS2717) and poison every later file in the chunk.
 
 ## Determinism
 

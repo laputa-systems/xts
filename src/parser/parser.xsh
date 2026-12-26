@@ -1588,6 +1588,21 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
   ParsedType(s, .NamedType(path, arguments))
 }
 
+pure type_start(state: scanner.Cursor, depth = 0) -> Bool {
+  if state.kind == .Word {
+    return state.text in ["new", "typeof", "void", "null", "true", "false", "this", "function", "import"] or state.text not in reserved_words
+  }
+  if state.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] { return true }
+  return true when state.text in ["{", "[", "<", "|", "&", "*", "?", "!", "."]
+  if state.text == "-" {
+    let after = scanner.scan(state)
+    return after.kind in [scanner.Integer, scanner.Numeric]
+  }
+  return false unless state.text == "(" and depth < 8
+  let after = scanner.scan(state)
+  after.text == ")" or after.kind == .Word or after.text in ["{", "[", "#", "@", "."] or type_start(after, depth + 1)
+}
+
 pure operator_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true) -> ParsedType {
   if depth >= 48 or ! state.diagnostics.is_empty() {
     return ParsedType(reject(state, false), .ObjectType([]))
@@ -1617,6 +1632,7 @@ pure operator_type(state: scanner.Cursor, depth: Int, conditional = true, dotted
       parsed = ParsedType(expect(inside, "]"), .ArrayType(parsed.target))
     } else {
       if inside.kind == .Punctuation and inside.text == "#" { return ParsedType(fail_token(inside, "TS1005", "']' expected."), parsed.target) }
+      if !type_start(inside) { return ParsedType(fail_token(inside, "TS1005", "']' expected."), parsed.target) }
       let index = signature_type(inside, level)
       parsed = ParsedType(expect(index.cursor, "]"), .IndexedAccess(parsed.target, index.target))
     }
@@ -1916,7 +1932,7 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
           if !first { s = postpone(s, s.start, s.end, "TS2680", "A 'this' parameter must be the first parameter.") }
         }
         s = expect(s, "this")
-      } else if s.kind == .Word and s.text in reserved_words and s.text not in ["this", "export"] {
+      } else if s.kind == .Word and s.text in reserved_words and s.text not in ["this"] {
         s = if kind == .RequiredParameter and s.text in parameter_keywords { fail_token(s, "TS1390", f"'{s.text}' is not allowed as a parameter name.") } else { fail_token(s, "TS1359", f"Identifier expected. '{s.text}' is a reserved word that cannot be used here.") }
       } else {
         s = name_token(s)
@@ -2473,7 +2489,7 @@ pure rest_comma(comma: scanner.Cursor, target_start: Int) -> scanner.Cursor {
 
 pure binding_name(state: scanner.Cursor) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
-  return fail_token(state, "TS1359", f"Identifier expected. '{state.text}' is a reserved word that cannot be used here.") when state.kind == .Word and state.text in reserved_words and state.text not in ["this", "export", "in", "return"]
+  return fail_token(state, "TS1359", f"Identifier expected. '{state.text}' is a reserved word that cannot be used here.") when state.kind == .Word and state.text in reserved_words and state.text not in ["this", "in", "return"]
   return fail_token(state, "TS1003", "Identifier expected.") when state.kind != .Word
   bind_name(name_token(state), state)
 }
@@ -2636,6 +2652,10 @@ pure property_modifier_ahead(s: scanner.Cursor) -> Bool {
 pure misplaced_parameter_modifier(s: scanner.Cursor) -> Bool {
   return false unless s.kind == .Word and s.text in ["static", "export", "declare"]
   let after = scanner.scan(s)
+  if s.text == "export" {
+    return false when after.text in ["{", "*", "as"]
+    return after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] or after.text in ["[", "@"] or ellipsis_ahead(after)
+  }
   after.kind == .Word or after.text in ["{", "[", "."]
 }
 
@@ -2741,8 +2761,8 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       } else {
         modifier_led = kind != .RestParameter and s.kind == .Word and s.text in misplaced_modifiers
         if s.kind == .Punctuation and s.text in [",", ":", ";", "=", "}", "("] and (!arrow or s.text in [",", ":", "=", "("]) {
-          s = fail_token(s, "TS1138", "Parameter declaration expected.")
-        } else if !modifier_led and s.kind == .Word and s.text in reserved_words and s.text not in ["this", "export"] {
+          s = if kind == .RestParameter { fail_token(s, "TS1003", "Identifier expected.") } else { fail_token(s, "TS1138", "Parameter declaration expected.") }
+        } else if !modifier_led and s.kind == .Word and s.text in reserved_words and s.text not in ["this"] {
           if arrow {
             s = reject(s, false)
           } else {
@@ -6273,6 +6293,10 @@ pure function_block(state: scanner.Cursor, depth: Int, switching = false, var_sc
         yield .EmptyStatement
         continue
       }
+      if s.text == "." {
+        s = if switching { fail_token(s, "TS1129", "Statement expected.") } else { fail_token(s, "TS1128", "Declaration or statement expected.") }
+        continue
+      }
       let start = s.start
       let using = using_follows(s)
       let using_at = s
@@ -6548,11 +6572,15 @@ pure declaration_binding(state: scanner.Cursor) -> DeclarationBinding {
   DeclarationBinding(s, binding)
 }
 
+pure binding_start(state: scanner.Cursor) -> Bool {
+  (state.kind == .Word and state.text not in reserved_words) or state.text in ["{", "[", "#"]
+}
+
 pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
   let declared = declaration_binding(state)
   let binding = declared.binding
   var s = declared.cursor
-  if s.text in [";", "}"] or s.kind == .End {
+  if s.text in [";", "}"] or s.kind == .End or (s.newline and !binding_start(s)) {
     return Block(postpone(s, s.previous_end, s.previous_end, "TS1123", "Variable declaration list cannot be empty."), [.Declaration(binding, [])])
   }
   let outer_braces = s.brace_lists
@@ -8554,7 +8582,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           } else if at.kind == .Word and at.text in ["const", "let", "var"] and element_name is .WrittenName(_) {
             s = fail_span(s, at.start, at.end, "TS1440", "Variable declaration not allowed at this location.")
           } else if at.kind == .Word {
-            s = fail_span(s, at.start, at.end, "TS1434", "Unexpected keyword or identifier.")
+            let suggestion = keyword_suggestion(at.text)
+            s = if suggestion != "" { fail_span(s, at.start, at.end, "TS1435", f"Unknown keyword or identifier. Did you mean '{suggestion}'?") } else { fail_span(s, at.start, at.end, "TS1434", "Unexpected keyword or identifier.") }
           } else {
             s = fail_token(s, "TS1005", "';' expected.")
           }
