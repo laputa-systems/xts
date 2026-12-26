@@ -79,6 +79,7 @@ export type TypeofSatisfies = {span: model.Span, name: Str, kind: Str, scopes: L
 ## The async context is 0 where await is not a keyword, 1 in an async function body, 2 in its parameters, 3 at the top level of a module statement and 4 in a class static block.
 ## The yield context is 1 in a generator's body, 2 in its parameters and 0 elsewhere.
 ## Arrow parameters are flagged while their defaults parse so async arrow recovery stays distinct from other async parameters.
+## Declaration initializers are flagged while a variable declarator's initializer parses, so an async arrow whose parameters contain an await arrow falls back to a call only there.
 ## The class depth counts enclosing class bodies, and the private uses are the names and spans read in them that no closed class declares.
 ## Module await is set once an await expression or for await loop is parsed at the top level of a module statement.
 ## Template breaks collect the offsets that start a line inside value templates.
@@ -96,6 +97,7 @@ export type Cursor = {
   function_depth: Int,
   async_context: Int,
   arrow_parameters: Bool = false,
+  declaration_initializer: Bool = false,
   yield_context: Int,
   static_block: Bool,
   class_depth: Int,
