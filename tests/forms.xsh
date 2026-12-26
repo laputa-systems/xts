@@ -1771,7 +1771,7 @@ for row in [
   Checked(source: "for (a = 1 in b) {\n}\n", code: "\"use strict\";\nfor (a = 1 in b) { }", check: "TS2405"),
   Checked(source: "try {\n}\ncatch (e = 1) {\n}\n", code: "\"use strict\";\ntry { } catch (e = 1) { }", check: "TS1197"),
   Checked(source: "var [...x = a] = a;\n", code: "\"use strict\";\nvar [...x = a] = a;", check: "TS1186"),
-  Checked(source: "declare var b: any;\nvar {...x = a} = b;\n", code: "\"use strict\";\nvar { ...x } = b;", check: "TS1186"),
+  Checked(source: "declare var b: any;\nvar {...x = a} = b;\n", code: "\"use strict\";\nvar { ...x = a } = b;", check: "TS1186"),
   Checked(source: "var f = ()\n  => 1;\n", code: "\"use strict\";\nvar f = () => 1;", check: "TS1200"),
   Checked(source: "interface I {\n  [a = 0]\n}\n", code: "\"use strict\";", check: "TS1169"),
   Checked(source: "type T = { [y = 0]: string };\n", code: "\"use strict\";", check: "TS1170"),
@@ -2196,6 +2196,18 @@ for row in [
   ModifierForm(source: "class C implements A, { }\nexport {};\n", printed: "class C { }\nexport {};", error: "TS1009"),
   ModifierForm(source: "class C extends A implements B, { }\nexport {};\n", printed: "class C extends A { }\nexport {};", error: "TS1009"),
   ModifierForm(source: "class C { foo: number }\nclass D extends C, {\n}\nexport {};\n", printed: "class C { foo; }\nclass D extends C { }\nexport {};", error: "TS1009"),
+## A rest element written before other properties or elements reports TS2462 and prints in its written position.
+for row in [
+  ModifierForm(source: "var { ...a, x } = o;\nexport {};\n", printed: "var { ...a, x } = o;\nexport {};", error: "TS2462"),
+  ModifierForm(source: "var { ...a, x, ...b } = o;\nexport {};\n", printed: "var { ...a, x, ...b } = o;\nexport {};", error: "TS2462"),
+  ModifierForm(source: "var [...a, x] = o;\nexport {};\n", printed: "var [...a, x] = o;\nexport {};", error: "TS2462"),
+  ModifierForm(source: "function f({ ...a, x }) { }\nexport {};\n", printed: "function f({ ...a, x }) { }\nexport {};", error: "TS2462"),
+  ModifierForm(source: "var { ...rest: x } = o;\nexport {};\n", printed: "var { ...rest: x } = o;\nexport {};", error: "TS2566"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source

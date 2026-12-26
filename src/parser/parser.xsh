@@ -2282,28 +2282,30 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
   var s = state
   if state.text == "{" {
     s = expect(s, "{")
-    var rest: model.Pattern? = null
-    var rest_name = ""
     let properties = collect {
       while s.diagnostics.is_empty() and s.text != "}" {
         if s.text == "." {
           s = ellipsis(s)
           let {start: target_start, text: property, ..} = s
-          rest = .NamePattern(property)
+          var target: model.Pattern = .NamePattern(property)
+          var rest_name = ""
           s = if s.kind == .Word and s.text in reserved_words { reject(s, false) } else { binding_name(s) }
           if s.text == ":" {
             s = expect(s, ":")
             rest_name = property
             let bound = s
-            rest = .NamePattern(bound.text)
+            target = .NamePattern(bound.text)
             s = if bound.kind == .Word and bound.text in reserved_words { reject(bound, false) } else { binding_name(bound) }
             s = postpone(s, bound.start, bound.end, "TS2566", "A rest element cannot have a property name.")
           }
+          var fallback: model.ValueExpression? = null
           if s.text == "=" {
             let eq = s
             let initial = expression(scanner.scan(eq), depth: depth + 1)
+            fallback = initial.value
             s = postpone(initial.cursor, eq.start, eq.end, "TS1186", "A rest element cannot have an initializer.")
           }
+          yield model.PatternProperty(key: rest_name, target:, fallback:, rest: true)
           if s.text == "," {
             s = expect(rest_comma(s, target_start), ",")
             continue
@@ -2350,12 +2352,10 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         s = expect(s, ",")
       }
     }
-    return ParsedPattern(expect(s, "}"), .ObjectPattern(properties, rest, trailing_comma(s), rest_name))
+    return ParsedPattern(expect(s, "}"), .ObjectPattern(properties, trailing_comma(s)))
   }
   if state.text == "[" {
     s = expect(s, "[")
-    var rest: model.Pattern? = null
-    var rest_fallback: model.ValueExpression? = null
     let elements = collect {
       while s.diagnostics.is_empty() and s.text != "]" {
         if s.text == "," {
@@ -2366,14 +2366,15 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         if s.text == "." {
           let target_start = ellipsis(s).start
           let nested = binding_pattern(ellipsis(s), depth + 1)
-          rest = nested.pattern
+          var fallback: model.ValueExpression? = null
           s = nested.cursor
           if s.text == "=" {
             let eq = s
             let initial = expression(scanner.scan(eq), depth: depth + 1)
-            rest_fallback = initial.value
+            fallback = initial.value
             s = postpone(initial.cursor, eq.start, eq.end, "TS1186", "A rest element cannot have an initializer.")
           }
+          yield model.PatternElement(target: nested.pattern, fallback:, rest: true)
           if s.text == "," {
             s = expect(rest_comma(s, target_start), ",")
             continue
@@ -2395,7 +2396,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         s = expect(s, ",")
       }
     }
-    return ParsedPattern(expect(s, "]"), .ArrayPattern(elements, rest, rest_fallback, trailing_comma(s)))
+    return ParsedPattern(expect(s, "]"), .ArrayPattern(elements, trailing_comma(s)))
   }
   ParsedPattern(binding_name(state), .NamePattern(state.text))
 }

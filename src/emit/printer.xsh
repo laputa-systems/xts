@@ -749,31 +749,32 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
 
 pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
   if let .NamePattern(name) = pattern { return Ok(name) }
-  if let .ObjectPattern(properties, rest, trailing, rest_name) = pattern {
+  if let .ObjectPattern(properties, trailing) = pattern {
     let parts = collect {
       for property in properties {
+        if property.rest {
+          var text = "..." + (if property.key == "" { "" } else { property.key + ": " }) + pattern_code(property.target)?
+          if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
+          yield text
+          continue
+        }
         var text = property.key
         if let key = property.computed { text = "[" + computed_code(key)? + "]" }
         if property.renamed or property.target != .NamePattern(text) { text += ": " + pattern_code(property.target)? }
         if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
         yield text
       }
-      if let tail = rest { yield "..." + (if rest_name == "" { "" } else { rest_name + ": " }) + pattern_code(tail)? }
     }
     return Ok("{}") when parts.is_empty()
     return Ok("{ " + parts.join(", ") + (if trailing { "," } else { "" }) + " }")
   }
-  if let .ArrayPattern(elements, rest, assigned, trailing) = pattern {
+  if let .ArrayPattern(elements, trailing) = pattern {
     let parts = collect {
       for element in elements {
         var text = ""
-        if let target = element.target { text = pattern_code(target)? }
+        if element.rest { text = "..." }
+        if let target = element.target { text += pattern_code(target)? }
         if let fallback = element.fallback { text += " = " + expression_code(fallback)? }
-        yield text
-      }
-      if let tail = rest {
-        var text = "..." + pattern_code(tail)?
-        if let fallback = assigned { text += " = " + expression_code(fallback)? }
         yield text
       }
     }

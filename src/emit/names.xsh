@@ -113,20 +113,17 @@ export pure expression_names(value: model.ValueExpression) -> List[Str] {
 ## Free names in the keys and defaults of a binding pattern.
 export pure pattern_references(pattern: model.Pattern) -> List[Str] {
   collect {
-    if let .ObjectPattern(properties, rest, _, _) = pattern {
+    if let .ObjectPattern(properties, _) = pattern {
       for property in properties {
         if let key = property.computed { yield @expression_names(key) }
         yield @pattern_references(property.target)
         if let fallback = property.fallback { yield @expression_names(fallback) }
       }
-      if let tail = rest { yield @pattern_references(tail) }
-    } else if let .ArrayPattern(elements, rest, assigned, _) = pattern {
+    } else if let .ArrayPattern(elements, _) = pattern {
       for element in elements {
         if let target = element.target { yield @pattern_references(target) }
         if let fallback = element.fallback { yield @expression_names(fallback) }
       }
-      if let tail = rest { yield @pattern_references(tail) }
-      if let fallback = assigned { yield @expression_names(fallback) }
     }
   }
 }
