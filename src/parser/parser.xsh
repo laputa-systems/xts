@@ -4038,7 +4038,7 @@ pure jsx_attribute_value(state: scanner.Cursor, from: Int, depth: Int) -> JsxVal
     }
     return JsxValue(cursor: jsx_refuse(state, from), value: null, at: from, ok: false)
   }
-  if b == 125 { return JsxValue(cursor: jsx_refuse(state, from), value: null, at: from, ok: false) }
+  return JsxValue(cursor: postpone(state, at, at + 1, "TS1145", "'{' or JSX element expected."), value: null, at: at + 1, ok: true) when b == 125
   JsxValue(cursor: jsx_add(state, at, at + 1, "TS1145", "'{' or JSX element expected."), value: null, at: from, ok: false)
 }
 

@@ -1971,6 +1971,7 @@ for row in [
   Rejection(source: "const t = <\\u0061></a>;", code: "TS17021", start: 11),
   Rejection(source: "const t = <\\u{61}></a>;", code: "TS17021", start: 11),
   Rejection(source: "const t = <x.\\u0076ideo />;", code: "TS17021", start: 13),
+  Rejection(source: "<a b=}>;", code: "TS17008", start: 1),
 ] {
   let failure = parse_tsx(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
