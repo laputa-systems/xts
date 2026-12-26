@@ -6629,6 +6629,16 @@ pure erase_type_arguments(state: scanner.Cursor, depth: Int) -> scanner.Cursor {
 
 type Heritage = {cursor: scanner.Cursor, base: model.ValueExpression?, rest: List[model.HeritagePart]}
 
+pure optional_chain_ahead(state: scanner.Cursor) -> Bool {
+  var s = state
+  return false unless s.kind == .Word
+  s = scanner.scan(s)
+  while s.text == "." and scanner.scan(s).kind == .Word {
+    s = scanner.scan(scanner.scan(s))
+  }
+  operator_text(s) == "?."
+}
+
 pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
   var s = state
   var base: model.ValueExpression? = null
@@ -6681,8 +6691,16 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
       s = postpone(s, keyword.end, keyword.end, "TS1097", "'implements' list cannot be empty.")
     } else {
       while s.diagnostics.is_empty() {
-        let parsed = signature_type(s, depth + 1, conditional: false)
-        s = parsed.cursor
+        if optional_chain_ahead(s) {
+          let start = s.start
+          let parsed = expression(s, minimum: 100, depth: depth + 1)
+          s = parsed.cursor
+          if s.text == "<" { s = erase_type_arguments(s, depth) }
+          s = postpone(s, start, s.previous_end, "TS2500", "A class can only implement an identifier/qualified-name with optional type arguments.")
+        } else {
+          let parsed = signature_type(s, depth + 1, conditional: false)
+          s = parsed.cursor
+        }
         break when s.text != ","
         if scanner.scan(s).text in ["{", "extends"] {
           s = scanner.scan(postpone(s, s.start, s.end, "TS1009", "Trailing comma not allowed."))

@@ -2322,6 +2322,14 @@ for row in [
 for row in [
   ModifierForm(source: "declare const x: unique number;\nexport {};\n", printed: "export {};", error: "TS1005"),
   ModifierForm(source: "let a: unique number;\n", printed: "\"use strict\";\nlet a;", error: "TS1005"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## A stray accessor modifier before a declaration reports TS1275 and keeps its written position.
+for row in [
   ModifierForm(source: "accessor class C3 {}\nexport {};\n", printed: "accessor class C3 { }\nexport {};", error: "TS1275"),
   ModifierForm(source: "accessor var V1: any;\nexport {};\n", printed: "accessor var V1;\nexport {};", error: "TS1275"),
   ModifierForm(source: "accessor enum E1 {}\nexport {};\n", printed: "accessor var E1;\n(function (E1) { })(E1 || (E1 = {}));\nexport {};", error: "TS1275"),
@@ -2389,6 +2397,26 @@ for row in [
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## An optional chain in an implements clause reports TS2500 and the clause is erased.
+for row in [
+  ModifierForm(source: "class C2 implements A?.B {}\nexport {};\n", printed: "class C2 { }\nexport {};", error: "TS2500"),
+  ModifierForm(source: "class C2 implements A.B?.C {}\nexport {};\n", printed: "class C2 { }\nexport {};", error: "TS2500"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## An optional chain in an extends clause prints parenthesized.
+for row in [
+  Form(source: "class C1 extends A?.B {}\nexport {};\n", code: "class C1 extends (A?.B) { }\nexport {};"),
+  Form(source: "class C1 extends (A?.B) {}\nexport {};\n", code: "class C1 extends (A?.B) { }\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
 print "form tests passed"
