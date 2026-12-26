@@ -1830,14 +1830,22 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
       if s.kind != .Word and s.text not in [".", "{", "["] { s = fail_token(s, "TS1138", "Parameter declaration expected."); break }
-      let start = s.start
+      let {start, previous_end: lead, ..} = s
       let property = property_modifier_ahead(s)
       let property_mark = s.deferred.len()
       if property { s = property_modifier_sequence(s, true) }
+      var modified = false
+      while s.diagnostics.is_empty() and this_modifier_ahead(s) {
+        modified = true
+        s = scanner.scan(s)
+      }
       var kind = model.RequiredParameter
       if s.text == "." {
         kind = .RestParameter
         s = ellipsis(s)
+      }
+      if s.text == "this" and kind == .RequiredParameter and (property or modified) {
+        s = fail_span(s, lead, s.previous_end, "TS1433", "Neither decorators nor modifiers may be applied to 'this' parameters.")
       }
       var name = s.text
       let {start: name_start, end: name_end, ..} = s
@@ -1845,15 +1853,16 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
       if pattern {
         s = binding_pattern(s, depth + 1).cursor
         name = s.source.text.byte_slice(name_start, s.previous_end - name_start)
-      } else if first and name == "this" and kind == .RequiredParameter {
+      } else if name == "this" and kind == .RequiredParameter {
         kind = .ThisParameter
+        if !first and s.diagnostics.is_empty() { s = postpone(s, s.start, s.end, "TS2680", "A 'this' parameter must be the first parameter.") }
         s = expect(s, "this")
       } else if s.kind == .Word and s.text in reserved_words and s.text not in ["this", "export"] {
         s = if kind == .RequiredParameter and s.text in parameter_keywords { fail_token(s, "TS1390", f"'{s.text}' is not allowed as a parameter name.") } else { fail_token(s, "TS1359", f"Identifier expected. '{s.text}' is a reserved word that cannot be used here.") }
       } else {
         s = name_token(s)
       }
-      if property { s = postpone_at(s, property_mark, start, name_end, "TS2369", "A parameter property is only allowed in a constructor implementation.") }
+      if property and s.diagnostics.is_empty() { s = postpone_at(s, property_mark, start, name_end, "TS2369", "A parameter property is only allowed in a constructor implementation.") }
       if !pattern and kind != .ThisParameter { s = strict_parameter(s, name, name_start, name_end) }
       if s.text == "?" and kind == .RequiredParameter {
         kind = .OptionalParameter
@@ -2553,6 +2562,17 @@ pure misplaced_parameter_modifier(s: scanner.Cursor) -> Bool {
   after.kind == .Word or after.text in ["{", "[", "."]
 }
 
+pure this_modifier_word(text: Str) -> Bool {
+  text in property_modifiers or text in ["static", "export", "declare", "async", "abstract", "accessor"]
+}
+
+pure this_modifier_ahead(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and this_modifier_word(state.text) and state.diagnostics.is_empty()
+  var after = scanner.scan(state)
+  while after.kind == .Word and !after.newline and this_modifier_word(after.text) { after = scanner.scan(after) }
+  after.kind == .Word and !after.newline and after.text == "this"
+}
+
 pure property_modifier_sequence(state: scanner.Cursor, based: Bool) -> scanner.Cursor {
   var s = state
   var seen = []
@@ -2602,11 +2622,15 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         s = postpone(decorated.cursor, s.start, decorated.cursor.previous_end, "TS1206", "Decorators are not valid here.")
       }
       var property = false
+      var modified = false
       let property_mark = s.deferred.len()
       while s.diagnostics.is_empty() {
         if property_modifier_ahead(s) {
           property = true
           s = property_modifier_sequence(s, based or !constructing)
+        } else if this_modifier_ahead(s) {
+          modified = true
+          s = scanner.scan(s)
         } else if misplaced_parameter_modifier(s) {
           s = scanner.scan(postpone(s, s.start, s.end, "TS1090", f"'{s.text}' modifier cannot appear on a parameter."))
         } else { break }
@@ -2617,14 +2641,17 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         spread_at = s.start
         s = ellipsis(s)
       }
-      if s.text == "this" and kind == .RequiredParameter and (!decorators.is_empty() or property) {
+      if s.text == "this" and kind == .RequiredParameter and (!decorators.is_empty() or property or modified) {
         s = fail_span(s, lead, s.previous_end, "TS1433", "Neither decorators nor modifiers may be applied to 'this' parameters.")
       }
       var target = model.NamePattern("this")
       let name_start = s.start
-      if first and s.text == "this" and kind == .RequiredParameter {
+      if s.text == "this" and kind == .RequiredParameter {
         kind = .ThisParameter
-        if arrow { s = postpone(s, s.start, s.end, "TS2730", "An arrow function cannot have a 'this' parameter.") }
+        if s.diagnostics.is_empty() {
+          if !first { s = postpone(s, s.start, s.end, "TS2680", "A 'this' parameter must be the first parameter.") }
+          if arrow { s = postpone(s, s.start, s.end, "TS2730", "An arrow function cannot have a 'this' parameter.") }
+        }
         s = expect(s, "this")
       } else {
         modifier_led = kind != .RestParameter and s.kind == .Word and s.text in misplaced_modifiers

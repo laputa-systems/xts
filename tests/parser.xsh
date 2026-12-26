@@ -830,10 +830,12 @@ if let .AmbientInterface(factory) = callable.statements[0].kind {
 assert printer.emit(callable, false) is Err(.Unsupported)
 var repeated = "T"
 for _ in range(55) { repeated += "[]" }
-for bad in ["new (x: A) R", "(. ..args: A): R", "(x: T, this: A): R", "(this?: A): R", "(): " + repeated] {
+for bad in ["new (x: A) R", "(. ..args: A): R", "(this?: A): R", "(): " + repeated] {
   let rejected = declaration_file("interface Invalid { " + bad + " }")
   assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty(), bad
 }
+let later_this_signature = declaration_file("interface Invalid { (x: T, this: A): R }")
+assert later_this_signature.withheld[0].code == "TS2680" and later_this_signature.statements.len() == 1
 assert declaration_file("interface I { (...x: A[], y: B): R }").withheld[0].code == "TS1014"
 assert declaration_file("interface I { (...x: A[],): R }").withheld[0].code == "TS1013"
 for input_form in ["this: number", "...values: number", "value?: number"] {
@@ -1518,7 +1520,36 @@ assert enum_member_missing.diagnostics[0].code == "TS1132" and enum_member_missi
 assert enum_member_missing.diagnostics[0].span == model.Span(start: 9, end: 10)
 let guarded_reserved_this = parse("function f(a: number, this: C): number { return 1; }\nexport {};\n")
 assert guarded_reserved_this.statements.is_empty() and guarded_reserved_this.diagnostics.len() == 1
-assert guarded_reserved_this.diagnostics[0].category == .Unsupported
+assert guarded_reserved_this.diagnostics[0].code == "TS2680" and guarded_reserved_this.diagnostics[0].message == "A 'this' parameter must be the first parameter."
+assert guarded_reserved_this.diagnostics[0].span == model.Span(start: 22, end: 26)
+## A this parameter after the first is kept, reported as TS2680, and dropped from emit as tsc drops it.
+let later_this_checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "function f(a: number, this: C) { return a; }\n"), checking: true)
+assert later_this_checked.diagnostics.is_empty() and later_this_checked.checks.len() == 1
+assert later_this_checked.checks[0].code == "TS2680" and later_this_checked.checks[0].span == model.Span(start: 22, end: 26)
+if let Ok(output) = printer.emit(later_this_checked, false) { assert output.code == "\"use strict\";\nfunction f(a) { return a; }" } else { assert false }
+let later_this_arrow = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "const f = (a: number, this: C) => a;\n"), checking: true)
+assert later_this_arrow.checks[0].code == "TS2680" and later_this_arrow.checks[0].span == model.Span(start: 22, end: 26)
+if let Ok(output) = printer.emit(later_this_arrow, false) { assert output.code == "\"use strict\";\nconst f = (a) => a;" } else { assert false }
+let later_this_declared = declaration_file("declare function f(a: number, this: C): void;\n")
+assert later_this_declared.diagnostics.is_empty() and later_this_declared.withheld[0].code == "TS2680"
+## A modifier or decorator before a this parameter reports TS1433 at the parameter start.
+type ThisSpan = {text: Str, start: Int}
+for row in [
+  ThisSpan("function f(async this: C) { }\n", 11),
+  ThisSpan("function f(a: number, async this: C) { }\n", 21),
+  ThisSpan("function f(a: number, static this: C) { }\n", 21),
+  ThisSpan("function f(a: number, export this: C) { }\n", 21),
+  ThisSpan("function f(a: number, declare this: C) { }\n", 21),
+  ThisSpan("function f(a: number, accessor this: C) { }\n", 21),
+  ThisSpan("function f(a: number, abstract this: C) { }\n", 21),
+  ThisSpan("function f(a: number, public this: C) { }\n", 21),
+  ThisSpan("declare function f(async this: C): void;\n", 19),
+  ThisSpan("interface I { m(public this: C): void; }\n", 16),
+] {
+  let failed = parse(row.text)
+  assert failed.statements.is_empty() and failed.diagnostics.len() == 1, row.text
+  assert failed.diagnostics[0].code == "TS1433" and failed.diagnostics[0].span.start == row.start, row.text
+}
 let guarded_for_in = parse("for (var in X) {}\nexport {};\n")
 assert guarded_for_in.statements.is_empty() and guarded_for_in.diagnostics.len() == 1
 assert guarded_for_in.diagnostics[0].code == "TS1123"
