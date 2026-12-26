@@ -1685,6 +1685,16 @@ let default_in_namespace = parse("namespace N { default function f() {} }\n")
 assert default_in_namespace.diagnostics[0].code == "TS1128"
 let default_exported = parse("export default abstract class A {}\n")
 assert default_exported.diagnostics.is_empty()
+let class_generator_missing_name = parse("class C {\n   *() { }\n}")
+assert class_generator_missing_name.statements.is_empty() and class_generator_missing_name.diagnostics.len() == 1
+assert class_generator_missing_name.diagnostics[0].code == "TS1003" and class_generator_missing_name.diagnostics[0].message == "Identifier expected."
+assert class_generator_missing_name.diagnostics[0].span == model.Span(start: 14, end: 15)
+let class_generator_bare_star = parse("class C {\n   *\n}")
+assert class_generator_bare_star.diagnostics[0].code == "TS1003" and class_generator_bare_star.diagnostics[0].span == model.Span(start: 15, end: 16)
+let class_generator_computed = parse("class C { * [x]() {} }\n")
+assert class_generator_computed.diagnostics.is_empty()
+let class_generator_named = parse("class C { *g() {} }\n")
+assert class_generator_named.diagnostics.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

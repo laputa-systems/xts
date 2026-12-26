@@ -1276,6 +1276,8 @@ for row in [
   Refusal(source: "function* f() { var x = 1 + yield 0; }\nexport {};\n", code: "TS1109", start: 28),
   Refusal(source: "default function () {\n\n}\n", code: "TS1005", start: 0),
   Refusal(source: "default abstract class C {}\n", code: "TS1005", start: 0),
+  Refusal(source: "class C {\n   *() { }\n}", code: "TS1003", start: 14),
+  Refusal(source: "class C {\n   *\n}", code: "TS1003", start: 15),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

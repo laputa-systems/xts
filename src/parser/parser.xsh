@@ -7485,6 +7485,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       } else if s.text == "@" or !decorators.is_empty() {
         s = if s.text == "}" { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { reject(s, false) }
         break
+      } else if generator {
+        s = fail_token(s, "TS1003", "Identifier expected.")
+        break
       } else {
         s = if !seen.is_empty() { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { fail_token(s, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.") }
         break
