@@ -569,28 +569,36 @@ pure kept_parentheses(core: model.ValueExpression) -> Bool {
 
 pure child_code(value: model.ValueExpression, need: Int, chain = false) -> Result[Str, Failure] {
   if let .NonNull(inner) = value { return child_code(inner, need, chain) }
-  if let core = assertion_inner(value) {
-    let code = expression_code(core)?
-    return Ok(if kept_parentheses(core) or value_level(core) < need or (need >= 18 and !chain and optional_chain(core)) { "(" + code + ")" } else { code })
+  if let .ParenthesizedValue(inner) = value {
+    let core = peeled(inner)
+    if core is .AsExpression(_, _) {
+      let asserted = erased(core)
+      let code = expression_code(asserted)?
+      return Ok(if kept_parentheses(asserted) or value_level(asserted) < need or (need >= 18 and !chain and optional_chain(asserted)) { "(" + code + ")" } else { code })
+    }
   }
   expression_code(value)
 }
 
 pure operand_code(value: model.ValueExpression, operator: model.BinaryOperator, left_side: Bool) -> Result[Str, Failure] {
   if let .NonNull(inner) = value { return operand_code(inner, operator, left_side) }
-  if let core = assertion_inner(value) {
-    let code = expression_code(core)?
-    return Ok("(" + code + ")") when kept_parentheses(core)
-    let own = binary_level(operator)
-    let inner = value_level(core)
-    return Ok("(" + code + ")") when inner < own
-    return Ok("(" + code + ")") when left_side and operator == .Exponent and inner <= 15
-    return Ok(code) when inner > own
-    return Ok(code) when left_side
-    if let .Binary(_, inner_operator, _) = core {
-      return Ok(code) when operator == inner_operator and (operator == .Multiply or operator == .Exponent)
+  if let .ParenthesizedValue(inner) = value {
+    let core = peeled(inner)
+    if core is .AsExpression(_, _) {
+      let asserted = erased(core)
+      let code = expression_code(asserted)?
+      return Ok("(" + code + ")") when kept_parentheses(asserted)
+      let own = binary_level(operator)
+      let level = value_level(asserted)
+      return Ok("(" + code + ")") when level < own
+      return Ok("(" + code + ")") when left_side and operator == .Exponent and level <= 15
+      return Ok(code) when level > own
+      return Ok(code) when left_side
+      if let .Binary(_, inner_operator, _) = asserted {
+        return Ok(code) when operator == inner_operator and (operator == .Multiply or operator == .Exponent)
+      }
+      return Ok(if operator == .Exponent { code } else { "(" + code + ")" })
     }
-    return Ok(if operator == .Exponent { code } else { "(" + code + ")" })
   }
   if left_side and operator == .Exponent and erased(value) is .PrefixUpdate(_, _) { return Ok("(" + expression_code(value)? + ")") }
   expression_code(value)
@@ -935,8 +943,8 @@ pure called_function(value: model.ValueExpression) -> model.ValueExpression {
 
 pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
   var code = ""
-  for item in body {
-    match item {
+  for index in range(body.len()) {
+    match body[index] {
       model.Exported(inner) => { code += "export " + statements_code([inner])? }
       model.Prefixed(prefix, inner) => { code += prefix + " " + statements_code([inner])? }
       model.MisplacedImport(clause) => {
