@@ -1505,9 +1505,10 @@ let async_default_arrow = parse("async function foo(a = await => await): Promise
 assert async_default_arrow.statements.is_empty() and async_default_arrow.diagnostics.len() == 1
 assert async_default_arrow.diagnostics[0].code == "TS1109" and async_default_arrow.diagnostics[0].message == "Expression expected."
 assert async_default_arrow.diagnostics[0].span == model.Span(start: 29, end: 30)
-let guarded_async_arrow_default = parse("var foo = async (a = await => await): Promise<void> => {};\nexport {};\n")
-assert guarded_async_arrow_default.statements.is_empty() and guarded_async_arrow_default.diagnostics.len() == 1
-assert guarded_async_arrow_default.diagnostics[0].category == .Unsupported
+let async_arrow_default = parse("var foo = async (a = await => await): Promise<void> => {};\nexport {};\n")
+assert async_arrow_default.statements.is_empty() and async_arrow_default.diagnostics.len() == 1
+assert async_arrow_default.diagnostics[0].code == "TS1005" and async_arrow_default.diagnostics[0].message == "',' expected."
+assert async_arrow_default.diagnostics[0].span == model.Span(start: 36, end: 37)
 let guarded_arrow_default = parse("var v = => 1;\nexport {};\n")
 assert guarded_arrow_default.statements.is_empty() and guarded_arrow_default.diagnostics.len() == 1
 assert guarded_arrow_default.diagnostics[0].category == .Unsupported
@@ -2006,5 +2007,15 @@ let block_assignment = parse("var value: any;\n{ a: 0} = value;\n")
 assert block_assignment.diagnostics.len() == 1 and block_assignment.diagnostics[0].code == "TS2809" and block_assignment.diagnostics[0].span == model.Span(start: 24, end: 25)
 let array_assignment = parse("var value: any;\n['', ''] = value;\n")
 assert array_assignment.diagnostics.is_empty() and array_assignment.statements.len() == 2
+
+## An async arrow parameter list with a nested await arrow is re-read as a call, so the trailing annotation reports TS1005 at the colon.
+let async_arrow_await_parameter = parse("var foo = async (a = await => await): Promise<void> => {\n}\n")
+assert async_arrow_await_parameter.statements.is_empty() and async_arrow_await_parameter.diagnostics.len() == 1
+assert async_arrow_await_parameter.diagnostics[0].code == "TS1005" and async_arrow_await_parameter.diagnostics[0].message == "',' expected."
+assert async_arrow_await_parameter.diagnostics[0].span == model.Span(start: 36, end: 37)
+let async_arrow_identifier_parameter = parse("var foo = async (a = x => x): Promise<void> => {\n}\n")
+assert async_arrow_identifier_parameter.diagnostics.is_empty() and !async_arrow_identifier_parameter.statements.is_empty()
+let async_body_await_arrow = parse("async function f() { await => await; }\n")
+assert async_body_await_arrow.diagnostics.len() == 1 and async_body_await_arrow.diagnostics[0].code == "TS1109" and async_body_await_arrow.diagnostics[0].span == model.Span(start: 27, end: 28)
 let call_assignment = parse("var value: any;\nfoo() = value;\n")
 assert call_assignment.diagnostics.len() == 1 and call_assignment.diagnostics[0].code == "TS2364" and call_assignment.diagnostics[0].span == model.Span(start: 16, end: 21)
