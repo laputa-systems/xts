@@ -4989,7 +4989,7 @@ pure await_arrow_error(state: scanner.Cursor) -> scanner.Cursor {
   s
 }
 
-pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false) -> ParsedValue {
+pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false, expected = false) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when depth >= 48 or !state.diagnostics.is_empty()
   var s = state
   var value = model.ReadName(s.text)
@@ -5631,14 +5631,23 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     if s.text == "=" and minimum == unary_precedence and !s.arrow_parameters and s.async_context in [await_body, await_parameters] and s.source.text.byte_at(s.end) == 62 {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else if merge_marker(s) {
-      let following = skip_merge_marker(s)
-      s = if minimum > 0 and following.kind == .End {
-        var stopped = s
+      let marker = s
+      let following = skip_merge_marker(marker)
+      if following.kind == .End and (minimum > 0 or expected) {
+        var stopped = following
         stopped.diagnostics += [
           model.Diagnostic(category: .Syntax, code: "TS1109", message: "Expression expected.", file: s.source.id, span: model.Span(start: s.previous_end, end: s.previous_end)),
           model.Diagnostic(category: .Syntax, code: "TS1185", message: "Merge conflict marker encountered.", file: s.source.id, span: model.Span(start: s.start, end: s.start + 7)),
         ]
-        stopped
+        s = stopped
+      } else if following.kind != .End and expression_start(following) {
+        let held = postpone(marker, marker.start, marker.end, "TS1185", "Merge conflict marker encountered.")
+        let marked = expression(following, minimum: unary_precedence, depth: depth + 1)
+        value = marked.value
+        var joined = marked.cursor
+        let keep = marker.deferred.len()
+        joined.deferred = [@held.deferred[0..keep + 1], @joined.deferred[keep..joined.deferred.len()]]
+        s = joined
       } else {
         skip_merge_marker(fail_span(s, s.start, s.start + 7, "TS1185", "Merge conflict marker encountered."))
       }
@@ -5721,7 +5730,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         } else if !operand_reference(value) {
           s = postpone(s, state.start, s.previous_end, "TS2364", "The left-hand side of an assignment expression must be a variable or a property access.")
         }
-        let right = expression(consume_operator(s, text), depth: level + 1)
+        let right = expression(consume_operator(s, text), depth: level + 1, expected: true)
         value = .Assignment(value, operator, right.value)
         s = right.cursor
         break
@@ -6107,6 +6116,9 @@ pure sequence(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedValu
 
 pure expression_statement(state: scanner.Cursor) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when state.text == "{"
+  if merge_marker(state) {
+    return ParsedValue(skip_merge_marker(fail_token(state, "TS1185", "Merge conflict marker encountered.")), .ReadName("<"))
+  }
   if state.source.name.ends_with(".tsx") and state.text == "<" and scanner.scan(state).text == "/" {
     return ParsedValue(fail_span(state, state.start, state.end, "TS1128", "Declaration or statement expected."), .ReadName(""))
   }
@@ -6516,7 +6528,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
         if asserted and annotation != null { s = postpone(s, definite.start, definite.end, "TS1263", "Declarations with initializers cannot also have definite assignment assertions.") }
         var entry = expect(s, "=")
         entry.declaration_initializer = true
-        let initial = expression(entry, depth: depth + 1)
+        let initial = expression(entry, depth: depth + 1, expected: true)
         initializer = initial.value
         s = initial.cursor
         s.declaration_initializer = state.declaration_initializer
@@ -7679,7 +7691,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   } else if s.kind == .Word and identifier(s.text) and scanner.assignment_follows(s) {
     let target = s.text
     let written = s
-    let right = expression(expect(written_name(name_token(s), .ReadName(target), s.start), "="), depth: depth + 1)
+    let right = expression(expect(written_name(name_token(s), .ReadName(target), s.start), "="), depth: depth + 1, expected: true)
     s = right.cursor
     statement = .Reassign(target, right.value)
     if s.text == "," {

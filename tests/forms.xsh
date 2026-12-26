@@ -2124,6 +2124,33 @@ let equals_operand_attr = parse_tsx("const x = <div a={1 +\n=======\n2} />;\n")
 assert equals_operand_attr.statements.is_empty() and equals_operand_attr.diagnostics.len() == 2
 assert equals_operand_attr.diagnostics[0].code == "TS1109" and equals_operand_attr.diagnostics[0].span == model.Span(start: 21, end: 21)
 assert equals_operand_attr.diagnostics[1].code == "TS1185" and equals_operand_attr.diagnostics[1].span == model.Span(start: 22, end: 29)
+## A conflict marker in a required operand position that ends the file reports TS1109 at the previous token's end before TS1185, as tsc reports the missing operand.
+let conflict_assign_marker = parse("x =\n<<<<<<< HEAD\n")
+assert conflict_assign_marker.statements.is_empty() and conflict_assign_marker.diagnostics.len() == 2
+assert conflict_assign_marker.diagnostics[0].code == "TS1109" and conflict_assign_marker.diagnostics[0].span.start == 3
+assert conflict_assign_marker.diagnostics[1].code == "TS1185" and conflict_assign_marker.diagnostics[1].span.start == 4
+let conflict_let_marker = parse("let x =\n<<<<<<< HEAD\n")
+assert conflict_let_marker.diagnostics.len() == 2
+assert conflict_let_marker.diagnostics[0].code == "TS1109" and conflict_let_marker.diagnostics[0].span.start == 7
+assert conflict_let_marker.diagnostics[1].code == "TS1185" and conflict_let_marker.diagnostics[1].span.start == 8
+let conflict_attr_eof = parse_tsx("const x = <div a={1 +\n<<<<<<< HEAD")
+assert conflict_attr_eof.diagnostics.len() == 3
+assert conflict_attr_eof.diagnostics[0].code == "TS1109" and conflict_attr_eof.diagnostics[0].span.start == 21
+assert conflict_attr_eof.diagnostics[1].code == "TS1185" and conflict_attr_eof.diagnostics[1].span.start == 22
+
+## A conflict marker line between an operator and its operand is skipped as trivia: the expression continues on the next line and the marker is a check.
+type MarkerCheck = {name: Str, source: Str, marker: Int, code: Str}
+for row in [
+  MarkerCheck(name: "forms.ts", source: "x =\n<<<<<<< HEAD\n2\n", marker: 4, code: "\"use strict\";\nx = 2;"),
+  MarkerCheck(name: "forms.ts", source: "const y = 1 +\n<<<<<<< HEAD\n+ 2;\n", marker: 14, code: "\"use strict\";\nconst y = 1 + +2;"),
+  MarkerCheck(name: "forms.tsx", source: "const x = <div>{1 +\n<<<<<<< HEAD\n+ 2}</div>;\n", marker: 20, code: "\"use strict\";\nconst x = <div>{1 + +2}</div>;"),
+  MarkerCheck(name: "forms.tsx", source: "const x = <div a={1 +\n<<<<<<< HEAD\n+ 2} />;\n", marker: 22, code: "\"use strict\";\nconst x = <div a={1 + +2}/>;"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: row.name, text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == "TS1185" and parsed.checks[0].span.start == row.marker, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
 
 ## A `}` where a JSX attribute value belongs reports TS1145 at the brace; inside a declaration, block or JSX children the tag is abandoned at the brace, while at the top level of an expression statement the attribute list continues past it.
 let brace_value_const = parse_tsx("const x = <a b=} c=\"d\" />;\n")
