@@ -546,17 +546,73 @@ var two_defaults: Map[Str] = {
 }
 assert program.compile(two_defaults, .Check).diagnostics.is_empty()
 
-# A library exporting an interface and a type alias: the interface export keeps its type-only binding while the type alias is reported as unsupported at its statement.
+# A library exporting an interface and modeled type aliases keeps their type-only bindings: a union alias, a function type alias with a type parameter default, a generic function type and an alias of a type parameter all check.
 var typed_library: Map[Str] = default_imports
-typed_library["m.ts"] = "export interface Item { value: string }\nexport type EventType = string | symbol;\nexport default 42;\n"
-let typed_result = program.compile(typed_library, .Check)
-assert typed_result.diagnostics.len() == 1
-assert typed_result.diagnostics[0].category == .Unsupported and typed_result.diagnostics[0].message == "Unsupported exported type alias"
-assert typed_result.diagnostics[0].file == model.FileId(1)
-assert typed_result.diagnostics[0].span == model.Span(start: 40, end: 80)
+typed_library["m.ts"] = "export interface Item { value: string }\nexport type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport type Generic = <T>(x: T) => T;\nexport type Identity<T> = T;\nexport type Defaulted<T extends string = 'a'> = (x: T) => void;\nexport default 42;\n"
+typed_library["main.ts"] = "import value from './m';\nimport { Item, Handler } from './m';\nconst total: number = value;\n"
+assert program.compile(typed_library, .Check).diagnostics.is_empty()
+
+# An exported type alias the checker cannot model reports the construct at the alias statement.
+type AliasProblem = {source: Str, code: Str, span: model.Span}
+for row in [
+  AliasProblem(source: "export type Handler<T = unknown> = (event: keyof T) => void;\nexport default 42;\n", code: "Unsupported exported type alias: keyed access", span: model.Span(start: 0, end: 60)),
+  AliasProblem(source: "export type W<T extends Record<string, unknown>> = (x: T[keyof T]) => void;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Record'", span: model.Span(start: 0, end: 75)),
+  AliasProblem(source: "export type K<T> = keyof T;\nexport default 42;\n", code: "Unsupported exported type alias: keyed access", span: model.Span(start: 0, end: 27)),
+  AliasProblem(source: "export type O = { a: number };\nexport default 42;\n", code: "Unsupported exported type alias: object type", span: model.Span(start: 0, end: 30)),
+] {
+  var alias_library: Map[Str] = default_imports
+  alias_library["m.ts"] = row.source
+  let alias_result = program.compile(alias_library, .Check)
+  assert alias_result.diagnostics.len() == 1, row.source
+  assert alias_result.diagnostics[0].category == .Unsupported and alias_result.diagnostics[0].message == row.code, row.source
+  assert alias_result.diagnostics[0].file == model.FileId(1) and alias_result.diagnostics[0].span == row.span, row.source
+}
 typed_library["m.ts"] = "export interface Item { value: string }\nexport default 42;\n"
 typed_library["main.ts"] = "import value from './m';\nimport { Item } from './m';\nconst total: number = value;\n"
 assert program.compile(typed_library, .Check).diagnostics.is_empty()
+
+# Union type aliases of primitives, symbol and literals check like inline unions: each arm is accepted, a value outside the alias reports TS2322 at the declared name, and an alias of an alias shares its type.
+const union_tsconfig = """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}"""
+pure checked_project(source: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+assert checked_project("type M = 'foo' | 'bar';\nconst m: M = 'foo';\n").is_empty()
+assert checked_project("type M = 'foo' | 'bar';\nconst m: M = 'bar';\n").is_empty()
+let literal_error = checked_project("type M = 'foo' | 'bar';\nconst m: M = 'baz';\n")
+assert literal_error.len() == 1 and literal_error[0].code == "TS2322" and literal_error[0].span == model.Span(start: 30, end: 31)
+assert literal_error[0].message == "Type '\"baz\"' is not assignable to type 'M'."
+assert checked_project("type M = string | symbol;\nconst m: M = 'foo';\n").is_empty()
+let symbol_error = checked_project("type M = string | symbol;\nconst m: M = 1;\n")
+assert symbol_error.len() == 1 and symbol_error[0].code == "TS2322" and symbol_error[0].span == model.Span(start: 32, end: 33)
+assert symbol_error[0].message == "Type 'number' is not assignable to type 'M'."
+let declared_union = checked_project("declare const v: string | symbol;\nconst m: number = v;\n")
+assert declared_union.len() == 1 and declared_union[0].code == "TS2322" and declared_union[0].span == model.Span(start: 40, end: 41)
+assert declared_union[0].message == "Type 'string | symbol' is not assignable to type 'number'.\n  Type 'string' is not assignable to type 'number'."
+assert checked_project("type M = string | number;\ntype N = M;\nconst m: N = 1;\n").is_empty()
+let number_literal = checked_project("type N = 1 | 2;\nconst k: N = 3;\n")
+assert number_literal.len() == 1 and number_literal[0].code == "TS2322" and number_literal[0].span == model.Span(start: 22, end: 23)
+assert number_literal[0].message == "Type '3' is not assignable to type 'N'."
+assert checked_project("type N = 1 | 2;\nconst k: N = 2;\n").is_empty()
+let union_field = checked_project("type M = string | number;\ninterface I { item: M; }\ndeclare const i: I;\nconst n: string = i.item;\n")
+assert union_field.len() == 1 and union_field[0].code == "TS2322"
+assert union_field[0].message == "Type 'M' is not assignable to type 'string'.\n  Type 'number' is not assignable to type 'string'."
+assert checked_project("type M = string | number;\ninterface I { item: M; }\ndeclare const i: I;\nconst n: M = i.item;\n").is_empty()
+
+# Inline literal unions in variable annotations accept each arm and reject a value outside them with tsc's message and position.
+let inline_literal = checked_project("const m: 'a' | 'b' = 'a';\n")
+assert inline_literal.is_empty()
+let inline_literal_error = checked_project("const m: 'a' | 'b' = 'c';\n")
+assert inline_literal_error.len() == 1 and inline_literal_error[0].code == "TS2322" and inline_literal_error[0].span == model.Span(start: 6, end: 7)
+assert inline_literal_error[0].message == "Type '\"c\"' is not assignable to type '\"a\" | \"b\"'."
+assert checked_project("const m: string | 'b' = 'c';\n").is_empty()
+let inline_number_error = checked_project("const n: 1 | 2 = 3;\n")
+assert inline_number_error.len() == 1 and inline_number_error[0].code == "TS2322"
+assert inline_number_error[0].message == "Type '3' is not assignable to type '1 | 2'."
+assert checked_project("const n: 1 | 2 = 2;\n").is_empty()
+let declared_literal = checked_project("declare const v: 'a' | 'b';\nconst m: 'a' = v;\n")
+assert declared_literal.len() == 1 and declared_literal[0].code == "TS2322" and declared_literal[0].span == model.Span(start: 34, end: 35)
+assert declared_literal[0].message == "Type '\"a\" | \"b\"' is not assignable to type '\"a\"'.\n  Type '\"b\"' is not assignable to type '\"a\"'."
+assert checked_project("declare const v: 'a' | 'b';\nconst m: 'a' | 'b' = v;\n").is_empty()
 
 # The qualification check project shape places main.ts at the root and the package module under src/: a parent-relative specifier from main.ts names the project root, so `..` is the root directory import and `../src/index` names the module.
 let check_shape = fs.tempdir_in(p".work/tmp")?
@@ -570,11 +626,13 @@ assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
 check_shape.write(p"main.ts", "import value from '../src/index';\nconst total: number = value;\n")
 assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
 check_shape.write(p"src/index.ts", "export interface Item { value: string }\nexport type EventType = string | symbol;\nexport default 42;\n")
+assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
+check_shape.write(p"src/index.ts", "export default 42;\nexport type EventType = string | symbol;\nexport function f() {}\n")
 let blocked_shape = program.directory(check_shape_path, .Check)?
 assert blocked_shape.diagnostics.len() == 1
-assert blocked_shape.diagnostics[0].category == .Unsupported and blocked_shape.diagnostics[0].message == "Unsupported exported type alias"
+assert blocked_shape.diagnostics[0].category == .Unsupported and blocked_shape.diagnostics[0].message == "Unsupported exported function"
 assert blocked_shape.diagnostics[0].file == model.FileId(1)
-assert blocked_shape.diagnostics[0].span == model.Span(start: 40, end: 80)
+assert blocked_shape.diagnostics[0].span == model.Span(start: 60, end: 82)
 check_shape.close()
 
 print "project passed"

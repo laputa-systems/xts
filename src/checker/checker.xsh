@@ -56,6 +56,138 @@ pure primitive_union(target: model.SignatureType, ids: Map[Int]) -> List[Int] {
   []
 }
 
+type LiteralSlot = {node: Int, nodes: List[relations.Node], labels: List[Str]}
+
+pure literal_label(value: Str) -> Str {
+  return value unless value.byte_len() >= 2
+  let quote = value.byte_slice(0, 1)
+  return value unless quote == "'" or quote == "\""
+  "\"" + value.byte_slice(1, value.byte_len() - 2) + "\""
+}
+
+pure literal_display(literal: model.LiteralType) -> Str {
+  if let .StringLiteral(raw) = literal { return literal_label(raw) }
+  if let .NumberLiteral(text) = literal { return text }
+  if let .BooleanLiteral(flag) = literal { return if flag { "true" } else { "false" } }
+  "null"
+}
+
+pure literal_slot(nodes0: List[relations.Node], labels0: List[Str], literal: model.LiteralType) -> LiteralSlot {
+  return LiteralSlot(node: 4, nodes: nodes0, labels: labels0) when literal == .NullLiteral
+  var kind = 0
+  if literal is .StringLiteral(_) { kind = 1 }
+  if literal is .BooleanLiteral(_) { kind = 2 }
+  let label = literal_display(literal)
+  for i in range(nodes0.len()) {
+    if let .Literal(k, v) = nodes0[i] {
+      return LiteralSlot(node: i, nodes: nodes0, labels: labels0) when k == kind and v == label
+    }
+  }
+  var nodes = nodes0
+  var labels = labels0
+  nodes += [.Literal(kind, label)]
+  labels += [label]
+  LiteralSlot(node: nodes.len() - 1, nodes:, labels:)
+}
+
+pure target_literal(name: Str) -> model.LiteralType? {
+  if name.byte_len() >= 2 {
+    let first = name.byte_slice(0, 1)
+    let last = name.byte_slice(name.byte_len() - 1, 1)
+    return .StringLiteral(name) when (first == "'" or first == "\"") and last == first
+  }
+  return .BooleanLiteral(name == "true") when name in ["true", "false"]
+  var digits = name
+  if digits.starts_with("-") { digits = digits.byte_slice(1, digits.byte_len() - 1) }
+  return null when digits == ""
+  for i in range(digits.byte_len()) {
+    let b = digits.byte_at(i) ?? -1
+    return null unless b >= 48 and b <= 57
+  }
+  .NumberLiteral(name)
+}
+
+type TargetParts = {parts: List[Int], nodes: List[relations.Node], labels: List[Str]}
+
+pure target_parts(targets: List[model.TypeRef], ids: Map[Int], nodes0: List[relations.Node], labels0: List[Str]) -> TargetParts {
+  var nodes = nodes0
+  var labels = labels0
+  var parts = []
+  for ref in targets {
+    if let Ok(index) = ids.get(type_name(ref)) {
+      if index not in parts { parts += [index] }
+      continue
+    }
+    return TargetParts(parts: [], nodes:, labels:) when ref.argument != ""
+    guard let literal = target_literal(ref.name) else { return TargetParts(parts: [], nodes:, labels:) }
+    let slot = literal_slot(nodes, labels, literal)
+    nodes = slot.nodes
+    labels = slot.labels
+    if slot.node not in parts { parts += [slot.node] }
+  }
+  TargetParts(parts: ordered_members(parts), nodes:, labels:)
+}
+
+pure find_literal(nodes: List[relations.Node], kind: Int, label: Str) -> Int? {
+  for i in range(nodes.len()) {
+    if let .Literal(k, v) = nodes[i] {
+      return i when k == kind and v == label
+    }
+  }
+  null
+}
+
+pure literal_target(nodes: List[relations.Node], index: Int, kind: Int, depth: Int) -> Bool {
+  return false when depth > 8 or index < 0 or index >= nodes.len()
+  if let .Literal(k, _) = nodes[index] { return k == kind }
+  if let .Union(parts) = nodes[index] {
+    for part in parts { return true when literal_target(nodes, part, kind, depth + 1) }
+    return false
+  }
+  if let .Optional(inner) = nodes[index] { return literal_target(nodes, inner, kind, depth + 1) }
+  false
+}
+
+type AliasSlot = {node: Int, nodes: List[relations.Node], labels: List[Str]}
+
+pure ordered_members(members: List[Int]) -> List[Int] {
+  [@[i for i in [1, 0, 2] if i in members], @[i for i in members if i > 4], @[i for i in [4, 3] if i in members]]
+}
+
+pure alias_slot(target: model.SignatureType, ids: Map[Int], nodes0: List[relations.Node], labels0: List[Str], name: Str, depth: Int) -> AliasSlot {
+  let missing = AliasSlot(node: -1, nodes: nodes0, labels: labels0)
+  return missing when depth > 8
+  if let .ParenthesizedType(inner) = target { return alias_slot(inner, ids, nodes0, labels0, name, depth + 1) }
+  if let .NamedType(path, arguments) = target {
+    return missing unless path.len() == 1 and arguments.is_empty()
+    if let Ok(id) = ids.get(path[0]) { return AliasSlot(node: id, nodes: nodes0, labels: labels0) }
+    return missing
+  }
+  if let .LiteralTypeNode(literal) = target {
+    let slot = literal_slot(nodes0, labels0, literal)
+    return AliasSlot(...slot)
+  }
+  if let .UnionType(parts) = target {
+    var nodes = nodes0
+    var labels = labels0
+    var members = []
+    for part in parts {
+      let slot = alias_slot(part, ids, nodes, labels, name, depth + 1)
+      return missing when slot.node < 0
+      nodes = slot.nodes
+      labels = slot.labels
+      if slot.node not in members { members += [slot.node] }
+    }
+    return missing when members.is_empty()
+    return AliasSlot(node: members[0], nodes:, labels:) when members.len() == 1
+    let index = nodes.len()
+    nodes += [.Union(ordered_members(members))]
+    labels += [name]
+    return AliasSlot(node: index, nodes:, labels:)
+  }
+  missing
+}
+
 pure mismatch(source: Str, target: Str) -> Str {
   f"Type '{source}' is not assignable to type '{target}'."
 }
@@ -188,9 +320,9 @@ export pure recheck(entry: model.Parsed, libraries: Map[model.Parsed], ambient: 
 
 pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.Statement]?) -> Result[edits.Arena, Checked] {
   let file = entry.source.id
-  var nodes: List[relations.Node] = [.Number, .Text, .Boolean, .Undefined, .NullValue]
-  var labels = ["number", "string", "boolean", "undefined", "null"]
-  var ids: Map[Int] = {number: 0, string: 1, boolean: 2, undefined: 3, null: 4}
+  var nodes: List[relations.Node] = [.Number, .Text, .Boolean, .Undefined, .NullValue, .Symbol]
+  var labels = ["number", "string", "boolean", "undefined", "null", "symbol"]
+  var ids: Map[Int] = {number: 0, string: 1, boolean: 2, undefined: 3, null: 4, symbol: 5}
   var field_names: Map[List[Str]] = {}
   var instances: Map[edits.Instantiation] = {}
   var annotations = []
@@ -225,6 +357,13 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
         ids[stmt.name] = nodes.len()
         labels += [stmt.name]
         nodes += [.Object({})]
+      } else if let .TypeAlias(alias) = stmt.kind {
+        let slot = alias_slot(alias.target, ids, nodes, labels, stmt.name, 0)
+        if slot.node >= 0 and stmt.name not in ids {
+          nodes = slot.nodes
+          labels = slot.labels
+          ids[stmt.name] = slot.node
+        }
       }
     }
   }
@@ -321,10 +460,22 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
           labels += ["{}"]
           field_names["{}"] = []
         }
+        if call.argument == .QuotedArgument {
+          let slot = literal_slot(nodes, labels, .StringLiteral(stmt.value))
+          nodes = slot.nodes
+          labels = slot.labels
+        } else if call.argument == .NumericArgument {
+          let slot = literal_slot(nodes, labels, .NumberLiteral(stmt.value))
+          nodes = slot.nodes
+          labels = slot.labels
+        }
       }
       var target = -1
       if ! targets.is_empty() {
-        let parts = union_parts(targets, ids)
+        let resolved = target_parts(targets, ids, nodes, labels)
+        nodes = resolved.nodes
+        labels = resolved.labels
+        let parts = resolved.parts
         if ! parts.is_empty() { target = parts[0] }
         if parts.len() > 1 {
           target = nodes.len()
@@ -352,7 +503,67 @@ pure output_parameter(kind: model.Kind) -> Str? {
   null
 }
 
-enum ExportBinding { IdentityFunction, PrimitiveValue(Int), InterfaceType }
+enum ExportBinding { IdentityFunction, PrimitiveValue(Int), TypeOnly }
+
+pure generic_parameter_problem(parameters: List[model.TypeParameter], modeled: Map[Bool], scope: List[Str], depth: Int) -> Str? {
+  for parameter in parameters {
+    if let constraint = parameter.constraint {
+      if let reason = alias_target_problem(constraint, modeled, scope, depth + 1) { return reason }
+    }
+    if let fallback = parameter.fallback {
+      if let reason = alias_target_problem(fallback, modeled, scope, depth + 1) { return reason }
+    }
+  }
+  null
+}
+
+pure alias_target_problem(target: model.SignatureType, modeled: Map[Bool], scope: List[Str], depth: Int) -> Str? {
+  return "recursive type alias" when depth > 8
+  if let .ParenthesizedType(inner) = target { return alias_target_problem(inner, modeled, scope, depth + 1) }
+  return null when target is .LiteralTypeNode(_) or target is .UniqueSymbol
+  if let .NamedType(path, arguments) = target {
+    return "qualified type name" when path.len() != 1
+    return f"generic type reference '{path[0]}'" unless arguments.is_empty()
+    let name = path[0]
+    return null when name in ["number", "string", "boolean", "symbol", "undefined", "null", "void", "never", "any", "unknown", "object", "bigint"]
+    return null when name in scope
+    if let Ok(_) = modeled.get(name) { return null }
+    return f"named type reference '{name}'"
+  }
+  if let .UnionType(parts) = target {
+    for part in parts {
+      if let reason = alias_target_problem(part, modeled, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  if let .FunctionType(parameters, arguments, result) = target {
+    var inner = scope
+    for parameter in parameters { inner += [parameter.name] }
+    if let reason = generic_parameter_problem(parameters, modeled, inner, depth) { return reason }
+    for argument in arguments {
+      if let reason = alias_target_problem(argument.target, modeled, inner, depth + 1) { return reason }
+    }
+    return alias_target_problem(result, modeled, inner, depth + 1)
+  }
+  return "intersection type" when target is .IntersectionType(_)
+  return "keyed access" when target is .KeyOf(_)
+  return "indexed access" when target is .IndexedAccess(_, _)
+  return "conditional type" when target is .ConditionalType(_, _, _, _)
+  return "object type" when target is .ObjectType(_)
+  return "tuple type" when target is .TupleType(_)
+  return "mapped type" when target is .MappedType(_)
+  return "array type" when target is .ArrayType(_)
+  return "constructor type" when target is .ConstructorType(_, _, _, _)
+  return "type query" when target is .TypeQuery(_, _)
+  return "template literal type" when target is .TemplateType(_, _)
+  "type expression"
+}
+
+pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool]) -> Str? {
+  let scope = [parameter.name for parameter in alias.type_parameters]
+  if let reason = generic_parameter_problem(alias.type_parameters, modeled, scope, 0) { return reason }
+  alias_target_problem(alias.target, modeled, scope, 0)
+}
 
 type PrimitiveExport = {site: model.Span, target: Int, error: model.Diagnostic?}
 
@@ -516,6 +727,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   var exports: Map[Map[ExportBinding]] = {}
   for {key, value: library} in libraries {
     var names: Map[ExportBinding] = {}
+    var modeled: Map[Bool] = {}
     let errors = collect {
       for stmt in library.statements {
         return unsupported(library.source.id, stmt.span, "Duplicate export") when stmt.name in names
@@ -532,10 +744,18 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
             }
             fields += [field.name]
           }
-          names[stmt.name] = .InterfaceType
+          names[stmt.name] = .TypeOnly
           continue
         }
-        if stmt.kind is .TypeAlias(_) { return unsupported(library.source.id, stmt.span, "Unsupported exported type alias") }
+        if let .TypeAlias(alias) = stmt.kind {
+          return unsupported(library.source.id, stmt.span, "Expected exported type alias") unless alias.exported
+          if let reason = alias_problem(alias, modeled) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported exported type alias: {reason}")
+          }
+          names[stmt.name] = .TypeOnly
+          modeled[stmt.name] = true
+          continue
+        }
         if let .ExportDefault(value) = stmt.kind {
           guard let index = default_primitive(value) else {
             return unsupported(library.source.id, stmt.span, "Unsupported default export")
@@ -547,7 +767,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
           return unsupported(library.source.id, stmt.span, if implementation.default_export { "Unsupported default export" } else { "Unsupported exported function" })
         }
         if stmt.kind is .DefaultFunction(_) { return unsupported(library.source.id, stmt.span, "Unsupported default export") }
-        if stmt.kind is .ExportFunction(_, _) { return unsupported(library.source.id, stmt.span, "Unsupported exported function") }
+        if stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) { return unsupported(library.source.id, stmt.span, "Unsupported exported function") }
         if stmt.kind is .TemplateInterface(_) or stmt.kind is .GenericInterface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientInterface(_) {
           return unsupported(library.source.id, stmt.span, "Unsupported exported generic type")
         }
@@ -615,7 +835,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
       if stmt.kind is .Import(_) and stmt.value != "" { exported = stmt.value }
       let members = exports.get(stmt.specifier) ?? {}
       if let Ok(binding) = members.get(exported) {
-        if binding == .InterfaceType {
+        if binding == .TypeOnly {
           type_candidates += [stmt.name]
           known_types = known_types.add(stmt.name)
         } else {
@@ -671,7 +891,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         }
         continue
       }
-      let type_only = members[exported] == .InterfaceType
+      let type_only = members[exported] == .TypeOnly
       let local_flag = bound.local_flags.get(f"{local_at.start}") ?? 0
       let conflict = if type_only { local_flag.bit_and(788968) != 0 } else { local_flag.bit_and(111551) != 0 }
       if conflict {
@@ -731,6 +951,13 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
           }
         } else if call.argument == .QuotedArgument {
           argument = 1
+          if literal_target(nodes, target, 1, 0) {
+            if let found = find_literal(nodes, 1, literal_label(stmt.value)) { argument = found }
+          }
+        } else if call.argument == .NumericArgument {
+          if literal_target(nodes, target, 0, 0) {
+            if let found = find_literal(nodes, 0, stmt.value) { argument = found }
+          }
         } else if call.argument == .EmptyObject {
           argument = ids["{}"]
         }
@@ -793,7 +1020,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         diagnostics += [missing_name(file, at, name, value_candidates)]
       }
     } else if let .TypeAlias(alias) = stmt.kind {
-      continue when simple_type_alias(alias)
+      continue when simple_type_alias(alias) or alias_slot(alias.target, ids, nodes, labels, stmt.name, 0).node >= 0
       return unsupported(file, span, "Unsupported statement in entry module")
     } else if let .LocalExport = stmt.kind {
       let local_name = if stmt.value != "" { stmt.value } else { stmt.name }
