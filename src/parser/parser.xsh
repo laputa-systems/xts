@@ -3683,7 +3683,7 @@ pure missing_expression(state: scanner.Cursor, minimum: Int) -> Bool {
   }
 }
 
-type JsxIdent = {start: Int, end: Int, text: Str}
+type JsxIdent = {start: Int, end: Int, text: Str, escaped: Bool = false}
 
 type JsxName = {start: Int, cursor: scanner.Cursor, at: Int, name: Str, namespaced: Bool, ok: Bool}
 
@@ -3751,15 +3751,40 @@ pure jsx_skip_space(text: Str, from: Int) -> Int {
   at
 }
 
+pure jsx_unicode_escape_end(text: Str, at: Int) -> Int {
+  return -1 unless (text.byte_at(at) ?? -1) == 92 and (text.byte_at(at + 1) ?? -1) == 117
+  let limit = text.byte_len()
+  if (text.byte_at(at + 2) ?? -1) == 123 {
+    var cursor = at + 3
+    while cursor < limit and (text.byte_at(cursor) ?? -1) != 125 { cursor += 1 }
+    return if cursor < limit and cursor > at + 3 { cursor + 1 } else { -1 }
+  }
+  for step in range(4) {
+    let byte = text.byte_at(at + 2 + step) ?? -1
+    let digit = (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 70) or (byte >= 97 and byte <= 102)
+    return -1 unless digit
+  }
+  at + 6
+}
+
 pure jsx_ident_at(text: Str, token: scanner.Cursor) -> JsxIdent? {
-  return null unless token.diagnostics.is_empty() and token.kind == .Word and text.byte_slice(token.start, token.end - token.start) == token.text
+  return null unless token.diagnostics.is_empty() and token.kind == .Word
+  let slice = text.byte_slice(token.start, token.end - token.start)
+  var escaped = slice != token.text
   var end = token.end
   while end < text.byte_len() {
     let c = scanner.scalar(text, end)
+    if c == "\\" {
+      let after = jsx_unicode_escape_end(text, end)
+      break when after < 0
+      escaped = true
+      end = after
+      continue
+    }
     if c == "-" or scanner.identifier_part(c, false) { end += c.byte_len(); continue }
     break
   }
-  JsxIdent(start: token.start, end:, text: text.byte_slice(token.start, end - token.start))
+  JsxIdent(start: token.start, end:, text: text.byte_slice(token.start, end - token.start), escaped:)
 }
 
 pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
@@ -3771,6 +3796,9 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
     }
     return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
   }
+  if first.escaped {
+    return JsxName(start: token.start, cursor: jsx_add(state, first.start, first.end, "TS17021", "Unicode escape sequence cannot appear here."), at: from, name: "", namespaced: false, ok: false)
+  }
   let colon = scanner.scan(jsx_at(token, first.end))
   if colon.diagnostics.is_empty() and colon.kind == .Punctuation and colon.text == ":" {
     let second_token = scanner.scan(jsx_at(colon, colon.end))
@@ -3779,6 +3807,9 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
         return JsxName(start: token.start, cursor: jsx_add(state, second_token.start, second_token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: true, ok: false)
       }
       return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: true, ok: false)
+    }
+    if second.escaped {
+      return JsxName(start: token.start, cursor: jsx_add(state, second.start, second.end, "TS17021", "Unicode escape sequence cannot appear here."), at: from, name: "", namespaced: true, ok: false)
     }
     return JsxName(start: token.start, cursor: second_token, at: second.end, name: first.text + ":" + second.text, namespaced: true, ok: true)
   }
@@ -3802,6 +3833,9 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
           return JsxName(start: token.start, cursor: jsx_add(state, part_token.start, part_token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
         }
         return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
+      }
+      if part.escaped {
+        return JsxName(start: token.start, cursor: jsx_add(state, part.start, part.end, "TS17021", "Unicode escape sequence cannot appear here."), at: from, name: "", namespaced: false, ok: false)
       }
       cursor = part_token
       name += "." + part.text
@@ -7239,8 +7273,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           }
         }
         var initial: model.ValueExpression? = null
-        if ambient and s.text == "=" and "readonly" in seen and !typed { s = reject(s, false) }
-        if (erased or ambient) and s.text == "=" {
+        if (erased or ambient) and s.text == "=" and !(ambient and "readonly" in seen and !typed) {
           let value = scanner.scan(s)
           s = postpone(s, value.start, value.end, "TS1039", "Initializers are not allowed in ambient contexts.")
         }
@@ -8935,10 +8968,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           s = reject(s, false)
         }
       } else if exporting and s.text == "=" and ambient_source(source.name) {
-        s = expect(s, "=")
-        name = s.text
+        let assigned = expression(expect(s, "="), depth: 0)
+        name = constants.dotted(assigned.value)
         kind = .ExportEquals
-        s = name_token(s)
+        s = assigned.cursor
       } else if s.text == "import" and ambient_source(source.name) and is_import_alias(s) {
         s = expect(s, "import")
         name = s.text

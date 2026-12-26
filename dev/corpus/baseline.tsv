@@ -105,7 +105,9 @@ pass	declaration	compiler/allowSyntheticDefaultImports8.ts#b.d.ts
 pass	declaration	compiler/allowSyntheticDefaultImports9.ts#b.d.ts
 pass	declaration	compiler/allowSyntheticDefaultImports9_promoted.ts#b.d.ts
 pass	declaration	compiler/ambientClassDeclaredBeforeBase.ts#a.d.ts
+pass	declaration	compiler/ambientConstInitializerNonEnumReference.ts#a.d.ts
 pass	declaration	compiler/ambientExportDefaultErrors.ts#foo.d.ts
+pass	declaration	compiler/ambientExportDefaultErrors.ts#foo2.d.ts
 pass	declaration	compiler/ambientExportDefaultErrors.ts#indirection.d.ts
 pass	declaration	compiler/ambientExportDefaultErrors.ts#indirection2.d.ts
 pass	declaration	compiler/ambientModuleImportingItselfNotResolved.ts#declarations.d.ts
@@ -16692,6 +16694,7 @@ pass	jsx	conformance/jsx/tsxUnionElementType5.tsx#file.tsx
 pass	jsx	conformance/jsx/tsxUnionElementType6.tsx#file.tsx
 pass	jsx	conformance/jsx/tsxUnionTypeComponent1.tsx#file.tsx
 pass	jsx	conformance/jsx/tsxUnionTypeComponent2.tsx#file.tsx
+pass	jsx	conformance/jsx/unicodeEscapesInJsxtags.tsx#file.tsx
 pass	jsx	conformance/moduleResolution/allowImportingTsExtensions.ts#tsx.tsx
 pass	jsx	conformance/moduleResolution/bundler/bundlerImportTsExtensions.ts#project/c.tsx
 pass	jsx	conformance/node/nodeModulesCJSResolvingToESM1_emptyPackageJson.ts#tsxExtension.tsx
@@ -17353,8 +17356,6 @@ reference-failure	emit	compiler/requireOfJsonFileWithErrors.ts#file1.ts
 reference-failure	emit	compiler/requireOfJsonFileWithoutResolveJsonModule.ts#file1.ts
 rejected	emit	compiler/es6ExportEqualsInterop.ts#main.ts
 rejected	emit	compiler/withStatementCommonJsEmit.ts#withStatementCommonJsEmit.cts
-unsupported	declaration	compiler/ambientConstInitializerNonEnumReference.ts#a.d.ts
-unsupported	declaration	compiler/ambientExportDefaultErrors.ts#foo2.d.ts
 unsupported	declaration	compiler/deduplicatePackages.ts#node_modules/b/node_modules/x/index.d.ts
 unsupported	declaration	compiler/duplicatePackage.ts#node_modules/b/node_modules/x/index.d.ts
 unsupported	declaration	compiler/duplicatePackage_withErrors.ts#node_modules/b/node_modules/x/index.d.ts
@@ -17520,7 +17521,6 @@ unsupported	jsx	compiler/parseUnaryExpressionNoTypeAssertionInJsx4.ts#index.tsx
 unsupported	jsx	conformance/jsx/jsxAndTypeAssertion.tsx#jsxAndTypeAssertion.tsx
 unsupported	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#28.tsx
 unsupported	jsx	conformance/jsx/jsxUnclosedParserRecovery.ts#jsxParserRecovery.tsx
-unsupported	jsx	conformance/jsx/unicodeEscapesInJsxtags.tsx#file.tsx
 unsupported	syntax	compiler/TransportStream.ts#TransportStream.ts
 unsupported	syntax	compiler/arrowFunctionsMissingTokens.ts#arrowFunctionsMissingTokens.ts
 unsupported	syntax	compiler/bigintPropertyName.ts#g.ts
