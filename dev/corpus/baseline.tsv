@@ -8705,6 +8705,12 @@ pass	emit	compiler/unicodeEscapesInNames01.ts#IdentifierNameWithEscape3.ts
 pass	emit	compiler/unicodeEscapesInNames01.ts#IdentifierNameWithExtendedEscape1.ts
 pass	emit	compiler/unicodeEscapesInNames01.ts#IdentifierNameWithExtendedEscape2.ts
 pass	emit	compiler/unicodeEscapesInNames01.ts#IdentifierNameWithExtendedEscape3.ts
+pass	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEscape1.ts
+pass	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEscape2.ts
+pass	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEscape3.ts
+pass	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape1.ts
+pass	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape2.ts
+pass	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape3.ts
 pass	emit	compiler/unicodeEscapesInNames01.ts#identifierVariableWithEscape1.ts
 pass	emit	compiler/unicodeEscapesInNames01.ts#identifierVariableWithEscape2.ts
 pass	emit	compiler/unicodeEscapesInNames01.ts#identifierVariableWithEscape3.ts
@@ -17498,12 +17504,6 @@ unsupported	emit	compiler/nodeNextPackageSelfNameExportsEqualsDeclarationDir.ts#
 unsupported	emit	compiler/regexInvalidUtf8WithUnicodeFlag.ts#regexInvalidUtf8WithUnicodeFlag.ts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#index.cts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#specifier.cts
-unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEscape1.ts
-unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEscape2.ts
-unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEscape3.ts
-unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape1.ts
-unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape2.ts
-unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape3.ts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/typeOnly/typeOnlyESMImportFromCJS.ts#common.cts
