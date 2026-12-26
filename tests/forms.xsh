@@ -2008,6 +2008,31 @@ for source in [
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
 }
 
+## A member decorator whose declared return type is a non-void named type defers TS1270 at the decorator expression.
+for row in [
+  DecoratorCheck(source: "declare function dec(target: any, propertyKey: string, descriptor: PropertyDescriptor): PropertyDescriptor;\nclass C {\n  @dec get accessor() { return 1; }\n}\n", code: "TS1270", start: 121),
+  DecoratorCheck(source: "declare function dec<T>(target: any, propertyKey: string, descriptor: TypedPropertyDescriptor<T>): TypedPropertyDescriptor<T>;\nclass C {\n  @dec method() {}\n}\n", code: "TS1270", start: 140),
+  DecoratorCheck(source: "declare const decorator: MethodDecorator;\nclass C {\n  @decorator method() {}\n}\n", code: "TS1270", start: 55),
+  DecoratorCheck(source: "declare function dec(): <T>(target: any, propertyKey: string, descriptor: TypedPropertyDescriptor<T>) => TypedPropertyDescriptor<T>;\nclass C {\n  @dec() [\"method\"]() {}\n}\n", code: "TS1270", start: 146),
+  DecoratorCheck(source: "function annotation1(): MethodDecorator { return (target: any): void => {}; }\nclass C {\n  @annotation1() foo() {}\n}\n", code: "TS1270", start: 91),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
+}
+for source in [
+  "declare function deco(...args: [any, any, any]): any;\nclass G {\n  @deco greet() {}\n}\n",
+  "declare function dec(target: any, propertyKey: string): void;\nclass C {\n  @dec method() {}\n}\n",
+  "declare var dec: (target: any, key: PropertyKey, desc: PropertyDescriptor) => void;\nclass C {\n  @dec accessor a: any;\n}\n",
+  "declare const d: ClassDecorator;\nclass C {\n  @d method() {}\n}\n",
+  "declare const d: PropertyDecorator;\nclass C {\n  @d method() {}\n}\n",
+  "declare function dec<T>(target: any, propertyKey: string, descriptor: TypedPropertyDescriptor<T>): TypedPropertyDescriptor<T>;\nclass C {\n  method() {}\n}\n",
+  "declare const d: any;\nclass C {\n  @d method() {}\n}\n",
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
 ## A bare reference to a zero-parameter function defers TS1329 at the '@'; calls and other arities stay quiet.
 for row in [
   Form(source: "declare function dec(): any;\nclass C {\n  @dec prop;\n}\n", code: "@"),

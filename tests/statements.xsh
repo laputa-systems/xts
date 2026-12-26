@@ -359,4 +359,30 @@ for source in [
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
 }
 
+## Awaiting a value whose class `then` receiver parameter requires `never` while the value has another type argument defers TS1320 at the await keyword.
+pure restricted_promise() -> Str {
+  "class EPromise<E, A> {\n  then<B = A, B1 = never>(this: EPromise<never, A>, onfulfilled?: any, onrejected?: any): any { return null as any; }\n}\n"
+}
+for source in [
+  restricted_promise() + "const value: EPromise<number, string> = null as any;\nasync function f() { await value; }\n",
+  restricted_promise() + "declare const value: EPromise<boolean, string>;\nasync function f() { await value; }\n",
+  restricted_promise() + "declare const value: EPromise<number, string>;\nasync function f() { await (value); }\n",
+] {
+  let parsed = checked_statements(source)
+  let at = source.find("await") ?? -1
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, source
+  assert parsed.checks[0].code == "TS1320" and parsed.checks[0].span.start == at, source
+}
+
+for source in [
+  restricted_promise() + "const value: EPromise<never, string> = null as any;\nasync function f() { await value; }\n",
+  restricted_promise() + "declare const value: EPromise<any, string>;\nasync function f() { await value; }\n",
+  "class Plain<E, A> {\n  then(onfulfilled?: any, onrejected?: any): any { return null as any; }\n}\nconst value: Plain<number, string> = null as any;\nasync function f() { await value; }\n",
+  "declare const value: Promise<number>;\nasync function f() { await value; }\n",
+  restricted_promise() + "declare const value: EPromise<number, string>;\n",
+] {
+  let parsed = checked_statements(source)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
 print "expression statements pass"
