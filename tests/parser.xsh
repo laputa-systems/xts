@@ -1579,6 +1579,22 @@ assert decorated_modifier.diagnostics[0].code == "TS1436" and decorated_modifier
 assert decorated_modifier.diagnostics[0].span == model.Span(start: 41, end: 45)
 let decorated_property = parse("declare const dec: any;\nclass C { prop @dec }\nexport {};\n")
 assert decorated_property.diagnostics[0].code == "TS1436" and decorated_property.diagnostics[0].span == model.Span(start: 39, end: 40)
+let update_delete = parse("++ delete x;\nexport {};\n")
+assert update_delete.statements.is_empty() and update_delete.diagnostics.len() == 1
+assert update_delete.diagnostics[0].code == "TS1109" and update_delete.diagnostics[0].message == "Expression expected."
+assert update_delete.diagnostics[0].span == model.Span(start: 3, end: 9)
+let update_await = parse("async function f() { ++ await 42; }\nexport {};\n")
+assert update_await.statements.is_empty() and update_await.diagnostics.len() == 1
+assert update_await.diagnostics[0].code == "TS1109" and update_await.diagnostics[0].span == model.Span(start: 24, end: 29)
+let update_doubled = parse("var x = 1;\n++\n++\nx;\nexport {};\n")
+assert update_doubled.statements.is_empty() and update_doubled.diagnostics.len() == 1
+assert update_doubled.diagnostics[0].code == "TS1109" and update_doubled.diagnostics[0].span == model.Span(start: 14, end: 15)
+let update_plus = parse("+++x;\nexport {};\n")
+assert update_plus.diagnostics[0].code == "TS1109" and update_plus.diagnostics[0].span == model.Span(start: 2, end: 3)
+let update_parenthesized = parse("++ (x);\nexport {};\n")
+assert update_parenthesized.diagnostics.is_empty() and update_parenthesized.statements.len() == 2
+let update_postfix = parse("async function f() { await x++; }\nexport {};\n")
+assert update_postfix.diagnostics.is_empty() and update_postfix.statements.len() == 2
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

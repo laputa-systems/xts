@@ -1248,6 +1248,10 @@ for row in [
   Refusal(source: "class C { m() { super<T>(0); } }\nexport {};\n", code: "TS2754", start: 21),
   Refusal(source: "declare const dec: any;\nclass C { public @dec get accessor() { return 1; } }\nexport {};\n", code: "TS1436", start: 41),
   Refusal(source: "declare const dec: any;\nclass C { prop @dec }\nexport {};\n", code: "TS1436", start: 39),
+  Refusal(source: "++ delete x;\nexport {};\n", code: "TS1109", start: 3),
+  Refusal(source: "async function f() { ++ await 42; }\nexport {};\n", code: "TS1109", start: 24),
+  Refusal(source: "var x = 1;\n++\n++\nx;\nexport {};\n", code: "TS1109", start: 14),
+  Refusal(source: "+++x;\nexport {};\n", code: "TS1109", start: 2),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

@@ -4222,6 +4222,15 @@ pure unescaped_line_break(text: Str) -> Bool {
   false
 }
 
+pure update_operand_rejected(state: scanner.Cursor) -> Bool {
+  return false unless state.diagnostics.is_empty()
+  return false unless state.kind == .Word or state.kind == .Punctuation
+  if state.kind == .Punctuation { return operator_text(state) in ["++", "--", "!", "~", "+", "-"] }
+  return true when state.text in ["delete", "typeof", "void"]
+  return true when state.text == "await" and state.async_context not in [await_none, await_script]
+  state.text == "yield" and state.yield_context != yield_none
+}
+
 pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when depth >= 48 or !state.diagnostics.is_empty()
   var s = state
@@ -4261,6 +4270,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   } else if (s.text == "+" or s.text == "-") and (spelled(s, "++") or spelled(s, "--")) {
     let operator = if s.text == "+" { model.Increment } else { model.Decrement }
     let after = skip(s, 2)
+    if update_operand_rejected(after) { return ParsedValue(fail_token(after, "TS1109", "Expression expected."), .ReadName(after.text)) }
     let operand = expression(after, minimum: unary_precedence, depth: depth + 1)
     value = .PrefixUpdate(operator, operand.value)
     s = written_name(operand.cursor, operand.value, after.start)
