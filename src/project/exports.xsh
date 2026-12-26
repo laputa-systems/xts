@@ -2261,8 +2261,8 @@ pure script_decls(source: model.Parsed) -> List[ScriptDecl] {
           yield ScriptDecl(name:, kind: .ValueDecl)
         } else if let .EnumDeclaration(name, _, form) = inner {
           yield ScriptDecl(name:, kind: if form == .ConstEnum { .ConstantEnumDecl } else { .ValueDecl })
-        } else if let .NamespaceDeclaration(name, _, _) = inner {
-          yield ScriptDecl(name:, kind: if model.instantiated(inner) { .ValueDecl } else { .TypeDecl })
+        } else if let .NamespaceDeclaration(name, members, _) = inner {
+          yield ScriptDecl(name:, kind: if model.instantiated(inner) or script_namespace_space(members) == .ConstEnumOnly { .ValueDecl } else { .TypeDecl })
         } else if let .EntityImport(name, path) = inner {
           yield ScriptDecl(name:, kind: .AliasDecl, path:)
         } else if let .LocalInterface(name, _) = inner {

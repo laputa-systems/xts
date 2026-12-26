@@ -520,6 +520,13 @@ for row in [
   ScriptCase({"a.ts": "namespace P { export namespace Q {} }\n", "b.ts": "import p = P.Q;\nvar q;\n"}, file: "b.ts", code: "\"use strict\";\nvar q;"),
   ScriptCase({"a.ts": "declare namespace P { namespace Q { var x: number } }\n", "b.ts": "import p = P.Q;\nvar q;\n"}, file: "b.ts", code: "\"use strict\";\nvar p = P.Q;\nvar q;"),
   ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "b.ts": "declare namespace p { const enum E { A } }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "b.ts": "namespace p { const enum E { A } }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "b.ts": "namespace p { export const enum E { A } }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "b.ts": "namespace p { namespace q { const enum E { A } } }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptCase({"a.ts": "namespace p { const enum E { A } }\n", "b.ts": "namespace P {}\nimport p = P;\nvar q;\n"}, file: "b.ts", code: "\"use strict\";\nvar q;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "b.ts": "namespace p { }\n"}, file: "a.ts", code: "\"use strict\";\nvar q;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "b.ts": "namespace p { type T = number }\n"}, file: "a.ts", code: "\"use strict\";\nvar q;"),
+  ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.ts": "namespace P { const enum E { A } }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;"),
 ] {
   let project = whole_project(row.files)
   guard let file = project.sources.get(row.file) else { assert false, row.file; continue }
