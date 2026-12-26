@@ -1277,6 +1277,8 @@ for row in [
   Refusal(source: "default abstract class C {}\n", code: "TS1005", start: 0),
   Refusal(source: "class C {\n   *() { }\n}", code: "TS1003", start: 14),
   Refusal(source: "class C {\n   *\n}", code: "TS1003", start: 15),
+  Refusal(source: "a.public /*", code: "TS1010", start: 11),
+  Refusal(source: "a = 1; /* open\nstill", code: "TS1010", start: 20),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

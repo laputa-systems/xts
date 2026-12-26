@@ -225,7 +225,7 @@ pure trivia(state: Cursor) -> Cursor {
           break
         }
       }
-      return problem(s, "TS1010", "'*/' expected.") unless closed
+      return problem_at(s, s.end, "TS1010", "'*/' expected.") unless closed
       let tail = text.byte_slice(last, s.end - last)
       var directive = rx"^///*[ \t]*@ts-(ignore|expect-error)".matches(tail)
       if block { directive = rx"^[ \t]*[/*]*[ \t]*@ts-(ignore|expect-error)".matches(tail) }
