@@ -7258,7 +7258,8 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let declared = enum_declaration(s, depth, false)
     let constant = s.text == "const"
     s = expect_token(declared.cursor, "}")
-    return Block(s, [.EnumDeclaration(declared.name, declared.members, constant)])
+    let form: model.EnumKind = if constant { .ConstEnum } else { .Plain }
+    return Block(s, [.EnumDeclaration(declared.name, declared.members, form)])
   }
   if s.text == "@" {
     let decorated = decorator_list(s, depth)
@@ -8308,21 +8309,7 @@ pure declared_names(stmt: model.Statement) -> List[Declared] {
   []
 }
 
-pure opaque_enum(statements: List[model.Statement]) -> Bool {
-  for stmt in statements {
-    if let .ModuleStatement(_, inner) = stmt.kind {
-      if let .EnumDeclaration(_, members, _) = inner {
-        for member in members {
-          return true when member.initializer != null and member.value == constants.unfolded
-        }
-      }
-    }
-  }
-  false
-}
-
 pure scope_conflict(statements: List[model.Statement], namespace = false) -> Conflict? {
-  let merging = !opaque_enum(statements)
   var imports: Set[Str] = set.empty()
   var values: Set[Str] = set.empty()
   var lexical: Set[Str] = set.empty()
@@ -8351,19 +8338,19 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
       } else if role == .Import {
         clash = name in typed or (local and namespace)
       } else if role == .Function {
-        clash = if merging { name in values and !declared.exported and namespace } else { name in values or name in lexical }
+        clash = name in values and !declared.exported and namespace
       } else if role == .Lexical {
         if namespace and declared.alias {
           let entity = kind is .ModuleStatement(_, .EntityImport(_, _))
           clash = name in aliases or name in values or name in lexical or name in functions
           if entity and name in entity_aliases and name not in values and name not in lexical and name not in functions { clash = false }
         } else {
-          clash = if merging { name in values and !declared.exported and namespace } else { name in values or name in lexical or name in functions }
+          clash = name in values and !declared.exported and namespace
         }
       } else if role == .Var {
         let mixed = name in (if declared.exported { local_vars } else { exported_vars })
-        clash = if namespace and merging { name in values } else { (name in values and !declared.exported and namespace) or mixed }
-      } else if role == .Enum and merging {
+        clash = if namespace { name in values } else { mixed }
+      } else if role == .Enum {
         clash = name in values and !declared.exported and namespace
       }
       if clash and !repeated and (watching or name in watched) {
@@ -8775,6 +8762,7 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
       s = parsed.cursor
       for statement in parsed.statements {
         if statement is .EntityImport(_, _) and exported { values = true }
+        if statement is .EnumDeclaration(_, _, .AmbientEnum) { values = true }
         if let .Erased(names, _) = statement { values = values or !names.is_empty() }
         statements += [statement]
       }
@@ -8934,7 +8922,7 @@ pure ambient_statement(state: scanner.Cursor, depth: Int) -> Block {
   return entity_import(state, true) when state.text == "import"
   if state.text == "enum" {
     let declared = enum_declaration(state, depth, true)
-    return Block(expect_token(declared.cursor, "}"), [.Erased([declared.name], .Named)])
+    return Block(expect_token(declared.cursor, "}"), [.EnumDeclaration(declared.name, declared.members, .AmbientEnum)])
   }
   let abstract = state.text == "abstract"
   var class_at = if abstract { next } else { state }

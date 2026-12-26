@@ -39,7 +39,7 @@ pure value_name(stmt: model.Statement, name: Str) -> Bool {
 }
 
 pure inlined_enum(stmt: model.Statement) -> Bool {
-  if let .ModuleStatement(_, inner) = stmt.kind { return inner is .EnumDeclaration(_, _, true) }
+  if let .ModuleStatement(_, inner) = stmt.kind { return inner is .EnumDeclaration(_, _, .ConstEnum) }
   false
 }
 
@@ -185,9 +185,9 @@ pure member_resolution(project: Project, file: model.Parsed, item: model.Functio
     }
     return namespace_path(project, file, nested, path[1..], depth + 1)
   }
-  if let .EnumDeclaration(_, entries, constant) = item {
+  if let .EnumDeclaration(_, entries, form) = item {
     if path.len() == 1 {
-      return Resolution(.OnlyType, true) when constant
+      return Resolution(.OnlyType, true) when form == .ConstEnum
       return Resolution(.Runtime, true)
     }
     if path.len() == 2 {
@@ -422,8 +422,8 @@ pure local_namespace_merged(file: model.Parsed, name: Str) -> Bool {
 
 pure local_const_enum(file: model.Parsed, name: Str) -> Bool {
   for stmt in file.statements {
-    if let .ModuleStatement(_, .EnumDeclaration(own, _, constant)) = stmt.kind {
-      return true when own == name and constant
+    if let .ModuleStatement(_, .EnumDeclaration(own, _, form)) = stmt.kind {
+      return true when own == name and form == .ConstEnum
     }
   }
   false
@@ -436,8 +436,8 @@ pure exported_const_enum(project: Project, module: Str, name: Str, depth: Int) -
   for stmt in file.statements {
     if let .ModuleStatement(exported, inner) = stmt.kind {
       continue unless exported
-      if let .EnumDeclaration(own, _, constant) = inner {
-        return constant when own == name
+      if let .EnumDeclaration(own, _, form) = inner {
+        return form == .ConstEnum when own == name
       }
       continue
     }
@@ -2257,8 +2257,8 @@ pure script_decls(source: model.Parsed) -> List[ScriptDecl] {
           yield ScriptDecl(function.name, .ValueDecl) when function.name != ""
         } else if let .LocalClass(name, _) = inner {
           yield ScriptDecl(name:, kind: .ValueDecl)
-        } else if let .EnumDeclaration(name, _, constant) = inner {
-          yield ScriptDecl(name:, kind: if constant { .ConstantEnumDecl } else { .ValueDecl })
+        } else if let .EnumDeclaration(name, _, form) = inner {
+          yield ScriptDecl(name:, kind: if form == .ConstEnum { .ConstantEnumDecl } else { .ValueDecl })
         } else if let .NamespaceDeclaration(name, _, _) = inner {
           yield ScriptDecl(name:, kind: if model.instantiated(inner) { .ValueDecl } else { .TypeDecl })
         } else if let .EntityImport(name, path) = inner {
@@ -2296,8 +2296,8 @@ pure namespace_const_enum(members: List[model.NamespaceMember], path: List[Str])
   return false when path.is_empty()
   for member in members {
     if path.len() == 1 {
-      if let .EnumDeclaration(name, _, constant) = member.statement {
-        return true when name == path[0] and constant
+      if let .EnumDeclaration(name, _, form) = member.statement {
+        return true when name == path[0] and form == .ConstEnum
       }
     } else if let .NamespaceDeclaration(name, nested, _) = member.statement {
       return true when name == path[0] and namespace_const_enum(nested, path[1..])
@@ -2419,7 +2419,7 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
     for name in project.sources.keys() |> sort {
       for stmt in project.sources[name].statements {
         if let .ModuleStatement(_, .AmbientGlobal(members)) = stmt.kind {
-          yield @[model.NamespaceMember(true, member) for member in members if member is .EnumDeclaration(_, _, true)]
+          yield @[model.NamespaceMember(true, member) for member in members if member is .EnumDeclaration(_, _, .ConstEnum)]
         }
       }
     }
