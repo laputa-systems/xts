@@ -43,8 +43,12 @@ export type SatisfiesSite = {span: model.Span, name: Str, target: model.Signatur
 ## The expression form of a class decorator recorded for the post-parse signature check.
 export enum DecoratorShape { CallableExpr, NameExpr, CallExpr }
 
+## A static method of a decorated class, with its return annotation and whether its body returns the class instance.
+export type StaticMemberShape = {name: Str, result: model.SignatureType?, returns_instance: Bool}
+
 ## A class decorator expression with its `@` and expression starts, and facts known at parse time for callables.
-export type ClassDecoratorSite = {shape: DecoratorShape, at: Int, start: Int, name: Str, arity: DecoratorArity, params: List[ParamFit]}
+export type ClassDecoratorSite = {shape: DecoratorShape, at: Int, start: Int, name: Str, arity: DecoratorArity, params: List[ParamFit], class_name: Str = "", statics: List[StaticMemberShape] = []}
+
 ## An await expression whose operand is a bare identifier, with the span of the await keyword.
 export type AwaitTarget = {span: model.Span, name: Str}
 

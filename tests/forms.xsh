@@ -1981,6 +1981,27 @@ for source in [
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
 }
 
+## A class decorator whose declared function parameter is a same-file interface that the decorated class statics do not satisfy defers TS1238 at the decorator expression.
+for row in [
+  DecoratorCheck(source: "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m() {} }\n", code: "TS1238", start: 74),
+  DecoratorCheck(source: "interface I<T> { prototype: T, m: () => T }\nfunction dec(c: I<number>) { }\n@dec\nclass C {}\n", code: "TS1238", start: 76),
+  DecoratorCheck(source: "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { _brand: any; m() {} }\n", code: "TS1238", start: 74),
+  DecoratorCheck(source: "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m(): void {} }\n", code: "TS1238", start: 74),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
+}
+for source in [
+  "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m() { return new C(); } }\n",
+  "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m(): C { return new C(); } }\n",
+  "interface I<T> { prototype: T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C {}\n",
+  "interface I<T> { prototype: T, m: () => T }\nfunction other<T>(c: I<T>) { }\n@dec\nclass C { static m() {} }\n",
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
 ## A bare reference to a zero-parameter function defers TS1329 at the '@'; calls and other arities stay quiet.
 for row in [
   Form(source: "declare function dec(): any;\nclass C {\n  @dec prop;\n}\n", code: "@"),
