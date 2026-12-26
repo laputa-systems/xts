@@ -9021,7 +9021,12 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
           if !names.is_empty() { values = true }
           if erasure == .ConstEnumSpace { const_enums = true }
         }
-        statements += [statement]
+        var member = statement
+        if space == .Global and item.text in ["namespace", "module"] and scanner.scan(item).kind == .Word and (statement is .Erased([], .Space) or statement is .Erased([], .ConstEnumSpace)) {
+          let owner = scanner.scan(item).text
+          member = .NamespaceDeclaration(owner, [model.NamespaceMember(true, statement)], [owner])
+        }
+        statements += [member]
       }
     } else if exported {
       s = reject(head, false)
