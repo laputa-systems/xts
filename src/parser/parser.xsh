@@ -120,6 +120,8 @@ const valid_index_names = ["string", "number", "symbol"]
 
 const invalid_index_names = ["boolean", "any", "unknown", "object", "bigint", "null", "undefined", "void", "never"]
 
+const satisfies_primitive_types = ["number", "string", "boolean", "bigint", "symbol", "null", "undefined", "void", "never", "object"]
+
 const well_known_symbols = [
   "asyncDispose", "asyncIterator", "dispose", "hasInstance", "isConcatSpreadable", "iterator",
   "match", "matchAll", "metadata", "replace", "search", "species", "split", "toPrimitive", "toStringTag", "unscopables",
@@ -4257,6 +4259,52 @@ pure entity_const_assertion(value: model.ValueExpression, state: scanner.Cursor)
   ""
 }
 
+pure satisfies_literal_kind(value: model.ValueExpression) -> Str {
+  var inner = value
+  while true {
+    if let .ParenthesizedValue(wrapped) = inner { inner = wrapped; continue }
+    break
+  }
+  if let .Unary(operator, operand) = inner {
+    if operator == .Plus or operator == .Minus {
+      if let .Scalar(.NumberLiteral(raw)) = operand {
+        return if raw.lower().ends_with("n") { "bigint" } else { "number" }
+      }
+    }
+    return ""
+  }
+  if let .Scalar(literal) = inner {
+    if let .NumberLiteral(raw) = literal { return if raw.lower().ends_with("n") { "bigint" } else { "number" } }
+    return "string" when literal is .StringLiteral(_)
+    return "boolean" when literal is .BooleanLiteral(_)
+    return "null" when literal == .NullLiteral
+  }
+  if let .TemplateValue(_, spans) = inner { return "string" when spans.is_empty() }
+  ""
+}
+
+pure satisfies_annotation_fit(target: model.SignatureType, kind: Str) -> Bool {
+  if let .ParenthesizedType(inner) = target { return satisfies_annotation_fit(inner, kind) }
+  if let .NamedType(path, arguments) = target {
+    if path.len() == 1 and arguments.is_empty() {
+      let word = path[0]
+      return true when word == "any" or word == "unknown"
+      return true when word == kind
+      return false when word in satisfies_primitive_types
+    }
+    return true
+  }
+  if target is .FunctionType(_, _, _) or target is .ConstructorType(_, _, _, _) or target is .ArrayType(_) or target is .TupleType(_) { return false }
+  if let .LiteralTypeNode(literal) = target {
+    if let .NumberLiteral(raw) = literal { return (if raw.lower().ends_with("n") { "bigint" } else { "number" }) == kind }
+    return kind == "string" when literal is .StringLiteral(_)
+    return kind == "boolean" when literal is .BooleanLiteral(_)
+    return kind == "null" when literal == .NullLiteral
+    return true
+  }
+  true
+}
+
 pure const_assertion_error(value: model.ValueExpression, state: scanner.Cursor) -> Str {
   if let .ParenthesizedValue(inner) = value { return const_assertion_error(inner, state) }
   if let .Scalar(.StringLiteral(_)) = value { return "" }
@@ -4919,6 +4967,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       if let .Binary(_, inner, _) = value { ceiling = precedence(inner) }
       if unary_value(value) and unary_end < 0 { unary_end = s.previous_end }
       level += 1
+      let keyword_at = s.start
+      let satisfies = s.text == "satisfies"
       let keyword = expect(s, s.text)
       if keyword.text == "const" and s.text == "as" {
         let verdict = const_assertion_error(value, s)
@@ -4932,8 +4982,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         continue
       }
       let assertion = signature_type(keyword, level)
+      let literal_kind = if satisfies { satisfies_literal_kind(value) } else { "" }
       value = .AsExpression(value, assertion.target)
       s = assertion.cursor
+      if satisfies and s.diagnostics.is_empty() {
+        if literal_kind != "" and !satisfies_annotation_fit(assertion.target, literal_kind) {
+          s = postpone(s, keyword_at, keyword_at + 9, "TS1360", f"Type '{literal_kind}' does not satisfy the expected type.")
+        }
+      }
       chain = chain_none
       continue
     }

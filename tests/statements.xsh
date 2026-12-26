@@ -222,4 +222,39 @@ for source in [
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
 }
 
+## A literal that does not satisfy a primitive or function-like annotation defers TS1360 at the satisfies keyword.
+type SatisfiesCheck = {source: Str, keyword: Str}
+for row in [
+  SatisfiesCheck(source: "const a = 1 satisfies boolean;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = \"x\" satisfies number;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = null satisfies object;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = true satisfies number;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = 1n satisfies number;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = -1 satisfies string;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = `x` satisfies number;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = 1 satisfies never;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = 1 satisfies number[];\n", keyword: "satisfies"),
+] {
+  let parsed = checked_statements(row.source)
+  let at = row.source.find(row.keyword) ?? -1
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == "TS1360" and parsed.checks[0].span.start == at, row.source
+}
+
+for source in [
+  "const a = 1 satisfies number;\n",
+  "const a = \"x\" satisfies string;\n",
+  "const a = true satisfies boolean;\n",
+  "const a = null satisfies null;\n",
+  "const a = 1 satisfies unknown;\n",
+  "const a = 1 satisfies any;\n",
+  "const a = `x` satisfies string;\n",
+  "const a = 1 satisfies String;\n",
+  "const a = 1 satisfies string | number;\n",
+  "const a = 1 as boolean;\n",
+] {
+  let parsed = checked_statements(source)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
 print "expression statements pass"
