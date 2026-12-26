@@ -5634,7 +5634,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let marker = s
       let following = skip_merge_marker(marker)
       if following.kind == .End and (minimum > 0 or expected) {
-        var stopped = following
+        var stopped = s
         stopped.diagnostics += [
           model.Diagnostic(category: .Syntax, code: "TS1109", message: "Expression expected.", file: s.source.id, span: model.Span(start: s.previous_end, end: s.previous_end)),
           model.Diagnostic(category: .Syntax, code: "TS1185", message: "Merge conflict marker encountered.", file: s.source.id, span: model.Span(start: s.start, end: s.start + 7)),
@@ -5649,7 +5649,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         joined.deferred = [@held.deferred[0..keep + 1], @joined.deferred[keep..joined.deferred.len()]]
         s = joined
       } else {
-        skip_merge_marker(fail_span(s, s.start, s.start + 7, "TS1185", "Merge conflict marker encountered."))
+        s = skip_merge_marker(fail_span(s, s.start, s.start + 7, "TS1185", "Merge conflict marker encountered."))
       }
     } else if s.text == "yield" and s.yield_context != yield_none and minimum > 0 {
       s = fail_token(s, "TS1109", "Expression expected.")
@@ -5769,10 +5769,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         continue
       } else if operator_text(s) == "<" {
         let attempt = type_arguments_expression(s, level)
+        let template = attempt.cursor.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]
         if attempt.status == type_arguments_found and attempt.cursor.text == "(" and attempt.cursor.diagnostics.is_empty() {
           let inputs = argument_list(attempt.cursor, level)
           value = .OptionalCall(value, inputs.items)
           s = inputs.cursor
+        } else if attempt.status == type_arguments_found and attempt.cursor.diagnostics.is_empty() and !template {
+          s = fail_token(attempt.cursor, "TS1005", "'(' expected.")
+          value = .OptionalCall(value, [])
         } else {
           s = if attempt.status == type_arguments_unknown { attempt.cursor } else { unsupported_construct(s, "type arguments in a call") }
         }

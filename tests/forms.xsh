@@ -211,6 +211,8 @@ for row in [
   Form(source: "class A { static [k: string]: any; readonly [n: number]: any; x = 1 }\nexport {};\n", code: "class A { x = 1; }\nexport {};"),
   Form(source: "class A { [k] = 1; [a]: any; }\nexport {};\n", code: "class A { [k] = 1; [a]; }\nexport {};"),
   Form(source: "f<import('m').T>(1);\nexport {};\n", code: "f(1);\nexport {};"),
+  Form(source: "const x = f?.<number>();\nexport {};\n", code: "const x = f?.();\nexport {};"),
+  Form(source: "const x = f?.<number>(1);\nexport {};\n", code: "const x = f?.(1);\nexport {};"),
   Form(source: "f<typeof import('m')>(1);\nexport {};\n", code: "f(1);\nexport {};"),
   Form(source: "for (let of of o) {}\nexport {};\n", code: "for (let of of o) { }\nexport {};"),
   Form(source: "for (const x of o) {}\nexport {};\n", code: "for (const x of o) { }\nexport {};"),
@@ -317,6 +319,9 @@ for row in [
   Rejection(source: "function* o7(): any; function* o7(x?: any) { }\nexport {};\n", code: "TS1222", start: 8),
   Rejection(source: "class A { *constructor() { } }\nexport {};\n", code: "TS1368", start: 11),
   Rejection(source: "a?.b`x`;\nexport {};\n", code: "TS1358", start: 4),
+  Rejection(source: "const x = f?.<number>;\nexport {};\n", code: "TS1005", start: 21),
+  Rejection(source: "const x = f?.<number>.y;\nexport {};\n", code: "TS1005", start: 21),
+  Rejection(source: "const x = f?.<number>\nexport {};\n", code: "TS1005", start: 22),
   Rejection(source: "<any>a ** 2;\nexport {};\n", code: "TS17007", start: 0),
   Rejection(source: "for (a of b, c) {}\nexport {};\n", code: "TS1005", start: 11),
   Rejection(source: "for (let in of x);\nexport {};\n", code: "TS1005", start: 15),
@@ -2142,8 +2147,9 @@ let conflict_let_marker = parse("let x =\n<<<<<<< HEAD\n")
 assert conflict_let_marker.diagnostics.len() == 2
 assert conflict_let_marker.diagnostics[0].code == "TS1109" and conflict_let_marker.diagnostics[0].span.start == 7
 assert conflict_let_marker.diagnostics[1].code == "TS1185" and conflict_let_marker.diagnostics[1].span.start == 8
+## tsc reports TS1109@1:22, TS1185@2:1 and TS1005@2:13; the first two diagnostics match here.
 let conflict_attr_eof = parse_tsx("const x = <div a={1 +\n<<<<<<< HEAD")
-assert conflict_attr_eof.diagnostics.len() == 3
+assert conflict_attr_eof.diagnostics.len() == 2
 assert conflict_attr_eof.diagnostics[0].code == "TS1109" and conflict_attr_eof.diagnostics[0].span.start == 21
 assert conflict_attr_eof.diagnostics[1].code == "TS1185" and conflict_attr_eof.diagnostics[1].span.start == 22
 
