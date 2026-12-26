@@ -2008,6 +2008,26 @@ let instantiation_element = parse("f<number>[0];\n")
 assert instantiation_element.diagnostics.is_empty() and instantiation_element.statements.len() == 1
 let instantiation_parenthesized = parse("(f<number>).g;\n")
 assert instantiation_parenthesized.diagnostics.is_empty() and instantiation_parenthesized.statements.len() == 1
+let empty_let_for_in = parse("for (let in) {}\n")
+assert empty_let_for_in.statements.is_empty() and empty_let_for_in.diagnostics.len() == 1
+assert empty_let_for_in.diagnostics[0].code == "TS1109" and empty_let_for_in.diagnostics[0].message == "Expression expected."
+assert empty_let_for_in.diagnostics[0].span == model.Span(start: 11, end: 12)
+let empty_const_for_in = parse("for (const in) {}\n")
+assert empty_const_for_in.diagnostics[0].code == "TS1109" and empty_const_for_in.diagnostics[0].span == model.Span(start: 13, end: 14)
+let empty_var_for_in = parse("for (var in) {}\n")
+assert empty_var_for_in.diagnostics[0].code == "TS1109" and empty_var_for_in.diagnostics[0].span == model.Span(start: 11, end: 12)
+let empty_let_for_in_newline = parse("for (let in\n) {}\n")
+assert empty_let_for_in_newline.diagnostics[0].code == "TS1109" and empty_let_for_in_newline.diagnostics[0].span == model.Span(start: 12, end: 13)
+let nonempty_let_for_in = parse("for (let in x) {}\n")
+assert nonempty_let_for_in.diagnostics[0].code == "TS1123" and nonempty_let_for_in.diagnostics[0].span == model.Span(start: 8, end: 8)
+let valid_for_in = parse("for (const x in y) {}\n")
+assert valid_for_in.diagnostics.is_empty() and valid_for_in.statements.len() == 1
+let valid_for_of = parse("for (let x of y) {}\n")
+assert valid_for_of.diagnostics.is_empty() and valid_for_of.statements.len() == 1
+let valid_for_loop = parse("for (let i = 0; i < 2; i++) {}\n")
+assert valid_for_loop.diagnostics.is_empty() and valid_for_loop.statements.len() == 1
+let for_of_empty = parse("for (let of) {}\n")
+assert for_of_empty.diagnostics[0].code == "TS1005" and for_of_empty.diagnostics[0].message == "';' expected."
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

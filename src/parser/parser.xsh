@@ -6626,6 +6626,9 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
       let each = if awaiting { model.AwaitValues } else if first.text == "of" { model.IterateValues } else { model.IterateKeys }
       return Block(body.cursor, [.ForEach(each, .Declared(binding, []), source.value, suite(body))])
     }
+    if first.text == "in" and second.text == ")" and second.diagnostics.is_empty() {
+      return Block(fail_span(second, second.start, second.end, "TS1109", "Expression expected."), [])
+    }
   }
   let kind = head_kind(s, declares)
   if awaiting and kind not in ["of", "in"] {

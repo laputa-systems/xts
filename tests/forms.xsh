@@ -1353,6 +1353,9 @@ for row in [
   Refusal(source: "f<number>.\n", code: "TS1477", start: 1),
   Refusal(source: "f<number>.g;\n", code: "TS1477", start: 1),
   Refusal(source: "f<number>?.g;\n", code: "TS1477", start: 1),
+  Refusal(source: "for (let in) {}\n", code: "TS1109", start: 11),
+  Refusal(source: "for (const in) {}\n", code: "TS1109", start: 13),
+  Refusal(source: "for (var in) {}\n", code: "TS1109", start: 11),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
