@@ -41,6 +41,31 @@ pure parse(files: Map[Str], index: Int, name: Str, prior: List[model.Parsed] = [
   parser.parse(source)
 }
 
+# Top-level declaration files of a checked project that may declare ambient modules: ambient.d.ts first, then the other regular root declarations by name. A configuration that lists its roots supplies global interface roots instead.
+pure ambient_file_names(files: Map[Str]) -> List[Str] {
+  if "tsconfig.json" in files {
+    let roots = resolver.project_roots(files.get("tsconfig.json") ?? "")
+    return [] when roots == null or ! roots.is_empty()
+  }
+  let names = [name for name in files.keys() if !("/" in name) and name.ends_with(".d.ts")] |> sort()
+  collect {
+    yield "ambient.d.ts" when "ambient.d.ts" in names
+    for name in names {
+      yield name when name != "ambient.d.ts"
+    }
+  }
+}
+
+# The ambient module names the project's declaration files declare, read before a bare specifier resolves.
+pure ambient_module_names(files: Map[Str]) -> Set[Str] {
+  var names: Set[Str] = set.empty()
+  for name in ambient_file_names(files) {
+    let parsed = parser.parse(model.Source(id: model.FileId(0), name:, text: files.get(name) ?? ""))
+    for record in parsed.ambient_modules { names = names.add(record.name) }
+  }
+  names
+}
+
 # Parse each library source, reusing the previous parse at its own file slot when the source is identical, and collect every library's syntax diagnostics in source order.
 pure parse_libraries(libraries: List[model.Source], prior: List[model.Parsed] = []) -> Result[List[model.Parsed], ResultSet] {
   var parsed: List[model.Parsed] = []
@@ -121,8 +146,11 @@ export proc directory(root: Path, operation: Operation, libraries: List[model.So
       return problem(model.FileId(0), start, "unsupported", "Unsupported project configuration")
     }
     if roots.is_empty() {
-      let ambient = root_declaration(root, "ambient.d.ts")
-      if ambient != null { files["ambient.d.ts"] = ambient.read_text()? }
+      for input in root.glob("*.d.ts")? {
+        let name = input.basename()
+        let path = root_declaration(root, name)
+        if path != null { files[name] = path.read_text()? }
+      }
     }
     for name in roots {
       continue when name == "main.ts"
@@ -163,6 +191,7 @@ type Graph = {
   cursor: Int,
   integers: Bool,
   base: Int,
+  ambient: Set[Str],
 }
 
 pure resolution_mode(operation: Operation) -> resolver.ResolutionMode {
@@ -179,7 +208,7 @@ pure check_specifier(importer: Str, specifier: Str) -> Str {
 }
 
 pure begin(files: Map[Str], prior: List[model.Parsed] = [], base = 0) -> Graph {
-  Graph(sources: [parse(files, base, "main.ts", prior:)], indices: {"main.ts": 0}, edges: {}, cursor: 0, integers: false, base:)
+  Graph(sources: [parse(files, base, "main.ts", prior:)], indices: {"main.ts": 0}, edges: {}, cursor: 0, integers: false, base:, ambient: ambient_module_names(files))
 }
 
 pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[model.Parsed] = []) -> Result[Graph, ResultSet] {
@@ -220,6 +249,7 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       let resolution = resolver.resolve(files, file.source.name, specifier, mode: resolution_mode(operation))
       let name = resolution.name
       if resolution.status == .Missing {
+        continue when stmt.specifier in graph.ambient
         return Err(problem(file.source.id, stmt.span, "TS2307", f"Cannot find module '{stmt.specifier}' or its corresponding type declarations."))
       }
       if resolution.status != .Found or name.ends_with(".d.ts") or ! name.ends_with(".ts") {
@@ -277,14 +307,19 @@ pure dependencies(graph: Graph) -> Result[Map[model.Parsed], ResultSet] {
   for stmt in entry.statements {
     continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport
     let key = modules.edge_key(entry.source.name, stmt.specifier)
-    guard let name = graph.edges.get(key) else { return Err(problem(entry.source.id, stmt.span, "unsupported", "Unresolved import")) }
-    guard let index = graph.indices.get(name) else { return Err(problem(entry.source.id, stmt.span, "unsupported", "Missing source")) }
-    libraries[stmt.specifier] = graph.sources[index]
+    if key in graph.edges {
+      guard let name = graph.edges.get(key) else { continue }
+      guard let index = graph.indices.get(name) else { return Err(problem(entry.source.id, stmt.span, "unsupported", "Missing source")) }
+      libraries[stmt.specifier] = graph.sources[index]
+      continue
+    }
+    continue when stmt.specifier in graph.ambient
+    return Err(problem(entry.source.id, stmt.span, "unsupported", "Unresolved import"))
   }
   Ok(libraries)
 }
 
-pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[model.Parsed], libraries: List[model.Parsed] = []) -> Result[model.Parsed, ResultSet] {
+pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[model.Parsed], libraries: List[model.Parsed] = []) -> Result[List[model.Parsed], ResultSet] {
   let index = graph.base + graph.sources.len()
   let start = model.Span(start: 0, end: 0)
   if "tsconfig.json" in files {
@@ -305,7 +340,7 @@ pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[mod
       if ! globals.supported(libraries + environment, graph.sources[0]) {
         return Err(problem(model.FileId(0), start, "unsupported", "Unsupported global interface environment"))
       }
-      return Ok(parse({}, index, "ambient.d.ts"))
+      return Ok([])
     }
   }
   if ! libraries.is_empty() and ! globals.supported(libraries, graph.sources[0]) {
@@ -314,9 +349,15 @@ pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[mod
   if "ambient.d.ts" not in files and required {
     return Err(problem(model.FileId(index:), model.Span(start: 0, end: 0), "TS6053", "File 'ambient.d.ts' not found."))
   }
-  let ambient = parse(files, index, "ambient.d.ts", prior:)
-  return Err(failed(ambient.diagnostics)) unless ambient.diagnostics.is_empty()
-  Ok(ambient)
+  var names = ambient_file_names(files)
+  if names.is_empty() { names = ["ambient.d.ts"] }
+  var ambients: List[model.Parsed] = []
+  for name in names {
+    let ambient = parse(files, index + ambients.len(), name, prior:)
+    return Err(failed(ambient.diagnostics)) unless ambient.diagnostics.is_empty()
+    ambients += [ambient]
+  }
+  Ok(ambients)
 }
 
 ## Keep parsed identities and checker decisions from one in-memory check.
@@ -335,12 +376,12 @@ export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.S
   let parsed = parse_libraries(libraries, previous.sources)?
   let graph = load(files, .Check, previous.sources, parsed.len())?
   let imports = dependencies(graph)?
-  let ambient = declarations(files, graph, ! imports.is_empty(), previous.sources, parsed)?
-  let checked = checker.recheck(graph.sources[0], imports, ambient, previous.relations)
+  let ambients = declarations(files, graph, ! imports.is_empty(), previous.sources, parsed)?
+  let checked = checker.recheck(graph.sources[0], imports, ambients, previous.relations)
   for item in checked.diagnostics {
     return Err(failed(checked.diagnostics)) when item.category == .Unsupported
   }
-  let snapshot = Snapshot(parsed + graph.sources + [ambient], checked.snapshot)
+  let snapshot = Snapshot(parsed + graph.sources + ambients, checked.snapshot)
   Ok(Update(snapshot, checked.diagnostics, checked.hits))
 }
 
@@ -367,8 +408,8 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
   if checks(operation) {
     match declarations(files, graph, ! imports.is_empty(), [], parsed_libraries) {
       Err(result) => return result
-      Ok(ambient) => {
-        let diagnostics = checker.check(entry, imports, ambient)
+      Ok(ambients) => {
+        let diagnostics = checker.check(entry, imports, ambients)
         if ! diagnostics.is_empty() or operation == .Check {
           return ResultSet(diagnostics:, artifacts: [], bundle: "")
         }

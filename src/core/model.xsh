@@ -340,8 +340,8 @@ export enum ElementKind { InitializedField(ValueExpression?), InstanceMethod(Fun
 ## A decorator written on a class element: the offset of its `@` and the start of its expression.
 export type DecoratorSite = {at: Int, start: Int}
 
-## Type annotations, erased modifiers, and overload signatures are dropped, so an element keeps only what JavaScript runs. Modifiers lists the printable words static, async, accessor and export in written order; export is kept where the checker reports TS1031 or TS1039. Decorator sites parallel decorators in source order.
-export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], modifiers: List[Str] = [], decorator_sites: List[DecoratorSite] = []}
+## Type annotations are erased with the modifiers and overload signatures, so an emitted element keeps only what JavaScript runs; annotation keeps the written type of a field of an ambient class, which is parsed for checking. Modifiers lists the printable words static, async, accessor and export in written order; export is kept where the checker reports TS1031 or TS1039. Decorator sites parallel decorators in source order.
+export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], modifiers: List[Str] = [], decorator_sites: List[DecoratorSite] = [], annotation: SignatureType? = null}
 
 ## A later base is written after a comma or as another extends clause.
 export enum HeritageKind { Extends, Comma }
@@ -414,8 +414,24 @@ export enum DirectiveKind { Ignore, ExpectError }
 ## A `@ts-ignore` or `@ts-expect-error` comment and the byte range of the line its directive text sits on.
 export type Directive = {kind: DirectiveKind, span: Span}
 
-## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit. Import types lists bare import type nodes without a qualifier, in source order.
-export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = [], directives: List[Directive] = [], calls: List[CallSite] = []}
+## What an ambient module declaration exports: a function keeps its call signature, a variable its declared type, a class its declaration, and any other shape stays opaque to the checker.
+export enum AmbientExportKind {
+  AmbientCall(Signature),
+  AmbientBinding(VariableKind, SignatureType),
+  AmbientShape(ClassDeclaration),
+  AmbientTemplate(InterfaceTemplate),
+  AmbientAlias(AliasDeclaration),
+  AmbientUnknown,
+}
+
+## One exported name of a `declare module` body, with its declared shape and written span.
+export type AmbientExport = {name: Str, kind: AmbientExportKind, span: Span}
+
+## An ambient module declaration: its external module name, exported members in source order and the span of its declaration.
+export type AmbientModuleRecord = {name: Str, exports: List[AmbientExport], span: Span}
+
+## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit. Import types lists bare import type nodes without a qualifier, in source order. Ambient modules lists the `declare module` bodies of a declaration file with their exported shapes.
+export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = [], directives: List[Directive] = [], calls: List[CallSite] = [], ambient_modules: List[AmbientModuleRecord] = []}
 
 ## Program-local symbol slot.
 export nominal type SymbolId = {generation: Int, index: Int}

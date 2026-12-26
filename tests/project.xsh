@@ -5,6 +5,9 @@ use tests.diagnostic_output
 const fixture = p"tests/oracles/relations.ts"
 const roots = """{"compilerOptions":{"noLib":true},"files":["globals.d.ts","main.ts"]}"""
 const union_tsconfig = """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}"""
+const ambient_stubs = "declare module 'vitest' {\n  export const test: {\n    (name: string, fn: () => void | Promise<void>): void\n    todo(name: string, fn: () => void | Promise<void>): void\n  }\n  export function describe(name: string, fn: () => void): void\n  export const expect: {\n    (actual: unknown): any\n    fail(message: string): never\n  }\n}\ndeclare module 'happy-dom' {\n  export class Window {\n    document: any\n  }\n}\n"
+const ambient_typed_stubs = "declare module 'typed' {\n  export interface Item { value: string }\n  export type Handler = (code: number) => void\n}\n"
+const ambient_box_stubs = "declare module 'cls' {\n  export class Box {\n    value: number\n    read(flag: boolean): string\n  }\n}\n"
 const aliased_argument_library = "export type Table<T> = Map<string, T>;\nexport default function f(all?: Table<number>): number { return 1; }\n"
 const map_library = "export default function g(all?: Map<string, number>): number { return 1; }\n"
 const primitive_constraint_library = "export default function h<T extends string>(x: T): T { return x; }\n"
@@ -971,5 +974,56 @@ assert blocked_shape.diagnostics[0].category == .Unsupported and blocked_shape.d
 assert blocked_shape.diagnostics[0].file == model.FileId(1)
 assert blocked_shape.diagnostics[0].span == model.Span(start: 60, end: 82)
 check_shape.close()
+
+
+## Ambient module declarations in a project's root declaration files satisfy bare specifier imports and keep the exported shapes the stubs need.
+pure ambient_check(source: Str, stubs = ambient_stubs) -> List[model.Diagnostic] {
+  program.compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": "declare function print(x: number): void;\n", "stubs.d.ts": stubs}, .Check).diagnostics
+}
+assert ambient_check("import { test, expect } from 'vitest';\nimport { Window } from 'happy-dom';\nconst value: number = 1;\nprint(value);\n").is_empty()
+let ambient_missing = ambient_check("import { absent } from 'vitest';\n")
+assert ambient_missing.len() == 1 and ambient_missing[0].code == "TS2305" and ambient_missing[0].span == model.Span(start: 9, end: 15)
+assert ambient_missing[0].message == "Module '\"vitest\"' has no exported member 'absent'."
+let ambient_default = ambient_check("import value from 'vitest';\n")
+assert ambient_default.len() == 1 and ambient_default[0].code == "TS1192" and ambient_default[0].span == model.Span(start: 7, end: 12)
+let ambient_unresolved = ambient_check("import { value } from 'absent';\n")
+assert ambient_unresolved.len() == 1 and ambient_unresolved[0].code == "TS2307" and ambient_unresolved[0].span == model.Span(start: 0, end: 31)
+assert ambient_check("import { Item, Handler } from 'typed';\n", ambient_typed_stubs).is_empty()
+assert ambient_check("import { Box } from 'cls';\n", ambient_box_stubs).is_empty()
+let ambient_split = program.compile({"main.ts": "import { first, second } from 'split';\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": "declare module 'split' {\n  export const first: number\n}\n", "stubs.d.ts": "declare module 'split' {\n  export const second: string\n}\n"}, .Check)
+assert ambient_split.diagnostics.is_empty()
+let ambient_enum = ambient_check("import { Kind } from 'bad';\n", "declare module 'bad' {\n  export enum Kind { A }\n}\n")
+assert ambient_enum.len() == 1 and ambient_enum[0].category == .Unsupported and ambient_enum[0].message == "Unsupported ambient module export"
+assert ambient_enum[0].file == model.FileId(2) and ambient_enum[0].span == model.Span(start: 25, end: 47)
+let ambient_unknown = ambient_check("import { f } from 'm';\n", "declare module 'm' {\n  export function f(x: Missing): void\n}\n")
+assert ambient_unknown.len() == 1 and ambient_unknown[0].category == .Unsupported
+assert ambient_unknown[0].message == "Unsupported ambient module: named type reference 'Missing'"
+assert ambient_unknown[0].file == model.FileId(2) and ambient_unknown[0].span == model.Span(start: 39, end: 58)
+let ambient_ctor = ambient_check("import { Made } from 'cls';\n", "declare module 'cls' {\n  export class Made { constructor(x: number) }\n}\n")
+assert ambient_ctor.len() == 1 and ambient_ctor[0].category == .Unsupported and ambient_ctor[0].message == "Unsupported ambient module export"
+assert ambient_ctor[0].span == model.Span(start: 32, end: 69)
+let ambient_call = ambient_check("import { expect } from 'vitest';\nconst value: number = expect(1);\n")
+assert ambient_call.len() == 1 and ambient_call[0].category == .Unsupported and ambient_call[0].message == "Unsupported call to imported function"
+assert ambient_call[0].span == model.Span(start: 33, end: 65)
+let ambient_statement = ambient_check("import { test } from 'vitest';\ntest('name', () => {});\n")
+assert ambient_statement.len() == 1 and ambient_statement[0].message == "Unsupported statement in entry module"
+assert ambient_statement[0].span == model.Span(start: 31, end: 54)
+let ambient_printed = ambient_check("import { expect } from 'vitest';\nprint(expect);\n")
+assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported print of imported value"
+assert ambient_printed[0].span == model.Span(start: 33, end: 47)
+let ambient_wrong_name = ambient_check("import { value } from 'missing';\n", "declare module 'm' { export const value: number }\n")
+assert ambient_wrong_name.len() == 1 and ambient_wrong_name[0].code == "TS2307"
+let ambient_mixed = program.compile({"main.ts": "import value from './m';\nimport { test } from 'vitest';\nconst total: number = value;\n", "m.ts": "export default 42;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": "", "stubs.d.ts": ambient_stubs}, .Check)
+assert ambient_mixed.diagnostics.is_empty()
+let promise_library = program.compile({"main.ts": "import value from './m';\nconst total: number = value;\n", "m.ts": "export type Later = Promise<void>;\nexport default 42;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check)
+assert promise_library.diagnostics.is_empty()
+let ambient_disk = fs.tempdir_in(p".work/tmp")?
+ambient_disk.write(p"main.ts", "import { test, expect } from 'vitest';\n")
+ambient_disk.write(p"tsconfig.json", union_tsconfig)
+ambient_disk.write(p"ambient.d.ts", "declare function print(x: number): void;\n")
+ambient_disk.write(p"stubs.d.ts", ambient_stubs)
+let ambient_disk_path = ambient_disk.host_path()?
+assert program.directory(ambient_disk_path, .Check)?.diagnostics.is_empty()
+ambient_disk.close()
 
 print "project passed"

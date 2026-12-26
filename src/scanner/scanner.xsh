@@ -151,7 +151,10 @@ export type CursorContext = {
   next_scope: Int = 1,
   bindings: List[ScopedBinding] = [],
   destructured_sites: List[DestructuredSite] = [],
-  narrowed: List[Str] = []
+  narrowed: List[Str] = [],
+  ambient_exports: List[model.AmbientExport] = [],
+  ambient_modules: List[model.AmbientModuleRecord] = [],
+  ambient_recording: Bool = false
 }
 
 ## A scanned token and the parser context carried across scans. Writes to the token fields

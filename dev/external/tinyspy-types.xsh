@@ -399,6 +399,7 @@ for spec in cases {
   }
   fp"{directory}/tsconfig.json".write(check_tsconfig)
   fp"{directory}/ambient.d.ts".write(print_ambient)
+  fp"{directory}/stubs.d.ts".write(stubs_text)
   let cli = run.capture --text xsh src/xts.xsh check $directory
   let cli_exit = if cli.status.ok { 0 } else if cli.status.exited_with(1) { 1 } else if cli.status.exited_with(2) { 2 } else if cli.status.exited_with(3) { 3 } else { -1 }
   let cli_codes = [code for code in cli.stdout.split("\n") if code != ""]
