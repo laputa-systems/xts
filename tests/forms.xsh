@@ -2295,4 +2295,31 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## `for await` inside a class static block reports TS18038 at `await` and still prints the loop.
+for row in [
+  ModifierForm(source: "class C { static { for await (const x of xs) { } } }\nexport {};\n", printed: "class C { static { for await (const x of xs) { } } }\nexport {};", error: "TS18038"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## A `new` meta-property other than `new.target` reports TS17012 at the property and prints as written.
+for row in [
+  ModifierForm(source: "function foo() { new.targ; }\nexport {};\n", printed: "function foo() { new.targ; }\nexport {};", error: "TS17012"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## A `*` type in an annotation reports TS8020 and erases like any other type.
+for row in [
+  ModifierForm(source: "class X { a?: *; }\nexport {};\n", printed: "class X { a; }\nexport {};", error: "TS8020"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

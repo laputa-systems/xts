@@ -1488,6 +1488,9 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
     let inner = operator_type(scanner.scan(state), depth + 1)
     return ParsedType(postpone(inner.cursor, state.start, inner.cursor.previous_end, "TS17020", f"'{state.text}' at the start of a type is not valid TypeScript syntax."), inner.target)
   }
+  if state.kind == .Punctuation and state.text == "*" {
+    return ParsedType(postpone(scanner.scan(state), state.start, state.end, "TS8020", "JSDoc types can only be used inside documentation comments."), .ObjectType([]))
+  }
   if state.text == "this" {
     let after = expect(state, "this")
     return ParsedType(after, .ThisType) when after.text != "is" or after.newline
@@ -4339,10 +4342,18 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
   } else if s.text == "new" and scanner.scan(s).text == "." {
     let meta = s.start
-    s = expect(expect(expect(s, "new"), "."), "target")
-    value = .NewTarget
-    if s.function_depth == 0 {
-      s = postpone(s, meta, s.previous_end, "TS17013", "Meta-property 'new.target' is only allowed in the body of a function declaration, function expression, or constructor.")
+    s = expect(expect(s, "new"), ".")
+    if s.function_depth > 0 and s.kind == .Word and s.text != "target" {
+      let property = s
+      s = scanner.scan(s)
+      s = postpone(s, property.start, property.end, "TS17012", f"'{property.text}' is not a valid meta-property for keyword 'new'. Did you mean 'target'?")
+      value = .InvalidNewMeta(property.text)
+    } else {
+      s = expect(s, "target")
+      value = .NewTarget
+      if s.function_depth == 0 {
+        s = postpone(s, meta, s.previous_end, "TS17013", "Meta-property 'new.target' is only allowed in the body of a function declaration, function expression, or constructor.")
+      }
     }
   } else if s.text == "new" {
     s = expect(s, "new")
@@ -5722,7 +5733,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
   var awaiting = false
   if s.text == "await" {
     awaiting = true
-    if s.async_context == await_static { s = reject(s, false) }
+    if s.async_context == await_static { s = postpone(s, s.start, s.end, "TS18038", "'for await' loops cannot be used inside a class static block.") }
     if s.async_context == await_none {
       s = postpone(s, s.start, s.end, "TS1103", "'for await' loops are only allowed within async functions and at the top levels of modules.")
     }

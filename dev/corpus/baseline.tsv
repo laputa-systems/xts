@@ -6254,6 +6254,7 @@ pass	emit	compiler/missingTypeArguments2.ts#missingTypeArguments2.ts
 pass	emit	compiler/missingTypeArguments3.ts#missingTypeArguments3.ts
 pass	emit	compiler/missingTypesConditionDefaultSidecar.ts#main.ts
 pass	emit	compiler/misspelledIdentifierInEnumComputedNameNoFlake.ts#misspelledIdentifierInEnumComputedNameNoFlake.ts
+pass	emit	compiler/misspelledNewMetaProperty.ts#misspelledNewMetaProperty.ts
 pass	emit	compiler/mixedExports.ts#mixedExports.ts
 pass	emit	compiler/mixedStaticAndInstanceClassMembers.ts#mixedStaticAndInstanceClassMembers.ts
 pass	emit	compiler/mixedTypeEnumComparison.ts#mixedTypeEnumComparison.ts
@@ -9425,6 +9426,7 @@ pass	emit	conformance/classes/classStaticBlock/classStaticBlock19.ts#classStatic
 pass	emit	conformance/classes/classStaticBlock/classStaticBlock2.ts#classStaticBlock2.ts
 pass	emit	conformance/classes/classStaticBlock/classStaticBlock20.ts#classStaticBlock20.ts
 pass	emit	conformance/classes/classStaticBlock/classStaticBlock21.ts#classStaticBlock21.ts
+pass	emit	conformance/classes/classStaticBlock/classStaticBlock23.ts#classStaticBlock23.ts
 pass	emit	conformance/classes/classStaticBlock/classStaticBlock24.ts#classStaticBlock24.ts
 pass	emit	conformance/classes/classStaticBlock/classStaticBlock25.ts#classStaticBlock25.ts
 pass	emit	conformance/classes/classStaticBlock/classStaticBlock27.ts#classStaticBlock27.ts
@@ -9966,6 +9968,7 @@ pass	emit	conformance/decorators/class/property/decoratorOnClassProperty6.ts#dec
 pass	emit	conformance/decorators/class/property/decoratorOnClassProperty7.ts#decoratorOnClassProperty7.ts
 pass	emit	conformance/decorators/decoratorCallGeneric.ts#decoratorCallGeneric.ts
 pass	emit	conformance/decorators/decoratorInAmbientContext.ts#decoratorInAmbientContext.ts
+pass	emit	conformance/decorators/decoratorMetadata-jsdoc.ts#decoratorMetadata-jsdoc.ts
 pass	emit	conformance/decorators/decoratorMetadata.ts#component.ts
 pass	emit	conformance/decorators/decoratorMetadata.ts#service.ts
 pass	emit	conformance/decorators/decoratorMetadataWithTypeOnlyImport.ts#component.ts
@@ -17378,7 +17381,6 @@ unsupported	emit	compiler/importHelpersVerbatimModuleSyntax.ts#main.cts
 unsupported	emit	compiler/instantiateContextualTypes.ts#instantiateContextualTypes.ts
 unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum2.ts
 unsupported	emit	compiler/isolatedModulesSketchyAliasLocalMerge.ts#bad.ts
-unsupported	emit	compiler/misspelledNewMetaProperty.ts#misspelledNewMetaProperty.ts
 unsupported	emit	compiler/moduleNodeDefaultImports.ts#mod.cts
 unsupported	emit	compiler/modulePreserve4.ts#f.cts
 unsupported	emit	compiler/modulePreserveImportHelpers.ts#b.cts
@@ -17403,7 +17405,6 @@ unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEx
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape3.ts
 unsupported	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractOverloads.ts#classAbstractOverloads.ts
 unsupported	emit	conformance/classes/classStaticBlock/classStaticBlock22.ts#classStaticBlock22.ts
-unsupported	emit	conformance/classes/classStaticBlock/classStaticBlock23.ts#classStaticBlock23.ts
 unsupported	emit	conformance/classes/constructorDeclarations/quotedConstructors.ts#quotedConstructors.ts
 unsupported	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperStatementPosition.ts#derivedClassSuperStatementPosition.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameAccessorsAccess.ts#privateNameAccessorsAccess.ts
@@ -17422,7 +17423,6 @@ unsupported	emit	conformance/classes/members/privateNames/privateNamesAndGeneric
 unsupported	emit	conformance/classes/members/privateNames/privateNamesInGenericClasses.ts#privateNamesInGenericClasses.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNamesInterfaceExtendingClass.ts#privateNamesInterfaceExtendingClass.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNamesNotAllowedAsDestructuringPatterns.ts#privateNamesNotAllowedAsDestructuringPatterns.ts
-unsupported	emit	conformance/decorators/decoratorMetadata-jsdoc.ts#decoratorMetadata-jsdoc.ts
 unsupported	emit	conformance/es6/modules/defaultExportWithOverloads01.ts#defaultExportWithOverloads01.ts
 unsupported	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates10.ts#unicodeExtendedEscapesInTemplates10.ts
 unsupported	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates11.ts#unicodeExtendedEscapesInTemplates11.ts
