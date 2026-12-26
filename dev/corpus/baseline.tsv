@@ -12139,6 +12139,7 @@ pass	emit	conformance/externalModules/typeOnly/importClause_namedImports.ts#d.ts
 pass	emit	conformance/externalModules/typeOnly/importClause_namespaceImport.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/importClause_namespaceImport.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/importDefaultNamedType.ts#a.ts
+pass	emit	conformance/externalModules/typeOnly/importDefaultNamedType.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/importDefaultNamedType2.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/importDefaultNamedType2.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/importDefaultNamedType3.ts#a.ts
@@ -17448,7 +17449,6 @@ unsupported	emit	conformance/expressions/objectLiterals/objectLiteralErrors.ts#o
 unsupported	emit	conformance/expressions/objectLiterals/objectLiteralGettersAndSetters.ts#objectLiteralGettersAndSetters.ts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
-unsupported	emit	conformance/externalModules/typeOnly/importDefaultNamedType.ts#b.ts
 unsupported	emit	conformance/externalModules/typeOnly/typeOnlyESMImportFromCJS.ts#common.cts
 unsupported	emit	conformance/importSource/importSource13.ts#c.cts
 unsupported	emit	conformance/importSource/importSource14.ts#b.cts

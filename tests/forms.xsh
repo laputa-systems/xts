@@ -2530,4 +2530,14 @@ for row in [
 let local_collision = parse("import Obj from \"./assignment\";\nconst Obj = void Obj;\n")
 assert local_collision.statements.is_empty() and local_collision.diagnostics.len() == 1 and local_collision.diagnostics[0].category == .Unsupported
 
+## `type` before a module specifier names the default binding rather than the type-only modifier.
+for row in [
+  Form(source: "import type from './a';\n", code: "export {};"),
+  Form(source: "import type from from './a';\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"
