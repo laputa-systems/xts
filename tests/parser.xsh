@@ -1578,6 +1578,12 @@ assert class_identifier_member.statements.is_empty() and class_identifier_member
 assert class_identifier_member.diagnostics[0].code == "TS1434" and class_identifier_member.diagnostics[0].span == model.Span(start: 10, end: 13)
 let class_modifier_member = parse("class C { static f = 1; any: number; }\nexport {};\n")
 assert class_modifier_member.diagnostics.is_empty() and class_modifier_member.statements.len() == 2
+let modifier_missing_name = parse("class C { public {}; }\nexport {};\n")
+assert modifier_missing_name.statements.is_empty() and modifier_missing_name.diagnostics.len() == 1
+assert modifier_missing_name.diagnostics[0].code == "TS1146" and modifier_missing_name.diagnostics[0].message == "Declaration expected."
+assert modifier_missing_name.diagnostics[0].span == model.Span(start: 16, end: 16)
+let unmodified_junk_member = parse("class C { try { } }\nexport {};\n")
+assert unmodified_junk_member.diagnostics[0].code == "TS1068" and unmodified_junk_member.diagnostics[0].span == model.Span(start: 10, end: 13)
 let function_missing_body = parse("function f() => 4;\nexport {};\n")
 assert function_missing_body.statements.is_empty() and function_missing_body.diagnostics.len() == 1
 assert function_missing_body.diagnostics[0].code == "TS1144" and function_missing_body.diagnostics[0].message == "'{' or ';' expected."

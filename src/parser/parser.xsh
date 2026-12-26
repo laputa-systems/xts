@@ -7082,7 +7082,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         s = if s.text == "}" { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { reject(s, false) }
         break
       } else {
-        s = fail_token(s, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
+        s = if !seen.is_empty() { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { fail_token(s, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.") }
         break
       }
       let element_span = model.Span(start: at.start, end: s.previous_end)
