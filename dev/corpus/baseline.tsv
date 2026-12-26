@@ -57,17 +57,12 @@ incorrect	grammar	conformance/es6/decorators/class/method/decoratorOnClassMethod
 incorrect	grammar	conformance/es6/decorators/class/property/decoratorOnClassProperty1.es6.ts#decoratorOnClassProperty1.es6.ts
 incorrect	grammar	conformance/expressions/typeSatisfaction/typeSatisfaction_errorLocations1.ts#typeSatisfaction_errorLocations1.ts
 incorrect	syntax	compiler/ClassDeclaration26.ts#ClassDeclaration26.ts
-incorrect	syntax	compiler/classMemberWithMissingIdentifier.ts#classMemberWithMissingIdentifier.ts
-incorrect	syntax	compiler/classMemberWithMissingIdentifier2.ts#classMemberWithMissingIdentifier2.ts
 incorrect	syntax	compiler/conflictMarkerDiff3Trivia1.ts#conflictMarkerDiff3Trivia1.ts
 incorrect	syntax	compiler/conflictMarkerTrivia1.ts#conflictMarkerTrivia1.ts
 incorrect	syntax	compiler/defaultKeywordWithoutExport2.ts#defaultKeywordWithoutExport2.ts
-incorrect	syntax	compiler/es5-oldStyleOctalLiteralInEnums.ts#es5-oldStyleOctalLiteralInEnums.ts
 incorrect	syntax	compiler/fatarrowfunctionsOptionalArgsErrors2.ts#fatarrowfunctionsOptionalArgsErrors2.ts
 incorrect	syntax	compiler/genericCallWithoutArgs.ts#genericCallWithoutArgs.ts
 incorrect	syntax	compiler/invalidReferenceSyntax1.ts#invalidReferenceSyntax1.ts
-incorrect	syntax	compiler/parseAssertEntriesError.ts#index.ts
-incorrect	syntax	compiler/parseImportAttributesError.ts#index.ts
 incorrect	syntax	compiler/privateNameInTypeQuery.ts#privateNameInTypeQuery.ts
 incorrect	syntax	compiler/staticAsIdentifier.ts#staticAsIdentifier.ts
 incorrect	syntax	compiler/unparenthesizedFunctionTypeInUnionOrIntersection.ts#unparenthesizedFunctionTypeInUnionOrIntersection.ts
@@ -90,7 +85,6 @@ incorrect	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnterminated
 incorrect	syntax	conformance/parser/ecmascript5/RegressionTests/parser512325.ts#parser512325.ts
 incorrect	syntax	conformance/parser/ecmascript5/TupleTypes/TupleType4.ts#TupleType4.ts
 incorrect	syntax	conformance/parser/ecmascript5/parserKeywordsAsIdentifierName2.ts#parserKeywordsAsIdentifierName2.ts
-incorrect	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral8.ts#scannerNumericLiteral8.ts
 incorrect	syntax	conformance/scanner/ecmascript5/scannerS7.4_A2_T2.ts#scannerS7.4_A2_T2.ts
 pass	declaration	compiler/aliasDoesNotDuplicateSignatures.ts#demo.d.ts
 pass	declaration	compiler/allowJsCrossMonorepoPackage.ts#node_modules/pkg/index.d.ts
@@ -16722,6 +16716,8 @@ pass	syntax	compiler/callExpressionWithMissingTypeArgument1.ts#callExpressionWit
 pass	syntax	compiler/cannotInvokeNewOnErrorExpression.ts#cannotInvokeNewOnErrorExpression.ts
 pass	syntax	compiler/class2.ts#class2.ts
 pass	syntax	compiler/classFieldsBrokenConstructorEmitNoCrash1.ts#classFieldsBrokenConstructorEmitNoCrash1.ts
+pass	syntax	compiler/classMemberWithMissingIdentifier.ts#classMemberWithMissingIdentifier.ts
+pass	syntax	compiler/classMemberWithMissingIdentifier2.ts#classMemberWithMissingIdentifier2.ts
 pass	syntax	compiler/classUpdateTests.ts#classUpdateTests.ts
 pass	syntax	compiler/commonJsExportTypeDeclarationError.ts#types2.ts
 pass	syntax	compiler/commonjsExportNestedRestBinding.ts#commonjsExportNestedRestBinding.ts
@@ -16751,6 +16747,7 @@ pass	syntax	compiler/erasableSyntaxOnly2.ts#index.ts
 pass	syntax	compiler/errorForUsingPropertyOfTypeAsType01.ts#errorForUsingPropertyOfTypeAsType01.ts
 pass	syntax	compiler/errorRecoveryInClassDeclaration.ts#errorRecoveryInClassDeclaration.ts
 pass	syntax	compiler/errorRecoveryWithDotFollowedByNamespaceKeyword.ts#errorRecoveryWithDotFollowedByNamespaceKeyword.ts
+pass	syntax	compiler/es5-oldStyleOctalLiteralInEnums.ts#es5-oldStyleOctalLiteralInEnums.ts
 pass	syntax	compiler/es6ClassTest9.ts#es6ClassTest9.ts
 pass	syntax	compiler/es6ImportNamedImportParsingError.ts#es6ImportNamedImportParsingError_1.ts
 pass	syntax	compiler/exponentiationWithErasedUnaryExpression.ts#invalid.ts
@@ -16826,10 +16823,12 @@ pass	syntax	compiler/parametersSyntaxErrorNoCrash2.ts#parametersSyntaxErrorNoCra
 pass	syntax	compiler/parametersSyntaxErrorNoCrash3.ts#parametersSyntaxErrorNoCrash3.ts
 pass	syntax	compiler/parse1.ts#parse1.ts
 pass	syntax	compiler/parse2.ts#parse2.ts
+pass	syntax	compiler/parseAssertEntriesError.ts#index.ts
 pass	syntax	compiler/parseBigInt.ts#parseBigInt.ts
 pass	syntax	compiler/parseCommaSeparatedNewlineNew.ts#parseCommaSeparatedNewlineNew.ts
 pass	syntax	compiler/parseErrorDoubleCommaInCall.ts#parseErrorDoubleCommaInCall.ts
 pass	syntax	compiler/parseErrorInHeritageClause1.ts#parseErrorInHeritageClause1.ts
+pass	syntax	compiler/parseImportAttributesError.ts#index.ts
 pass	syntax	compiler/parseInvalidNames.ts#parseInvalidNames.ts
 pass	syntax	compiler/parserUnparsedTokenCrash2.ts#parserUnparsedTokenCrash2.ts
 pass	syntax	compiler/prettyContextNotDebugAssertion.ts#index.ts
@@ -17322,6 +17321,7 @@ pass	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral2.ts#scannerNum
 pass	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral3.ts#scannerNumericLiteral3.ts
 pass	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral4.ts#scannerNumericLiteral4.ts
 pass	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral6.ts#scannerNumericLiteral6.ts
+pass	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral8.ts#scannerNumericLiteral8.ts
 pass	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral9.ts#scannerNumericLiteral9.ts
 pass	syntax	conformance/scanner/ecmascript5/scannerS7.8.3_A6.1_T1.ts#scannerS7.8.3_A6.1_T1.ts
 pass	syntax	conformance/scanner/ecmascript5/scannerS7.8.4_A7.1_T4.ts#scannerS7.8.4_A7.1_T4.ts

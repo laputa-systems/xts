@@ -1578,6 +1578,12 @@ assert class_identifier_member.statements.is_empty() and class_identifier_member
 assert class_identifier_member.diagnostics[0].code == "TS1434" and class_identifier_member.diagnostics[0].span == model.Span(start: 10, end: 13)
 let class_modifier_member = parse("class C { static f = 1; any: number; }\nexport {};\n")
 assert class_modifier_member.diagnostics.is_empty() and class_modifier_member.statements.len() == 2
+let modifier_missing_name = parse("class C { public {}; }\nexport {};\n")
+assert modifier_missing_name.statements.is_empty() and modifier_missing_name.diagnostics.len() == 1
+assert modifier_missing_name.diagnostics[0].code == "TS1146" and modifier_missing_name.diagnostics[0].message == "Declaration expected."
+assert modifier_missing_name.diagnostics[0].span == model.Span(start: 16, end: 16)
+let unmodified_junk_member = parse("class C { try { } }\nexport {};\n")
+assert unmodified_junk_member.diagnostics[0].code == "TS1068" and unmodified_junk_member.diagnostics[0].span == model.Span(start: 10, end: 13)
 let function_missing_body = parse("function f() => 4;\nexport {};\n")
 assert function_missing_body.statements.is_empty() and function_missing_body.diagnostics.len() == 1
 assert function_missing_body.diagnostics[0].code == "TS1144" and function_missing_body.diagnostics[0].message == "'{' or ';' expected."
@@ -1620,6 +1626,21 @@ assert identifier_decimal.statements.is_empty() and identifier_decimal.diagnosti
 assert identifier_decimal.diagnostics[0].code == "TS1434" and identifier_decimal.diagnostics[0].span == model.Span(start: 0, end: 3)
 let identifier_word_junk = parse("foo bar;\nexport {};\n")
 assert identifier_word_junk.diagnostics[0].category == .Unsupported
+let negative_octal = parse("x = -01;\n")
+assert negative_octal.statements.is_empty() and negative_octal.diagnostics.len() == 1
+assert negative_octal.diagnostics[0].code == "TS1121" and negative_octal.diagnostics[0].message == "Octal literals are not allowed. Use the syntax '-0o1'."
+assert negative_octal.diagnostics[0].span == model.Span(start: 4, end: 7)
+let positive_octal = parse("x = +01;\n")
+assert positive_octal.diagnostics[0].code == "TS1121" and positive_octal.diagnostics[0].message == "Octal literals are not allowed. Use the syntax '0o1'."
+assert positive_octal.diagnostics[0].span == model.Span(start: 5, end: 7)
+let spaced_octal = parse("x = - 01;\n")
+assert spaced_octal.diagnostics[0].code == "TS1121" and spaced_octal.diagnostics[0].span == model.Span(start: 4, end: 8)
+let import_type_numeric_attribute = parse("type A = import(\"pkg\", { with: {1234, \"resolution-mode\": \"require\"} }).A;\nexport {};\n")
+assert import_type_numeric_attribute.statements.is_empty() and import_type_numeric_attribute.diagnostics.len() == 1
+assert import_type_numeric_attribute.diagnostics[0].code == "TS1478" and import_type_numeric_attribute.diagnostics[0].message == "Identifier or string literal expected."
+assert import_type_numeric_attribute.diagnostics[0].span == model.Span(start: 32, end: 36)
+let import_type_string_attribute = parse("type A = import(\"pkg\", { with: { \"resolution-mode\": \"import\" } }).B;\nexport {};\n")
+assert import_type_string_attribute.diagnostics.is_empty() and !import_type_string_attribute.statements.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
