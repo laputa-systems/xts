@@ -1379,12 +1379,17 @@ for source in ["import * as ns from './a';\nimport A = ns.A;\nexport {};\n", "na
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
 }
+## A catch annotation that names a same-file alias of any or unknown is accepted, and a catch block may redeclare its binding.
+let aliased_catch = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "type A = any;\nfunction f() {\n  try { } catch (e: A) { }\n  try { } catch (e: Error) { }\n}\n"), checking: true)
+assert aliased_catch.diagnostics.is_empty() and aliased_catch.checks.len() == 1 and aliased_catch.checks[0].code == "TS1196" and aliased_catch.checks[0].span.start == 76
+let redeclared_catch = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "function f() { try { } catch (e: string) { let e; } }\n"), checking: true)
+assert redeclared_catch.diagnostics.is_empty() and redeclared_catch.checks.len() == 1 and redeclared_catch.checks[0].code == "TS1196" and redeclared_catch.checks[0].span.start == 33
+
 let typed_alias = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "namespace ns { export class Foo {} }\nimport type Foo = ns.Foo;\n"), checking: true)
 if let Ok(output) = printer.emit(typed_alias, false) {
   assert output.code == "var ns;\n(function (ns) { class Foo { } ns.Foo = Foo; })(ns || (ns = {}));\nexport {};", output.code
 } else { assert false, "typed alias emit" }
 
->>>>>>> 5df3a48 (fix(parser): report type-only import aliases and alias references)
 ## An async modifier on a class or enum and a static modifier on a namespace member are reported by the checker and kept in the printed declaration.
 for row in [
   ModifierForm(source: "async class C { }\nexport {};\n", printed: "async class C { }\nexport {};", error: "TS1042"),
