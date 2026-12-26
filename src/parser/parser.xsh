@@ -3255,13 +3255,14 @@ pure numeric_key(token: scanner.Cursor) -> ObjectKeyName {
   return ObjectKeyName("=" + text, false) when exact_number(text)
   let folded = constants.fold(.Scalar(.NumberLiteral(token.text)), {})
   if let number = folded.number { return ObjectKeyName(f"={number}", false) }
+  if let number_value = folded.float { return ObjectKeyName("=" + constants.number_text(number_value), false) }
   if folded.beyond and token.text.byte_len() > 2 and token.text.lower().byte_slice(0, 2) in ["0x", "0o", "0b"] { return ObjectKeyName("=" + token.text, false) }
   ObjectKeyName("", true)
 }
 
 pure text_key(token: scanner.Cursor) -> ObjectKeyName {
-  let folded = constants.fold(.Scalar(.StringLiteral(token.text)), {})
-  if let text = folded.text { ObjectKeyName("=" + text, false) } else if "\\" in token.text { ObjectKeyName("", true) } else { ObjectKeyName("=" + token.text.byte_slice(1, token.text.byte_len() - 2), false) }
+  guard let text = constants.decoded_string(token.text) else { return ObjectKeyName("", true) }
+  ObjectKeyName("=" + text, false)
 }
 
 pure object_key_name(token: scanner.Cursor, computed: Bool) -> ObjectKeyName {
