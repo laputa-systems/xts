@@ -55,6 +55,9 @@ export type AwaitTarget = {span: model.Span, name: Str}
 ## A simple bound name with its written type annotation.
 export type TypedName = {name: Str, target: model.SignatureType}
 
+## A same-file class method `then` whose receiver parameter is explicitly typed.
+export type ThenReceiver = {owner: Str, type_parameters: List[Str], receiver: model.SignatureType}
+
 ## A `satisfies typeof X` site whose operand is a primitive literal, with the satisfies keyword span.
 export type TypeofSatisfies = {span: model.Span, name: Str, kind: Str}
 
@@ -125,6 +128,7 @@ export type Cursor = {
   typeof_satisfies: List[TypeofSatisfies] = [],
   yield_star_sites: List[YieldStarSite] = [],
   satisfies_sites: List[SatisfiesSite] = [],
+  then_receivers: List[ThenReceiver] = [],
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.

@@ -7726,6 +7726,22 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   s.super_key_property = state.super_key_property
   s.async_context = state.async_context
   if name != "" and name not in s.class_names { s.class_names += [name] }
+  if name != "" and state.function_depth == 0 and state.block_depth == 0 and state.class_depth == 0 {
+    let names = [parameter.name for parameter in generic.parameters]
+    for element in elements {
+      if let .WrittenName(written) = element.name {
+        if written == "then" and element.kind is .InstanceMethod(_) {
+          if let .InstanceMethod(function) = element.kind {
+            if !function.parameters.is_empty() and function.parameters[0].kind == .ThisParameter {
+              if let annotation = function.parameters[0].annotation {
+                s.then_receivers += [scanner.ThenReceiver(owner: name, type_parameters: names, receiver: annotation)]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
   ParsedClass(cursor: s, name:, declaration: model.ClassImplementation(exported:, default_export:, type_parameters: generic.parameters, base: heritage.base, elements:, heritage: heritage.rest))
 }
 
@@ -9221,6 +9237,70 @@ pure resolve_awaited_cycles(state: scanner.Cursor, statements: List[model.Statem
   s
 }
 
+pure never_annotation(target: model.SignatureType) -> Bool {
+  if let .NamedType(path, arguments) = target {
+    return path.len() == 1 and arguments.is_empty() and path[0] == "never"
+  }
+  false
+}
+
+pure any_annotation(target: model.SignatureType) -> Bool {
+  if let .NamedType(path, arguments) = target {
+    return path.len() == 1 and arguments.is_empty() and path[0] == "any"
+  }
+  false
+}
+
+pure substitute_type_parameter(names: List[Str], arguments: List[model.SignatureType], target: model.SignatureType) -> model.SignatureType {
+  if let .NamedType(path, inner) = target {
+    if path.len() == 1 and inner.is_empty() {
+      for index in range(names.len()) {
+        if names[index] == path[0] {
+          return arguments[index] when index < arguments.len()
+        }
+      }
+    }
+  }
+  target
+}
+
+pure then_receiver_mismatch(entry: scanner.ThenReceiver, arguments: List[model.SignatureType]) -> Bool {
+  var owner_ok = false
+  var this_arguments: List[model.SignatureType] = []
+  if let .NamedType(path, inner) = entry.receiver {
+    owner_ok = path.len() == 1 and path[0] == entry.owner and inner.len() == arguments.len()
+    this_arguments = inner
+  }
+  return false unless owner_ok
+  for index in range(this_arguments.len()) {
+    let expected = substitute_type_parameter(entry.type_parameters, arguments, this_arguments[index])
+    if never_annotation(expected) and !never_annotation(arguments[index]) and !any_annotation(arguments[index]) { return true }
+  }
+  false
+}
+
+pure resolve_await_receivers(state: scanner.Cursor) -> scanner.Cursor {
+  return state when state.await_names.is_empty() or state.then_receivers.is_empty() or state.typed_names.is_empty()
+  var s = state
+  for target in s.await_names {
+    for entry in s.then_receivers {
+      for declared in s.typed_names {
+        continue unless declared.name == target.name
+        var arguments: List[model.SignatureType] = []
+        var owner = ""
+        if let .NamedType(path, inner) = declared.target {
+          if path.len() == 1 { owner = path[0]; arguments = inner }
+        }
+        continue unless owner == entry.owner
+        if then_receiver_mismatch(entry, arguments) {
+          s = postpone(s, target.span.start, target.span.end, "TS1320", "Type of 'await' operand must either be a valid promise or must not contain a callable 'then' member.")
+        }
+      }
+    }
+  }
+  s
+}
+
 pure resolve_typeof_satisfies(state: scanner.Cursor) -> scanner.Cursor {
   return state when state.typeof_satisfies.is_empty() or state.callables.is_empty()
   var s = state
@@ -10188,6 +10268,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   s = resolve_named_key_deferred(s)
   s = resolve_class_decorators(s)
   s = resolve_awaited_cycles(s, statements)
+  s = resolve_await_receivers(s)
   s = resolve_typeof_satisfies(s)
   s = resolve_decorator_shapes(s, statements)
   s = resolve_yield_star_thenables(s, statements)
