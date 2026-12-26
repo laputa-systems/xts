@@ -2119,4 +2119,13 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## Folded enum strings decode escapes and escape non-ASCII characters as uppercase \u sequences.
+for row in [
+  Form(source: "const enum Currency { Euro = \"\\\u{20AC}\" }\nconst currency = Currency.Euro;\nexport {};\n", code: "const currency = \"\\u20AC\";\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

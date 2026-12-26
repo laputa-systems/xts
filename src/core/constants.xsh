@@ -186,6 +186,28 @@ pure zeros(count: Int) -> Str {
   text
 }
 
+## The text tsc writes inside a string literal for a folded string: non-ASCII characters become uppercase \u escapes.
+export pure escaped_text(text: Str) -> Str {
+  let upper = "0123456789ABCDEF"
+  var out = ""
+  var index = 0
+  while index < text.byte_len() {
+    let byte = text.byte_at(index) ?? 0
+    if byte < 128 { out += text.byte_slice(index, 1); index += 1; continue }
+    let width = if byte < 224 { 2 } else if byte < 240 { 3 } else { 4 }
+    var point = if width == 2 { byte - 192 } else if width == 3 { byte - 224 } else { byte - 240 }
+    for step in range(1, width) {
+      point = point * 64 + ((text.byte_at(index + step) ?? 128) - 128)
+    }
+    index += width
+    let points = if point > 65535 { [55296 + (point - 65536) / 1024, 56320 + (point - 65536) % 1024] } else { [point] }
+    for unit in points {
+      out += "\\u" + upper.byte_slice(unit / 4096 % 16, 1) + upper.byte_slice(unit / 256 % 16, 1) + upper.byte_slice(unit / 16 % 16, 1) + upper.byte_slice(unit % 16, 1)
+    }
+  }
+  out
+}
+
 ## The number text tsc writes for a numeric literal name, normalized as its scanner does. A bigint keeps its suffix.
 export pure number_name(raw: Str) -> Str {
   let written = raw.lower().replace("_", with: "")
@@ -240,7 +262,11 @@ export pure number_name(raw: Str) -> Str {
 }
 
 pure folded_string(text: Str) -> model.Folded {
-  if rx"^[ !#-\[\]-~]*$".matches(text) { model.Folded(number: null, text:) } else { beyond }
+  for index in range(text.byte_len()) {
+    let byte = text.byte_at(index) ?? 0
+    return beyond when byte < 32 or byte == 34 or byte == 92 or byte == 127
+  }
+  model.Folded(number: null, text:)
 }
 
 pure folded_text(value: model.Folded) -> Str {
@@ -395,7 +421,10 @@ export pure roots(path: Str, name: Str) -> Bool {
 export pure fold(value: model.ValueExpression, known: Map[model.Folded]) -> model.Folded {
   if let .Scalar(literal) = value {
     if let .NumberLiteral(raw) = literal { return folded_number(raw) }
-    if let .StringLiteral(raw) = literal { return folded_string(raw.byte_slice(1, raw.byte_len() - 2)) }
+    if let .StringLiteral(raw) = literal {
+      guard let decoded = decoded_string(raw) else { return beyond }
+      return folded_string(decoded)
+    }
     return unfolded
   }
   if let .ParenthesizedValue(inner) = value { return fold(inner, known) }
