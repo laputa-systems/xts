@@ -114,6 +114,8 @@ const member_modifiers = [@stray_modifiers, "public", "private", "protected", "r
 
 const predefined_types = ["any", "unknown", "never", "void", "null", "undefined", "number", "string", "boolean", "symbol", "bigint", "object"]
 
+const decorator_primitive_types = ["number", "string", "boolean", "symbol", "bigint", "void", "null", "undefined", "never"]
+
 const valid_index_names = ["string", "number", "symbol"]
 
 const invalid_index_names = ["boolean", "any", "unknown", "object", "bigint", "null", "undefined", "void", "never"]
@@ -4600,7 +4602,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     } else {
       let expressed = class_declaration(s, s.start, false, true, depth + 1)
       value = .ClassExpression(expressed.name, model.ClassImplementation(exported: false, default_export: false, type_parameters: expressed.declaration.type_parameters, base: expressed.declaration.base, elements: expressed.declaration.elements, decorators: decorated.decorators, heritage: expressed.declaration.heritage))
-      s = expect(expressed.cursor, "}")
+      s = expect(note_class_decorators(expressed.cursor, decorated), "}")
     }
   } else if s.text == "function" or async_function_follows(s) {
     let asynchronous = s.text == "async"
@@ -5863,7 +5865,120 @@ pure using_follows(state: scanner.Cursor, heading = false) -> Bool {
   s.kind == .Word and s.text not in ["in", "instanceof", "as", "satisfies"]
 }
 
-type Decorated = {cursor: scanner.Cursor, decorators: List[model.ValueExpression]}
+type Decorated = {cursor: scanner.Cursor, decorators: List[model.ValueExpression], sites: List[scanner.ClassDecoratorSite]}
+
+pure decorator_type_fit(value: model.SignatureType?) -> scanner.ParamFit {
+  guard let annotation = value else { return .Fine }
+  if let .ParenthesizedType(inner) = annotation { return decorator_type_fit(inner) }
+  if annotation is .FunctionType(_, _, _) or annotation is .LiteralTypeNode(_) { return .Never }
+  if let .NamedType(path, _) = annotation {
+    return .Never when path.len() == 1 and path[0] in decorator_primitive_types
+    return .FunctionObject when path.len() == 1 and path[0] == "Function"
+  }
+  .Fine
+}
+
+type DecoratorFacts = {arity: scanner.DecoratorArity, params: List[scanner.ParamFit]}
+
+pure decorator_binding_facts(parameters: List[model.ParameterBinding]) -> DecoratorFacts {
+  var total = 0
+  var required = 0
+  var rest = false
+  var void_spare = true
+  var fits: List[scanner.ParamFit] = []
+  for parameter in parameters {
+    continue when parameter.kind == .ThisParameter
+    total += 1
+    if parameter.kind == .RestParameter {
+      rest = true
+    } else if parameter.kind == .RequiredParameter and parameter.fallback == null {
+      required += 1
+      if required > 2 and !void_annotation(parameter.annotation) { void_spare = false }
+    }
+    if fits.len() < 2 { fits += [decorator_type_fit(parameter.annotation)] }
+  }
+  DecoratorFacts(scanner.DecoratorArity(total:, required:, rest:, void_spare:), fits)
+}
+
+pure decorator_signature_facts(parameters: List[model.Parameter]) -> DecoratorFacts {
+  var total = 0
+  var required = 0
+  var rest = false
+  var void_spare = true
+  var fits: List[scanner.ParamFit] = []
+  for parameter in parameters {
+    continue when parameter.kind == .ThisParameter
+    total += 1
+    if parameter.kind == .RestParameter {
+      rest = true
+    } else if parameter.kind == .RequiredParameter {
+      required += 1
+      if required > 2 and !void_annotation(parameter.target) { void_spare = false }
+    }
+    if fits.len() < 2 { fits += [decorator_type_fit(parameter.target)] }
+  }
+  DecoratorFacts(scanner.DecoratorArity(total:, required:, rest:, void_spare:), fits)
+}
+
+pure decorator_result_facts(result: model.SignatureType?) -> DecoratorFacts? {
+  guard let annotation = result else { return null }
+  var value = annotation
+  while true {
+    if let .ParenthesizedType(inner) = value { value = inner; continue }
+    break
+  }
+  if let .FunctionType(_, parameters, _) = value { return decorator_signature_facts(parameters) }
+  null
+}
+
+pure note_declared_function(state: scanner.Cursor, name: Str, facts: DecoratorFacts, result: DecoratorFacts?) -> scanner.Cursor {
+  return state when name == ""
+  var s = state
+  var result_arity: scanner.DecoratorArity? = null
+  var result_params: List[scanner.ParamFit] = []
+  if let found = result { result_arity = found.arity; result_params = found.params }
+  s.declared_functions += [scanner.DeclaredFunction(name:, result: result_arity, result_params:, ...facts)]
+  s
+}
+
+pure note_binding_function(state: scanner.Cursor, name: Str, function: model.FunctionValue) -> scanner.Cursor {
+  note_declared_function(state, name, decorator_binding_facts(function.parameters), null)
+}
+
+pure note_signature_function(state: scanner.Cursor, name: Str, signature: model.Signature) -> scanner.Cursor {
+  note_declared_function(state, name, decorator_signature_facts(signature.parameters), decorator_result_facts(signature.result))
+}
+
+pure named_decorator_site(shape: scanner.DecoratorShape, at: Int, start: Int, name: Str) -> scanner.ClassDecoratorSite {
+  let empty = scanner.DecoratorArity(total: 0, required: 0, rest: false, void_spare: true)
+  scanner.ClassDecoratorSite(shape:, at:, start:, name:, arity: empty, params: [])
+}
+
+pure decorator_site(at: Int, start: Int, value: model.ValueExpression) -> scanner.ClassDecoratorSite? {
+  var inner = value
+  while true {
+    if let .ParenthesizedValue(wrapped) = inner { inner = wrapped; continue }
+    break
+  }
+  if let .FunctionExpression(function) = inner {
+    let facts = decorator_binding_facts(function.parameters)
+    return scanner.ClassDecoratorSite(shape: .CallableExpr, at:, start:, name: "", ...facts)
+  }
+  if let .ReadName(name) = inner { return named_decorator_site(.NameExpr, at, start, name) }
+  if let .Apply(callee, items) = inner {
+    if items.is_empty() {
+      if let .ReadName(name) = callee { return named_decorator_site(.CallExpr, at, start, name) }
+    }
+  }
+  null
+}
+
+pure note_class_decorators(state: scanner.Cursor, decorated: Decorated) -> scanner.Cursor {
+  return state when decorated.sites.is_empty()
+  var s = state
+  s.class_decorators += decorated.sites
+  s
+}
 
 pure decorator_chain(value: model.ValueExpression, callable: Bool) -> Bool {
   if let .NonNull(inner) = value { return decorator_chain(inner, callable) }
@@ -5880,6 +5995,7 @@ pure decorator_expression(value: model.ValueExpression) -> Bool {
 
 pure decorator_list(state: scanner.Cursor, depth: Int) -> Decorated {
   var s = state
+  var sites: List[scanner.ClassDecoratorSite] = []
   let decorators = collect {
     while s.text == "@" and s.diagnostics.is_empty() {
       let site = s
@@ -5891,11 +6007,12 @@ pure decorator_list(state: scanner.Cursor, depth: Int) -> Decorated {
           next = postpone(next, site.start, site.end, "TS1329", f"'{name}' accepts too few arguments to be used as a decorator here. Did you mean to call it first and write '@{name}()'?")
         }
       }
+      if let record = decorator_site(site.start, at.start, parsed.value) { sites += [record] }
       s = next
       yield parsed.value
     }
   }
-  Decorated(s, decorators)
+  Decorated(cursor: s, decorators:, sites:)
 }
 
 type ParsedEnum = {cursor: scanner.Cursor, name: Str, members: List[model.EnumMember]}
@@ -6315,7 +6432,8 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let local = class_declaration(s, s.start, false, false, depth + 1, abstract:)
     var declaration = local.declaration
     declaration.decorators = decorated.decorators
-    let named = generated_class_name(local.cursor, local.name, declaration, false)
+    let marked = note_class_decorators(local.cursor, decorated)
+    let named = generated_class_name(marked, local.name, declaration, false)
     return Block(expect(named.cursor, "}"), [.LocalClass(named.name, declaration)])
   }
   if lexical_or_var(s) or using_follows(s) {
@@ -6337,14 +6455,14 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     s = binding_name(s)
     let function = function_value(s, .DeclarationForm, name, depth + 1, bodiless: true, asynchronous:, generator:)
     if !function.bodiless {
-      var after = function.cursor
+      var after = note_binding_function(function.cursor, name, function.value)
       if name != "" and function.value.parameters.is_empty() and name not in after.zero_functions { after.zero_functions += [name] }
       if void_annotation(function.value.result) or (function.value.result == null and empty_body(function.value.body)) {
         after = note_void_callable(after, name)
       }
       return Block(after, [.LocalFunction(function.value)])
     }
-    s = function.cursor
+    s = note_binding_function(function.cursor, name, function.value)
     if name != "" and function.value.parameters.is_empty() and name not in s.zero_functions { s.zero_functions += [name] }
     if generator { s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.") }
     if s.text == ";" { s = expect(s, ";") } else if !s.newline and s.text != "}" and s.kind != .End { s = fail_token(s, "TS1144", "'{' or ';' expected.") }
@@ -7171,6 +7289,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   s.super_key_call = state.super_key_call
   s.super_key_property = state.super_key_property
   s.async_context = state.async_context
+  if name != "" and name not in s.class_names { s.class_names += [name] }
   ParsedClass(cursor: s, name:, declaration: model.ClassImplementation(exported:, default_export:, type_parameters: generic.parameters, base: heritage.base, elements:, heritage: heritage.rest))
 }
 
@@ -7616,6 +7735,7 @@ pure ambient_function(state: scanner.Cursor, depth: Int, named = true) -> Block 
   if !anonymous { s = binding_name(s) }
   let signature = loose_signature(s, depth + 1)
   s = signature.cursor
+  if !anonymous and site.text != "" { s = note_signature_function(s, site.text, signature.signature) }
   if s.text == "{" {
     let opening = s
     let body = function_block(s, depth + 1)
@@ -8392,6 +8512,59 @@ pure grammar_check_code(code: Str) -> Bool {
   bare.byte_len() == 6 and bare.starts_with("TS1")
 }
 
+pure declared_function_shape(state: scanner.Cursor, name: Str) -> scanner.DeclaredFunction? {
+  var found: scanner.DeclaredFunction? = null
+  for declaration in state.declared_functions { if declaration.name == name { found = declaration } }
+  found
+}
+
+pure resolve_class_decorators(state: scanner.Cursor) -> scanner.Cursor {
+  return state when state.class_decorators.is_empty()
+  var s = state
+  for site in s.class_decorators {
+    var arity: scanner.DecoratorArity? = null
+    var fits: List[scanner.ParamFit] = []
+    var class_value = false
+    if site.shape == .CallableExpr {
+      arity = site.arity
+      fits = site.params
+    } else if let declaration = declared_function_shape(s, site.name) {
+      if site.shape == .NameExpr {
+        arity = declaration.arity
+        fits = declaration.params
+      } else if let result = declaration.result {
+        arity = result
+        fits = declaration.result_params
+      }
+    } else if site.shape == .NameExpr and site.name in s.class_names and site.name not in s.value_names {
+      class_value = true
+    }
+    if class_value {
+      s = postpone(s, site.start, site.start + 1, "TS1238", "Unable to resolve signature of class decorator when called as an expression.")
+      continue
+    }
+    guard let facts = arity else { continue }
+    let argument_count = if facts.total <= 1 { 1 } else { 2 }
+    if !facts.rest and argument_count > facts.total {
+      s = postpone(s, site.start, site.start + 1, "TS1238", "Unable to resolve signature of class decorator when called as an expression.")
+      continue
+    }
+    if facts.required > argument_count and !facts.void_spare {
+      s = postpone(s, site.at, site.at + 1, "TS1238", "Unable to resolve signature of class decorator when called as an expression.")
+      continue
+    }
+    var bad = false
+    let limit = if facts.total < argument_count { facts.total } else { argument_count }
+    for index in range(limit) {
+      if index < fits.len() {
+        if fits[index] == .Never or (index == 1 and fits[index] == .FunctionObject) { bad = true }
+      }
+    }
+    if bad { s = postpone(s, site.start, site.start + 1, "TS1238", "Unable to resolve signature of class decorator when called as an expression.") }
+  }
+  s
+}
+
 pure resolve_named_key_deferred(state: scanner.Cursor) -> scanner.Cursor {
   return state when state.index_named_spans.is_empty()
   var s = state
@@ -8607,7 +8780,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         export_decorators = written.decorators
         default_after_decorators = s.text == "default"
         if !decorated.decorators.is_empty() { s = postpone(s, late.start, after.previous_end, "TS8038", "Decorators may not appear after 'export' or 'export default' if they also appear before 'export'.") }
-        decorated = Decorated(after, decorated.decorators + written.decorators)
+        decorated = Decorated(cursor: after, decorators: decorated.decorators + written.decorators, sites: decorated.sites + written.sites)
         if after.text == "default" { s = postpone(s, late.start, after.previous_end, "TS1206", "Decorators are not valid here.") }
         if decorated_default and s.text != "class" and !abstract_class_follows(s) { s = reject(s, false); break }
       }
@@ -8717,6 +8890,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           kind = .Declare(parsed.signature)
           s = parsed.cursor
           s.ambient_depth -= 1
+          if name != "" { s = note_signature_function(s, name, parsed.signature) }
           if name != "" and parsed.signature.parameters.is_empty() and name not in s.zero_functions { s.zero_functions += [name] }
         } else if using_follows(s) {
           let declared = variable_statement(s, 0)
@@ -8914,7 +9088,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         declaration.decorators = leading_decorators
         declaration.export_decorators = export_decorators
         declaration.default_after_decorators = default_after_decorators
-        let named = generated_class_name(parsed.cursor, parsed.name, declaration, default_export and exporting)
+        let marked = note_class_decorators(parsed.cursor, decorated)
+        let named = generated_class_name(marked, parsed.name, declaration, default_export and exporting)
         name = named.name
         kind = .ClassDeclared(declaration)
         s = named.cursor
@@ -9331,6 +9506,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     }
   }
   s = resolve_named_key_deferred(s)
+  s = resolve_class_decorators(s)
   var diagnostics = s.diagnostics
   var checks: List[model.Diagnostic] = []
   let elsewhere = if is_module(source, statements) { in_script } else { in_module }

@@ -1940,6 +1940,34 @@ for row in [
   assert parsed.diagnostics.is_empty(), row
 }
 
+## A class decorator whose expression is a class, a zero-argument call to a declared function returning a function type, or an arrow or function with too few or too many required parameters defers TS1238 at the position tsc reports.
+type DecoratorCheck = {source: Str, code: Str, start: Int}
+for row in [
+  DecoratorCheck(source: "class CtorDtor {}\n@CtorDtor\nclass C {}\n", code: "TS1238", start: 19),
+  DecoratorCheck(source: "class CtorDtor {}\n@(CtorDtor)\nclass C {}\n", code: "TS1238", start: 19),
+  DecoratorCheck(source: "declare function dec(): (target: Function, paramIndex: number) => void;\n@dec()\nclass C {}\n", code: "TS1238", start: 73),
+  DecoratorCheck(source: "@(() => {})\nclass C {}\n", code: "TS1238", start: 1),
+  DecoratorCheck(source: "@((a: any, b: any, c: any) => {})\nclass C {}\n", code: "TS1238", start: 0),
+  DecoratorCheck(source: "@((a: any, b: any, c: any, ...d: any[]) => {})\nclass C {}\n", code: "TS1238", start: 0),
+  DecoratorCheck(source: "function dec(a, b, c) {}\n@dec\nclass C {}\n", code: "TS1238", start: 25),
+  DecoratorCheck(source: "function f() {\n  @dec()\n  class C {}\n}\ndeclare function dec(): (target: Function, paramIndex: number) => void;\n", code: "TS1238", start: 18),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
+}
+for source in [
+  "declare function dec(): <T>(target: T) => T;\n@dec()\nclass C {}\n",
+  "@((a: any) => {})\nclass C {}\n",
+  "@((a: any, b: any) => {})\nclass C {}\n",
+  "@((a: any, b: any, ...c: any[]) => {})\nclass C {}\n",
+  "declare function dec(): Function;\n@dec()\nclass C {}\n",
+  "function dec(a, b) {}\n@dec\nclass C {}\n",
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
 ## A bare reference to a zero-parameter function defers TS1329 at the '@'; calls and other arities stay quiet.
 for row in [
   Form(source: "declare function dec(): any;\nclass C {\n  @dec prop;\n}\n", code: "@"),

@@ -25,6 +25,21 @@ export type DefaultExport = {form: DefaultForm, start: Int, span: model.Span}
 ## A private identifier read in a class body, with the span of its `#` token.
 export type PrivateUse = {name: Str, span: model.Span}
 
+## How many parameters a decorator accepts and whether a required parameter after the second is typed void.
+export type DecoratorArity = {total: Int, required: Int, rest: Bool, void_spare: Bool}
+
+## How one declared parameter type answers a class decorator argument: fine, never, or callable-only.
+export enum ParamFit { Fine, Never, FunctionObject }
+
+## A named function's decorator-relevant signature facts; result is set when its return annotation is a function type.
+export type DeclaredFunction = {name: Str, arity: DecoratorArity, params: List[ParamFit], result: DecoratorArity?, result_params: List[ParamFit]}
+
+## The expression form of a class decorator recorded for the post-parse signature check.
+export enum DecoratorShape { CallableExpr, NameExpr, CallExpr }
+
+## A class decorator expression with its `@` and expression starts, and facts known at parse time for callables.
+export type ClassDecoratorSite = {shape: DecoratorShape, at: Int, start: Int, name: Str, arity: DecoratorArity, params: List[ParamFit]}
+
 ## Saving this value marks the cursor. Restoring it rewinds diagnostics, directives and deferred
 ## diagnostics too. Deferred diagnostics are checker grammar errors that surface only when the
 ## parse finds no syntax error. The function depth counts enclosing non-arrow function bodies and the loop depth the enclosing loops in the current function.
@@ -83,6 +98,9 @@ export type Cursor = {
   super_key_property: Bool = false,
   namespace_body: Bool = false,
   default_classes: List[Str] = [],
+  class_names: List[Str] = [],
+  declared_functions: List[DeclaredFunction] = [],
+  class_decorators: List[ClassDecoratorSite] = [],
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.
