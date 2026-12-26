@@ -3831,6 +3831,13 @@ pure merge_marker(state: scanner.Cursor) -> Bool {
   state.kind == .Punctuation and state.start + 7 <= text.byte_len() and text.byte_slice(state.start, 7) == "<<<<<<<"
 }
 
+pure skip_merge_marker(state: scanner.Cursor) -> scanner.Cursor {
+  let text = state.source.text
+  var at = state.start
+  while at < text.byte_len() and (text.byte_at(at) ?? -1) not in [10, 13] { at += 1 }
+  scanner.scan(jsx_at(state, at))
+}
+
 pure missing_expression(state: scanner.Cursor, minimum: Int) -> Bool {
   return false when state.source.name.ends_with(".tsx")
   let text = state.source.text
@@ -5561,7 +5568,17 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     if s.text == "=" and minimum == unary_precedence and !s.arrow_parameters and s.async_context in [await_body, await_parameters] and s.source.text.byte_at(s.end) == 62 {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else if merge_marker(s) {
-      s = if minimum == 0 { fail_token(s, "TS1185", "Merge conflict marker encountered.") } else { reject(s, false) }
+      let following = skip_merge_marker(s)
+      s = if minimum > 0 and following.kind == .End {
+        var stopped = s
+        stopped.diagnostics += [
+          model.Diagnostic(category: .Syntax, code: "TS1109", message: "Expression expected.", file: s.source.id, span: model.Span(start: s.previous_end, end: s.previous_end)),
+          model.Diagnostic(category: .Syntax, code: "TS1185", message: "Merge conflict marker encountered.", file: s.source.id, span: model.Span(start: s.start, end: s.end)),
+        ]
+        stopped
+      } else {
+        skip_merge_marker(fail_token(s, "TS1185", "Merge conflict marker encountered."))
+      }
     } else if s.text == "yield" and s.yield_context != yield_none and minimum > 0 {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else if missing_expression(s, minimum) {

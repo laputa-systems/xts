@@ -2086,6 +2086,21 @@ if let Ok(output) = printer.emit(conflict_equals_text, false) { assert output.co
 let conflict_base_text = parse_tsx("const x = <div>\n||||||| base\n</div>;")
 assert conflict_base_text.diagnostics.is_empty()
 
+## A merge conflict marker in a JSX expression or attribute value reports TS1185 at the marker and parsing continues on the next line.
+let conflict_attr = parse_tsx("const x = <div a={1 +\n<<<<<<< HEAD\n} />;\n")
+assert conflict_attr.statements.is_empty() and conflict_attr.diagnostics.len() == 1
+assert conflict_attr.diagnostics[0].code == "TS1185" and conflict_attr.diagnostics[0].span.start == 22
+let conflict_child = parse_tsx("const x = <div>{1 +\n<<<<<<< HEAD\n}</div>;\n")
+assert conflict_child.statements.is_empty() and conflict_child.diagnostics.len() == 1
+assert conflict_child.diagnostics[0].code == "TS1185" and conflict_child.diagnostics[0].span.start == 20
+let mid_text_marker = parse_tsx("const x = <div>abc <<<<<<< HEAD</div>;\n")
+assert mid_text_marker.statements.is_empty()
+assert mid_text_marker.diagnostics[0].code == "TS1003" and mid_text_marker.diagnostics[0].span.start == 20
+let conflict_eof_operand = parse("const x = <div>\n<<<<<<< HEAD\n")
+assert conflict_eof_operand.statements.is_empty() and conflict_eof_operand.diagnostics.len() == 2
+assert conflict_eof_operand.diagnostics[0].code == "TS1109" and conflict_eof_operand.diagnostics[0].span.start == 15
+assert conflict_eof_operand.diagnostics[1].code == "TS1185" and conflict_eof_operand.diagnostics[1].span.start == 16
+
 ## A JSX expression container whose expression is not followed by `}` reports TS1005 at that token and the children keep scanning from it, as tsc recovers.
 let unclosed_container = parse_tsx("x = <any> { test: 1 };\n")
 assert unclosed_container.statements.is_empty() and unclosed_container.diagnostics.len() == 3
