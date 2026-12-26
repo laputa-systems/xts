@@ -1,4 +1,5 @@
 ##! Parse the supported identity program subset.
+use src.checker.suggest
 use src.core.constants
 use src.core.model
 use src.parser.regexp
@@ -133,6 +134,8 @@ const parameter_keywords = ["break", "case", "catch", "class", "continue", "debu
 
 const import_reserved_words = ["break", "case", "catch", "const", "continue", "debugger", "default", "do", "else", "export", "extends", "finally", "for", "if", "import", "in", "instanceof", "return", "switch", "throw", "try", "var", "while", "with", "enum"]
 const statement_modifiers = ["accessor", "public", "private", "protected", "static", "readonly"]
+
+const statement_modifier_words = ["accessor", "abstract", "async", "declare", "override", "private", "protected", "public", "readonly", "static"]
 
 const declaration_starters = ["var", "let", "const", "function", "class", "enum", "using", "await", "interface", "type", "defer", "source", "module", "namespace", "abstract", "accessor", "async", "declare", "private", "protected", "public", "readonly", "static", "global", "import", "export"]
 const class_member_keywords = ["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "implements", "interface", "let", "package", "private", "protected", "public", "static", "yield", "abstract", "accessor", "as", "asserts", "assert", "any", "async", "await", "boolean", "constructor", "declare", "infer", "intrinsic", "is", "keyof", "module", "namespace", "never", "out", "readonly", "require", "number", "object", "satisfies", "string", "symbol", "type", "undefined", "unique", "unknown", "using", "from", "global", "bigint", "override", "of", "defer", "source"]
@@ -7005,6 +7008,17 @@ pure statement_compound_error(state: scanner.Cursor) -> Bool {
   operator_text(state) in ["*=", "**=", "%=", "+=", "-=", "&=", "|=", "^=", "<<=", "&&=", "||=", "??="]
 }
 
+pure keyword_suggestion(text: Str) -> Str {
+  let keywords = scanner.keyword_suggestions()
+  if let found = suggest.closest(text, keywords) { return found }
+  for keyword in keywords {
+    if text.byte_len() > keyword.byte_len() + 2 and text.starts_with(keyword) {
+      return keyword + " " + text.byte_slice(keyword.byte_len(), text.byte_len() - keyword.byte_len())
+    }
+  }
+  ""
+}
+
 pure function_statement(state: scanner.Cursor, depth: Int, exported = false, list_element = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   if list_element and statement_compound_error(state) {
@@ -7208,7 +7222,16 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   if s.text == ";" or (!s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
     let bare = if let .Evaluate(.ReadName(_)) = statement { true } else { false }
     let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len()
-    s = if bare and s.kind in [scanner.Integer, scanner.Numeric] { fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.") } else if !s.source.name.ends_with(".tsx") and !bare and (punctuation or s.text == "{") { expect_syntax(s, ";") } else { expect(s, ";") }
+    s = if bare and s.kind in [scanner.Integer, scanner.Numeric] {
+      fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.")
+    } else if bare and !ambient_source(state.source.name) and state.text not in statement_modifier_words and (s.kind == .Word or s.text in ["{", ")", "]"]) {
+      let suggestion = keyword_suggestion(state.text)
+      if suggestion != "" { fail_span(s, state.start, state.end, "TS1435", f"Unknown keyword or identifier. Did you mean '{suggestion}'?") } else { fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.") }
+    } else if !s.source.name.ends_with(".tsx") and !bare and (punctuation or s.text == "{") {
+      expect_syntax(s, ";")
+    } else {
+      expect(s, ";")
+    }
   }
   Block(s, [statement])
 }

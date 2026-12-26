@@ -1637,7 +1637,29 @@ let identifier_decimal = parse("foo 1.5;\nexport {};\n")
 assert identifier_decimal.statements.is_empty() and identifier_decimal.diagnostics.len() == 1
 assert identifier_decimal.diagnostics[0].code == "TS1434" and identifier_decimal.diagnostics[0].span == model.Span(start: 0, end: 3)
 let identifier_word_junk = parse("foo bar;\nexport {};\n")
-assert identifier_word_junk.diagnostics[0].category == .Unsupported
+assert identifier_word_junk.statements.is_empty() and identifier_word_junk.diagnostics.len() == 1
+assert identifier_word_junk.diagnostics[0].code == "TS1434" and identifier_word_junk.diagnostics[0].message == "Unexpected keyword or identifier."
+assert identifier_word_junk.diagnostics[0].span == model.Span(start: 0, end: 3)
+let keyword_misspelling = parse("asynd function f() {}\nexport {};\n")
+assert keyword_misspelling.statements.is_empty() and keyword_misspelling.diagnostics.len() == 1
+assert keyword_misspelling.diagnostics[0].code == "TS1435" and keyword_misspelling.diagnostics[0].message == "Unknown keyword or identifier. Did you mean 'async'?"
+assert keyword_misspelling.diagnostics[0].span == model.Span(start: 0, end: 5)
+let keyword_space_suggestion = parse("interfaceICompiled {\n}\nexport {};\n")
+assert keyword_space_suggestion.diagnostics[0].code == "TS1435" and keyword_space_suggestion.diagnostics[0].message == "Unknown keyword or identifier. Did you mean 'interface ICompiled'?"
+assert keyword_space_suggestion.diagnostics[0].span == model.Span(start: 0, end: 18)
+let keyword_unicode_suggestion = parse("classAé {}\nexport {};\n")
+assert keyword_unicode_suggestion.diagnostics[0].code == "TS1435" and keyword_unicode_suggestion.diagnostics[0].message == "Unknown keyword or identifier. Did you mean 'class'?"
+assert keyword_unicode_suggestion.diagnostics[0].span == model.Span(start: 0, end: 8)
+let keyword_two_word_suggestion = parse("declareconst x;\n")
+assert keyword_two_word_suggestion.diagnostics[0].code == "TS1435" and keyword_two_word_suggestion.diagnostics[0].message == "Unknown keyword or identifier. Did you mean 'declare const'?"
+let keyword_brace_junk = parse("foo { }\n")
+assert keyword_brace_junk.diagnostics[0].code == "TS1434" and keyword_brace_junk.diagnostics[0].span == model.Span(start: 0, end: 3)
+let declare_modifier_junk = parse("declare export const x: number;\n")
+assert declare_modifier_junk.diagnostics[0].category == .Unsupported
+let static_modifier_junk = parse("function f() { static class C {} }\nexport {};\n")
+assert static_modifier_junk.diagnostics[0].category == .Unsupported
+let ambient_word_junk = parser.parse(model.Source(id: model.FileId(0), name: "x.d.ts", text: "content not parsed\n\n"))
+assert ambient_word_junk.diagnostics[0].category == .Unsupported
 let negative_octal = parse("x = -01;\n")
 assert negative_octal.statements.is_empty() and negative_octal.diagnostics.len() == 1
 assert negative_octal.diagnostics[0].code == "TS1121" and negative_octal.diagnostics[0].message == "Octal literals are not allowed. Use the syntax '-0o1'."
