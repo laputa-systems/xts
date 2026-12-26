@@ -3831,15 +3831,42 @@ pure for_head_paren(state: scanner.Cursor) -> Bool {
   at >= 2 and text.byte_slice(at - 2, 3) == "for"
 }
 
+pure marker_line_start(text: Str, pos: Int) -> Bool {
+  return true when pos == 0
+  let before = text.byte_at(pos - 1) ?? -1
+  return true when before in [10, 13]
+  (before == 168 or before == 169) and (text.byte_at(pos - 2) ?? -1) == 128 and (text.byte_at(pos - 3) ?? -1) == 226
+}
+
+pure conflict_marker_byte(text: Str, pos: Int) -> Int {
+  return -1 when pos + 7 >= text.byte_len()
+  let ch = text.byte_at(pos) ?? -1
+  return -1 unless ch in [60, 61, 62, 124]
+  for step in range(7) {
+    return -1 unless (text.byte_at(pos + step) ?? -1) == ch
+  }
+  return -1 unless ch == 61 or (text.byte_at(pos + 7) ?? -1) == 32
+  return -1 unless marker_line_start(text, pos)
+  ch
+}
+
 pure merge_marker(state: scanner.Cursor) -> Bool {
-  let text = state.source.text
-  state.kind == .Punctuation and state.start + 7 <= text.byte_len() and text.byte_slice(state.start, 7) == "<<<<<<<"
+  state.kind == .Punctuation and conflict_marker_byte(state.source.text, state.start) >= 0
 }
 
 pure skip_merge_marker(state: scanner.Cursor) -> scanner.Cursor {
   let text = state.source.text
+  let ch = text.byte_at(state.start) ?? -1
   var at = state.start
-  while at < text.byte_len() and (text.byte_at(at) ?? -1) not in [10, 13] { at += 1 }
+  if ch == 60 or ch == 62 {
+    while at < text.byte_len() and (text.byte_at(at) ?? -1) not in [10, 13] { at += 1 }
+  } else {
+    while at < text.byte_len() {
+      let current = text.byte_at(at) ?? -1
+      break when (current == 61 or current == 62) and current != ch and conflict_marker_byte(text, at) >= 0
+      at += 1
+    }
+  }
   scanner.scan(jsx_at(state, at))
 }
 
@@ -3935,23 +3962,8 @@ pure jsx_failure(cursor: scanner.Cursor, at: Int) -> scanner.Cursor {
 }
 
 pure conflict_marker_at(text: Str, pos: Int) -> Bool {
-  let limit = text.byte_len()
-  return false when pos + 7 >= limit
-  return false unless (text.byte_at(pos) ?? -1) == 60
-  var line_start = pos == 0
-  if !line_start {
-    let before = text.byte_at(pos - 1) ?? -1
-    if before in [10, 13] {
-      line_start = true
-    } else if (before == 168 or before == 169) and (text.byte_at(pos - 2) ?? -1) == 128 and (text.byte_at(pos - 3) ?? -1) == 226 {
-      line_start = true
-    }
-  }
-  return false unless line_start
-  for step in range(7) {
-    return false unless (text.byte_at(pos + step) ?? -1) == 60
-  }
-  (text.byte_at(pos + 7) ?? -1) == 32
+  return false when (text.byte_at(pos) ?? -1) != 60
+  conflict_marker_byte(text, pos) == 60
 }
 
 pure jsx_space_byte(byte: Int) -> Bool {
@@ -4266,6 +4278,9 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     if token.kind == .Punctuation and token.text == "<" {
       if (state.source.text.byte_at(token.end) ?? -1) == 47 {
         return JsxOpening(cursor: jsx_add(cursor, token.start, token.end + 1, "TS1003", "Identifier expected."), name: named.name, attributes:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
+      }
+      if !cursor.diagnostics.is_empty() {
+        return JsxOpening(cursor:, name: named.name, attributes:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
       }
       return JsxOpening(cursor: jsx_add(cursor, at, at + 1, "TS2657", "JSX expressions must have one parent element."), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
@@ -5474,7 +5489,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       value = .ReadName("")
     } else if s.source.name.ends_with(".tsx") {
       let following = scanner.scan(s)
+      let jsx_follower = following.kind == .Word or (following.kind == .Punctuation and following.text in [">", "#"])
       if following.diagnostics.is_empty() and following.kind == .Punctuation and following.text in [".", "/", ":"] {
+        s = fail_span(s, s.start, s.end, "TS1109", "Expression expected.")
+      } else if minimum != unary_precedence and following.diagnostics.is_empty() and !jsx_follower {
         s = fail_span(s, s.start, s.end, "TS1109", "Expression expected.")
       } else {
         let node = jsx_node(s, s.start, depth + 1)
@@ -5600,15 +5618,17 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         var stopped = s
         stopped.diagnostics += [
           model.Diagnostic(category: .Syntax, code: "TS1109", message: "Expression expected.", file: s.source.id, span: model.Span(start: s.previous_end, end: s.previous_end)),
-          model.Diagnostic(category: .Syntax, code: "TS1185", message: "Merge conflict marker encountered.", file: s.source.id, span: model.Span(start: s.start, end: s.end)),
+          model.Diagnostic(category: .Syntax, code: "TS1185", message: "Merge conflict marker encountered.", file: s.source.id, span: model.Span(start: s.start, end: s.start + 7)),
         ]
         stopped
       } else {
-        skip_merge_marker(fail_token(s, "TS1185", "Merge conflict marker encountered."))
+        skip_merge_marker(fail_span(s, s.start, s.start + 7, "TS1185", "Merge conflict marker encountered."))
       }
     } else if s.text == "yield" and s.yield_context != yield_none and minimum > 0 {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else if missing_expression(s, minimum) {
+      s = fail_token(s, "TS1109", "Expression expected.")
+    } else if s.source.name.ends_with(".tsx") and operator_text(s).starts_with("<") {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else {
       s = name_token(s)
@@ -7456,6 +7476,9 @@ pure statement_ends_block(statement: model.FunctionStatement) -> Bool {
 
 pure function_statement(state: scanner.Cursor, depth: Int, exported = false, list_element = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
+  if merge_marker(state) {
+    return Block(skip_merge_marker(fail_span(state, state.start, state.start + 7, "TS1185", "Merge conflict marker encountered.")), [])
+  }
   if list_element and statement_compound_error(state) {
     return Block(fail_token(state, "TS1128", "Declaration or statement expected."), [])
   }
@@ -7963,7 +7986,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         continue
       }
       if merge_marker(s) {
-        s = fail_token(s, "TS1185", "Merge conflict marker encountered.")
+        s = fail_span(s, s.start, s.start + 7, "TS1185", "Merge conflict marker encountered.")
         break
       }
       unterminated = true
@@ -10259,6 +10282,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     var origin = s
     while s.kind != .End and s.diagnostics.is_empty() {
       origin = s
+      if merge_marker(s) {
+        s = skip_merge_marker(fail_span(s, s.start, s.start + 7, "TS1185", "Merge conflict marker encountered."))
+        continue
+      }
       if s.kind == .Word and s.text == "accessor" and !scanner.scan(s).newline and accessor_declaration_follows(scanner.scan(s)) {
         let marker = s
         pending = "accessor"

@@ -1390,7 +1390,32 @@ assert array_paren.diagnostics[0].span == model.Span(start: 9, end: 10)
 let conflict_marker = parse("<<<<<<< B\n")
 assert conflict_marker.statements.is_empty() and conflict_marker.diagnostics.len() == 1
 assert conflict_marker.diagnostics[0].code == "TS1185" and conflict_marker.diagnostics[0].message == "Merge conflict marker encountered."
-assert conflict_marker.diagnostics[0].span == model.Span(start: 0, end: 1)
+assert conflict_marker.diagnostics[0].span == model.Span(start: 0, end: 7)
+let conflict_equals = parse("let a = 1;\n=======\nlet b = 2;\n")
+assert conflict_equals.statements.is_empty() and conflict_equals.diagnostics.len() == 1
+assert conflict_equals.diagnostics[0].code == "TS1185" and conflict_equals.diagnostics[0].span == model.Span(start: 11, end: 18)
+let conflict_base = parse("let a = 1;\n||||||| b\nlet b = 2;\n")
+assert conflict_base.statements.is_empty() and conflict_base.diagnostics.len() == 1
+assert conflict_base.diagnostics[0].code == "TS1185" and conflict_base.diagnostics[0].span == model.Span(start: 11, end: 18)
+let conflict_theirs = parse("let a = 1;\n>>>>>>> b\nlet b = 2;\n")
+assert conflict_theirs.statements.is_empty() and conflict_theirs.diagnostics.len() == 1
+assert conflict_theirs.diagnostics[0].code == "TS1185" and conflict_theirs.diagnostics[0].span == model.Span(start: 11, end: 18)
+let conflict_block = parse("function f() {\n||||||| base\n}\n")
+assert conflict_block.statements.is_empty() and conflict_block.diagnostics.len() == 1
+assert conflict_block.diagnostics[0].code == "TS1185" and conflict_block.diagnostics[0].span == model.Span(start: 15, end: 22)
+let conflict_operand = parse("const x = 1 +\n=======\n2;\n")
+assert conflict_operand.statements.is_empty() and conflict_operand.diagnostics.len() == 2
+assert conflict_operand.diagnostics[0].code == "TS1109" and conflict_operand.diagnostics[0].span == model.Span(start: 13, end: 13)
+assert conflict_operand.diagnostics[1].code == "TS1185" and conflict_operand.diagnostics[1].span == model.Span(start: 14, end: 21)
+let mid_line_marker = parse("const x = <<<<<<< HEAD\n<div/>;\n")
+assert mid_line_marker.statements.is_empty() and mid_line_marker.diagnostics.len() == 1
+assert mid_line_marker.diagnostics[0].code == "TS1109" and mid_line_marker.diagnostics[0].span == model.Span(start: 10, end: 11)
+let marker_no_space = parse("<<<<<<<HEAD\n")
+assert marker_no_space.statements.is_empty() and marker_no_space.diagnostics.len() == 1
+assert marker_no_space.diagnostics[0].code == "TS1109" and marker_no_space.diagnostics[0].span == model.Span(start: 0, end: 1)
+let marker_after_statement = parse("const x = 1; <<<<<<< HEAD\n")
+assert marker_after_statement.statements.is_empty() and marker_after_statement.diagnostics.len() == 1
+assert marker_after_statement.diagnostics[0].code == "TS1109" and marker_after_statement.diagnostics[0].span == model.Span(start: 13, end: 14)
 let shift_equal = parse("1 >> = 2;\nexport {};\n")
 assert shift_equal.statements.is_empty() and shift_equal.diagnostics.len() == 1
 assert shift_equal.diagnostics[0].code == "TS1109" and shift_equal.diagnostics[0].span == model.Span(start: 5, end: 6)
@@ -1842,7 +1867,7 @@ assert import_type_string_attribute.diagnostics.is_empty() and !import_type_stri
 let class_conflict_marker = parse("class C {\n<<<<<<< HEAD\n    v = 1;\n=======\n    v = 2;\n>>>>>>> Branch-a\n}\n")
 assert class_conflict_marker.statements.is_empty() and class_conflict_marker.diagnostics.len() == 1
 assert class_conflict_marker.diagnostics[0].code == "TS1185" and class_conflict_marker.diagnostics[0].message == "Merge conflict marker encountered."
-assert class_conflict_marker.diagnostics[0].span == model.Span(start: 10, end: 11)
+assert class_conflict_marker.diagnostics[0].span == model.Span(start: 10, end: 17)
 let class_member_clean = parse("class C {\n  m() {}\n}\n")
 assert class_member_clean.diagnostics.is_empty() and !class_member_clean.statements.is_empty()
 let variable_member_name = parse("class C { public const var export foo = 10; }\nexport {};\n")
