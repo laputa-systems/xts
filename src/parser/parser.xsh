@@ -1790,6 +1790,8 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
       s = expect(s, "<")
       if s.text == ">" and !declaration { s = postpone(s, opening.start, s.end, "TS1098", "Type parameter list cannot be empty.") }
       while s.diagnostics.is_empty() and s.text != ">" {
+        break when s.text in ["extends", "(", "{"]
+        if s.kind == .Word and s.text in reserved_words and s.text not in ["const", "in"] { s = fail_token(s, "TS1139", "Type parameter declaration expected."); break }
         var modifiers = []
         while s.kind == .Word and s.text in type_modifiers and scanner.scan(s).kind == .Word and ! scanner.scan(s).newline and s.diagnostics.is_empty() {
           if s.text in ["in", "out", "const"] {
@@ -1824,12 +1826,13 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
         if fallback != null { defaulted = true }
         declared += [name]
         type_parameters += [model.TypeParameter(name:, constraint:, fallback:, modifiers:)]
-        break when s.text != ","
+        break when s.text in ["extends", "implements", "(", "{", ">"] or s.kind == .End
+        if s.text != "," { s = fail_token(s, "TS1005", "',' expected."); break }
         s = expect(s, ",")
         if s.text == ">" { trailing = true }
         break when s.text == ">"
       }
-      s = if s.text == "(" { expect_syntax(s, ">") } else { expect(s, ">") }
+      s = if s.text in ["extends", "implements", "(", "{"] { expect_syntax(s, ">") } else { expect(s, ">") }
     }
   for parameter in type_parameters {
     if parameter.name != "" and parameter.name not in s.context.type_params { s.context.type_params += [parameter.name] }
@@ -9461,7 +9464,7 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
   var written: List[model.Statement] = []
   var signatures = []
   let members: List[model.NamespaceMember] = collect {
-    while s.diagnostics.is_empty() and s.text != "}" {
+    while s.diagnostics.is_empty() and s.kind != .End and s.text != "}" {
       let start = s.start
       let exported = s.kind == .Word and s.text == "export"
       let head = if exported { scanner.scan(s) } else { s }

@@ -500,6 +500,21 @@ for row in [
   Rejection(source: "const x = [a;];\nexport {};\n", code: "TS1005", start: 12),
   Rejection(source: "const x = [a }];\nexport {};\n", code: "TS1005", start: 13),
   Rejection(source: "[...a b];\nexport {};\n", code: "TS1005", start: 6),
+  Rejection(source: "function f<extends T>() {}\nexport {};\n", code: "TS1005", start: 11),
+  Rejection(source: "type T<extends> = 1;\nexport {};\n", code: "TS1005", start: 7),
+  Rejection(source: "function f<T implements>() {}\nexport {};\n", code: "TS1005", start: 13),
+  Rejection(source: "interface I<extends> {}\nexport {};\n", code: "TS1005", start: 12),
+  Rejection(source: "interface Shape<T if object = {}> {}\nexport {};\n", code: "TS1005", start: 18),
+  Rejection(source: "function f<T extends object = from}>() {}\nexport {};\n", code: "TS1005", start: 34),
+  Rejection(source: "type T<() => void> = 1;\nexport {};\n", code: "TS1005", start: 7),
+  Rejection(source: "class C<class> {}\nexport {};\n", code: "TS1139", start: 8),
+  Rejection(source: "interface I<var> {}\nexport {};\n", code: "TS1139", start: 12),
+  Rejection(source: "function f<new>() {}\nexport {};\n", code: "TS1139", start: 11),
+  Rejection(source: "namespace N {\n", code: "TS1005", start: 14),
+  Rejection(source: "namespace N { export const x = 1;\n", code: "TS1005", start: 34),
+  Rejection(source: "namespace N { export {};\n", code: "TS1005", start: 25),
+  Rejection(source: "namespace N {\nexport {};\n", code: "TS1005", start: 25),
+  Rejection(source: "export namespace Util { export const v\nexport {};\n", code: "TS1005", start: 50),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
