@@ -1,0 +1,143 @@
+use src.core.model
+use src.emit.printer
+use src.parser.parser
+
+const strict = "\"use strict\";"
+const esmodule = "Object.defineProperty(exports, \"__esModule\", { value: true });"
+
+pure parsed(name: Str, text: Str) -> model.Parsed {
+  let file = parser.parse(model.Source(id: model.FileId(0), name:, text:), checking: true)
+  assert file.diagnostics.is_empty(), text
+  file
+}
+
+pure emitted(name: Str, text: Str) -> Str {
+  printer.emit(parsed(name, text), false)?.code
+}
+
+pure refused(name: Str, text: Str) -> Bool {
+  printer.emit(parsed(name, text), false) is Err(.Unsupported)
+}
+
+for row in [
+  ["const a = 2;\n", strict + "\n" + esmodule + "\nconst a = 2;"],
+  ["export {};\n", strict + "\n" + esmodule],
+  ["import d from \"./m\";\n", strict + "\n" + esmodule],
+  ["import {} from \"./a\";\nimport a = require(\"./a\");\n", strict + "\n" + esmodule],
+  ["import type {} from \"./module.mts\";\n", strict + "\n" + esmodule],
+  ["export const _ = 0;\n", strict + "\n" + esmodule + "\nexports._ = void 0;\nexports._ = 0;"],
+  ["export const a: number = 1;\n", strict + "\n" + esmodule + "\nexports.a = void 0;\nexports.a = 1;"],
+  ["export let b = 2;\n", strict + "\n" + esmodule + "\nexports.b = void 0;\nexports.b = 2;"],
+  ["export const a = 1, b = 2;\n", strict + "\n" + esmodule + "\nexports.b = exports.a = void 0;\nexports.a = 1, exports.b = 2;"],
+  ["export var v = 1;\nv = 2;\n", strict + "\n" + esmodule + "\nexports.v = void 0;\nexports.v = 1;\nexports.v = 2;"],
+  ["export default 'string';\n", strict + "\n" + esmodule + "\nexports.default = 'string';"],
+  ["export default 0;\n", strict + "\n" + esmodule + "\nexports.default = 0;"],
+  ["declare function fun(): void;\nexport default fun;\n", strict + "\n" + esmodule + "\nexports.default = fun;"],
+  ["export function getSpecifier() { return \"./target.ts\"; }\n", strict + "\n" + esmodule + "\nexports.getSpecifier = getSpecifier;\nfunction getSpecifier() { return \"./target.ts\"; }"],
+  ["export async function foo() { await 0; }\n", strict + "\n" + esmodule + "\nexports.foo = foo;\nasync function foo() { await 0; }"],
+  ["export class C { m() { return 1; } }\nnew C();\n", strict + "\n" + esmodule + "\nexports.C = void 0;\nclass C { m() { return 1; } }\nexports.C = C;\nnew C();"],
+  ["export default class D { m() {} }\n", strict + "\n" + esmodule + "\nclass D { m() { } }\nexports.default = D;"],
+  ["export default class { m() { return 1; } }\n", strict + "\n" + esmodule + "\nclass default_1 { m() { return 1; } }\nexports.default = default_1;"],
+  ["export default function g() { return 1; }\ng();\n", strict + "\n" + esmodule + "\nexports.default = g;\nfunction g() { return 1; }\ng();"],
+  ["export default function () { return 1; }\n", strict + "\n" + esmodule + "\nexports.default = default_1;\nfunction default_1() { return 1; }"],
+  ["const x = 1;\nexport {x};\n", strict + "\n" + esmodule + "\nexports.x = void 0;\nconst x = 1;\nexports.x = x;"],
+  ["const x = 1;\nexport { x as y };\n", strict + "\n" + esmodule + "\nexports.y = void 0;\nconst x = 1;\nexports.y = x;"],
+  ["export const a = 1;\nexport { a as b };\n", strict + "\n" + esmodule + "\nexports.b = exports.a = void 0;\nexports.a = 1;\nexports.b = exports.a;"],
+  ["declare const z: any;\nexport { z };\n", strict + "\n" + esmodule + "\nexports.z = void 0;"],
+  ["function f() {}\nexport { f };\n", strict + "\n" + esmodule + "\nexports.f = f;\nfunction f() { }"],
+  ["function f() {}\nexport { f as default };\n", strict + "\n" + esmodule + "\nexports.default = f;\nfunction f() { }"],
+  ["export const f = () => 1;\nf();\n", strict + "\n" + esmodule + "\nexports.f = void 0;\nconst f = () => 1;\nexports.f = f;\n(0, exports.f)();"],
+  ["const x = 1 + 2;\nexport {x};\nconsole.log(x);\n", strict + "\n" + esmodule + "\nexports.x = void 0;\nconst x = 1 + 2;\nexports.x = x;\nconsole.log(x);"],
+  ["const x = <T>() => <T><any>(void 0);\nexport {x};\n", strict + "\n" + esmodule + "\nexports.x = void 0;\nconst x = () => (void 0);\nexports.x = x;"],
+  ["declare var dec: any\n\n@dec()\nclass B {}\nexport {};\n", strict + "\n" + esmodule + "\n@dec() class B { }"],
+  ["import { value } from \"provider\";\nvalue;\n", strict + "\n" + esmodule + "\nconst provider_1 = require(\"provider\");\nprovider_1.value;"],
+  ["import { foo } from \"#/foo.js\";\nfoo;\n", strict + "\n" + esmodule + "\nconst foo_js_1 = require(\"#/foo.js\");\nfoo_js_1.foo;"],
+  ["import { a as b } from \"./m\";\nb;\n", strict + "\n" + esmodule + "\nconst m_1 = require(\"./m\");\nm_1.a;"],
+  ["import \"./m\";\n", strict + "\n" + esmodule + "\nrequire(\"./m\");"],
+  ["import foo = require(\"./other.cjs\");\nexport = foo;\n", strict + "\nconst foo = require(\"./other.cjs\");\nmodule.exports = foo;"],
+  ["function foo(args) {\n  const { bar, ...extraArgs } = args;\n  return extraArgs;\n}\nexport = foo;\n", strict + "\nfunction foo(args) { const { bar, ...extraArgs } = args; return extraArgs; }\nmodule.exports = foo;"],
+] {
+  let source = row[0]
+  let want = row[1]
+  let file = parsed("a.cts", source)
+  let got = printer.emit(file, false)?.code
+  assert got == want, source + "\ngot: " + got + "\nwant: " + want
+}
+
+for source in [
+  "export enum E { A, B }\n",
+] {
+  assert refused("a.cts", source), source
+}
+
+let dyn = emitted("a.cts", "export const a = import(\"./a\");\n").split("\n")
+assert dyn.len() == 7 and dyn[3].starts_with("var __importStar = ") and dyn[4] == esmodule
+assert dyn[5] == "exports.a = void 0;" and dyn[6] == "exports.a = Promise.resolve().then(() => __importStar(require(\"./a\")));"
+
+let annotated = emitted("a.cts", "import d from \"./m\";\nconst b: T = d;\n").split("\n")
+assert annotated.len() == 5 and annotated[3] == "const m_1 = __importDefault(require(\"./m\"));"
+assert annotated[4] == "const b = m_1.default;"
+
+let computed = emitted("a.cts", "const v = import(expr);\n").split("\n")
+assert computed.len() == 6 and computed[5] == r"""const v = Promise.resolve(`${expr}`).then(s => __importStar(require(s)));"""
+
+let chained = emitted("a.cts", "import(\"./foo\").then(x => x);\n").split("\n")
+assert chained.len() == 6 and chained[5] == "Promise.resolve().then(() => __importStar(require(\"./foo\"))).then(x => x);"
+
+let calls = emitted("a.cts", "import { getSpecifier } from \"./specifier.cjs\";\nimport(getSpecifier());\nimport(`./target.ts`);\n").split("\n")
+assert calls.len() == 8 and calls[5] == "const specifier_cjs_1 = require(\"./specifier.cjs\");"
+assert calls[6] == r"""Promise.resolve(`${(0, specifier_cjs_1.getSpecifier)()}`).then(s => __importStar(require(s)));"""
+assert calls[7] == "Promise.resolve().then(() => __importStar(require(`./target.ts`)));"
+
+let source_call = emitted("a.cts", "export const a = import.source(\"./a.ts\");\n").split("\n")
+assert source_call.len() == 4 and source_call[1] == esmodule and source_call[2] == "exports.a = void 0;"
+assert source_call[3] == "exports.a = import.source(\"./a.ts\");"
+
+let source_import = emitted("a.cts", "import source a from \"./a.wasm\";\nconst b = a;\nconst c = import.source(\"./a.wasm\");\n").split("\n")
+assert source_import.len() == 6 and source_import[1].starts_with("var __importDefault = ")
+assert source_import[3] == "const a_wasm_1 = __importDefault(require(\"./a.wasm\"));"
+assert source_import[4] == "const b = a_wasm_1.default;" and source_import[5] == "const c = import.source(\"./a.wasm\");"
+
+let star = emitted("a.cts", "import * as ns from \"./m\";\nns.a();\n").split("\n")
+assert star.len() == 7 and star[0] == strict
+assert star[1].starts_with("var __createBinding = (this && this.__createBinding) || ")
+assert star[2].starts_with("var __setModuleDefault = (this && this.__setModuleDefault) || ")
+assert star[3].starts_with("var __importStar = (this && this.__importStar) || ")
+assert star[4] == esmodule and star[5] == "const ns = __importStar(require(\"./m\"));" and star[6] == "ns.a();"
+
+let def = emitted("a.cts", "import d from \"./m\";\nd();\n").split("\n")
+assert def.len() == 5 and def[0] == strict
+assert def[1].starts_with("var __importDefault = (this && this.__importDefault) || ")
+assert def[2] == esmodule and def[3] == "const m_1 = __importDefault(require(\"./m\"));" and def[4] == "(0, m_1.default)();"
+
+let mixed = emitted("a.cts", "import d, { a } from \"./m\";\nd();\na();\n").split("\n")
+assert mixed.len() == 8 and mixed[0] == strict and mixed[1].starts_with("var __createBinding = ")
+assert mixed[3].starts_with("var __importStar = ")
+assert mixed[5] == "const m_1 = __importStar(require(\"./m\"));"
+assert mixed[6] == "(0, m_1.default)();" and mixed[7] == "(0, m_1.a)();"
+
+let both = emitted("a.cts", "import d, * as ns from \"./m\";\nd();\nns.a();\n").split("\n")
+assert both[3].starts_with("var __importStar = ") and both[5] == "const m_1 = __importStar(require(\"./m\")), ns = m_1;"
+assert both[6] == "(0, m_1.default)();" and both[7] == "ns.a();"
+
+let rule = emitted("a.cts", "export { a } from \"./m\";\n").split("\n")
+assert rule.len() == 5 and rule[0] == strict and rule[1] == esmodule and rule[2] == "exports.a = void 0;"
+assert rule[3] == "var m_1 = require(\"./m\");"
+assert rule[4] == "Object.defineProperty(exports, \"a\", { enumerable: true, get: function () { return m_1.a; } });"
+
+let stars = emitted("a.cts", "export * from \"./m\";\n").split("\n")
+assert stars.len() == 5 and stars[0] == strict
+assert stars[1].starts_with("var __createBinding = ") and stars[2].starts_with("var __exportStar = ")
+assert stars[3] == esmodule and stars[4] == "__exportStar(require(\"./m\"), exports);"
+
+let alias = emitted("a.cts", "export * as ns from \"./m\";\n").split("\n")
+assert alias.len() == 7 and alias[3].starts_with("var __importStar = ")
+assert alias[4] == esmodule and alias[5] == "exports.ns = void 0;" and alias[6] == "exports.ns = __importStar(require(\"./m\"));"
+
+let checks = parsed("a.cts", "import foo = require(\"./other.cjs\");\nexport = foo;\n").checks
+assert checks.len() == 1 and checks[0].code == "TS1202" and checks[0].span.start == 0
+assert parsed("a.cts", "export = foo;\n").checks.is_empty()
+let unused = parsed("a.cts", "import {} from \"./a\";\nimport a = require(\"./a\");\n").checks
+assert unused.len() == 1 and unused[0].code == "TS1202" and unused[0].span.start == 22
+assert emitted("a.ts", "export const a = 1;\n") == "export const a = 1;"
+print "commonjs tests passed"

@@ -9608,8 +9608,7 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
   if exporting and s.text == "=" {
     let assigned = expression(expect(s, "="), depth: 0)
     s = declaration_end(assigned.cursor)
-    return ModuleParsed(cursor: reject(state, false), statements: []) when s.source.name.ends_with(".cts") and !model.declaration_file(s.source.name) and s.diagnostics.is_empty()
-    if !model.declaration_file(s.source.name) { s = postpone(s, start, s.previous_end, "TS1203", "Export assignment cannot be used when targeting ECMAScript modules. Consider using 'export default' or another module format instead.") }
+    if !model.declaration_file(s.source.name) and !s.source.name.ends_with(".cts") { s = postpone(s, start, s.previous_end, "TS1203", "Export assignment cannot be used when targeting ECMAScript modules. Consider using 'export default' or another module format instead.") }
     let item = model.Statement(kind: .ExportEquals, span: model.Span(start:, end: s.previous_end), name: constants.dotted(assigned.value), annotation: "", value: "", specifier: "")
     return ModuleParsed(cursor: s, statements: [item])
   }
@@ -9627,7 +9626,6 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
         return ModuleParsed(cursor: postpone(named, module.start, module.end, "TS1141", "String literal expected."), statements: [item])
       }
       s = declaration_end(expect(scanner.scan(module), ")"))
-      return ModuleParsed(cursor: reject(state, false), statements: []) when s.source.name.ends_with(".cts") and !model.declaration_file(s.source.name) and s.diagnostics.is_empty()
       if !erased and !model.declaration_file(s.source.name) {
         s = postpone(s, start, s.previous_end, "TS1202", "Import assignment cannot be used when targeting ECMAScript modules. Consider using 'import * as ns from \"mod\"', 'import {a} from \"mod\"', 'import d from \"mod\"', or another module format instead.")
       }

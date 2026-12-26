@@ -581,7 +581,11 @@ let cts_import = parser.parse(model.Source(id: model.FileId(9), name: "commonjs.
 assert cts_import.diagnostics.is_empty() and cts_import.withheld.is_empty() and cts_import.statements.len() == 2
 assert cts_import.statements[0].kind is .TypeOnly(_) and cts_import.statements[1].kind == .ExportEquals
 let cts_source = parser.parse(model.Source(id: model.FileId(9), name: "other.cts", text: "export = foo;"))
-assert cts_source.statements.is_empty() and cts_source.diagnostics.len() == 1 and cts_source.diagnostics[0].category == .Unsupported
+assert cts_source.diagnostics.is_empty() and cts_source.checks.is_empty() and cts_source.statements.len() == 1
+assert cts_source.statements[0].kind == .ExportEquals and cts_source.statements[0].name == "foo"
+let cts_require = parser.parse(model.Source(id: model.FileId(9), name: "require.cts", text: "import x = require(\"./m\");\nx;"), checking: true)
+assert cts_require.diagnostics.is_empty() and cts_require.statements.len() == 2
+assert cts_require.checks.len() == 1 and cts_require.checks[0].code == "TS1202" and cts_require.checks[0].span.start == 0
 let ambient_default_class = declaration_file("export default class X { private x: number; }")
 assert ambient_default_class.diagnostics.is_empty() and ambient_default_class.withheld.is_empty() and ambient_default_class.statements.len() == 1
 assert ambient_default_class.statements[0].kind is .ExportDefault(_)
