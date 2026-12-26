@@ -435,19 +435,17 @@ export pure bind_node(graph: Graph, binding: Binding) -> Graph {
 
 ## Names a statement binds with let or const, in source order.
 export pure lexical_names(statement: FunctionStatement) -> List[Str] {
-  collect {
-    if let .Exported(inner) = statement { yield @lexical_names(inner) }
-    if let .Prefixed(_, inner) = statement { yield @lexical_names(inner) }
-    if let .LocalClass(name, _) = statement { yield name }
-    if let .EnumDeclaration(name, _, _) = statement { yield name }
-    if let .EntityImport(name, _) = statement { yield name }
-    if let .Erased(names, _) = statement { yield @names }
-    if let .NamespaceDeclaration(name, _, _) = statement { yield name when instantiated(statement) }
-    if let .Declaration(binding, declarators) = statement {
-      if binding != .Var {
-        for declarator in declarators { yield @pattern_names(declarator.target) }
-      }
+  match statement {
+    Exported(inner) | Prefixed(_, inner) => lexical_names(inner)
+    LocalClass(name, _) | EnumDeclaration(name, _, _) | EntityImport(name, _) => [name]
+    Erased(names, _) => names
+    NamespaceDeclaration(name, _, _) => if instantiated(statement) { [name] } else { [] }
+    Declaration(binding, declarators) => if binding != .Var {
+      collect { for declarator in declarators { yield @pattern_names(declarator.target) } }
+    } else {
+      []
     }
+    else => []
   }
 }
 
@@ -465,59 +463,55 @@ export pure ambient_value(kind: Kind) -> Bool {
 
 ## The name a statement declares as a local function, or none.
 export pure declared_functions(statement: FunctionStatement) -> List[Str] {
-  if let .Exported(inner) = statement { return declared_functions(inner) }
-  if let .Prefixed(_, inner) = statement { return declared_functions(inner) }
-  if let .LocalFunction(function) = statement { return [function.name] }
-  []
+  match statement {
+    Exported(inner) | Prefixed(_, inner) => declared_functions(inner)
+    LocalFunction(function) => [function.name]
+    else => []
+  }
 }
 
 ## Names bound by var declarations in these statements and their nested blocks, excluding nested functions.
 export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
   collect {
     for statement in statements {
-      if let .Exported(inner) = statement {
-        yield @hoisted_vars([inner])
-      } else if let .Prefixed(_, inner) = statement {
-        yield @hoisted_vars([inner])
-      } else if let .Declaration(binding, declarators) = statement {
-        if binding == .Var {
-          for declarator in declarators { yield @pattern_names(declarator.target) }
-        }
-      } else if let .Conditional(_, body) = statement {
-        yield @hoisted_vars(body.statements)
-      } else if let .IfElse(_, consequent, alternative) = statement {
-        yield @hoisted_vars(consequent.statements)
-        yield @hoisted_vars(alternative.statements)
-      } else if let .Switch(_, body) = statement {
-        yield @hoisted_vars(body)
-      } else if let .NestedBlock(body) = statement {
-        yield @hoisted_vars(body.statements)
-      } else if let .Labeled(_, body) = statement {
-        yield @hoisted_vars(body)
-      } else if let .While(_, body) = statement {
-        yield @hoisted_vars(body.statements)
-      } else if let .DoWhile(body, _) = statement {
-        yield @hoisted_vars(body.statements)
-      } else if let .With(_, body) = statement {
-        yield @hoisted_vars(body.statements)
-      } else if let .ForLoop(init, _, _, body) = statement {
-        if let clause = init {
-          if let .InitDeclaration(binding, declarators) = clause {
-            if binding == .Var {
-              for declarator in declarators { yield @pattern_names(declarator.target) }
-            }
+      match statement {
+        Exported(inner) | Prefixed(_, inner) => { yield @hoisted_vars([inner]) }
+        Declaration(binding, declarators) => {
+          if binding == .Var {
+            for declarator in declarators { yield @pattern_names(declarator.target) }
           }
         }
-        yield @hoisted_vars(body.statements)
-      } else if let .ForEach(_, target, _, body) = statement {
-        if let .Declared(binding, declarators) = target {
-          if binding == .Var { for declarator in declarators { yield @pattern_names(declarator.target) } }
+        Conditional(_, body) => { yield @hoisted_vars(body.statements) }
+        IfElse(_, consequent, alternative) => {
+          yield @hoisted_vars(consequent.statements)
+          yield @hoisted_vars(alternative.statements)
         }
-        yield @hoisted_vars(body.statements)
-      } else if let .Try(body, handler, cleanup) = statement {
-        yield @hoisted_vars(body.statements)
-        if let clause = handler { yield @hoisted_vars(clause.body.statements) }
-        if let tail = cleanup { yield @hoisted_vars(tail.statements) }
+        Switch(_, body) => { yield @hoisted_vars(body) }
+        NestedBlock(body) => { yield @hoisted_vars(body.statements) }
+        Labeled(_, body) => { yield @hoisted_vars(body) }
+        While(_, body) | DoWhile(body, _) | With(_, body) => { yield @hoisted_vars(body.statements) }
+        ForLoop(init, _, _, body) => {
+          if let clause = init {
+            if let .InitDeclaration(binding, declarators) = clause {
+              if binding == .Var {
+                for declarator in declarators { yield @pattern_names(declarator.target) }
+              }
+            }
+          }
+          yield @hoisted_vars(body.statements)
+        }
+        ForEach(_, target, _, body) => {
+          if let .Declared(binding, declarators) = target {
+            if binding == .Var { for declarator in declarators { yield @pattern_names(declarator.target) } }
+          }
+          yield @hoisted_vars(body.statements)
+        }
+        Try(body, handler, cleanup) => {
+          yield @hoisted_vars(body.statements)
+          if let clause = handler { yield @hoisted_vars(clause.body.statements) }
+          if let tail = cleanup { yield @hoisted_vars(tail.statements) }
+        }
+        else => {}
       }
     }
   }
@@ -556,11 +550,10 @@ export pure has_module_syntax(text: Str, statements: List[Statement]) -> Bool {
 
 ## Names bound by a pattern in source order, including rest targets.
 export pure pattern_names(pattern: Pattern) -> List[Str] {
-  if let .NamePattern(name) = pattern { return [name] }
-  collect {
-    if let .ObjectPattern(properties, _) = pattern {
-      for property in properties { yield @pattern_names(property.target) }
-    } else if let .ArrayPattern(elements, _) = pattern {
+  match pattern {
+    NamePattern(name) => [name]
+    ObjectPattern(properties, _) => collect { for property in properties { yield @pattern_names(property.target) } }
+    ArrayPattern(elements, _) => collect {
       for element in elements {
         if let target = element.target { yield @pattern_names(target) }
       }
