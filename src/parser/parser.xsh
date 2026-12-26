@@ -6689,7 +6689,6 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
               if barred in seen { s = postpone(s, s.start, s.end, "TS1243", f"'{barred}' modifier cannot be used with 'abstract' modifier.") }
             }
           }
-          if "declare" in seen { s = reject(s, false) }
           abstract_at = model.Span(start: s.start, end: s.end)
           seen += [word]
           s = expect(s, word)
