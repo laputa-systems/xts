@@ -1364,6 +1364,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let entity_types = collect {
     for stmt in file.statements {
       if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
+        continue when imports.get("kept alias " + stmt.name) ?? false
         if let real = entity_proven(path, bindings, scope) {
           yield stmt.name unless real
         }
@@ -1399,7 +1400,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     let trial = function_references(live, linked, jsx)?
     for stmt in file.statements {
       if let .ModuleStatement(exported, .EntityImport(own, path)) = stmt.kind {
-        continue when own in elided
+        continue when own in elided or (imports.get("kept alias " + own) ?? false)
         let used = !trial.complete or own in trial.names
         let aimed = entity_proven(path, bindings, scope) ?? true
         if !aimed or !(used or exported or !text_module) {

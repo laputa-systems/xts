@@ -1069,6 +1069,20 @@ pure ambient_member_name(member: model.FunctionStatement) -> Str {
   ""
 }
 
+pure later_script_value(project: Project, current: Str, name: Str) -> Bool {
+  var seen = false
+  for source_name in project.sources.keys() {
+    if source_name == current { seen = true; continue }
+    continue unless seen and script(project.sources[source_name])
+    for stmt in project.sources[source_name].statements {
+      continue when stmt.name != name
+      if let .ModuleStatement(_, .EntityImport(_, _)) = stmt.kind { continue }
+      return true when global_meaning(stmt) == .Value
+    }
+  }
+  false
+}
+
 pure global_meanings(project: Project, skipped: Str) -> Map[Meaning] {
   var found: Map[Meaning] = {}
   for name in project.sources.keys() {
@@ -2400,7 +2414,7 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
   let outside = collect {
     for name in project.sources.keys() {
       continue when name == file.source.name or model.declaration_file(name) or !script(project.sources[name])
-      yield @[member for member in lowering.module_scope(project.sources[name].statements) if member.statement is .NamespaceDeclaration(_, _, _) or member.statement is .EnumDeclaration(_, _, true)]
+      yield @[member for member in lowering.module_scope(project.sources[name].statements) if member.statement is .NamespaceDeclaration(_, _, _) or member.statement is .EnumDeclaration(_, _, _) or member.statement is .Declaration(.Const, _)]
     }
     for name in project.sources.keys() |> sort {
       for stmt in project.sources[name].statements {
@@ -2436,6 +2450,9 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
         }
       } else if resolution.target == .Forbidden {
         values[key] = false
+      }
+      if script(file) and resolution.target != .Runtime and resolution.target != .LocalAlias and later_script_value(project, file.source.name, stmt.name) {
+        values["kept alias " + stmt.name] = true
       }
     }
   }

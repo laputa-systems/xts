@@ -3106,7 +3106,7 @@ pure private_name(state: scanner.Cursor) -> scanner.Cursor {
 pure private_use(name: scanner.Cursor) -> scanner.Cursor {
   return name unless name.diagnostics.is_empty()
   var s = scanner.scan(name)
-  if s.class_depth == 0 { return unsupported_construct(name, "private name outside a class body, whose diagnostic depends on the type") }
+  return s when s.class_depth == 0
   s.private_uses += [scanner.PrivateUse(name: "#" + name.text, span: model.Span(start: name.start - 1, end: name.end))]
   s
 }

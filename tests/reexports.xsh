@@ -227,6 +227,33 @@ for row in [
   assert printed == row.code, row.files["main.ts"]
 }
 
+## An entity import alias of a script that names no value is printed as a var only when a later script in the program declares the same name as a value, as tsc emits it.
+type ScriptAlias = {files: Map[Str], unit: Str, code: Str}
+for row in [
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar q;\n", "b.ts": "var p;\n"}, unit: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar q;\n", "b.ts": "var p;\n"}, unit: "b.ts", code: "\"use strict\";\nvar p;"),
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar q;\n", "b.ts": "function p() {}\n"}, unit: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar q;\n", "b.ts": "interface p {}\n"}, unit: "a.ts", code: "\"use strict\";\nvar q;"),
+  ScriptAlias(files: {"a.ts": "var p;\n", "b.ts": "namespace P { }\nimport p = P;\nvar q;\n"}, unit: "b.ts", code: "\"use strict\";\nvar q;"),
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar p;\n"}, unit: "a.ts", code: "\"use strict\";\nvar p;"),
+] {
+  let project = whole_project(row.files)
+  guard let file = project.sources.get(row.unit) else { assert false, row.unit; continue }
+  if let Ok(output) = printer.emit(file, false, exports.proven_bindings(project, file)) { assert output.code == row.code, row.unit } else { assert false, row.unit }
+}
+
+## An enum member initializer folds members of a same-named enum and constants declared by another script in the program, as tsc does across scripts.
+type CrossEnum = {files: Map[Str], unit: Str, code: Str}
+for row in [
+  CrossEnum(files: {"a.ts": "enum E { A, B }\n", "b.ts": "enum E { C = E.A }\n"}, unit: "b.ts", code: "\"use strict\";\nvar E;\n(function (E) { E[E[\"C\"] = 0] = \"C\"; })(E || (E = {}));"),
+  CrossEnum(files: {"a.ts": "enum E { A, B }\n", "b.ts": "enum E { C = E.A }\n"}, unit: "a.ts", code: "\"use strict\";\nvar E;\n(function (E) { E[E[\"A\"] = 0] = \"A\"; E[E[\"B\"] = 1] = \"B\"; })(E || (E = {}));"),
+  CrossEnum(files: {"c.ts": "const d = 'd';\n", "d.ts": "enum F { D = d }\n"}, unit: "d.ts", code: "\"use strict\";\nvar F;\n(function (F) { F[\"D\"] = \"d\"; })(F || (F = {}));"),
+] {
+  let project = whole_project(row.files)
+  guard let file = project.sources.get(row.unit) else { assert false, row.unit; continue }
+  if let Ok(output) = printer.emit(file, false, exports.proven_bindings(project, file)) { assert output.code == row.code, row.unit } else { assert false, row.unit }
+}
+
 ## An export specifier naming a require import alias stays printed even though the alias declaration is erased.
 for row in [
   Whole({"main.ts": "import x = require(\"something\");\nexport { x };\n"}, "export { x };"),
