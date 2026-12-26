@@ -1831,6 +1831,7 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
   var s = expect_token(state, "(")
   var first = true
   var optional = false
+  var this_span: model.Span? = null
   var parameters_seen = 0
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
@@ -1860,7 +1861,16 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
         name = s.source.text.byte_slice(name_start, s.previous_end - name_start)
       } else if name == "this" and kind == .RequiredParameter {
         kind = .ThisParameter
-        if !first and s.diagnostics.is_empty() { s = postpone(s, s.start, s.end, "TS2680", "A 'this' parameter must be the first parameter.") }
+        if s.diagnostics.is_empty() {
+          if optional { s = postpone(s, s.start, s.end, "TS1016", "A required parameter cannot follow an optional parameter.") }
+          if let earlier = this_span {
+            s = postpone(s, earlier.start, earlier.end, "TS2300", "Duplicate identifier 'this'.")
+            s = postpone(s, s.start, s.end, "TS2300", "Duplicate identifier 'this'.")
+          } else {
+            this_span = model.Span(start: s.start, end: s.end)
+          }
+          if !first { s = postpone(s, s.start, s.end, "TS2680", "A 'this' parameter must be the first parameter.") }
+        }
         s = expect(s, "this")
       } else if s.kind == .Word and s.text in reserved_words and s.text not in ["this", "export"] {
         s = if kind == .RequiredParameter and s.text in parameter_keywords { fail_token(s, "TS1390", f"'{s.text}' is not allowed as a parameter name.") } else { fail_token(s, "TS1359", f"Identifier expected. '{s.text}' is a reserved word that cannot be used here.") }
@@ -2614,6 +2624,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
   var s = expect_token(state, "(")
   var first = true
   var optional = false
+  var this_span: model.Span? = null
   var modifier_led = false
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
@@ -2655,6 +2666,13 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       if s.text == "this" and kind == .RequiredParameter {
         kind = .ThisParameter
         if s.diagnostics.is_empty() {
+          if optional { s = postpone(s, s.start, s.end, "TS1016", "A required parameter cannot follow an optional parameter.") }
+          if let earlier = this_span {
+            s = postpone(s, earlier.start, earlier.end, "TS2300", "Duplicate identifier 'this'.")
+            s = postpone(s, s.start, s.end, "TS2300", "Duplicate identifier 'this'.")
+          } else {
+            this_span = model.Span(start: s.start, end: s.end)
+          }
           if !first { s = postpone(s, s.start, s.end, "TS2680", "A 'this' parameter must be the first parameter.") }
           if arrow { s = postpone(s, s.start, s.end, "TS2730", "An arrow function cannot have a 'this' parameter.") }
         }
@@ -3831,15 +3849,42 @@ pure for_head_paren(state: scanner.Cursor) -> Bool {
   at >= 2 and text.byte_slice(at - 2, 3) == "for"
 }
 
+pure marker_line_start(text: Str, pos: Int) -> Bool {
+  return true when pos == 0
+  let before = text.byte_at(pos - 1) ?? -1
+  return true when before in [10, 13]
+  (before == 168 or before == 169) and (text.byte_at(pos - 2) ?? -1) == 128 and (text.byte_at(pos - 3) ?? -1) == 226
+}
+
+pure conflict_marker_byte(text: Str, pos: Int) -> Int {
+  return -1 when pos + 7 >= text.byte_len()
+  let ch = text.byte_at(pos) ?? -1
+  return -1 unless ch in [60, 61, 62, 124]
+  for step in range(7) {
+    return -1 unless (text.byte_at(pos + step) ?? -1) == ch
+  }
+  return -1 unless ch == 61 or (text.byte_at(pos + 7) ?? -1) == 32
+  return -1 unless marker_line_start(text, pos)
+  ch
+}
+
 pure merge_marker(state: scanner.Cursor) -> Bool {
-  let text = state.source.text
-  state.kind == .Punctuation and state.start + 7 <= text.byte_len() and text.byte_slice(state.start, 7) == "<<<<<<<"
+  state.kind == .Punctuation and conflict_marker_byte(state.source.text, state.start) >= 0
 }
 
 pure skip_merge_marker(state: scanner.Cursor) -> scanner.Cursor {
   let text = state.source.text
+  let ch = text.byte_at(state.start) ?? -1
   var at = state.start
-  while at < text.byte_len() and (text.byte_at(at) ?? -1) not in [10, 13] { at += 1 }
+  if ch == 60 or ch == 62 {
+    while at < text.byte_len() and (text.byte_at(at) ?? -1) not in [10, 13] { at += 1 }
+  } else {
+    while at < text.byte_len() {
+      let current = text.byte_at(at) ?? -1
+      break when (current == 61 or current == 62) and current != ch and conflict_marker_byte(text, at) >= 0
+      at += 1
+    }
+  }
   scanner.scan(jsx_at(state, at))
 }
 
@@ -3935,23 +3980,8 @@ pure jsx_failure(cursor: scanner.Cursor, at: Int) -> scanner.Cursor {
 }
 
 pure conflict_marker_at(text: Str, pos: Int) -> Bool {
-  let limit = text.byte_len()
-  return false when pos + 7 >= limit
-  return false unless (text.byte_at(pos) ?? -1) == 60
-  var line_start = pos == 0
-  if !line_start {
-    let before = text.byte_at(pos - 1) ?? -1
-    if before in [10, 13] {
-      line_start = true
-    } else if (before == 168 or before == 169) and (text.byte_at(pos - 2) ?? -1) == 128 and (text.byte_at(pos - 3) ?? -1) == 226 {
-      line_start = true
-    }
-  }
-  return false unless line_start
-  for step in range(7) {
-    return false unless (text.byte_at(pos + step) ?? -1) == 60
-  }
-  (text.byte_at(pos + 7) ?? -1) == 32
+  return false when (text.byte_at(pos) ?? -1) != 60
+  conflict_marker_byte(text, pos) == 60
 }
 
 pure jsx_space_byte(byte: Int) -> Bool {
@@ -4266,6 +4296,9 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     if token.kind == .Punctuation and token.text == "<" {
       if (state.source.text.byte_at(token.end) ?? -1) == 47 {
         return JsxOpening(cursor: jsx_add(cursor, token.start, token.end + 1, "TS1003", "Identifier expected."), name: named.name, attributes:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
+      }
+      if !cursor.diagnostics.is_empty() {
+        return JsxOpening(cursor:, name: named.name, attributes:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
       }
       return JsxOpening(cursor: jsx_add(cursor, at, at + 1, "TS2657", "JSX expressions must have one parent element."), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
@@ -5474,7 +5507,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       value = .ReadName("")
     } else if s.source.name.ends_with(".tsx") {
       let following = scanner.scan(s)
+      let jsx_follower = following.kind == .Word or (following.kind == .Punctuation and following.text in [">", "#"])
       if following.diagnostics.is_empty() and following.kind == .Punctuation and following.text in [".", "/", ":"] {
+        s = fail_span(s, s.start, s.end, "TS1109", "Expression expected.")
+      } else if minimum != unary_precedence and following.diagnostics.is_empty() and !jsx_follower {
         s = fail_span(s, s.start, s.end, "TS1109", "Expression expected.")
       } else {
         let node = jsx_node(s, s.start, depth + 1)
@@ -5600,15 +5636,17 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         var stopped = s
         stopped.diagnostics += [
           model.Diagnostic(category: .Syntax, code: "TS1109", message: "Expression expected.", file: s.source.id, span: model.Span(start: s.previous_end, end: s.previous_end)),
-          model.Diagnostic(category: .Syntax, code: "TS1185", message: "Merge conflict marker encountered.", file: s.source.id, span: model.Span(start: s.start, end: s.end)),
+          model.Diagnostic(category: .Syntax, code: "TS1185", message: "Merge conflict marker encountered.", file: s.source.id, span: model.Span(start: s.start, end: s.start + 7)),
         ]
         stopped
       } else {
-        skip_merge_marker(fail_token(s, "TS1185", "Merge conflict marker encountered."))
+        skip_merge_marker(fail_span(s, s.start, s.start + 7, "TS1185", "Merge conflict marker encountered."))
       }
     } else if s.text == "yield" and s.yield_context != yield_none and minimum > 0 {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else if missing_expression(s, minimum) {
+      s = fail_token(s, "TS1109", "Expression expected.")
+    } else if s.source.name.ends_with(".tsx") and operator_text(s).starts_with("<") {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else {
       s = name_token(s)
@@ -7456,6 +7494,9 @@ pure statement_ends_block(statement: model.FunctionStatement) -> Bool {
 
 pure function_statement(state: scanner.Cursor, depth: Int, exported = false, list_element = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
+  if merge_marker(state) {
+    return Block(skip_merge_marker(fail_span(state, state.start, state.start + 7, "TS1185", "Merge conflict marker encountered.")), [])
+  }
   if list_element and statement_compound_error(state) {
     return Block(fail_token(state, "TS1128", "Declaration or statement expected."), [])
   }
@@ -7834,7 +7875,7 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
 
 enum AccessorRole { Plain, Getter, Setter }
 
-type PrivateMember = {name: Str, written: Str, static: Bool, role: AccessorRole, span: model.Span}
+type PrivateMember = {name: Str, written: Str, static: Bool, role: AccessorRole, span: model.Span, method: Bool}
 
 pure implicit_result(state: scanner.Cursor, start: Int, end: Int) -> scanner.Cursor {
   postpone(state, start, end, "TS7010", f"'{state.source.text.byte_slice(start, end - start)}', which lacks return-type annotation, implicitly has an 'any' return type.")
@@ -7847,23 +7888,37 @@ pure missing_implementation(state: scanner.Cursor, name: Str, start: Int, end: I
 
 pure private_scope(state: scanner.Cursor, members: List[PrivateMember]) -> scanner.Cursor {
   var s = state
-  var declared: Map[PrivateMember] = {}
-  var paired: Set[Str] = set.empty()
-  for member in members {
-    if member.name not in declared {
-      declared[member.name] = member
-      continue
+  var grouped: Map[List[PrivateMember]] = {}
+  let order: List[Str] = collect {
+    for member in members {
+      if member.name not in grouped {
+        grouped[member.name] = []
+        yield member.name
+      }
+      grouped[member.name] = grouped[member.name] + [member]
     }
-    let earlier = declared[member.name]
-    let pair = member.role != .Plain and earlier.role != .Plain and member.role != earlier.role and member.name not in paired
-    if member.static != earlier.static {
-      s = postpone(s, earlier.span.start, earlier.span.end, "TS2804", f"Duplicate identifier '{earlier.written}'. Static and instance elements cannot share the same private name.")
-    } else if !pair {
-      s = postpone(s, earlier.span.start, earlier.span.end, "TS2300", f"Duplicate identifier '{earlier.written}'.")
-    }
-    paired = paired.add(member.name)
   }
-  let open = [reading for reading in s.private_uses if reading.name not in declared]
+  for name in order {
+    let group = grouped[name]
+    continue when group.len() < 2
+    let statics = [member for member in group if member.static]
+    let instances = [member for member in group if !member.static]
+    for bucket in [statics, instances] {
+      continue when bucket.len() < 2
+      let methods = [member for member in bucket if member.method]
+      let accessors = [member for member in bucket if member.role != .Plain]
+      let pair = bucket.len() == 2 and accessors.len() == 2 and accessors[0].role != accessors[1].role
+      if methods.len() == bucket.len() {
+        for member in bucket { s = postpone(s, member.span.start, member.span.end, "TS2393", "Duplicate function implementation.") }
+      } else if !pair {
+        for member in bucket { s = postpone(s, member.span.start, member.span.end, "TS2300", f"Duplicate identifier '{member.written}'.") }
+      }
+    }
+    if !statics.is_empty() and !instances.is_empty() {
+      for member in group { s = postpone(s, member.span.start, member.span.end, "TS2804", f"Duplicate identifier '{member.written}'. Static and instance elements cannot share the same private name.") }
+    }
+  }
+  let open = [reading for reading in s.private_uses if reading.name not in grouped]
   if s.class_depth <= 1 {
     for reading in open { s = postpone(s, reading.span.start, reading.span.end, "TS2339", f"Property '{reading.written}' does not exist.") }
   }
@@ -7963,7 +8018,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         continue
       }
       if merge_marker(s) {
-        s = fail_token(s, "TS1185", "Merge conflict marker encountered.")
+        s = fail_span(s, s.start, s.start + 7, "TS1185", "Merge conflict marker encountered.")
         break
       }
       unterminated = true
@@ -8124,6 +8179,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       var element_name = model.WrittenName("")
       var written = ""
       var identity = ""
+      var private_member: model.Span? = null
       if s.text == "[" {
         let {super_key_call: outer_call_key, super_key_property: outer_property_key, ..} = s
         var opening = expect(s, "[")
@@ -8151,7 +8207,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           }
         }
         if named.text == "constructor" { s = postpone(s, hash.start, named.end, "TS18012", "'#constructor' is a reserved word.") }
-        private_names += [PrivateMember(name: identity, written:, static: is_static, role:, span: model.Span(start: hash.start, end: named.end))]
+        private_member = model.Span(start: hash.start, end: named.end)
         at.end = named.end
       } else if s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] {
         let escaped_word = s.kind == .Word and s.end - s.start != s.text.byte_len()
@@ -8184,6 +8240,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       } else if s.text == "!" {
         definite = model.Span(start: s.start, end: s.end)
         s = expect(s, "!")
+      }
+      if let span = private_member {
+        private_names += [PrivateMember(name: identity, written:, static: is_static, role:, span:, method: role == .Plain and (s.text == "(" or s.text == "<"))]
       }
       if s.text == "(" or s.text == "<" {
         let named_constructor = member_name_text(written) == "constructor"
@@ -10259,6 +10318,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     var origin = s
     while s.kind != .End and s.diagnostics.is_empty() {
       origin = s
+      if merge_marker(s) {
+        s = skip_merge_marker(fail_span(s, s.start, s.start + 7, "TS1185", "Merge conflict marker encountered."))
+        continue
+      }
       if s.kind == .Word and s.text == "accessor" and !scanner.scan(s).newline and accessor_declaration_follows(scanner.scan(s)) {
         let marker = s
         pending = "accessor"

@@ -1390,7 +1390,32 @@ assert array_paren.diagnostics[0].span == model.Span(start: 9, end: 10)
 let conflict_marker = parse("<<<<<<< B\n")
 assert conflict_marker.statements.is_empty() and conflict_marker.diagnostics.len() == 1
 assert conflict_marker.diagnostics[0].code == "TS1185" and conflict_marker.diagnostics[0].message == "Merge conflict marker encountered."
-assert conflict_marker.diagnostics[0].span == model.Span(start: 0, end: 1)
+assert conflict_marker.diagnostics[0].span == model.Span(start: 0, end: 7)
+let conflict_equals = parse("let a = 1;\n=======\nlet b = 2;\n")
+assert conflict_equals.statements.is_empty() and conflict_equals.diagnostics.len() == 1
+assert conflict_equals.diagnostics[0].code == "TS1185" and conflict_equals.diagnostics[0].span == model.Span(start: 11, end: 18)
+let conflict_base = parse("let a = 1;\n||||||| b\nlet b = 2;\n")
+assert conflict_base.statements.is_empty() and conflict_base.diagnostics.len() == 1
+assert conflict_base.diagnostics[0].code == "TS1185" and conflict_base.diagnostics[0].span == model.Span(start: 11, end: 18)
+let conflict_theirs = parse("let a = 1;\n>>>>>>> b\nlet b = 2;\n")
+assert conflict_theirs.statements.is_empty() and conflict_theirs.diagnostics.len() == 1
+assert conflict_theirs.diagnostics[0].code == "TS1185" and conflict_theirs.diagnostics[0].span == model.Span(start: 11, end: 18)
+let conflict_block = parse("function f() {\n||||||| base\n}\n")
+assert conflict_block.statements.is_empty() and conflict_block.diagnostics.len() == 1
+assert conflict_block.diagnostics[0].code == "TS1185" and conflict_block.diagnostics[0].span == model.Span(start: 15, end: 22)
+let conflict_operand = parse("const x = 1 +\n=======\n2;\n")
+assert conflict_operand.statements.is_empty() and conflict_operand.diagnostics.len() == 2
+assert conflict_operand.diagnostics[0].code == "TS1109" and conflict_operand.diagnostics[0].span == model.Span(start: 13, end: 13)
+assert conflict_operand.diagnostics[1].code == "TS1185" and conflict_operand.diagnostics[1].span == model.Span(start: 14, end: 21)
+let mid_line_marker = parse("const x = <<<<<<< HEAD\n<div/>;\n")
+assert mid_line_marker.statements.is_empty() and mid_line_marker.diagnostics.len() == 1
+assert mid_line_marker.diagnostics[0].code == "TS1109" and mid_line_marker.diagnostics[0].span == model.Span(start: 10, end: 11)
+let marker_no_space = parse("<<<<<<<HEAD\n")
+assert marker_no_space.statements.is_empty() and marker_no_space.diagnostics.len() == 1
+assert marker_no_space.diagnostics[0].code == "TS1109" and marker_no_space.diagnostics[0].span == model.Span(start: 0, end: 1)
+let marker_after_statement = parse("const x = 1; <<<<<<< HEAD\n")
+assert marker_after_statement.statements.is_empty() and marker_after_statement.diagnostics.len() == 1
+assert marker_after_statement.diagnostics[0].code == "TS1109" and marker_after_statement.diagnostics[0].span == model.Span(start: 13, end: 14)
 let shift_equal = parse("1 >> = 2;\nexport {};\n")
 assert shift_equal.statements.is_empty() and shift_equal.diagnostics.len() == 1
 assert shift_equal.diagnostics[0].code == "TS1109" and shift_equal.diagnostics[0].span == model.Span(start: 5, end: 6)
@@ -1554,6 +1579,32 @@ for row in [
   assert failed.statements.is_empty() and failed.diagnostics.len() == 1, row.text
   assert failed.diagnostics[0].code == "TS1433" and failed.diagnostics[0].span.start == row.start, row.text
 }
+## A this parameter after an optional parameter reports TS1016 before TS2680, and a repeated this parameter reports TS2300 at both names.
+let optional_before_this = parse("function f(a?: number, this: any) {}\n")
+assert optional_before_this.statements.is_empty() and optional_before_this.diagnostics.len() == 1
+assert optional_before_this.diagnostics[0].code == "TS1016" and optional_before_this.diagnostics[0].span == model.Span(start: 23, end: 27)
+let repeated_this = parse("function f(this: any, this: any) {}\n")
+assert repeated_this.statements.is_empty() and repeated_this.diagnostics.len() == 1
+assert repeated_this.diagnostics[0].code == "TS2300" and repeated_this.diagnostics[0].span == model.Span(start: 11, end: 15)
+let checked_optional_this = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "const g = (a?: number, this: any) => {};\n"), checking: true)
+assert checked_optional_this.diagnostics.is_empty() and checked_optional_this.checks[0].code == "TS1016"
+assert checked_optional_this.checks[0].span == model.Span(start: 23, end: 27)
+if let Ok(output) = printer.emit(checked_optional_this, false) { assert output.code == "\"use strict\";\nconst g = (a) => { };" } else { assert false }
+let signature_optional_this = declaration_file("declare function f(a?: number, this: any): void;\n")
+assert signature_optional_this.diagnostics.is_empty() and signature_optional_this.withheld[0].code == "TS1016" and signature_optional_this.withheld[1].code == "TS2680"
+## Duplicate private methods report TS2393 at the first method, duplicate fields and accessors report TS2300, and mixed static and instance names report TS2804.
+let dup_private_method = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { #x() {} #x() {} }\n"), checking: true)
+assert dup_private_method.diagnostics.is_empty() and dup_private_method.checks.len() == 1
+assert dup_private_method.checks[0].code == "TS2393" and dup_private_method.checks[0].message == "Duplicate function implementation."
+assert dup_private_method.checks[0].span == model.Span(start: 10, end: 12)
+let dup_private_method_escaped = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { #\\u0078() {} #x() {} }\n"), checking: true)
+assert dup_private_method_escaped.checks[0].code == "TS2393" and dup_private_method_escaped.checks[0].span == model.Span(start: 10, end: 17)
+let dup_private_accessor = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { get #x() { return 1; } #x() {} }\n"), checking: true)
+assert dup_private_accessor.checks[0].code == "TS2300" and dup_private_accessor.checks[0].span == model.Span(start: 14, end: 16)
+let private_accessor_pair = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { static get #x() { return 1; } static set #x(v) {} }\n"), checking: true)
+assert private_accessor_pair.checks.is_empty()
+let private_static_mix = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { static #x() {} #x() {} }\n"), checking: true)
+assert private_static_mix.checks[0].code == "TS2804" and private_static_mix.checks[0].span == model.Span(start: 17, end: 19)
 let guarded_for_in = parse("for (var in X) {}\nexport {};\n")
 assert guarded_for_in.statements.is_empty() and guarded_for_in.diagnostics.len() == 1
 assert guarded_for_in.diagnostics[0].code == "TS1123"
@@ -1842,7 +1893,7 @@ assert import_type_string_attribute.diagnostics.is_empty() and !import_type_stri
 let class_conflict_marker = parse("class C {\n<<<<<<< HEAD\n    v = 1;\n=======\n    v = 2;\n>>>>>>> Branch-a\n}\n")
 assert class_conflict_marker.statements.is_empty() and class_conflict_marker.diagnostics.len() == 1
 assert class_conflict_marker.diagnostics[0].code == "TS1185" and class_conflict_marker.diagnostics[0].message == "Merge conflict marker encountered."
-assert class_conflict_marker.diagnostics[0].span == model.Span(start: 10, end: 11)
+assert class_conflict_marker.diagnostics[0].span == model.Span(start: 10, end: 17)
 let class_member_clean = parse("class C {\n  m() {}\n}\n")
 assert class_member_clean.diagnostics.is_empty() and !class_member_clean.statements.is_empty()
 let variable_member_name = parse("class C { public const var export foo = 10; }\nexport {};\n")

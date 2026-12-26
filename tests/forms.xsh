@@ -750,6 +750,8 @@ for row in [
   Refusal(source: "class A { in x = 1; }\nexport {};", code: "TS1274", start: 10),
   Refusal(source: "class A { declare x = 1; }\nexport {};", code: "TS1039", start: 22),
   Refusal(source: "class A { #a = 1; static #a = 2; }\nexport {};", code: "TS2804", start: 10),
+  Refusal(source: "class C { #x() {} #x() {} }\nexport {};\n", code: "TS2393", start: 10),
+  Refusal(source: "class C { get #x() { return 1; } #x() {} }\nexport {};\n", code: "TS2300", start: 14),
   Refusal(source: "let a, ;\nexport {};", code: "TS1009", start: 5),
   Refusal(source: "interface A { } interface B { } class C implements A implements B { }\nexport {};", code: "TS1175", start: 53),
   Refusal(source: "interface A { } interface B implements A { }\nexport {};", code: "TS1176", start: 28),
@@ -1269,6 +1271,8 @@ for row in [
   Refusal(source: "function f(this: any, @dec this: any) {}\nexport {};\n", code: "TS1433", start: 21),
   Refusal(source: "function f(this: any,   @dec this: any) {}\nexport {};\n", code: "TS1433", start: 21),
   Refusal(source: "function f(a: number, this: C) { }\nexport {};\n", code: "TS2680", start: 22),
+  Refusal(source: "function f(a?: number, this: any) {}\nexport {};\n", code: "TS1016", start: 23),
+  Refusal(source: "function f(this: any, this: any) {}\nexport {};\n", code: "TS2300", start: 11),
   Refusal(source: "function f(a: number, async this: C) { }\nexport {};\n", code: "TS1433", start: 21),
   Refusal(source: "declare function f(public this: C): void;\n", code: "TS1433", start: 19),
   Refusal(source: "class C { m() { static f = 3; } }\nexport {};\n", code: "TS1128", start: 16),
@@ -2104,6 +2108,22 @@ let conflict_eof_operand = parse("const x = <div>\n<<<<<<< HEAD\n")
 assert conflict_eof_operand.statements.is_empty() and conflict_eof_operand.diagnostics.len() == 2
 assert conflict_eof_operand.diagnostics[0].code == "TS1109" and conflict_eof_operand.diagnostics[0].span.start == 15
 assert conflict_eof_operand.diagnostics[1].code == "TS1185" and conflict_eof_operand.diagnostics[1].span.start == 16
+
+## A merge conflict marker inside a JSX expression is only recognized at the start of a line, and a base or theirs marker at a line start reports TS1185 like tsc.
+let midline_child = parse_tsx("const x = <div>{<<<<<<< HEAD\n}</div>;\n")
+assert midline_child.statements.is_empty() and midline_child.diagnostics[0].code == "TS1109" and midline_child.diagnostics[0].span == model.Span(start: 16, end: 17)
+let midline_attr = parse_tsx("const x = <div a={<<<<<<< HEAD\n} />;\n")
+assert midline_attr.statements.is_empty() and midline_attr.diagnostics.len() == 1
+assert midline_attr.diagnostics[0].code == "TS1109" and midline_attr.diagnostics[0].span == model.Span(start: 18, end: 19)
+let equals_operand_child = parse_tsx("const x = <div>{1 +\n=======\n2}</div>;\n")
+assert equals_operand_child.statements.is_empty() and equals_operand_child.diagnostics.len() == 3
+assert equals_operand_child.diagnostics[0].code == "TS1109" and equals_operand_child.diagnostics[0].span == model.Span(start: 19, end: 19)
+assert equals_operand_child.diagnostics[1].code == "TS1185" and equals_operand_child.diagnostics[1].span == model.Span(start: 20, end: 27)
+assert equals_operand_child.diagnostics[2].code == "TS1381" and equals_operand_child.diagnostics[2].span == model.Span(start: 29, end: 30)
+let equals_operand_attr = parse_tsx("const x = <div a={1 +\n=======\n2} />;\n")
+assert equals_operand_attr.statements.is_empty() and equals_operand_attr.diagnostics.len() == 2
+assert equals_operand_attr.diagnostics[0].code == "TS1109" and equals_operand_attr.diagnostics[0].span == model.Span(start: 21, end: 21)
+assert equals_operand_attr.diagnostics[1].code == "TS1185" and equals_operand_attr.diagnostics[1].span == model.Span(start: 22, end: 29)
 
 ## A `}` where a JSX attribute value belongs reports TS1145 at the brace; inside a declaration, block or JSX children the tag is abandoned at the brace, while at the top level of an expression statement the attribute list continues past it.
 let brace_value_const = parse_tsx("const x = <a b=} c=\"d\" />;\n")
