@@ -45,6 +45,10 @@ export pure controls() -> Result[List[Transcript], Error] {
   mark.async_context = 1
   mark.loop_depth = 1
   mark.block_depth = 1
+  mark.ambient_depth = 2
+  mark.import_types = [model.ImportTypeSite("first", 1), model.ImportTypeSite("second", 3)]
+  mark.namespace_body = true
+  mark.default_classes = ["Example", "Other"]
   mark.arrow_parameters = true
   mark.void_names = ["voidValue"]
   mark.void_callables = ["voidCall"]
@@ -141,7 +145,7 @@ export pure lines(transcript: Transcript) -> Result[List[Str], Error] {
       diagnostics: diagnostics, directives: c.directives, deferred: deferred,
       function_depth: c.function_depth, async_context: c.async_context, arrow_parameters: c.arrow_parameters,
       yield_context: c.yield_context, static_block: c.static_block,
-      class_depth: c.class_depth, block_depth: c.block_depth,
+      class_depth: c.class_depth, ambient_depth: c.ambient_depth, block_depth: c.block_depth,
       void_names: c.void_names, void_callables: c.void_callables,
       private_uses: c.private_uses, module_level: c.module_level,
       loop_depth: c.loop_depth, labels: c.labels, loop_labels: c.loop_labels,
@@ -151,6 +155,7 @@ export pure lines(transcript: Transcript) -> Result[List[Str], Error] {
       bound: c.bound, type_params: c.type_params, type_aliases: c.type_aliases,
       enum_names: c.enum_names, value_names: c.value_names, zero_functions: c.zero_functions,
       index_named_spans: c.index_named_spans, index_named_names: c.index_named_names, known: c.known,
+      import_types: c.import_types, namespace_body: c.namespace_body, default_classes: c.default_classes,
       super_key_call: c.super_key_call, super_key_property: c.super_key_property,
     }})?]
   }

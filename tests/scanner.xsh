@@ -271,6 +271,8 @@ assert shifts[3].cursor.known["answer"].number == 42 and shifts[3].cursor.known[
 ## Non-default values survive all scanner transitions including drain and rewind.
 for observation in shifts {
   let c = observation.cursor
+  assert c.ambient_depth == 2 and c.namespace_body and c.default_classes == ["Example", "Other"]
+  assert c.import_types == [model.ImportTypeSite("first", 1), model.ImportTypeSite("second", 3)]
   assert c.arrow_parameters and c.void_names == ["voidValue"] and c.void_callables == ["voidCall"]
   assert c.type_params == ["T"] and c.type_aliases == ["Alias"] and c.enum_names == ["Choice"]
   assert c.value_names == ["value"] and c.zero_functions == ["zero"]
@@ -279,6 +281,7 @@ for observation in shifts {
 for transcript in transcripts[1..] {
   for observation in transcript.observations {
     let c = observation.cursor
+    assert c.ambient_depth == 0 and !c.namespace_body and c.default_classes == [] and c.import_types == []
     assert !c.arrow_parameters and c.void_names == [] and c.void_callables == []
     assert c.type_params == [] and c.type_aliases == [] and c.enum_names == []
     assert c.value_names == [] and c.zero_functions == []
@@ -307,6 +310,6 @@ let transcript_lines = collect {
 }
 assert transcript_lines.len() == 2776
 let digest = bytes.from_text(transcript_lines.join("\n") + "\n").sha256().hex()
-assert digest == "fdd81a7e6a5867d95f40e07056ca5eb0674cf4e71eb0f98a22c63572783166a5"
+assert digest == "f61ffb4d3ddfb2e5072385b6f31c827f8ccbbacdd3f23bdf9f1e6a972f74d000"
 
 print "scanner tests passed"
