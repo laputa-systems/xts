@@ -6899,7 +6899,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         if !decorators.is_empty() and building {
           s = postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.")
         } else if !decorators.is_empty() and method.bodiless {
-          s = if role == .Plain { postpone(s, decorated_at, decorated_end, "TS1249", "A decorator can only decorate a method implementation, not an overload.") } else { reject(at, false) }
+          s = if role == .Plain { postpone(s, decorated_at, decorated_end, "TS1249", "A decorator can only decorate a method implementation, not an overload.") } else { postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.") }
         }
         if ambient and s.diagnostics.is_empty() {
           if !method.bodiless { s = postpone(s, method.body_start, method.body_start + 1, "TS1183", "An implementation cannot be declared in ambient contexts.") }
@@ -7450,6 +7450,13 @@ pure namespace_member(state: scanner.Cursor, depth: Int, exported: Bool) -> Bloc
     return prefixed_block(prefix, namespace_member(after, depth, exported))
   }
   if let after = async_declaration_modifier(state) { return prefixed_block("async", namespace_member(after, depth, exported)) }
+  if state.text == "@" {
+    let decorated = decorator_list(state, depth + 1)
+    if decorated.cursor.kind == .Word and decorated.cursor.text == "import" and import_equals_ahead(decorated.cursor) {
+      let marked = postpone(decorated.cursor, state.start, decorated.cursor.previous_end, "TS1206", "Decorators are not valid here.")
+      return entity_import(marked, exported, in_namespace: true)
+    }
+  }
   let next = scanner.scan(state)
   if state.kind == .Word and state.text == "global" and !next.newline and next.text == "{" { return ambient_statement(state, depth + 1) }
   if state.kind == .Word and state.text == "export" and exported {

@@ -1768,6 +1768,15 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## A decorator on an abstract accessor or an import alias reports TS1206 at the decorator and the member is erased.
+for row in [
+  ModifierForm(source: "declare let dec: any;\nabstract class C {\n  @dec(11) abstract get method1(): number;\n}\n", printed: "\"use strict\";\nclass C { }", error: "TS1206"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## Assignment expressions whose target is not a reference print as written while the checker reports TS2364 or TS2405.
 type Checked = {source: Str, code: Str, check: Str}
 for row in [
