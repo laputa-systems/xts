@@ -2437,4 +2437,15 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A trailing comma or an empty type argument list in a JSX tag reports its grammar error and drops the arguments.
+type JsxTypeArgument = {source: Str, printed: Str, error: Str}
+for row in [
+  JsxTypeArgument(source: "const b = <div<number,>></div>;\nexport {};\n", printed: "const b = <div></div>;\nexport {};", error: "TS1009"),
+  JsxTypeArgument(source: "const a = <div<>></div>;\nexport {};\n", printed: "const a = <div></div>;\nexport {};", error: "TS1099"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.tsx", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

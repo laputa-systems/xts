@@ -1121,7 +1121,7 @@ pure type_arguments_list(state: scanner.Cursor, depth: Int) -> TypeArgumentList 
       break when s.text != ","
       let comma = s
       s = expect(s, ",")
-      if s.text == ">" { s = fail_token(comma, "TS1009", "Trailing comma not allowed.") }
+      if s.text == ">" { s = postpone(s, comma.start, comma.end, "TS1009", "Trailing comma not allowed.") }
     }
   }
   TypeArgumentList(expect(s, ">"), arguments)
