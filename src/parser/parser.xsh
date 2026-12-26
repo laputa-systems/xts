@@ -4757,6 +4757,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
   } else if s.text == "new" {
     s = expect(s, "new")
+    if s.kind == .Word and s.text == "import" { s = fail_token(s, "TS1109", "Expression expected.") }
     if s.text in ["+", "-", "~", "!", "typeof", "void", "delete", "++", "--"] or operator_text(s).starts_with("<") { s = fail_token(s, "TS1109", "Expression expected.") }
     if s.text in ["await", "yield"] { s = reject(s, false) }
     let head = s
@@ -5144,7 +5145,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       }
       s = postpone(s, keyword.start, keyword.end, "TS1326", "This use of 'import' is invalid. 'import' calls can be written, but they must have parentheses and cannot have type arguments.")
     } else {
-      s = reject(after, false)
+      s = fail_token(keyword, "TS1109", "Expression expected.")
     }
   } else if operator_text(s) == "<" and !callee {
     if s.source.name.ends_with(".tsx") {
@@ -5335,7 +5336,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         } else if value is .Update(_, _) or value is .AwaitValue(_) {
           s = fail_token(s, "TS1005", "';' expected.")
           break
-        } else if value is .AsExpression(_, _) or reference_name(value) in ["eval", "arguments"] or value is .Binary(_, _, _) or value is .Ternary(_, _, _) or value is .Unary(_, _) or value is .PrefixUpdate(_, _) or value is .DeleteValue(_) or value is .Negate(_) or value is .TypeOfValue(_) or value is .AwaitValue(_) or value is .YieldValue(_, _) {
+        } else if value is .AsExpression(_, _) or value is .Binary(_, _, _) or value is .Unary(_, _) or value is .PrefixUpdate(_, _) or value is .DeleteValue(_) or value is .Negate(_) or value is .TypeOfValue(_) or value is .AwaitValue(_) {
+          s = fail_token(s, "TS1005", "';' expected.")
+          break
+        } else if value is .Ternary(_, _, _) or value is .YieldValue(_, _) or reference_name(value) in ["eval", "arguments"] {
           s = reject(s, false)
           break
         } else if !operand_reference(value) {
@@ -7128,7 +7132,7 @@ pure modifies_member(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text in member_modifiers
   let after = scanner.scan(state)
   return false when after.kind == .End or after.text in ["(", "=", ";", ":", "?", "!", "}", "<", ","]
-  return false when after.newline and state.text not in ["static", "get", "set"]
+  return false when after.newline and (state.text not in ["static", "get", "set"] or (state.text in ["get", "set"] and after.text == "*"))
   true
 }
 
@@ -8276,6 +8280,9 @@ pure ambient_declarators(state: scanner.Cursor, depth: Int) -> Block {
   let constant = state.text == "const"
   let binding = variable_kind(state.text)
   var s = scanner.scan(state)
+  if !s.newline and s.kind == .Word and s.text in reserved_words and s.text != "in" and binding in [model.Var, model.Const] {
+    return Block(fail_token(s, "TS1389", f"'{s.text}' is not allowed as a variable declaration name."), [])
+  }
   if s.kind == .End or s.text == ";" { s = postpone(s, s.previous_end, s.previous_end, "TS1123", "Variable declaration list cannot be empty.") }
   let names = collect {
     while s.diagnostics.is_empty() and s.kind != .End and s.text != ";" {
@@ -9681,9 +9688,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       var default_after_decorators = false
       s = decorated.cursor
       var modified = !decorated.decorators.is_empty()
-      if s.text == "declare" and !scanner.scan(s).newline and scanner.scan(s).text == "export" and scanner.scan(scanner.scan(s)).text == "as" and scanner.scan(scanner.scan(scanner.scan(s))).text == "namespace" {
+      if s.kind == .Word and s.text in ["declare", "static", "public", "private", "protected"] and !scanner.scan(s).newline and scanner.scan(s).text == "export" and scanner.scan(scanner.scan(s)).text == "as" and scanner.scan(scanner.scan(scanner.scan(s))).text == "namespace" {
         modified = true
-        s = expect(s, "declare")
+        s = expect(s, s.text)
       }
       var exporting = s.text == "export"
       var export_modifier = false
@@ -10121,6 +10128,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           let named = scanner.scan(scanner.scan(s))
           s = expect(defaulting(s, .FunctionDefault, start, model.Span(start: named.start, end: named.end)), "default")
         }
+        if !default_export and s.text not in ["function", "="] and !async_function_follows(s) {
+          s = fail_span(s, start, start + 6, "TS1128", "Declaration or statement expected.")
+          break
+        }
         s = expect(s, "function")
         name = s.text
         let name_span = model.Span(start: s.start, end: s.end)
@@ -10298,9 +10309,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
                 s = expect(s, "as")
                 local = s.text
                 local_site = model.Span(start: s.start, end: s.end)
-                s = if exporting { string_export_name(s) } else if s.kind != .Word { fail_token(s, "TS1003", "Identifier expected.") } else { name_token(s) }
+                s = if exporting { string_export_name(s) } else if s.kind != .Word or !identifier(s.text) { fail_token(s, "TS1003", "Identifier expected.") } else { name_token(s) }
               } else if !exporting and !identifier(local) {
-                s = reject(s, false)
+                s = fail_span(s, token.start, token.end, "TS1003", "Identifier expected.")
               }
 
               if ! exporting and ! erased and ! modifier {
