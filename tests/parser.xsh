@@ -2117,6 +2117,26 @@ let import_require_name = parse("import require from \"x\";\n")
 assert import_require_name.diagnostics.is_empty() and import_require_name.statements.len() == 1
 let import_after_default_number = parse("import a, 10;\n")
 assert import_after_default_number.diagnostics[0].code == "TS1005" and import_after_default_number.diagnostics[0].message == "'{' expected."
+## A dotted type reference before type arguments is legacy JSDoc syntax, reported as TS8020 at the dot.
+let dotted_reference = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "type A = B.<T>;\n"), checking: true)
+assert dotted_reference.diagnostics.is_empty() and dotted_reference.checks.len() == 1
+assert dotted_reference.checks[0].code == "TS8020" and dotted_reference.checks[0].span == model.Span(start: 10, end: 11)
+let dotted_array_reference = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "var ara: Array.<number> = [1,2,3];\n"), checking: true)
+assert dotted_array_reference.diagnostics.is_empty() and dotted_array_reference.checks.len() == 1
+assert dotted_array_reference.checks[0].code == "TS8020" and dotted_array_reference.checks[0].span == model.Span(start: 14, end: 15)
+let dotted_spaced_reference = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "var x: B .<T>;\n"), checking: true)
+assert dotted_spaced_reference.diagnostics.is_empty() and dotted_spaced_reference.checks[0].code == "TS8020"
+assert dotted_spaced_reference.checks[0].span == model.Span(start: 9, end: 10)
+let dotted_interface_heritage = parse("export interface A extends B.<T> {}\n")
+assert dotted_interface_heritage.diagnostics[0].code == "TS1003" and dotted_interface_heritage.diagnostics[0].span == model.Span(start: 29, end: 30)
+let dotted_class_implements = parse("class C implements B.<T> {}\n")
+assert dotted_class_implements.diagnostics[0].code == "TS1003" and dotted_class_implements.diagnostics[0].span == model.Span(start: 21, end: 22)
+let dotted_interface_extends = parse("interface I extends B.<T> {}\n")
+assert dotted_interface_extends.diagnostics[0].code == "TS1003" and dotted_interface_extends.diagnostics[0].span == model.Span(start: 22, end: 23)
+for text in ["const a = b < c;\n", "const a = b < c > d;\n"] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
