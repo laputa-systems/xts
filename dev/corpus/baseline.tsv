@@ -16813,6 +16813,7 @@ pass	syntax	compiler/expressionTypeNodeShouldError.ts#base.d.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#boolean.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#number.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#string.ts
+pass	syntax	compiler/externModule.ts#externModule.ts
 pass	syntax	compiler/fatarrowfunctionsErrors.ts#fatarrowfunctionsErrors.ts
 pass	syntax	compiler/fatarrowfunctionsOptionalArgs.ts#fatarrowfunctionsOptionalArgs.ts
 pass	syntax	compiler/fatarrowfunctionsOptionalArgsErrors2.ts#fatarrowfunctionsOptionalArgsErrors2.ts
@@ -16889,6 +16890,7 @@ pass	syntax	compiler/parseErrorInHeritageClause1.ts#parseErrorInHeritageClause1.
 pass	syntax	compiler/parseErrorIncorrectReturnToken.ts#parseErrorIncorrectReturnToken.ts
 pass	syntax	compiler/parseImportAttributesError.ts#index.ts
 pass	syntax	compiler/parseInvalidNames.ts#parseInvalidNames.ts
+pass	syntax	compiler/parserPrivateIdentifierInArrayAssignment.ts#parserPrivateIdentifierInArrayAssignment.ts
 pass	syntax	compiler/parserUnparsedTokenCrash2.ts#parserUnparsedTokenCrash2.ts
 pass	syntax	compiler/prettyContextNotDebugAssertion.ts#index.ts
 pass	syntax	compiler/privateNameInTypeQuery.ts#privateNameInTypeQuery.ts
@@ -17560,11 +17562,9 @@ unsupported	syntax	compiler/destructuringControlFlowNoCrash.ts#destructuringCont
 unsupported	syntax	compiler/es6ImportParseErrors.ts#es6ImportParseErrors.ts
 unsupported	syntax	compiler/expressionWithJSDocTypeArguments.ts#expressionWithJSDocTypeArguments.ts
 unsupported	syntax	compiler/extension.ts#extension.ts
-unsupported	syntax	compiler/externModule.ts#externModule.ts
 unsupported	syntax	compiler/nestedUnaryExpressionHang.ts#nestedUnaryExpressionHang.ts
 unsupported	syntax	compiler/panicForInEmptyDeclarationList.ts#panicForInEmptyDeclarationList.ts
 unsupported	syntax	compiler/parseUnmatchedTypeAssertion.ts#parseUnmatchedTypeAssertion.ts
-unsupported	syntax	compiler/parserPrivateIdentifierInArrayAssignment.ts#parserPrivateIdentifierInArrayAssignment.ts
 unsupported	syntax	compiler/reservedWords2.ts#reservedWords2.ts
 unsupported	syntax	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList5.ts#parserErrorRecovery_ParameterList5.ts
 unsupported	syntax	conformance/types/thisType/thisTypeInFunctionsNegative.ts#thisTypeInFunctionsNegative.ts

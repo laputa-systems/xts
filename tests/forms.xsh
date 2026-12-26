@@ -1177,6 +1177,8 @@ for row in [
   Refusal(source: "var v = C[];\nexport {};\n", code: "TS1011", start: 10),
   Refusal(source: "module { }\n", code: "TS1437", start: 7),
   Refusal(source: "namespace { }\n", code: "TS1437", start: 10),
+  Refusal(source: "declare module {\n    export class XDate {}\n}\n", code: "TS1437", start: 15),
+  Refusal(source: "declare namespace {}\n", code: "TS1437", start: 18),
   Refusal(source: "interface { }\n", code: "TS1438", start: 10),
   Refusal(source: "}\n", code: "TS1128", start: 0),
   Refusal(source: ")\n", code: "TS1128", start: 0),
@@ -1326,6 +1328,16 @@ for row in [
   Refusal(source: "function f(:, 1) {}\n", code: "TS1138", start: 11),
   Refusal(source: "function f(;) {}\n", code: "TS1138", start: 11),
   Refusal(source: "function f((a)) {}\n", code: "TS1138", start: 11),
+  Refusal(source: "let #x;\n", code: "TS1440", start: 0),
+  Refusal(source: "declare var #x;\n", code: "TS18029", start: 12),
+  Refusal(source: "declare let #x;\n", code: "TS18029", start: 12),
+  Refusal(source: "var {#x} = y;\n", code: "TS1005", start: 7),
+  Refusal(source: "const { #a } = x;\n", code: "TS1005", start: 11),
+  Refusal(source: "using #x = 1;\n", code: "TS1434", start: 0),
+  Refusal(source: "const f = (#x) => 1;\n", code: "TS1005", start: 15),
+  Refusal(source: "const f = (a, , b) => 1;\n", code: "TS1138", start: 14),
+  Refusal(source: "const f = (a, : b) => 1;\n", code: "TS1138", start: 14),
+  Refusal(source: "const f = (a, = b) => 1;\n", code: "TS1138", start: 14),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

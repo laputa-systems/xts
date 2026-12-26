@@ -2443,6 +2443,11 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           if !named.diagnostics.is_empty() { s = reject(hash, false); break }
           key = "#" + named.text
           s = scanner.scan(named)
+          if s.text != ":" {
+            s = fail_token(s, "TS1005", "':' expected.")
+            yield model.PatternProperty(key:, target: .NamePattern(""), fallback: null, computed: null, renamed: false)
+            break
+          }
           s = postpone(s, hash.start, named.end, "TS18064", "Private identifiers cannot be used in destructuring patterns.")
         } else if s.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric] {
           s = scanner.scan(s)
@@ -2617,7 +2622,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         s = expect(s, "this")
       } else {
         modifier_led = kind != .RestParameter and s.kind == .Word and s.text in misplaced_modifiers
-        if !arrow and s.kind == .Punctuation and s.text in [",", ":", ";", "=", "}", "("] {
+        if s.kind == .Punctuation and s.text in [",", ":", ";", "=", "}", "("] and (!arrow or s.text in [",", ":", "="]) {
           s = fail_token(s, "TS1138", "Parameter declaration expected.")
         } else if !modifier_led and s.kind == .Word and s.text in reserved_words and s.text not in ["this", "export"] {
           if arrow {
@@ -5257,7 +5262,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     if s.text != "in" or !exact_word(s) or minimum >= precedence(.InOperator) {
       if name.class_depth > 0 and name.diagnostics.is_empty() and s.diagnostics.is_empty() {
         s = postpone(s, name.start - 1, name.end, "TS1451", "Private identifiers are only allowed in class bodies and may only be used as part of a class member declaration, property access, or on the left-hand-side of an 'in' expression")
-      } else {
+      } else if !name.diagnostics.is_empty() or !s.diagnostics.is_empty() or outside {
         s = reject(s, false)
       }
     }
@@ -7442,7 +7447,9 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.")
     } else if bare and s.kind in [scanner.Integer, scanner.Numeric] {
       fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.")
-    } else if bare and !ambient_source(state.source.name) and state.text not in statement_modifier_words and (s.kind == .Word or s.text in ["{", ")", "]"]) {
+    } else if bare and s.text == "#" and state.text in ["const", "let", "var"] {
+      fail_span(s, state.start, state.end, "TS1440", "Variable declaration not allowed at this location.")
+    } else if bare and !ambient_source(state.source.name) and state.text not in statement_modifier_words and (s.kind == .Word or s.text in ["{", ")", "]", "#"]) {
       let suggestion = keyword_suggestion(state.text)
       if suggestion != "" { fail_span(s, state.start, state.end, "TS1435", f"Unknown keyword or identifier. Did you mean '{suggestion}'?") } else { fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.") }
     } else if !s.source.name.ends_with(".tsx") and !bare and (punctuation or s.text == "{") {
@@ -8629,7 +8636,11 @@ pure ambient_declarators(state: scanner.Cursor, depth: Int) -> Block {
   let names = collect {
     while s.diagnostics.is_empty() and s.kind != .End and s.text != ";" {
       let site = s
-      let target = binding_pattern(s, depth + 1)
+      let target = if s.kind == .Punctuation and s.text == "#" and scanner.scan(s).kind == .Word {
+        ParsedPattern(fail_token(s, "TS18029", "Private identifiers are not allowed in variable declarations."), .NamePattern(""))
+      } else {
+        binding_pattern(s, depth + 1)
+      }
       s = target.cursor
       yield @model.pattern_names(target.pattern)
       var typed = false
@@ -8902,7 +8913,7 @@ pure ambient_clause(state: scanner.Cursor, depth: Int, space: Space) -> scanner.
 pure declaration_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.diagnostics.is_empty()
   let next = scanner.scan(state)
-  return true when state.text in ["const", "let", "var"] and (next.kind == .Word or next.text in ["{", "["] or (state.text != "let" and next.text == ";"))
+  return true when state.text in ["const", "let", "var"] and (next.kind == .Word or next.text in ["{", "["] or (state.text != "let" and next.text in [";", "#"]))
   return true when state.text in ["function", "class", "enum"] or async_function_follows(state) or abstract_class_follows(state) or abstract_declare_class_follows(state)
   return next.kind == .Word and !next.newline when state.text in ["interface", "type"]
   return next.kind in [scanner.Word, scanner.Quoted, scanner.TemplateHead, scanner.NoSubstitutionTemplate] and !next.newline when state.text in ["namespace", "module"]
@@ -9288,7 +9299,10 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
   if s.kind == .Word and s.text == "declare" and !upcoming.newline and upcoming.text == "type" and scanner.scan(upcoming).kind == .Word and scanner.scan(upcoming).newline {
     return ModuleParsed(cursor: fail_token(scanner.scan(upcoming), "TS1142", "Line break not permitted here."), statements: [])
   }
-  let declares = s.kind == .Word and s.text == "declare" and !upcoming.newline and declaration_ahead(upcoming)
+  if s.kind == .Word and s.text == "declare" and !upcoming.newline and upcoming.kind == .Word and upcoming.text in ["module", "namespace"] and !scanner.scan(upcoming).newline and scanner.scan(upcoming).text == "{" {
+    return ModuleParsed(cursor: fail_token(scanner.scan(upcoming), "TS1437", "Namespace must be given a name."), statements: [])
+  }
+  let declares = s.kind == .Word and s.text == "declare" and !upcoming.newline and (declaration_ahead(upcoming) or (upcoming.kind == .Word and upcoming.text == "let" and scanner.scan(upcoming).text == "#"))
   if declares or abstract_declare_class_follows(s) or (ambient_source(s.source.name) and declaration_ahead(s)) {
     let head = if declares { upcoming } else { s }
     let parsed = ambient_declaration(head, 0)
@@ -10190,7 +10204,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       }
       let ambient_variable = exporting and ambient_source(source.name) and s.text in ["const", "let", "var"]
       let declare_next = scanner.scan(s)
-      if (s.text == "declare" and !declare_next.newline and (declaration_ahead(declare_next) or declare_next.text in ["export", "using"] or (declare_next.text == "await" and using_follows(declare_next)))) or ambient_variable {
+      if (s.text == "declare" and !declare_next.newline and (declaration_ahead(declare_next) or declare_next.text in ["export", "using"] or (declare_next.text == "await" and using_follows(declare_next)) or (declare_next.kind == .Word and declare_next.text == "let" and scanner.scan(declare_next).text == "#"))) or ambient_variable {
         let {start: declare_start, end: declare_end, ..} = s
         if ! ambient_variable { s = expect(s, "declare") }
         if s.text in ["const", "let", "var"] {
@@ -10198,6 +10212,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           if s.text == "let" { binding = .Let }
           if s.text == "var" { binding = .Var }
           s = expect(s, s.text)
+          if s.kind == .Punctuation and s.text == "#" and scanner.scan(s).kind == .Word {
+            s = fail_token(s, "TS18029", "Private identifiers are not allowed in variable declarations.")
+            break
+          }
           name = s.text
           let {start: name_start, end: name_end, ..} = s
           s = name_token(s)
