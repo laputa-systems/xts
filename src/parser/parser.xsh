@@ -3845,6 +3845,28 @@ pure jsx_failure(cursor: scanner.Cursor, at: Int) -> scanner.Cursor {
   jsx_refuse(cursor, at)
 }
 
+pure conflict_marker_at(text: Str, pos: Int) -> Bool {
+  let limit = text.byte_len()
+  return false when pos + 7 >= limit
+  let marker = text.byte_at(pos) ?? -1
+  return false unless marker in [60, 61, 62, 124]
+  return false unless (text.byte_at(pos + 1) ?? -1) == marker
+  var line_start = pos == 0
+  if !line_start {
+    let before = text.byte_at(pos - 1) ?? -1
+    if before in [10, 13] {
+      line_start = true
+    } else if (before == 168 or before == 169) and (text.byte_at(pos - 2) ?? -1) == 128 and (text.byte_at(pos - 3) ?? -1) == 226 {
+      line_start = true
+    }
+  }
+  return false unless line_start
+  for step in range(7) {
+    return false unless (text.byte_at(pos + step) ?? -1) == marker
+  }
+  marker == 61 or (text.byte_at(pos + 7) ?? -1) == 32
+}
+
 pure jsx_space_byte(byte: Int) -> Bool {
   byte == 32 or (byte >= 9 and byte <= 13)
 }
@@ -4016,7 +4038,7 @@ pure jsx_attribute_value(state: scanner.Cursor, from: Int, depth: Int) -> JsxVal
     }
     return JsxValue(cursor: jsx_refuse(state, from), value: null, at: from, ok: false)
   }
-  if b == 125 { return JsxValue(cursor: jsx_refuse(state, from), value: null, at: from, ok: false) }
+  return JsxValue(cursor: postpone(state, at, at + 1, "TS1145", "'{' or JSX element expected."), value: null, at: at + 1, ok: true) when b == 125
   JsxValue(cursor: jsx_add(state, at, at + 1, "TS1145", "'{' or JSX element expected."), value: null, at: from, ok: false)
 }
 
@@ -4218,7 +4240,15 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
     var bad = false
     while end < text.byte_len() {
       let c = text.byte_at(end) ?? -1
-      break when c == 60 or c == 123
+      break when c == 123
+      if c == 60 {
+        if conflict_marker_at(text, end) {
+          var added = jsx_add(cursor, end, end + 7, "TS1185", "Merge conflict marker encountered.")
+          added = jsx_add(added, from, from, "TS1005", "'</' expected.")
+          return JsxChildren(cursor: added, children: [], after: from, ok: false)
+        }
+        break
+      }
       if c == 62 or c == 125 {
         bad = true
         break
@@ -6720,14 +6750,21 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       let at = s
       if at.kind in [scanner.Integer, scanner.Numeric] { s = postpone(s, at.start, at.end, "TS2452", "An enum member cannot have a numeric name.") }
       let bracketed = at.text == "["
-      if !bracketed and at.text == "#" { s = reject(s, false); break }
-      if !bracketed and at.kind not in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] { s = fail_token(at, "TS1132", "Enum member expected."); break }
+      var private_member = false
+      var private_name_cursor = at
+      if !bracketed and at.text == "#" {
+        let held = private_name(at)
+        if !held.diagnostics.is_empty() { s = held; break }
+        private_member = true
+        private_name_cursor = held
+      }
+      if !bracketed and !private_member and at.kind not in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] { s = fail_token(at, "TS1132", "Enum member expected."); break }
       let inner = scanner.scan(at)
       if bracketed and inner.kind == .NoSubstitutionTemplate { s = unsupported_construct(s, "template enum member name"); break }
       let literal = bracketed and scanner.scan(inner).text == "]" and inner.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric]
       let named = if literal { inner } else { at }
       let numeric = named.kind in [scanner.Integer, scanner.Numeric]
-      let member = if named.kind == .Quoted { constants.decoded_string(named.text) } else if numeric { constants.number_name(named.text) } else if bracketed { f"[{at.start}]" } else { at.text }
+      let member = if private_member { "" } else if named.kind == .Quoted { constants.decoded_string(named.text) } else if numeric { constants.number_name(named.text) } else if bracketed { f"[{at.start}]" } else { at.text }
       guard let key = member else { s = unsupported_construct(s, "escaped enum member name"); break }
       var computed: model.ValueExpression? = null
       if bracketed {
@@ -6740,8 +6777,10 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
         if !literal { computed = inner_expr.value }
         s = expect_token(inner_expr.cursor, "]")
       } else {
-        s = scanner.scan(s)
+        s = scanner.scan(if private_member { private_name_cursor } else { s })
       }
+      if private_member { s = postpone(s, at.start, private_name_cursor.end, "TS18024", "An enum member cannot be named with a private identifier.") }
+      if private_member { computed = .Scalar(.StringLiteral("")) }
       if numeric { computed = .Scalar(.NumberLiteral(constants.number_name(named.text))) }
       var value = if let number = next { constants.whole(number) } else { constants.unfolded }
       if let step = next_float { value = constants.float_value(step) }

@@ -1491,7 +1491,7 @@ assert guarded_for_in.statements.is_empty() and guarded_for_in.diagnostics.len()
 assert guarded_for_in.diagnostics[0].code == "TS1123"
 let guarded_private_enum = parse("enum E { #x }\nexport {};\n")
 assert guarded_private_enum.statements.is_empty() and guarded_private_enum.diagnostics.len() == 1
-assert guarded_private_enum.diagnostics[0].category == .Unsupported
+assert guarded_private_enum.diagnostics[0].code == "TS18024" and guarded_private_enum.diagnostics[0].span == model.Span(start: 9, end: 11)
 let new_cast = parse("new <T>Foo()\nexport {};\n")
 assert new_cast.statements.is_empty() and new_cast.diagnostics.len() == 1
 assert new_cast.diagnostics[0].code == "TS1109" and new_cast.diagnostics[0].message == "Expression expected."

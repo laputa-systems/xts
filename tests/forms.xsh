@@ -1971,11 +1971,18 @@ for row in [
   Rejection(source: "const t = <\\u0061></a>;", code: "TS17021", start: 11),
   Rejection(source: "const t = <\\u{61}></a>;", code: "TS17021", start: 11),
   Rejection(source: "const t = <x.\\u0076ideo />;", code: "TS17021", start: 13),
+  Rejection(source: "<a b=}>;", code: "TS17008", start: 1),
 ] {
   let failure = parse_tsx(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
   assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span.start == row.start, row.source
 }
+
+## A merge conflict marker in JSX children reports TS1005 at the children start and TS1185 at the marker.
+let conflict_jsx = parse_tsx("const x = <div>\n<<<<<<< HEAD")
+assert conflict_jsx.statements.is_empty() and conflict_jsx.diagnostics.len() == 2
+assert conflict_jsx.diagnostics[0].code == "TS1005" and conflict_jsx.diagnostics[0].span.start == 15
+assert conflict_jsx.diagnostics[1].code == "TS1185" and conflict_jsx.diagnostics[1].span.start == 16
 
 ## Resolution-mode attributes are accepted only with valid values on type-only imports and exports.
 for source in [
@@ -2398,6 +2405,16 @@ for row in [
   ModifierForm(source: "var [...a, x] = o;\nexport {};\n", printed: "var [...a, x] = o;\nexport {};", error: "TS2462"),
   ModifierForm(source: "function f({ ...a, x }) { }\nexport {};\n", printed: "function f({ ...a, x }) { }\nexport {};", error: "TS2462"),
   ModifierForm(source: "var { ...rest: x } = o;\nexport {};\n", printed: "var { ...rest: x } = o;\nexport {};", error: "TS2566"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## An enum member named with a private identifier reports TS18024 at the hash and prints an empty member name.
+for row in [
+  ModifierForm(source: "enum E { #x }\nexport {};\n", printed: "var E;\n(function (E) { E[E[] = 0] = ; })(E || (E = {}));\nexport {};", error: "TS18024"),
+  ModifierForm(source: "enum E { A, #x = 2 }\nexport {};\n", printed: "var E;\n(function (E) { E[E[\"A\"] = 0] = \"A\"; E[E[] = 2] = ; })(E || (E = {}));\nexport {};", error: "TS18024"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source

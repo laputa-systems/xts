@@ -9591,6 +9591,7 @@ pass	emit	conformance/classes/members/privateNames/privateNameDeclarationMerging
 pass	emit	conformance/classes/members/privateNames/privateNameDuplicateField.ts#privateNameDuplicateField.ts
 pass	emit	conformance/classes/members/privateNames/privateNameES5Ban.ts#privateNameES5Ban.ts
 pass	emit	conformance/classes/members/privateNames/privateNameEmitHelpers.ts#main.ts
+pass	emit	conformance/classes/members/privateNames/privateNameEnum.ts#privateNameEnum.ts
 pass	emit	conformance/classes/members/privateNames/privateNameField.ts#privateNameField.ts
 pass	emit	conformance/classes/members/privateNames/privateNameFieldAccess.ts#privateNameFieldAccess.ts
 pass	emit	conformance/classes/members/privateNames/privateNameFieldAssignment.ts#privateNameFieldAssignment.ts
@@ -16277,6 +16278,7 @@ pass	jsx	compiler/booleanLiteralsContextuallyTypedFromUnion.tsx#booleanLiteralsC
 pass	jsx	compiler/callsOnComplexSignatures.tsx#callsOnComplexSignatures.tsx
 pass	jsx	compiler/checkerInitializationCrash.ts#index.tsx
 pass	jsx	compiler/commentsOnJSXExpressionsArePreserved.tsx#commentsOnJSXExpressionsArePreserved.tsx
+pass	jsx	compiler/conflictMarkerTrivia3.tsx#conflictMarkerTrivia3.tsx
 pass	jsx	compiler/contextualTypingOfOptionalMembers.tsx#index.tsx
 pass	jsx	compiler/contextuallyTypedJsxAttribute.ts#index.tsx
 pass	jsx	compiler/contextuallyTypedJsxAttribute2.tsx#contextuallyTypedJsxAttribute2.tsx
@@ -16532,6 +16534,7 @@ pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#24.tsx
 pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#25.tsx
 pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#26.tsx
 pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#27.tsx
+pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#28.tsx
 pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#29.tsx
 pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#3.tsx
 pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#30.tsx
@@ -17492,7 +17495,6 @@ unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEs
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape1.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape2.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape3.ts
-unsupported	emit	conformance/classes/members/privateNames/privateNameEnum.ts#privateNameEnum.ts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/typeOnly/typeOnlyESMImportFromCJS.ts#common.cts
@@ -17548,10 +17550,8 @@ unsupported	grammar	conformance/node/esmModuleExports1.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports2.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports3.ts#importer-cts.cts
 unsupported	grammar	conformance/node/nodeModules1.ts#index.cts
-unsupported	jsx	compiler/conflictMarkerTrivia3.tsx#conflictMarkerTrivia3.tsx
 unsupported	jsx	compiler/parseUnaryExpressionNoTypeAssertionInJsx4.ts#index.tsx
 unsupported	jsx	conformance/jsx/jsxAndTypeAssertion.tsx#jsxAndTypeAssertion.tsx
-unsupported	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#28.tsx
 unsupported	jsx	conformance/jsx/jsxUnclosedParserRecovery.ts#jsxParserRecovery.tsx
 unsupported	syntax	compiler/TransportStream.ts#TransportStream.ts
 unsupported	syntax	compiler/bigintPropertyName.ts#g.ts
