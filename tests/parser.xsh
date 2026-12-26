@@ -1,3 +1,4 @@
+use src.core.locations
 use src.core.model
 use src.emit.printer
 use src.parser.parser
@@ -1390,7 +1391,32 @@ assert array_paren.diagnostics[0].span == model.Span(start: 9, end: 10)
 let conflict_marker = parse("<<<<<<< B\n")
 assert conflict_marker.statements.is_empty() and conflict_marker.diagnostics.len() == 1
 assert conflict_marker.diagnostics[0].code == "TS1185" and conflict_marker.diagnostics[0].message == "Merge conflict marker encountered."
-assert conflict_marker.diagnostics[0].span == model.Span(start: 0, end: 1)
+assert conflict_marker.diagnostics[0].span == model.Span(start: 0, end: 7)
+let conflict_equals = parse("let a = 1;\n=======\nlet b = 2;\n")
+assert conflict_equals.statements.is_empty() and conflict_equals.diagnostics.len() == 1
+assert conflict_equals.diagnostics[0].code == "TS1185" and conflict_equals.diagnostics[0].span == model.Span(start: 11, end: 18)
+let conflict_base = parse("let a = 1;\n||||||| b\nlet b = 2;\n")
+assert conflict_base.statements.is_empty() and conflict_base.diagnostics.len() == 1
+assert conflict_base.diagnostics[0].code == "TS1185" and conflict_base.diagnostics[0].span == model.Span(start: 11, end: 18)
+let conflict_theirs = parse("let a = 1;\n>>>>>>> b\nlet b = 2;\n")
+assert conflict_theirs.statements.is_empty() and conflict_theirs.diagnostics.len() == 1
+assert conflict_theirs.diagnostics[0].code == "TS1185" and conflict_theirs.diagnostics[0].span == model.Span(start: 11, end: 18)
+let conflict_block = parse("function f() {\n||||||| base\n}\n")
+assert conflict_block.statements.is_empty() and conflict_block.diagnostics.len() == 1
+assert conflict_block.diagnostics[0].code == "TS1185" and conflict_block.diagnostics[0].span == model.Span(start: 15, end: 22)
+let conflict_operand = parse("const x = 1 +\n=======\n2;\n")
+assert conflict_operand.statements.is_empty() and conflict_operand.diagnostics.len() == 2
+assert conflict_operand.diagnostics[0].code == "TS1109" and conflict_operand.diagnostics[0].span == model.Span(start: 13, end: 13)
+assert conflict_operand.diagnostics[1].code == "TS1185" and conflict_operand.diagnostics[1].span == model.Span(start: 14, end: 21)
+let mid_line_marker = parse("const x = <<<<<<< HEAD\n<div/>;\n")
+assert mid_line_marker.statements.is_empty() and mid_line_marker.diagnostics.len() == 1
+assert mid_line_marker.diagnostics[0].code == "TS1109" and mid_line_marker.diagnostics[0].span == model.Span(start: 10, end: 11)
+let marker_no_space = parse("<<<<<<<HEAD\n")
+assert marker_no_space.statements.is_empty() and marker_no_space.diagnostics.len() == 1
+assert marker_no_space.diagnostics[0].code == "TS1109" and marker_no_space.diagnostics[0].span == model.Span(start: 0, end: 1)
+let marker_after_statement = parse("const x = 1; <<<<<<< HEAD\n")
+assert marker_after_statement.statements.is_empty() and marker_after_statement.diagnostics.len() == 1
+assert marker_after_statement.diagnostics[0].code == "TS1109" and marker_after_statement.diagnostics[0].span == model.Span(start: 13, end: 14)
 let shift_equal = parse("1 >> = 2;\nexport {};\n")
 assert shift_equal.statements.is_empty() and shift_equal.diagnostics.len() == 1
 assert shift_equal.diagnostics[0].code == "TS1109" and shift_equal.diagnostics[0].span == model.Span(start: 5, end: 6)
@@ -1554,6 +1580,32 @@ for row in [
   assert failed.statements.is_empty() and failed.diagnostics.len() == 1, row.text
   assert failed.diagnostics[0].code == "TS1433" and failed.diagnostics[0].span.start == row.start, row.text
 }
+## A this parameter after an optional parameter reports TS1016 before TS2680, and a repeated this parameter reports TS2300 at both names.
+let optional_before_this = parse("function f(a?: number, this: any) {}\n")
+assert optional_before_this.statements.is_empty() and optional_before_this.diagnostics.len() == 1
+assert optional_before_this.diagnostics[0].code == "TS1016" and optional_before_this.diagnostics[0].span == model.Span(start: 23, end: 27)
+let repeated_this = parse("function f(this: any, this: any) {}\n")
+assert repeated_this.statements.is_empty() and repeated_this.diagnostics.len() == 1
+assert repeated_this.diagnostics[0].code == "TS2300" and repeated_this.diagnostics[0].span == model.Span(start: 11, end: 15)
+let checked_optional_this = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "const g = (a?: number, this: any) => {};\n"), checking: true)
+assert checked_optional_this.diagnostics.is_empty() and checked_optional_this.checks[0].code == "TS1016"
+assert checked_optional_this.checks[0].span == model.Span(start: 23, end: 27)
+if let Ok(output) = printer.emit(checked_optional_this, false) { assert output.code == "\"use strict\";\nconst g = (a) => { };" } else { assert false }
+let signature_optional_this = declaration_file("declare function f(a?: number, this: any): void;\n")
+assert signature_optional_this.diagnostics.is_empty() and signature_optional_this.withheld[0].code == "TS1016" and signature_optional_this.withheld[1].code == "TS2680"
+## Duplicate private methods report TS2393 at the first method, duplicate fields and accessors report TS2300, and mixed static and instance names report TS2804.
+let dup_private_method = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { #x() {} #x() {} }\n"), checking: true)
+assert dup_private_method.diagnostics.is_empty() and dup_private_method.checks.len() == 1
+assert dup_private_method.checks[0].code == "TS2393" and dup_private_method.checks[0].message == "Duplicate function implementation."
+assert dup_private_method.checks[0].span == model.Span(start: 10, end: 12)
+let dup_private_method_escaped = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { #\\u0078() {} #x() {} }\n"), checking: true)
+assert dup_private_method_escaped.checks[0].code == "TS2393" and dup_private_method_escaped.checks[0].span == model.Span(start: 10, end: 17)
+let dup_private_accessor = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { get #x() { return 1; } #x() {} }\n"), checking: true)
+assert dup_private_accessor.checks[0].code == "TS2300" and dup_private_accessor.checks[0].span == model.Span(start: 14, end: 16)
+let private_accessor_pair = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { static get #x() { return 1; } static set #x(v) {} }\n"), checking: true)
+assert private_accessor_pair.checks.is_empty()
+let private_static_mix = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { static #x() {} #x() {} }\n"), checking: true)
+assert private_static_mix.checks[0].code == "TS2804" and private_static_mix.checks[0].span == model.Span(start: 17, end: 19)
 let guarded_for_in = parse("for (var in X) {}\nexport {};\n")
 assert guarded_for_in.statements.is_empty() and guarded_for_in.diagnostics.len() == 1
 assert guarded_for_in.diagnostics[0].code == "TS1123"
@@ -1648,6 +1700,21 @@ let import_reserved_name = parse("import if from './a';\nexport {};\n")
 assert import_reserved_name.statements.is_empty() and import_reserved_name.diagnostics.len() == 1
 assert import_reserved_name.diagnostics[0].code == "TS1109" and import_reserved_name.diagnostics[0].message == "Expression expected."
 assert import_reserved_name.diagnostics[0].span == model.Span(start: 7, end: 9)
+let import_equals_reserved = parse("import while = require(\"dfdf\");\n")
+assert import_equals_reserved.statements.is_empty() and import_equals_reserved.diagnostics.len() == 1
+assert import_equals_reserved.diagnostics[0].code == "TS1109" and import_equals_reserved.diagnostics[0].message == "Expression expected."
+assert import_equals_reserved.diagnostics[0].span == model.Span(start: 7, end: 12)
+let import_equals_if = parse("import if = require(\"x\");\n")
+assert import_equals_if.diagnostics[0].code == "TS1109" and import_equals_if.diagnostics[0].span == model.Span(start: 7, end: 9)
+let import_equals_type_name = parse("import type = require(\"x\");\n")
+assert import_equals_type_name.statements.is_empty() and import_equals_type_name.diagnostics.len() == 1
+assert import_equals_type_name.diagnostics[0].code == "TS1202" and import_equals_type_name.diagnostics[0].span == model.Span(start: 0, end: 27)
+let import_equals_plain = parse("import x = require(\"x\");\n")
+assert import_equals_plain.diagnostics[0].code == "TS1202" and import_equals_plain.diagnostics[0].span == model.Span(start: 0, end: 24)
+let import_equals_type_alias = parse("import type X = require(\"x\");\n")
+assert import_equals_type_alias.diagnostics.is_empty() and import_equals_type_alias.statements.len() == 1
+let import_equals_while_from = parse("import while from \"foo\";\n")
+assert import_equals_while_from.diagnostics[0].code == "TS1109" and import_equals_while_from.diagnostics[0].span == model.Span(start: 7, end: 12)
 let import_split_line = parse("import\nimport { foo } from './0';\n")
 assert import_split_line.statements.is_empty() and import_split_line.diagnostics.len() == 1
 assert import_split_line.diagnostics[0].code == "TS1109" and import_split_line.diagnostics[0].span == model.Span(start: 7, end: 13)
@@ -1842,7 +1909,7 @@ assert import_type_string_attribute.diagnostics.is_empty() and !import_type_stri
 let class_conflict_marker = parse("class C {\n<<<<<<< HEAD\n    v = 1;\n=======\n    v = 2;\n>>>>>>> Branch-a\n}\n")
 assert class_conflict_marker.statements.is_empty() and class_conflict_marker.diagnostics.len() == 1
 assert class_conflict_marker.diagnostics[0].code == "TS1185" and class_conflict_marker.diagnostics[0].message == "Merge conflict marker encountered."
-assert class_conflict_marker.diagnostics[0].span == model.Span(start: 10, end: 11)
+assert class_conflict_marker.diagnostics[0].span == model.Span(start: 10, end: 17)
 let class_member_clean = parse("class C {\n  m() {}\n}\n")
 assert class_member_clean.diagnostics.is_empty() and !class_member_clean.statements.is_empty()
 let variable_member_name = parse("class C { public const var export foo = 10; }\nexport {};\n")
@@ -1989,6 +2056,44 @@ let arrow_colon_operand = parse("const f = (a, : b) => 1;\n")
 assert arrow_colon_operand.diagnostics[0].code == "TS1138" and arrow_colon_operand.diagnostics[0].span == model.Span(start: 14, end: 15)
 let arrow_equals_operand = parse("const f = (a, = b) => 1;\n")
 assert arrow_equals_operand.diagnostics[0].code == "TS1138" and arrow_equals_operand.diagnostics[0].span == model.Span(start: 14, end: 15)
+let arrow_nested_paren_parameter = parse("(a: number, (b: number)) => a\n")
+assert arrow_nested_paren_parameter.statements.is_empty() and arrow_nested_paren_parameter.diagnostics.len() == 1
+assert arrow_nested_paren_parameter.diagnostics[0].code == "TS1138" and arrow_nested_paren_parameter.diagnostics[0].message == "Parameter declaration expected."
+assert arrow_nested_paren_parameter.diagnostics[0].span == model.Span(start: 12, end: 13)
+let arrow_nested_paren_untyped = parse("(a: number, (b)) => a\n")
+assert arrow_nested_paren_untyped.diagnostics[0].code == "TS1138" and arrow_nested_paren_untyped.diagnostics[0].span == model.Span(start: 12, end: 13)
+let arrow_nested_paren_deep = parse("(a: number, ((b: number))) => a\n")
+assert arrow_nested_paren_deep.diagnostics[0].code == "TS1138" and arrow_nested_paren_deep.diagnostics[0].span == model.Span(start: 12, end: 13)
+let arrow_nested_paren_third = parse("(a: number, b: number, (c: number)) => a\n")
+assert arrow_nested_paren_third.diagnostics[0].code == "TS1138" and arrow_nested_paren_third.diagnostics[0].span == model.Span(start: 23, end: 24)
+let arrow_nested_paren_async = parse("async (a: number, (b: number)) => a\n")
+assert arrow_nested_paren_async.diagnostics[0].code == "TS1138" and arrow_nested_paren_async.diagnostics[0].span == model.Span(start: 18, end: 19)
+let arrow_nested_paren_brace = parse("(a: number, (b: number)) { }\n")
+assert arrow_nested_paren_brace.diagnostics[0].code == "TS1138" and arrow_nested_paren_brace.diagnostics[0].span == model.Span(start: 12, end: 13)
+let arrow_nested_paren_declaration = parse("export const f = (a: number, (b: number)) => a;\n")
+assert arrow_nested_paren_declaration.statements.is_empty() and arrow_nested_paren_declaration.diagnostics.len() == 1
+assert arrow_nested_paren_declaration.diagnostics[0].code == "TS1138" and arrow_nested_paren_declaration.diagnostics[0].span == model.Span(start: 29, end: 30)
+for text in [
+  "(a: number, (b: number) => 1) => a\n",
+  "(a: number, (b): void) => a\n",
+  "(a?: number, (b)) => a\n",
+  "var f = (a: number, (b)) => a;\n",
+] {
+  let nested_param = parse(text)
+  assert nested_param.diagnostics[0].code == "TS1138" and nested_param.diagnostics[0].message == "Parameter declaration expected.", text
+}
+let arrow_plain_nested = parse("(a, (b)) => a\n")
+assert arrow_plain_nested.diagnostics[0].code == "TS1005" and arrow_plain_nested.diagnostics[0].span == model.Span(start: 9, end: 10)
+let arrow_typed_nested = parse("(a, (b: number)) => a;\n")
+assert arrow_typed_nested.diagnostics[0].code == "TS1005" and arrow_typed_nested.diagnostics[0].span == model.Span(start: 15, end: 16)
+let arrow_paren_first = parse("((a: number), b) => a\n")
+assert arrow_paren_first.diagnostics[0].code == "TS1005" and arrow_paren_first.diagnostics[0].span == model.Span(start: 12, end: 13)
+let arrow_pattern_rest = parse("(a: number, ...b) => a\n")
+assert arrow_pattern_rest.diagnostics.is_empty() and arrow_pattern_rest.statements.len() == 1
+let arrow_pattern_array = parse("(a: number, [b, c]) => a\n")
+assert arrow_pattern_array.diagnostics.is_empty() and arrow_pattern_array.statements.len() == 1
+let arrow_pattern_object = parse("(a: number, {b}) => a\n")
+assert arrow_pattern_object.diagnostics.is_empty() and arrow_pattern_object.statements.len() == 1
 let arrow_parameters_valid = parse("const f = (a, b) => 1;\n")
 assert arrow_parameters_valid.diagnostics.is_empty() and arrow_parameters_valid.statements.len() == 1
 let arrow_patterns_valid = parse("const f = ({a}, [b]) => 1;\n")
@@ -2117,6 +2222,26 @@ let import_require_name = parse("import require from \"x\";\n")
 assert import_require_name.diagnostics.is_empty() and import_require_name.statements.len() == 1
 let import_after_default_number = parse("import a, 10;\n")
 assert import_after_default_number.diagnostics[0].code == "TS1005" and import_after_default_number.diagnostics[0].message == "'{' expected."
+## A dotted type reference before type arguments is legacy JSDoc syntax, reported as TS8020 at the dot.
+let dotted_reference = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "type A = B.<T>;\n"), checking: true)
+assert dotted_reference.diagnostics.is_empty() and dotted_reference.checks.len() == 1
+assert dotted_reference.checks[0].code == "TS8020" and dotted_reference.checks[0].span == model.Span(start: 10, end: 11)
+let dotted_array_reference = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "var ara: Array.<number> = [1,2,3];\n"), checking: true)
+assert dotted_array_reference.diagnostics.is_empty() and dotted_array_reference.checks.len() == 1
+assert dotted_array_reference.checks[0].code == "TS8020" and dotted_array_reference.checks[0].span == model.Span(start: 14, end: 15)
+let dotted_spaced_reference = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "var x: B .<T>;\n"), checking: true)
+assert dotted_spaced_reference.diagnostics.is_empty() and dotted_spaced_reference.checks[0].code == "TS8020"
+assert dotted_spaced_reference.checks[0].span == model.Span(start: 9, end: 10)
+let dotted_interface_heritage = parse("export interface A extends B.<T> {}\n")
+assert dotted_interface_heritage.diagnostics[0].code == "TS1003" and dotted_interface_heritage.diagnostics[0].span == model.Span(start: 29, end: 30)
+let dotted_class_implements = parse("class C implements B.<T> {}\n")
+assert dotted_class_implements.diagnostics[0].code == "TS1003" and dotted_class_implements.diagnostics[0].span == model.Span(start: 21, end: 22)
+let dotted_interface_extends = parse("interface I extends B.<T> {}\n")
+assert dotted_interface_extends.diagnostics[0].code == "TS1003" and dotted_interface_extends.diagnostics[0].span == model.Span(start: 22, end: 23)
+for text in ["const a = b < c;\n", "const a = b < c > d;\n"] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
@@ -2213,6 +2338,33 @@ for text in [
   let quiet = parse(text)
   assert quiet.diagnostics.is_empty(), text
 }
+
+## A leading byte-order mark shifts byte offsets but takes no column, as tsc strips it.
+let bom_directive = parse("\u{feff}/// <reference />\nvar x = 1;")
+assert bom_directive.statements.is_empty() and bom_directive.diagnostics.len() == 1
+assert bom_directive.diagnostics[0].code == "TS1084" and bom_directive.diagnostics[0].span == model.Span(start: 3, end: 20)
+let bom_directive_at = locations.locate(bom_directive.source.text, bom_directive.diagnostics[0].span) ?? locations.origin
+assert bom_directive_at.offset == 3 and bom_directive_at.line == 0 and bom_directive_at.column == 0
+let bom_self = parser.parse(model.Source(id: model.FileId(0), name: "t.ts", text: "\u{feff}/// <reference path=\"t.ts\" />\n"))
+assert bom_self.diagnostics.len() == 1 and bom_self.diagnostics[0].code == "TS1006" and bom_self.diagnostics[0].span == model.Span(start: 24, end: 28)
+let bom_self_at = locations.locate(bom_self.source.text, bom_self.diagnostics[0].span) ?? locations.origin
+assert bom_self_at.offset == 24 and bom_self_at.line == 0 and bom_self_at.column == 21
+let bom_expression = parse("\u{feff}1 + ;\n")
+assert bom_expression.diagnostics[0].code == "TS1109" and bom_expression.diagnostics[0].span == model.Span(start: 7, end: 8)
+let bom_expression_at = locations.locate(bom_expression.source.text, bom_expression.diagnostics[0].span) ?? locations.origin
+assert bom_expression_at.line == 0 and bom_expression_at.column == 4
+let bom_import = parse("\u{feff}import 10;\n")
+assert bom_import.diagnostics[0].code == "TS1128" and bom_import.diagnostics[0].span == model.Span(start: 3, end: 9)
+let bom_import_at = locations.locate(bom_import.source.text, bom_import.diagnostics[0].span) ?? locations.origin
+assert bom_import_at.line == 0 and bom_import_at.column == 0
+let bom_second_line = parse("\u{feff}var a = 1;\nvar b = ;\n")
+assert bom_second_line.diagnostics[0].code == "TS1109" and bom_second_line.diagnostics[0].span == model.Span(start: 22, end: 23)
+let bom_second_line_at = locations.locate(bom_second_line.source.text, bom_second_line.diagnostics[0].span) ?? locations.origin
+assert bom_second_line_at.line == 1 and bom_second_line_at.column == 8
+let plain_expression = parse("1 + ;\n")
+assert plain_expression.diagnostics[0].span == model.Span(start: 4, end: 5)
+let plain_expression_at = locations.locate(plain_expression.source.text, plain_expression.diagnostics[0].span) ?? locations.origin
+assert plain_expression_at.line == 0 and plain_expression_at.column == 4
 
 ## A typed parenthesized parameter list that is not an arrow reports the missing arrow at the next token.
 let typed_paren_property = parse("var v = (x: any).y;\n")

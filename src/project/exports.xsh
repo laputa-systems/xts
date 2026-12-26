@@ -2326,6 +2326,13 @@ pure script_const_enum(project: Project, path: List[Str]) -> Bool {
       if decl.kind == .ConstantEnumDecl and path.len() == 1 and decl.name == path[0] { return true }
     }
     return true when path.len() == 1 and path[0] in script_const_enum_spaces(source)
+    if path.len() == 1 {
+      for stmt in source.statements {
+        if let .ModuleStatement(_, .NamespaceDeclaration(root, members, _)) = stmt.kind {
+          return true when root == path[0] and script_namespace_space(members) == .ConstEnumOnly
+        }
+      }
+    }
     if path.len() > 1 {
       for stmt in source.statements {
         if let .ModuleStatement(_, .NamespaceDeclaration(root, members, _)) = stmt.kind {
@@ -2657,7 +2664,7 @@ pure ambient_global_decls(source: model.Parsed) -> List[ScriptDecl] {
 }
 
 pure script_polluted_paths(project: Project) -> Set[Str] {
-  let names = [name for name in project.sources.keys() if script(project.sources[name])]
+  let names = [name for name in project.sources.keys() |> sort if script(project.sources[name])]
   let decls: Map[List[ScriptDecl]] = {name: script_decls(project.sources[name]) for name in names}
   let ambient: List[ScriptDecl] = collect {
     for name in project.sources.keys() |> sort {
