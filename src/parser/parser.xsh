@@ -3937,6 +3937,9 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
     if token.diagnostics.is_empty() and token.kind == .Punctuation and token.text in ["#", "}"] {
       return JsxName(start: token.start, cursor: jsx_add(state, token.start, token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
     }
+    if token.diagnostics.is_empty() and token.kind in [scanner.Integer, scanner.Numeric] {
+      return JsxName(start: token.start, cursor: jsx_add(state, token.start, token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: true)
+    }
     return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
   }
   if first.escaped {
@@ -4074,6 +4077,9 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
   let named = jsx_name_at(state, at + 1, true)
   if !named.ok {
     return JsxOpening(cursor: jsx_failure(named.cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
+  }
+  if named.name == "" {
+    return JsxOpening(cursor: named.cursor, name: "", attributes: [], after: named.at, self_closing: true, ok: true, start: at, name_start: named.start)
   }
   var cursor = named.cursor
   var pos = named.at
@@ -4254,35 +4260,30 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
       continue
     }
     var end = pos
-    var bad = false
+    var scanned = cursor
     while end < text.byte_len() {
       let c = text.byte_at(end) ?? -1
       break when c == 123
       if c == 60 {
         if conflict_marker_at(text, end) {
-          var added = jsx_add(cursor, end, end + 7, "TS1185", "Merge conflict marker encountered.")
+          var added = jsx_add(scanned, end, end + 7, "TS1185", "Merge conflict marker encountered.")
           added = jsx_add(added, from, from, "TS1005", "'</' expected.")
           return JsxChildren(cursor: added, children: [], after: from, ok: false)
         }
         break
       }
-      if c == 62 or c == 125 {
-        bad = true
-        break
+      if c == 62 {
+        scanned = jsx_add(scanned, end, end + 1, "TS1382", "Unexpected token. Did you mean `{'>'}` or `&gt;`?")
+      } else if c == 125 {
+        scanned = jsx_add(scanned, end, end + 1, "TS1381", "Unexpected token. Did you mean `{'}'}` or `&rbrace;`?")
       }
       end += 1
     }
-    if bad {
-      let closing = text.byte_at(end) == 62
-      let code = if closing { "TS1382" } else { "TS1381" }
-      let message = if closing { "Unexpected token. Did you mean `{'>'}` or `&gt;`?" } else { "Unexpected token. Did you mean `{'}'}` or `&rbrace;`?" }
-      let added = jsx_add(cursor, end, end + 1, code, message)
-      return JsxChildren(cursor: added, children: [], after: from, ok: false)
-    }
     if end == pos {
-      return JsxChildren(cursor: jsx_refuse(cursor, from), children: [], after: from, ok: false)
+      return JsxChildren(cursor: jsx_refuse(scanned, from), children: [], after: from, ok: false)
     }
     children += [.JsxText(text.byte_slice(pos, end - pos))]
+    cursor = scanned
     pos = end
   }
 }

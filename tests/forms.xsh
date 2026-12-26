@@ -2004,6 +2004,14 @@ for row in [
   assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span.start == row.start, row.source
 }
 
+## A numeric JSX tag name reports TS1003 and recovers as a self-closing missing name, and JSX text keeps scanning past `>` and `}` as tsc recovers.
+let numeric_jsx = parse_tsx("const a = + <number> x;\nconst b = + <> x;\nconst c = + <1234> x;\n")
+assert numeric_jsx.statements.is_empty() and numeric_jsx.diagnostics.len() == 4
+assert numeric_jsx.diagnostics[0].code == "TS17008" and numeric_jsx.diagnostics[0].span.start == 13
+assert numeric_jsx.diagnostics[1].code == "TS17014" and numeric_jsx.diagnostics[1].span.start == 36
+assert numeric_jsx.diagnostics[2].code == "TS1003" and numeric_jsx.diagnostics[2].span.start == 55
+assert numeric_jsx.diagnostics[3].code == "TS1382" and numeric_jsx.diagnostics[3].span.start == 59
+
 ## A merge conflict marker in JSX children reports TS1005 at the children start and TS1185 at the marker.
 let conflict_jsx = parse_tsx("const x = <div>\n<<<<<<< HEAD")
 assert conflict_jsx.statements.is_empty() and conflict_jsx.diagnostics.len() == 2
