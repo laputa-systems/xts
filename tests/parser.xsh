@@ -2040,6 +2040,44 @@ let arrow_colon_operand = parse("const f = (a, : b) => 1;\n")
 assert arrow_colon_operand.diagnostics[0].code == "TS1138" and arrow_colon_operand.diagnostics[0].span == model.Span(start: 14, end: 15)
 let arrow_equals_operand = parse("const f = (a, = b) => 1;\n")
 assert arrow_equals_operand.diagnostics[0].code == "TS1138" and arrow_equals_operand.diagnostics[0].span == model.Span(start: 14, end: 15)
+let arrow_nested_paren_parameter = parse("(a: number, (b: number)) => a\n")
+assert arrow_nested_paren_parameter.statements.is_empty() and arrow_nested_paren_parameter.diagnostics.len() == 1
+assert arrow_nested_paren_parameter.diagnostics[0].code == "TS1138" and arrow_nested_paren_parameter.diagnostics[0].message == "Parameter declaration expected."
+assert arrow_nested_paren_parameter.diagnostics[0].span == model.Span(start: 12, end: 13)
+let arrow_nested_paren_untyped = parse("(a: number, (b)) => a\n")
+assert arrow_nested_paren_untyped.diagnostics[0].code == "TS1138" and arrow_nested_paren_untyped.diagnostics[0].span == model.Span(start: 12, end: 13)
+let arrow_nested_paren_deep = parse("(a: number, ((b: number))) => a\n")
+assert arrow_nested_paren_deep.diagnostics[0].code == "TS1138" and arrow_nested_paren_deep.diagnostics[0].span == model.Span(start: 12, end: 13)
+let arrow_nested_paren_third = parse("(a: number, b: number, (c: number)) => a\n")
+assert arrow_nested_paren_third.diagnostics[0].code == "TS1138" and arrow_nested_paren_third.diagnostics[0].span == model.Span(start: 23, end: 24)
+let arrow_nested_paren_async = parse("async (a: number, (b: number)) => a\n")
+assert arrow_nested_paren_async.diagnostics[0].code == "TS1138" and arrow_nested_paren_async.diagnostics[0].span == model.Span(start: 18, end: 19)
+let arrow_nested_paren_brace = parse("(a: number, (b: number)) { }\n")
+assert arrow_nested_paren_brace.diagnostics[0].code == "TS1138" and arrow_nested_paren_brace.diagnostics[0].span == model.Span(start: 12, end: 13)
+let arrow_nested_paren_declaration = parse("export const f = (a: number, (b: number)) => a;\n")
+assert arrow_nested_paren_declaration.statements.is_empty() and arrow_nested_paren_declaration.diagnostics.len() == 1
+assert arrow_nested_paren_declaration.diagnostics[0].code == "TS1138" and arrow_nested_paren_declaration.diagnostics[0].span == model.Span(start: 29, end: 30)
+for text in [
+  "(a: number, (b: number) => 1) => a\n",
+  "(a: number, (b): void) => a\n",
+  "(a?: number, (b)) => a\n",
+  "var f = (a: number, (b)) => a;\n",
+] {
+  let nested_param = parse(text)
+  assert nested_param.diagnostics[0].code == "TS1138" and nested_param.diagnostics[0].message == "Parameter declaration expected.", text
+}
+let arrow_plain_nested = parse("(a, (b)) => a\n")
+assert arrow_plain_nested.diagnostics[0].code == "TS1005" and arrow_plain_nested.diagnostics[0].span == model.Span(start: 9, end: 10)
+let arrow_typed_nested = parse("(a, (b: number)) => a;\n")
+assert arrow_typed_nested.diagnostics[0].code == "TS1005" and arrow_typed_nested.diagnostics[0].span == model.Span(start: 15, end: 16)
+let arrow_paren_first = parse("((a: number), b) => a\n")
+assert arrow_paren_first.diagnostics[0].code == "TS1005" and arrow_paren_first.diagnostics[0].span == model.Span(start: 12, end: 13)
+let arrow_pattern_rest = parse("(a: number, ...b) => a\n")
+assert arrow_pattern_rest.diagnostics.is_empty() and arrow_pattern_rest.statements.len() == 1
+let arrow_pattern_array = parse("(a: number, [b, c]) => a\n")
+assert arrow_pattern_array.diagnostics.is_empty() and arrow_pattern_array.statements.len() == 1
+let arrow_pattern_object = parse("(a: number, {b}) => a\n")
+assert arrow_pattern_object.diagnostics.is_empty() and arrow_pattern_object.statements.len() == 1
 let arrow_parameters_valid = parse("const f = (a, b) => 1;\n")
 assert arrow_parameters_valid.diagnostics.is_empty() and arrow_parameters_valid.statements.len() == 1
 let arrow_patterns_valid = parse("const f = ({a}, [b]) => 1;\n")
