@@ -1675,6 +1675,16 @@ let yield_parenthesized = parse("function* f() { var x = (yield 0); }\nexport {}
 assert yield_parenthesized.diagnostics.is_empty() and yield_parenthesized.statements.len() == 2
 let yield_conditional = parse("function* f() { var x = 1 ? yield 1 : yield 2; }\nexport {};\n")
 assert yield_conditional.diagnostics.is_empty() and yield_conditional.statements.len() == 2
+let default_statement = parse("default function () {}\n")
+assert default_statement.statements.is_empty() and default_statement.diagnostics.len() == 1
+assert default_statement.diagnostics[0].code == "TS1005" and default_statement.diagnostics[0].message == "'export' expected."
+assert default_statement.diagnostics[0].span == model.Span(start: 0, end: 7)
+let default_class = parse("default abstract class C {}\n")
+assert default_class.diagnostics[0].code == "TS1005" and default_class.diagnostics[0].span == model.Span(start: 0, end: 7)
+let default_in_namespace = parse("namespace N { default function f() {} }\n")
+assert default_in_namespace.diagnostics[0].code == "TS1128"
+let default_exported = parse("export default abstract class A {}\n")
+assert default_exported.diagnostics.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

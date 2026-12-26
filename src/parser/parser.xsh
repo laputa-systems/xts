@@ -8740,6 +8740,9 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
     s = scanner.scan(postpone(s, start, start + 6, "TS1120", "An export assignment cannot have modifiers."))
   }
   let upcoming = scanner.scan(s)
+  if !exporting and s.kind == .Word and s.text == "default" {
+    return ModuleParsed(cursor: fail_token(s, "TS1005", "'export' expected."), statements: [])
+  }
   if exporting and s.text == "default" {
     let head = expect(s, "default")
     if head.text == "function" or async_function_follows(head) {
