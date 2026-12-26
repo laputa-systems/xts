@@ -2722,6 +2722,8 @@ for row in [
   ModifierForm(source: "var o = { #z() { } };\nexport {};\n", printed: "var o = { #z() { } };\nexport {};", error: "TS18016"),
   ModifierForm(source: "var o = { get #z() { return 1; } };\nexport {};\n", printed: "var o = { get #z() { return 1; } };\nexport {};", error: "TS18016"),
   ModifierForm(source: "var o = { a: 1, #z: 2, b: 3 };\nexport {};\n", printed: "var o = { a: 1, #z: 2, b: 3 };\nexport {};", error: "TS18016"),
+  ModifierForm(source: "class A { #foo = 1; bar() { const { #foo: foo } = this; } }\nexport {};\n", printed: "class A { #foo = 1; bar() { const { #foo: foo } = this; } }\nexport {};", error: "TS18064"),
+  ModifierForm(source: "class A { #foo = 1; bar() { let b; ({ #foo: b } = this); } }\nexport {};\n", printed: "class A { #foo = 1; bar() { let b; ({ #foo: b } = this); } }\nexport {};", error: "TS18064"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
