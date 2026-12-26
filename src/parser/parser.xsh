@@ -8934,10 +8934,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           s = reject(s, false)
         }
       } else if exporting and s.text == "=" and ambient_source(source.name) {
-        s = expect(s, "=")
-        name = s.text
+        let assigned = expression(expect(s, "="), depth: 0)
+        name = constants.dotted(assigned.value)
         kind = .ExportEquals
-        s = name_token(s)
+        s = assigned.cursor
       } else if s.text == "import" and ambient_source(source.name) and is_import_alias(s) {
         s = expect(s, "import")
         name = s.text
