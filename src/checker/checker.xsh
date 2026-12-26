@@ -1459,7 +1459,14 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
           names["default"] = .DefaultFunction
           continue
         }
-        if stmt.kind is .DefaultFunction(_) { return unsupported(library.source.id, stmt.span, "Unsupported default export") }
+        if let .DefaultFunction(function) = stmt.kind {
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [])
+          if let reason = function_value_problem(function, [], scope, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported default export: {reason}")
+          }
+          names["default"] = .DefaultFunction
+          continue
+        }
         if stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) { return unsupported(library.source.id, stmt.span, "Unsupported exported function") }
         if stmt.kind is .GenericInterface(_) or stmt.kind is .AmbientInterface(_) {
           return unsupported(library.source.id, stmt.span, "Unsupported exported generic type")

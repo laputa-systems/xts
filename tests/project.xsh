@@ -634,6 +634,10 @@ var default_function: Map[Str] = default_imports
 default_function["m.ts"] = "export type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport interface Emitter<Events> { all: Map<string, unknown>; on<Key extends keyof Events>(type: Key, handler: Handler<Events[Key]>): void }\nexport default function mitt<Events extends Record<EventType, unknown>>(all?: Map<keyof Events, Handler<Events[keyof Events]>>): Emitter<Events> {\n  type Local = Handler<Events[keyof Events]>;\n  let handlers = all!.get('a');\n  if (handlers) { handlers = handlers; } else { handlers = new Map(); }\n  const next = (value: number): number => value + 1;\n  function inner(flag: boolean): number { return flag ? 1 : 0; }\n  return { all: all!, on(type: 'a', handler: (event: string) => void) { handler(type); } };\n}\n"
 default_function["main.ts"] = "import value from './m';\nconst total: number = 1;\n"
 assert program.compile(default_function, .Check).diagnostics.is_empty()
+var anonymous_default: Map[Str] = default_imports
+anonymous_default["m.ts"] = "export default function (x: number): number { return x; }\n"
+anonymous_default["main.ts"] = "import value from './m';\nconst total: number = 1;\n"
+assert program.compile(anonymous_default, .Check).diagnostics.is_empty()
 
 type DefaultFunctionProblem = {source: Str, code: Str}
 for row in [
@@ -646,6 +650,9 @@ for row in [
   DefaultFunctionProblem(source: "export default function f(xs: number[]): number { for (const x of xs) {} return 1; }\n", code: "Unsupported default export: for-in or for-of loop"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { switch (x) { case 1: return 1; default: return 2; } }\n", code: "Unsupported default export: switch statement"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { throw new Error('x'); }\n", code: "Unsupported default export: unknown value 'Error'"),
+  DefaultFunctionProblem(source: "export default function (x: Missing): number { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
+  DefaultFunctionProblem(source: "export default function (): void { try {} catch {} }\n", code: "Unsupported default export: try statement"),
+  DefaultFunctionProblem(source: "export default function (): number { return y; }\n", code: "Unsupported default export: unknown value 'y'"),
 ] {
   var default_problem: Map[Str] = default_imports
   default_problem["m.ts"] = row.source
