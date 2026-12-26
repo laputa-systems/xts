@@ -31,8 +31,9 @@ export type DecoratorArity = {total: Int, required: Int, rest: Bool, void_spare:
 ## How one declared parameter type answers a class decorator argument: fine, never, or callable-only.
 export enum ParamFit { Fine, Never, FunctionObject }
 
-## A named function's decorator-relevant signature facts; result is set when its return annotation is a function type.
-export type DeclaredFunction = {name: Str, arity: DecoratorArity, params: List[ParamFit], result: DecoratorArity?, result_params: List[ParamFit]}
+## A named function's decorator-relevant signature facts; result is set when its return annotation is a function type, and returns keeps the written return annotation.
+export type DeclaredFunction = {name: Str, arity: DecoratorArity, params: List[ParamFit], result: DecoratorArity?, result_params: List[ParamFit], returns: model.SignatureType? = null}
+
 
 ## A delegating yield whose operand is a bare identifier, with the operand span.
 export type YieldStarSite = {span: model.Span, name: Str}
@@ -49,6 +50,11 @@ export type StaticMemberShape = {name: Str, result: model.SignatureType?, return
 ## A class decorator expression with its `@` and expression starts, and facts known at parse time for callables.
 export type ClassDecoratorSite = {shape: DecoratorShape, at: Int, start: Int, name: Str, arity: DecoratorArity, params: List[ParamFit], class_name: Str = "", statics: List[StaticMemberShape] = []}
 
+## The member a decorator applies to for the return-type check.
+export enum MemberKind { MethodMember, AccessorMember }
+
+## A member decorator expression with its expression start and resolved name.
+export type MemberDecoratorSite = {shape: DecoratorShape, start: Int, name: Str, kind: MemberKind}
 ## An await expression whose operand is a bare identifier, with the span of the await keyword.
 export type AwaitTarget = {span: model.Span, name: Str}
 
@@ -129,6 +135,7 @@ export type Cursor = {
   yield_star_sites: List[YieldStarSite] = [],
   satisfies_sites: List[SatisfiesSite] = [],
   then_receivers: List[ThenReceiver] = [],
+  member_decorators: List[MemberDecoratorSite] = [],
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.

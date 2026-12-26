@@ -6311,22 +6311,31 @@ pure decorator_result_facts(result: model.SignatureType?) -> DecoratorFacts? {
   null
 }
 
-pure note_declared_function(state: scanner.Cursor, name: Str, facts: DecoratorFacts, result: DecoratorFacts?) -> scanner.Cursor {
+pure note_declared_function(state: scanner.Cursor, name: Str, facts: DecoratorFacts, result: DecoratorFacts?, returns: model.SignatureType? = null) -> scanner.Cursor {
   return state when name == ""
   var s = state
   var result_arity: scanner.DecoratorArity? = null
   var result_params: List[scanner.ParamFit] = []
   if let found = result { result_arity = found.arity; result_params = found.params }
-  s.declared_functions += [scanner.DeclaredFunction(name:, result: result_arity, result_params:, ...facts)]
+  s.declared_functions += [scanner.DeclaredFunction(name:, result: result_arity, result_params:, returns:, ...facts)]
   s
 }
 
 pure note_binding_function(state: scanner.Cursor, name: Str, function: model.FunctionValue) -> scanner.Cursor {
-  note_declared_function(state, name, decorator_binding_facts(function.parameters), null)
+  note_declared_function(state, name, decorator_binding_facts(function.parameters), null, function.result)
 }
 
 pure note_signature_function(state: scanner.Cursor, name: Str, signature: model.Signature) -> scanner.Cursor {
-  note_declared_function(state, name, decorator_signature_facts(signature.parameters), decorator_result_facts(signature.result))
+  note_declared_function(state, name, decorator_signature_facts(signature.parameters), decorator_result_facts(signature.result), signature.result)
+}
+
+pure note_member_decorators(state: scanner.Cursor, decorated: Decorated, kind: scanner.MemberKind) -> scanner.Cursor {
+  return state when decorated.sites.is_empty()
+  var s = state
+  for site in decorated.sites {
+    s.member_decorators += [scanner.MemberDecoratorSite(shape: site.shape, start: site.start, name: site.name, kind:)]
+  }
+  s
 }
 
 pure named_decorator_site(shape: scanner.DecoratorShape, at: Int, start: Int, name: Str) -> scanner.ClassDecoratorSite {
@@ -7611,10 +7620,13 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           let kept = if "export" in printed_modifiers { [] } else { printed_modifiers }
           yield model.ClassElement(name: element_name, static: false, kind: .ConstructorBody(function), modifiers: kept)
         } else if role == .Getter {
+          s = note_member_decorators(s, decorated, .AccessorMember)
           yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value), decorators:, modifiers: printed_modifiers)
         } else if role == .Setter {
+          s = note_member_decorators(s, decorated, .AccessorMember)
           yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value), decorators:, modifiers: printed_modifiers)
         } else {
+          s = note_member_decorators(s, decorated, .MethodMember)
           yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value), decorators:, modifiers: printed_modifiers)
         }
       } else {
@@ -9237,6 +9249,49 @@ pure resolve_awaited_cycles(state: scanner.Cursor, statements: List[model.Statem
   s
 }
 
+pure member_decorator_return(state: scanner.Cursor, site: scanner.MemberDecoratorSite) -> model.SignatureType? {
+  for declaration in state.declared_functions {
+    if declaration.name == site.name {
+      guard let returns = declaration.returns else { return null }
+      if site.shape == .CallExpr {
+        if let .FunctionType(_, _, inner) = returns { return inner }
+      }
+      return returns
+    }
+  }
+  for entry in state.typed_names {
+    if entry.name == site.name {
+      if site.shape == .CallExpr {
+        if let .FunctionType(_, _, inner) = entry.target { return inner }
+      }
+      return entry.target
+    }
+  }
+  null
+}
+
+pure decorator_return_bad(target: model.SignatureType) -> Bool {
+  if let .ParenthesizedType(inner) = target { return decorator_return_bad(inner) }
+  if let .NamedType(path, arguments) = target {
+    if path.len() == 1 and arguments.is_empty() and path[0] in ["void", "any", "undefined", "never", "unknown", "ClassDecorator", "PropertyDecorator", "ParameterDecorator"] { return false }
+    return true
+  }
+  false
+}
+
+pure resolve_member_decorators(state: scanner.Cursor) -> scanner.Cursor {
+  return state when state.member_decorators.is_empty()
+  var s = state
+  for site in s.member_decorators {
+    continue when site.shape == .NameExpr and site.name in s.zero_functions
+    guard let target = member_decorator_return(s, site) else { continue }
+    if decorator_return_bad(target) {
+      s = postpone(s, site.start, site.start + 1, "TS1270", "Decorator function return type is not assignable to the expected decorator return type.")
+    }
+  }
+  s
+}
+
 pure never_annotation(target: model.SignatureType) -> Bool {
   if let .NamedType(path, arguments) = target {
     return path.len() == 1 and arguments.is_empty() and path[0] == "never"
@@ -10267,6 +10322,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   }
   s = resolve_named_key_deferred(s)
   s = resolve_class_decorators(s)
+  s = resolve_member_decorators(s)
   s = resolve_awaited_cycles(s, statements)
   s = resolve_await_receivers(s)
   s = resolve_typeof_satisfies(s)
