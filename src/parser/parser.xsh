@@ -1525,6 +1525,13 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
       s = fail_span(s, s.previous_end, s.previous_end, "TS1003", "Identifier expected.")
       break
     }
+    if s.newline and s.kind == .Word {
+      let following = scanner.scan(s)
+      if following.kind == .Word and !following.newline {
+        s = fail_span(s, s.previous_end, s.previous_end, "TS1003", "Identifier expected.")
+        break
+      }
+    }
     if s.kind != .Word { s = fail_token(s, "TS1003", "Identifier expected.") }
     path += [s.text]
     s = module_export_name(s)
@@ -2673,6 +2680,7 @@ type ParsedArrowBody = {cursor: scanner.Cursor, body: model.ArrowBody}
 
 pure arrow_body(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedArrowBody {
   var s = state
+  if s.text == "{" { return ParsedArrowBody(fail_token(s, "TS1005", "'=>' expected."), .Concise(.ReadName(""))) }
   let {start: arrow_start, newline: arrow_newline, ..} = s
   s = expect(s, "=")
   if s.start != s.previous_end { s = reject(s, false) }
@@ -2972,20 +2980,36 @@ pure arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
   var s = scanner.scan(state)
   return false unless parameter_start(s)
   var nesting = 1
+  var angle = 0
+  var at_start = false
   while nesting > 0 and s.kind != .End and s.diagnostics.is_empty() {
     return false when s.kind in [scanner.TemplateHead, scanner.TemplateMiddle, scanner.TemplateTail]
+    if nesting == 1 and angle == 0 {
+      return false when at_start and s.text == "("
+      if s.text == "<" { angle += 1 }
+      if s.text == "=" and spelled(s, "=>") {
+        at_start = false
+        s = scanner.scan(scanner.scan(s))
+        continue
+      }
+    } else if angle > 0 and s.text == ">" {
+      angle -= 1
+    }
     if s.text in ["(", "[", "{"] {
       nesting += 1
     } else if s.text in [")", "]", "}"] {
       nesting -= 1
     }
+    at_start = nesting == 1 and angle == 0 and s.text == ","
     s = scanner.scan(s)
   }
   return false unless nesting == 0 and s.diagnostics.is_empty()
   return true when spelled(s, "=>")
-  return false unless s.text == ":" and annotated
-  let result = return_type(expect(s, ":"))
-  result.cursor.diagnostics.is_empty() and spelled(result.cursor, "=>")
+  if s.text == ":" and annotated {
+    let result = return_type(expect(s, ":"))
+    return result.cursor.diagnostics.is_empty() and (spelled(result.cursor, "=>") or result.cursor.text == "{")
+  }
+  s.text == "{"
 }
 
 type ParsedValue = {cursor: scanner.Cursor, value: model.ValueExpression}
@@ -7102,6 +7126,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     s = declaration.cursor
     return Block(expect(s, ";"), declaration.statements) when s.text == ";"
     return Block(s, declaration.statements) when s.newline or s.text == "}" or (s.kind == .End and s.function_depth == 0)
+    return Block(fail_token(s, "TS1005", "';' expected."), []) when spelled(s, "=>")
     return Block(fail_token(s, "TS1005", "',' expected."), [])
   }
   if s.text == "function" or async_function_follows(s) {
@@ -7228,7 +7253,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   }
   if s.text == ";" or (!s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
     let bare = if let .Evaluate(.ReadName(_)) = statement { true } else { false }
-    let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len()
+    let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len() or spelled(s, "=>")
     s = if bare and s.kind in [scanner.Integer, scanner.Numeric] {
       fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.")
     } else if bare and !ambient_source(state.source.name) and state.text not in statement_modifier_words and (s.kind == .Word or s.text in ["{", ")", "]"]) {

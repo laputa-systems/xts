@@ -1389,12 +1389,70 @@ let missing_argument = parse("foo(\n")
 assert missing_argument.statements.is_empty() and missing_argument.diagnostics.len() == 1
 assert missing_argument.diagnostics[0].code == "TS1005" and missing_argument.diagnostics[0].message == "')' expected."
 assert missing_argument.diagnostics[0].span == model.Span(start: 5, end: 5)
-let guarded_paren_brace = parse("var a = () { };\nexport {};\n")
-assert guarded_paren_brace.statements.is_empty() and guarded_paren_brace.diagnostics.len() == 1
-assert guarded_paren_brace.diagnostics[0].category == .Unsupported
-let guarded_paren_colon = parse("function f(){ return ():void {}; }\n")
-assert guarded_paren_colon.statements.is_empty() and guarded_paren_colon.diagnostics.len() == 1
-assert guarded_paren_colon.diagnostics[0].category == .Unsupported
+let paren_brace_arrow = parse("var a = () { };\nexport {};\n")
+assert paren_brace_arrow.statements.is_empty() and paren_brace_arrow.diagnostics.len() == 1
+assert paren_brace_arrow.diagnostics[0].code == "TS1005" and paren_brace_arrow.diagnostics[0].message == "'=>' expected."
+assert paren_brace_arrow.diagnostics[0].span == model.Span(start: 11, end: 12)
+let paren_colon_brace_arrow = parse("function f(){ return ():void {}; }\n")
+assert paren_colon_brace_arrow.statements.is_empty() and paren_colon_brace_arrow.diagnostics.len() == 1
+assert paren_colon_brace_arrow.diagnostics[0].code == "TS1005" and paren_colon_brace_arrow.diagnostics[0].message == "'=>' expected."
+assert paren_colon_brace_arrow.diagnostics[0].span == model.Span(start: 29, end: 30)
+let parenthesized_name_brace_arrow = parse("(x) { }\n")
+assert parenthesized_name_brace_arrow.diagnostics[0].code == "TS1005" and parenthesized_name_brace_arrow.diagnostics[0].span == model.Span(start: 4, end: 5)
+let annotated_brace_arrow = parse("var c = (x): void { };\n")
+assert annotated_brace_arrow.diagnostics[0].code == "TS1005" and annotated_brace_arrow.diagnostics[0].span == model.Span(start: 18, end: 19)
+let async_brace_arrow = parse("var c = async () { };\n")
+assert async_brace_arrow.diagnostics[0].code == "TS1005" and async_brace_arrow.diagnostics[0].span == model.Span(start: 17, end: 18)
+let generic_brace_arrow = parse("var c = <T>() { };\n")
+assert generic_brace_arrow.diagnostics[0].code == "TS1005" and generic_brace_arrow.diagnostics[0].span == model.Span(start: 14, end: 15)
+let object_return_brace_arrow = parse("var c = (x): { a: number } { };\n")
+assert object_return_brace_arrow.diagnostics[0].code == "TS1005" and object_return_brace_arrow.diagnostics[0].span == model.Span(start: 27, end: 28)
+let newline_brace_arrow = parse("var c = (x)\n{ };\n")
+assert newline_brace_arrow.diagnostics[0].code == "TS1005" and newline_brace_arrow.diagnostics[0].span == model.Span(start: 12, end: 13)
+let sum_parenthesized = parse("var c = (x + y) { };\n")
+assert sum_parenthesized.diagnostics[0].code == "TS1005" and sum_parenthesized.diagnostics[0].message == "',' expected."
+assert sum_parenthesized.diagnostics[0].span == model.Span(start: 16, end: 17)
+let guarded_paren_arrow = parse("var c = (x): void => { };\n")
+assert guarded_paren_arrow.diagnostics.is_empty() and guarded_paren_arrow.statements.len() == 1
+let nested_paren_parameters = parse("var tt = (a, (b, c)) => a+b+c;\n")
+assert nested_paren_parameters.statements.is_empty() and nested_paren_parameters.diagnostics.len() == 1
+assert nested_paren_parameters.diagnostics[0].code == "TS1005" and nested_paren_parameters.diagnostics[0].message == "';' expected."
+assert nested_paren_parameters.diagnostics[0].span == model.Span(start: 21, end: 22)
+let parenthesized_first_parameter = parse("var tt2 = ((a), b, c) => a+b+c;\n")
+assert parenthesized_first_parameter.diagnostics[0].code == "TS1005" and parenthesized_first_parameter.diagnostics[0].span == model.Span(start: 22, end: 23)
+let call_before_arrow = parse("foo() => 1;\n")
+assert call_before_arrow.diagnostics[0].code == "TS1005" and call_before_arrow.diagnostics[0].message == "';' expected."
+assert call_before_arrow.diagnostics[0].span == model.Span(start: 6, end: 7)
+let initializer_before_arrow = parse("var x = 1 => 2;\n")
+assert initializer_before_arrow.diagnostics[0].code == "TS1005" and initializer_before_arrow.diagnostics[0].message == "';' expected."
+assert initializer_before_arrow.diagnostics[0].span == model.Span(start: 10, end: 11)
+let declaration_junk_guard = parse("var x = 1 2;\n")
+assert declaration_junk_guard.diagnostics[0].code == "TS1005" and declaration_junk_guard.diagnostics[0].message == "',' expected."
+let default_parenthesized_guard = parse("var f = (a = (b)) => a;\n")
+assert default_parenthesized_guard.diagnostics.is_empty() and default_parenthesized_guard.statements.len() == 1
+let type_argument_function_guard = parse("var f = (a: Map<string, (x: number) => void>) => a;\n")
+assert type_argument_function_guard.diagnostics.is_empty()
+let annotated_function_parameter_guard = parse("var f = (a: (b: number) => void, c) => c;\n")
+assert annotated_function_parameter_guard.diagnostics.is_empty()
+let nested_paren_brace = parse("var c = (a, (b)) { };\n")
+assert nested_paren_brace.diagnostics[0].code == "TS1005" and nested_paren_brace.diagnostics[0].message == "',' expected."
+assert nested_paren_brace.diagnostics[0].span == model.Span(start: 17, end: 18)
+let unfinished_type_name = parse("var x: TypeModule1.\nnamespace TypeModule2 {\n}\n")
+assert unfinished_type_name.statements.is_empty() and unfinished_type_name.diagnostics.len() == 1
+assert unfinished_type_name.diagnostics[0].code == "TS1003" and unfinished_type_name.diagnostics[0].message == "Identifier expected."
+assert unfinished_type_name.diagnostics[0].span == model.Span(start: 19, end: 19)
+let unfinished_type_name_keyword = parse("var x: A.\nnamespace B {\n}\n")
+assert unfinished_type_name_keyword.diagnostics[0].code == "TS1003" and unfinished_type_name_keyword.diagnostics[0].span == model.Span(start: 9, end: 9)
+let dotted_type_statement = parse("var x: A.\nfoo bar;\n")
+assert dotted_type_statement.diagnostics[0].code == "TS1003" and dotted_type_statement.diagnostics[0].span == model.Span(start: 9, end: 9)
+let qualified_type_newline = parse("var x: A.\nfoo;\n")
+assert qualified_type_newline.diagnostics.is_empty()
+let qualified_type_keyword_name = parse("var x: A.\nnamespace;\n")
+assert qualified_type_keyword_name.diagnostics.is_empty()
+let qualified_type_nested = parse("var x: A.\nB.C;\n")
+assert qualified_type_nested.diagnostics.is_empty()
+let qualified_type_alias = parse("type T = A.\nB;\n")
+assert qualified_type_alias.diagnostics.is_empty()
 let guarded_arrow_equal = parse("var v = => 1;\nexport {};\n")
 assert guarded_arrow_equal.statements.is_empty() and guarded_arrow_equal.diagnostics.len() == 1
 assert guarded_arrow_equal.diagnostics[0].category == .Unsupported

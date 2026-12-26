@@ -26,15 +26,12 @@ incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty6.ts#decoratorOnClassProperty6.ts
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty7.ts#decoratorOnClassProperty7.ts
 incorrect	grammar	conformance/es6/decorators/class/property/decoratorOnClassProperty1.es6.ts#decoratorOnClassProperty1.es6.ts
-incorrect	syntax	compiler/fatarrowfunctionsOptionalArgsErrors2.ts#fatarrowfunctionsOptionalArgsErrors2.ts
 incorrect	syntax	compiler/genericCallWithoutArgs.ts#genericCallWithoutArgs.ts
 incorrect	syntax	compiler/invalidReferenceSyntax1.ts#invalidReferenceSyntax1.ts
 incorrect	syntax	conformance/es6/functionDeclarations/FunctionDeclaration10_es6.ts#FunctionDeclaration10_es6.ts
 incorrect	syntax	conformance/es6/templates/taggedTemplatesWithTypeArguments2.ts#taggedTemplatesWithTypeArguments2.ts
 incorrect	syntax	conformance/jsdoc/jsdocDisallowedInTypescript.ts#jsdocDisallowedInTypescript.ts
 incorrect	syntax	conformance/node/nodeModulesTripleSlashReferenceModeOverrideModeError.ts#index.ts
-incorrect	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnfinishedTypeNameBeforeKeyword1.ts#parserUnfinishedTypeNameBeforeKeyword1.ts
-incorrect	syntax	conformance/parser/ecmascript5/RegressionTests/parser512325.ts#parser512325.ts
 pass	declaration	compiler/aliasDoesNotDuplicateSignatures.ts#demo.d.ts
 pass	declaration	compiler/allowJsCrossMonorepoPackage.ts#node_modules/pkg/index.d.ts
 pass	declaration	compiler/allowSyntheticDefaultImports1.ts#b.d.ts
@@ -16751,6 +16748,7 @@ pass	syntax	compiler/aliasErrors.ts#aliasErrors.ts
 pass	syntax	compiler/ambiguousGenericAssertion1.ts#ambiguousGenericAssertion1.ts
 pass	syntax	compiler/anonymousModules.ts#anonymousModules.ts
 pass	syntax	compiler/arrowFunctionMissingCurlyWithSemicolon.ts#arrowFunctionMissingCurlyWithSemicolon.ts
+pass	syntax	compiler/arrowFunctionsMissingTokens.ts#arrowFunctionsMissingTokens.ts
 pass	syntax	compiler/assertInWrapSomeTypeParameter.ts#assertInWrapSomeTypeParameter.ts
 pass	syntax	compiler/autoLift2.ts#autoLift2.ts
 pass	syntax	compiler/badArrayIndex.ts#badArrayIndex.ts
@@ -16813,6 +16811,7 @@ pass	syntax	compiler/expressionTypeNodeShouldError.ts#number.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#string.ts
 pass	syntax	compiler/fatarrowfunctionsErrors.ts#fatarrowfunctionsErrors.ts
 pass	syntax	compiler/fatarrowfunctionsOptionalArgs.ts#fatarrowfunctionsOptionalArgs.ts
+pass	syntax	compiler/fatarrowfunctionsOptionalArgsErrors2.ts#fatarrowfunctionsOptionalArgsErrors2.ts
 pass	syntax	compiler/fatarrowfunctionsOptionalArgsErrors3.ts#fatarrowfunctionsOptionalArgsErrors3.ts
 pass	syntax	compiler/for.ts#for.ts
 pass	syntax	compiler/functionTypesLackingReturnTypes.ts#functionTypesLackingReturnTypes.ts
@@ -17315,6 +17314,7 @@ pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserErrantEqualsGreat
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserFuzz1.ts#parserFuzz1.ts
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserMissingLambdaOpenBrace1.ts#parserMissingLambdaOpenBrace1.ts
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserPublicBreak1.ts#parserPublicBreak1.ts
+pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnfinishedTypeNameBeforeKeyword1.ts#parserUnfinishedTypeNameBeforeKeyword1.ts
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnterminatedGeneric1.ts#parserUnterminatedGeneric1.ts
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnterminatedGeneric2.ts#parserUnterminatedGeneric2.ts
 pass	syntax	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment3.ts#parserExportAssignment3.ts
@@ -17351,8 +17351,10 @@ pass	syntax	conformance/parser/ecmascript5/ObjectTypes/parserObjectType5.ts#pars
 pass	syntax	conformance/parser/ecmascript5/RealWorld/parserharness.ts#parserharness.ts
 pass	syntax	conformance/parser/ecmascript5/RegressionTests/parser509630.ts#parser509630.ts
 pass	syntax	conformance/parser/ecmascript5/RegressionTests/parser509667.ts#parser509667.ts
+pass	syntax	conformance/parser/ecmascript5/RegressionTests/parser509669.ts#parser509669.ts
 pass	syntax	conformance/parser/ecmascript5/RegressionTests/parser512084.ts#parser512084.ts
 pass	syntax	conformance/parser/ecmascript5/RegressionTests/parser512097.ts#parser512097.ts
+pass	syntax	conformance/parser/ecmascript5/RegressionTests/parser512325.ts#parser512325.ts
 pass	syntax	conformance/parser/ecmascript5/RegressionTests/parser519458.ts#parser519458.ts
 pass	syntax	conformance/parser/ecmascript5/RegressionTests/parser521128.ts#parser521128.ts
 pass	syntax	conformance/parser/ecmascript5/RegressionTests/parser566700.ts#parser566700.ts
@@ -17548,7 +17550,6 @@ unsupported	jsx	conformance/jsx/jsxAndTypeAssertion.tsx#jsxAndTypeAssertion.tsx
 unsupported	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#28.tsx
 unsupported	jsx	conformance/jsx/jsxUnclosedParserRecovery.ts#jsxParserRecovery.tsx
 unsupported	syntax	compiler/TransportStream.ts#TransportStream.ts
-unsupported	syntax	compiler/arrowFunctionsMissingTokens.ts#arrowFunctionsMissingTokens.ts
 unsupported	syntax	compiler/bigintPropertyName.ts#g.ts
 unsupported	syntax	compiler/conflictMarkerTrivia4.ts#conflictMarkerTrivia4.ts
 unsupported	syntax	compiler/destructuringControlFlowNoCrash.ts#destructuringControlFlowNoCrash.ts
@@ -17566,6 +17567,5 @@ unsupported	syntax	conformance/async/es5/asyncArrowFunction/asyncArrowFunction9_
 unsupported	syntax	conformance/async/es6/asyncArrowFunction/asyncArrowFunction9_es6.ts#asyncArrowFunction9_es6.ts
 unsupported	syntax	conformance/expressions/assignmentOperator/assignmentLHSIsValue.ts#assignmentLHSIsValue.ts
 unsupported	syntax	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList5.ts#parserErrorRecovery_ParameterList5.ts
-unsupported	syntax	conformance/parser/ecmascript5/RegressionTests/parser509669.ts#parser509669.ts
 unsupported	syntax	conformance/types/thisType/thisTypeInFunctionsNegative.ts#thisTypeInFunctionsNegative.ts
 unsupported	syntax	conformance/types/typeParameters/typeArgumentLists/instantiationExpressionErrors.ts#instantiationExpressionErrors.ts
