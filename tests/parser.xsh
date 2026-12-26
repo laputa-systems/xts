@@ -1654,6 +1654,14 @@ assert class_conflict_marker.diagnostics[0].code == "TS1185" and class_conflict_
 assert class_conflict_marker.diagnostics[0].span == model.Span(start: 10, end: 11)
 let class_member_clean = parse("class C {\n  m() {}\n}\n")
 assert class_member_clean.diagnostics.is_empty() and !class_member_clean.statements.is_empty()
+let variable_member_name = parse("class C { public const var export foo = 10; }\nexport {};\n")
+assert variable_member_name.statements.is_empty() and variable_member_name.diagnostics.len() == 1
+assert variable_member_name.diagnostics[0].code == "TS1440" and variable_member_name.diagnostics[0].message == "Variable declaration not allowed at this location."
+assert variable_member_name.diagnostics[0].span == model.Span(start: 23, end: 26)
+let let_member_name = parse("class C { public let x = 1; }\nexport {};\n")
+assert let_member_name.diagnostics[0].code == "TS1440" and let_member_name.diagnostics[0].span == model.Span(start: 17, end: 20)
+let static_member_named_var = parse("class C { static var foo = 1; }\nexport {};\n")
+assert static_member_named_var.diagnostics[0].code == "TS1440" and static_member_named_var.diagnostics[0].span == model.Span(start: 17, end: 20)
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

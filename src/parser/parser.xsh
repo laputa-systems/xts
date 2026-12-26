@@ -7693,6 +7693,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = fail_span(s, at.start, at.end, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
           } else if s.text == "@" {
             s = fail_token(s, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
+          } else if at.kind == .Word and at.text in ["const", "let", "var"] and element_name is .WrittenName(_) {
+            s = fail_span(s, at.start, at.end, "TS1440", "Variable declaration not allowed at this location.")
           } else if s.kind == .Word {
             s = fail_span(s, at.start, at.end, "TS1434", "Unexpected keyword or identifier.")
           } else {
