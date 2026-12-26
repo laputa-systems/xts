@@ -15934,7 +15934,13 @@ pass	grammar	conformance/node/nodeModulesExportAssignments.ts#subfolder/index.ts
 pass	grammar	conformance/node/nodeModulesImportAssignments.ts#file.ts
 pass	grammar	conformance/node/nodeModulesImportAssignments.ts#index.ts
 pass	grammar	conformance/node/nodeModulesImportAssignments.ts#subfolder/index.ts
+pass	grammar	conformance/node/nodeModulesImportAttributesModeDeclarationEmit1.ts#index.ts
+pass	grammar	conformance/node/nodeModulesImportAttributesModeDeclarationEmit2.ts#index.ts
+pass	grammar	conformance/node/nodeModulesImportAttributesModeDeclarationEmitErrors.ts#index.ts
 pass	grammar	conformance/node/nodeModulesImportAttributesTypeModeDeclarationEmitErrors.ts#index.ts
+pass	grammar	conformance/node/nodeModulesImportModeDeclarationEmit1.ts#index.ts
+pass	grammar	conformance/node/nodeModulesImportModeDeclarationEmit2.ts#index.ts
+pass	grammar	conformance/node/nodeModulesImportModeDeclarationEmitErrors1.ts#index.ts
 pass	grammar	conformance/node/nodeModulesImportTypeModeDeclarationEmitErrors1.ts#index.ts
 pass	grammar	conformance/node/nodeModulesSynchronousCallErrors.ts#index.ts
 pass	grammar	conformance/node/nodeModulesSynchronousCallErrors.ts#subfolder/index.ts
@@ -17511,12 +17517,6 @@ unsupported	grammar	conformance/node/esmModuleExports1.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports2.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports3.ts#importer-cts.cts
 unsupported	grammar	conformance/node/nodeModules1.ts#index.cts
-unsupported	grammar	conformance/node/nodeModulesImportAttributesModeDeclarationEmit1.ts#index.ts
-unsupported	grammar	conformance/node/nodeModulesImportAttributesModeDeclarationEmit2.ts#index.ts
-unsupported	grammar	conformance/node/nodeModulesImportAttributesModeDeclarationEmitErrors.ts#index.ts
-unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmit1.ts#index.ts
-unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmit2.ts#index.ts
-unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmitErrors1.ts#index.ts
 unsupported	grammar	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	jsx	compiler/conflictMarkerTrivia3.tsx#conflictMarkerTrivia3.tsx
 unsupported	jsx	compiler/parseUnaryExpressionNoTypeAssertionInJsx4.ts#index.tsx
