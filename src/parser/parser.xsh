@@ -3419,20 +3419,20 @@ pure unary_value(value: model.ValueExpression) -> Bool {
 pure await_follows(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text == "await"
   return true when state.async_context not in [await_none, await_script]
-  let after = scanner.scan(state)
+  let after = scanner.peek(state)
   !after.newline and after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric]
 }
 
 pure yield_follows(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text == "yield"
   return true when state.yield_context != yield_none
-  let after = scanner.scan(state)
+  let after = scanner.peek(state)
   !after.newline and after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate]
 }
 
 pure async_method_follows(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text == "async"
-  let after = scanner.scan(state)
+  let after = scanner.peek(state)
   !after.newline and (after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] or after.text in ["*", "["])
 }
 
@@ -3605,7 +3605,7 @@ pure repeated_key(state: scanner.Cursor, earlier: KeyUse, kind: Str, key: scanne
 
 pure async_function_follows(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text == "async"
-  let after = scanner.scan(state)
+  let after = scanner.peek(state)
   after.text == "function" and !after.newline
 }
 
@@ -6951,14 +6951,18 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
 
 pure using_follows(state: scanner.Cursor, heading = false) -> Bool {
   return false unless state.kind == .Word and state.text in ["using", "await"]
-  var s = scanner.scan(state)
   if state.text == "await" {
-    return false when s.text != "using" or s.kind != .Word or s.newline
-    s = scanner.scan(s)
+    let using = scanner.peek(state)
+    return false when using.text != "using" or using.kind != .Word or using.newline
+    let after = scanner.peek(scanner.scan(state))
+    return false when after.newline
+    return true when after.text == "{"
+    return after.kind == .Word and after.text not in ["in", "instanceof", "as", "satisfies"]
   }
+  let s = scanner.peek(state)
   return false when s.newline
   return true when s.text == "{"
-  return scanner.scan(s).text in ["=", ";", ":"] when heading and s.text == "of" and state.text == "using"
+  return scanner.peek(scanner.scan(state)).text in ["=", ";", ":"] when heading and s.text == "of"
   s.kind == .Word and s.text not in ["in", "instanceof", "as", "satisfies"]
 }
 
