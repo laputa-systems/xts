@@ -1592,6 +1592,19 @@ assert checked_optional_this.checks[0].span == model.Span(start: 23, end: 27)
 if let Ok(output) = printer.emit(checked_optional_this, false) { assert output.code == "\"use strict\";\nconst g = (a) => { };" } else { assert false }
 let signature_optional_this = declaration_file("declare function f(a?: number, this: any): void;\n")
 assert signature_optional_this.diagnostics.is_empty() and signature_optional_this.withheld[0].code == "TS1016" and signature_optional_this.withheld[1].code == "TS2680"
+## Duplicate private methods report TS2393 at the first method, duplicate fields and accessors report TS2300, and mixed static and instance names report TS2804.
+let dup_private_method = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { #x() {} #x() {} }\n"), checking: true)
+assert dup_private_method.diagnostics.is_empty() and dup_private_method.checks.len() == 1
+assert dup_private_method.checks[0].code == "TS2393" and dup_private_method.checks[0].message == "Duplicate function implementation."
+assert dup_private_method.checks[0].span == model.Span(start: 10, end: 12)
+let dup_private_method_escaped = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { #\\u0078() {} #x() {} }\n"), checking: true)
+assert dup_private_method_escaped.checks[0].code == "TS2393" and dup_private_method_escaped.checks[0].span == model.Span(start: 10, end: 17)
+let dup_private_accessor = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { get #x() { return 1; } #x() {} }\n"), checking: true)
+assert dup_private_accessor.checks[0].code == "TS2300" and dup_private_accessor.checks[0].span == model.Span(start: 14, end: 16)
+let private_accessor_pair = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { static get #x() { return 1; } static set #x(v) {} }\n"), checking: true)
+assert private_accessor_pair.checks.is_empty()
+let private_static_mix = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class C { static #x() {} #x() {} }\n"), checking: true)
+assert private_static_mix.checks[0].code == "TS2804" and private_static_mix.checks[0].span == model.Span(start: 17, end: 19)
 let guarded_for_in = parse("for (var in X) {}\nexport {};\n")
 assert guarded_for_in.statements.is_empty() and guarded_for_in.diagnostics.len() == 1
 assert guarded_for_in.diagnostics[0].code == "TS1123"

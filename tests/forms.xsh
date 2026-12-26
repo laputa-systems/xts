@@ -750,6 +750,8 @@ for row in [
   Refusal(source: "class A { in x = 1; }\nexport {};", code: "TS1274", start: 10),
   Refusal(source: "class A { declare x = 1; }\nexport {};", code: "TS1039", start: 22),
   Refusal(source: "class A { #a = 1; static #a = 2; }\nexport {};", code: "TS2804", start: 10),
+  Refusal(source: "class C { #x() {} #x() {} }\nexport {};\n", code: "TS2393", start: 10),
+  Refusal(source: "class C { get #x() { return 1; } #x() {} }\nexport {};\n", code: "TS2300", start: 14),
   Refusal(source: "let a, ;\nexport {};", code: "TS1009", start: 5),
   Refusal(source: "interface A { } interface B { } class C implements A implements B { }\nexport {};", code: "TS1175", start: 53),
   Refusal(source: "interface A { } interface B implements A { }\nexport {};", code: "TS1176", start: 28),

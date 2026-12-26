@@ -7875,7 +7875,7 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
 
 enum AccessorRole { Plain, Getter, Setter }
 
-type PrivateMember = {name: Str, written: Str, static: Bool, role: AccessorRole, span: model.Span}
+type PrivateMember = {name: Str, written: Str, static: Bool, role: AccessorRole, span: model.Span, method: Bool}
 
 pure implicit_result(state: scanner.Cursor, start: Int, end: Int) -> scanner.Cursor {
   postpone(state, start, end, "TS7010", f"'{state.source.text.byte_slice(start, end - start)}', which lacks return-type annotation, implicitly has an 'any' return type.")
@@ -7888,23 +7888,37 @@ pure missing_implementation(state: scanner.Cursor, name: Str, start: Int, end: I
 
 pure private_scope(state: scanner.Cursor, members: List[PrivateMember]) -> scanner.Cursor {
   var s = state
-  var declared: Map[PrivateMember] = {}
-  var paired: Set[Str] = set.empty()
-  for member in members {
-    if member.name not in declared {
-      declared[member.name] = member
-      continue
+  var grouped: Map[List[PrivateMember]] = {}
+  let order: List[Str] = collect {
+    for member in members {
+      if member.name not in grouped {
+        grouped[member.name] = []
+        yield member.name
+      }
+      grouped[member.name] = grouped[member.name] + [member]
     }
-    let earlier = declared[member.name]
-    let pair = member.role != .Plain and earlier.role != .Plain and member.role != earlier.role and member.name not in paired
-    if member.static != earlier.static {
-      s = postpone(s, earlier.span.start, earlier.span.end, "TS2804", f"Duplicate identifier '{earlier.written}'. Static and instance elements cannot share the same private name.")
-    } else if !pair {
-      s = postpone(s, earlier.span.start, earlier.span.end, "TS2300", f"Duplicate identifier '{earlier.written}'.")
-    }
-    paired = paired.add(member.name)
   }
-  let open = [reading for reading in s.private_uses if reading.name not in declared]
+  for name in order {
+    let group = grouped[name]
+    continue when group.len() < 2
+    let statics = [member for member in group if member.static]
+    let instances = [member for member in group if !member.static]
+    for bucket in [statics, instances] {
+      continue when bucket.len() < 2
+      let methods = [member for member in bucket if member.method]
+      let accessors = [member for member in bucket if member.role != .Plain]
+      let pair = bucket.len() == 2 and accessors.len() == 2 and accessors[0].role != accessors[1].role
+      if methods.len() == bucket.len() {
+        for member in bucket { s = postpone(s, member.span.start, member.span.end, "TS2393", "Duplicate function implementation.") }
+      } else if !pair {
+        for member in bucket { s = postpone(s, member.span.start, member.span.end, "TS2300", f"Duplicate identifier '{member.written}'.") }
+      }
+    }
+    if !statics.is_empty() and !instances.is_empty() {
+      for member in group { s = postpone(s, member.span.start, member.span.end, "TS2804", f"Duplicate identifier '{member.written}'. Static and instance elements cannot share the same private name.") }
+    }
+  }
+  let open = [reading for reading in s.private_uses if reading.name not in grouped]
   if s.class_depth <= 1 {
     for reading in open { s = postpone(s, reading.span.start, reading.span.end, "TS2339", f"Property '{reading.written}' does not exist.") }
   }
@@ -8165,6 +8179,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       var element_name = model.WrittenName("")
       var written = ""
       var identity = ""
+      var private_member: model.Span? = null
       if s.text == "[" {
         let {super_key_call: outer_call_key, super_key_property: outer_property_key, ..} = s
         var opening = expect(s, "[")
@@ -8192,7 +8207,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           }
         }
         if named.text == "constructor" { s = postpone(s, hash.start, named.end, "TS18012", "'#constructor' is a reserved word.") }
-        private_names += [PrivateMember(name: identity, written:, static: is_static, role:, span: model.Span(start: hash.start, end: named.end))]
+        private_member = model.Span(start: hash.start, end: named.end)
         at.end = named.end
       } else if s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] {
         let escaped_word = s.kind == .Word and s.end - s.start != s.text.byte_len()
@@ -8225,6 +8240,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       } else if s.text == "!" {
         definite = model.Span(start: s.start, end: s.end)
         s = expect(s, "!")
+      }
+      if let span = private_member {
+        private_names += [PrivateMember(name: identity, written:, static: is_static, role:, span:, method: role == .Plain and (s.text == "(" or s.text == "<"))]
       }
       if s.text == "(" or s.text == "<" {
         let named_constructor = member_name_text(written) == "constructor"
