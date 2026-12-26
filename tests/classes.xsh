@@ -135,8 +135,6 @@ for row in [
   Rejection(source: "class A { x: number = 1, y = 2 }", code: "TS1005", column: 24),
   Rejection(source: "class A { x: number y: number }", code: "TS1442", column: 21),
   Rejection(source: "class A { x: number )", code: "TS1442", column: 21),
-  Rejection(source: "class A extends {}", code: "TS1097", column: 16),
-  Rejection(source: "class A implements {}", code: "TS1097", column: 19),
   Rejection(source: "class A extends a ? B : C {}", code: "TS1005", column: 19),
   Rejection(source: "class void {}", code: "TS1005", column: 7),
   Rejection(source: "class function {}", code: "TS1005", column: 7),
@@ -260,6 +258,15 @@ for row in [
 ] {
   let checked = parser.parse(model.Source(id: model.FileId(0), name: "classes.ts", text: row.source), checking: true)
   assert checked.diagnostics.is_empty() and checked.checks.len() == 1, row.source
+  if let Ok(output) = printer.emit(checked, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+## An empty extends or implements list reports TS1097 while the class still prints.
+for row in [
+  Print(source: "class A extends {}", code: "\"use strict\";\nclass A extends  { }"),
+  Print(source: "class A implements {}", code: "\"use strict\";\nclass A { }"),
+] {
+  let checked = parser.parse(model.Source(id: model.FileId(0), name: "classes.ts", text: row.source), checking: true)
+  assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1097", row.source
   if let Ok(output) = printer.emit(checked, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 let declared_method = parser.parse(model.Source(id: model.FileId(0), name: "classes.ts", text: "class A { declare m() { } }"), checking: true)

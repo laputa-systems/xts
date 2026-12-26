@@ -259,6 +259,17 @@ for row in [
   assert printed == row.code, row.files["main.ts"]
 }
 
+## An export assignment of a const enum or of an uninstantiated namespace carries the members of its module into the importer, and a type-only export assignment leaves nothing to keep.
+for row in [
+  Whole({"main.ts": "import K = require(\"./k\");\nK.One;\n", "k.ts": "const enum K { One, Two }\nexport = K;\n"}, "0;\nexport {};"),
+  Whole({"main.ts": "import * as Foo from \"./foo\";\nexport = Foo.ConstEnumOnlyModule;\n", "foo.ts": "export namespace ConstEnumOnlyModule { export const enum ConstFooEnum { Some } }\n"}, "export {};"),
+  Whole({"main.ts": "import Foo = require(\"./reexport\");\nfunction check(x: Foo.ConstFooEnum): void {\n  switch (x) { case Foo.ConstFooEnum.Some: break; }\n}\n", "reexport.ts": "import * as Foo from \"./foo\";\nexport = Foo.ConstEnumOnlyModule;\n", "foo.ts": "export namespace ConstEnumOnlyModule { export const enum ConstFooEnum { Some, Values } }\n"}, "function check(x) { switch (x) { case 0: break; } }\nexport {};"),
+  Whole({"main.ts": "import * as ns from \"./m\";\nexport = ns;\n", "m.ts": "export interface T { a: number }\n"}, "import * as ns from \"./m.js\";"),
+] {
+  let printed = whole_emit(row.files)
+  assert printed == row.code, row.files["main.ts"]
+}
+
 assert whole_emit({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.A;", "a.ts": "export class A {}"}) == "emit error"
 
 ## A default import records the name token span the project check anchors at.

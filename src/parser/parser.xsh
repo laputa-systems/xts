@@ -3525,7 +3525,7 @@ pure type_arguments_expression(state: scanner.Cursor, depth: Int) -> TypeArgumen
   let close = s
   s = expect(s, ">")
   if s.diagnostics.is_empty() and operator_text(close) == ">" and follows_type_arguments(s) {
-    if empty { s = fail_span(s, state.start, close.end, "TS1099", "Type argument list cannot be empty.") }
+    if empty { s = postpone(s, state.start, close.end, "TS1099", "Type argument list cannot be empty.") }
     if trailing >= 0 { s = fail_span(s, trailing, trailing + 1, "TS1009", "Trailing comma not allowed.") }
     return TypeArguments(cursor: s, status: type_arguments_found, open: state.start, close: close.end)
   }
@@ -6418,7 +6418,8 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
     let keyword = s
     s = expect(s, "extends")
     if s.text == "implements" or (s.text == "{" and !heritage_object(s)) {
-      s = fail_span(s, keyword.end, keyword.end, "TS1097", "'extends' list cannot be empty.")
+      s = postpone(s, keyword.end, keyword.end, "TS1097", "'extends' list cannot be empty.")
+      rest += [model.HeritagePart(.Extends, .ReadName(""))]
     } else if s.text in ["void", "typeof", "delete", "+", "-", "!", "~", "++", "--"] {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else {
@@ -6427,7 +6428,10 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
       if s.text == "<" { s = erase_type_arguments(s, depth) }
       while s.text == "," and s.diagnostics.is_empty() {
         let another = scanner.scan(s)
-        if another.text == "implements" or (another.text == "{" and !heritage_object(another)) { s = fail_token(s, "TS1009", "Trailing comma not allowed."); break }
+        if another.text == "implements" or (another.text == "{" and !heritage_object(another)) {
+          s = scanner.scan(postpone(s, s.start, s.end, "TS1009", "Trailing comma not allowed."))
+          break
+        }
         let extra = expression(another, minimum: 100, depth: depth + 1)
         s = extra.cursor
         if s.text == "<" { s = erase_type_arguments(s, depth) }
@@ -6455,13 +6459,16 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
     implemented = true
     s = expect(s, "implements")
     if s.text == "{" {
-      s = fail_span(s, keyword.end, keyword.end, "TS1097", "'implements' list cannot be empty.")
+      s = postpone(s, keyword.end, keyword.end, "TS1097", "'implements' list cannot be empty.")
     } else {
       while s.diagnostics.is_empty() {
         let parsed = signature_type(s, depth + 1, conditional: false)
         s = parsed.cursor
         break when s.text != ","
-        if scanner.scan(s).text in ["{", "extends"] { s = fail_token(s, "TS1009", "Trailing comma not allowed."); break }
+        if scanner.scan(s).text in ["{", "extends"] {
+          s = scanner.scan(postpone(s, s.start, s.end, "TS1009", "Trailing comma not allowed."))
+          break
+        }
         s = expect(s, ",")
       }
     }
