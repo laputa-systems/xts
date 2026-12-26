@@ -653,134 +653,123 @@ pure jsx_children_code(children: List[model.JsxChild]) -> Result[Str, Failure] {
 }
 
 pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
-  if let .ReadName(name) = value { return Ok(name) }
-  if let .AsExpression(inner, _) = value { return expression_code(inner) }
-  if let .Negate(input) = value { return Ok("!" + child_code(input, 15)?) }
-  if let .TypeOfValue(input) = value { return Ok("typeof " + child_code(input, 15)?) }
-  if let .AwaitValue(input) = value { return Ok("await " + child_code(input, 15)?) }
-  if let .RegularExpression(text) = value { return Ok(text) }
-  if let .Unary(operator, input) = value {
-    let token = match operator {
-      model.Plus => "+"
-      model.Minus => "-"
-      model.BitwiseNot => "~"
-      model.VoidOperator => "void "
+  match value {
+    model.ReadName(name) => Ok(name)
+    model.AsExpression(inner, _) => expression_code(inner)
+    model.Negate(input) => Ok("!" + child_code(input, 15)?)
+    model.TypeOfValue(input) => Ok("typeof " + child_code(input, 15)?)
+    model.AwaitValue(input) => Ok("await " + child_code(input, 15)?)
+    model.RegularExpression(text) => Ok(text)
+    model.Unary(operator, input) => {
+      let token = match operator {
+        model.Plus => "+"
+        model.Minus => "-"
+        model.BitwiseNot => "~"
+        model.VoidOperator => "void "
+      }
+      let operand = child_code(input, 15)?
+      return Err(Unsupported) when operand.starts_with(token) and token in ["+", "-"] and assertion_inner(input) != null
+      Ok(token + (if operand.starts_with(token) and token in ["+", "-"] { " " } else { "" }) + operand)
     }
-    let operand = child_code(input, 15)?
-    return Err(Unsupported) when operand.starts_with(token) and token in ["+", "-"] and assertion_inner(input) != null
-    return Ok(token + (if operand.starts_with(token) and token in ["+", "-"] { " " } else { "" }) + operand)
-  }
-  if let .Sequence(left, right) = value { return Ok(expression_code(left)? + ", " + expression_code(right)?) }
-  if let .PrefixUpdate(operator, input) = value {
-    let token = if operator == .Increment { "++" } else { "--" }
-    return Ok(token + child_code(input, 18)?)
-  }
-  if let .Scalar(literal) = value {
-    let code = match literal {
-      model.StringLiteral(raw) => raw
-      model.NumberLiteral(raw) => number_text(raw)?
-      model.BooleanLiteral(flag) => f"{flag}"
-      model.NullLiteral => "null"
+    model.Sequence(left, right) => Ok(expression_code(left)? + ", " + expression_code(right)?)
+    model.PrefixUpdate(operator, input) => {
+      let token = if operator == .Increment { "++" } else { "--" }
+      Ok(token + child_code(input, 18)?)
     }
-    return Ok(code)
-  }
-  if let .PropertyAccess(receiver, member) = value {
-    let target = child_code(receiver, 18)?
-    return Ok((if decimal_integer(target) { target + "." } else { target }) + "." + member)
-  }
-  if let .ParenthesizedValue(inner) = value {
-    return child_code(value, 0) when assertion_inner(value) != null
-    return Ok("(" + expression_code(inner)? + ")")
-  }
-  if let .Binary(left, operator, right) = value {
-    return Ok(operand_code(left, operator, true)? + f" {binary_token(operator)} " + operand_code(right, operator, false)?)
-  }
-  if let .NonNull(inner) = value { return expression_code(inner) }
-  if let .DeleteValue(inner) = value { return Ok("delete " + child_code(inner, 15)?) }
-  if let .Update(inner, operator) = value { return Ok(child_code(inner, 18)? + (if operator == .Increment { "++" } else { "--" })) }
-  return Ok("new.target") when value == .NewTarget
-  if let .InvalidNewMeta(name) = value { return Ok("new." + name) }
-  if let .Assignment(target, operator, right) = value {
-    return Ok(child_code(target, 18)? + f" {assignment_token(operator)} " + expression_code(right)?)
-  }
-  if let .Ternary(test, consequent, alternate) = value {
-    return Ok(expression_code(test)? + " ? " + expression_code(consequent)? + " : " + expression_code(alternate)?)
-  }
-  if let .TemplateValue(head, spans) = value { return template_code(head, spans) }
-  if let .TaggedTemplate(tag, head, spans) = value { return Ok(child_code(tag, 18)? + " " + template_code(head, spans)?) }
-  return Ok("") when value == .Omitted
-  return Ok("import.meta") when value == .ImportMeta
-  if let .InvalidImportMeta(name) = value { return Ok("import." + name) }
-  if let .PrivateName(name) = value { return Ok(name) }
-  if let .ImportCall(phase, arguments) = value { return Ok((if phase == "" { "import(" } else { f"import.{phase}(" }) + [expression_code(arg)? for arg in arguments].join(", ") + ")") }
-  if let .YieldValue(operand, delegated) = value {
-    guard let inner = operand else { return Ok("yield") }
-    return Ok((if delegated { "yield* " } else { "yield " }) + expression_code(inner)?)
-  }
-  if let .ArrayLiteral(items, layout) = value {
-    let body = [expression_code(item)? for item in items].join(", ") + (if layout.trailing { "," } else { "" })
-    return Ok(if layout.multiline { "[ " + body + " ]" } else { "[" + body + "]" })
-  }
-  if let .FunctionExpression(function) = value { return function_code_value(function) }
-  if let .ClassExpression(name, declaration) = value { return class_code(name, declaration) }
-  if let .ObjectLiteral(elements, layout) = value {
-    return Ok("{}") when elements.is_empty()
-    let properties = collect {
-      for element in elements {
-        let nested = element.initializer
-        let written = if element.written != "" { element.written } else { element.name }
-        if nested == null {
-          yield if let fallback = element.fallback { written + " = " + expression_code(fallback)? } else { written }
-        } else if element.name == "" and element.computed == null {
-          yield expression_code(nested)?
-        } else {
-          var label = written
-          if let key = element.computed { label = "[" + computed_code(key)? + "]" }
-          if let .FunctionExpression(function) = nested {
-            if function.form == .MethodForm {
-              yield method_prefix(function) + label + method_tail(function)?
-              continue
+    model.Scalar(literal) => {
+      let code = match literal {
+        model.StringLiteral(raw) => raw
+        model.NumberLiteral(raw) => number_text(raw)?
+        model.BooleanLiteral(flag) => f"{flag}"
+        model.NullLiteral => "null"
+      }
+      Ok(code)
+    }
+    model.PropertyAccess(receiver, member) => {
+      let target = child_code(receiver, 18)?
+      Ok((if decimal_integer(target) { target + "." } else { target }) + "." + member)
+    }
+    model.ParenthesizedValue(inner) => {
+      return child_code(value, 0) when assertion_inner(value) != null
+      Ok("(" + expression_code(inner)? + ")")
+    }
+    model.Binary(left, operator, right) => Ok(operand_code(left, operator, true)? + f" {binary_token(operator)} " + operand_code(right, operator, false)?)
+    model.NonNull(inner) => expression_code(inner)
+    model.DeleteValue(inner) => Ok("delete " + child_code(inner, 15)?)
+    model.Update(inner, operator) => Ok(child_code(inner, 18)? + (if operator == .Increment { "++" } else { "--" }))
+    model.NewTarget => Ok("new.target")
+    model.InvalidNewMeta(name) => Ok("new." + name)
+    model.Assignment(target, operator, right) => Ok(child_code(target, 18)? + f" {assignment_token(operator)} " + expression_code(right)?)
+    model.Ternary(test, consequent, alternate) => Ok(expression_code(test)? + " ? " + expression_code(consequent)? + " : " + expression_code(alternate)?)
+    model.TemplateValue(head, spans) => template_code(head, spans)
+    model.TaggedTemplate(tag, head, spans) => Ok(child_code(tag, 18)? + " " + template_code(head, spans)?)
+    model.Omitted => Ok("")
+    model.ImportMeta => Ok("import.meta")
+    model.InvalidImportMeta(name) => Ok("import." + name)
+    model.PrivateName(name) => Ok(name)
+    model.ImportCall(phase, arguments) => Ok((if phase == "" { "import(" } else { f"import.{phase}(" }) + [expression_code(arg)? for arg in arguments].join(", ") + ")")
+    model.YieldValue(operand, delegated) => {
+      guard let inner = operand else { return Ok("yield") }
+      Ok((if delegated { "yield* " } else { "yield " }) + expression_code(inner)?)
+    }
+    model.ArrayLiteral(items, layout) => {
+      let body = [expression_code(item)? for item in items].join(", ") + (if layout.trailing { "," } else { "" })
+      Ok(if layout.multiline { "[ " + body + " ]" } else { "[" + body + "]" })
+    }
+    model.FunctionExpression(function) => function_code_value(function)
+    model.ClassExpression(name, declaration) => class_code(name, declaration)
+    model.ObjectLiteral(elements, layout) => {
+      return Ok("{}") when elements.is_empty()
+      let properties = collect {
+        for element in elements {
+          let nested = element.initializer
+          let written = if element.written != "" { element.written } else { element.name }
+          if nested == null {
+            yield if let fallback = element.fallback { written + " = " + expression_code(fallback)? } else { written }
+          } else if element.name == "" and element.computed == null {
+            yield expression_code(nested)?
+          } else {
+            var label = written
+            if let key = element.computed { label = "[" + computed_code(key)? + "]" }
+            if let .FunctionExpression(function) = nested {
+              if function.form == .MethodForm {
+                yield method_prefix(function) + label + method_tail(function)?
+                continue
+              }
+              if function.form == .GetterForm or function.form == .SetterForm {
+                yield (if function.form == .GetterForm { "get " } else { "set " }) + label + method_tail(function)?
+                continue
+              }
             }
-            if function.form == .GetterForm or function.form == .SetterForm {
-              yield (if function.form == .GetterForm { "get " } else { "set " }) + label + method_tail(function)?
-              continue
-            }
+            yield label + ": " + expression_code(nested)?
           }
-          yield label + ": " + expression_code(nested)?
         }
       }
+      Ok("{ " + properties.join(", ") + (if layout.trailing { "," } else { "" }) + " }")
     }
-    return Ok("{ " + properties.join(", ") + (if layout.trailing { "," } else { "" }) + " }")
+    model.Construct(callee, arguments) => {
+      var target = expression_code(callee)?
+      if let core = assertion_inner(callee) {
+        return Err(Unsupported) when core is .Scalar(_)
+        target = expression_code(core)?
+        if new_needs_parentheses(core) or kept_parentheses(core) or optional_chain(core) or value_level(core) < 18 { target = "(" + target + ")" }
+      } else if new_needs_parentheses(callee) { target = "(" + target + ")" }
+      guard let list = arguments else { return Ok("new " + target) }
+      Ok("new " + target + "(" + [expression_code(arg)? for arg in list].join(", ") + ")")
+    }
+    model.Indexed(receiver, index) => Ok(child_code(receiver, 18)? + "[" + expression_code(index)? + "]")
+    model.Apply(callee, arguments) => Ok(child_code(callee, 18)? + "(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
+    model.OptionalAccess(receiver, member) => Ok(child_code(receiver, 18, chain: true)? + "?." + member)
+    model.OptionalIndex(receiver, index) => Ok(child_code(receiver, 18, chain: true)? + "?.[" + expression_code(index)? + "]")
+    model.OptionalCall(callee, arguments) => Ok(child_code(callee, 18, chain: true)? + "?.(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
+    model.SpreadValue(inner) => Ok("..." + expression_code(inner)?)
+    model.JsxElement(tag, attributes, children) => {
+      let attrs = jsx_attributes_code(attributes)?
+      Ok("<" + tag + (if attrs == "" { "" } else { " " + attrs }) + ">" + jsx_children_code(children)? + "</" + tag + ">")
+    }
+    model.JsxSelfClosing(tag, attributes) => Ok("<" + tag + " " + jsx_attributes_code(attributes)? + "/>")
+    model.JsxFragment(children) => Ok("<>" + jsx_children_code(children)? + "</>")
   }
-  if let .Construct(callee, arguments) = value {
-    var target = expression_code(callee)?
-    if let core = assertion_inner(callee) {
-      return Err(Unsupported) when core is .Scalar(_)
-      target = expression_code(core)?
-      if new_needs_parentheses(core) or kept_parentheses(core) or optional_chain(core) or value_level(core) < 18 { target = "(" + target + ")" }
-    } else if new_needs_parentheses(callee) { target = "(" + target + ")" }
-    guard let list = arguments else { return Ok("new " + target) }
-    return Ok("new " + target + "(" + [expression_code(arg)? for arg in list].join(", ") + ")")
-  }
-  if let .Indexed(receiver, index) = value { return Ok(child_code(receiver, 18)? + "[" + expression_code(index)? + "]") }
-  if let .Apply(callee, arguments) = value {
-    return Ok(child_code(callee, 18)? + "(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
-  }
-  if let .OptionalAccess(receiver, member) = value { return Ok(child_code(receiver, 18, chain: true)? + "?." + member) }
-  if let .OptionalIndex(receiver, index) = value { return Ok(child_code(receiver, 18, chain: true)? + "?.[" + expression_code(index)? + "]") }
-  if let .OptionalCall(callee, arguments) = value {
-    return Ok(child_code(callee, 18, chain: true)? + "?.(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
-  }
-  if let .SpreadValue(inner) = value { return Ok("..." + expression_code(inner)?) }
-  if let .JsxElement(tag, attributes, children) = value {
-    let attrs = jsx_attributes_code(attributes)?
-    return Ok("<" + tag + (if attrs == "" { "" } else { " " + attrs }) + ">" + jsx_children_code(children)? + "</" + tag + ">")
-  }
-  if let .JsxSelfClosing(tag, attributes) = value {
-    return Ok("<" + tag + " " + jsx_attributes_code(attributes)? + "/>")
-  }
-  if let .JsxFragment(children) = value { return Ok("<>" + jsx_children_code(children)? + "</>") }
-  Err(Unsupported)
 }
 
 pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
