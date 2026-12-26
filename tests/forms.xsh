@@ -456,7 +456,6 @@ for source in [
   "a++`x`;\nexport {};\n",
   "0b11n;\nexport {};\n",
   "0o17n;\nexport {};\n",
-  "class B { } class A extends B { constructor(private x: number) { if (a) { super(); } } }\nexport {};\n",
   "class A { y = 1; constructor(protected override x: number) { } }\nexport {};\n",
   "[a = { b = 1 }] = o;\nexport {};\n",
   "[eval] = o;\nexport {};\n",
@@ -1274,6 +1273,10 @@ for row in [
   Refusal(source: "class C { public let x = 1; }\nexport {};\n", code: "TS1440", start: 17),
   Refusal(source: "function* f() {\n    <number> yield 0;\n}\n", code: "TS1109", start: 29),
   Refusal(source: "function* f() { var x = 1 + yield 0; }\nexport {};\n", code: "TS1109", start: 28),
+  Refusal(source: "default function () {\n\n}\n", code: "TS1005", start: 0),
+  Refusal(source: "default abstract class C {}\n", code: "TS1005", start: 0),
+  Refusal(source: "class C {\n   *() { }\n}", code: "TS1003", start: 14),
+  Refusal(source: "class C {\n   *\n}", code: "TS1003", start: 15),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
@@ -2003,6 +2006,11 @@ for source in [
   "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m(): C { return new C(); } }\n",
   "interface I<T> { prototype: T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C {}\n",
   "interface I<T> { prototype: T, m: () => T }\nfunction other<T>(c: I<T>) { }\n@dec\nclass C { static m() {} }\n",
+  "interface I<T> { prototype: T, m?: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C {}\n",
+  "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m(): any { return null; } }\n",
+  "interface I<T> { prototype: T, m: () => T, other: T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m(): C { return new C(); } static other: C; }\n",
+  "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static get m(): () => C { return () => new C(); } }\n",
+  "class D {}\ninterface I<T> { prototype: T, m: () => T }\nfunction dec(c: I<D>) { }\n@dec\nclass C { static m(): C { return new C(); } }\n",
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
@@ -2028,6 +2036,9 @@ for source in [
   "declare const d: PropertyDecorator;\nclass C {\n  @d method() {}\n}\n",
   "declare function dec<T>(target: any, propertyKey: string, descriptor: TypedPropertyDescriptor<T>): TypedPropertyDescriptor<T>;\nclass C {\n  method() {}\n}\n",
   "declare const d: any;\nclass C {\n  @d method() {}\n}\n",
+  "type Dec = (target: any, key: string, desc: any) => void;\ndeclare const d: Dec;\nclass C { @d method() {} }\n",
+  "declare const dec: number;\nclass C { @dec method() {} }\n",
+  "class D {}\ndeclare const dec: D;\nclass C { @dec method() {} }\n",
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
@@ -2514,20 +2525,145 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
-## An exported declaration that collides with an import binding keeps the import only when the name is read as a value, as tsc emits it.
+## A value declaration that collides with an import binding is accepted in either order, and the import is kept only when an exported declaration reads the name through it, as tsc emits it.
 type Collision = {source: Str, code: Str}
 for row in [
   Collision(source: "import Obj from \"./assignment\";\n\nexport const Obj = void Obj;\n", code: "import Obj from \"./assignment.js\";\nexport const Obj = void Obj;"),
   Collision(source: "import { x } from \"./m\";\n\nexport const x = 1;\nvoid x;\n", code: "import { x } from \"./m.js\";\nexport const x = 1;\nvoid x;"),
+  Collision(source: "import { x } from \"./m\";\n\nexport let x = void x;\n", code: "import { x } from \"./m.js\";\nexport let x = void x;"),
   Collision(source: "import Obj from \"./assignment\";\n\nexport const Obj = 1;\n", code: "export const Obj = 1;"),
   Collision(source: "import Obj from \"./assignment\";\n\nexport { Obj };\nconst Obj = 1;\n", code: "export { Obj };\nconst Obj = 1;"),
   Collision(source: "export const Obj = 1;\nimport Obj from \"./assignment\";\nvoid Obj;\n", code: "export const Obj = 1;\nimport Obj from \"./assignment.js\";\nvoid Obj;"),
+  Collision(source: "import { x } from \"./m\";\nconst x = 2;\n", code: "const x = 2;\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nlet x = 2;\n", code: "let x = 2;\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nvar x = 2;\n", code: "var x = 2;\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nconst x = void x;\n", code: "const x = void x;\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nlet x = void x;\n", code: "let x = void x;\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nfunction x() {}\n", code: "function x() { }\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nclass x {}\n", code: "class x { }\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nconst x = 2;\nvoid x;\n", code: "const x = 2;\nvoid x;\nexport {};"),
+  Collision(source: "const x = 2;\nimport { x } from \"./m\";\nvoid x;\n", code: "const x = 2;\nvoid x;\nexport {};"),
+  Collision(source: "const x = 2;\nconst y = x;\nimport { x } from \"./m\";\n", code: "const x = 2;\nconst y = x;\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nexport enum x { A }\n", code: "export var x;\n(function (x) { x[x[\"A\"] = 0] = \"A\"; })(x || (x = {}));"),
+  Collision(source: "import { x } from \"./m\";\nimport { x as y } from \"./n\";\nvoid y;\n", code: "import { x as y } from \"./n.js\";\nvoid y;"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source))
   assert parsed.diagnostics.is_empty(), row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
-let local_collision = parse("import Obj from \"./assignment\";\nconst Obj = void Obj;\n")
-assert local_collision.statements.is_empty() and local_collision.diagnostics.len() == 1 and local_collision.diagnostics[0].category == .Unsupported
+for row in [
+  Collision(source: "import d from \"./m\";\nimport d from \"./m\";\nvoid d;\n", code: "import d from \"./m.js\";\nvoid d;"),
+  Collision(source: "import d from \"./m\";\nimport d from \"./m\";\nimport q from \"./q\";\nvoid q;\n", code: "import q from \"./q.js\";\nvoid q;"),
+  Collision(source: "import { a } from \"./m\";\nimport { a, x } from \"./n\";\nvoid a;\nvoid x;\n", code: "import { a } from \"./m.js\";\nimport { x } from \"./n.js\";\nvoid a;\nvoid x;"),
+  Collision(source: "import * as n from \"./m\";\nimport { x as n } from \"./m\";\nvoid n;\n", code: "import * as n from \"./m.js\";\nvoid n;"),
+  Collision(source: "import d from \"./m\";\nimport d from \"./m\";\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source))
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+let mixed_type_import = parse("import type { a } from \"./m\";\nimport a from \"./n\";\n")
+assert mixed_type_import.statements.is_empty() and mixed_type_import.diagnostics.len() == 1 and mixed_type_import.diagnostics[0].category == .Unsupported
+
+## `type` before a module specifier names the default binding rather than the type-only modifier.
+for row in [
+  Form(source: "import type from './a';\n", code: "export {};"),
+  Form(source: "import type from from './a';\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A type-only namespace alias is erased, and a local interface does not hide an outer namespace for a qualified alias.
+for row in [
+  Form(source: "namespace Z { export namespace M { export function bar() { return \"\"; } } export interface I { } }\nnamespace A.M { import M = Z.M; import M = Z.I; export function bar() { } M.bar(); }\n", code: "\"use strict\";\nvar Z;\n(function (Z) { let M; (function (M) { function bar() { return \"\"; } M.bar = bar; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M; (function (M_1) { var M = Z.M; function bar() { } M_1.bar = bar; M.bar(); })(M = A.M || (A.M = {})); })(A || (A = {}));"),
+  Form(source: "namespace Z { export namespace M { export function bar() { return \"\"; } } export interface I { } }\nnamespace A.M { import M = Z.I; import M = Z.M; export function bar() { } M.bar(); }\n", code: "\"use strict\";\nvar Z;\n(function (Z) { let M; (function (M) { function bar() { return \"\"; } M.bar = bar; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M; (function (M_1) { function bar() { } M_1.bar = bar; M.bar(); })(M = A.M || (A.M = {})); })(A || (A = {}));"),
+  Form(source: "namespace A { export interface X { s: string } export var X: X; }\nnamespace B { interface A { n: number } import Y = A; import Z = A.X; var v: Z = Z; }\n", code: "\"use strict\";\nvar A;\n(function (A) { })(A || (A = {}));\nvar B;\n(function (B) { var Z = A.X; var v = Z; })(B || (B = {}));"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A comma expression is allowed as an element access index, including a new expression without arguments.
+for row in [
+  Form(source: "a[b, c];\nexport {};\n", code: "a[b, c];\nexport {};"),
+  Form(source: "new C[a, b];\nexport {};\n", code: "new C[a, b];\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A line break after a postfix update ends the expression, so a following bracket starts the next property.
+for row in [
+  Form(source: "class C {\n    [e] = id++\n    [e2]: number\n}\nexport {};\n", code: "class C { [e] = id++; [e2]; }\nexport {};"),
+  Form(source: "let a = 1;\na++\n(b);\nexport {};\n", code: "let a = 1;\na++;\n(b);\nexport {};"),
+  Form(source: "let a = 1;\na++\n[b];\nexport {};\n", code: "let a = 1;\na++;\n[b];\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A class member named with an escaped keyword keeps its written spelling and is not a keyword; a private name read alone reports TS1451.
+for row in [
+  Form(source: "class A {\n    a = 1\n    \\u{69}n\n    b = 2\n}\nexport {};\n", code: "class A { a = 1; \\u{69}n; b = 2; }\nexport {};"),
+  Form(source: "class C {\n    \\u0069n() { }\n}\nexport {};\n", code: "class C { \\u0069n() { } }\nexport {};"),
+  Form(source: "class E {\n    \\u0069n = 2\n    b = 3\n}\nexport {};\n", code: "class E { \\u0069n = 2; b = 3; }\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+for row in [
+  ModifierForm(source: "class A {\n    #a;\n    b = #a\n    \\u0069n\n}\nexport {};\n", printed: "class A { #a; b = #a; \\u0069n; }\nexport {};", error: "TS1451"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## `import type from './a'` imports a default binding named `type`; `type` is a modifier only when what follows can be an import clause.
+for row in [
+  Form(source: "import type from './a';\nexport {};\n", code: "export {};"),
+  Form(source: "import type from from './a';\nfrom;\n", code: "from;\nexport {};"),
+  Form(source: "import type, { Y } from './a';\nY;\n", code: "import { Y } from './a.js';\nY;"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A keyword written where a type name belongs is recovered as a type name and its annotation is erased.
+for row in [
+  Form(source: "class Foo {\n    public banana (x: break) { }\n}\nexport {};\n", code: "class Foo { banana(x) { } }\nexport {};"),
+  Form(source: "const x: return = f(1);\nexport {};\n", code: "const x = f(1);\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## An abstract overload with the same name restarts the overload chain instead of refusing.
+let abstract_overload = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "abstract class A { abstract m(); abstract m(): number; abstract m(); }\nexport {};\n"), checking: true)
+assert abstract_overload.diagnostics.is_empty() and abstract_overload.checks.len() == 1 and abstract_overload.checks[0].code == "TS7010"
+assert printer.emit(abstract_overload, false)?.code == "class A { }\nexport {};"
+
+## A namespace after a same-named local variable reuses the binding and defers the duplicate name.
+let merged_namespace = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "namespace T { var x = 2; namespace x { export class Bar { test: number; } } }\nexport {};\n"), checking: true)
+assert merged_namespace.diagnostics.is_empty() and merged_namespace.checks.len() == 1 and merged_namespace.checks[0].code == "TS2300"
+assert printer.emit(merged_namespace, false)?.code == "var T;\n(function (T) { var x = 2; (function (x) { class Bar { test; } x.Bar = Bar; })(x || (x = {})); })(T || (T = {}));\nexport {};"
+
+## A parameter property is assigned at the top of a derived constructor body when super is nested in a block or conditional.
+for row in [
+  Form(source: "class D extends Object { constructor(private p = 2) { { super(); } } }\n", code: "\"use strict\";\nclass D extends Object { p; constructor(p = 2) { this.p = p; { super(); } } }"),
+  Form(source: "class D extends Object { constructor(private p = 2) { if (a) { super(1); } else { super(0); } } }\n", code: "\"use strict\";\nclass D extends Object { p; constructor(p = 2) { this.p = p; if (a) { super(1); } else { super(0); } } }"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
 
 print "form tests passed"

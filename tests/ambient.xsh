@@ -91,6 +91,7 @@ for row in [
   Printed(source: "import data from \"./a.json\" with { type: \"json\" }\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\" };\nexport const x = data;"),
   Printed(source: "import data, { a } from \"./a.json\" with { type: \"json\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\" };\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\" with { type: \"json\" };\nexport {};\n", code: "export {};"),
+  Printed(source: "import { x } from \"./a.js\";\ndeclare let x: number;\nexport {};\n", code: "export {};"),
   Printed(source: "import { type a } from \"./a.js\" with { type: \"json\" };\nexport {};\n", code: "export {};"),
   Printed(source: "import type T from \"./a.js\" with { \"resolution-mode\": \"import\" };\nexport {};\n", code: "export {};"),
   Printed(source: "import * as e from \"./a.mts\";\nexport const x = e;\n", code: "import * as e from \"./a.mts\";\nexport const x = e;"),
@@ -121,6 +122,8 @@ for row in [
   Rejection(source: "import data from \"./a.json\" with { 1: \"json\" };\nexport const x = data;\n", code: "TS1478", column: 36),
   Rejection(source: "import data from \"./a.json\" with { , };\nexport const x = data;\n", code: "TS1478", column: 36),
   Rejection(source: "import data from \"./a.json\" with { type: \"json\",, };\nexport const x = data;\n", code: "TS1478", column: 49),
+  Rejection(source: "import data from \"./a.json\" with {", code: "TS1005", column: 35),
+  Rejection(source: "import data from \"./a.json\" with {\n", code: "TS1005", column: 36),
   Rejection(source: "declare global { var a: number var b: string }\nexport {};\n", code: "TS1005", column: 32),
   Rejection(source: "declare global { var a number; }\nexport {};\n", code: "TS1005", column: 24),
   Rejection(source: "declare global { var a: ; }\nexport {};\n", code: "TS1110", column: 25),
@@ -148,7 +151,7 @@ for row in [
   assert emitted(row.source) == "emit error", row.source
 }
 
-## Forms this slice cannot decide stay Unsupported: `assert` clauses, attribute values that are not plain strings, attribute lists that span lines or hold a comment (tsc keeps their layout and comments), and every redeclaration of an erased name.
+## Forms this slice cannot decide stay Unsupported: `assert` clauses, attribute values that are not plain strings, attribute lists that span lines or hold a comment (tsc keeps their layout and comments), and a redeclaration of an erased name that mixes exported and local variables.
 for source in [
   "import d from \"./a.json\" with {\n  type: \"json\",\n};\nexport const x = d;\n",
   "import d from \"./a.json\" with { type: \"json\",\nb: \"c\" };\nexport const x = d;\n",
@@ -161,7 +164,6 @@ for source in [
   "export default declare const x: number;\n",
   "export declare var x: number;\nvar x = 1;\nexport {};\n",
   "declare var x: number;\nexport var x = 1;\n",
-  "import { x } from \"./a.js\";\ndeclare let x: number;\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source
@@ -195,6 +197,7 @@ let config = p"tests/project/tsconfig.json".read_text()?
 for text in [
   "declare let x: number;\nexport const y = 1;",
   "declare global { var a: number; }\nexport const y = 1;",
+  "declare module \"x\" { export var a: number; }\nexport const y = 1;",
 ] {
   for operation in [program.Check, program.CheckedEmit, program.CheckedBundle] {
     let result = program.compile({"main.ts": text, "tsconfig.json": config, "ambient.d.ts": ""}, operation)

@@ -88,6 +88,7 @@ for at in range(first, first + count) {
         }
         for item in named {
           continue unless item.unit == unit.name
+          continue when item.code == "TS2305" and !file.checks.is_empty() and file.checks[0].code.byte_len() == 6 and file.checks[0].code.starts_with("TS1")
           if code == "" or item.start < start {
             code = item.code
             start = item.start

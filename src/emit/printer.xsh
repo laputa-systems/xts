@@ -1210,7 +1210,7 @@ pure type_names(statements: List[model.Statement]) -> List[Str] {
   collect {
     for stmt in statements {
       let kind = stmt.kind
-      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) or kind is .ModuleStatement(_, .Erased(_, _)) {
+      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) or kind is .ModuleStatement(_, .Erased(_, _)) or kind is .ModuleStatement(_, .AmbientModule(_, _)) {
         yield stmt.name
       }
     }
@@ -1374,7 +1374,13 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     for stmt in file.statements {
       if let .ModuleStatement(exported, _) = stmt.kind {
         yield stmt.name when exported and stmt.name != ""
-      } else if stmt.kind is .Constant(_) or stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportMemberCall(_, _) or stmt.kind is .ExportConstruction(_, _) or stmt.kind is .ExportLet(_) or stmt.kind is .ArrowLet(_) or stmt.kind is .ClassDeclared(_) or stmt.kind is .Implementation(_) or stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) or stmt.kind is .ExportSetter(_) or stmt.kind is .DefaultFunction(_) or stmt.kind == .Identity {
+      } else if stmt.kind is .Constant(_) {
+        yield stmt.name when stmt.exported and stmt.name != ""
+      } else if let .ArrowLet(arrow) = stmt.kind {
+        yield stmt.name when arrow.exported and stmt.name != ""
+      } else if let .ClassDeclared(declaration) = stmt.kind {
+        yield stmt.name when declaration.exported and stmt.name != ""
+      } else if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportMemberCall(_, _) or stmt.kind is .ExportConstruction(_, _) or stmt.kind is .ExportLet(_) or stmt.kind is .Implementation(_) or stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) or stmt.kind is .ExportSetter(_) or stmt.kind is .DefaultFunction(_) or stmt.kind == .Identity {
         yield stmt.name when stmt.name != ""
       }
     }
@@ -1411,13 +1417,13 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   }
   var kept = []
   if !collided.is_empty() {
-    let candidates = [stmt for stmt in file.statements if stmt.kind != .LocalExport and stmt.kind != .Reexport]
+    let candidates = [stmt for stmt in source.statements if stmt.kind != .LocalExport and stmt.kind != .Reexport]
     if let Ok(references) = function_references(candidates, linked, jsx) {
       for name in collided {
         if name in references.names { kept += [name] }
       }
     }
-    for stmt in file.statements {
+    for stmt in source.statements {
       if let .ModuleStatement(exported, .Declaration(_, declarators)) = stmt.kind {
         if exported and stmt.name in collided and stmt.name not in kept {
           for declarator in declarators {
@@ -1453,6 +1459,13 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       segments += ["AAAA"]
     }
   }
+  var duplicate_imports: Set[Int] = set.empty()
+  var seen_imports: Set[Str] = set.empty()
+  for position in range(file.statements.len()) {
+    let stmt = file.statements[position]
+    continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport
+    if stmt.name in seen_imports { duplicate_imports = duplicate_imports.add(position) } else { seen_imports = seen_imports.add(stmt.name) }
+  }
   var consumed = 0
   var overload_default = false
   for position in range(file.statements.len()) {
@@ -1475,8 +1488,9 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       return Err(Unsupported) when overload != null and implementation.default_export != overload_default
       overload = null
     }
-    let members = if clause_kind(stmt.kind) { file.statements[position..group_end(file.statements, position)] } else { [] }
-    consumed = position + members.len()
+    let grouped = if clause_kind(stmt.kind) { file.statements[position..group_end(file.statements, position)] } else { [] }
+    consumed = position + grouped.len()
+    let members = [grouped[index] for index in range(grouped.len()) if position + index not in duplicate_imports]
     if !clause_kind(stmt.kind) {
       continue when stmt.kind is .TemplateInterface(_) or erased_export(stmt, locals, types, imports)
     }

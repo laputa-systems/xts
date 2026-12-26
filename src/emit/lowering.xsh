@@ -673,6 +673,7 @@ pure merged(name: Str, members: Members) -> Members {
 ## Whether an entity name is a value (true) or only a type (false), from the members of the scopes around it, innermost first, or null when they do not decide.
 export pure entity_value(path: List[Str], scopes: List[Members], depth = 0) -> Bool? {
   return null when depth > 16
+  var type_only = false
   for scope in scopes {
     var found = null
     for member in scope {
@@ -684,13 +685,18 @@ export pure entity_value(path: List[Str], scopes: List[Members], depth = 0) -> B
         return null
       }
       if let .NamespaceDeclaration(name, _, _) = item { if name == path[0] and path.len() == 1 { found = false } }
-      if let .LocalInterface(name, _) = item { if name == path[0] { found = false } }
-      if let .LocalType(name, _) = item { if name == path[0] { found = false } }
+      if let .LocalInterface(name, _) = item {
+        if name == path[0] { if path.len() == 1 { found = false } else { type_only = true } }
+      }
+      if let .LocalType(name, _) = item {
+        if name == path[0] { if path.len() == 1 { found = false } else { type_only = true } }
+      }
     }
     let inside = merged(path[0], scope)
     if path.len() > 1 and !inside.is_empty() { return entity_value(path[1..], [[member for member in inside if member.exported]]) }
     return found when found != null
   }
+  return false when type_only
   null
 }
 
@@ -840,6 +846,7 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
     }
   }
   var seen = []
+  var seen_aliases: Set[Str] = set.empty()
   var temporaries = []
   var body: List[model.FunctionStatement] = []
   for position in range(members.len()) {
@@ -856,6 +863,7 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
     if let .Declaration(_, items) = base {
       guard exported else {
         body += [statement(item, inner)]
+        for declared_name in object_names(item) { if declared_name not in seen { seen += [declared_name] } }
         continue
       }
       var flat = Flattened(writes: [], temporaries:)
@@ -909,9 +917,9 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
       continue when own in inner.inlined
       let live = own in needed
       continue when !exported and !live
-      if exported {
-        if let real = entity_value(path, scopes) { continue unless real }
-      }
+      continue when own in seen_aliases
+      seen_aliases = seen_aliases.add(own)
+      if let real = entity_value(path, scopes) { continue unless real }
       var target = value(.ReadName(path[0]), inner)
       for step in path[1..] { target = .PropertyAccess(target, step) }
       body += [if exported { .Evaluate(assign(member_of(parameter, own), target)) } else { .Declaration(.Var, [model.Declarator(target: .NamePattern(own), annotation: null, initializer: target)]) }]
