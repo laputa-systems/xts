@@ -287,6 +287,13 @@ pure reference(state: scanner.Cursor) -> Reference {
 
 type Annotation = {cursor: scanner.Cursor, targets: List[model.TypeRef]}
 
+pure annotation_literal(literal: model.LiteralType) -> Str {
+  if let .StringLiteral(raw) = literal { return raw }
+  if let .NumberLiteral(text) = literal { return text }
+  if let .BooleanLiteral(flag) = literal { return if flag { "true" } else { "false" } }
+  "null"
+}
+
 pure annotation_list(state: scanner.Cursor) -> Annotation {
   var s = state
   let targets = collect {
@@ -295,9 +302,15 @@ pure annotation_list(state: scanner.Cursor) -> Annotation {
         yield model.TypeRef(name: "null", argument: "")
         s = expect(s, "null")
       } else {
-        let target = reference(s)
-        yield target.ref
-        s = target.cursor
+        let literal = literal_type(s)
+        if literal != null {
+          yield model.TypeRef(name: annotation_literal(literal), argument: "")
+          s = scanner.scan(s)
+        } else {
+          let target = reference(s)
+          yield target.ref
+          s = target.cursor
+        }
       }
       break when s.text != "|"
       s = expect(s, "|")

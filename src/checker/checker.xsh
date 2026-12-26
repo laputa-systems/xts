@@ -90,6 +90,44 @@ pure literal_slot(nodes0: List[relations.Node], labels0: List[Str], literal: mod
   LiteralSlot(node: nodes.len() - 1, nodes:, labels:)
 }
 
+pure target_literal(name: Str) -> model.LiteralType? {
+  if name.byte_len() >= 2 {
+    let first = name.byte_slice(0, 1)
+    let last = name.byte_slice(name.byte_len() - 1, 1)
+    return .StringLiteral(name) when (first == "'" or first == "\"") and last == first
+  }
+  return .BooleanLiteral(name == "true") when name in ["true", "false"]
+  var digits = name
+  if digits.starts_with("-") { digits = digits.byte_slice(1, digits.byte_len() - 1) }
+  return null when digits == ""
+  for i in range(digits.byte_len()) {
+    let b = digits.byte_at(i) ?? -1
+    return null unless b >= 48 and b <= 57
+  }
+  .NumberLiteral(name)
+}
+
+type TargetParts = {parts: List[Int], nodes: List[relations.Node], labels: List[Str]}
+
+pure target_parts(targets: List[model.TypeRef], ids: Map[Int], nodes0: List[relations.Node], labels0: List[Str]) -> TargetParts {
+  var nodes = nodes0
+  var labels = labels0
+  var parts = []
+  for ref in targets {
+    if let Ok(index) = ids.get(type_name(ref)) {
+      if index not in parts { parts += [index] }
+      continue
+    }
+    return TargetParts(parts: [], nodes:, labels:) when ref.argument != ""
+    guard let literal = target_literal(ref.name) else { return TargetParts(parts: [], nodes:, labels:) }
+    let slot = literal_slot(nodes, labels, literal)
+    nodes = slot.nodes
+    labels = slot.labels
+    if slot.node not in parts { parts += [slot.node] }
+  }
+  TargetParts(parts: ordered_members(parts), nodes:, labels:)
+}
+
 pure find_literal(nodes: List[relations.Node], kind: Int, label: Str) -> Int? {
   for i in range(nodes.len()) {
     if let .Literal(k, v) = nodes[i] {
@@ -434,7 +472,10 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
       }
       var target = -1
       if ! targets.is_empty() {
-        let parts = union_parts(targets, ids)
+        let resolved = target_parts(targets, ids, nodes, labels)
+        nodes = resolved.nodes
+        labels = resolved.labels
+        let parts = resolved.parts
         if ! parts.is_empty() { target = parts[0] }
         if parts.len() > 1 {
           target = nodes.len()

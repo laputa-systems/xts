@@ -598,6 +598,22 @@ assert union_field.len() == 1 and union_field[0].code == "TS2322"
 assert union_field[0].message == "Type 'M' is not assignable to type 'string'.\n  Type 'number' is not assignable to type 'string'."
 assert checked_project("type M = string | number;\ninterface I { item: M; }\ndeclare const i: I;\nconst n: M = i.item;\n").is_empty()
 
+# Inline literal unions in variable annotations accept each arm and reject a value outside them with tsc's message and position.
+let inline_literal = checked_project("const m: 'a' | 'b' = 'a';\n")
+assert inline_literal.is_empty()
+let inline_literal_error = checked_project("const m: 'a' | 'b' = 'c';\n")
+assert inline_literal_error.len() == 1 and inline_literal_error[0].code == "TS2322" and inline_literal_error[0].span == model.Span(start: 6, end: 7)
+assert inline_literal_error[0].message == "Type '\"c\"' is not assignable to type '\"a\" | \"b\"'."
+assert checked_project("const m: string | 'b' = 'c';\n").is_empty()
+let inline_number_error = checked_project("const n: 1 | 2 = 3;\n")
+assert inline_number_error.len() == 1 and inline_number_error[0].code == "TS2322"
+assert inline_number_error[0].message == "Type '3' is not assignable to type '1 | 2'."
+assert checked_project("const n: 1 | 2 = 2;\n").is_empty()
+let declared_literal = checked_project("declare const v: 'a' | 'b';\nconst m: 'a' = v;\n")
+assert declared_literal.len() == 1 and declared_literal[0].code == "TS2322" and declared_literal[0].span == model.Span(start: 34, end: 35)
+assert declared_literal[0].message == "Type '\"a\" | \"b\"' is not assignable to type '\"a\"'.\n  Type '\"b\"' is not assignable to type '\"a\"'."
+assert checked_project("declare const v: 'a' | 'b';\nconst m: 'a' | 'b' = v;\n").is_empty()
+
 # The qualification check project shape places main.ts at the root and the package module under src/: a parent-relative specifier from main.ts names the project root, so `..` is the root directory import and `../src/index` names the module.
 let check_shape = fs.tempdir_in(p".work/tmp")?
 check_shape.mkdir(p"src")
