@@ -220,6 +220,13 @@ pure module_entry_named(stmt: model.Statement, inner: model.FunctionStatement, n
   false
 }
 
+pure local_type_only(file: model.Parsed, name: Str) -> Bool {
+  for stmt in file.statements {
+    if stmt.name == name and stmt.kind is .TypeOnly(.NamedImport) and stmt.specifier != "" and !require_alias(file, name) { return true }
+  }
+  false
+}
+
 pure exported_bare(project: Project, module: Str, name: Str, depth: Int) -> Resolution {
   return unresolved() when depth > depth_limit
   guard let file = project.sources.get(module) else { return unresolved() }
@@ -234,7 +241,11 @@ pure exported_bare(project: Project, module: Str, name: Str, depth: Int) -> Reso
         found = add_match(found, member_resolution(project, file, inner, [name], depth + 1))
       }
     } else if stmt.kind == .LocalExport and stmt.name == name {
-      found = add_match(found, resolve_entity(project, file, [stmt.value], true, depth + 1))
+      if local_type_only(file, stmt.value) {
+        found = add_match(found, Resolution(.Forbidden, false))
+      } else {
+        found = add_match(found, resolve_entity(project, file, [stmt.value], true, depth + 1))
+      }
     } else if stmt.kind == .Reexport and stmt.name == name {
       let original = if stmt.value != "" { stmt.value } else { name }
       let target = resolved(project, module, stmt.specifier)
@@ -274,7 +285,11 @@ pure module_path(project: Project, module: Str, path: List[Str], depth: Int) -> 
         found = add_match(found, member_resolution(project, file, inner, path, depth + 1))
       }
     } else if stmt.kind == .LocalExport and stmt.name == path[0] {
-      found = add_match(found, resolve_entity(project, file, [stmt.value, @path[1..]], false, depth + 1))
+      if local_type_only(file, stmt.value) {
+        found = add_match(found, Resolution(.Forbidden, false))
+      } else {
+        found = add_match(found, resolve_entity(project, file, [stmt.value, @path[1..]], false, depth + 1))
+      }
     } else if stmt.kind == .Reexport and stmt.name == path[0] {
       let original = if stmt.value != "" { stmt.value } else { path[0] }
       let target = resolved(project, module, stmt.specifier)
@@ -321,14 +336,18 @@ pure imported_entity(project: Project, file: model.Parsed, path: List[Str], dept
   for stmt in file.statements {
     if stmt.kind is .TypeOnly(.NamedImport) and stmt.name == path[0] {
       return Resolution(.Runtime, true) when require_alias(file, path[0])
-      if stmt.specifier != "" {
-        let target = resolved(project, file.source.name, stmt.specifier)
-        return unresolved() when target == ""
+      return Resolution(.Forbidden, false) when stmt.specifier == ""
+      let target = resolved(project, file.source.name, stmt.specifier)
+      return unresolved() when target == ""
+      if stmt.value == "*" {
+        return Resolution(.OnlyType, true) when path.len() == 1
+        return module_path(project, target, path[1..], depth + 1)
       }
-      return Resolution(.Forbidden, false)
+      var next = [if stmt.value != "" { stmt.value } else { stmt.name }]
+      next += path[1..]
+      return module_path(project, target, next, depth + 1)
     }
-    let namespace = stmt.kind == .NamespaceImport or (stmt.kind is .TypeOnly(.NamedImport) and stmt.value == "*")
-    if namespace {
+    if stmt.kind == .NamespaceImport {
       if stmt.name == path[0] {
         let target = resolved(project, file.source.name, stmt.specifier)
         return unresolved() when target == ""
@@ -2216,7 +2235,83 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
 ## An import alias that references a declaration imported using 'import type'.
 export type ImportEqualsDiagnostic = {unit: Str, code: Str, start: Int, message: Str}
 
-## Import aliases whose target resolves to a type-only import binding.
+pure type_only_local(project: Project, file: model.Parsed, module: Str, local: Str, rest: List[Str], depth: Int) -> Bool {
+  return false when depth > depth_limit
+  for stmt in file.statements {
+    guard stmt.name == local else { continue }
+    if stmt.kind is .TypeOnly(.NamedImport) and stmt.specifier != "" and !require_alias(file, local) { return true }
+    if stmt.kind == .NamespaceImport {
+      return false when rest.is_empty()
+      let target = resolved(project, module, stmt.specifier)
+      return false when target == ""
+      return type_only_member(project, target, rest, depth + 1)
+    }
+    if stmt.kind is .Import(_) or stmt.kind == .DefaultImport {
+      let target = resolved(project, module, stmt.specifier)
+      return false when target == ""
+      var next = [if stmt.kind == .DefaultImport { "default" } else if stmt.value != "" { stmt.value } else { stmt.name }]
+      next += rest
+      return type_only_member(project, target, next, depth + 1)
+    }
+    return false
+  }
+  false
+}
+
+pure type_only_member(project: Project, module: Str, path: List[Str], depth: Int) -> Bool {
+  return false when depth > depth_limit or path.is_empty()
+  guard let file = project.sources.get(module) else { return false }
+  return false unless file.diagnostics.is_empty()
+  for stmt in file.statements {
+    if let .ModuleStatement(exported, inner) = stmt.kind {
+      return false when exported and module_entry_named(stmt, inner, path[0])
+    } else if stmt.kind == .LocalExport and stmt.name == path[0] {
+      return type_only_local(project, file, module, stmt.value, path[1..], depth + 1)
+    } else if stmt.kind == .Reexport and stmt.name == path[0] {
+      let target = resolved(project, module, stmt.specifier)
+      return false when target == ""
+      var next = [if stmt.value != "" { stmt.value } else { path[0] }]
+      next += path[1..]
+      return type_only_member(project, target, next, depth + 1)
+    }
+  }
+  for stmt in file.statements {
+    if stmt.kind == .ExportAll and stmt.name == "" {
+      let target = resolved(project, module, stmt.specifier)
+      return true when target != "" and type_only_member(project, target, path, depth + 1)
+    }
+  }
+  false
+}
+
+pure type_only_alias(project: Project, file: model.Parsed, path: List[Str], depth: Int) -> Bool {
+  return false when depth > depth_limit or path.is_empty()
+  for stmt in file.statements {
+    if stmt.name == path[0] and stmt.kind is .TypeOnly(.NamedImport) and stmt.specifier != "" and !require_alias(file, path[0]) {
+      return resolved(project, file.source.name, stmt.specifier) != ""
+    }
+  }
+  return false when path.len() == 1
+  for stmt in file.statements {
+    guard stmt.name == path[0] else { continue }
+    if stmt.kind == .NamespaceImport {
+      let target = resolved(project, file.source.name, stmt.specifier)
+      return false when target == ""
+      return type_only_member(project, target, path[1..], depth + 1)
+    }
+    if stmt.kind is .Import(_) or stmt.kind == .DefaultImport {
+      let target = resolved(project, file.source.name, stmt.specifier)
+      return false when target == ""
+      var next = [if stmt.kind == .DefaultImport { "default" } else if stmt.value != "" { stmt.value } else { stmt.name }]
+      next += path[1..]
+      return type_only_member(project, target, next, depth + 1)
+    }
+    return false
+  }
+  false
+}
+
+## Import aliases whose entity name references a declaration imported using 'import type'.
 export pure import_equals_diagnostics(project: Project) -> List[ImportEqualsDiagnostic] {
   collect {
     for unit in project.sources.keys() |> sort {
@@ -2225,7 +2320,7 @@ export pure import_equals_diagnostics(project: Project) -> List[ImportEqualsDiag
       for stmt in file.statements {
         if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
           if let span = stmt.name_span {
-            if resolve_entity(project, file, path, path.len() == 1, 0).target == .Forbidden {
+            if type_only_alias(project, file, path, 0) {
               yield ImportEqualsDiagnostic(unit:, code: "TS1380", start: span.start, message: "An import alias cannot reference a declaration that was imported using 'import type'.")
             }
           }

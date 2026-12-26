@@ -270,7 +270,20 @@ for row in [
   assert printed == row.code, row.files["main.ts"]
 }
 
-assert whole_emit({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.A;", "a.ts": "export class A {}"}) == "emit error"
+## An import alias that references a type-only import resolves the member it names: a value member prints the alias where it is used or exported, and a type, const enum or bare namespace target is erased.
+for row in [
+  Whole({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.A;", "a.ts": "export class A {}"}, "export {};"),
+  Whole({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.A;\nexport { A };", "a.ts": "export class A {}"}, "var A = a.A;\nexport { A };"),
+  Whole({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.A;\nA;", "a.ts": "export class A {}"}, "var A = a.A;\nA;\nexport {};"),
+  Whole({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.I;\nexport { A };", "a.ts": "export interface I {}"}, "export {};"),
+  Whole({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.E;\nexport { A };", "a.ts": "export const enum E { One }"}, "export {};"),
+  Whole({"main.ts": "import type * as a from \"./a.ts\";\nimport aa = a;\nexport { aa };", "a.ts": "export class A {}"}, "export {};"),
+  Whole({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.A;\nimport aa = a;\nconst x = 0;\nexport { a, A, aa, x };", "a.ts": "export class A {}"}, "var A = a.A;\nconst x = 0;\nexport { A, x };"),
+  Whole({"main.ts": "import * as b from \"./b\";\nimport A = b.a.A;\nexport { A };", "b.ts": "import type * as a from \"./a\";\nexport { a };\n", "a.ts": "export class A {}"}, "emit error"),
+] {
+  let printed = whole_emit(row.files)
+  assert printed == row.code, row.files["main.ts"]
+}
 
 ## A default import records the name token span the project check anchors at.
 let default_import = parse("import d, { a } from \"./b\";")
@@ -402,7 +415,6 @@ for row in [
   ImportEqualsCase({"a.ts": "export class A {}\n", "b.ts": "import type * as a from \"./a\";\nimport A = a.A;\nconst x = 0;\nexport { a, A, x };\n", "c.ts": "import * as b from \"./b\";\nimport A = b.a.A;\nimport AA = b.A;\nimport x = b.x;\n"}, [
     exports.ImportEqualsDiagnostic(unit: "b.ts", code: "TS1380", start: 42, message: alias_message),
     exports.ImportEqualsDiagnostic(unit: "c.ts", code: "TS1380", start: 37, message: alias_message),
-    exports.ImportEqualsDiagnostic(unit: "c.ts", code: "TS1380", start: 56, message: alias_message),
   ]),
   ImportEqualsCase({"main.ts": "import type { X } from \"./a\";\nimport Y = X;\n", "a.ts": "export interface X {}\n"}, [
     exports.ImportEqualsDiagnostic(unit: "main.ts", code: "TS1380", start: 41, message: alias_message),
