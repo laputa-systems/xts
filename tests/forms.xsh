@@ -2331,4 +2331,13 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A const declaration list continues across a newline before its comma.
+for row in [
+  Form(source: "const a: number = 1\n    , b: number = 2\nexport {};\n", code: "const a = 1, b = 2;\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

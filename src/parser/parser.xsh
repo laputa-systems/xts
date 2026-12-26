@@ -9218,6 +9218,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         }
 
         if specifier != "" { s = expect(s, ")") }
+        if s.text == "," { s = reject(s, false) }
 
         kind = .Constant(model.Call(site:, targets:, argument:))
       } else if s.text == "print" {
