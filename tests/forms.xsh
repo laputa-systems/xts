@@ -447,9 +447,7 @@ for source in [
   "class A { m() { return this.#y; } }\nexport {};\n",
   "class A { #x = 1; m() { return a + #x in o; } }\nexport {};\n",
   "class A { accessor readonly x = 1; }\nexport {};\n",
-  "[...a = 1] = o;\nexport {};\n",
   "[a = { b = 1 }] = o;\nexport {};\n",
-  "({ m() { } } = o);\nexport {};\n",
   "[eval] = o;\nexport {};\n",
   "let { [a, b]: x } = o;\nexport {};\n",
   "export { a as \"default\" };\nexport {};\n",
@@ -2105,6 +2103,19 @@ for row in [
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Object methods and rest initializers in destructuring assignment targets print as written with TS1136 at the method name and TS1186 at the initializer.
+type TargetForm = {source: Str, code: Str, error: Str, start: Int}
+for row in [
+  TargetForm(source: "({ m() { } } = o);\nexport {};\n", code: "({ m() { } } = o);\nexport {};", error: "TS1136", start: 3),
+  TargetForm(source: "[...a = 1] = o;\nexport {};\n", code: "[...a = 1] = o;\nexport {};", error: "TS1186", start: 6),
+  TargetForm(source: "({ ...a = 1 } = o);\nexport {};\n", code: "({ ...a = 1 } = o);\nexport {};", error: "TS1186", start: 8),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.error and parsed.checks[0].span.start == row.start, row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
