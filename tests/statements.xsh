@@ -257,4 +257,30 @@ for source in [
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
 }
 
+## Awaiting a value whose declared type is a self-referencing promise alias defers TS1062 at the await keyword.
+type AwaitedCycle = {source: Str}
+for row in [
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: Promise<S>;\nasync function f() { await p; }\n"),
+  AwaitedCycle("type S = Promise<S>;\ndeclare const p: S;\nasync function f() { await p; }\n"),
+  AwaitedCycle("type T1 = 1 | Promise<T1> | T1[];\nasync function f(param: T1) { const x = await param; }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\nconst p: Promise<S> = null as any;\nasync function f() { await (p); }\n"),
+] {
+  let parsed = checked_statements(row.source)
+  let at = row.source.find("await") ?? -1
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == "TS1062" and parsed.checks[0].span.start == at, row.source
+}
+
+for source in [
+  "type S = string | Promise<S>;\ndeclare const p: Promise<S>;\n",
+  "type S = string | number;\ndeclare const p: Promise<S>;\nasync function f() { await p; }\n",
+  "declare const p: Promise<number>;\nasync function f() { await p; }\n",
+  "type S = string | Promise<S>;\ndeclare const p: Promise<S>;\nasync function f(p: number) { await p; }\n",
+  "type S = any | Promise<S>;\ndeclare const p: Promise<S>;\nasync function f() { await p; }\n",
+  "type S = string | Promise<S>;\ndeclare function f(p: S): Promise<void>;\nasync function g() { await f(null as any); }\n",
+] {
+  let parsed = checked_statements(source)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
 print "expression statements pass"

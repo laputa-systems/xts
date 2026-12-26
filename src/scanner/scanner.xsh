@@ -39,6 +39,11 @@ export enum DecoratorShape { CallableExpr, NameExpr, CallExpr }
 
 ## A class decorator expression with its `@` and expression starts, and facts known at parse time for callables.
 export type ClassDecoratorSite = {shape: DecoratorShape, at: Int, start: Int, name: Str, arity: DecoratorArity, params: List[ParamFit]}
+## An await expression whose operand is a bare identifier, with the span of the await keyword.
+export type AwaitTarget = {span: model.Span, name: Str}
+
+## A simple bound name with its written type annotation.
+export type TypedName = {name: Str, target: model.SignatureType}
 
 ## Saving this value marks the cursor. Restoring it rewinds diagnostics, directives and deferred
 ## diagnostics too. Deferred diagnostics are checker grammar errors that surface only when the
@@ -101,6 +106,8 @@ export type Cursor = {
   class_names: List[Str] = [],
   declared_functions: List[DeclaredFunction] = [],
   class_decorators: List[ClassDecoratorSite] = [],
+  await_names: List[AwaitTarget] = [],
+  typed_names: List[TypedName] = [],
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.

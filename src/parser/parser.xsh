@@ -2578,6 +2578,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         let input = signature_type(expect(s, ":"), depth)
         annotation = input.target
         s = input.cursor
+        if let .NamePattern(bound_name) = target { s = note_typed_name(s, bound_name, input.target) }
       }
       var fallback: model.ValueExpression? = null
       if s.text == "=" and kind != .ThisParameter {
@@ -4327,6 +4328,32 @@ pure const_assertion_error(value: model.ValueExpression, state: scanner.Cursor) 
   "TS1355"
 }
 
+pure awaited_identifier(value: model.ValueExpression) -> Str {
+  if let .ReadName(name) = value { return name }
+  if let .ParenthesizedValue(inner) = value { return awaited_identifier(inner) }
+  ""
+}
+
+pure note_typed_name(state: scanner.Cursor, name: Str, target: model.SignatureType) -> scanner.Cursor {
+  return state when name == "" or name == "this"
+  var s = state
+  s.typed_names += [scanner.TypedName(name:, target:)]
+  s
+}
+
+pure type_ref_signature(ref: model.TypeRef) -> model.SignatureType {
+  var target: model.SignatureType = .NamedType([ref.name], [])
+  if ref.argument != "" { target = .NamedType([ref.name], [.NamedType([ref.argument], [])]) }
+  target
+}
+
+pure note_typed_refs(state: scanner.Cursor, name: Str, targets: List[model.TypeRef]) -> scanner.Cursor {
+  return state when name == "" or targets.is_empty()
+  let members: List[model.SignatureType] = [type_ref_signature(ref) for ref in targets]
+  let target: model.SignatureType = if members.len() == 1 { members[0] } else { .UnionType(members) }
+  note_typed_name(state, name, target)
+}
+
 pure unescaped_line_break(text: Str) -> Bool {
   var i = 0
   while i < text.byte_len() {
@@ -4377,6 +4404,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       value = .AwaitValue(operand.value)
       s = operand.cursor
       s.module_await = true when keyword.async_context in [await_module, await_script]
+      let awaited_name = awaited_identifier(operand.value)
+      if awaited_name != "" and s.diagnostics.is_empty() { s.await_names += [scanner.AwaitTarget(span: model.Span(start: keyword.start, end: keyword.end), name: awaited_name)] }
       if keyword.async_context == await_static {
         s = postpone_at(s, mark, keyword.start, keyword.end, "TS18037", "'await' expression cannot be used inside a class static block.")
       } else if keyword.async_context == await_none {
@@ -5614,6 +5643,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
         annotation = typed.target
         s = typed.cursor
         if target.pattern is .NamePattern(_) { s = unique_binding(s, mark, typed.target, binding, start, target.cursor.previous_end) }
+        if let .NamePattern(bound_name) = target.pattern { s = note_typed_name(s, bound_name, typed.target) }
         if void_annotation(typed.target) {
           if let .NamePattern(bound_name) = target.pattern { s = note_void_name(s, bound_name) }
         }
@@ -8714,6 +8744,79 @@ pure resolve_class_decorators(state: scanner.Cursor) -> scanner.Cursor {
   s
 }
 
+pure awaits_any_member(target: model.SignatureType) -> Bool {
+  if let .ParenthesizedType(inner) = target { return awaits_any_member(inner) }
+  if let .UnionType(members) = target {
+    for member in members { return true when awaits_any_member(member) }
+  }
+  if let .NamedType(path, arguments) = target { return path.len() == 1 and arguments.is_empty() and (path[0] == "any" or path[0] == "unknown") }
+  false
+}
+
+pure awaited_cycle_member(name: Str, target: model.SignatureType) -> Bool {
+  if let .ParenthesizedType(inner) = target { return awaited_cycle_member(name, inner) }
+  if let .UnionType(members) = target {
+    for member in members { return true when awaited_cycle_member(name, member) }
+    return false
+  }
+  if let .NamedType(path, arguments) = target {
+    if path.len() == 1 and path[0] == "Promise" and arguments.len() == 1 {
+      let argument = arguments[0]
+      if let .NamedType(inner_path, inner_arguments) = argument { return inner_path.len() == 1 and inner_path[0] == name and inner_arguments.is_empty() }
+    }
+  }
+  false
+}
+
+pure awaited_cycle_aliases(statements: List[model.Statement]) -> List[Str] {
+  collect {
+    for stmt in statements {
+      if let .TypeAlias(declaration) = stmt.kind {
+        continue when stmt.name == "" or !declaration.type_parameters.is_empty()
+        continue when awaits_any_member(declaration.target)
+        yield stmt.name when awaited_cycle_member(stmt.name, declaration.target)
+      }
+    }
+  }
+}
+
+pure awaits_cyclic_target(target: model.SignatureType, cyclic: List[Str]) -> Bool {
+  if let .ParenthesizedType(inner) = target { return awaits_cyclic_target(inner, cyclic) }
+  if let .UnionType(members) = target {
+    return false when awaits_any_member(target)
+    for member in members { return true when awaits_cyclic_target(member, cyclic) }
+    return false
+  }
+  if let .NamedType(path, arguments) = target {
+    guard path.len() == 1 else { return false }
+    if path[0] == "Promise" and arguments.len() == 1 { return awaits_cyclic_target(arguments[0], cyclic) }
+    return arguments.is_empty() and path[0] in cyclic
+  }
+  false
+}
+
+pure resolve_awaited_cycles(state: scanner.Cursor, statements: List[model.Statement]) -> scanner.Cursor {
+  return state when state.await_names.is_empty() or state.typed_names.is_empty()
+  let cyclic = awaited_cycle_aliases(statements)
+  return state when cyclic.is_empty()
+  for stmt in statements { return state when stmt.name == "Promise" }
+  var s = state
+  for target in s.await_names {
+    var found = false
+    var all_cyclic = true
+    for entry in s.typed_names {
+      if entry.name == target.name {
+        found = true
+        if !awaits_cyclic_target(entry.target, cyclic) { all_cyclic = false }
+      }
+    }
+    if found and all_cyclic {
+      s = postpone(s, target.span.start, target.span.end, "TS1062", "Type is referenced directly or indirectly in the fulfillment callback of its own 'then' method.")
+    }
+  }
+  s
+}
+
 pure resolve_named_key_deferred(state: scanner.Cursor) -> scanner.Cursor {
   return state when state.index_named_spans.is_empty()
   var s = state
@@ -8998,12 +9101,14 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
               kind = .Ambient(model.Variable(binding:, exported: false, targets: modeled.targets))
               s = modeled.cursor
               if modeled.targets.len() == 1 and modeled.targets[0].name == "void" and modeled.targets[0].argument == "" { s = note_void_name(s, name) }
+              s = note_typed_refs(s, name, modeled.targets)
             } else {
               let mark = s.deferred.len()
               let erased = signature_type(expect(s, ":"), 0)
               kind = .AmbientVariable(binding, exporting)
               let bound = unique_binding(erased.cursor, mark, erased.target, binding, name_start, name_end)
               s = if void_annotation(erased.target) { note_void_name(bound, name) } else { bound }
+              s = note_typed_name(s, name, erased.target)
             }
           } else {
             s = expect(s, ":")
@@ -9016,6 +9121,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
               let target = signature_type(s, 0)
               kind = ambient_binding(binding, exporting, target.target)
               s = unique_binding(target.cursor, mark, target.target, binding, name_start, name_end)
+              s = note_typed_name(s, name, target.target)
             }
           }
         } else if s.text == "namespace" and ambient_source(source.name) {
@@ -9660,6 +9766,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   }
   s = resolve_named_key_deferred(s)
   s = resolve_class_decorators(s)
+  s = resolve_awaited_cycles(s, statements)
   var diagnostics = s.diagnostics
   var checks: List[model.Diagnostic] = []
   let elsewhere = if is_module(source, statements) { in_script } else { in_module }
