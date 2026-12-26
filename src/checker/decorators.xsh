@@ -9,10 +9,10 @@ type DecoratorParameter = {kind: model.ParameterKind, annotation: model.Signatur
 
 type Callable = {parameters: List[DecoratorParameter], result: model.SignatureType?, returned: model.ValueExpression? = null}
 
-type Scope = {callables: Map[Callable], values: Map[model.SignatureType], aliases: Map[model.SignatureType]}
+type Scope = {callables: Map[Callable], values: Map[model.SignatureType], aliases: Map[model.SignatureType], qualified: Map[Callable] = {}}
 
 pure empty_scope() -> Scope {
-  Scope(callables: {}, values: {}, aliases: {})
+  Scope(callables: {}, values: {}, aliases: {}, qualified: {})
 }
 
 pure declared_parameters(parameters: List[model.Parameter]) -> List[DecoratorParameter] {
@@ -70,6 +70,7 @@ pure statement_declarations(statements: List[model.Statement], outer: Scope) -> 
   var callables = outer.callables
   var values = outer.values
   var aliases = outer.aliases
+  var qualified = outer.qualified
   for stmt in statements {
     if let .TypeAlias(alias) = stmt.kind {
       if stmt.name != "" { aliases[stmt.name] = alias.target }
@@ -104,15 +105,20 @@ pure statement_declarations(statements: List[model.Statement], outer: Scope) -> 
         }
       }
       if let .LocalType(name, alias) = inner { aliases[name] = alias.target }
+      if let .NamespaceDeclaration(name, members, _) = inner {
+        let space = namespace_declarations(members, Scope(callables:, values:, aliases:, qualified:))
+        for member in space.callables.keys() { qualified[name + "." + member] = space.callables[member] }
+      }
     }
   }
-  Scope(callables:, values:, aliases:)
+  Scope(callables:, values:, aliases:, qualified:)
 }
 
 pure namespace_declarations(members: List[model.NamespaceMember], outer: Scope) -> Scope {
   var callables = outer.callables
   var values = outer.values
   var aliases = outer.aliases
+  var qualified = outer.qualified
   for member in members {
     if let .LocalFunction(function) = member.statement {
       if function.name != "" { callables[function.name] = function_callable(function) }
@@ -129,7 +135,7 @@ pure namespace_declarations(members: List[model.NamespaceMember], outer: Scope) 
     }
     if let .LocalType(name, alias) = member.statement { aliases[name] = alias.target }
   }
-  Scope(callables:, values:, aliases:)
+  Scope(callables:, values:, aliases:, qualified:)
 }
 
 pure lib_callable(path: List[Str]) -> Callable? {
@@ -183,6 +189,11 @@ pure resolve_expression(expression: model.ValueExpression, scope: Scope, depth: 
   if let .ParenthesizedValue(inner) = expression { return resolve_expression(inner, scope, depth + 1) }
   if let .FunctionExpression(function) = expression { return function_callable(function) }
   if let .ReadName(name) = expression { return resolve_name(name, scope, depth) }
+  if let .PropertyAccess(target, member) = expression {
+    if let .ReadName(name) = target {
+      if let Ok(found) = scope.qualified.get(name + "." + member) { return found }
+    }
+  }
   if let .Apply(callee, _) = expression {
     if let .ReadName(name) = callee {
       if let found = resolve_name(name, scope, depth) {

@@ -425,6 +425,7 @@ type DecoratorSignature = {source: Str, code: Str, start: Int}
 for row in [
   DecoratorSignature(source: "declare function dec(target: any, propertyKey: string): void;\nclass C {\n  @dec method() {}\n}\n", code: "TS1241", start: 75),
   DecoratorSignature(source: "declare function dec(a?: string): void;\nclass C {\n  @dec method() {}\n}\n", code: "TS1241", start: 53),
+  DecoratorSignature(source: "namespace N {\n  export function dec(v: any, k: string): void {}\n}\nclass C {\n  @N.dec method() {}\n}\n", code: "TS1241", start: 79),
   DecoratorSignature(source: "declare function dec(a?: string, b?: string): void;\nclass C {\n  @dec foo: string;\n}\n", code: "TS1240", start: 65),
   DecoratorSignature(source: "declare function dec(a: string): void;\nclass C {\n  @dec foo: string;\n}\n", code: "TS1240", start: 52),
   DecoratorSignature(source: "declare function dec(target: any, propertyKey: string): void;\nclass C {\n  @dec prop;\n}\n", code: "TS1240", start: 75),
