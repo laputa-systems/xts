@@ -369,13 +369,20 @@ pure primitive_export(file: model.FileId, stmt: model.Statement) -> PrimitiveExp
   PrimitiveExport(site:, target: if expected == "number" { 0 } else { 1 }, error:)
 }
 
+pure default_primitive(value: model.ValueExpression) -> Int? {
+  if let .Scalar(.NumberLiteral(_)) = value { return 0 }
+  if let .Scalar(.StringLiteral(_)) = value { return 1 }
+  if let .ParenthesizedValue(inner) = value { return default_primitive(inner) }
+  null
+}
+
 type Scope = {aliases: Map[Int]}
 
 pure bind(entry: model.Parsed, annotations: List[edits.Annotation]) -> Scope {
   var aliases: Map[Int] = {}
   for item in annotations {
     let stmt = entry.statements[item.statement]
-    if stmt.kind is .Import(_) {
+    if stmt.kind is .Import(_) or stmt.kind == .DefaultImport {
       aliases[stmt.name] = (aliases.get(stmt.name) ?? 0) + 1
     }
   }
@@ -528,8 +535,24 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
           names[stmt.name] = .InterfaceType
           continue
         }
+        if stmt.kind is .TypeAlias(_) { return unsupported(library.source.id, stmt.span, "Unsupported exported type alias") }
+        if let .ExportDefault(value) = stmt.kind {
+          guard let index = default_primitive(value) else {
+            return unsupported(library.source.id, stmt.span, "Unsupported default export")
+          }
+          names["default"] = .PrimitiveValue(index)
+          continue
+        }
+        if let .Implementation(implementation) = stmt.kind {
+          return unsupported(library.source.id, stmt.span, if implementation.default_export { "Unsupported default export" } else { "Unsupported exported function" })
+        }
+        if stmt.kind is .DefaultFunction(_) { return unsupported(library.source.id, stmt.span, "Unsupported default export") }
+        if stmt.kind is .ExportFunction(_, _) { return unsupported(library.source.id, stmt.span, "Unsupported exported function") }
+        if stmt.kind is .TemplateInterface(_) or stmt.kind is .GenericInterface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientInterface(_) {
+          return unsupported(library.source.id, stmt.span, "Unsupported exported generic type")
+        }
         guard let primitive = primitive_export(library.source.id, stmt) else {
-          return unsupported(library.source.id, stmt.span, "Expected a primitive initializer")
+          return unsupported(library.source.id, stmt.span, "Unsupported exported declaration")
         }
         yield primitive.error when primitive.error != null
         names[stmt.name] = .PrimitiveValue(primitive.target)
@@ -586,9 +609,10 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
     }
   }
   for stmt in entry.statements {
-    if let .Import(_) = stmt.kind {
+    if stmt.kind is .Import(_) or stmt.kind == .DefaultImport {
       var exported = stmt.name
-      if stmt.value != "" { exported = stmt.value }
+      if stmt.kind == .DefaultImport { exported = "default" }
+      if stmt.kind is .Import(_) and stmt.value != "" { exported = stmt.value }
       let members = exports.get(stmt.specifier) ?? {}
       if let Ok(binding) = members.get(exported) {
         if binding == .InterfaceType {
@@ -622,22 +646,36 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
     if target < 0 and (stmt.kind is .Ambient(_) or stmt.kind is .Constant(_)) {
       return unsupported(file, span, "Unknown type")
     }
-    if let .Import(site) = stmt.kind {
+    if stmt.kind is .Import(_) or stmt.kind == .DefaultImport {
       var exported = name
-      if stmt.value != "" { exported = stmt.value }
+      var member_at = span
+      var local_at = span
+      if let .Import(site) = stmt.kind {
+        if stmt.value != "" { exported = stmt.value }
+        member_at = site.member
+        local_at = site.local
+      } else {
+        exported = "default"
+        local_at = stmt.name_span ?? span
+        member_at = local_at
+      }
       let members = exports.get(stmt.specifier) ?? {}
       if exported not in members {
         unresolved += [name]
-        diagnostics += [
-          problem(file, site.member, "TS2305", f"Module '\"{stmt.specifier}\"' has no exported member '{exported}'."),
-        ]
+        if stmt.kind == .DefaultImport {
+          diagnostics += [problem(file, local_at, "TS1192", f"Module '\"{stmt.specifier}\"' has no default export.")]
+        } else {
+          diagnostics += [
+            problem(file, member_at, "TS2305", f"Module '\"{stmt.specifier}\"' has no exported member '{exported}'."),
+          ]
+        }
         continue
       }
       let type_only = members[exported] == .InterfaceType
-      let local_flag = bound.local_flags.get(f"{site.local.start}") ?? 0
+      let local_flag = bound.local_flags.get(f"{local_at.start}") ?? 0
       let conflict = if type_only { local_flag.bit_and(788968) != 0 } else { local_flag.bit_and(111551) != 0 }
       if conflict {
-        let specifier = model.Span(start: site.member.start, end: site.local.end)
+        let specifier = model.Span(start: member_at.start, end: local_at.end)
         diagnostics += [problem(file, specifier, "TS2440", f"Import declaration conflicts with local declaration of '{name}'.")]
       } else if type_only {
         continue

@@ -580,28 +580,59 @@ pure scope_manifests(importer: Str) -> List[Str] {
 ## One relative import in a project-wide resolution pass.
 export type Request = {importer: Str, specifier: Str}
 
+pure relative_specifier(specifier: Str) -> Bool {
+  specifier == "." or specifier == ".." or specifier.starts_with("./") or specifier.starts_with("../")
+}
+
 pure relative_candidate(importer: Str, specifier: Str, mode: ResolutionMode) -> Str {
   return "" unless safe_importer(importer)
-  return "" unless specifier.starts_with("./")
+  return "" unless relative_specifier(specifier)
+  let types = mode == .TypesImport or mode == .TypesRequire
   let parts = importer.split("/")
-  var prefix = ""
+  var segments = []
   var i = 0
   while i + 1 < parts.len() {
-    prefix += f"{parts[i]}/"
+    segments += [parts[i]]
     i += 1
   }
 
-  var relative = specifier[2..]
-  return "" unless safe(relative)
-  if mode == .TypesImport or mode == .TypesRequire {
-    let components = relative.split("/")
-    let base = components[-1]
-    return "" when "." in base and ! (base.ends_with(".js") or base.ends_with(".mjs") or base.ends_with(".cjs"))
-    return f"{prefix}{relative}"
+  if specifier.starts_with("./") {
+    let relative = specifier[2..]
+    if types and relative == "" { return if segments.is_empty() { "." } else { segments.join("/") } }
+    return "" unless safe(relative)
+    if types {
+      let components = relative.split("/")
+      let base = components[-1]
+      return "" when "." in base and ! (base.ends_with(".js") or base.ends_with(".mjs") or base.ends_with(".cjs"))
+      segments += components
+      return segments.join("/")
+    }
+    var name = relative
+    if name.ends_with(".js") { name = name.byte_slice(0, name.byte_len() - 3) }
+    return "" unless safe(name)
+    segments += name.split("/")
+    return segments.join("/") + ".ts"
   }
-  if relative.ends_with(".js") { relative = relative.byte_slice(0, relative.byte_len() - 3) }
-  return "" unless safe(relative)
-  f"{prefix}{relative}.ts"
+  return "" unless types
+  var rest = specifier
+  while rest == ".." or rest.starts_with("../") or rest == "." or rest.starts_with("./") {
+    if rest == "." or rest.starts_with("./") {
+      rest = if rest == "." { "" } else { rest[2..] }
+      continue
+    }
+    return "" when segments.is_empty()
+    segments = segments[..segments.len() - 1]
+    rest = if rest == ".." { "" } else { rest[3..] }
+  }
+  if rest != "" {
+    return "" unless safe(rest)
+    segments += rest.split("/")
+  }
+  let joined = segments.join("/")
+  let base = if joined == "" { "" } else { segments[-1] }
+  return "" when joined != "" and "." in base and ! (base.ends_with(".js") or base.ends_with(".mjs") or base.ends_with(".cjs"))
+  return "." when joined == ""
+  joined
 }
 
 enum ProbePass { Combined, Types, JavaScript }
@@ -646,11 +677,16 @@ pure target_candidates(candidate: Str, mode: ResolutionMode, pass: ProbePass) ->
 
 pure relative_candidates(candidate: Str, mode: ResolutionMode) -> List[Str] {
   return [candidate] unless mode == .TypesImport or mode == .TypesRequire
+  if candidate == "." {
+    return ["index.ts", "index.tsx", "index.d.ts", "index.js", "index.jsx", "src/index.ts"]
+  }
   let parts = candidate.split("/")
   let base = parts[-1]
   let explicit = "." in base
   let path = if explicit { candidate } else { f"{candidate}.js" }
-  target_candidates(path, mode, .Combined)
+  let files = target_candidates(path, mode, .Combined)
+  return files when explicit
+  files + target_candidates(f"{candidate}/index.js", mode, .Combined)
 }
 
 ## File contents and ordered filesystem probes for a single project snapshot.
@@ -812,13 +848,13 @@ export pure resolve_relatives(files: Map[Str], requests: List[Request], mode: Re
   }
 }
 
-## Resolve the supported bundler subset; empty name indicates failure.
+## Resolve the supported bundler subset; empty name indicates failure. A relative type import with no extension resolves to its directory's index.ts when no file matches, and the project root directory reads a root index.ts or the check-project module src/index.ts.
 export pure resolve(files: Map[Str], importer: Str, specifier: Str, mode: ResolutionMode = .Import) -> Resolution {
   var trace = []
   guard let config = project_config(files.get("tsconfig.json") ?? "") else {
     return Resolution(name: "", trace:, status: Unsupported)
   }
-  if specifier.starts_with("./") {
+  if relative_specifier(specifier) {
     let candidate = relative_candidate(importer, specifier, mode)
     return Resolution(name: "", trace:, status: Unsupported) when candidate == ""
     for path in relative_candidates(candidate, mode) {

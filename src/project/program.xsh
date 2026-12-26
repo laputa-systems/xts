@@ -88,7 +88,7 @@ proc root_declaration(root: Path, name: Str) -> Path? {
   path
 }
 
-## Read reachable siblings for checked and linked operations. Standalone emit covers the directory.
+## Read reachable siblings for checked and linked operations. Standalone emit covers the directory. A check project places its relocated entry main.ts at the root, so a parent-relative specifier from it names the project root.
 export proc directory(root: Path, operation: Operation, libraries: List[model.Source] = []) [fs, error] -> Result[ResultSet, Error] {
   var parsed: List[model.Parsed] = []
   if checks(operation) {
@@ -140,8 +140,9 @@ export proc directory(root: Path, operation: Operation, libraries: List[model.So
       for i in range(graph.cursor, graph.sources.len()) {
         let file = graph.sources[i]
         for stmt in file.statements {
-          if stmt.kind is .Import(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll or (operation == .Bundle and stmt.kind == .SideEffectImport) {
-            yield resolver.Request(importer: file.source.name, specifier: stmt.specifier)
+          if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .Reexport or stmt.kind == .ExportAll or (operation == .Bundle and stmt.kind == .SideEffectImport) {
+            let specifier = if operation == .Check { check_specifier(file.source.name, stmt.specifier) } else { stmt.specifier }
+            yield resolver.Request(importer: file.source.name, specifier:)
           }
         }
       }
@@ -166,6 +167,15 @@ type Graph = {
 
 pure resolution_mode(operation: Operation) -> resolver.ResolutionMode {
   if operation == .Check { .TypesImport } else { .Import }
+}
+
+pure check_specifier(importer: Str, specifier: Str) -> Str {
+  return specifier unless importer == "main.ts" and (specifier == ".." or specifier.starts_with("../"))
+  var rest = specifier
+  while rest == ".." or rest.starts_with("../") {
+    rest = if rest == ".." { "" } else { rest[3..] }
+  }
+  "./" + rest
 }
 
 pure begin(files: Map[Str], prior: List[model.Parsed] = [], base: Int = 0) -> Graph {
@@ -203,10 +213,11 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
         return Err(problem(file.source.id, stmt.span, "unsupported", "Star export linking is unsupported"))
       }
       if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .SideEffectImport { graph.integers = true }
-      continue unless stmt.kind is .Import(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .SideEffectImport
+      continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .SideEffectImport
       let key = modules.edge_key(file.source.name, stmt.specifier)
       continue when key in graph.edges
-      let resolution = resolver.resolve(files, file.source.name, stmt.specifier, mode: resolution_mode(operation))
+      let specifier = if operation == .Check { check_specifier(file.source.name, stmt.specifier) } else { stmt.specifier }
+      let resolution = resolver.resolve(files, file.source.name, specifier, mode: resolution_mode(operation))
       let name = resolution.name
       if resolution.status == .Missing {
         return Err(problem(file.source.id, stmt.span, "TS2307", f"Cannot find module '{stmt.specifier}' or its corresponding type declarations."))
@@ -264,7 +275,7 @@ pure dependencies(graph: Graph) -> Result[Map[model.Parsed], ResultSet] {
   let entry = graph.sources[0]
   var libraries: Map[model.Parsed] = {}
   for stmt in entry.statements {
-    continue unless stmt.kind is .Import(_)
+    continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport
     let key = modules.edge_key(entry.source.name, stmt.specifier)
     guard let name = graph.edges.get(key) else { return Err(problem(entry.source.id, stmt.span, "unsupported", "Unresolved import")) }
     guard let index = graph.indices.get(name) else { return Err(problem(entry.source.id, stmt.span, "unsupported", "Missing source")) }
