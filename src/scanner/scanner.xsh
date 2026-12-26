@@ -37,6 +37,9 @@ export type DeclaredFunction = {name: Str, arity: DecoratorArity, params: List[P
 ## A delegating yield whose operand is a bare identifier, with the operand span.
 export type YieldStarSite = {span: model.Span, name: Str}
 
+## A satisfies expression whose operand is a bare identifier, with the satisfies keyword span and target type.
+export type SatisfiesSite = {span: model.Span, name: Str, target: model.SignatureType}
+
 ## The expression form of a class decorator recorded for the post-parse signature check.
 export enum DecoratorShape { CallableExpr, NameExpr, CallExpr }
 
@@ -117,6 +120,7 @@ export type Cursor = {
   callables: List[Str] = [],
   typeof_satisfies: List[TypeofSatisfies] = [],
   yield_star_sites: List[YieldStarSite] = [],
+  satisfies_sites: List[SatisfiesSite] = [],
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.

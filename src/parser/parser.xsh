@@ -4282,6 +4282,141 @@ pure thenable_async_iterable(value: model.ValueExpression) -> Bool {
   false
 }
 
+type BoundKinds = {name: Str, kinds: List[Str]}
+
+pure primitive_kind(target: model.SignatureType) -> Str {
+  if let .NamedType(path, arguments) = target {
+    return path[0] when path.len() == 1 and arguments.is_empty() and path[0] in ["string", "number", "boolean"]
+  }
+  ""
+}
+
+pure property_type(target: model.SignatureType, key: Str) -> model.SignatureType? {
+  if let .ObjectType(members) = target {
+    for member in members {
+      if let .TypedProperty(name, _, value) = member { return value when name == key }
+      if let .RequiredProperty(property) = member {
+        if property.name == key and property.target.argument == "" { return .NamedType([property.target.name], []) }
+      }
+    }
+  }
+  null
+}
+
+pure destructured_kinds(types: List[model.SignatureType], key: Str) -> List[Str]? {
+  var kinds = []
+  for member in types {
+    guard let found = property_type(member, key) else { return null }
+    let kind = primitive_kind(found)
+    return null when kind == ""
+    if kind not in kinds { kinds += [kind] }
+  }
+  kinds
+}
+
+pure destructured_objects(types: List[model.SignatureType], key: Str) -> List[model.SignatureType]? {
+  var ok = true
+  let found: List[model.SignatureType] = collect {
+    for member in types {
+      guard let value = property_type(member, key) else { ok = false; break }
+      if value is .ObjectType(_) { yield value } else { ok = false; break }
+    }
+  }
+  return null unless ok
+  found
+}
+
+pure destructured_bindings(pattern: model.Pattern, types: List[model.SignatureType], depth: Int) -> List[BoundKinds] {
+  var result: List[BoundKinds] = []
+  return result when depth > 4
+  if let .ObjectPattern(properties, _) = pattern {
+    for property in properties {
+      continue when property.rest or property.computed != null
+      if let .NamePattern(name) = property.target {
+        if let kinds = destructured_kinds(types, property.key) { result += [BoundKinds(name:, kinds:)] }
+      } else if let .ObjectPattern(inner, _) = property.target {
+        if let nested = destructured_objects(types, property.key) {
+          for bound in destructured_bindings(.ObjectPattern(inner, false), nested, depth + 1) { result += [bound] }
+        }
+      }
+    }
+  }
+  result
+}
+
+pure module_declarators(statements: List[model.Statement]) -> List[model.Declarator] {
+  collect {
+    for stmt in statements {
+      if let .ModuleStatement(_, inner) = stmt.kind {
+        if let .Declaration(_, declarators) = inner { for declarator in declarators { yield declarator } } else if let .NestedBlock(block) = inner {
+          for nested in block.statements {
+            if let .Declaration(_, nested_declarators) = nested { for declarator in nested_declarators { yield declarator } }
+          }
+        }
+      }
+    }
+  }
+}
+
+pure type_alias_target(statements: List[model.Statement], name: Str) -> model.SignatureType? {
+  for stmt in statements {
+    if let .TypeAlias(alias) = stmt.kind {
+      return alias.target when stmt.name == name and alias.type_parameters.is_empty()
+    }
+  }
+  null
+}
+
+pure join_kinds(kinds: List[Str]) -> Str {
+  var out = ""
+  for kind in kinds { out = if out == "" { kind } else { out + " | " + kind } }
+  out
+}
+
+pure resolve_satisfies_bindings(state: scanner.Cursor, statements: List[model.Statement]) -> scanner.Cursor {
+  return state when state.satisfies_sites.is_empty()
+  let declarators = module_declarators(statements)
+  let bindings: List[BoundKinds] = collect {
+    for declarator in declarators {
+      if let .ObjectPattern(_, _) = declarator.target {
+        guard let initializer = declarator.initializer else { continue }
+        var source = ""
+        if let .ReadName(given) = initializer { source = given }
+        continue when source == ""
+        var annotation = null
+        for other in declarators { if let .NamePattern(bound) = other.target { if bound == source { annotation = other.annotation } } }
+        guard let annotated = annotation else { continue }
+        var path = []
+        var arguments: List[model.SignatureType] = []
+        if let .NamedType(found_path, found_arguments) = annotated { path = found_path; arguments = found_arguments }
+        continue unless path.len() == 1 and arguments.is_empty()
+        guard let target = type_alias_target(statements, path[0]) else { continue }
+        var types: List[model.SignatureType] = []
+        if let .UnionType(members) = target { types = members }
+        if !types.is_empty() {
+          for bound in destructured_bindings(declarator.target, types, 0) { yield bound }
+        }
+      }
+    }
+  }
+  return state when bindings.is_empty()
+  var s = state
+  for site in s.satisfies_sites {
+    var word = ""
+    if let .NamedType(path, arguments) = site.target {
+      if path.len() == 1 and arguments.is_empty() and path[0] in ["string", "number", "boolean"] { word = path[0] }
+    }
+    continue when word == ""
+    for binding in bindings {
+      continue unless binding.name == site.name
+      var bad = false
+      for kind in binding.kinds { if kind != word { bad = true } }
+      if bad { s = postpone(s, site.span.start, site.span.end, "TS1360", f"Type '{join_kinds(binding.kinds)}' does not satisfy the expected type '{word}'.") }
+    }
+  }
+  s
+}
+
 pure yield_star_thenable_names(statements: List[model.Statement]) -> List[Str] {
   collect {
     for stmt in statements {
@@ -5086,6 +5221,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       level += 1
       let keyword_at = s.start
       let satisfies = s.text == "satisfies"
+      var satisfies_name = ""
+      if satisfies { if let .ReadName(given) = value { satisfies_name = given } }
       let keyword = expect(s, s.text)
       if keyword.text == "const" and s.text == "as" {
         let verdict = const_assertion_error(value, s)
@@ -5110,6 +5247,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         } else if !satisfies_annotation_fit(assertion.target, literal_kind) {
           s = postpone(s, keyword_at, keyword_at + 9, "TS1360", f"Type '{literal_kind}' does not satisfy the expected type.")
         }
+      }
+      if satisfies_name != "" and s.diagnostics.is_empty() {
+        s.satisfies_sites += [scanner.SatisfiesSite(span: model.Span(start: keyword_at, end: keyword_at + 9), name: satisfies_name, target: assertion.target)]
       }
       chain = chain_none
       continue
@@ -9884,6 +10024,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   s = resolve_awaited_cycles(s, statements)
   s = resolve_typeof_satisfies(s)
   s = resolve_yield_star_thenables(s, statements)
+  s = resolve_satisfies_bindings(s, statements)
   var diagnostics = s.diagnostics
   var checks: List[model.Diagnostic] = []
   let elsewhere = if is_module(source, statements) { in_script } else { in_module }

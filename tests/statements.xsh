@@ -336,4 +336,27 @@ for source in [
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
 }
 
+## A destructured binding of a union type alias that is not assignable to the satisfies target defers TS1360 at the keyword.
+type DestructuredCheck = {source: Str}
+for row in [
+  DestructuredCheck("type Nested = { type: 'string'; resp: { data: string } } | { type: 'number'; resp: { data: number } };\n{ let resp!: Nested; const { resp: { data }, type } = resp; if (type === 'string') { data satisfies string; } }\n"),
+  DestructuredCheck("type U = { kind: 'a'; value: string } | { kind: 'b'; value: number };\nlet u: U = null as any;\nconst { value } = u;\nvalue satisfies string;\n"),
+] {
+  let parsed = checked_statements(row.source)
+  let at = row.source.find("satisfies") ?? -1
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == "TS1360" and parsed.checks[0].span.start == at, row.source
+}
+
+for source in [
+  "type P = { value: string };\nlet p: P = null as any;\nconst { value } = p;\nvalue satisfies string;\n",
+  "type U = { kind: 'a'; value: string } | { kind: 'b'; value: number };\nlet u: U = null as any;\nconst { value } = u;\nvalue satisfies string | number;\n",
+  "type U = { kind: 'a'; value: string } | { kind: 'b'; value: number };\nlet u: U = null as any;\nconst { value } = u;\nvalue satisfies unknown;\n",
+  "const { value } = source;\nvalue satisfies string;\n",
+  "type U = { kind: 'a'; value: string } | { kind: 'b'; value: number };\nlet u: U = null as any;\nconst { value } = u;\nvalue satisfies any;\n",
+] {
+  let parsed = checked_statements(source)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
 print "expression statements pass"
