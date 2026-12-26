@@ -22,13 +22,16 @@ export enum DefaultForm { TypeDefault, ClassDefault, FunctionDefault, NameDefaul
 ## A default export, the start of its statement and the span of the name it gives, or of the statement when it gives none.
 export type DefaultExport = {form: DefaultForm, start: Int, span: model.Span}
 
+## A private identifier read in a class body, with the span of its `#` token.
+export type PrivateUse = {name: Str, span: model.Span}
+
 ## Saving this value marks the cursor. Restoring it rewinds diagnostics, directives and deferred
 ## diagnostics too. Deferred diagnostics are checker grammar errors that surface only when the
 ## parse finds no syntax error. The function depth counts enclosing non-arrow function bodies and the loop depth the enclosing loops in the current function.
 ## The async context is 0 where await is not a keyword, 1 in an async function body, 2 in its parameters, 3 at the top level of a module statement and 4 in a class static block.
 ## The yield context is 1 in a generator's body, 2 in its parameters and 0 elsewhere.
 ## Arrow parameters are flagged while their defaults parse so async arrow recovery stays distinct from other async parameters.
-## The class depth counts enclosing class bodies, and the private uses are the names read in them that no closed class declares.
+## The class depth counts enclosing class bodies, and the private uses are the names and spans read in them that no closed class declares.
 ## Module await is set once an await expression or for await loop is parsed at the top level of a module statement.
 ## Template breaks collect the offsets that start a line inside value templates.
 export type Cursor = {
@@ -52,7 +55,7 @@ export type Cursor = {
   block_depth: Int = 0,
   void_names: List[Str] = [],
   void_callables: List[Str] = [],
-  private_uses: List[Str],
+  private_uses: List[PrivateUse],
   module_level: Bool,
   loop_depth: Int,
   labels: List[Str],

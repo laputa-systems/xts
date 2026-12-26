@@ -348,6 +348,9 @@ for row in [
   Rejection(source: "class A { accessor m() { } }\nexport {};\n", code: "TS1275", start: 10),
   Rejection(source: "class A { readonly accessor x = 1; }\nexport {};\n", code: "TS1243", start: 19),
   Rejection(source: "class A { accessor static x = 1; }\nexport {};\n", code: "TS1029", start: 19),
+  Rejection(source: "class A { m() { return this.#y; } }\nexport {};\n", code: "TS2339", start: 28),
+  Rejection(source: "class A { #x = 1; m() { return a + #x in o; } }\nexport {};\n", code: "TS1451", start: 35),
+  Rejection(source: "class A { #x = 1; m(o: any) { return (#x) in o; } }\nexport {};\n", code: "TS1451", start: 38),
   Rejection(source: "class A { accessor readonly x = 1; }\nexport {};\n", code: "TS1243", start: 19),
   Rejection(source: "abstract class A { declare accessor c: any; }\nexport {};\n", code: "TS1243", start: 27),
   Rejection(source: "abstract class A { accessor declare n: any; }\nexport {};\n", code: "TS1243", start: 28),
@@ -441,6 +444,8 @@ for row in [
   assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span.start == row.start, row.source
 }
 
+assert parse("class A { #x = 1; m(o: any) { return #x in o; } }\nexport {};\n").diagnostics.is_empty()
+
 ## Forms whose meaning XTS does not follow fail closed instead of printing a guess.
 for source in [
   "(eval) = 1;\nexport {};\n",
@@ -450,8 +455,6 @@ for source in [
   "0o17n;\nexport {};\n",
   "class B { } class A extends B { constructor(private x: number) { if (a) { super(); } } }\nexport {};\n",
   "class A { y = 1; constructor(protected override x: number) { } }\nexport {};\n",
-  "class A { m() { return this.#y; } }\nexport {};\n",
-  "class A { #x = 1; m() { return a + #x in o; } }\nexport {};\n",
   "[a = { b = 1 }] = o;\nexport {};\n",
   "[eval] = o;\nexport {};\n",
   "let { [a, b]: x } = o;\nexport {};\n",

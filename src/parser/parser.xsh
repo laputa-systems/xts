@@ -2997,7 +2997,7 @@ pure private_use(name: scanner.Cursor) -> scanner.Cursor {
   return name unless name.diagnostics.is_empty()
   var s = scanner.scan(name)
   if s.class_depth == 0 { return unsupported_construct(name, "private name outside a class body, whose diagnostic depends on the type") }
-  s.private_uses += ["#" + name.text]
+  s.private_uses += [scanner.PrivateUse(name: "#" + name.text, span: model.Span(start: name.start - 1, end: name.end))]
   s
 }
 
@@ -4602,7 +4602,13 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .PrivateName("#" + name.text)
     let outside = name.class_depth == 0 and name.diagnostics.is_empty() and scanner.scan(name).text == "in"
     s = if outside { scanner.scan(postpone(name, name.start - 1, name.end, "TS18016", "Private identifiers are not allowed outside class bodies.")) } else { private_use(name) }
-    if s.text != "in" or minimum >= precedence(.InOperator) { s = reject(s, false) }
+    if s.text != "in" or minimum >= precedence(.InOperator) {
+      if name.class_depth > 0 and name.diagnostics.is_empty() and s.diagnostics.is_empty() {
+        s = postpone(s, name.start - 1, name.end, "TS1451", "Private identifiers are only allowed in class bodies and may only be used as part of a class member declaration, property access, or on the left-hand-side of an 'in' expression")
+      } else {
+        s = reject(s, false)
+      }
+    }
   } else if s.text == "import" and s.kind == .Word {
     let keyword = s
     let after = scanner.scan(s)
@@ -5711,7 +5717,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
           postpone(s, head_start, s.previous_end, "TS2487", "The left-hand side of a 'for...of' statement must be a variable or a property access.")
         } else if head_assigned {
           if head_plain_assign { postpone(s, head_start, s.previous_end, "TS2405", "The left-hand side of a 'for...in' statement must be of type 'string' or 'any'.") } else { postpone(s, head_start, s.previous_end, "TS2406", "The left-hand side of a 'for...in' statement must be a variable or a property access.") }
-        } else if assigned_value is .Apply(_, _) or assigned_value is .Construct(_, _) {
+        } else if assigned_value is .Apply(_, _) or assigned_value is .Construct(_, _) or assigned_value is .PrivateName(_) {
           postpone(s, head_start, s.previous_end, "TS2406", "The left-hand side of a 'for...in' statement must be a variable or a property access.")
         } else if assigned_value is .Scalar(_) or assigned_value == .ReadName("this") {
           postpone(s, head_start, s.previous_end, "TS2405", "The left-hand side of a 'for...in' statement must be of type 'string' or 'any'.")
@@ -6526,8 +6532,10 @@ pure private_scope(state: scanner.Cursor, members: List[PrivateMember]) -> scann
     }
     paired = paired.add(member.name)
   }
-  let open = [name for name in s.private_uses if name not in declared]
-  if s.class_depth <= 1 and !open.is_empty() { s = unsupported_construct(s, f"undeclared private name '{open[0]}'") }
+  let open = [reading for reading in s.private_uses if reading.name not in declared]
+  if s.class_depth <= 1 {
+    for reading in open { s = postpone(s, reading.span.start, reading.span.end, "TS2339", f"Property '{reading.name}' does not exist.") }
+  }
   s.private_uses = open
   s
 }
