@@ -2551,4 +2551,14 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A comma expression is allowed as an element access index, including a new expression without arguments.
+for row in [
+  Form(source: "a[b, c];\nexport {};\n", code: "a[b, c];\nexport {};"),
+  Form(source: "new C[a, b];\nexport {};\n", code: "new C[a, b];\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

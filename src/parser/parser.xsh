@@ -5420,7 +5420,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = fail_token(bracket, "TS1011", "An element access expression should take an argument.")
           break
         }
-        let index = expression(bracket, depth: level)
+        let index = sequence(bracket, depth: level)
         value = .Indexed(value, index.value)
         s = expect(index.cursor, "]")
       }
