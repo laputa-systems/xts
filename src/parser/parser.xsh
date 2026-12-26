@@ -2457,6 +2457,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           let named = private_name(s)
           if !named.diagnostics.is_empty() { s = reject(hash, false); break }
           key = "#" + named.text
+          written_key = private_written(named)
           s = scanner.scan(named)
           if s.text != ":" {
             s = fail_token(s, "TS1005", "':' expected.")
@@ -3189,16 +3190,21 @@ pure operand_reference(value: model.ValueExpression) -> Bool {
 }
 
 pure private_name(state: scanner.Cursor) -> scanner.Cursor {
-  let name = scanner.scan(state)
-  return reject(state, false) when name.kind != .Word or name.start != state.end or name.end - name.start != name.text.byte_len()
+  var name = scanner.scan(state)
+  return reject(state, false) when name.kind != .Word or name.start != state.end
+  if scanner.escaped_keyword_word(name) and name.escaped_keywords > 0 { name.escaped_keywords -= 1 }
   name
+}
+
+pure private_written(name: scanner.Cursor) -> Str {
+  "#" + written_word(name)
 }
 
 pure private_use(name: scanner.Cursor) -> scanner.Cursor {
   return name unless name.diagnostics.is_empty()
   var s = scanner.scan(name)
   return s when s.class_depth == 0
-  s.private_uses += [scanner.PrivateUse(name: "#" + name.text, span: model.Span(start: name.start - 1, end: name.end))]
+  s.private_uses += [scanner.PrivateUse(name: "#" + name.text, written: private_written(name), span: model.Span(start: name.start - 1, end: name.end))]
   s
 }
 
@@ -5107,6 +5113,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           if !named.diagnostics.is_empty() { s = reject(hash, false); break }
           private_key = true
           key = "#" + named.text
+          written_key = private_written(named)
           s = scanner.scan(named)
           s = postpone(s, hash.start, named.end, "TS18016", "Private identifiers are not allowed outside class bodies.")
         } else if s.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric] {
@@ -5362,7 +5369,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     arrow_done = true
   } else if s.text == "#" {
     let name = private_name(s)
-    value = .PrivateName("#" + name.text)
+    value = .PrivateName(private_written(name))
     let outside = name.class_depth == 0 and name.diagnostics.is_empty() and scanner.scan(name).text == "in"
     s = if outside { scanner.scan(postpone(name, name.start - 1, name.end, "TS18016", "Private identifiers are not allowed outside class bodies.")) } else { private_use(name) }
     if s.text != "in" or !exact_word(s) or minimum >= precedence(.InOperator) {
@@ -5732,7 +5739,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       if s.text == "#" {
         let name = private_name(s)
         if value == .ReadName("super") { s = reject(s, false); break }
-        value = .PropertyAccess(value, "#" + name.text)
+        value = .PropertyAccess(value, private_written(name))
         s = private_use(name)
         level += 1
         continue
@@ -7767,7 +7774,7 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
 
 enum AccessorRole { Plain, Getter, Setter }
 
-type PrivateMember = {name: Str, static: Bool, role: AccessorRole, span: model.Span}
+type PrivateMember = {name: Str, written: Str, static: Bool, role: AccessorRole, span: model.Span}
 
 pure implicit_result(state: scanner.Cursor, start: Int, end: Int) -> scanner.Cursor {
   postpone(state, start, end, "TS7010", f"'{state.source.text.byte_slice(start, end - start)}', which lacks return-type annotation, implicitly has an 'any' return type.")
@@ -7790,15 +7797,15 @@ pure private_scope(state: scanner.Cursor, members: List[PrivateMember]) -> scann
     let earlier = declared[member.name]
     let pair = member.role != .Plain and earlier.role != .Plain and member.role != earlier.role and member.name not in paired
     if member.static != earlier.static {
-      s = postpone(s, earlier.span.start, earlier.span.end, "TS2804", f"Duplicate identifier '{member.name}'. Static and instance elements cannot share the same private name.")
+      s = postpone(s, earlier.span.start, earlier.span.end, "TS2804", f"Duplicate identifier '{earlier.written}'. Static and instance elements cannot share the same private name.")
     } else if !pair {
-      s = postpone(s, earlier.span.start, earlier.span.end, "TS2300", f"Duplicate identifier '{member.name}'.")
+      s = postpone(s, earlier.span.start, earlier.span.end, "TS2300", f"Duplicate identifier '{earlier.written}'.")
     }
     paired = paired.add(member.name)
   }
   let open = [reading for reading in s.private_uses if reading.name not in declared]
   if s.class_depth <= 1 {
-    for reading in open { s = postpone(s, reading.span.start, reading.span.end, "TS2339", f"Property '{reading.name}' does not exist.") }
+    for reading in open { s = postpone(s, reading.span.start, reading.span.end, "TS2339", f"Property '{reading.written}' does not exist.") }
   }
   s.private_uses = open
   s
@@ -8055,6 +8062,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       var at = s
       var element_name = model.WrittenName("")
       var written = ""
+      var identity = ""
       if s.text == "[" {
         let {super_key_call: outer_call_key, super_key_property: outer_property_key, ..} = s
         var opening = expect(s, "[")
@@ -8070,7 +8078,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         let hash = s
         let named = private_name(s)
         if !named.diagnostics.is_empty() { s = reject(hash, false); break }
-        written = "#" + named.text
+        written = private_written(named)
+        identity = "#" + named.text
         element_name = .WrittenName(written)
         s = scanner.scan(named)
         for modifier in seen {
@@ -8080,13 +8089,14 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = postpone(s, modifiers.start, modifiers.end, "TS18019", f"'{modifier}' modifier cannot be used with a private identifier.")
           }
         }
-        if written == "#constructor" { s = postpone(s, hash.start, named.end, "TS18012", "'#constructor' is a reserved word.") }
-        private_names += [PrivateMember(name: written, static: is_static, role:, span: model.Span(start: hash.start, end: named.end))]
+        if named.text == "constructor" { s = postpone(s, hash.start, named.end, "TS18012", "'#constructor' is a reserved word.") }
+        private_names += [PrivateMember(name: identity, written:, static: is_static, role:, span: model.Span(start: hash.start, end: named.end))]
         at.end = named.end
       } else if s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] {
         let escaped_word = s.kind == .Word and s.end - s.start != s.text.byte_len()
         let keyword_escape = scanner.escaped_keyword_word(s)
         written = if escaped_word { s.source.text.byte_slice(s.start, s.end - s.start) } else { s.text }
+        identity = written
         element_name = .WrittenName(written)
         s = scanner.scan(s)
         if keyword_escape and s.escaped_keywords > 0 { s.escaped_keywords -= 1 }
@@ -8183,7 +8193,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = postpone_at(s, mark, at.start, at.end, "TS1245", f"Method '{s.source.text.byte_slice(at.start, at.end - at.start)}' cannot have an implementation because it is marked abstract.")
           }
           if method.bodiless {
-            if pending != "" and role == .Plain and written == pending {
+            if pending != "" and role == .Plain and identity == pending {
               pending = ""
             } else if pending != "" and role == .Plain {
               s = missing_implementation(s, pending, pending_start, pending_end)
@@ -8195,19 +8205,19 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             continue
           }
         }
-        let tracked = written != "" and role == .Plain
+        let tracked = identity != "" and role == .Plain
         let overload = method.bodiless and role == .Plain
         if overload and generator and !building {
           s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.")
         }
         if overload and !building and role == .Plain and method.value.result == null { s = implicit_result(s, at.start, at.end) }
         let optional_signature = overload and optional
-        if pending != "" and !optional_signature and !(overload and tracked and written == pending and is_static == pending_static) {
-          if tracked and written == pending {
+        if pending != "" and !optional_signature and !(overload and tracked and identity == pending and is_static == pending_static) {
+          if tracked and identity == pending {
             if is_static != pending_static {
               s = postpone(s, at.start, at.end, if pending_static { "TS2387" } else { "TS2388" }, if pending_static { "Function overload must be static." } else { "Function overload must not be static." })
             }
-          } else if !overload and tracked and pending != "constructor" and written != "constructor" {
+          } else if !overload and tracked and pending != "constructor" and identity != "constructor" {
             s = postpone(s, at.start, at.end, "TS2389", f"Function implementation name must be '{pending}'.")
           } else {
             s = missing_implementation(s, pending, pending_start, pending_end)
@@ -8215,7 +8225,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           pending = ""
         }
         if overload and tracked and !optional_signature and pending == "" {
-          pending = written
+          pending = identity
           pending_static = is_static
           pending_start = at.start
           pending_end = at.end

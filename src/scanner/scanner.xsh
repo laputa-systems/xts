@@ -23,7 +23,7 @@ export enum DefaultForm { TypeDefault, ClassDefault, FunctionDefault, NameDefaul
 export type DefaultExport = {form: DefaultForm, start: Int, span: model.Span}
 
 ## A private identifier read in a class body, with the span of its `#` token.
-export type PrivateUse = {name: Str, span: model.Span}
+export type PrivateUse = {name: Str, written: Str, span: model.Span}
 
 ## How many parameters a decorator accepts and whether a required parameter after the second is typed void.
 export type DecoratorArity = {total: Int, required: Int, rest: Bool, void_spare: Bool}

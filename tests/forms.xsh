@@ -2799,6 +2799,36 @@ for text in [
   assert printer.emit(parse(text), false) is Err(_), text
 }
 
+## A private identifier keeps its written escapes in declarations, accesses and diagnostics; names compare decoded.
+for row in [
+  Form(source: "class C { #\\u0078 = 1; m() { return this.#\\u0078; } }\nexport {};\n", code: "class C { #\\u0078 = 1; m() { return this.#\\u0078; } }\nexport {};"),
+  Form(source: "class C { #x\\u0078 = 1; m() { return this.#x\\u0078 + this.#xx; } }\nexport {};\n", code: "class C { #x\\u0078 = 1; m() { return this.#x\\u0078 + this.#xx; } }\nexport {};"),
+  Form(source: "class C { #a\\u0062c\\u0064e = 1; m() { return this.#abcde; } }\nexport {};\n", code: "class C { #a\\u0062c\\u0064e = 1; m() { return this.#abcde; } }\nexport {};"),
+  Form(source: "class C { #\\u{78} = 1; m() { return this.#\\u{78}; } }\nexport {};\n", code: "class C { #\\u{78} = 1; m() { return this.#\\u{78}; } }\nexport {};"),
+  Form(source: "class C { #\\u0069n = 1; }\nexport {};\n", code: "class C { #\\u0069n = 1; }\nexport {};"),
+  Form(source: "class C { #\\u0078() { } get #\\u0079() { return 1; } set #\\u0079(v: number) { } static #\\u007a = 2; static #\\u0061() { } m(o: any) { return #\\u0078 in o; } }\nexport {};\n", code: "class C { #\\u0078() { } get #\\u0079() { return 1; } set #\\u0079(v) { } static #\\u007a = 2; static #\\u0061() { } m(o) { return #\\u0078 in o; } }\nexport {};"),
+  Form(source: "class C { static #\\u0078 = 1; static { C.#\\u0078++; } }\nexport {};\n", code: "class C { static #\\u0078 = 1; static { C.#\\u0078++; } }\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+for row in [
+  ModifierForm(source: "class A { #x = 1; #\\u0078; }\nexport {};\n", printed: "class A { #x = 1; #\\u0078; }\nexport {};", error: "TS2300"),
+  ModifierForm(source: "class C { #\\u0078 = 1; #x = 2; }\nexport {};\n", printed: "class C { #\\u0078 = 1; #x = 2; }\nexport {};", error: "TS2300"),
+  ModifierForm(source: "class C { m() { return this.#\\u0079; } }\nexport {};\n", printed: "class C { m() { return this.#\\u0079; } }\nexport {};", error: "TS2339"),
+  ModifierForm(source: "var o = { #\\u0078: 1 };\nexport {};\n", printed: "var o = { #\\u0078: 1 };\nexport {};", error: "TS18016"),
+  ModifierForm(source: "class A { #\\u0078 = 1; m() { const { #\\u0078: v } = this; } }\nexport {};\n", printed: "class A { #\\u0078 = 1; m() { const { #\\u0078: v } = this; } }\nexport {};", error: "TS18064"),
+  ModifierForm(source: "enum E { #\\u0078 }\nexport {};\n", printed: "var E;\n(function (E) { E[E[] = 0] = ; })(E || (E = {}));\nexport {};", error: "TS18024"),
+  ModifierForm(source: "class A { #\\u0078(); #x() { } }\nexport {};\n", printed: "class A { #x() { } }\nexport {};", error: "TS7010"),
+  ModifierForm(source: "class A { #\\u0063onstructor = 1; }\nexport {};\n", printed: "class A { #\\u0063onstructor = 1; }\nexport {};", error: "TS18012"),
+  ModifierForm(source: "class A { #\\u0078 = 1; m() { return #\\u0078; } }\nexport {};\n", printed: "class A { #\\u0078 = 1; m() { return #\\u0078; } }\nexport {};", error: "TS1451"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## Escapes stay written in binding-pattern keys, member access names and labels; a dotted path still resolves to the decoded name.
 for row in [
   Form(source: "x.\\u0061;\nexport {};\n", code: "x.\\u0061;\nexport {};"),
