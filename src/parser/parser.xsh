@@ -671,7 +671,7 @@ pure member_key(state: scanner.Cursor, type_literal = false, depth = 0) -> Membe
   let parsed = expression(scanner.scan(opening), depth:)
   let ending = expect(parsed.cursor, "]")
   return MemberName(ending, "", []) unless ending.diagnostics.is_empty()
-  if computed_key_literal(parsed.value) or computed_key_entity(parsed.value) { return MemberName(ending, "", []) }
+  if computed_key_literal(parsed.value) or computed_key_entity(parsed.value) or mapped_type_property(parsed.value) { return MemberName(ending, "", []) }
   let code = if type_literal { "TS1170" } else { "TS1169" }
   let message = if type_literal { "A computed property name in a type literal must refer to an expression whose type is a literal type or a 'unique symbol' type." } else { "A computed property name in an interface must refer to an expression whose type is a literal type or a 'unique symbol' type." }
   MemberName(postpone(ending, opening.start, opening.end, code, message), "", [])
@@ -972,10 +972,17 @@ pure duplicate_members(state: scanner.Cursor, elements: List[model.InterfaceMemb
 pure object_members(state: scanner.Cursor, depth: Int, literal = true) -> ObjectMembers {
   var s = expect_token(state, "{")
   var spans: List[model.Span] = []
+  var first_member = -1
+  var mapped_reported = false
   let elements: List[model.InterfaceMember] = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
       if s.kind == .End { s = fail_token(s, "TS1005", "'}' expected."); break }
       let start = s.start
+      if first_member < 0 { first_member = start }
+      if !mapped_reported and s.text == "[" and mapped_member(s) {
+        s = postpone(s, first_member, first_member + 1, "TS7061", "A mapped type may not declare properties or methods.")
+        mapped_reported = true
+      }
       let parsed = type_member(s, depth, literal)
       s = parsed.cursor
       for member in parsed.members {
@@ -1354,6 +1361,12 @@ pure imported_type(state: scanner.Cursor, depth: Int, query = false) -> ParsedTy
   ParsedType(s, .ImportedType(spec.text, path, arguments))
 }
 
+pure mapped_member(state: scanner.Cursor) -> Bool {
+  return false unless state.text == "[" and state.kind == .Punctuation
+  let name = scanner.scan(state)
+  name.kind == .Word and scanner.scan(name).text == "in"
+}
+
 pure mapping_ahead(first: scanner.Cursor) -> Bool {
   let signed = first.text in ["+", "-"] and first.kind == .Punctuation
   let marker = if signed { scanner.scan(first) } else { first }
@@ -1399,6 +1412,14 @@ pure mapped_type(state: scanner.Cursor, depth: Int) -> ParsedType {
     s = value.cursor
   }
   if s.text == ";" { s = expect(s, ";") } else if s.text != "}" and !s.newline { s = fail_token(s, "TS1005", "';' expected.") }
+  if s.text != "}" {
+    s = postpone(s, s.start, s.end, "TS7061", "A mapped type may not declare properties or methods.")
+    while s.diagnostics.is_empty() and s.text != "}" {
+      let parsed = type_member(s, depth, true)
+      s = parsed.cursor
+      if s.text in [";", ","] and s.diagnostics.is_empty() { s = scanner.scan(s) } else if s.text != "}" and !s.newline { s = fail_token(s, "TS1005", "';' expected.") }
+    }
+  }
   s = if s.text == "}" { expect(s, "}") } else { reject(s, false) }
   if target == null { s = postpone(s, state.start, s.previous_end, "TS7039", "Mapped object type implicitly has an 'any' template type.") }
   ParsedType(s, .MappedType(model.Mapping(name: binding.text, keys: keys.target, target:, rename:, readonly:, optional:)))
@@ -7017,7 +7038,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       } else {
         if role != .Plain or generator { s = fail_token(s, "TS1005", "'(' expected.") }
         if let .ComputedName(computed_name) = element_name {
-          if !mapped_type_property(computed_name) and !computed_key_literal(computed_name) and !computed_key_entity(computed_name) {
+          if mapped_type_property(computed_name) {
+            s = postpone(s, element_span.start, element_span.end, "TS7061", "A mapped type may not declare properties or methods.")
+          } else if !computed_key_literal(computed_name) and !computed_key_entity(computed_name) {
             s = postpone(s, element_span.start, element_span.end, "TS1166", "A computed property name in a class property declaration must have a simple literal type or a 'unique symbol' type.")
           }
         }
