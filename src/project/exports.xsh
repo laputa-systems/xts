@@ -2347,6 +2347,19 @@ enum ScriptEvent { SpaceDeclaration(ScriptSpace), ValueDeclaration(Bool), Ordina
 
 type ScriptBind = {flags: ScriptFlags, not_const_enum_only: Bool}
 
+pure script_ambient_body_space(body: List[model.Statement]) -> ScriptSpace {
+  guard [stmt for stmt in body if model.ambient_value(stmt.kind)] == [] else { return .Instantiated }
+  match [stmt for stmt in body if script_ambient_const_enum(stmt.kind)] != [] {
+    true => .ConstEnumOnly
+    false => .Uninstantiated
+  }
+}
+
+pure script_ambient_const_enum(kind: model.Kind) -> Bool {
+  if let .AmbientNamespace(space) = kind { return script_ambient_body_space(space.body) == .ConstEnumOnly }
+  false
+}
+
 pure script_member_space(member: model.NamespaceMember) -> ScriptSpace {
   let item = member.statement
   if item is .LocalInterface(_, _) or item is .LocalType(_, _) or item is .ExportClause(false) { return .Uninstantiated }
@@ -2473,6 +2486,7 @@ pure script_statement_event(stmt: model.Statement, name: Str) -> ScriptEvent? {
   }
   return null when stmt.name != name
   let kind = stmt.kind
+  if let .AmbientNamespace(space) = kind { return .SpaceDeclaration(script_ambient_body_space(space.body)) }
   if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) { return .TypeDeclaration }
   null
 }
@@ -2616,8 +2630,7 @@ pure ambient_global_member_kind(member: model.FunctionStatement) -> ScriptDeclKi
   if let .Exported(inner) = member { return ambient_global_member_kind(inner) }
   if let .Prefixed(_, inner) = member { return ambient_global_member_kind(inner) }
   if let .Erased(names, erasure) = member {
-    if erasure == .ConstEnumSpace { return .ValueDecl }
-    if erasure == .Space { return if names.is_empty() { .TypeDecl } else { .ValueDecl } }
+    return .TypeDecl when erasure == .Space and names.is_empty()
     return .ValueDecl
   }
   if let .EnumDeclaration(_, _, form) = member { return if form == .ConstEnum { .ConstantEnumDecl } else { .ValueDecl } }
@@ -2636,7 +2649,7 @@ pure ambient_global_decls(source: model.Parsed) -> List[ScriptDecl] {
         for member in members {
           let label = ambient_member_name(member)
           continue when label == ""
-          yield ScriptDecl(name: label, kind: ambient_global_member_kind(member))
+          yield ScriptDecl(label, ambient_global_member_kind(member))
         }
       }
     }

@@ -545,6 +545,16 @@ for row in [
   ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.d.ts": "export {};\ndeclare global { namespace P { const enum E { A } } }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;"),
   ScriptCase({"a.ts": "type P = number;\nimport p = P;\n", "b.ts": "export {};\ndeclare global { namespace P { interface I {} } }\n"}, file: "a.ts", code: "\"use strict\";"),
   ScriptCase({"a.ts": "import p = P;\nvar q;\n", "b.ts": "export {};\ndeclare global { const enum P { A } }\n"}, file: "a.ts", code: "\"use strict\";\nvar q;"),
+  ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.d.ts": "declare namespace P { interface I {} }\n"}, file: "a.ts", code: "\"use strict\";"),
+  ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.d.ts": "declare namespace P { }\n"}, file: "a.ts", code: "\"use strict\";"),
+  ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.d.ts": "declare namespace P { export interface I {} }\n"}, file: "a.ts", code: "\"use strict\";"),
+  ScriptCase({"a.ts": "type P = number;\nimport p = P;\n", "b.d.ts": "declare namespace P { interface I {} }\n"}, file: "a.ts", code: "\"use strict\";"),
+  ScriptCase({"a.ts": "import p = P;\nvar q;\n", "b.d.ts": "declare namespace P { interface I {} }\n"}, file: "a.ts", code: "\"use strict\";\nvar q;"),
+  ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.d.ts": "declare namespace P { var x: number }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;"),
+  ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.d.ts": "declare namespace P { const enum E { A } }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;"),
+  ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.d.ts": "declare namespace P { export const x: number }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;"),
+  ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.d.ts": "declare namespace P { export const enum E { A } }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;"),
+  ScriptCase({"a.ts": "declare namespace P { interface I {} }\n", "b.ts": "interface P {}\nimport p = P;\n"}, file: "b.ts", code: "\"use strict\";"),
 ] {
   let project = whole_project(row.files)
   guard let file = project.sources.get(row.file) else { assert false, row.file; continue }
