@@ -494,6 +494,12 @@ for row in [
   ScriptCase({"a.ts": "namespace P {}\nimport p = P;\n", "b.ts": "namespace p {}\n"}, file: "a.ts", code: "\"use strict\";"),
   ScriptCase({"a.ts": "namespace P {}\nvar P = 1;\n", "b.ts": "import s = P;\n"}, file: "b.ts", code: "\"use strict\";\nvar s = P;"),
   ScriptCase({"a.ts": "namespace P { export namespace Q {} }\nimport q = P.Q;\n", "b.ts": "var q = 1;\n", "c.ts": "import s = P.Q;\n"}, file: "c.ts", code: "\"use strict\";\nvar s = P.Q;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "b.ts": "declare namespace p { var x: number; }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "b.ts": "declare module p { var x: number; }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.ts": "declare namespace P { var x: number; }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\n", "b.ts": "declare module P { var x: number; }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "b.ts": "declare namespace p { interface I {} }\n"}, file: "a.ts", code: "\"use strict\";\nvar q;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "b.ts": "declare namespace p { }\n"}, file: "a.ts", code: "\"use strict\";\nvar q;"),
 ] {
   let project = whole_project(row.files)
   guard let file = project.sources.get(row.file) else { assert false, row.file; continue }
