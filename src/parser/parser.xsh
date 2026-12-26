@@ -3933,6 +3933,10 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
         s = fail_token(s, "TS1135", "Argument expression expected.")
         break
       }
+      if s.text in ["=", "?", ":", "]"] {
+        s = fail_token(s, "TS1135", "Argument expression expected.")
+        break
+      }
       spread_last = s.text == "."
       if spread_last { spreads += [s.start] }
       let argument = if spread_last { spread_operand(s, depth, "TS1135", "Argument expression expected.") } else { expression(s, depth:) }
@@ -3990,7 +3994,7 @@ pure skip_merge_marker(state: scanner.Cursor) -> scanner.Cursor {
   scanner.scan(jsx_at(state, at))
 }
 
-pure missing_expression(state: scanner.Cursor, minimum: Int) -> Bool {
+pure missing_expression(state: scanner.Cursor) -> Bool {
   return false when state.source.name.ends_with(".tsx")
   let text = state.source.text
   return true when state.kind == .End
@@ -3998,12 +4002,13 @@ pure missing_expression(state: scanner.Cursor, minimum: Int) -> Bool {
   match state.text {
     ";" => before != 62
     ")" => !(before == 40 and scanner.scan(state).text in ["{", ":"] and !for_head_paren(state))
-    "=" => minimum == precedence(.ShiftRight)
+    "=" => operator_text(state) != "=>"
+    "," => true
     "}" => true
     ">" => before != 61
     "|" => true
     "<" => operator_text(state) in ["<=", "<<", "<<="]
-    else => false
+    else => state.kind == .Punctuation and operator_text(state) != "=>"
   }
 }
 
@@ -5097,7 +5102,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   var value = model.ReadName(s.text)
   var arrow_done = false
   var updated = false
-  if s.text in ["!", "typeof"] {
+  if s.text == "typeof" or (s.text == "!" and operator_text(s) == "!") {
     let bang = s
     let written = scanner.scan(bang)
     let operand = expression(written, minimum: unary_precedence, depth: depth + 1)
@@ -5298,7 +5303,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           if keyword_escape and s.context.escaped_keywords > 0 { s.context.escaped_keywords -= 1 }
           if s.text not in [":", "(", "<", "?", "!"] { s = if identifier(key_token.text) { reserved_use(s, key_token) } else { fail_token(s, "TS1005", "':' expected.") } }
         } else {
-          s = if generator { fail_token(s, "TS1003", "Identifier expected.") } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] { fail_token(s, "TS1136", "Property assignment expected.") } else { name_token(s) }
+          s = if generator { fail_token(s, "TS1003", "Identifier expected.") } else { fail_token(s, "TS1136", "Property assignment expected.") }
         }
         break unless s.diagnostics.is_empty()
         let known = if private_key { ObjectKeyName("=" + key, false) } else { object_key_name(key_token, computed != null) }
@@ -5427,6 +5432,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         }
         spread_last = s.text == "."
         if s.text == ")" or s.text == "}" {
+          s = fail_token(s, "TS1137", "Expression or comma expected.")
+          break
+        }
+        if s.text in ["=", ";", "?", ":"] {
           s = fail_token(s, "TS1137", "Expression or comma expected.")
           break
         }
@@ -5754,7 +5763,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       }
     } else if s.text == "yield" and s.context.yield_context != yield_none and minimum > 0 {
       s = fail_token(s, "TS1109", "Expression expected.")
-    } else if missing_expression(s, minimum) {
+    } else if missing_expression(s) {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else if s.source.name.ends_with(".tsx") and operator_text(s).starts_with("<") {
       s = fail_token(s, "TS1109", "Expression expected.")

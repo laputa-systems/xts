@@ -171,6 +171,7 @@ for row in [
   Rejection(source: "const o = { [a]: };\nexport {};\n", code: "TS1109", column: 18),
   Rejection(source: "const o = { `a`: 1 };\nexport {};\n", code: "TS1136", column: 13),
   Rejection(source: "const o = { `a`() {} };\nexport {};\n", code: "TS1136", column: 13),
+  Rejection(source: "const o = { []: 1 };\nexport {};\n", code: "TS1109", column: 14),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -180,7 +181,6 @@ for row in [
 
 ## Forms this slice cannot decide stay Unsupported: keys that may collide after unescaping or numeric conversion, and a few malformed members that tsc reports as syntax errors.
 for source in [
-  "const o = { []: 1 };\nexport {};\n",
   "const o = { a ? 1 : 2 };\nexport {};\n",
   "const o = { a?!: 1 };\nexport {};\n",
 ] {

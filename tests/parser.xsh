@@ -411,11 +411,13 @@ if let .AmbientInterface(values) = computed_fields.statements[0].kind {
     model.ComputedProperty(["N", "k"], true, .NamedType(["B"], [])),
   ]
 } else { exit 1 }
-for invalid in ["extends {}", "extends A,,B {}", "{ [k: string: number }", "{ [k.]: number }"] {
-  let bad_env = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad " + invalid))
-  if invalid == "extends {}" { assert bad_env.withheld[0].code == "TS1097"; continue }
-  assert bad_env.statements.is_empty() and (bad_env.diagnostics[0].category == .Unsupported or bad_env.diagnostics[0].code == "TS1005" or bad_env.diagnostics[0].code == "TS1003"), invalid
+type AmbientInvalid = {text: Str, code: Str}
+for row in [AmbientInvalid(text: "extends A,,B {}", code: "TS1109"), AmbientInvalid(text: "{ [k: string: number }", code: "TS1005"), AmbientInvalid(text: "{ [k.]: number }", code: "TS1003")] {
+  let bad_env = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad " + row.text))
+  assert bad_env.statements.is_empty() and bad_env.diagnostics[0].code == row.code, row.text
 }
+let bad_env_object = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad extends {}"))
+assert bad_env_object.withheld[0].code == "TS1097"
 let computed_initializer = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad { [k + a]: number }"))
 assert computed_initializer.diagnostics.is_empty() and computed_initializer.withheld[0].code == "TS1169"
 for invalid in ["{ x?: }", "{ [k: string]: number | }", "{ [k]: }"] {
@@ -1318,7 +1320,8 @@ assert import_alias_number.diagnostics[0].code == "TS1003" and import_alias_numb
 assert import_alias_number.diagnostics[0].span == model.Span(start: 16, end: 18)
 let guarded_plain_object_paren = parse("var v = { () { } }\nexport {};\n")
 assert guarded_plain_object_paren.statements.is_empty() and guarded_plain_object_paren.diagnostics.len() == 1
-assert guarded_plain_object_paren.diagnostics[0].category == .Unsupported
+assert guarded_plain_object_paren.diagnostics[0].code == "TS1136" and guarded_plain_object_paren.diagnostics[0].message == "Property assignment expected."
+assert guarded_plain_object_paren.diagnostics[0].span == model.Span(start: 10, end: 11)
 let guarded_import_alias_default = parse("import { foo as default } from './x';\n")
 assert guarded_import_alias_default.statements.is_empty() and guarded_import_alias_default.diagnostics.len() == 1
 assert guarded_import_alias_default.diagnostics[0].code == "TS1003" and guarded_import_alias_default.diagnostics[0].message == "Identifier expected."
@@ -1854,7 +1857,8 @@ assert compound_after_block.diagnostics[0].code == "TS1128" and compound_after_b
 assert compound_after_block.diagnostics[0].span == model.Span(start: 9, end: 10)
 let compound_in_branch = parse("if (1) *= 1;\nexport {};\n")
 assert compound_in_branch.statements.is_empty() and compound_in_branch.diagnostics.len() == 1
-assert compound_in_branch.diagnostics[0].category == .Unsupported
+assert compound_in_branch.diagnostics[0].code == "TS1109" and compound_in_branch.diagnostics[0].message == "Expression expected."
+assert compound_in_branch.diagnostics[0].span == model.Span(start: 7, end: 8)
 let plus_after_block = parse("{ a: 0 } + value;\nexport {};\n")
 assert plus_after_block.diagnostics.is_empty() and !plus_after_block.statements.is_empty()
 let line_continuation = parse("var y = \"line 1\\\r\nline 2\";\nexport {};\n")
@@ -2294,7 +2298,9 @@ assert parameter_paren.diagnostics[0].code == "TS1138" and parameter_paren.diagn
 let parameter_question = parse("function f(?) {}\n")
 assert parameter_question.diagnostics[0].code == "TS1003" and parameter_question.diagnostics[0].span == model.Span(start: 11, end: 12)
 let arrow_trailing_comma = parse("let g = (,) => 1;\n")
-assert arrow_trailing_comma.diagnostics[0].category == .Unsupported
+assert arrow_trailing_comma.statements.is_empty() and arrow_trailing_comma.diagnostics.len() == 1
+assert arrow_trailing_comma.diagnostics[0].code == "TS1109" and arrow_trailing_comma.diagnostics[0].message == "Expression expected."
+assert arrow_trailing_comma.diagnostics[0].span == model.Span(start: 9, end: 10)
 let instantiation_trailing_dot = parse("f<number,string>.\n")
 assert instantiation_trailing_dot.statements.is_empty() and instantiation_trailing_dot.diagnostics.len() == 1
 assert instantiation_trailing_dot.diagnostics[0].code == "TS1477" and instantiation_trailing_dot.diagnostics[0].message == "An instantiation expression cannot be followed by a property access."
@@ -2914,3 +2920,17 @@ let namespace_export_as_class = parse("declare namespace M {\n    export as clas
 assert namespace_export_as_class.diagnostics[0].category == .Unsupported
 let namespace_export_static_junk = parse("namespace M {\n    export static foo;\n}\n")
 assert namespace_export_static_junk.diagnostics.len() == 1 and namespace_export_static_junk.diagnostics[0].code == "TS1128" and namespace_export_static_junk.diagnostics[0].span == model.Span(start: 25, end: 31)
+let missing_expression_equals = parse("const y = = 2;\nexport {};\n")
+assert missing_expression_equals.statements.is_empty() and missing_expression_equals.diagnostics.len() == 1
+assert missing_expression_equals.diagnostics[0].code == "TS1109" and missing_expression_equals.diagnostics[0].message == "Expression expected."
+assert missing_expression_equals.diagnostics[0].span == model.Span(start: 10, end: 11)
+let object_member_colon = parse("const o = { :a 1 };\nexport {};\n")
+assert object_member_colon.statements.is_empty() and object_member_colon.diagnostics.len() == 1
+assert object_member_colon.diagnostics[0].code == "TS1136" and object_member_colon.diagnostics[0].message == "Property assignment expected."
+assert object_member_colon.diagnostics[0].span == model.Span(start: 12, end: 13)
+let argument_equals_start = parse("f(= 1);\nexport {};\n")
+assert argument_equals_start.statements.is_empty() and argument_equals_start.diagnostics.len() == 1
+assert argument_equals_start.diagnostics[0].code == "TS1135" and argument_equals_start.diagnostics[0].span == model.Span(start: 2, end: 3)
+let array_equals_start = parse("const x = [= 1];\nexport {};\n")
+assert array_equals_start.statements.is_empty() and array_equals_start.diagnostics.len() == 1
+assert array_equals_start.diagnostics[0].code == "TS1137" and array_equals_start.diagnostics[0].span == model.Span(start: 11, end: 12)

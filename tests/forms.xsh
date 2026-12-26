@@ -515,6 +515,18 @@ for row in [
   Rejection(source: "namespace N { export {};\n", code: "TS1005", start: 25),
   Rejection(source: "namespace N {\nexport {};\n", code: "TS1005", start: 25),
   Rejection(source: "export namespace Util { export const v\nexport {};\n", code: "TS1005", start: 50),
+  Rejection(source: "const y = = 2;\nexport {};\n", code: "TS1109", start: 10),
+  Rejection(source: "export const answer = = is;\n", code: "TS1109", start: 22),
+  Rejection(source: "if (= 1) {}\nexport {};\n", code: "TS1109", start: 4),
+  Rejection(source: "const x = * 1;\nexport {};\n", code: "TS1109", start: 10),
+  Rejection(source: "const x = !== 1;\nexport {};\n", code: "TS1109", start: 10),
+  Rejection(source: "const o = { a: , b: 1 };\nexport {};\n", code: "TS1109", start: 15),
+  Rejection(source: "const o = { :a 1 };\nexport {};\n", code: "TS1136", start: 12),
+  Rejection(source: "const o = { a: 1, : 4 };\nexport {};\n", code: "TS1136", start: 18),
+  Rejection(source: "const o = { () { } };\nexport {};\n", code: "TS1136", start: 12),
+  Rejection(source: "f(= 1);\nexport {};\n", code: "TS1135", start: 2),
+  Rejection(source: "const x = [= 1];\nexport {};\n", code: "TS1137", start: 11),
+  Rejection(source: "const [[m], [n]] = [[1][ ,2]];\nexport {};\n", code: "TS1109", start: 25),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
