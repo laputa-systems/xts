@@ -1398,14 +1398,15 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let text_module = has_module_syntax(file)
   var elided: List[Str] = [name for name in entity_types]
   var settled = false
+  var uses = Uses(names: set.empty(), decided: false, complete: false)
   while !settled {
     settled = true
     let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports) and !(stmt.kind is .ModuleStatement(_, .EntityImport(_, _)) and stmt.name in elided)]
-    let trial = function_references(live, linked, jsx)?
+    uses = function_references(live, linked, jsx)?
     for stmt in file.statements {
       if let .ModuleStatement(exported, .EntityImport(own, path)) = stmt.kind {
         continue when own in elided or (imports.get("kept alias " + own) ?? false)
-        let used = !trial.complete or own in trial.names
+        let used = !uses.complete or own in uses.names
         let aimed = entity_proven(path, bindings, scope) ?? true
         if !aimed or !(used or exported or !text_module) {
           elided += [own]
@@ -1414,8 +1415,6 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       }
     }
   }
-  let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports) and !(stmt.kind is .ModuleStatement(_, .EntityImport(_, _)) and stmt.name in elided)]
-  var uses = function_references(live, linked, jsx)?
   if imports.get("elided export equals") ?? false {
     for stmt in file.statements {
       if stmt.kind == .ExportEquals and stmt.name != "" { uses.names = uses.names.remove(stmt.name.split(".")[0]) }
@@ -1443,10 +1442,11 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   }
   for name in kept { uses.names = uses.names.add(name) }
   for name in enum_reads(source.statements) { uses.names = uses.names.add(name) when name in imported and name not in bindings.erased }
-  if let Ok(written) = function_references(source.statements, linked, jsx) {
-    for name in written.names {
-      if name in imported and name not in uses.names and (imports.get("inline alias " + name) ?? false) {
-        uses.names = uses.names.add(name)
+  let inline_names = [name for name in imported if name not in uses.names and (imports.get("inline alias " + name) ?? false)]
+  if !inline_names.is_empty() {
+    if let Ok(written) = function_references(source.statements, linked, jsx) {
+      for name in written.names {
+        if name in inline_names { uses.names = uses.names.add(name) }
       }
     }
   }
