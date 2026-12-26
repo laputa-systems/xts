@@ -455,7 +455,6 @@ for source in [
   "export { a as \"default\" };\nexport {};\n",
   "export { \"a\" as z } from \"q\";\nexport {};\n",
   "type T6 = -a;\nexport {};\n",
-  "import type * as a from './a.ts';\nimport A = a.A;\n",
 ] {
   let parsed = parse(source)
   if parsed.diagnostics.is_empty() {
@@ -842,6 +841,7 @@ for row in [
   Refusal(source: "type A = Array<string,>;\nexport {};", code: "TS1009", start: 21),
   Refusal(source: "type A = { get(): 1; set(): 1; get: 1 };\nexport {};", code: "TS2300", start: 11),
   Refusal(source: "type A = infer U;\nexport {};", code: "TS1338", start: 9),
+  Refusal(source: "import type * as a from './a.ts';\nimport A = a.A;\n", code: "TS1380", start: 45),
   Refusal(source: "module A { }\nexport {};", code: "TS1540", start: 7),
   Refusal(source: "module A { export const x = 1; }\nexport {};", code: "TS1540", start: 7),
   Refusal(source: "declare module A { }\nexport {};", code: "TS1540", start: 15),
@@ -1363,6 +1363,28 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## An import alias that uses import type reports TS1392, and one whose root is a type-only import binding reports TS1380.
+type ImportAliasCheck = {source: Str, code: Str, start: Int}
+for row in [
+  ImportAliasCheck(source: "import type * as a from './a';\nimport A = a.A;\nexport {};\n", code: "TS1380", start: 42),
+  ImportAliasCheck(source: "import type { X } from './a';\nimport Y = X;\nexport {};\n", code: "TS1380", start: 41),
+  ImportAliasCheck(source: "import type A from './a';\nimport B = A;\nexport {};\n", code: "TS1380", start: 37),
+  ImportAliasCheck(source: "namespace ns { export class Foo {} }\nimport type Foo = ns.Foo;\n", code: "TS1392", start: 37),
+  ImportAliasCheck(source: "import * as ns from './a';\nimport type A = ns.A;\n", code: "TS1392", start: 27),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
+}
+for source in ["import * as ns from './a';\nimport A = ns.A;\nexport {};\n", "namespace N { export type T = 1; }\nimport t = N.T;\nexport {};\n"] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+let typed_alias = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "namespace ns { export class Foo {} }\nimport type Foo = ns.Foo;\n"), checking: true)
+if let Ok(output) = printer.emit(typed_alias, false) {
+  assert output.code == "var ns;\n(function (ns) { class Foo { } ns.Foo = Foo; })(ns || (ns = {}));\nexport {};", output.code
+} else { assert false, "typed alias emit" }
+
+>>>>>>> 5df3a48 (fix(parser): report type-only import aliases and alias references)
 ## An async modifier on a class or enum and a static modifier on a namespace member are reported by the checker and kept in the printed declaration.
 for row in [
   ModifierForm(source: "async class C { }\nexport {};\n", printed: "async class C { }\nexport {};", error: "TS1042"),

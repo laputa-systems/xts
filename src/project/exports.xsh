@@ -321,6 +321,10 @@ pure imported_entity(project: Project, file: model.Parsed, path: List[Str], dept
   for stmt in file.statements {
     if stmt.kind is .TypeOnly(.NamedImport) and stmt.name == path[0] {
       return Resolution(.Runtime, true) when require_alias(file, path[0])
+      if stmt.specifier != "" {
+        let target = resolved(project, file.source.name, stmt.specifier)
+        return unresolved() when target == ""
+      }
       return Resolution(.Forbidden, false)
     }
     let namespace = stmt.kind == .NamespaceImport or (stmt.kind is .TypeOnly(.NamedImport) and stmt.value == "*")
@@ -2166,4 +2170,26 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
     if stmt.kind == .LocalExport and require_alias(file, stmt.value) { values["kept specifier " + stmt.value] = true }
   }
   lowering.Bindings(values:, erased:, scope:, outside:)
+}
+
+## An import alias that references a declaration imported using 'import type'.
+export type ImportEqualsDiagnostic = {unit: Str, code: Str, start: Int, message: Str}
+
+## Import aliases whose target resolves to a type-only import binding.
+export pure import_equals_diagnostics(project: Project) -> List[ImportEqualsDiagnostic] {
+  collect {
+    for unit in project.sources.keys() |> sort {
+      let file = project.sources[unit]
+      continue unless file.diagnostics.is_empty()
+      for stmt in file.statements {
+        if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
+          if let span = stmt.name_span {
+            if resolve_entity(project, file, path, path.len() == 1, 0).target == .Forbidden {
+              yield ImportEqualsDiagnostic(unit:, code: "TS1380", start: span.start, message: "An import alias cannot reference a declaration that was imported using 'import type'.")
+            }
+          }
+        }
+      }
+    }
+  }
 }

@@ -7218,6 +7218,13 @@ pure variable_kind(keyword: Str) -> model.VariableKind {
   if keyword == "const" { .Const } else if keyword == "let" { .Let } else { .Var }
 }
 
+pure import_type_alias(statements: List[model.Statement], path: List[Str]) -> Bool {
+  for stmt in statements {
+    return true when stmt.name == path[0] and stmt.kind is .TypeOnly(.NamedImport)
+  }
+  false
+}
+
 pure import_equals_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text == "import"
   let name = scanner.scan(state)
@@ -7247,6 +7254,11 @@ pure entity_import(state: scanner.Cursor, exported: Bool, in_namespace = false) 
     let closed = declaration_end(expect(scanner.scan(module), ")"))
     return Block(postpone(closed, module.start, module.end, "TS1147", "Import declarations in a namespace cannot reference a module."), [.Erased([], .Named)])
   }
+  entity_path(s, name)
+}
+
+pure entity_path(state: scanner.Cursor, name: Str) -> Block {
+  var s = state
   var path = [s.text]
   s = name_token(s)
   while s.text == "." and s.diagnostics.is_empty() {
@@ -7907,6 +7919,7 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
     return ModuleParsed(cursor: s, statements: [item])
   }
   if import_equals_ahead(s) {
+    let keyword = s
     let marked = scanner.scan(s)
     let erased = marked.text == "type" and scanner.scan(marked).text != "="
     let binding = if erased { scanner.scan(marked) } else { marked }
@@ -7922,11 +7935,23 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
       let item = model.Statement(kind: .TypeOnly(if exporting { model.NamedExport } else { model.NamedImport }), span: model.Span(start:, end: s.previous_end), name: binding.text, annotation: "", value: "", specifier: module.text.byte_slice(1, module.text.byte_len() - 2))
       return ModuleParsed(cursor: s, statements: [item])
     }
+    var root = model.Span(start: target.start, end: target.end)
+    if erased {
+      var bs = name_token(binding)
+      if !exporting { bs = bind_name(bs, binding) }
+      bs = expect(bs, "=")
+      if bs.kind not in [scanner.Word, scanner.End] { return ModuleParsed(cursor: fail_token(bs, "TS1003", "Identifier expected."), statements: []) }
+      let alias = entity_path(bs, binding.text)
+      s = alias.cursor
+      return ModuleParsed(cursor: s, statements: []) unless s.diagnostics.is_empty()
+      s = postpone(s, keyword.start, keyword.end, "TS1392", "An import alias cannot use 'import type'")
+      let item = model.Statement(kind: .TypeOnly(.NamedImport), span: model.Span(start:, end: s.previous_end), name: binding.text, annotation: "", value: "", specifier: "", name_span: root)
+      return ModuleParsed(cursor: s, statements: [item])
+    }
     let alias = entity_import(s, exporting)
     s = alias.cursor
-    if erased { s = reject(marked, false) }
     return ModuleParsed(cursor: s, statements: []) unless s.diagnostics.is_empty()
-    let item = model.Statement(kind: .ModuleStatement(exporting, alias.statements[0]), span: model.Span(start:, end: s.previous_end), name: binding.text, annotation: "", value: "", specifier: "")
+    let item = model.Statement(kind: .ModuleStatement(exporting, alias.statements[0]), span: model.Span(start:, end: s.previous_end), name: binding.text, annotation: "", value: "", specifier: "", name_span: root)
     return ModuleParsed(cursor: s, statements: [item])
   }
   if s.kind == .Word and s.text == "declare" and !upcoming.newline and upcoming.text == "type" and scanner.scan(upcoming).kind == .Word and scanner.scan(upcoming).newline {
@@ -8224,6 +8249,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         s = general.cursor
         break unless s.diagnostics.is_empty()
         for item in general.statements {
+          if let .ModuleStatement(_, .EntityImport(_, path)) = item.kind {
+            if import_type_alias(statements, path) {
+              if let span = item.name_span { s = postpone(s, span.start, span.end, "TS1380", "An import alias cannot reference a declaration that was imported using 'import type'.") }
+            }
+          }
           statements += [prefixed(pending, item)]
           s = remember_values(s, item)
         }
