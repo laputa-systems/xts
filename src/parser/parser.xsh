@@ -5436,7 +5436,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = fail_token(keyword, "TS1109", "Expression expected.")
     }
   } else if operator_text(s) == "<" and !callee {
-    if s.source.name.ends_with(".tsx") {
+    if minimum == decorator_precedence and !s.source.name.ends_with(".tsx") {
+      s = fail_span(s, s.start, s.end, "TS1109", "Expression expected.")
+      value = .ReadName("")
+    } else if s.source.name.ends_with(".tsx") {
       let following = scanner.scan(s)
       if following.diagnostics.is_empty() and following.kind == .Punctuation and following.text in [".", "/", ":"] {
         s = fail_span(s, s.start, s.end, "TS1109", "Expression expected.")

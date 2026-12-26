@@ -1396,6 +1396,12 @@ for row in [
   Refusal(source: "var v = (x: any)!\n", code: "TS1005", start: 16),
   Refusal(source: "(a:number => { }\n", code: "TS1005", start: 10),
   Refusal(source: "function f(a=> 1) {}\n", code: "TS1005", start: 12),
+  Refusal(source: "@<T> class C {}\n", code: "TS1109", start: 1),
+  Refusal(source: "@<T>x class C {}\n", code: "TS1109", start: 1),
+  Refusal(source: "@<[x] class C {}\n", code: "TS1109", start: 1),
+  Refusal(source: "@<[[import(obju2c77,\n", code: "TS1109", start: 1),
+  Refusal(source: "class C { @<T> m() {} }\n", code: "TS1109", start: 11),
+  Refusal(source: "@dec<T>.x() class C {}\n", code: "TS1477", start: 4),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

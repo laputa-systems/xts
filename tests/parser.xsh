@@ -2244,6 +2244,35 @@ let function_arrow_param = parse("function f(a=> 1) {}\n")
 assert function_arrow_param.diagnostics[0].code == "TS1005" and function_arrow_param.diagnostics[0].span == model.Span(start: 12, end: 13)
 let spaced_arrow_initializer = parse("var f = (a= > 1);\n")
 assert spaced_arrow_initializer.diagnostics[0].code == "TS1109" and spaced_arrow_initializer.diagnostics[0].span == model.Span(start: 12, end: 13)
+
+## A type assertion cannot start a decorator expression.
+let decorator_assertion = parse("@<T> class C {}\n")
+assert decorator_assertion.statements.is_empty() and decorator_assertion.diagnostics.len() == 1
+assert decorator_assertion.diagnostics[0].code == "TS1109" and decorator_assertion.diagnostics[0].message == "Expression expected."
+assert decorator_assertion.diagnostics[0].span == model.Span(start: 1, end: 2)
+let decorator_angle_operand = parse("@<T>x class C {}\n")
+assert decorator_angle_operand.diagnostics[0].code == "TS1109" and decorator_angle_operand.diagnostics[0].span == model.Span(start: 1, end: 2)
+let decorator_angle_bracket = parse("@<[x] class C {}\n")
+assert decorator_angle_bracket.diagnostics[0].code == "TS1109" and decorator_angle_bracket.diagnostics[0].span == model.Span(start: 1, end: 2)
+let decorator_angle_unmatched = parse("@<[[import(obju2c77,\n")
+assert decorator_angle_unmatched.diagnostics[0].code == "TS1109" and decorator_angle_unmatched.diagnostics[0].span == model.Span(start: 1, end: 2)
+let decorator_angle_member = parse("class C { @<T> m() {} }\n")
+assert decorator_angle_member.diagnostics[0].code == "TS1109" and decorator_angle_member.diagnostics[0].span == model.Span(start: 11, end: 12)
+let decorator_angle_export = parse("@<T> export class C {}\n")
+assert decorator_angle_export.diagnostics[0].code == "TS1109" and decorator_angle_export.diagnostics[0].span == model.Span(start: 1, end: 2)
+let decorator_instantiation = parse("@dec<T>.x() class C {}\n")
+assert decorator_instantiation.diagnostics[0].code == "TS1477" and decorator_instantiation.diagnostics[0].span == model.Span(start: 4, end: 7)
+for text in [
+  "@dec class C {}\n",
+  "@dec() class C {}\n",
+  "@dec<T>() class C {}\n",
+  "@foo(<T>x) class C {}\n",
+  "@(<T>x) class C {}\n",
+  "@(dec) class C {}\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
 let typed_paren_second = parse("var v = (x: any) => x;\nvar w = (y: any).z;\n")
 assert typed_paren_second.diagnostics[0].code == "TS1005" and typed_paren_second.diagnostics[0].span == model.Span(start: 39, end: 40)
 for text in [
