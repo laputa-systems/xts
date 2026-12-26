@@ -5485,6 +5485,10 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
         s = postpone(s, comma.start, comma.end, "TS1009", "Trailing comma not allowed.")
         break
       }
+      if s.newline and s.kind == .Word and s.text in reserved_words and s.text != "in" {
+        s = postpone(s, comma.start, comma.end, "TS1009", "Trailing comma not allowed.")
+        break
+      }
     }
   }
   for declarator in declarators {

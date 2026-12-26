@@ -1771,6 +1771,7 @@ for row in [
 ## A decorator on an abstract accessor or an import alias reports TS1206 at the decorator and the member is erased.
 for row in [
   ModifierForm(source: "declare let dec: any;\nabstract class C {\n  @dec(11) abstract get method1(): number;\n}\n", printed: "\"use strict\";\nclass C { }", error: "TS1206"),
+  ModifierForm(source: "var a,\nreturn;\n", printed: "\"use strict\";\nvar a;\nreturn;", error: "TS1009"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
