@@ -1054,7 +1054,7 @@ pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   var optional_seen = false
   var rest_seen = false
   let elements = collect {
-    while s.diagnostics.is_empty() and s.text != "]" {
+    while s.diagnostics.is_empty() and s.text != "]" and s.kind != .End {
       let start = s.start
       var marker = model.FixedElement
       if s.text == "." {
@@ -1109,6 +1109,7 @@ pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
       s = expect(s, ",")
     }
   }
+  if s.diagnostics.is_empty() and s.kind == .End { s = fail_token(s, "TS1005", "']' expected.") }
   ParsedType(expect(s, "]"), .TupleType(elements))
 }
 
@@ -1522,7 +1523,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
       let open = s
       s = expect(s, "<")
       if s.text == ">" { s = postpone(s, open.start, s.end, "TS1099", "Type argument list cannot be empty.") }
-      while s.diagnostics.is_empty() and s.text != ">" {
+      while s.diagnostics.is_empty() and s.text != ">" and s.kind != .End {
         let nested = signature_type(s, depth + 1)
         yield nested.target
         s = nested.cursor
@@ -1531,6 +1532,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
         s = expect(s, ",")
         if s.text == ">" { s = fail_token(comma, "TS1009", "Trailing comma not allowed.") }
       }
+      if s.diagnostics.is_empty() and s.kind == .End { s = fail_token(s, "TS1005", "'>' expected.") }
       s = expect(s, ">")
     }
   }

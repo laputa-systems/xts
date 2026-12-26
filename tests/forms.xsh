@@ -1279,6 +1279,10 @@ for row in [
   Refusal(source: "class C {\n   *\n}", code: "TS1003", start: 15),
   Refusal(source: "a.public /*", code: "TS1010", start: 11),
   Refusal(source: "a = 1; /* open\nstill", code: "TS1010", start: 20),
+  Refusal(source: "var v: [", code: "TS1005", start: 8),
+  Refusal(source: "var v: [number", code: "TS1005", start: 14),
+  Refusal(source: "type T = IPromise<", code: "TS1005", start: 18),
+  Refusal(source: "var v: Array<number,", code: "TS1005", start: 20),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
