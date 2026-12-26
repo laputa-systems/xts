@@ -3525,7 +3525,7 @@ pure type_arguments_expression(state: scanner.Cursor, depth: Int) -> TypeArgumen
   let close = s
   s = expect(s, ">")
   if s.diagnostics.is_empty() and operator_text(close) == ">" and follows_type_arguments(s) {
-    if empty { s = fail_span(s, state.start, close.end, "TS1099", "Type argument list cannot be empty.") }
+    if empty { s = postpone(s, state.start, close.end, "TS1099", "Type argument list cannot be empty.") }
     if trailing >= 0 { s = fail_span(s, trailing, trailing + 1, "TS1009", "Trailing comma not allowed.") }
     return TypeArguments(cursor: s, status: type_arguments_found, open: state.start, close: close.end)
   }

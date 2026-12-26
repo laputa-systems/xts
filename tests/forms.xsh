@@ -2161,6 +2161,16 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An empty type argument list on a call or construction reports TS1099 and prints the call without type arguments.
+for row in [
+  ModifierForm(source: "function foo<T>() { }\nfoo<>();\nexport {};\n", printed: "function foo() { }\nfoo();\nexport {};", error: "TS1099"),
+  ModifierForm(source: "class foo<T> { }\nnew foo<>();\nexport {};\n", printed: "class foo { }\nnew foo();\nexport {};", error: "TS1099"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## A malformed heritage clause reports its diagnostic and still prints the parsed extends bases, with `extends` alone when no base was read.
 for row in [
   ModifierForm(source: "class C extends { }\nexport {};\n", printed: "class C extends  { }\nexport {};", error: "TS1097"),
