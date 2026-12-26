@@ -4161,7 +4161,7 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
       let stop = if (text.byte_at(token.end) ?? -1) == 47 { token.end + 1 } else { token.end }
       return JsxName(start: token.start, cursor: jsx_add(state, token.start, stop, "TS1003", "Identifier expected."), at: token.start, name: "", namespaced: false, ok: true)
     }
-    if token.kind == .Punctuation and token.text in ["#", "}"] {
+    if token.kind == .Punctuation and token.text in ["#", "}", ">"] {
       return JsxName(start: token.start, cursor: jsx_add(state, token.start, token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
     }
     if token.kind in [scanner.Integer, scanner.Numeric] {

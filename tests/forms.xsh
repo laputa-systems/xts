@@ -2363,6 +2363,14 @@ assert unclosed_container.diagnostics[0].code == "TS17008" and unclosed_containe
 assert unclosed_container.diagnostics[1].code == "TS1005" and unclosed_container.diagnostics[1].span.start == 16
 assert unclosed_container.diagnostics[2].code == "TS1381" and unclosed_container.diagnostics[2].span.start == 20
 
+## A closing tag or fragment ended by `>` in name position reports TS1003 at that `>`, as tsc does for `</>` with extra text or text after a fragment.
+let closing_fragment_text = parse_tsx("const x = <Card title=\"c\"><span>child</>span</Card>;\nexport {};\n")
+assert closing_fragment_text.statements.is_empty() and closing_fragment_text.diagnostics.len() == 1
+assert closing_fragment_text.diagnostics[0].code == "TS1003" and closing_fragment_text.diagnostics[0].span == model.Span(start: 39, end: 40)
+let closing_empty_name = parse_tsx("const x = <div></>;\nexport {};\n")
+assert closing_empty_name.statements.is_empty() and closing_empty_name.diagnostics.len() == 1
+assert closing_empty_name.diagnostics[0].code == "TS1003" and closing_empty_name.diagnostics[0].span == model.Span(start: 17, end: 18)
+
 ## A `<` where a JSX element or attribute name belongs reports TS1003 at that token and recovers as a self-closing missing name, as tsc recovers.
 let unclosed_angle = parse_tsx("var donkey = <div>\n    <\n</div>;\n")
 assert unclosed_angle.statements.is_empty() and unclosed_angle.diagnostics.len() == 1
