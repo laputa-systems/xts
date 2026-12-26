@@ -70,6 +70,12 @@ pure fold_double(operator: model.BinaryOperator, left: Float, right: Float) -> m
   return float_value(left - right) when operator == .Subtract
   return float_value(left * right) when operator == .Multiply
   return float_value(left / right) when operator == .Divide
+  if operator == .Exponent {
+    let infinity = 1.0 / 0.0
+    let absleft = if left < 0.0 { -left } else { left }
+    return float_value(0.0 / 0.0) when right != right or (absleft == 1.0 and (right == infinity or right == -infinity))
+    return float_value(left.pow(right))
+  }
   beyond
 }
 
