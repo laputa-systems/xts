@@ -91,6 +91,7 @@ for row in [
   Printed(source: "import data from \"./a.json\" with { type: \"json\" }\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\" };\nexport const x = data;"),
   Printed(source: "import data, { a } from \"./a.json\" with { type: \"json\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\" };\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\" with { type: \"json\" };\nexport {};\n", code: "export {};"),
+  Printed(source: "import { x } from \"./a.js\";\ndeclare let x: number;\nexport {};\n", code: "export {};"),
   Printed(source: "import { type a } from \"./a.js\" with { type: \"json\" };\nexport {};\n", code: "export {};"),
   Printed(source: "import type T from \"./a.js\" with { \"resolution-mode\": \"import\" };\nexport {};\n", code: "export {};"),
   Printed(source: "import * as e from \"./a.mts\";\nexport const x = e;\n", code: "import * as e from \"./a.mts\";\nexport const x = e;"),
@@ -148,7 +149,7 @@ for row in [
   assert emitted(row.source) == "emit error", row.source
 }
 
-## Forms this slice cannot decide stay Unsupported: `assert` clauses, attribute values that are not plain strings, attribute lists that span lines or hold a comment (tsc keeps their layout and comments), and every redeclaration of an erased name.
+## Forms this slice cannot decide stay Unsupported: `assert` clauses, attribute values that are not plain strings, attribute lists that span lines or hold a comment (tsc keeps their layout and comments), and a redeclaration of an erased name that mixes exported and local variables.
 for source in [
   "import d from \"./a.json\" with {\n  type: \"json\",\n};\nexport const x = d;\n",
   "import d from \"./a.json\" with { type: \"json\",\nb: \"c\" };\nexport const x = d;\n",
@@ -161,7 +162,6 @@ for source in [
   "export default declare const x: number;\n",
   "export declare var x: number;\nvar x = 1;\nexport {};\n",
   "declare var x: number;\nexport var x = 1;\n",
-  "import { x } from \"./a.js\";\ndeclare let x: number;\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source

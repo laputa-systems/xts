@@ -82,6 +82,8 @@ for row in [
   Row(source: "export {};\nexport const a = 1;", code: "export const a = 1;"),
   Row(source: "import './a';\nexport {};\nconst x = [1];", code: "import './a';\nconst x = [1];"),
   Row(source: "import type { I } from './x';\nconst I = [1];\nexport {};", code: "const I = [1];\nexport {};"),
+  Row(source: "import d from './x';\nlet d = [1];\nexport {};", code: "let d = [1];\nexport {};"),
+  Row(source: "import * as d from './x';\nvar d = [1];\nexport {};", code: "var d = [1];\nexport {};"),
   Row(source: "const f = (x: number) => { return x; };\nexport { f };", code: "const f = (x) => { return x; };\nexport { f };"),
 ] {
   assert emitted(row.source) == row.code, row.source
@@ -171,8 +173,6 @@ for source in [
   "import * as n from './x';\nimport * as n from './y';\nexport {};",
   "import d from './x';\nimport { a as d } from './y';\nexport {};",
   "import type { a } from './x';\nimport a from './y';\nexport {};",
-  "import d from './x';\nlet d = [1];\nexport {};",
-  "import * as d from './x';\nvar d = [1];\nexport {};",
   "import arguments from './x';\nexport {};",
   "import * as arguments from './x';\nexport {};",
   "import eval from './x';\nexport {};",

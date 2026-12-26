@@ -2514,21 +2514,34 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
-## An exported declaration that collides with an import binding keeps the import only when the name is read as a value, as tsc emits it.
+## A value declaration that collides with an import binding is accepted in either order, and the import is kept only when an exported declaration reads the name through it, as tsc emits it.
 type Collision = {source: Str, code: Str}
 for row in [
   Collision(source: "import Obj from \"./assignment\";\n\nexport const Obj = void Obj;\n", code: "import Obj from \"./assignment.js\";\nexport const Obj = void Obj;"),
   Collision(source: "import { x } from \"./m\";\n\nexport const x = 1;\nvoid x;\n", code: "import { x } from \"./m.js\";\nexport const x = 1;\nvoid x;"),
+  Collision(source: "import { x } from \"./m\";\n\nexport let x = void x;\n", code: "import { x } from \"./m.js\";\nexport let x = void x;"),
   Collision(source: "import Obj from \"./assignment\";\n\nexport const Obj = 1;\n", code: "export const Obj = 1;"),
   Collision(source: "import Obj from \"./assignment\";\n\nexport { Obj };\nconst Obj = 1;\n", code: "export { Obj };\nconst Obj = 1;"),
   Collision(source: "export const Obj = 1;\nimport Obj from \"./assignment\";\nvoid Obj;\n", code: "export const Obj = 1;\nimport Obj from \"./assignment.js\";\nvoid Obj;"),
+  Collision(source: "import { x } from \"./m\";\nconst x = 2;\n", code: "const x = 2;\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nlet x = 2;\n", code: "let x = 2;\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nvar x = 2;\n", code: "var x = 2;\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nconst x = void x;\n", code: "const x = void x;\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nlet x = void x;\n", code: "let x = void x;\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nfunction x() {}\n", code: "function x() { }\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nclass x {}\n", code: "class x { }\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nconst x = 2;\nvoid x;\n", code: "const x = 2;\nvoid x;\nexport {};"),
+  Collision(source: "const x = 2;\nimport { x } from \"./m\";\nvoid x;\n", code: "const x = 2;\nvoid x;\nexport {};"),
+  Collision(source: "const x = 2;\nconst y = x;\nimport { x } from \"./m\";\n", code: "const x = 2;\nconst y = x;\nexport {};"),
+  Collision(source: "import { x } from \"./m\";\nexport enum x { A }\n", code: "export var x;\n(function (x) { x[x[\"A\"] = 0] = \"A\"; })(x || (x = {}));"),
+  Collision(source: "import { x } from \"./m\";\nimport { x as y } from \"./n\";\nvoid y;\n", code: "import { x as y } from \"./n.js\";\nvoid y;"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source))
   assert parsed.diagnostics.is_empty(), row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
-let local_collision = parse("import Obj from \"./assignment\";\nconst Obj = void Obj;\n")
-assert local_collision.statements.is_empty() and local_collision.diagnostics.len() == 1 and local_collision.diagnostics[0].category == .Unsupported
+let duplicate_import = parse("import d from \"./m\";\nimport d from \"./m\";\nvoid d;\n")
+assert duplicate_import.statements.is_empty() and duplicate_import.diagnostics.len() == 1 and duplicate_import.diagnostics[0].category == .Unsupported
 
 ## `type` before a module specifier names the default binding rather than the type-only modifier.
 for row in [

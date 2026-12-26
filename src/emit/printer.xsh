@@ -1374,7 +1374,13 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     for stmt in file.statements {
       if let .ModuleStatement(exported, _) = stmt.kind {
         yield stmt.name when exported and stmt.name != ""
-      } else if stmt.kind is .Constant(_) or stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportMemberCall(_, _) or stmt.kind is .ExportConstruction(_, _) or stmt.kind is .ExportLet(_) or stmt.kind is .ArrowLet(_) or stmt.kind is .ClassDeclared(_) or stmt.kind is .Implementation(_) or stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) or stmt.kind is .ExportSetter(_) or stmt.kind is .DefaultFunction(_) or stmt.kind == .Identity {
+      } else if stmt.kind is .Constant(_) {
+        yield stmt.name when stmt.exported and stmt.name != ""
+      } else if let .ArrowLet(arrow) = stmt.kind {
+        yield stmt.name when arrow.exported and stmt.name != ""
+      } else if let .ClassDeclared(declaration) = stmt.kind {
+        yield stmt.name when declaration.exported and stmt.name != ""
+      } else if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportMemberCall(_, _) or stmt.kind is .ExportConstruction(_, _) or stmt.kind is .ExportLet(_) or stmt.kind is .Implementation(_) or stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) or stmt.kind is .ExportSetter(_) or stmt.kind is .DefaultFunction(_) or stmt.kind == .Identity {
         yield stmt.name when stmt.name != ""
       }
     }
@@ -1411,13 +1417,13 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   }
   var kept = []
   if !collided.is_empty() {
-    let candidates = [stmt for stmt in file.statements if stmt.kind != .LocalExport and stmt.kind != .Reexport]
+    let candidates = [stmt for stmt in source.statements if stmt.kind != .LocalExport and stmt.kind != .Reexport]
     if let Ok(references) = function_references(candidates, linked, jsx) {
       for name in collided {
         if name in references.names { kept += [name] }
       }
     }
-    for stmt in file.statements {
+    for stmt in source.statements {
       if let .ModuleStatement(exported, .Declaration(_, declarators)) = stmt.kind {
         if exported and stmt.name in collided and stmt.name not in kept {
           for declarator in declarators {
