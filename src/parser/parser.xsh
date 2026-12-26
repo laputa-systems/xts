@@ -7849,7 +7849,7 @@ pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
     }
     return Block(declaration_end(s), [.Erased([], .Named)]) when s.text != "{"
     let body = ambient_members(s, depth, .Quoted)
-    return Block(body.cursor, [.Erased([], .Named)])
+    return Block(body.cursor, [.AmbientModule(name.byte_slice(1, name.byte_len() - 2), body.statements)])
   }
   if state.text == "module" { s = postpone(s, s.start, s.end, "TS1540", "A 'namespace' declaration should not be declared using the 'module' keyword. Please use the 'namespace' keyword instead.") }
   s = name_token(s)
@@ -7876,6 +7876,19 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
     if exported and head.kind == .Word and head.text == "export" and !head.newline {
       s = postpone(s, head.start, head.end, "TS1030", "'export' modifier already seen.")
       head = scanner.scan(scanner.scan(s))
+    }
+    if exported and head.text == "=" {
+      let value = expression(expect(head, "="), depth: depth + 1)
+      s = declaration_end(value.cursor)
+      if space == .Global {
+        s = postpone(s, start.start, s.previous_end, "TS2666", "Exports and export assignments are not permitted in module augmentations.")
+      } else if space == .Inner {
+        s = postpone(s, start.start, s.previous_end, "TS1063", "An export assignment cannot be used in a namespace.")
+      } else {
+        statements += [.ExportAssignment(value.value)]
+      }
+      values = true
+      continue
     }
     if clause_ahead(start, head, exported) {
       s = ambient_clause(start, depth, space)
@@ -8100,7 +8113,7 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
     if state.ambient_depth == 0 { s = postpone(s, quoted.start, quoted.end, "TS1035", "Only ambient modules can use quoted names.") }
     return Block(declaration_end(s), [.Erased([], .Named)]) when s.text != "{"
     let body = ambient_members(s, depth, .Quoted)
-    return Block(body.cursor, [.Erased([], .Named)])
+    return Block(body.cursor, [.AmbientModule(state.text.byte_slice(1, state.text.byte_len() - 2), body.statements)])
   }
   return Block(fail_token(state, "TS1437", "Namespace must be given a name."), []) when state.kind != .Word and state.text == "{"
   if state.kind in [scanner.Integer, scanner.Numeric] { return Block(fail_token(state, "TS2819", f"Namespace name cannot be '{state.text}'."), []) }

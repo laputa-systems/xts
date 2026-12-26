@@ -290,6 +290,10 @@ for row in [
   Whole({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.A;\nimport aa = a;\nconst x = 0;\nexport { a, A, aa, x };", "a.ts": "export class A {}"}, "var A = a.A;\nconst x = 0;\nexport { A, x };"),
   Whole({"main.ts": "import * as b from \"./b\";\nimport A = b.a.A;\nexport { A };", "b.ts": "import type * as a from \"./a\";\nexport { a };\n", "a.ts": "export class A {}"}, "import * as b from \"./b.js\";\nvar A = b.a.A;\nexport { A };"),
   Whole({"main.ts": "import * as b from \"./b\";\nimport A = b.a.A;\nimport AA = b.A;\nimport x = b.x;\nconsole.log(x);\n", "b.ts": "import type * as a from \"./a\";\nimport A = a.A;\nconst x = 0;\nexport { a, A, x };\n", "a.ts": "export class A {}\n"}, "import * as b from \"./b.js\";\nvar x = b.x;\nconsole.log(x);"),
+  Whole({"main.ts": "import * as y from \"interface\";\ny.a;\n", "modules.d.ts": "declare module \"interface\" {\n  interface Foo { x: number; }\n  export = Foo;\n}\n"}, "y.a;\nexport {};"),
+  Whole({"main.ts": "import * as y from \"variable\";\ny.a;\n", "modules.d.ts": "declare module \"variable\" {\n  var Foo: { a: number; };\n  export = Foo;\n}\n"}, "import * as y from \"variable\";\ny.a;"),
+  Whole({"main.ts": "import * as y from \"module\";\ny.a;\n", "modules.d.ts": "declare module \"module\" {\n  namespace Foo { export var a: number; }\n  export = Foo;\n}\n"}, "import * as y from \"module\";\ny.a;"),
+  Whole({"main.ts": "import * as y from \"function\";\ny.a;\n", "modules.d.ts": "declare module \"function\" {\n  function foo(): void;\n  export = foo;\n}\n"}, "import * as y from \"function\";\ny.a;"),
 ] {
   let printed = whole_emit(row.files)
   assert printed == row.code, row.files["main.ts"]

@@ -298,7 +298,7 @@ pure function_references(statements: List[model.Statement], linked: Bool, jsx: J
     } else if stmt.kind is .Import(_) {
       continue
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
-      continue when statement is .AmbientGlobal(_)
+      continue when statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _)
       found = true
       plain = plain or !exported
       for ref in names.block_names([statement]) { references = references.add(ref) }
@@ -941,7 +941,7 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       continue
     }
     let statement = item
-    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_) or statement is .ExportClause(_) or statement is .AmbientGlobal(_)
+    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_) or statement is .ExportClause(_) or statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _)
     if statement == .Debugger {
       code += "debugger; "
       continue
@@ -1475,7 +1475,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       code = class_code(name, declaration)?
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
       return Err(Unsupported) when linked
-      continue when statement is .OverloadSignature(_) or statement is .Erased(_, _) or statement is .AmbientGlobal(_)
+      continue when statement is .OverloadSignature(_) or statement is .Erased(_, _) or statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _)
       let prefix = if exported { "export " } else { "" }
       if let .EntityImport(own, path) = statement {
         continue when own in elided

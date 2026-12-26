@@ -569,6 +569,43 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
   if stmt.name == name and name != "" { .Unknown } else { .Absent }
 }
 
+pure ambient_export_meaning(project: Project, specifier: Str) -> Meaning {
+  for name in project.sources.keys() |> sort {
+    let file = project.sources[name]
+    for stmt in file.statements {
+      if let .ModuleStatement(_, .AmbientModule(own, members)) = stmt.kind {
+        if own == specifier {
+          var found: Meaning = .Absent
+          for member in members {
+            if let .ExportAssignment(expression) = member {
+              let root = constants.dotted(expression).split(".")[0]
+              for declaration in members {
+                if let .Erased(names, _) = declaration {
+                  if root in names { found = meaning_rank(found, .Value) }
+                } else if let .LocalInterface(declared, _) = declaration {
+                  if declared == root { found = meaning_rank(found, .Type) }
+                } else if let .LocalType(declared, _) = declaration {
+                  if declared == root { found = meaning_rank(found, .Type) }
+                } else if let .NamespaceDeclaration(declared, _, _) = declaration {
+                  if declared == root { found = meaning_rank(found, .Value) }
+                } else if let .EnumDeclaration(declared, _, _) = declaration {
+                  if declared == root { found = meaning_rank(found, .Value) }
+                } else if let .LocalFunction(function) = declaration {
+                  if function.name == root { found = meaning_rank(found, .Value) }
+                } else if let .LocalClass(declared, _) = declaration {
+                  if declared == root { found = meaning_rank(found, .Value) }
+                }
+              }
+            }
+          }
+          return found
+        }
+      }
+    }
+  }
+  .Absent
+}
+
 ## The meaning of one exported name, with "default" for the default export. A star re-export contributes every name except the default.
 export pure exported_meaning(project: Project, module: Str, name: Str, depth = 0) -> Meaning {
   return .Absent when depth > depth_limit
@@ -2176,6 +2213,10 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
       if stmt.kind == .NamespaceImport { values[stmt.name] = true }
       let target = resolved(project, file.source.name, stmt.specifier)
       if target == "" {
+        if stmt.kind == .NamespaceImport and project.whole and ambient_export_meaning(project, stmt.specifier) == .Type {
+          values[stmt.name] = false
+          continue
+        }
         if !typed and project.whole and stmt.specifier != "" {
           values[if imported { stmt.name } else { "export " + stmt.name }] = true
         }
