@@ -90,6 +90,10 @@ export pure controls() -> Result[List[Transcript], Error] {
   ])
 }
 
+pure span_of(directive: model.Directive) -> model.Span {
+  directive.span
+}
+
 pure kind_name(kind: scanner.Kind) -> Str {
   match kind {
     scanner.Word => "Word"
@@ -143,7 +147,7 @@ export pure lines(transcript: Transcript) -> Result[List[Str], Error] {
       source: {id: c.source.id.index, name: c.source.name},
       previous_end: c.previous_end, start: c.start, end: c.end,
       kind: kind_name(c.kind), text: c.text, newline: c.newline,
-      diagnostics: diagnostics, directives: c.directives, deferred: deferred,
+      diagnostics: diagnostics, directives: [span_of(d) for d in c.directives], deferred: deferred,
       function_depth: c.context.function_depth, async_context: c.context.async_context, arrow_parameters: c.context.arrow_parameters,
       function_scope: c.context.function_scope,
       yield_context: c.context.yield_context, static_block: c.context.static_block,

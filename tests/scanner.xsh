@@ -43,7 +43,7 @@ let shift = scanner.re_scan_greater_than_token(mark)
 assert shift.text == ">>>=" and shift.end == 4
 let word = scanner.scan(shift)
 assert word.newline and word.text == "type" and word.end - word.start == 9
-assert word.directives == [model.Span(start: 5, end: 18)]
+assert word.directives == [model.Directive(.Ignore, model.Span(start: 5, end: 18))]
 let bad = scanner.scan(word)
 assert bad.diagnostics.len() == 2
 assert bad.diagnostics[0].code == "TS1125" and bad.diagnostics[0].span.end < bad.diagnostics[1].span.end
@@ -133,8 +133,8 @@ assert [d.code for d in truncated.diagnostics] == ["TS1126", "TS1002"]
 assert truncated.diagnostics[0].span == model.Span(start: 7, end: 7)
 
 let block = scan("/* α\r\n * @ts-ignore */ x")
-assert block.newline and block.directives == [model.Span(start: 7, end: block.start - 1)]
-assert scan("/// @ts-expect-error\nx").directives.len() == 1
+assert block.newline and block.directives == [model.Directive(.Ignore, model.Span(start: 7, end: block.start - 1))]
+assert scan("/// @ts-expect-error\nx").directives == [model.Directive(.ExpectError, model.Span(start: 0, end: 20))]
 assert scan("// * @ts-ignore\nx").directives == []
 assert scan("/* @ts-ignore\n */ x").directives == []
 

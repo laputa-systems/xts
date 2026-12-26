@@ -747,6 +747,36 @@ let keyed_alias_index = checked_project("interface I { foo: number; bar: number 
 assert keyed_alias_index.len() == 1 and keyed_alias_index[0].code == "TS2322" and keyed_alias_index[0].span == model.Span(start: 80, end: 81)
 assert keyed_alias_index[0].message == "Type 'string' is not assignable to type 'number'."
 
+# Comment directives suppress the next code line's diagnostics: @ts-expect-error covers a semantic error and an unused one reports TS2578 at the comment, @ts-ignore suppresses without reporting, and blank or line-comment lines are skipped.
+assert checked_project("// @ts-expect-error\nconst x: number = 'a';\n").is_empty()
+let directive_second = checked_project("// @ts-expect-error\nconst x: number = 'a';\nconst y: number = 'b';\n")
+assert directive_second.len() == 1 and directive_second[0].code == "TS2322" and directive_second[0].span == model.Span(start: 49, end: 50)
+let directive_unused = checked_project("// @ts-expect-error\nconst x: number = 1;\n")
+assert directive_unused.len() == 1 and directive_unused[0].code == "TS2578" and directive_unused[0].span == model.Span(start: 0, end: 19)
+assert directive_unused[0].message == "Unused '@ts-expect-error' directive."
+assert directive_unused[0].category == .Semantic and directive_unused[0].file == model.FileId(0)
+assert checked_project("// @ts-ignore\nconst x: number = 'a';\n").is_empty()
+assert checked_project("// @ts-ignore\nconst x: number = 1;\n").is_empty()
+assert checked_project("// @ts-expect-error\n\n// note\nconst x: number = 'a';\n").is_empty()
+let directive_blank = checked_project("// @ts-expect-error\n\nconst a = 1;\nconst x: number = 'a';\n")
+assert directive_blank.len() == 2 and directive_blank[0].code == "TS2578" and directive_blank[1].code == "TS2322"
+assert directive_blank[0].span == model.Span(start: 0, end: 19) and directive_blank[1].span == model.Span(start: 40, end: 41)
+assert checked_project("const a = 1; // @ts-expect-error\nconst x: number = 'a';\n").is_empty()
+assert checked_project("/* @ts-expect-error */\nconst x: number = 'a';\n").is_empty()
+assert checked_project("/*\n@ts-expect-error */\nconst x: number = 'a';\n").is_empty()
+let directive_block_unused = checked_project("/*\n@ts-expect-error */\nconst x: number = 1;\n")
+assert directive_block_unused.len() == 1 and directive_block_unused[0].code == "TS2578" and directive_block_unused[0].span == model.Span(start: 3, end: 22)
+assert checked_project("// @ts-ignore\n// @ts-expect-error\nconst x: number = 'a';\n").is_empty()
+let directive_shadowed = checked_project("// @ts-expect-error\n// @ts-ignore\nconst x: number = 'a';\n")
+assert directive_shadowed.len() == 1 and directive_shadowed[0].code == "TS2578" and directive_shadowed[0].span == model.Span(start: 0, end: 19)
+let directive_own_line = checked_project("const y: number = 'b'; // @ts-expect-error\nconst x: number = 'a';\n")
+assert directive_own_line.len() == 1 and directive_own_line[0].code == "TS2322" and directive_own_line[0].span == model.Span(start: 6, end: 7)
+let directive_double = checked_project("// @ts-expect-error\n// @ts-expect-error\nconst x: number = 'a';\n")
+assert directive_double.len() == 1 and directive_double[0].code == "TS2578" and directive_double[0].span == model.Span(start: 0, end: 19)
+assert checked_project("// @ts-expect-error\nconst x: number = 1; const x: number = 2;\n").is_empty()
+let directive_unmodeled = checked_project("// @ts-expect-error\nfoo();\n")
+assert directive_unmodeled.len() == 1 and directive_unmodeled[0].category == .Unsupported and directive_unmodeled[0].span == model.Span(start: 20, end: 26)
+
 # The qualification check project shape places main.ts at the root and the package module under src/: a parent-relative specifier from main.ts names the project root, so `..` is the root directory import and `../src/index` names the module.
 let check_shape = fs.tempdir_in(p".work/tmp")?
 check_shape.mkdir(p"src")

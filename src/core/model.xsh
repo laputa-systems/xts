@@ -402,8 +402,14 @@ export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, val
 ## A bare non-typeof import type node, with the offset of its `import` keyword and the unquoted specifier.
 export type ImportTypeSite = {specifier: Str, start: Int}
 
+## A comment directive ignores errors on the following code line or expects one there.
+export enum DirectiveKind { Ignore, ExpectError }
+
+## A `@ts-ignore` or `@ts-expect-error` comment and the byte range of the line its directive text sits on.
+export type Directive = {kind: DirectiveKind, span: Span}
+
 ## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit. Import types lists bare import type nodes without a qualifier, in source order.
-export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = []}
+export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = [], directives: List[Directive] = []}
 
 ## Program-local symbol slot.
 export nominal type SymbolId = {generation: Int, index: Int}

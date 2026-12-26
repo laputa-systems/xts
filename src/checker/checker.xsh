@@ -1177,6 +1177,92 @@ pure merge_diagnostics(first: List[model.Diagnostic], second: List[model.Diagnos
   sorted
 }
 
+pure source_lines(text: Str) -> List[Int] {
+  var starts = [0]
+  var at = 0
+  let limit = text.byte_len()
+  while at < limit {
+    let b = text.byte_at(at) ?? -1
+    if b == 10 or (b == 13 and (text.byte_at(at + 1) ?? -1) != 10) {
+      if at + 1 < limit { starts += [at + 1] }
+    } else if b == 226 and (text.byte_at(at + 1) ?? -1) == 128 and (text.byte_at(at + 2) ?? -1) in [168, 169] {
+      if at + 3 < limit { starts += [at + 3] }
+      at += 2
+    }
+    at += 1
+  }
+  starts
+}
+
+pure line_index(starts: List[Int], offset: Int) -> Int {
+  var low = 0
+  var high = starts.len()
+  while low + 1 < high {
+    let mid = (low + high) / 2
+    if starts[mid] <= offset { low = mid } else { high = mid }
+  }
+  low
+}
+
+pure line_slice(text: Str, starts: List[Int], line: Int) -> Str {
+  let start = starts[line]
+  let end = if line + 1 < starts.len() { starts[line + 1] } else { text.byte_len() }
+  text.byte_slice(start, end - start)
+}
+
+pure blank_or_line_comment(line: Str) -> Bool {
+  var at = 0
+  let limit = line.byte_len()
+  while at < limit {
+    let b = line.byte_at(at) ?? -1
+    break unless b in [9, 10, 11, 12, 13, 32]
+    at += 1
+  }
+  return true when at >= limit
+  let first = line.byte_at(at) ?? -1
+  first == 47 and (line.byte_at(at + 1) ?? -1) == 47
+}
+
+pure covered_line(text: Str, starts: List[Int], directive: model.Directive) -> Int {
+  var line = line_index(starts, directive.span.start) + 1
+  while line < starts.len() {
+    return line unless blank_or_line_comment(line_slice(text, starts, line))
+    line += 1
+  }
+  -1
+}
+
+pure apply_directives(entry: model.Parsed, diagnostics: List[model.Diagnostic]) -> List[model.Diagnostic] {
+  return diagnostics when entry.directives.is_empty()
+  let text = entry.source.text
+  let starts = source_lines(text)
+  let covered = [covered_line(text, starts, directive) for directive in entry.directives]
+  var used = [false for _ in entry.directives]
+  let kept: List[model.Diagnostic] = collect {
+    for item in diagnostics {
+      var suppressed = false
+      if item.category in [model.Semantic, model.Syntax] {
+        let line = line_index(starts, item.span.start)
+        var matched = -1
+        for i in range(entry.directives.len()) {
+          if covered[i] == line and covered[i] >= 0 { matched = i }
+        }
+        if matched >= 0 {
+          used[matched] = true
+          suppressed = true
+        }
+      }
+      yield item when ! suppressed
+    }
+  }
+  let reported: List[model.Diagnostic] = [
+    problem(entry.source.id, entry.directives[i].span, "TS2578", "Unused '@ts-expect-error' directive.")
+    for i in range(entry.directives.len())
+    if ! used[i] and entry.directives[i].kind == .ExpectError
+  ]
+  merge_diagnostics(kept, reported)
+}
+
 pure simple_type_alias(alias: model.AliasDeclaration) -> Bool {
   guard alias.type_parameters.is_empty() else { return false }
   if let .NamedType(path, arguments) = alias.target {
@@ -1662,7 +1748,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
     }
   }
 
-  diagnostics = merge_diagnostics(bound.diagnostics, diagnostics)
+  diagnostics = apply_directives(entry, merge_diagnostics(bound.diagnostics, diagnostics))
   retained.decisions = decisions
   if ! by_file.is_empty() {
     by_file[entry.source.name] = diagnostics
