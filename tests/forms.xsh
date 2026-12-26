@@ -211,6 +211,8 @@ for row in [
   Form(source: "class A { static [k: string]: any; readonly [n: number]: any; x = 1 }\nexport {};\n", code: "class A { x = 1; }\nexport {};"),
   Form(source: "class A { [k] = 1; [a]: any; }\nexport {};\n", code: "class A { [k] = 1; [a]; }\nexport {};"),
   Form(source: "f<import('m').T>(1);\nexport {};\n", code: "f(1);\nexport {};"),
+  Form(source: "const x = f?.<number>();\nexport {};\n", code: "const x = f?.();\nexport {};"),
+  Form(source: "const x = f?.<number>(1);\nexport {};\n", code: "const x = f?.(1);\nexport {};"),
   Form(source: "f<typeof import('m')>(1);\nexport {};\n", code: "f(1);\nexport {};"),
   Form(source: "for (let of of o) {}\nexport {};\n", code: "for (let of of o) { }\nexport {};"),
   Form(source: "for (const x of o) {}\nexport {};\n", code: "for (const x of o) { }\nexport {};"),
@@ -317,8 +319,15 @@ for row in [
   Rejection(source: "function* o7(): any; function* o7(x?: any) { }\nexport {};\n", code: "TS1222", start: 8),
   Rejection(source: "class A { *constructor() { } }\nexport {};\n", code: "TS1368", start: 11),
   Rejection(source: "a?.b`x`;\nexport {};\n", code: "TS1358", start: 4),
+  Rejection(source: "const x = f?.<number>;\nexport {};\n", code: "TS1005", start: 21),
+  Rejection(source: "const x = f?.<number>.y;\nexport {};\n", code: "TS1005", start: 21),
+  Rejection(source: "const x = f?.<number>\nexport {};\n", code: "TS1005", start: 22),
   Rejection(source: "<any>a ** 2;\nexport {};\n", code: "TS17007", start: 0),
   Rejection(source: "for (a of b, c) {}\nexport {};\n", code: "TS1005", start: 11),
+  Rejection(source: "for (let in of x);\nexport {};\n", code: "TS1005", start: 15),
+  Rejection(source: "for (let in in o);\nexport {};\n", code: "TS1109", start: 12),
+  Rejection(source: "for (let in; ;);\nexport {};\n", code: "TS1109", start: 11),
+  Rejection(source: "for (let in) ;\nexport {};\n", code: "TS1109", start: 11),
   Rejection(source: "class A { constructor(private x: number); constructor(private x: any) { } }\nexport {};\n", code: "TS2369", start: 22),
   Rejection(source: "class A { m(private x: number) { } }\nexport {};\n", code: "TS2369", start: 12),
   Rejection(source: "function q1(public x: any) { }\nexport {};\n", code: "TS2369", start: 12),
@@ -2073,6 +2082,11 @@ assert numeric_jsx.diagnostics[1].code == "TS17014" and numeric_jsx.diagnostics[
 assert numeric_jsx.diagnostics[2].code == "TS1003" and numeric_jsx.diagnostics[2].span.start == 55
 assert numeric_jsx.diagnostics[3].code == "TS1382" and numeric_jsx.diagnostics[3].span.start == 59
 
+## A `let` declaration immediately followed by `in` in a for head is an empty declaration list, as tsc reports TS1123.
+let for_let_in = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "for (let in o) {}\nexport {};\n"), checking: true)
+assert for_let_in.diagnostics.is_empty() and for_let_in.checks.len() == 1 and for_let_in.checks[0].code == "TS1123", "for (let in o)"
+if let Ok(output) = printer.emit(for_let_in, false) { assert output.code == "for (let  in o) { }\nexport {};" } else { assert false }
+
 ## A merge conflict marker in JSX children reports TS1005 at the children start or the end of the last element or expression child, and TS1185 at the marker.
 type ConflictJsx = {source: Str, missing: Int, marker: Int}
 for row in [
@@ -2124,6 +2138,34 @@ let equals_operand_attr = parse_tsx("const x = <div a={1 +\n=======\n2} />;\n")
 assert equals_operand_attr.statements.is_empty() and equals_operand_attr.diagnostics.len() == 2
 assert equals_operand_attr.diagnostics[0].code == "TS1109" and equals_operand_attr.diagnostics[0].span == model.Span(start: 21, end: 21)
 assert equals_operand_attr.diagnostics[1].code == "TS1185" and equals_operand_attr.diagnostics[1].span == model.Span(start: 22, end: 29)
+## A conflict marker in a required operand position that ends the file reports TS1109 at the previous token's end before TS1185, as tsc reports the missing operand.
+let conflict_assign_marker = parse("x =\n<<<<<<< HEAD\n")
+assert conflict_assign_marker.statements.is_empty() and conflict_assign_marker.diagnostics.len() == 2
+assert conflict_assign_marker.diagnostics[0].code == "TS1109" and conflict_assign_marker.diagnostics[0].span.start == 3
+assert conflict_assign_marker.diagnostics[1].code == "TS1185" and conflict_assign_marker.diagnostics[1].span.start == 4
+let conflict_let_marker = parse("let x =\n<<<<<<< HEAD\n")
+assert conflict_let_marker.diagnostics.len() == 2
+assert conflict_let_marker.diagnostics[0].code == "TS1109" and conflict_let_marker.diagnostics[0].span.start == 7
+assert conflict_let_marker.diagnostics[1].code == "TS1185" and conflict_let_marker.diagnostics[1].span.start == 8
+## tsc reports TS1109@1:22, TS1185@2:1 and TS1005@2:13; the first two diagnostics match here.
+let conflict_attr_eof = parse_tsx("const x = <div a={1 +\n<<<<<<< HEAD")
+assert conflict_attr_eof.diagnostics.len() == 2
+assert conflict_attr_eof.diagnostics[0].code == "TS1109" and conflict_attr_eof.diagnostics[0].span.start == 21
+assert conflict_attr_eof.diagnostics[1].code == "TS1185" and conflict_attr_eof.diagnostics[1].span.start == 22
+
+## A conflict marker line between an operator and its operand is skipped as trivia: the expression continues on the next line and the marker is a check.
+type MarkerCheck = {name: Str, source: Str, marker: Int, code: Str}
+for row in [
+  MarkerCheck(name: "forms.ts", source: "x =\n<<<<<<< HEAD\n2\n", marker: 4, code: "\"use strict\";\nx = 2;"),
+  MarkerCheck(name: "forms.ts", source: "const y = 1 +\n<<<<<<< HEAD\n+ 2;\n", marker: 14, code: "\"use strict\";\nconst y = 1 + +2;"),
+  MarkerCheck(name: "forms.tsx", source: "const x = <div>{1 +\n<<<<<<< HEAD\n+ 2}</div>;\n", marker: 20, code: "\"use strict\";\nconst x = <div>{1 + +2}</div>;"),
+  MarkerCheck(name: "forms.tsx", source: "const x = <div a={1 +\n<<<<<<< HEAD\n+ 2} />;\n", marker: 22, code: "\"use strict\";\nconst x = <div a={1 + +2}/>;"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: row.name, text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == "TS1185" and parsed.checks[0].span.start == row.marker, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
 
 ## A `}` where a JSX attribute value belongs reports TS1145 at the brace; inside a declaration, block or JSX children the tag is abandoned at the brace, while at the top level of an expression statement the attribute list continues past it.
 let brace_value_const = parse_tsx("const x = <a b=} c=\"d\" />;\n")
