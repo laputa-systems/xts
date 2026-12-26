@@ -5202,6 +5202,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = fail_token(s, "TS1109", "Expression expected.")
     } else if merge_marker(s) {
       s = if minimum == 0 { fail_token(s, "TS1185", "Merge conflict marker encountered.") } else { reject(s, false) }
+    } else if s.text == "yield" and s.yield_context != yield_none and minimum > 0 {
+      s = fail_token(s, "TS1109", "Expression expected.")
     } else if missing_expression(s, minimum) {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else {
