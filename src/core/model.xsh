@@ -276,8 +276,8 @@ export type Folded = {number: Int?, text: Str?, beyond: Bool = false, float: Flo
 ## An enum member keeps its constant value. An initializer that is not a constant by itself is kept instead, and a member after one has neither. Textual marks an initializer written as a string, whose member has no reverse mapping. A numeric member name stores its normalized number text as a numeric scalar in computed.
 export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?, textual: Bool = false, computed: ValueExpression? = null}
 
-## What an erased declaration declared: variables, a namespace, a function, or a named class or enum.
-export enum Erasure { Variables, Space, Named, Function }
+## What an erased declaration declared: variables, an ambient namespace, a named class, a function, or with ConstEnumSpace an ambient namespace whose only values are const enums.
+export enum Erasure { Variables, Space, Named, Function, ConstEnumSpace }
 
 ## An import written inside a block keeps its written parts, source and attributes for printing.
 export type BlockImport = {parts: List[Str], specifier: Str, attributes: Str = "", single_quoted: Bool = false, side_effect: Bool = false, phase: Str = ""}

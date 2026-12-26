@@ -200,13 +200,15 @@ pure member_resolution(project: Project, file: model.Parsed, item: model.Functio
   if let .EntityImport(_, target) = item {
     return resolve_entity(project, file, [@target, @path[1..]], false, depth + 1)
   }
-  if let .Erased(names, .Space) = item {
-    if path.len() == 1 {
-      return Resolution(.OnlyType, true) when names.is_empty()
-      return Resolution(.Runtime, true)
+  if let .Erased(names, erasure) = item {
+    if erasure == .Space or erasure == .ConstEnumSpace {
+      if path.len() == 1 {
+        return Resolution(.OnlyType, true) when names.is_empty()
+        return Resolution(.Runtime, true)
+      }
+      return Resolution(.OnlyType, false) when names.is_empty()
+      return unresolved()
     }
-    return Resolution(.OnlyType, false) when names.is_empty()
-    return unresolved()
   }
   return unresolved() when path.len() > 1
   if item is .LocalInterface(_, _) or item is .LocalType(_, _) { return Resolution(.OnlyType, false) }
@@ -216,7 +218,7 @@ pure member_resolution(project: Project, file: model.Parsed, item: model.Functio
 
 pure module_entry_named(stmt: model.Statement, inner: model.FunctionStatement, name: Str) -> Bool {
   return true when member_named(inner, name)
-  return true when stmt.name == name and inner is .Erased(_, .Space)
+  return true when stmt.name == name and (inner is .Erased(_, .Space) or inner is .Erased(_, .ConstEnumSpace))
   false
 }
 
@@ -2259,8 +2261,8 @@ pure script_decls(source: model.Parsed) -> List[ScriptDecl] {
           yield ScriptDecl(name:, kind: .ValueDecl)
         } else if let .EnumDeclaration(name, _, form) = inner {
           yield ScriptDecl(name:, kind: if form == .ConstEnum { .ConstantEnumDecl } else { .ValueDecl })
-        } else if let .NamespaceDeclaration(name, _, _) = inner {
-          yield ScriptDecl(name:, kind: if model.instantiated(inner) { .ValueDecl } else { .TypeDecl })
+        } else if let .NamespaceDeclaration(name, members, _) = inner {
+          yield ScriptDecl(name:, kind: if model.instantiated(inner) or script_namespace_space(members) == .ConstEnumOnly { .ValueDecl } else { .TypeDecl })
         } else if let .EntityImport(name, path) = inner {
           yield ScriptDecl(name:, kind: .AliasDecl, path:)
         } else if let .LocalInterface(name, _) = inner {
@@ -2306,6 +2308,16 @@ pure namespace_const_enum(members: List[model.NamespaceMember], path: List[Str])
   false
 }
 
+pure script_const_enum_spaces(source: model.Parsed) -> List[Str] {
+  collect {
+    for stmt in source.statements {
+      if let .ModuleStatement(_, .Erased([], .ConstEnumSpace)) = stmt.kind {
+        yield stmt.name when stmt.name != ""
+      }
+    }
+  }
+}
+
 pure script_const_enum(project: Project, path: List[Str]) -> Bool {
   for name in project.sources.keys() {
     let source = project.sources[name]
@@ -2313,6 +2325,7 @@ pure script_const_enum(project: Project, path: List[Str]) -> Bool {
     for decl in script_decls(source) {
       if decl.kind == .ConstantEnumDecl and path.len() == 1 and decl.name == path[0] { return true }
     }
+    return true when path.len() == 1 and path[0] in script_const_enum_spaces(source)
     if path.len() > 1 {
       for stmt in source.statements {
         if let .ModuleStatement(_, .NamespaceDeclaration(root, members, _)) = stmt.kind {
@@ -2324,15 +2337,343 @@ pure script_const_enum(project: Project, path: List[Str]) -> Bool {
   false
 }
 
+enum ScriptSpace { Uninstantiated, ConstEnumOnly, Instantiated }
+
+type ScriptFlags = {value: Bool = false, namespace: Bool = false, module_value: Bool = false, const_enum: Bool = false, const_enum_only: Bool = false, ordinary: Bool = false, types: Bool = false}
+
+type ScriptSymbol = {flags: ScriptFlags, members: List[List[model.NamespaceMember]]}
+
+enum ScriptEvent { SpaceDeclaration(ScriptSpace), ValueDeclaration(Bool), OrdinaryDeclaration(Bool), FunctionDeclaration, ConstEnumDeclaration, TypeDeclaration }
+
+type ScriptBind = {flags: ScriptFlags, not_const_enum_only: Bool}
+
+pure script_ambient_body_space(body: List[model.Statement]) -> ScriptSpace {
+  guard [stmt for stmt in body if model.ambient_value(stmt.kind)] == [] else { return .Instantiated }
+  match [stmt for stmt in body if script_ambient_const_enum(stmt.kind)] != [] {
+    true => .ConstEnumOnly
+    false => .Uninstantiated
+  }
+}
+
+pure script_ambient_const_enum(kind: model.Kind) -> Bool {
+  if let .AmbientNamespace(space) = kind { return script_ambient_body_space(space.body) == .ConstEnumOnly }
+  false
+}
+
+pure script_member_space(member: model.NamespaceMember) -> ScriptSpace {
+  let item = member.statement
+  if item is .LocalInterface(_, _) or item is .LocalType(_, _) or item is .ExportClause(false) { return .Uninstantiated }
+  if let .EnumDeclaration(_, _, form) = item { return if form == .ConstEnum { .ConstEnumOnly } else { .Instantiated } }
+  if let .EntityImport(_, _) = item { return if member.exported { .Instantiated } else { .Uninstantiated } }
+  if let .NamespaceDeclaration(_, nested, _) = item { return script_namespace_space(nested) }
+  if let .Erased(names, erasure) = item {
+    guard names.is_empty() else { return .Instantiated }
+    return .ConstEnumOnly when erasure == .ConstEnumSpace
+    return .Uninstantiated
+  }
+  .Instantiated
+}
+
+pure script_namespace_space(members: List[model.NamespaceMember]) -> ScriptSpace {
+  var state: ScriptSpace = .Uninstantiated
+  for member in members {
+    let child = script_member_space(member)
+    return .Instantiated when child == .Instantiated
+    if child == .ConstEnumOnly and state == .Uninstantiated { state = .ConstEnumOnly }
+  }
+  state
+}
+
+pure bind_script_event(bind: ScriptBind, event: ScriptEvent) -> ScriptBind {
+  var flags = bind.flags
+  var not_const = bind.not_const_enum_only
+  if let .SpaceDeclaration(state) = event {
+    if state == .Instantiated {
+      flags.value = true
+      flags.namespace = true
+      flags.module_value = true
+      flags.const_enum_only = false
+      not_const = true
+    } else if state == .ConstEnumOnly {
+      flags.value = true
+      flags.namespace = true
+      flags.module_value = true
+      if !flags.ordinary and !not_const {
+        flags.const_enum_only = true
+      } else {
+        flags.const_enum_only = false
+        not_const = true
+      }
+    } else {
+      flags.namespace = true
+    }
+  } else if let .ValueDeclaration(is_enum) = event {
+    flags.value = true
+    if is_enum { flags.namespace = true }
+  } else if let .OrdinaryDeclaration(is_enum) = event {
+    flags.value = true
+    flags.ordinary = true
+    if is_enum { flags.namespace = true }
+    if flags.const_enum_only {
+      flags.const_enum_only = false
+      not_const = true
+    }
+  } else if event == .FunctionDeclaration {
+    flags.value = true
+    flags.ordinary = true
+    if flags.const_enum_only {
+      flags.const_enum_only = false
+      not_const = true
+    }
+  } else if event == .ConstEnumDeclaration {
+    flags.value = true
+    flags.namespace = true
+    flags.const_enum = true
+  } else if event == .TypeDeclaration {
+    flags.types = true
+  }
+  ScriptBind(flags:, not_const_enum_only: not_const)
+}
+
+pure merge_script_flags(target: ScriptFlags, source: ScriptFlags) -> ScriptFlags {
+  return target when source.const_enum and !source.module_value and (target.types or target.ordinary or target.value)
+  var next = target
+  if source.value and source.module_value and target.value and target.module_value and target.const_enum_only and !source.const_enum_only {
+    next.const_enum_only = false
+  }
+  next.value = target.value or source.value
+  next.namespace = target.namespace or source.namespace
+  next.module_value = target.module_value or source.module_value
+  next.const_enum = target.const_enum or source.const_enum
+  next.ordinary = target.ordinary or source.ordinary
+  next.types = target.types or source.types
+  next
+}
+
+pure script_statement_event(stmt: model.Statement, name: Str) -> ScriptEvent? {
+  if let .ModuleStatement(_, inner) = stmt.kind {
+    if let .NamespaceDeclaration(own, nested, _) = inner {
+      return .SpaceDeclaration(script_namespace_space(nested)) when own == name
+      return null
+    }
+    if let .EnumDeclaration(own, _, form) = inner {
+      return if form == .ConstEnum { .ConstEnumDeclaration } else { .OrdinaryDeclaration(true) } when own == name
+      return null
+    }
+    if let .Erased(names, erasure) = inner {
+      if erasure == .Space or erasure == .ConstEnumSpace {
+        return .SpaceDeclaration(if erasure == .ConstEnumSpace { .ConstEnumOnly } else if !names.is_empty() { .Instantiated } else { .Uninstantiated }) when stmt.name == name
+        return null
+      }
+      if name in names {
+        return .ValueDeclaration(false) when erasure == .Variables
+        return .OrdinaryDeclaration(false) when erasure == .Function or erasure == .Named
+      }
+      return null
+    }
+    if let .Declaration(_, declarators) = inner {
+      for declarator in declarators {
+        return .ValueDeclaration(false) when name in model.pattern_names(declarator.target)
+      }
+      return null
+    }
+    if let .LocalFunction(function) = inner { return .FunctionDeclaration when function.name == name }
+    if let .LocalClass(own, _) = inner { return .OrdinaryDeclaration(false) when own == name }
+    if let .OverloadSignature(own) = inner { return .FunctionDeclaration when own == name }
+    if let .LocalInterface(own, _) = inner { return .TypeDeclaration when own == name }
+    if let .LocalType(own, _) = inner { return .TypeDeclaration when own == name }
+    return null
+  }
+  return null when stmt.name != name
+  let kind = stmt.kind
+  if let .AmbientNamespace(space) = kind { return .SpaceDeclaration(script_ambient_body_space(space.body)) }
+  if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) { return .TypeDeclaration }
+  null
+}
+
+pure script_global_symbol(project: Project, name: Str) -> ScriptSymbol? {
+  let scripts = [source_name for source_name in project.sources.keys() |> sort if script(project.sources[source_name])]
+  let modules = [source_name for source_name in project.sources.keys() |> sort if !script(project.sources[source_name])]
+  let members: List[List[model.NamespaceMember]] = collect {
+    for source_name in scripts {
+      for stmt in project.sources[source_name].statements {
+        if let .ModuleStatement(_, .NamespaceDeclaration(own, nested, _)) = stmt.kind { yield nested when own == name }
+      }
+    }
+    for source_name in modules {
+      for stmt in project.sources[source_name].statements {
+        if let .ModuleStatement(_, .AmbientGlobal(global_members)) = stmt.kind {
+          for member in global_members {
+            if let .NamespaceDeclaration(own, nested, _) = member { yield nested when own == name }
+          }
+        }
+      }
+    }
+  }
+  var flags: ScriptFlags? = null
+  for source_name in scripts {
+    var bind = ScriptBind(ScriptFlags(), false)
+    var declared = false
+    for stmt in project.sources[source_name].statements {
+      guard let event = script_statement_event(stmt, name) else { continue }
+      declared = true
+      bind = bind_script_event(bind, event)
+    }
+    continue unless declared
+    guard let earlier = flags else { flags = bind.flags; continue }
+    flags = merge_script_flags(earlier, bind.flags)
+  }
+  for source_name in modules {
+    var bind = ScriptBind(ScriptFlags(), false)
+    var declared = false
+    for stmt in project.sources[source_name].statements {
+      if let .ModuleStatement(_, .AmbientGlobal(global_members)) = stmt.kind {
+        for member in global_members {
+          let label = ambient_member_name(member)
+          continue when label != name
+          let wrapped = model.Statement(kind: .ModuleStatement(false, member), span: model.Span(start: 0, end: 0), name: label, annotation: "", value: "", specifier: "")
+          guard let event = script_statement_event(wrapped, name) else { continue }
+          declared = true
+          bind = bind_script_event(bind, event)
+        }
+      }
+    }
+    continue unless declared
+    guard let earlier = flags else { flags = bind.flags; continue }
+    flags = merge_script_flags(earlier, bind.flags)
+  }
+  guard let found = flags else { return null }
+  ScriptSymbol(found, members)
+}
+
+pure script_member_event(member: model.NamespaceMember, name: Str) -> ScriptEvent? {
+  let statement = member.statement
+  if let .NamespaceDeclaration(own, nested, _) = statement {
+    return .SpaceDeclaration(script_namespace_space(nested)) when own == name
+    return null
+  }
+  if let .EnumDeclaration(own, _, form) = statement {
+    return if form == .ConstEnum { .ConstEnumDeclaration } else { .OrdinaryDeclaration(true) } when own == name
+    return null
+  }
+  if let .Erased(names, erasure) = statement {
+    if erasure == .Space or erasure == .ConstEnumSpace {
+      return .SpaceDeclaration(if erasure == .ConstEnumSpace { .ConstEnumOnly } else if !names.is_empty() { .Instantiated } else { .Uninstantiated })
+    }
+    if name in names {
+      return .ValueDeclaration(false) when erasure == .Variables
+      return .OrdinaryDeclaration(false) when erasure == .Function or erasure == .Named
+    }
+    return null
+  }
+  if let .Declaration(_, declarators) = statement {
+    for declarator in declarators {
+      return .ValueDeclaration(false) when name in model.pattern_names(declarator.target)
+    }
+    return null
+  }
+  if let .LocalFunction(function) = statement { return .FunctionDeclaration when function.name == name }
+  if let .LocalClass(own, _) = statement { return .OrdinaryDeclaration(false) when own == name }
+  if let .OverloadSignature(own) = statement { return .FunctionDeclaration when own == name }
+  if let .LocalInterface(own, _) = statement { return .TypeDeclaration when own == name }
+  if let .LocalType(own, _) = statement { return .TypeDeclaration when own == name }
+  null
+}
+
+pure script_member_symbol(sources: List[List[model.NamespaceMember]], name: Str) -> ScriptSymbol? {
+  let nested_sources: List[List[model.NamespaceMember]] = collect {
+    for members in sources {
+      for member in members {
+        if let .NamespaceDeclaration(own, nested, _) = member.statement {
+          yield nested when member.exported and own == name
+        }
+      }
+    }
+  }
+  var flags: ScriptFlags? = null
+  for members in sources {
+    var bind = ScriptBind(ScriptFlags(), false)
+    var declared = false
+    for member in members {
+      continue unless member.exported
+      continue unless member_named(member.statement, name)
+      guard let event = script_member_event(member, name) else { continue }
+      declared = true
+      bind = bind_script_event(bind, event)
+    }
+    continue unless declared
+    guard let earlier = flags else { flags = bind.flags; continue }
+    flags = merge_script_flags(earlier, bind.flags)
+  }
+  guard let found = flags else { return null }
+  ScriptSymbol(found, nested_sources)
+}
+
+pure script_entity_kept(project: Project, path: List[Str]) -> Bool? {
+  guard let root = script_global_symbol(project, path[0]) else { return null }
+  return null unless root.flags.namespace
+  var flags = root.flags
+  var members = root.members
+  let rest = path[1..]
+  for index in range(rest.len()) {
+    guard let next = script_member_symbol(members, rest[index]) else { return null }
+    flags = next.flags
+    members = next.members
+    return null when index < rest.len() - 1 and !flags.namespace
+  }
+  return false unless flags.value
+  return false when flags.const_enum or flags.const_enum_only
+  true
+}
+
+pure ambient_global_member_kind(member: model.FunctionStatement) -> ScriptDeclKind {
+  if let .Exported(inner) = member { return ambient_global_member_kind(inner) }
+  if let .Prefixed(_, inner) = member { return ambient_global_member_kind(inner) }
+  if let .Erased(names, erasure) = member {
+    return .TypeDecl when erasure == .Space and names.is_empty()
+    return .ValueDecl
+  }
+  if let .EnumDeclaration(_, _, form) = member { return if form == .ConstEnum { .ConstantEnumDecl } else { .ValueDecl } }
+  if let .LocalInterface(_, _) = member { return .TypeDecl }
+  if let .LocalType(_, _) = member { return .TypeDecl }
+  if let .NamespaceDeclaration(_, nested, _) = member {
+    return if script_namespace_space(nested) == .Uninstantiated { .TypeDecl } else { .ValueDecl }
+  }
+  .ValueDecl
+}
+
+pure ambient_global_decls(source: model.Parsed) -> List[ScriptDecl] {
+  collect {
+    for stmt in source.statements {
+      if let .ModuleStatement(_, .AmbientGlobal(members)) = stmt.kind {
+        for member in members {
+          let label = ambient_member_name(member)
+          continue when label == ""
+          yield ScriptDecl(label, ambient_global_member_kind(member))
+        }
+      }
+    }
+  }
+}
+
 pure script_polluted_paths(project: Project) -> Set[Str] {
   let names = [name for name in project.sources.keys() if script(project.sources[name])]
   let decls: Map[List[ScriptDecl]] = {name: script_decls(project.sources[name]) for name in names}
+  let ambient: List[ScriptDecl] = collect {
+    for name in project.sources.keys() |> sort {
+      continue when script(project.sources[name])
+      yield @ambient_global_decls(project.sources[name])
+    }
+  }
   var types: Set[Str] = set.empty()
   var values: Set[Str] = set.empty()
   for name in names {
     for decl in decls[name] {
       if decl.kind == .TypeDecl { types = types.add(decl.name) } else if decl.kind == .ValueDecl { values = values.add(decl.name) }
     }
+  }
+  for decl in ambient {
+    if decl.kind == .TypeDecl { types = types.add(decl.name) } else if decl.kind == .ValueDecl { values = values.add(decl.name) }
   }
   var polluted: Set[Str] = set.empty()
   for name in types { if name in values { polluted = polluted.add(name) } }
@@ -2349,7 +2690,11 @@ pure script_polluted_paths(project: Project) -> Set[Str] {
           continue when entry.name != own
           if other < position { earlier = true } else if entry.kind == .ValueDecl { later = true }
         }
+        if own in script_const_enum_spaces(project.sources[names[other]]) {
+          if other < position { earlier = true } else { later = true }
+        }
       }
+      if [entry for entry in ambient if entry.name == own and entry.kind == .ValueDecl] != [] { later = true }
       continue when earlier or !later
       let same = [entry for entry in decls[file] if entry.name == own]
       continue when same.len() > 1
@@ -2359,7 +2704,15 @@ pure script_polluted_paths(project: Project) -> Set[Str] {
   polluted
 }
 
-## What the project decides about the names of one file.
+pure ambient_const_enum_visible(project: Project, member: model.FunctionStatement) -> Bool {
+  if let .EnumDeclaration(named, _, .ConstEnum) = member {
+    if let symbol = script_global_symbol(project, named) { return symbol.flags.const_enum }
+    return true
+  }
+  false
+}
+
+## What the project decides about the names of one file. Script globals merge in file order, here taken as the sorted order of file names; a program that lists its files in another order would merge them in that order.
 export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bindings {
   var values: Map[Bool] = {}
   var scope = lowering.Scope()
@@ -2419,7 +2772,7 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
     for name in project.sources.keys() |> sort {
       for stmt in project.sources[name].statements {
         if let .ModuleStatement(_, .AmbientGlobal(members)) = stmt.kind {
-          yield @[model.NamespaceMember(true, member) for member in members if member is .EnumDeclaration(_, _, .ConstEnum)]
+          yield @[model.NamespaceMember(true, member) for member in members if ambient_const_enum_visible(project, member)]
         }
       }
     }
@@ -2440,7 +2793,17 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
     if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
       let key = "entity " + path.join(".")
       let resolution = resolve_entity(project, file, path, path.len() == 1, 0)
-      if resolution.target == .Runtime or resolution.target == .LocalAlias {
+      if script(file) and resolution.target != .LocalAlias and resolution.target != .Forbidden {
+        if path.join(".") in polluted and !script_const_enum(project, path) {
+          values[key] = true
+        } else if let kept = script_entity_kept(project, path) {
+          values[key] = kept
+        } else if resolution.target == .OnlyType {
+          values[key] = false
+        } else {
+          values[key] = true
+        }
+      } else if resolution.target == .Runtime or resolution.target == .LocalAlias {
         values[key] = true
       } else if resolution.target == .OnlyType {
         if path.join(".") in polluted and !script_const_enum(project, path) {

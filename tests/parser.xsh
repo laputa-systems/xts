@@ -830,10 +830,12 @@ if let .AmbientInterface(factory) = callable.statements[0].kind {
 assert printer.emit(callable, false) is Err(.Unsupported)
 var repeated = "T"
 for _ in range(55) { repeated += "[]" }
-for bad in ["new (x: A) R", "(. ..args: A): R", "(x: T, this: A): R", "(this?: A): R", "(): " + repeated] {
+for bad in ["new (x: A) R", "(. ..args: A): R", "(this?: A): R", "(): " + repeated] {
   let rejected = declaration_file("interface Invalid { " + bad + " }")
   assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty(), bad
 }
+let later_this_signature = declaration_file("interface Invalid { (x: T, this: A): R }")
+assert later_this_signature.withheld[0].code == "TS2680" and later_this_signature.statements.len() == 1
 assert declaration_file("interface I { (...x: A[], y: B): R }").withheld[0].code == "TS1014"
 assert declaration_file("interface I { (...x: A[],): R }").withheld[0].code == "TS1013"
 for input_form in ["this: number", "...values: number", "value?: number"] {
@@ -1243,7 +1245,7 @@ assert type_is_word.diagnostics[0].code == "TS1005" and type_is_word.diagnostics
 assert type_is_word.diagnostics[0].span == model.Span(start: 13, end: 15)
 let guarded_arrow_params = parse("(a:number => { }\n")
 assert guarded_arrow_params.statements.is_empty() and guarded_arrow_params.diagnostics.len() == 1
-assert guarded_arrow_params.diagnostics[0].category == .Unsupported
+assert guarded_arrow_params.diagnostics[0].code == "TS1005" and guarded_arrow_params.diagnostics[0].span == model.Span(start: 10, end: 11)
 let guarded_method_semicolon = parse("var v = { foo(); }\nexport {};\n")
 assert guarded_method_semicolon.statements.is_empty() and guarded_method_semicolon.diagnostics.len() == 1
 assert guarded_method_semicolon.diagnostics[0].code == "TS1005" and guarded_method_semicolon.diagnostics[0].message == "'{' expected."
@@ -1466,12 +1468,36 @@ let qualified_type_nested = parse("var x: A.\nB.C;\n")
 assert qualified_type_nested.diagnostics.is_empty()
 let qualified_type_alias = parse("type T = A.\nB;\n")
 assert qualified_type_alias.diagnostics.is_empty()
+let typeof_type_newline = parse("var x: typeof A.\nfoo bar;\n")
+assert typeof_type_newline.statements.is_empty() and typeof_type_newline.diagnostics.len() == 1
+assert typeof_type_newline.diagnostics[0].code == "TS1003" and typeof_type_newline.diagnostics[0].message == "Identifier expected."
+assert typeof_type_newline.diagnostics[0].span == model.Span(start: 16, end: 16)
+let typeof_type_conditional = parse("type T = typeof A.\nB extends string ? 1 : 2;\n")
+assert typeof_type_conditional.statements.is_empty() and typeof_type_conditional.diagnostics.len() == 1
+assert typeof_type_conditional.diagnostics[0].code == "TS1003" and typeof_type_conditional.diagnostics[0].span == model.Span(start: 18, end: 18)
+let keyof_typeof_type_conditional = parse("type T = keyof typeof A.\nB extends string ? 1 : 2;\n")
+assert keyof_typeof_type_conditional.diagnostics[0].code == "TS1003" and keyof_typeof_type_conditional.diagnostics[0].span == model.Span(start: 24, end: 24)
+for text in [
+  "type T = typeof A.\nB;\n",
+  "type T = typeof A.\nB.C;\n",
+  "type T = typeof A.\nnamespace;\n",
+  "type T = typeof A.\nB<C>;\n",
+  "type T = typeof A.\nB\nC;\n",
+  "type T = typeof A.B;\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
 let guarded_arrow_equal = parse("var v = => 1;\nexport {};\n")
 assert guarded_arrow_equal.statements.is_empty() and guarded_arrow_equal.diagnostics.len() == 1
 assert guarded_arrow_equal.diagnostics[0].category == .Unsupported
 let guarded_nested_unary = parse("3333%!!!\r\n")
 assert guarded_nested_unary.statements.is_empty() and guarded_nested_unary.diagnostics.len() == 1
-assert guarded_nested_unary.diagnostics[0].category == .Unsupported
+assert guarded_nested_unary.diagnostics[0].code == "TS1109" and guarded_nested_unary.diagnostics[0].message == "Expression expected."
+assert guarded_nested_unary.diagnostics[0].span == model.Span(start: 8, end: 8)
+let guarded_unary_end = parse("var v = typeof")
+assert guarded_unary_end.statements.is_empty() and guarded_unary_end.diagnostics.len() == 1
+assert guarded_unary_end.diagnostics[0].code == "TS1109" and guarded_unary_end.diagnostics[0].span == model.Span(start: 14, end: 14)
 let import_assertion = parse("import data from \"./a.json\" assert { type: \"json\" };\nexport const x = data;\n")
 assert import_assertion.statements.is_empty() and import_assertion.diagnostics.len() == 1
 assert import_assertion.diagnostics[0].code == "TS2880" and import_assertion.diagnostics[0].message == "Import assertions have been replaced by import attributes. Use 'with' instead of 'assert'."
@@ -1498,7 +1524,36 @@ assert enum_member_missing.diagnostics[0].code == "TS1132" and enum_member_missi
 assert enum_member_missing.diagnostics[0].span == model.Span(start: 9, end: 10)
 let guarded_reserved_this = parse("function f(a: number, this: C): number { return 1; }\nexport {};\n")
 assert guarded_reserved_this.statements.is_empty() and guarded_reserved_this.diagnostics.len() == 1
-assert guarded_reserved_this.diagnostics[0].category == .Unsupported
+assert guarded_reserved_this.diagnostics[0].code == "TS2680" and guarded_reserved_this.diagnostics[0].message == "A 'this' parameter must be the first parameter."
+assert guarded_reserved_this.diagnostics[0].span == model.Span(start: 22, end: 26)
+## A this parameter after the first is kept, reported as TS2680, and dropped from emit as tsc drops it.
+let later_this_checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "function f(a: number, this: C) { return a; }\n"), checking: true)
+assert later_this_checked.diagnostics.is_empty() and later_this_checked.checks.len() == 1
+assert later_this_checked.checks[0].code == "TS2680" and later_this_checked.checks[0].span == model.Span(start: 22, end: 26)
+if let Ok(output) = printer.emit(later_this_checked, false) { assert output.code == "\"use strict\";\nfunction f(a) { return a; }" } else { assert false }
+let later_this_arrow = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "const f = (a: number, this: C) => a;\n"), checking: true)
+assert later_this_arrow.checks[0].code == "TS2680" and later_this_arrow.checks[0].span == model.Span(start: 22, end: 26)
+if let Ok(output) = printer.emit(later_this_arrow, false) { assert output.code == "\"use strict\";\nconst f = (a) => a;" } else { assert false }
+let later_this_declared = declaration_file("declare function f(a: number, this: C): void;\n")
+assert later_this_declared.diagnostics.is_empty() and later_this_declared.withheld[0].code == "TS2680"
+## A modifier or decorator before a this parameter reports TS1433 at the parameter start.
+type ThisSpan = {text: Str, start: Int}
+for row in [
+  ThisSpan("function f(async this: C) { }\n", 11),
+  ThisSpan("function f(a: number, async this: C) { }\n", 21),
+  ThisSpan("function f(a: number, static this: C) { }\n", 21),
+  ThisSpan("function f(a: number, export this: C) { }\n", 21),
+  ThisSpan("function f(a: number, declare this: C) { }\n", 21),
+  ThisSpan("function f(a: number, accessor this: C) { }\n", 21),
+  ThisSpan("function f(a: number, abstract this: C) { }\n", 21),
+  ThisSpan("function f(a: number, public this: C) { }\n", 21),
+  ThisSpan("declare function f(async this: C): void;\n", 19),
+  ThisSpan("interface I { m(public this: C): void; }\n", 16),
+] {
+  let failed = parse(row.text)
+  assert failed.statements.is_empty() and failed.diagnostics.len() == 1, row.text
+  assert failed.diagnostics[0].code == "TS1433" and failed.diagnostics[0].span.start == row.start, row.text
+}
 let guarded_for_in = parse("for (var in X) {}\nexport {};\n")
 assert guarded_for_in.statements.is_empty() and guarded_for_in.diagnostics.len() == 1
 assert guarded_for_in.diagnostics[0].code == "TS1123"
@@ -1520,8 +1575,8 @@ assert async_default_arrow.diagnostics[0].code == "TS1109" and async_default_arr
 assert async_default_arrow.diagnostics[0].span == model.Span(start: 29, end: 30)
 let async_arrow_default = parse("var foo = async (a = await => await): Promise<void> => {};\nexport {};\n")
 assert async_arrow_default.statements.is_empty() and async_arrow_default.diagnostics.len() == 1
-assert async_arrow_default.diagnostics[0].code == "TS1005" and async_arrow_default.diagnostics[0].message == "',' expected."
-assert async_arrow_default.diagnostics[0].span == model.Span(start: 36, end: 37)
+assert async_arrow_default.diagnostics[0].code == "TS1109" and async_arrow_default.diagnostics[0].message == "Expression expected."
+assert async_arrow_default.diagnostics[0].span == model.Span(start: 27, end: 28)
 let guarded_arrow_default = parse("var v = => 1;\nexport {};\n")
 assert guarded_arrow_default.statements.is_empty() and guarded_arrow_default.diagnostics.len() == 1
 assert guarded_arrow_default.diagnostics[0].category == .Unsupported
@@ -1678,6 +1733,13 @@ let super_type_arguments = parse("class C { m() { super<T>(0); } }\nexport {};\n
 assert super_type_arguments.statements.is_empty() and super_type_arguments.diagnostics.len() == 1
 assert super_type_arguments.diagnostics[0].code == "TS2754" and super_type_arguments.diagnostics[0].message == "'super' may not use type arguments."
 assert super_type_arguments.diagnostics[0].span == model.Span(start: 21, end: 24)
+let super_tagged_template = parse("class C { m() { super<T> `x`; } }\nexport {};\n")
+assert super_tagged_template.statements.is_empty() and super_tagged_template.diagnostics.len() == 1
+assert super_tagged_template.diagnostics[0].code == "TS1034" and super_tagged_template.diagnostics[0].message == "'super' must be followed by an argument list or member access."
+assert super_tagged_template.diagnostics[0].span == model.Span(start: 25, end: 28)
+let super_value_template = parse("class C { m() { super `x`; } }\nexport {};\n")
+assert super_value_template.statements.is_empty() and super_value_template.diagnostics.len() == 1
+assert super_value_template.diagnostics[0].code == "TS1034" and super_value_template.diagnostics[0].span == model.Span(start: 22, end: 25)
 let super_compared = parse("class C { m() { super < 1; } }\nexport {};\n")
 assert super_compared.diagnostics[0].code == "TS1034" and super_compared.diagnostics[0].span == model.Span(start: 22, end: 23)
 let decorated_modifier = parse("declare const dec: any;\nclass C { public @dec get accessor() { return 1; } }\nexport {};\n")
@@ -1791,6 +1853,13 @@ let let_member_name = parse("class C { public let x = 1; }\nexport {};\n")
 assert let_member_name.diagnostics[0].code == "TS1440" and let_member_name.diagnostics[0].span == model.Span(start: 17, end: 20)
 let static_member_named_var = parse("class C { static var foo = 1; }\nexport {};\n")
 assert static_member_named_var.diagnostics[0].code == "TS1440" and static_member_named_var.diagnostics[0].span == model.Span(start: 17, end: 20)
+let yield_arrow_default = parse("function * foo(a = yield => yield) { }\nexport {};\n")
+assert yield_arrow_default.statements.is_empty() and yield_arrow_default.diagnostics.len() == 1
+assert yield_arrow_default.diagnostics[0].code == "TS1005" and yield_arrow_default.diagnostics[0].span.start == 25
+let yield_arrow_statement = parse("function* f() { yield => 1 }\nexport {};\n")
+assert yield_arrow_statement.statements.is_empty() and yield_arrow_statement.diagnostics.len() == 1
+assert yield_arrow_statement.diagnostics[0].code == "TS1005" and yield_arrow_statement.diagnostics[0].message == "';' expected."
+assert yield_arrow_statement.diagnostics[0].span.start == 22
 let yield_unary_operand = parse("function* f() {\n    <number> yield 0;\n}\n")
 assert yield_unary_operand.statements.is_empty() and yield_unary_operand.diagnostics.len() == 1
 assert yield_unary_operand.diagnostics[0].code == "TS1109" and yield_unary_operand.diagnostics[0].message == "Expression expected."
@@ -1980,6 +2049,74 @@ let parameter_question = parse("function f(?) {}\n")
 assert parameter_question.diagnostics[0].code == "TS1003" and parameter_question.diagnostics[0].span == model.Span(start: 11, end: 12)
 let arrow_trailing_comma = parse("let g = (,) => 1;\n")
 assert arrow_trailing_comma.diagnostics[0].category == .Unsupported
+let instantiation_trailing_dot = parse("f<number,string>.\n")
+assert instantiation_trailing_dot.statements.is_empty() and instantiation_trailing_dot.diagnostics.len() == 1
+assert instantiation_trailing_dot.diagnostics[0].code == "TS1477" and instantiation_trailing_dot.diagnostics[0].message == "An instantiation expression cannot be followed by a property access."
+assert instantiation_trailing_dot.diagnostics[0].span == model.Span(start: 1, end: 16)
+let instantiation_property = parse("f<number>.g;\n")
+assert instantiation_property.diagnostics[0].code == "TS1477" and instantiation_property.diagnostics[0].span == model.Span(start: 1, end: 9)
+let instantiation_property_chain = parse("f<number>.g<number>;\n")
+assert instantiation_property_chain.diagnostics[0].code == "TS1477" and instantiation_property_chain.diagnostics[0].span == model.Span(start: 1, end: 9)
+let instantiation_optional_property = parse("f<number>?.g;\n")
+assert instantiation_optional_property.diagnostics[0].code == "TS1477" and instantiation_optional_property.diagnostics[0].span == model.Span(start: 1, end: 9)
+let instantiation_new_property = parse("new f<number>.g;\n")
+assert instantiation_new_property.diagnostics[0].code == "TS1477" and instantiation_new_property.diagnostics[0].span == model.Span(start: 5, end: 13)
+let instantiation_newline_property = parse("f<number>\n.g;\n")
+assert instantiation_newline_property.diagnostics[0].code == "TS1477" and instantiation_newline_property.diagnostics[0].span == model.Span(start: 1, end: 9)
+let instantiation_later_error = parse("f<number>.g;\nf<number><number>;\n")
+assert instantiation_later_error.diagnostics[0].code == "TS1477" and instantiation_later_error.diagnostics[0].span == model.Span(start: 1, end: 9)
+let earlier_error_before_instantiation = parse("x = ; f<number>.g;\n")
+assert earlier_error_before_instantiation.diagnostics[0].code == "TS1109" and earlier_error_before_instantiation.diagnostics[0].span == model.Span(start: 4, end: 5)
+let instantiation_call = parse("f<number>();\n")
+assert instantiation_call.diagnostics.is_empty() and instantiation_call.statements.len() == 1
+let instantiation_value = parse("f<number>;\n")
+assert instantiation_value.diagnostics.is_empty() and instantiation_value.statements.len() == 1
+let instantiation_template = parse("f<number>`x`;\n")
+assert instantiation_template.diagnostics.is_empty() and instantiation_template.statements.len() == 1
+let instantiation_element = parse("f<number>[0];\n")
+assert instantiation_element.diagnostics.is_empty() and instantiation_element.statements.len() == 1
+let instantiation_parenthesized = parse("(f<number>).g;\n")
+assert instantiation_parenthesized.diagnostics.is_empty() and instantiation_parenthesized.statements.len() == 1
+let empty_let_for_in = parse("for (let in) {}\n")
+assert empty_let_for_in.statements.is_empty() and empty_let_for_in.diagnostics.len() == 1
+assert empty_let_for_in.diagnostics[0].code == "TS1109" and empty_let_for_in.diagnostics[0].message == "Expression expected."
+assert empty_let_for_in.diagnostics[0].span == model.Span(start: 11, end: 12)
+let empty_const_for_in = parse("for (const in) {}\n")
+assert empty_const_for_in.diagnostics[0].code == "TS1109" and empty_const_for_in.diagnostics[0].span == model.Span(start: 13, end: 14)
+let empty_var_for_in = parse("for (var in) {}\n")
+assert empty_var_for_in.diagnostics[0].code == "TS1109" and empty_var_for_in.diagnostics[0].span == model.Span(start: 11, end: 12)
+let empty_let_for_in_newline = parse("for (let in\n) {}\n")
+assert empty_let_for_in_newline.diagnostics[0].code == "TS1109" and empty_let_for_in_newline.diagnostics[0].span == model.Span(start: 12, end: 13)
+let nonempty_let_for_in = parse("for (let in x) {}\n")
+assert nonempty_let_for_in.diagnostics[0].code == "TS1123" and nonempty_let_for_in.diagnostics[0].span == model.Span(start: 8, end: 8)
+let valid_for_in = parse("for (const x in y) {}\n")
+assert valid_for_in.diagnostics.is_empty() and valid_for_in.statements.len() == 1
+let valid_for_of = parse("for (let x of y) {}\n")
+assert valid_for_of.diagnostics.is_empty() and valid_for_of.statements.len() == 1
+let valid_for_loop = parse("for (let i = 0; i < 2; i++) {}\n")
+assert valid_for_loop.diagnostics.is_empty() and valid_for_loop.statements.len() == 1
+let for_of_empty = parse("for (let of) {}\n")
+assert for_of_empty.diagnostics[0].code == "TS1005" and for_of_empty.diagnostics[0].message == "';' expected."
+let import_number = parse("import 10;\n")
+assert import_number.statements.is_empty() and import_number.diagnostics.len() == 1
+assert import_number.diagnostics[0].code == "TS1128" and import_number.diagnostics[0].message == "Declaration or statement expected."
+assert import_number.diagnostics[0].span == model.Span(start: 0, end: 6)
+let import_number_default = parse("import 1 from \"x\";\n")
+assert import_number_default.diagnostics[0].code == "TS1128" and import_number_default.diagnostics[0].span == model.Span(start: 0, end: 6)
+let import_hex = parse("import 0x10;\n")
+assert import_hex.diagnostics[0].code == "TS1128" and import_hex.diagnostics[0].span == model.Span(start: 0, end: 6)
+let import_float = parse("import 1.5;\n")
+assert import_float.diagnostics[0].code == "TS1128" and import_float.diagnostics[0].span == model.Span(start: 0, end: 6)
+let import_named_from = parse("import { a } from \"x\";\n")
+assert import_named_from.diagnostics.is_empty() and import_named_from.statements.len() == 1
+let import_star_from = parse("import * as a from \"x\";\n")
+assert import_star_from.diagnostics.is_empty() and import_star_from.statements.len() == 1
+let import_type_only = parse("import type { A } from \"x\";\n")
+assert import_type_only.diagnostics.is_empty() and import_type_only.statements.len() == 1
+let import_require_name = parse("import require from \"x\";\n")
+assert import_require_name.diagnostics.is_empty() and import_require_name.statements.len() == 1
+let import_after_default_number = parse("import a, 10;\n")
+assert import_after_default_number.diagnostics[0].code == "TS1005" and import_after_default_number.diagnostics[0].message == "'{' expected."
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
@@ -2036,6 +2173,143 @@ for text in [
   "/// <reference lib=\"dom\" resolution-mode=\"esm\"/>\nfoo;\n",
   "/// <reference no-default-lib=\"true\" types=\"pkg\" resolution-mode=\"esm\"/>\nfoo;\n",
   "/// <reference types=\"pkg\" resolution-mode=esm/>\nfoo;\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
+
+## An invalid reference directive reports at its comment.
+let invalid_reference = parse("/// <reference path=\"missingquote.ts />\nclass C {\n}\n")
+assert invalid_reference.statements.is_empty() and invalid_reference.diagnostics.len() == 1
+assert invalid_reference.diagnostics[0].code == "TS1084" and invalid_reference.diagnostics[0].message == "Invalid 'reference' directive syntax."
+assert invalid_reference.diagnostics[0].span == model.Span(start: 0, end: 39)
+let invalid_reference_key = parse("/// <reference foo=\"bar\" />\nclass C {}\n")
+assert invalid_reference_key.diagnostics[0].code == "TS1084" and invalid_reference_key.diagnostics[0].span == model.Span(start: 0, end: 27)
+let invalid_reference_unquoted = parse("/// <reference path=a />\nclass C {}\n")
+assert invalid_reference_unquoted.diagnostics[0].code == "TS1084" and invalid_reference_unquoted.diagnostics[0].span == model.Span(start: 0, end: 24)
+let invalid_reference_empty = parse("/// <reference />\nclass C {}\n")
+assert invalid_reference_empty.diagnostics[0].code == "TS1084" and invalid_reference_empty.diagnostics[0].span == model.Span(start: 0, end: 17)
+let invalid_reference_false = parse("/// <reference no-default-lib=\"false\"/>\nclass C {}\n")
+assert invalid_reference_false.diagnostics[0].code == "TS1084" and invalid_reference_false.diagnostics[0].span == model.Span(start: 0, end: 39)
+let invalid_reference_mode = parse("/// <reference resolution-mode=\"import\" />\nclass C {}\n")
+assert invalid_reference_mode.diagnostics[0].code == "TS1084" and invalid_reference_mode.diagnostics[0].span == model.Span(start: 0, end: 42)
+let invalid_reference_after_comment = parse("// plain comment\n/// <reference />\nconst a = 1;\n")
+assert invalid_reference_after_comment.diagnostics[0].code == "TS1084" and invalid_reference_after_comment.diagnostics[0].span == model.Span(start: 17, end: 34)
+let invalid_reference_preserve = parse("/// <reference preserve=\"true\"/>\nconst a = 1;\n")
+assert invalid_reference_preserve.diagnostics[0].code == "TS1084" and invalid_reference_preserve.diagnostics[0].span == model.Span(start: 0, end: 32)
+let invalid_reference_declaration = declaration_file("/// <reference />\ndeclare const a: number;\n")
+assert invalid_reference_declaration.diagnostics[0].code == "TS1084" and invalid_reference_declaration.diagnostics[0].span == model.Span(start: 0, end: 17)
+for text in [
+  "/// <reference path=\"x\"\nconst a = 1;\n",
+  "/// <reference path=\"a.ts\" preserve=\"true\"/>\nconst a = 1;\n",
+  "/// <reference no-default-lib=\"true\"/>\nconst a = 1;\n",
+  "const a = 1;\n/// <reference />\n",
+  "//// <reference />\nconst a = 1;\n",
+  "/// <reference types=\"a\" types= />\nconst a = 1;\n",
+  "///<reference path=\"a.ts\" foo=bar />\nconst a = 1;\n",
+  "/* block */\n/// <reference path=\"x\"\nconst a = 1;\n",
+  "/// <reference PATH=\"a.ts\" />\nconst a = 1;\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
+
+## A typed parenthesized parameter list that is not an arrow reports the missing arrow at the next token.
+let typed_paren_property = parse("var v = (x: any).y;\n")
+assert typed_paren_property.statements.is_empty() and typed_paren_property.diagnostics.len() == 1
+assert typed_paren_property.diagnostics[0].code == "TS1005" and typed_paren_property.diagnostics[0].message == "'=>' expected."
+assert typed_paren_property.diagnostics[0].span == model.Span(start: 16, end: 17)
+let typed_paren_plus = parse("var v = (x: any) + 1;\n")
+assert typed_paren_plus.diagnostics[0].code == "TS1005" and typed_paren_plus.diagnostics[0].span == model.Span(start: 17, end: 18)
+let typed_paren_semicolon = parse("var v = (x: any);\n")
+assert typed_paren_semicolon.diagnostics[0].code == "TS1005" and typed_paren_semicolon.diagnostics[0].span == model.Span(start: 16, end: 17)
+let typed_paren_bracket = parse("var v = (x: any)[0];\n")
+assert typed_paren_bracket.diagnostics[0].code == "TS1005" and typed_paren_bracket.diagnostics[0].span == model.Span(start: 16, end: 17)
+let typed_paren_conditional = parse("var v = (x: any) ? 1 : 2;\n")
+assert typed_paren_conditional.diagnostics[0].code == "TS1005" and typed_paren_conditional.diagnostics[0].span == model.Span(start: 17, end: 18)
+let typed_paren_return = parse("var v = (x: any): number;\n")
+assert typed_paren_return.diagnostics[0].code == "TS1005" and typed_paren_return.diagnostics[0].span == model.Span(start: 24, end: 25)
+let typed_paren_optional = parse("var v = (x?: any).y;\n")
+assert typed_paren_optional.diagnostics[0].code == "TS1005" and typed_paren_optional.diagnostics[0].span == model.Span(start: 17, end: 18)
+let typed_paren_this = parse("var v = (this: any).x;\n")
+assert typed_paren_this.diagnostics[0].code == "TS1005" and typed_paren_this.diagnostics[0].span == model.Span(start: 19, end: 20)
+let typed_paren_double_colon = parse("var v = (x: any: number);\n")
+assert typed_paren_double_colon.diagnostics[0].code == "TS1005" and typed_paren_double_colon.diagnostics[0].message == "')' expected."
+assert typed_paren_double_colon.diagnostics[0].span == model.Span(start: 15, end: 16)
+let typed_paren_trailing = parse("var v = (x: any,);\n")
+assert typed_paren_trailing.diagnostics[0].code == "TS1005" and typed_paren_trailing.diagnostics[0].span == model.Span(start: 17, end: 18)
+let typed_paren_pair = parse("var v = (x: any, y: any).z;\n")
+assert typed_paren_pair.diagnostics[0].code == "TS1005" and typed_paren_pair.diagnostics[0].span == model.Span(start: 24, end: 25)
+let typed_paren_argument = parse("f((x: any).y);\n")
+assert typed_paren_argument.diagnostics[0].code == "TS1005" and typed_paren_argument.diagnostics[0].span == model.Span(start: 10, end: 11)
+let typed_paren_default_argument = parse("function f(a = (x: any).y) {}\n")
+assert typed_paren_default_argument.diagnostics[0].code == "TS1005" and typed_paren_default_argument.diagnostics[0].span == model.Span(start: 23, end: 24)
+let typed_paren_bang = parse("var v = (x: any)!\n")
+assert typed_paren_bang.diagnostics[0].code == "TS1005" and typed_paren_bang.diagnostics[0].span == model.Span(start: 16, end: 17)
+let typed_paren_missing_return = parse("var v = (x: any): ;\n")
+assert typed_paren_missing_return.diagnostics[0].code == "TS1110" and typed_paren_missing_return.diagnostics[0].span == model.Span(start: 18, end: 19)
+let typed_paren_unclosed_arrow = parse("(a:number => { }\n")
+assert typed_paren_unclosed_arrow.diagnostics[0].code == "TS1005" and typed_paren_unclosed_arrow.diagnostics[0].span == model.Span(start: 10, end: 11)
+let typed_paren_unclosed_arrow_value = parse("(a: number => 1)\n")
+assert typed_paren_unclosed_arrow_value.diagnostics[0].code == "TS1005" and typed_paren_unclosed_arrow_value.diagnostics[0].span == model.Span(start: 11, end: 12)
+let typed_paren_default_brace = parse("(a: number = 1 { }\n")
+assert typed_paren_default_brace.diagnostics[0].code == "TS1005" and typed_paren_default_brace.diagnostics[0].span == model.Span(start: 15, end: 16)
+let typed_paren_second_arrow = parse("(a: number, b => { }\n")
+assert typed_paren_second_arrow.diagnostics[0].code == "TS1005" and typed_paren_second_arrow.diagnostics[0].span == model.Span(start: 14, end: 15)
+let typed_function_unclosed_arrow = parse("function f(a: number => 1) {}\n")
+assert typed_function_unclosed_arrow.diagnostics[0].code == "TS1005" and typed_function_unclosed_arrow.diagnostics[0].span == model.Span(start: 21, end: 22)
+let function_arrow_param = parse("function f(a=> 1) {}\n")
+assert function_arrow_param.diagnostics[0].code == "TS1005" and function_arrow_param.diagnostics[0].span == model.Span(start: 12, end: 13)
+let spaced_arrow_initializer = parse("var f = (a= > 1);\n")
+assert spaced_arrow_initializer.diagnostics[0].code == "TS1109" and spaced_arrow_initializer.diagnostics[0].span == model.Span(start: 12, end: 13)
+
+## A type assertion cannot start a decorator expression.
+let decorator_assertion = parse("@<T> class C {}\n")
+assert decorator_assertion.statements.is_empty() and decorator_assertion.diagnostics.len() == 1
+assert decorator_assertion.diagnostics[0].code == "TS1109" and decorator_assertion.diagnostics[0].message == "Expression expected."
+assert decorator_assertion.diagnostics[0].span == model.Span(start: 1, end: 2)
+let decorator_angle_operand = parse("@<T>x class C {}\n")
+assert decorator_angle_operand.diagnostics[0].code == "TS1109" and decorator_angle_operand.diagnostics[0].span == model.Span(start: 1, end: 2)
+let decorator_angle_bracket = parse("@<[x] class C {}\n")
+assert decorator_angle_bracket.diagnostics[0].code == "TS1109" and decorator_angle_bracket.diagnostics[0].span == model.Span(start: 1, end: 2)
+let decorator_angle_unmatched = parse("@<[[import(obju2c77,\n")
+assert decorator_angle_unmatched.diagnostics[0].code == "TS1109" and decorator_angle_unmatched.diagnostics[0].span == model.Span(start: 1, end: 2)
+let decorator_angle_member = parse("class C { @<T> m() {} }\n")
+assert decorator_angle_member.diagnostics[0].code == "TS1109" and decorator_angle_member.diagnostics[0].span == model.Span(start: 11, end: 12)
+let decorator_angle_export = parse("@<T> export class C {}\n")
+assert decorator_angle_export.diagnostics[0].code == "TS1109" and decorator_angle_export.diagnostics[0].span == model.Span(start: 1, end: 2)
+let decorator_instantiation = parse("@dec<T>.x() class C {}\n")
+assert decorator_instantiation.diagnostics[0].code == "TS1477" and decorator_instantiation.diagnostics[0].span == model.Span(start: 4, end: 7)
+for text in [
+  "@dec class C {}\n",
+  "@dec() class C {}\n",
+  "@dec<T>() class C {}\n",
+  "@foo(<T>x) class C {}\n",
+  "@(<T>x) class C {}\n",
+  "@(dec) class C {}\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
+let typed_paren_second = parse("var v = (x: any) => x;\nvar w = (y: any).z;\n")
+assert typed_paren_second.diagnostics[0].code == "TS1005" and typed_paren_second.diagnostics[0].span == model.Span(start: 39, end: 40)
+for text in [
+  "var v = (x: any) => 1;\n",
+  "var v = (x: any, y: any) => 1;\n",
+  "var v = (x: any): number => 1;\n",
+  "var v = (x?, y?) => 1;\n",
+  "var v = (x) => 1;\n",
+  "var v = (x) + 1;\n",
+  "var v = (x = 1) + 2;\n",
+  "var v = (x = 1).y;\n",
+  "var v = (a ? b : c);\n",
+  "var v = (a, b) + 1;\n",
+  "var v = (a, b) => 1;\n",
+  "function f(a = () => 1) {}\n",
+  "var f = (a: number = b => 1) => a;\n",
+  "var f = (a? : number) => a;\n",
+  "function f(...a: number[]) {}\n",
+  "const f = <T>(x: T) => x;\n",
 ] {
   let quiet = parse(text)
   assert quiet.diagnostics.is_empty(), text
@@ -2136,7 +2410,58 @@ assert block_assignment.diagnostics.len() == 1 and block_assignment.diagnostics[
 let array_assignment = parse("var value: any;\n['', ''] = value;\n")
 assert array_assignment.diagnostics.is_empty() and array_assignment.statements.len() == 2
 
-## An async arrow parameter list with a nested await arrow is re-read as a call, so the trailing annotation reports TS1005 at the colon.
+## '=' after a block, loop, try, with, labeled statement, function declaration or arrow expression is TS2809, while after a class, enum, namespace, interface, switch or do-while it is TS1128 and after a type alias TS1005, at top level and inside functions alike.
+type AssignmentEnd = {source: Str, code: Str, start: Int}
+for row in [
+  AssignmentEnd(source: "if (true) {} = 1;\n", code: "TS2809", start: 13),
+  AssignmentEnd(source: "while (false) {} = 1;\n", code: "TS2809", start: 17),
+  AssignmentEnd(source: "for (;;) {} = 1;\n", code: "TS2809", start: 12),
+  AssignmentEnd(source: "for (const x of []) {} = 1;\n", code: "TS2809", start: 23),
+  AssignmentEnd(source: "try {} catch {} = 1;\n", code: "TS2809", start: 16),
+  AssignmentEnd(source: "try {} finally {} = 1;\n", code: "TS2809", start: 18),
+  AssignmentEnd(source: "with (o) {} = 1;\n", code: "TS2809", start: 12),
+  AssignmentEnd(source: "lbl: {} = 1;\n", code: "TS2809", start: 8),
+  AssignmentEnd(source: "function f() {} = 1;\n", code: "TS2809", start: 16),
+  AssignmentEnd(source: "function* g() {} = 1;\n", code: "TS2809", start: 17),
+  AssignmentEnd(source: "async function f() {} = 1;\n", code: "TS2809", start: 22),
+  AssignmentEnd(source: "() => {} = 1;\n", code: "TS2809", start: 9),
+  AssignmentEnd(source: "async () => {} = 1;\n", code: "TS2809", start: 15),
+  AssignmentEnd(source: "function outer() { if (true) {} = 1; }\n", code: "TS2809", start: 32),
+  AssignmentEnd(source: "function outer() { function f() {} = 1; }\n", code: "TS2809", start: 35),
+  AssignmentEnd(source: "function outer() { lbl: {} = 1; }\n", code: "TS2809", start: 27),
+  AssignmentEnd(source: "function outer() { try {} catch {} = 1; }\n", code: "TS2809", start: 35),
+  AssignmentEnd(source: "function outer() { for (const x of []) {} = 1; }\n", code: "TS2809", start: 42),
+  AssignmentEnd(source: "function outer() { {} = 1; }\n", code: "TS2809", start: 22),
+  AssignmentEnd(source: "function outer() { { a: 0} = value; }\n", code: "TS2809", start: 27),
+  AssignmentEnd(source: "function outer() { () => {} = 1; }\n", code: "TS2809", start: 28),
+  AssignmentEnd(source: "class C {} = 1;\n", code: "TS1128", start: 11),
+  AssignmentEnd(source: "abstract class C {} = 1;\n", code: "TS1128", start: 20),
+  AssignmentEnd(source: "declare class C {} = 1;\n", code: "TS1128", start: 19),
+  AssignmentEnd(source: "enum E {} = 1;\n", code: "TS1128", start: 10),
+  AssignmentEnd(source: "const enum E {} = 1;\n", code: "TS1128", start: 16),
+  AssignmentEnd(source: "namespace N {} = 1;\n", code: "TS1128", start: 15),
+  AssignmentEnd(source: "module N {} = 1;\n", code: "TS1128", start: 12),
+  AssignmentEnd(source: "interface I {} = 1;\n", code: "TS1128", start: 15),
+  AssignmentEnd(source: "interface I extends J {} = 1;\n", code: "TS1128", start: 25),
+  AssignmentEnd(source: "switch (x) {} = 1;\n", code: "TS1128", start: 14),
+  AssignmentEnd(source: "do {} while (false) = 1;\n", code: "TS1128", start: 20),
+  AssignmentEnd(source: "class C {}\n= 1;\n", code: "TS1128", start: 11),
+  AssignmentEnd(source: "{}; = 1;\n", code: "TS1128", start: 4),
+  AssignmentEnd(source: "function outer() { class C {} = 1; }\n", code: "TS1128", start: 30),
+  AssignmentEnd(source: "function outer() { switch (x) {} = 1; }\n", code: "TS1128", start: 33),
+  AssignmentEnd(source: "function outer() { enum E {} = 1; }\n", code: "TS1128", start: 29),
+  AssignmentEnd(source: "function outer() { do {} while (false) = 1; }\n", code: "TS1128", start: 39),
+  AssignmentEnd(source: "type T = {} = 1;\n", code: "TS1005", start: 12),
+  AssignmentEnd(source: "function outer() { type T = {} = 1; }\n", code: "TS1005", start: 31),
+] {
+  let outcome = parse(row.source)
+  assert outcome.statements.is_empty() and outcome.diagnostics.len() == 1, row.source
+  assert outcome.diagnostics[0].code == row.code and outcome.diagnostics[0].span.start == row.start, row.source
+}
+let assignment_type_error = parse("type T = {} = 1;\n")
+assert assignment_type_error.diagnostics[0].message == "';' expected." and assignment_type_error.diagnostics[0].span == model.Span(start: 12, end: 13)
+
+## An async arrow whose parameter default is an await arrow reports TS1109 at that arrow, and re-reads as a call only in a script variable declaration initializer, where the trailing annotation reports TS1005 at the colon.
 let async_arrow_await_parameter = parse("var foo = async (a = await => await): Promise<void> => {\n}\n")
 assert async_arrow_await_parameter.statements.is_empty() and async_arrow_await_parameter.diagnostics.len() == 1
 assert async_arrow_await_parameter.diagnostics[0].code == "TS1005" and async_arrow_await_parameter.diagnostics[0].message == "',' expected."
@@ -2145,5 +2470,31 @@ let async_arrow_identifier_parameter = parse("var foo = async (a = x => x): Prom
 assert async_arrow_identifier_parameter.diagnostics.is_empty() and !async_arrow_identifier_parameter.statements.is_empty()
 let async_body_await_arrow = parse("async function f() { await => await; }\n")
 assert async_body_await_arrow.diagnostics.len() == 1 and async_body_await_arrow.diagnostics[0].code == "TS1109" and async_body_await_arrow.diagnostics[0].span == model.Span(start: 27, end: 28)
+type AwaitArrowError = {source: Str, code: Str, start: Int}
+for row in [
+  AwaitArrowError(source: "async (a = await => await): Promise<void> => {};\n", code: "TS1109", start: 17),
+  AwaitArrowError(source: "x = async (a = await => await): Promise<void> => {};\n", code: "TS1109", start: 21),
+  AwaitArrowError(source: "function g() { return async (a = await => await): Promise<void> => {}; }\n", code: "TS1109", start: 39),
+  AwaitArrowError(source: "f(async (a = await => await): Promise<void> => {});\n", code: "TS1109", start: 19),
+  AwaitArrowError(source: "(async (a = await => await): Promise<void> => {});\n", code: "TS1109", start: 18),
+  AwaitArrowError(source: "[async (a = await => await): Promise<void> => {}];\n", code: "TS1109", start: 18),
+  AwaitArrowError(source: "async function h() { var foo = async (a = await => await): Promise<void> => {}; }\n", code: "TS1109", start: 48),
+  AwaitArrowError(source: "function h() { var foo = async (a = await => await): Promise<void> => {}; }\n", code: "TS1005", start: 51),
+  AwaitArrowError(source: "var o = { k: async (a = await => await): Promise<void> => {} };\n", code: "TS1005", start: 39),
+  AwaitArrowError(source: "var foo = async (a = await => await) => {};\n", code: "TS1005", start: 37),
+  AwaitArrowError(source: "var o = { k: async (a = await => await): Promise<void> => {} };\nexport {};\n", code: "TS1109", start: 30),
+  AwaitArrowError(source: "class C { p = async (a = await => await): Promise<void> => {}; }\n", code: "TS1109", start: 31),
+  AwaitArrowError(source: "function g(p = async (a = await => await): Promise<void> => {}) {}\n", code: "TS1109", start: 32),
+] {
+  let outcome = parse(row.source)
+  assert outcome.statements.is_empty() and outcome.diagnostics.len() == 1, row.source
+  assert outcome.diagnostics[0].code == row.code and outcome.diagnostics[0].span.start == row.start, row.source
+}
+let async_arrow_script_var = parse("var foo = async (a = await => await): Promise<void> => {};\n")
+assert async_arrow_script_var.diagnostics.len() == 1 and async_arrow_script_var.diagnostics[0].code == "TS1005"
+assert async_arrow_script_var.diagnostics[0].message == "',' expected." and async_arrow_script_var.diagnostics[0].span == model.Span(start: 36, end: 37)
+let async_arrow_script_var_nocolon = parse("var foo = async (a = await => await) => {};\n")
+assert async_arrow_script_var_nocolon.diagnostics[0].code == "TS1005" and async_arrow_script_var_nocolon.diagnostics[0].message == "';' expected."
+assert async_arrow_script_var_nocolon.diagnostics[0].span == model.Span(start: 37, end: 38)
 let call_assignment = parse("var value: any;\nfoo() = value;\n")
 assert call_assignment.diagnostics.len() == 1 and call_assignment.diagnostics[0].code == "TS2364" and call_assignment.diagnostics[0].span == model.Span(start: 16, end: 21)

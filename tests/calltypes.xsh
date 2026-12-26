@@ -156,6 +156,7 @@ export const u = a > (c);"""),
 type Rejection = {source: Str, code: Str, column: Int}
 for row in [
   Rejection(source: "export const x = f<number>.y;", code: "TS1477", column: 19),
+  Rejection(source: "export const x = f<number>.", code: "TS1477", column: 19),
   Rejection(source: "export const x = f<number>?.y;", code: "TS1477", column: 19),
   Rejection(source: "export const x = f<>(1);", code: "TS1099", column: 19),
   Rejection(source: "export const x = f<number,>(1);", code: "TS1009", column: 26),
