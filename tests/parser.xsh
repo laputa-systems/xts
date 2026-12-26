@@ -1605,6 +1605,15 @@ let update_parenthesized = parse("++ (x);\nexport {};\n")
 assert update_parenthesized.diagnostics.is_empty() and update_parenthesized.statements.len() == 2
 let update_postfix = parse("async function f() { await x++; }\nexport {};\n")
 assert update_postfix.diagnostics.is_empty() and update_postfix.statements.len() == 2
+let identifier_number = parse("_0.0e0\n\n")
+assert identifier_number.statements.is_empty() and identifier_number.diagnostics.len() == 1
+assert identifier_number.diagnostics[0].code == "TS1434" and identifier_number.diagnostics[0].message == "Unexpected keyword or identifier."
+assert identifier_number.diagnostics[0].span == model.Span(start: 0, end: 2)
+let identifier_decimal = parse("foo 1.5;\nexport {};\n")
+assert identifier_decimal.statements.is_empty() and identifier_decimal.diagnostics.len() == 1
+assert identifier_decimal.diagnostics[0].code == "TS1434" and identifier_decimal.diagnostics[0].span == model.Span(start: 0, end: 3)
+let identifier_word_junk = parse("foo bar;\nexport {};\n")
+assert identifier_word_junk.diagnostics[0].category == .Unsupported
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

@@ -1257,6 +1257,8 @@ for row in [
   Refusal(source: "var x = @d 1;\nexport {};\n", code: "TS1109", start: 10),
   Refusal(source: "x = @dec 1;\nexport {};\n", code: "TS1109", start: 8),
   Refusal(source: "for await (@d of y) {}\nexport {};\n", code: "TS1109", start: 13),
+  Refusal(source: "_0.0e0\n\n", code: "TS1434", start: 0),
+  Refusal(source: "foo 1.5;\nexport {};\n", code: "TS1434", start: 0),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

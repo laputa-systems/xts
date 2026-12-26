@@ -6401,7 +6401,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   if s.text == ";" or (!s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
     let bare = if let .Evaluate(.ReadName(_)) = statement { true } else { false }
     let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len()
-    s = if !s.source.name.ends_with(".tsx") and !bare and (punctuation or s.text == "{") { expect_syntax(s, ";") } else { expect(s, ";") }
+    s = if bare and s.kind in [scanner.Integer, scanner.Numeric] { fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.") } else if !s.source.name.ends_with(".tsx") and !bare and (punctuation or s.text == "{") { expect_syntax(s, ";") } else { expect(s, ";") }
   }
   Block(s, [statement])
 }
