@@ -1719,6 +1719,22 @@ let closed_tuple = parse("var v: [number];\n")
 assert closed_tuple.diagnostics.is_empty()
 let closed_type_arguments = parse("type T = Array<number>;\n")
 assert closed_type_arguments.diagnostics.is_empty()
+let private_variable = parse("const #foo = 3;\n")
+assert private_variable.statements.is_empty() and private_variable.diagnostics.len() == 1
+assert private_variable.diagnostics[0].code == "TS18029" and private_variable.diagnostics[0].message == "Private identifiers are not allowed in variable declarations."
+assert private_variable.diagnostics[0].span == model.Span(start: 6, end: 7)
+let private_for_variable = parse("for (const #a of x) {}\n")
+assert private_for_variable.diagnostics[0].code == "TS18029" and private_for_variable.diagnostics[0].span == model.Span(start: 11, end: 12)
+let private_parameter = parse("function f(#a) {}\n")
+assert private_parameter.statements.is_empty() and private_parameter.diagnostics.len() == 1
+assert private_parameter.diagnostics[0].code == "TS18009" and private_parameter.diagnostics[0].message == "Private identifiers cannot be used as parameters."
+assert private_parameter.diagnostics[0].span == model.Span(start: 11, end: 12)
+let private_method_parameter = parse("class A { setFoo(#foo: string) {} }\n")
+assert private_method_parameter.diagnostics[0].code == "TS18009" and private_method_parameter.diagnostics[0].span == model.Span(start: 17, end: 18)
+let private_arrow_parameter = parse("let g = (#a) => 1;\n")
+assert private_arrow_parameter.diagnostics[0].category == .Unsupported
+let private_pattern = parse("const { #a } = x;\n")
+assert private_pattern.diagnostics[0].category == .Unsupported
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

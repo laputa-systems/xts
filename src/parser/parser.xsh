@@ -2564,6 +2564,8 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
             target = .NamePattern(s.text)
             s = if kind == .RequiredParameter and s.text in parameter_keywords { fail_token(s, "TS1390", f"'{s.text}' is not allowed as a parameter name.") } else { fail_token(s, "TS1359", f"Identifier expected. '{s.text}' is a reserved word that cannot be used here.") }
           }
+        } else if s.kind == .Punctuation and s.text == "#" and scanner.scan(s).kind == .Word {
+          s = if arrow { reject(s, false) } else { fail_token(s, "TS18009", "Private identifiers cannot be used as parameters.") }
         } else {
           let bound = binding_pattern(s, depth)
           target = bound.pattern
@@ -5937,6 +5939,8 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
       let start = s.start
       let target = if !s.newline and s.kind == .Word and s.text in reserved_words and s.text != "in" and binding in [model.Var, model.Const] {
         ParsedPattern(fail_token(s, "TS1389", f"'{s.text}' is not allowed as a variable declaration name."), .NamePattern(""))
+      } else if s.kind == .Punctuation and s.text == "#" and scanner.scan(s).kind == .Word {
+        ParsedPattern(fail_token(s, "TS18029", "Private identifiers are not allowed in variable declarations."), .NamePattern(""))
       } else {
         binding_pattern(s, depth + 1)
       }
@@ -6131,6 +6135,8 @@ pure head_declaration(state: scanner.Cursor, kind: Str, depth: Int) -> HeadDecla
   var declarators: List[model.Declarator] = []
   let initial = if !s.newline and s.kind == .Word and s.text in reserved_words and s.text != "in" and declared.binding in [model.Var, model.Const] {
     ParsedPattern(fail_token(s, "TS1389", f"'{s.text}' is not allowed as a variable declaration name."), .NamePattern(""))
+  } else if s.kind == .Punctuation and s.text == "#" and scanner.scan(s).kind == .Word {
+    ParsedPattern(fail_token(s, "TS18029", "Private identifiers are not allowed in variable declarations."), .NamePattern(""))
   } else {
     binding_pattern(s, depth + 1)
   }

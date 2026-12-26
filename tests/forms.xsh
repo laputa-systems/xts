@@ -1283,6 +1283,11 @@ for row in [
   Refusal(source: "var v: [number", code: "TS1005", start: 14),
   Refusal(source: "type T = IPromise<", code: "TS1005", start: 18),
   Refusal(source: "var v: Array<number,", code: "TS1005", start: 20),
+  Refusal(source: "const #foo = 3;\n", code: "TS18029", start: 6),
+  Refusal(source: "var #b = 2;\n", code: "TS18029", start: 4),
+  Refusal(source: "for (const #a of x) {}\n", code: "TS18029", start: 11),
+  Refusal(source: "function f(#a) {}\n", code: "TS18009", start: 11),
+  Refusal(source: "class A { setFoo(#foo: string) {} }\n", code: "TS18009", start: 17),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
