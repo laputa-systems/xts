@@ -1555,6 +1555,23 @@ assert class_identifier_member.statements.is_empty() and class_identifier_member
 assert class_identifier_member.diagnostics[0].code == "TS1434" and class_identifier_member.diagnostics[0].span == model.Span(start: 10, end: 13)
 let class_modifier_member = parse("class C { static f = 1; any: number; }\nexport {};\n")
 assert class_modifier_member.diagnostics.is_empty() and class_modifier_member.statements.len() == 2
+let function_missing_body = parse("function f() => 4;\nexport {};\n")
+assert function_missing_body.statements.is_empty() and function_missing_body.diagnostics.len() == 1
+assert function_missing_body.diagnostics[0].code == "TS1144" and function_missing_body.diagnostics[0].message == "'{' or ';' expected."
+assert function_missing_body.diagnostics[0].span == model.Span(start: 13, end: 14)
+let function_overload_comma = parse("function f() {}\nfunction g() => 1;\nexport {};\n")
+assert function_overload_comma.diagnostics[0].code == "TS1144" and function_overload_comma.diagnostics[0].span == model.Span(start: 29, end: 30)
+let super_type_arguments = parse("class C { m() { super<T>(0); } }\nexport {};\n")
+assert super_type_arguments.statements.is_empty() and super_type_arguments.diagnostics.len() == 1
+assert super_type_arguments.diagnostics[0].code == "TS2754" and super_type_arguments.diagnostics[0].message == "'super' may not use type arguments."
+assert super_type_arguments.diagnostics[0].span == model.Span(start: 21, end: 24)
+let super_compared = parse("class C { m() { super < 1; } }\nexport {};\n")
+assert super_compared.diagnostics[0].code == "TS1034" and super_compared.diagnostics[0].span == model.Span(start: 22, end: 23)
+let decorated_modifier = parse("declare const dec: any;\nclass C { public @dec get accessor() { return 1; } }\nexport {};\n")
+assert decorated_modifier.diagnostics[0].code == "TS1436" and decorated_modifier.diagnostics[0].message == "Decorators must precede the name and all keywords of property declarations."
+assert decorated_modifier.diagnostics[0].span == model.Span(start: 41, end: 45)
+let decorated_property = parse("declare const dec: any;\nclass C { prop @dec }\nexport {};\n")
+assert decorated_property.diagnostics[0].code == "TS1436" and decorated_property.diagnostics[0].span == model.Span(start: 39, end: 40)
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

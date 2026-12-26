@@ -4701,7 +4701,15 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
   } else if s.text == "super" {
     let after = scanner.scan(s)
-    if after.text not in ["(", ".", "["] {
+    var type_arguments: TypeArguments? = null
+    if operator_text(after) == "<" {
+      let attempt = type_arguments_expression(after, depth + 1)
+      if attempt.status == type_arguments_found { type_arguments = attempt }
+    }
+    if let arguments = type_arguments {
+      s = fail_span(arguments.cursor, arguments.open, arguments.close, "TS2754", "'super' may not use type arguments.")
+      if arguments.cursor.text == "(" and s.super_kind == super_derived_constructor { s.super_calls += 1 }
+    } else if after.text not in ["(", ".", "["] {
       s = fail_token(after, "TS1034", "'super' must be followed by an argument list or member access.")
     } else {
       let called = after.text == "("
@@ -6247,7 +6255,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     s = function.cursor
     if name != "" and function.value.parameters.is_empty() and name not in s.zero_functions { s.zero_functions += [name] }
     if generator { s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.") }
-    if s.text == ";" { s = expect(s, ";") } else if !s.newline and s.text != "}" and s.kind != .End { s = fail_token(s, "TS1005", "'{' expected.") }
+    if s.text == ";" { s = expect(s, ";") } else if !s.newline and s.text != "}" and s.kind != .End { s = fail_token(s, "TS1144", "'{' or ';' expected.") }
     if function.value.result == null { s = implicit_result(s, named.start, named.end) }
     return Block(overload_follows(s, named, exported), [.OverloadSignature(name)])
   }
@@ -6750,7 +6758,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       }
       if s.text == "@" and !seen.is_empty() {
         let late = decorator_list(s, depth + 1)
-        s = postpone(late.cursor, s.start, late.cursor.previous_end, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
+        s = fail_span(late.cursor, s.start, late.cursor.previous_end, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
       }
       if s.text != "[" { s.super_kind = member_kind }
       if s.text == "*" and role != .Plain { s = reject(s, false); break }
@@ -7028,6 +7036,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = fail_token(s, "TS1442", "Expected '=' for property initializer.")
           } else if at.kind == .Word and at.start == member_start and at.text in class_member_keywords {
             s = fail_span(s, at.start, at.end, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
+          } else if s.text == "@" {
+            s = fail_token(s, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
           } else if s.kind == .Word {
             s = fail_span(s, at.start, at.end, "TS1434", "Unexpected keyword or identifier.")
           } else {
