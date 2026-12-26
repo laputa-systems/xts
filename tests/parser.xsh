@@ -1,3 +1,4 @@
+use src.core.locations
 use src.core.model
 use src.emit.printer
 use src.parser.parser
@@ -2322,6 +2323,33 @@ for text in [
   let quiet = parse(text)
   assert quiet.diagnostics.is_empty(), text
 }
+
+## A leading byte-order mark shifts byte offsets but takes no column, as tsc strips it.
+let bom_directive = parse("\u{feff}/// <reference />\nvar x = 1;")
+assert bom_directive.statements.is_empty() and bom_directive.diagnostics.len() == 1
+assert bom_directive.diagnostics[0].code == "TS1084" and bom_directive.diagnostics[0].span == model.Span(start: 3, end: 20)
+let bom_directive_at = locations.locate(bom_directive.source.text, bom_directive.diagnostics[0].span) ?? locations.origin
+assert bom_directive_at.offset == 3 and bom_directive_at.line == 0 and bom_directive_at.column == 0
+let bom_self = parser.parse(model.Source(id: model.FileId(0), name: "t.ts", text: "\u{feff}/// <reference path=\"t.ts\" />\n"))
+assert bom_self.diagnostics.len() == 1 and bom_self.diagnostics[0].code == "TS1006" and bom_self.diagnostics[0].span == model.Span(start: 24, end: 28)
+let bom_self_at = locations.locate(bom_self.source.text, bom_self.diagnostics[0].span) ?? locations.origin
+assert bom_self_at.offset == 24 and bom_self_at.line == 0 and bom_self_at.column == 21
+let bom_expression = parse("\u{feff}1 + ;\n")
+assert bom_expression.diagnostics[0].code == "TS1109" and bom_expression.diagnostics[0].span == model.Span(start: 7, end: 8)
+let bom_expression_at = locations.locate(bom_expression.source.text, bom_expression.diagnostics[0].span) ?? locations.origin
+assert bom_expression_at.line == 0 and bom_expression_at.column == 4
+let bom_import = parse("\u{feff}import 10;\n")
+assert bom_import.diagnostics[0].code == "TS1128" and bom_import.diagnostics[0].span == model.Span(start: 3, end: 9)
+let bom_import_at = locations.locate(bom_import.source.text, bom_import.diagnostics[0].span) ?? locations.origin
+assert bom_import_at.line == 0 and bom_import_at.column == 0
+let bom_second_line = parse("\u{feff}var a = 1;\nvar b = ;\n")
+assert bom_second_line.diagnostics[0].code == "TS1109" and bom_second_line.diagnostics[0].span == model.Span(start: 22, end: 23)
+let bom_second_line_at = locations.locate(bom_second_line.source.text, bom_second_line.diagnostics[0].span) ?? locations.origin
+assert bom_second_line_at.line == 1 and bom_second_line_at.column == 8
+let plain_expression = parse("1 + ;\n")
+assert plain_expression.diagnostics[0].span == model.Span(start: 4, end: 5)
+let plain_expression_at = locations.locate(plain_expression.source.text, plain_expression.diagnostics[0].span) ?? locations.origin
+assert plain_expression_at.line == 0 and plain_expression_at.column == 4
 
 ## A typed parenthesized parameter list that is not an arrow reports the missing arrow at the next token.
 let typed_paren_property = parse("var v = (x: any).y;\n")

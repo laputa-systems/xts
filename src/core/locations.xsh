@@ -21,6 +21,11 @@ export pure locate(text: Str, span: model.Span, prior: Position = origin) -> Pos
   var column = prior.column
   while offset < span.start {
     let b = text.byte_at(offset) ?? -1
+    # tsc strips a leading byte-order mark from the text it parses, so it takes no column.
+    if offset == 0 and b == 239 and text.byte_at(1) == 187 and (text.byte_at(2) ?? -1) == 191 {
+      offset += 1
+      continue
+    }
     if b == 10 or (b == 13 and text.byte_at(offset + 1) != 10) {
       line += 1
       column = 0
