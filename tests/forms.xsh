@@ -2304,4 +2304,13 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## A `new` meta-property other than `new.target` reports TS17012 at the property and prints as written.
+for row in [
+  ModifierForm(source: "function foo() { new.targ; }\nexport {};\n", printed: "function foo() { new.targ; }\nexport {};", error: "TS17012"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

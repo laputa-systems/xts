@@ -231,7 +231,7 @@ export enum ValueExpression {
   Indexed(ValueExpression, ValueExpression), Construct(ValueExpression, List[ValueExpression]?), Apply(ValueExpression, List[ValueExpression]),
   ArrayLiteral(List[ValueExpression], Layout), NonNull(ValueExpression), FunctionExpression(FunctionValue),
   Assignment(ValueExpression, AssignmentOperator, ValueExpression), Update(ValueExpression, UpdateOperator), DeleteValue(ValueExpression),
-  Ternary(ValueExpression, ValueExpression, ValueExpression), NewTarget, TemplateValue(TemplateText, List[TemplateValueSpan]),
+  Ternary(ValueExpression, ValueExpression, ValueExpression), NewTarget, InvalidNewMeta(Str), TemplateValue(TemplateText, List[TemplateValueSpan]),
   Unary(UnaryOperator, ValueExpression), PrefixUpdate(UpdateOperator, ValueExpression), Sequence(ValueExpression, ValueExpression),
   OptionalAccess(ValueExpression, Str), OptionalIndex(ValueExpression, ValueExpression), OptionalCall(ValueExpression, List[ValueExpression]),
   SpreadValue(ValueExpression), AwaitValue(ValueExpression), RegularExpression(Str), ClassExpression(Str, ClassImplementation),

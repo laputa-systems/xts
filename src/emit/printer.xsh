@@ -666,6 +666,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .DeleteValue(inner) = value { return Ok("delete " + child_code(inner, 15)?) }
   if let .Update(inner, operator) = value { return Ok(child_code(inner, 18)? + (if operator == .Increment { "++" } else { "--" })) }
   return Ok("new.target") when value == .NewTarget
+  if let .InvalidNewMeta(name) = value { return Ok("new." + name) }
   if let .Assignment(target, operator, right) = value {
     return Ok(child_code(target, 18)? + f" {assignment_token(operator)} " + expression_code(right)?)
   }

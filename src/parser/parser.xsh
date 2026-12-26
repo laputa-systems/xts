@@ -4339,10 +4339,18 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
   } else if s.text == "new" and scanner.scan(s).text == "." {
     let meta = s.start
-    s = expect(expect(expect(s, "new"), "."), "target")
-    value = .NewTarget
-    if s.function_depth == 0 {
-      s = postpone(s, meta, s.previous_end, "TS17013", "Meta-property 'new.target' is only allowed in the body of a function declaration, function expression, or constructor.")
+    s = expect(expect(s, "new"), ".")
+    if s.function_depth > 0 and s.kind == .Word and s.text != "target" {
+      let property = s
+      s = scanner.scan(s)
+      s = postpone(s, property.start, property.end, "TS17012", f"'{property.text}' is not a valid meta-property for keyword 'new'. Did you mean 'target'?")
+      value = .InvalidNewMeta(property.text)
+    } else {
+      s = expect(s, "target")
+      value = .NewTarget
+      if s.function_depth == 0 {
+        s = postpone(s, meta, s.previous_end, "TS17013", "Meta-property 'new.target' is only allowed in the body of a function declaration, function expression, or constructor.")
+      }
     }
   } else if s.text == "new" {
     s = expect(s, "new")
