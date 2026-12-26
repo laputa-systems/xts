@@ -318,4 +318,38 @@ assert transcript_lines.len() == 2776
 let digest = bytes.from_text(transcript_lines.join("\n") + "\n").sha256().hex()
 assert digest == "5b7dcc2b6d9608ca7b1ffc638982a63a2703bd6d8e1447042b28c772f7929930"
 
+## Fast-path word and punctuation tokens, trivia and peek agree with full scans.
+const fast_samples = [
+  "#!/usr/bin/env bun\r\n// @ts-ignore\nconst",
+  "a + b += c ++ -- **= => ... ?. ??= >>>= |>",
+  r"""x.y.z(1, 2.5, 0xff, 1_000, 1e3, 10n, .5) 's\x41' `t${a}`""",
+  "αβγ δ \\u0061bc \\u0069f #priv #! /* c */ // d\nnext",
+  "string unterminated\nnext \u{0} \u{fffd}binary",
+]
+for example in fast_samples {
+  let source = model.Source(id: model.FileId(9), name: "fast.ts", text: example)
+  var cursor = scanner.first(source)
+  var steps = 0
+  while steps < 60 {
+    steps += 1
+    let peeked = scanner.peek(cursor)
+    let scanned = scanner.scan(cursor)
+    assert peeked.kind == scanned.kind and peeked.text == scanned.text and peeked.newline == scanned.newline
+    break when scanned.kind == .End
+    cursor = scanned
+  }
+}
+let plain_dot = scan(".")
+assert plain_dot.kind == .Punctuation and plain_dot.text == "." and plain_dot.start == 0 and plain_dot.end == 1
+let lead_dot = scan(".5")
+assert lead_dot.kind == .Numeric and lead_dot.text == ".5"
+let plus_equals = scan("+=")
+assert plus_equals.kind == .Punctuation and plus_equals.text == "+=" and plus_equals.end == 2
+assert scanner.scan(plus_equals).kind == .End
+let first_x = scan("x\r\n\t α")
+assert first_x.kind == .Word and first_x.text == "x" and ! first_x.newline
+let spaced = scanner.scan(first_x)
+assert spaced.kind == .Word and spaced.text == "α" and spaced.newline and spaced.start == 5
+assert scanner.peek(scan("\u{feff}#!not-first")).text == "not"
+
 print "scanner tests passed"
