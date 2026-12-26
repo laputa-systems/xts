@@ -3841,7 +3841,7 @@ pure skip_merge_marker(state: scanner.Cursor) -> scanner.Cursor {
 pure missing_expression(state: scanner.Cursor, minimum: Int) -> Bool {
   return false when state.source.name.ends_with(".tsx")
   let text = state.source.text
-  return minimum != unary_precedence when state.kind == .End
+  return true when state.kind == .End
   let before = if state.start > 0 { text.byte_at(state.start - 1) ?? -1 } else { -1 }
   match state.text {
     ";" => before != 62

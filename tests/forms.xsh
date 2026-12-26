@@ -1287,6 +1287,8 @@ for row in [
   Refusal(source: "class C { m() { super<T> `x`; } }\nexport {};\n", code: "TS1034", start: 25),
   Refusal(source: "function * foo(a = yield => yield) { }\nexport {};\n", code: "TS1005", start: 25),
   Refusal(source: "function* f() { yield => 1 }\nexport {};\n", code: "TS1005", start: 22),
+  Refusal(source: "x = !", code: "TS1109", start: 5),
+  Refusal(source: "3333%!!!\r\n", code: "TS1109", start: 8),
   Refusal(source: "declare const dec: any;\nclass C { public @dec get accessor() { return 1; } }\nexport {};\n", code: "TS1436", start: 41),
   Refusal(source: "declare const dec: any;\nclass C { prop @dec }\nexport {};\n", code: "TS1436", start: 39),
   Refusal(source: "++ delete x;\nexport {};\n", code: "TS1109", start: 3),

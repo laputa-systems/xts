@@ -1493,7 +1493,11 @@ assert guarded_arrow_equal.statements.is_empty() and guarded_arrow_equal.diagnos
 assert guarded_arrow_equal.diagnostics[0].category == .Unsupported
 let guarded_nested_unary = parse("3333%!!!\r\n")
 assert guarded_nested_unary.statements.is_empty() and guarded_nested_unary.diagnostics.len() == 1
-assert guarded_nested_unary.diagnostics[0].category == .Unsupported
+assert guarded_nested_unary.diagnostics[0].code == "TS1109" and guarded_nested_unary.diagnostics[0].message == "Expression expected."
+assert guarded_nested_unary.diagnostics[0].span == model.Span(start: 8, end: 8)
+let guarded_unary_end = parse("var v = typeof")
+assert guarded_unary_end.statements.is_empty() and guarded_unary_end.diagnostics.len() == 1
+assert guarded_unary_end.diagnostics[0].code == "TS1109" and guarded_unary_end.diagnostics[0].span == model.Span(start: 14, end: 14)
 let import_assertion = parse("import data from \"./a.json\" assert { type: \"json\" };\nexport const x = data;\n")
 assert import_assertion.statements.is_empty() and import_assertion.diagnostics.len() == 1
 assert import_assertion.diagnostics[0].code == "TS2880" and import_assertion.diagnostics[0].message == "Import assertions have been replaced by import attributes. Use 'with' instead of 'assert'."
