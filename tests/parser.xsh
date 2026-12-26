@@ -2957,6 +2957,14 @@ let missing_expression_equals = parse("const y = = 2;\nexport {};\n")
 assert missing_expression_equals.statements.is_empty() and missing_expression_equals.diagnostics.len() == 1
 assert missing_expression_equals.diagnostics[0].code == "TS1109" and missing_expression_equals.diagnostics[0].message == "Expression expected."
 assert missing_expression_equals.diagnostics[0].span == model.Span(start: 10, end: 11)
+let missing_expression_after_greater = parse("const y = a > ;\nexport {};\n")
+assert missing_expression_after_greater.statements.is_empty() and missing_expression_after_greater.diagnostics.len() == 1
+assert missing_expression_after_greater.diagnostics[0].code == "TS1109" and missing_expression_after_greater.diagnostics[0].message == "Expression expected."
+assert missing_expression_after_greater.diagnostics[0].span == model.Span(start: 14, end: 15)
+let assertion_without_operand = parse("const angle = <number>;1\nexport {};\n")
+assert assertion_without_operand.statements.is_empty() and assertion_without_operand.diagnostics.len() == 1
+assert assertion_without_operand.diagnostics[0].code == "TS1109" and assertion_without_operand.diagnostics[0].message == "Expression expected."
+assert assertion_without_operand.diagnostics[0].span == model.Span(start: 22, end: 23)
 let object_member_colon = parse("const o = { :a 1 };\nexport {};\n")
 assert object_member_colon.statements.is_empty() and object_member_colon.diagnostics.len() == 1
 assert object_member_colon.diagnostics[0].code == "TS1136" and object_member_colon.diagnostics[0].message == "Property assignment expected."

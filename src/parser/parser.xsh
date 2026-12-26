@@ -1633,7 +1633,7 @@ pure operator_type(state: scanner.Cursor, depth: Int, conditional = true, dotted
       if inside.kind == .Punctuation and inside.text == "#" { return ParsedType(fail_token(inside, "TS1005", "']' expected."), parsed.target) }
       if !type_start(inside) { return ParsedType(fail_token(inside, "TS1005", "']' expected."), parsed.target) }
       let index = signature_type(inside, level)
-      parsed = ParsedType(expect(index.cursor, "]"), .IndexedAccess(parsed.target, index.target))
+      parsed = ParsedType(expect_token(index.cursor, "]"), .IndexedAccess(parsed.target, index.target))
     }
   }
   parsed
@@ -4014,7 +4014,6 @@ pure missing_expression(state: scanner.Cursor) -> Bool {
   return true when state.kind == .End
   let before = if state.start > 0 { text.byte_at(state.start - 1) ?? -1 } else { -1 }
   match state.text {
-    ";" => before != 62
     ")" => !(before == 40 and scanner.scan(state).text in ["{", ":"] and !for_head_paren(state))
     "=" => operator_text(state) != "=>"
     "," => true
@@ -4162,7 +4161,7 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
       let stop = if (text.byte_at(token.end) ?? -1) == 47 { token.end + 1 } else { token.end }
       return JsxName(start: token.start, cursor: jsx_add(state, token.start, stop, "TS1003", "Identifier expected."), at: token.start, name: "", namespaced: false, ok: true)
     }
-    if token.kind == .Punctuation and token.text in ["#", "}"] {
+    if token.kind == .Punctuation and token.text in ["#", "}", ">"] {
       return JsxName(start: token.start, cursor: jsx_add(state, token.start, token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
     }
     if token.kind in [scanner.Integer, scanner.Numeric] {
