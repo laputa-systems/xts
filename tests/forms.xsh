@@ -699,6 +699,8 @@ for row in [
   Form(source: "function f(): number { return 2; }\nconst enum E { A = f(), B = 3 }\nexport const x = E.A;\nexport const y = E.B;\n", code: "function f() { return 2; }\nexport const x = E.A;\nexport const y = 3;"),
   Form(source: "namespace x {}\nnamespace d { export import a = x.A; }\nexport {};\n", code: "var d;\n(function (d) { d.a = x.A; })(d || (d = {}));\nexport {};"),
   Form(source: "declare namespace c { export const enum A { B } }\nnamespace d { export import B = c.A; }\nexport {};\n", code: "var d;\n(function (d) { })(d || (d = {}));\nexport {};"),
+  Form(source: "namespace A { export namespace B { export namespace C { export const enum E { V1 = 1, V2 = A.B.C.E.V1 | 100 } } } }\nimport I = A.B.C.E;\nexport const v = I.V2;\nexport {};\n", code: "export const v = 101;"),
+  Form(source: "namespace A { export namespace B { export namespace C { export const enum E { V1 = 1, V2 = A.B.C.E.V1 | 100 } } } }\nnamespace A { export namespace B { export namespace C { export const enum E { V3 = A.B.C.E[\"V2\"] & 200, V4 = A.B.C.E[`V1`] << 1 } } } }\nexport const x = A.B.C.E.V3;\nexport const y = A.B.C.E.V4;\nexport {};\n", code: "export const x = 64;\nexport const y = 2;"),
   Form(source: "var y = \"line 1\\\r\nline 2\";\nexport {};\n", code: "var y = \"line 1\\\r\nline 2\";\nexport {};"),
 ] {
   let parsed = parse(row.source)
