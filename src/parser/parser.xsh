@@ -7920,7 +7920,7 @@ pure default_implementation(kind: model.Kind) -> Bool {
 
 type ModuleParsed = {cursor: scanner.Cursor, statements: List[model.Statement]}
 
-type Conflict = {span: model.Span, name: Str}
+type Conflict = {span: model.Span, name: Str, hard: Bool = false}
 
 enum Role { Import, TypeImport, Lexical, Enum, Function, Var }
 
@@ -8017,7 +8017,10 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
       } else if role == .Enum and merging {
         clash = name in values and !declared.exported and namespace
       }
-      return Conflict(span: stmt.span, name:) when clash and !repeated and (watching or name in watched)
+      if clash and !repeated and (watching or name in watched) {
+        let hard = namespace and declared.alias and kind is .ModuleStatement(_, .EntityImport(_, _))
+        return Conflict(span: stmt.span, name:, hard:)
+      }
       watched = if watching { watched.add(name) } else { watched }
       if role == .TypeImport {
         imports = imports.add(name)
@@ -8756,9 +8759,12 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
   }
   let conflict = scope_conflict(written, namespace: true)
   let held = if conflict != null { conflict } else { shadowed_space }
-  if held != null {
-    let found = held ?? Conflict(span: model.Span(start: 0, end: 0), name: "")
-    s = redeclaration_at(s, found.span, found.name)
+  if let found = held {
+    if found.hard {
+      s = redeclaration_at(s, found.span, found.name)
+    } else {
+      s = postpone(s, found.span.start, found.span.end, "TS2300", f"Duplicate identifier '{found.name}'.")
+    }
   }
   let bound = s.bound[1..]
   s = expect_token(s, "}")

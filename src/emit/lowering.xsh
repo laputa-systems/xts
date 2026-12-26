@@ -863,6 +863,7 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
     if let .Declaration(_, items) = base {
       guard exported else {
         body += [statement(item, inner)]
+        for declared_name in object_names(item) { if declared_name not in seen { seen += [declared_name] } }
         continue
       }
       var flat = Flattened(writes: [], temporaries:)

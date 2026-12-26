@@ -2652,4 +2652,9 @@ let abstract_overload = parser.parse(model.Source(id: model.FileId(0), name: "fo
 assert abstract_overload.diagnostics.is_empty() and abstract_overload.checks.len() == 1 and abstract_overload.checks[0].code == "TS7010"
 assert printer.emit(abstract_overload, false)?.code == "class A { }\nexport {};"
 
+## A namespace after a same-named local variable reuses the binding and defers the duplicate name.
+let merged_namespace = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "namespace T { var x = 2; namespace x { export class Bar { test: number; } } }\nexport {};\n"), checking: true)
+assert merged_namespace.diagnostics.is_empty() and merged_namespace.checks.len() == 1 and merged_namespace.checks[0].code == "TS2300"
+assert printer.emit(merged_namespace, false)?.code == "var T;\n(function (T) { var x = 2; (function (x) { class Bar { test; } x.Bar = Bar; })(x || (x = {})); })(T || (T = {}));\nexport {};"
+
 print "form tests passed"
