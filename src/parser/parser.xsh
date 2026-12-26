@@ -1004,7 +1004,7 @@ pure object_members(state: scanner.Cursor, depth: Int, literal = true) -> Object
   var spans: List[model.Span] = []
   var first_member = -1
   var mapped_reported = false
-  let elements: List[model.InterfaceMember] = collect {
+  var elements: List[model.InterfaceMember] = []
     while s.diagnostics.is_empty() and s.text != "}" {
       if s.kind == .End { s = fail_token(s, "TS1005", "'}' expected."); break }
       let start = s.start
@@ -1017,7 +1017,7 @@ pure object_members(state: scanner.Cursor, depth: Int, literal = true) -> Object
       s = parsed.cursor
       for member in parsed.members {
         spans += [parsed.named ?? model.Span(start:, end: s.previous_end)]
-        yield member
+        elements += [member]
       }
       if s.text == "=" and !spelled(s, "=>") and s.diagnostics.is_empty() {
         let initial = scanner.scan(s)
@@ -1031,7 +1031,6 @@ pure object_members(state: scanner.Cursor, depth: Int, literal = true) -> Object
       }
     }
     if s.kind == .End { s = fail_token(s, "TS1005", "'}' expected.") }
-  }
   ObjectMembers(duplicate_members(s, elements, spans), elements)
 }
 
@@ -1785,7 +1784,7 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
   var declared = []
   var defaulted = false
   var trailing = false
-  let type_parameters = collect {
+  var type_parameters: List[model.TypeParameter] = []
     if s.text == "<" {
       let opening = s
       s = expect(s, "<")
@@ -1824,7 +1823,7 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
         if fallback == null and defaulted { s = postpone(s, site.start, s.previous_end, "TS2706", "Required type parameters may not follow optional type parameters.") }
         if fallback != null { defaulted = true }
         declared += [name]
-        yield model.TypeParameter(name:, constraint:, fallback:, modifiers:)
+        type_parameters += [model.TypeParameter(name:, constraint:, fallback:, modifiers:)]
         break when s.text != ","
         s = expect(s, ",")
         if s.text == ">" { trailing = true }
@@ -1832,7 +1831,6 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
       }
       s = if s.text == "(" { expect_syntax(s, ">") } else { expect(s, ">") }
     }
-  }
   for parameter in type_parameters {
     if parameter.name != "" and parameter.name not in s.type_params { s.type_params += [parameter.name] }
   }
@@ -1895,7 +1893,7 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
   var optional = false
   var this_span: model.Span? = null
   var parameters_seen = 0
-  let parameters = collect {
+  var parameters: List[model.Parameter] = []
     while s.diagnostics.is_empty() and s.text != ")" {
       if s.kind != .Word and s.text not in [".", "{", "["] { s = fail_token(s, "TS1138", "Parameter declaration expected."); break }
       let {start, previous_end: lead, ..} = s
@@ -1955,21 +1953,21 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
       let position = parameters_seen
       parameters_seen += 1
       if loose and s.text != ":" and kind == .ThisParameter {
-        yield model.Parameter(name, kind, .NamedType(["any"], []))
+        parameters += [model.Parameter(name, kind, .NamedType(["any"], []))]
       } else if loose and s.text != ":" and kind == .RestParameter {
         s = postpone(s, name_start - 3, name_end, "TS7019", f"Rest parameter '{name}' implicitly has an 'any[]' type.")
-        yield model.Parameter(name, kind, .NamedType(["any"], []))
+        parameters += [model.Parameter(name, kind, .NamedType(["any"], []))]
       } else if loose and s.text != ":" and s.text != "=" and name in predefined_types {
         s = postpone(s, name_start, name_end, "TS7051", f"Parameter has a name but no type. Did you mean 'arg{position}: {name}'?")
-        yield model.Parameter(name, kind, .NamedType(["any"], []))
+        parameters += [model.Parameter(name, kind, .NamedType(["any"], []))]
       } else if loose and s.text == "=" {
-        yield model.Parameter(name, kind, .NamedType(["any"], []))
+        parameters += [model.Parameter(name, kind, .NamedType(["any"], []))]
       } else if loose and s.text != ":" {
         s = postpone(s, name_start, name_end, "TS7006", f"Parameter '{name}' implicitly has an 'any' type.")
-        yield model.Parameter(name, kind, .NamedType(["any"], []))
+        parameters += [model.Parameter(name, kind, .NamedType(["any"], []))]
       } else {
         let input = signature_type(expect(s, ":"), depth)
-        yield model.Parameter(name, kind, input.target)
+        parameters += [model.Parameter(name, kind, input.target)]
         s = input.cursor
       }
       if s.text == "=" {
@@ -1984,7 +1982,6 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
       s = expect(s, ",")
       if kind == .RestParameter { s = rest_position(s, comma, name_start - 3) }
     }
-  }
   ParameterList(expect_token(s, ")"), parameters)
 }
 
@@ -2231,7 +2228,7 @@ pure function_body(state: scanner.Cursor, signature: model.Signature) -> ParsedF
     if parameter.name in ["eval", "arguments"] or parameter.name in locals { s = reject(s, false) }
     locals += [parameter.name]
   }
-  let actions: List[model.FunctionAction] = collect {
+  var actions: List[model.FunctionAction] = []
     while s.diagnostics.is_empty() and s.text != "return" {
       if s.text == "{" { s = reject(s, false); break }
       var binding = null
@@ -2246,9 +2243,8 @@ pure function_body(state: scanner.Cursor, signature: model.Signature) -> ParsedF
       s = call.cursor
       if !(call.value is .Apply(_, _)) { s = reject(s, false); break }
       if s.text == ";" or !s.newline { s = expect(s, ";") }
-      yield model.FunctionAction(binding:, call: call.value)
+      actions += [model.FunctionAction(binding:, call: call.value)]
     }
-  }
   s = expect(s, "return")
   if s.newline { s = reject(s, false) }
   let returned = s.text
@@ -2268,7 +2264,7 @@ type ParsedArrow = {cursor: scanner.Cursor, declaration: model.ArrowDeclaration}
 pure arrow_initializer(state: scanner.Cursor, exported: Bool, target: model.SignatureType?) -> ParsedArrow {
   var s = expect(state, "(")
   var names = []
-  let parameters = collect {
+  var parameters: List[model.ArrowParameter] = []
     while s.diagnostics.is_empty() and s.text != ")" {
       let name = s.text
       if name in ["eval", "arguments"] or name in names { s = reject(s, false); break }
@@ -2280,11 +2276,10 @@ pure arrow_initializer(state: scanner.Cursor, exported: Bool, target: model.Sign
         annotation = input.target
         s = input.cursor
       }
-      yield model.ArrowParameter(name, annotation)
+      parameters += [model.ArrowParameter(name, annotation)]
       break when s.text != ","
       s = expect(s, ",")
     }
-  }
   s = expect(s, ")")
   var result: model.SignatureType? = null
   if s.text == ":" {
@@ -2502,7 +2497,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
   var s = state
   if state.text == "{" {
     s = expect(s, "{")
-    let properties = collect {
+    var properties: List[model.PatternProperty] = []
       while s.diagnostics.is_empty() and s.text != "}" {
         if s.text == "." {
           s = ellipsis(s)
@@ -2528,7 +2523,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
             fallback = initial.value
             s = postpone(initial.cursor, eq.start, eq.end, "TS1186", "A rest element cannot have an initializer.")
           }
-          yield model.PatternProperty(key: rest_name, target:, fallback:, rest: true, written: rest_key_written)
+          properties += [model.PatternProperty(key: rest_name, target:, fallback:, rest: true, written: rest_key_written)]
           if s.text == "," {
             s = expect(rest_comma(s, target_start), ",")
             continue
@@ -2555,7 +2550,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           s = scanner.scan(named)
           if s.text != ":" {
             s = fail_token(s, "TS1005", "':' expected.")
-            yield model.PatternProperty(key:, target: .NamePattern(""), fallback: null, computed: null, renamed: false)
+            properties += [model.PatternProperty(key:, target: .NamePattern(""), fallback: null, computed: null, renamed: false)]
             break
           }
           s = postpone(s, hash.start, named.end, "TS18064", "Private identifiers cannot be used in destructuring patterns.")
@@ -2586,12 +2581,11 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           fallback = initial.value
           s = initial.cursor
         }
-        yield model.PatternProperty(key:, target:, fallback:, computed:, renamed:, written: written_key)
+        properties += [model.PatternProperty(key:, target:, fallback:, computed:, renamed:, written: written_key)]
         if s.text not in [",", "}"] { s = fail_token(s, "TS1005", "',' expected.") }
         break when s.text != ","
         s = expect(s, ",")
       }
-    }
     return ParsedPattern(expect(s, "}"), .ObjectPattern(properties, trailing_comma(s)))
   }
   if state.text == "[" {
@@ -2709,7 +2703,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
   var optional = false
   var this_span: model.Span? = null
   var modifier_led = false
-  let parameters = collect {
+  var parameters: List[model.ParameterBinding] = []
     while s.diagnostics.is_empty() and s.text != ")" {
       let {start, previous_end: lead, ..} = s
       var spread_at = -1
@@ -2819,14 +2813,13 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         s = postpone(s, name_start, name_end, "TS1016", "A required parameter cannot follow an optional parameter.")
       }
       starts += [start]
-      yield model.ParameterBinding(target:, kind:, annotation:, fallback:, decorators:)
+      parameters += [model.ParameterBinding(target:, kind:, annotation:, fallback:, decorators:)]
       break when s.text != ","
       first = false
       let comma = s
       s = expect(s, ",")
       if kind == .RestParameter { s = rest_position(s, comma, spread_at) }
     }
-  }
   var close = if s.text == ")" or (s.kind == .Word and modifier_led) { expect(s, ")") } else { expect_token(s, ")") }
   BindingParameters(cursor: close, parameters:, properties:, starts:)
 }
@@ -3018,34 +3011,26 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   if constructing and state.text == "<" { head = postpone(state, scanner.scan(state).start, scanner.scan(state).end, "TS1092", "Type parameters cannot appear on a constructor declaration.") }
   let generic = parse_type_parameters(head, depth: depth + 1)
   let outer_scopes = current_scopes(state)
-  var entry = push_scope(generic.cursor)
-  entry.function_scope = current_scopes(entry)
-  if form in [model.ExpressionForm, model.DeclarationForm] { entry.function_depth += 1 }
-  if form == .MethodForm { entry.function_depth = if constructing { 1 } else { 0 } }
-  entry.async_context = if asynchronous { await_parameters } else { await_none }
-  let outer_arrow_parameters = entry.arrow_parameters
-  entry.arrow_parameters = form == .ArrowForm
-  entry.yield_context = if generator { yield_parameters } else { yield_none }
-  entry.module_level = false
-  entry.static_block = false
-  entry.loop_depth = 0
-  entry.labels = []
-  entry.loop_labels = []
-  entry.switch_depth = 0
-  if form != .ArrowForm {
-    entry.narrowed = []
-    entry.super_kind = super_kind
-    entry.super_calls = 0
-    entry.super_key_call = false
-    entry.super_key_property = false
+  let outer_arrow_parameters = generic.cursor.arrow_parameters
+  let next_scopes = [@outer_scopes, generic.cursor.next_scope]
+  let depth_inside = if form in [model.ExpressionForm, model.DeclarationForm] { generic.cursor.function_depth + 1 } else if form == .MethodForm { if constructing { 1 } else { 0 } } else { generic.cursor.function_depth }
+  let super_inside = if form != .ArrowForm {
+    super_kind
+  } else if state.super_kind in [super_derived_constructor, super_null_constructor] {
+    super_derived_member
+  } else if state.super_kind == super_base_constructor {
+    super_base_member
   } else {
-    entry.super_key_call = false
-    entry.super_key_property = state.super_key_property
-    if state.super_kind in [super_derived_constructor, super_null_constructor] {
-      entry.super_kind = super_derived_member
-    } else if state.super_kind == super_base_constructor {
-      entry.super_kind = super_base_member
-    }
+    generic.cursor.super_kind
+  }
+  let entry = {...generic.cursor,
+    scopes: next_scopes, next_scope: generic.cursor.next_scope + 1, function_scope: next_scopes,
+    function_depth: depth_inside, async_context: if asynchronous { await_parameters } else { await_none },
+    arrow_parameters: form == .ArrowForm, yield_context: if generator { yield_parameters } else { yield_none },
+    module_level: false, static_block: false, loop_depth: 0, labels: [], loop_labels: [], switch_depth: 0,
+    narrowed: if form != .ArrowForm { [] } else { generic.cursor.narrowed },
+    super_kind: super_inside, super_calls: if form != .ArrowForm { 0 } else { generic.cursor.super_calls },
+    super_key_call: false, super_key_property: form == .ArrowForm and state.super_key_property,
   }
   let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm, constructing:, based: super_kind == super_derived_constructor)
   var s = inputs.cursor
@@ -3105,24 +3090,16 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
       }
     }
   }
-  s.function_depth = state.function_depth
-  s.async_context = state.async_context
-  s.yield_context = state.yield_context
-  s.module_level = state.module_level
-  s.static_block = state.static_block
-  s.loop_depth = state.loop_depth
-  s.labels = state.labels
-  s.loop_labels = state.loop_labels
-  s.switch_depth = state.switch_depth
-  s.super_kind = state.super_kind
-  s.super_key_call = state.super_key_call
-  s.super_key_property = state.super_key_property
   let calls = s.super_calls > 0
-  if form != .ArrowForm { s.super_calls = state.super_calls }
-  s.scopes = outer_scopes
-  s.function_scope = state.function_scope
-  s.narrowed = state.narrowed
-  ParsedFunctionValue(cursor: s, value: model.FunctionValue(form:, asynchronous:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:, generator:), bodiless: absent, body_start:, calls_super: calls, properties: [property.name for property in inputs.properties])
+  let restored = {...s,
+    function_depth: state.function_depth, async_context: state.async_context, yield_context: state.yield_context,
+    module_level: state.module_level, static_block: state.static_block, loop_depth: state.loop_depth,
+    labels: state.labels, loop_labels: state.loop_labels, switch_depth: state.switch_depth,
+    super_kind: state.super_kind, super_key_call: state.super_key_call, super_key_property: state.super_key_property,
+    super_calls: if form != .ArrowForm { state.super_calls } else { s.super_calls },
+    scopes: outer_scopes, function_scope: state.function_scope, narrowed: state.narrowed,
+  }
+  ParsedFunctionValue(cursor: restored, value: model.FunctionValue(form:, asynchronous:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:, generator:), bodiless: absent, body_start:, calls_super: calls, properties: [property.name for property in inputs.properties])
 }
 
 pure parameter_start(s: scanner.Cursor) -> Bool {
@@ -3897,7 +3874,7 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
   var s = expect(state, "(")
   var spread_last = false
   var spreads = []
-  let items = collect {
+  var items: List[model.ValueExpression] = []
     while s.text != ")" and s.diagnostics.is_empty() {
       break when s.kind == .End
       if s.text == "," {
@@ -3919,12 +3896,11 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
       spread_last = s.text == "."
       if spread_last { spreads += [s.start] }
       let argument = if spread_last { spread_operand(s, depth, "TS1135", "Argument expression expected.") } else { expression(s, depth:) }
-      yield argument.value
+      items += [argument.value]
       s = argument.cursor
       break when s.text != ","
       s = expect(s, ",")
     }
-  }
   Arguments(cursor: list_end(s, ")", spread_last), items:, spreads:)
 }
 
@@ -5205,7 +5181,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     var spread_last = false
     var used_keys: Map[KeyUse] = {}
     var opaque_key = false
-    let elements: List[model.ObjectElement] = collect {
+    var elements: List[model.ObjectElement] = []
       while s.diagnostics.is_empty() and s.text != "}" {
         if s.text == "," {
           s = fail_token(s, "TS1136", "Property assignment expected.")
@@ -5214,7 +5190,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         spread_last = s.text == "."
         if spread_last {
           let spread = spread_operand(s, depth, "TS1003", "Identifier expected.")
-          yield model.ObjectElement(name: "", initializer: spread.value)
+          elements += [model.ObjectElement(name: "", initializer: spread.value)]
           s = spread.cursor
           break when s.text != ","
           s = expect(s, ",")
@@ -5322,7 +5298,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           let shaped = accessor.value
           s = accessor.cursor
           s = if accessor.bodiless { postpone(s, s.previous_end - 1, s.previous_end, "TS1005", "'{' expected.") } else { accessor_grammar(s, key_token, first_parameter(opening), shaped, accessor_form == .GetterForm) }
-          yield model.ObjectElement(name: key, initializer: .FunctionExpression(model.FunctionValue(form: accessor_form, asynchronous: false, name: shaped.name, type_parameters: shaped.type_parameters, parameters: shaped.parameters, result: shaped.result, body: shaped.body)), computed:, at: key_token.start, written: written_key)
+          elements += [model.ObjectElement(name: key, initializer: .FunctionExpression(model.FunctionValue(form: accessor_form, asynchronous: false, name: shaped.name, type_parameters: shaped.type_parameters, parameters: shaped.parameters, result: shaped.result, body: shaped.body)), computed:, at: key_token.start, written: written_key)]
         } else if s.text in ["(", "<"] {
           if known.name in used_keys {
             let earlier = used_keys[known.name]
@@ -5342,14 +5318,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
             if s.text == "," {
               let empty = model.FunctionValue(form: .MethodForm, asynchronous:, name: key, type_parameters: method.value.type_parameters, parameters: method.value.parameters, result: method.value.result, body: .ArrowBlock(model.inline([])), generator:)
               s = postpone(s, s.start, s.end, "TS1005", "'{' expected.")
-              yield model.ObjectElement(name: key, initializer: .FunctionExpression(empty), computed:, at: key_token.start, written: written_key)
+              elements += [model.ObjectElement(name: key, initializer: .FunctionExpression(empty), computed:, at: key_token.start, written: written_key)]
               s = expect(s, ",")
               continue
             }
             s = postpone(s, s.previous_end - 1, s.previous_end, "TS1005", "'{' expected.")
             break
           }
-          yield model.ObjectElement(name: key, initializer: .FunctionExpression(method.value), computed:, at: key_token.start, written: written_key)
+          elements += [model.ObjectElement(name: key, initializer: .FunctionExpression(method.value), computed:, at: key_token.start, written: written_key)]
         } else if s.text == ":" {
           var property_key = known
           if computed != null and property_key.name == "" and s.function_depth == 0 and s.block_depth == 0 and s.class_depth == 0 {
@@ -5370,7 +5346,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           }
           s = expect(s, ":")
           let nested = expression(s, depth: depth + 1)
-          yield model.ObjectElement(name: key, initializer: nested.value, computed:, written: written_key)
+          elements += [model.ObjectElement(name: key, initializer: nested.value, computed:, written: written_key)]
           s = nested.cursor
         } else {
           if literal or computed != null or private_key {
@@ -5390,12 +5366,11 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
             fallback = initial.value
             s = initial.cursor
           }
-          yield model.ObjectElement(name: key, initializer: null, fallback:, written: written_key)
+          elements += [model.ObjectElement(name: key, initializer: null, fallback:, written: written_key)]
         }
         break when s.text != ","
         s = expect(s, ",")
       }
-    }
     s.brace_lists = outer_braces
     value = .ObjectLiteral(elements, model.Layout(multiline:, trailing: trailing_comma(s)))
     s = list_end(s, "}", spread_last)
@@ -6261,7 +6236,7 @@ pure function_block(state: scanner.Cursor, depth: Int, switching = false, var_sc
   let multiline = s.newline
   var labelled = false
   var defaulted = false
-  let statements: List[model.FunctionStatement] = collect {
+  var statements: List[model.FunctionStatement] = []
     while s.text != "}" and s.kind != .End and s.diagnostics.is_empty() {
       if switching {
         if s.kind == .Word and s.text == "case" {
@@ -6273,7 +6248,7 @@ pure function_block(state: scanner.Cursor, depth: Int, switching = false, var_sc
           }
           let test = sequence(head, depth + 1, annotated: false)
           s = expect_token(test.cursor, ":")
-          yield .Case(test.value)
+          statements += [.Case(test.value)]
           continue
         }
         if s.kind == .Word and s.text == "default" {
@@ -6282,7 +6257,7 @@ pure function_block(state: scanner.Cursor, depth: Int, switching = false, var_sc
           s = expect_token(expect(s, "default"), ":")
           if defaulted { s = postpone(s, keyword.start, keyword.end, "TS1113", "A 'default' clause cannot appear more than once in a 'switch' statement.") }
           defaulted = true
-          yield .DefaultCase
+          statements += [.DefaultCase]
           continue
         }
         if !labelled {
@@ -6292,7 +6267,7 @@ pure function_block(state: scanner.Cursor, depth: Int, switching = false, var_sc
       }
       if s.text == ";" {
         s = expect(s, ";")
-        yield .EmptyStatement
+        statements += [.EmptyStatement]
         continue
       }
       if s.text == "." {
@@ -6319,9 +6294,8 @@ pure function_block(state: scanner.Cursor, depth: Int, switching = false, var_sc
         let word = if using_at.text == "await" { "await using" } else { "using" }
         s = postpone(s, start, s.previous_end, if word == "using" { "TS1547" } else { "TS1548" }, f"'{word}' declarations are not allowed in 'case' or 'default' clauses unless contained within a block.")
       }
-      yield @parsed.statements
+      statements += parsed.statements
     }
-  }
   if s.kind == .End and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "'}' expected.") }
   s.block_depth = outer_block
   s.brace_lists = outer_braces
@@ -6587,7 +6561,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
   }
   let outer_braces = s.brace_lists
   s.brace_lists += 1
-  let declarators = collect {
+  var declarators: List[model.Declarator] = []
     while s.diagnostics.is_empty() {
       let start = s.start
       let target = if !s.newline and s.kind == .Word and s.text in reserved_words and s.text != "in" {
@@ -6644,7 +6618,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
       } else if binding == .Const {
         s = postpone(s, start, target.cursor.previous_end, "TS1155", "'const' declarations must be initialized.")
       }
-      yield model.Declarator(target: target.pattern, annotation:, initializer:)
+      declarators += [model.Declarator(target: target.pattern, annotation:, initializer:)]
       break when s.text != ","
       let comma = s
       s = expect(s, ",")
@@ -6657,7 +6631,6 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
         break
       }
     }
-  }
   s.brace_lists = outer_braces
   for declarator in declarators {
     for value_member in model.pattern_names(declarator.target) {
@@ -7193,7 +7166,7 @@ pure decorator_list(state: scanner.Cursor, depth: Int) -> Decorated {
   var s = state
   var sites: List[scanner.ClassDecoratorSite] = []
   var positions: List[model.DecoratorSite] = []
-  let decorators = collect {
+  var decorators: List[model.ValueExpression] = []
     while s.text == "@" and s.diagnostics.is_empty() {
       let site = s
       let at = expect(s, "@")
@@ -7207,9 +7180,8 @@ pure decorator_list(state: scanner.Cursor, depth: Int) -> Decorated {
       }
       if let record = decorator_site(site.start, at.start, parsed.value) { sites += [record] }
       s = next
-      yield parsed.value
+      decorators += [parsed.value]
     }
-  }
   Decorated(cursor: s, decorators:, sites:, positions:)
 }
 
@@ -7224,7 +7196,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
   var next: Int? = 0
   var next_float = null
   var settled = true
-  let members = collect {
+  var members: List[model.EnumMember] = []
     while s.diagnostics.is_empty() and s.text != "}" {
       let at = s
       if at.kind in [scanner.Integer, scanner.Numeric] { s = postpone(s, at.start, at.end, "TS2452", "An enum member cannot have a numeric name.") }
@@ -7293,12 +7265,11 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       next_float = null
       if let number = value.number { next = number + 1 }
       if let step = value.float { next_float = step + 1.0 }
-      yield model.EnumMember(key:, value:, initializer:, computed:)
+      members += [model.EnumMember(key:, value:, initializer:, computed:)]
       if s.text not in [",", "}"] { s = fail_token(s, "TS1357", "An enum member name must be followed by a ',', '=', or '}'.") }
       break when s.text != ","
       s = expect(s, ",")
     }
-  }
   if name != "" and name not in s.enum_names { s.enum_names += [name] }
   ParsedEnum(cursor: s, name:, members:)
 }
@@ -11147,7 +11118,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           if empty and kind != .ModuleMarker and bindings.is_empty() { kind = .TypeOnly(if exporting { model.NamedExport } else { model.NamedImport }) }
           if empty { name = "" }
           var export_truncated = false
-          let named: List[Specifier] = collect {
+          var named: List[Specifier] = []
             while more and !empty and s.diagnostics.is_empty() {
               if exporting and s.kind == .Word and s.text == "from" and scanner.scan(s).kind == .Quoted { export_truncated = true; break }
               var binding_kind = kind
@@ -11182,12 +11153,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
                 binding_kind = .Import(model.ImportSite(member:, local: local_site))
               }
               if exporting and original == "" { original = local }
-              yield Specifier(name: local, original:, kind: binding_kind, named: local_site, at: member.start, member:)
+              named += [Specifier(name: local, original:, kind: binding_kind, named: local_site, at: member.start, member:)]
               break when s.text != "," or ! s.diagnostics.is_empty()
               s = scanner.scan(s)
               break when s.text == "}"
             }
-          }
           bindings += named
           trailing = more and trailing_comma(s)
           if more { s = if s.kind == .Word and s.text != "}" and s.diagnostics.is_empty() { fail_token(s, "TS1005", if export_truncated { "'}' expected." } else { "',' expected." }) } else { expect(s, "}") } }
