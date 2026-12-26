@@ -164,7 +164,7 @@ export type Cursor = {
   text: Str,
   newline: Bool,
   diagnostics: List[model.Diagnostic],
-  directives: List[model.Span],
+  directives: List[model.Directive],
   deferred: List[model.Diagnostic],
   context: CursorContext
 }
@@ -274,11 +274,16 @@ pure trivia(state: Cursor) -> Cursor {
           return problem_at(s, at, "TS1010", "'*/' expected.")
         }
         let tail = text.byte_slice(last, at - last)
-        var directive = rx"^///*[ \t]*@ts-(ignore|expect-error)".matches(tail)
-        if block { directive = rx"^[ \t]*[/*]*[ \t]*@ts-(ignore|expect-error)".matches(tail) }
-        if directive {
+        var ignore = rx"^///*[ \t]*@ts-ignore".matches(tail)
+        var expect_error = rx"^///*[ \t]*@ts-expect-error".matches(tail)
+        if block {
+          ignore = rx"^[ \t]*[/*]*[ \t]*@ts-ignore".matches(tail)
+          expect_error = rx"^[ \t]*[/*]*[ \t]*@ts-expect-error".matches(tail)
+        }
+        if ignore or expect_error {
+          let kind = if expect_error { model.ExpectError } else { model.Ignore }
           var marked = s
-          marked.directives += [model.Span(start: last, end: at)]
+          marked.directives += [model.Directive(kind:, span: model.Span(start: last, end: at))]
           s = marked
         }
         comment_start = begin
