@@ -6017,17 +6017,43 @@ pure branch(state: scanner.Cursor, depth: Int) -> Block {
   Block(single.cursor, single.statements, bare: single.statements.len() <= 1)
 }
 
-pure narrow_target(value: model.ValueExpression) -> List[Str] {
-  if let .ReadName(name) = value { return [name] }
-  if let .ParenthesizedValue(inner) = value { return narrow_target(inner) }
-  if let .NonNull(inner) = value { return narrow_target(inner) }
-  if let .TypeOfValue(inner) = value { return narrow_target(inner) }
-  if let .PropertyAccess(inner, _) = value { return narrow_target(inner) }
-  []
+type NarrowSubject = {name: Str, path: Bool}
+
+pure unwrapped_value(value: model.ValueExpression) -> model.ValueExpression {
+  if let .ParenthesizedValue(inner) = value { return unwrapped_value(inner) }
+  value
+}
+
+pure narrow_root(value: model.ValueExpression) -> Str? {
+  if let .ReadName(name) = value { return name }
+  if let .PropertyAccess(inner, _) = value { return narrow_root(inner) }
+  if let .NonNull(inner) = value { return narrow_root(inner) }
+  null
+}
+
+pure narrow_subject(value: model.ValueExpression) -> NarrowSubject? {
+  if let .ReadName(name) = value { return NarrowSubject(name, false) }
+  if let .NonNull(inner) = value { return narrow_subject(inner) }
+  if let .PropertyAccess(inner, _) = value {
+    let root = narrow_root(inner)
+    if let found = root { return NarrowSubject(found, true) }
+  }
+  null
+}
+
+pure typeof_subject(value: model.ValueExpression) -> NarrowSubject? {
+  if let .TypeOfValue(operand) = value { return narrow_subject(unwrapped_value(operand)) }
+  null
+}
+
+pure string_literal_text(value: model.ValueExpression) -> Str? {
+  if let .Scalar(.StringLiteral(raw)) = value {
+    return raw.byte_slice(1, raw.byte_len() - 2) when raw.byte_len() >= 2
+  }
+  null
 }
 
 pure narrow_literal(value: model.ValueExpression) -> Bool {
-  if let .ParenthesizedValue(inner) = value { return narrow_literal(inner) }
   if let .Unary(.Minus, .Scalar(.NumberLiteral(_))) = value { return true }
   if let .Unary(.Plus, .Scalar(.NumberLiteral(_))) = value { return true }
   return true when value is .Scalar(_)
@@ -6035,22 +6061,103 @@ pure narrow_literal(value: model.ValueExpression) -> Bool {
   false
 }
 
-pure narrowing_operator(operator: model.BinaryOperator) -> Bool {
-  operator in [model.StrictEqual, model.StrictNotEqual, model.LooseEqual, model.NotEqual]
-}
-
-pure condition_names(value: model.ValueExpression) -> List[Str] {
-  if let .ParenthesizedValue(inner) = value { return condition_names(inner) }
-  if let .Negate(inner) = value { return condition_names(inner) }
-  if let .Binary(left, operator, right) = value {
-    return narrow_target(left) when operator == .InstanceOf
-    return condition_names(left) + condition_names(right) when operator == .LogicalAnd
-    if narrowing_operator(operator) {
-      return narrow_target(left) when narrow_literal(right)
-      return narrow_target(right) when narrow_literal(left)
+pure comparison_narrowed(left: model.ValueExpression, right: model.ValueExpression, negated: Bool, truthy: Bool) -> List[Str] {
+  let holds = if negated { !truthy } else { truthy }
+  let first = unwrapped_value(left)
+  let second = unwrapped_value(right)
+  var subject = typeof_subject(first)
+  var text = string_literal_text(second)
+  if subject == null {
+    subject = typeof_subject(second)
+    text = string_literal_text(first)
+  }
+  if let found = subject {
+    guard let literal = text else { return [] }
+    if literal == "object" {
+      return [] when holds
+      return [found.name]
+    }
+    return [found.name] when holds
+    return []
+  }
+  if narrow_literal(second) {
+    let target = narrow_subject(first)
+    if let found = target {
+      return [found.name] when found.path
+      return [found.name] when holds
+    }
+    return []
+  }
+  if narrow_literal(first) {
+    let target = narrow_subject(second)
+    if let found = target {
+      return [found.name] when found.path
+      return [found.name] when holds
     }
   }
-  if let .Assignment(_, _, right) = value { return condition_names(right) }
+  []
+}
+
+pure union_names(left: List[Str], right: List[Str]) -> List[Str] {
+  var out = left
+  for name in right { if name not in out { out += [name] } }
+  out
+}
+
+pure intersect_names(left: List[Str], right: List[Str]) -> List[Str] {
+  [name for name in left if name in right]
+}
+
+pure logical_or_arms(value: model.ValueExpression) -> List[model.ValueExpression] {
+  let inner = unwrapped_value(value)
+  if let .Binary(left, operator, right) = inner {
+    return logical_or_arms(left) + [right] when operator == .LogicalOr
+  }
+  [value]
+}
+
+pure logical_or_narrowed(value: model.ValueExpression, truthy: Bool) -> List[Str] {
+  let arms = logical_or_arms(value)
+  if !truthy {
+    var out = []
+    for arm in arms { for given in narrowed_names(arm, false) { if given not in out { out += [given] } } }
+    return out
+  }
+  var some = []
+  var mentioned = []
+  var shared = null
+  for arm in arms {
+    let names = narrowed_names(arm, true)
+    for given in names { if given not in some { some += [given] } }
+    if let current = shared { shared = intersect_names(current, names) } else { shared = names }
+    if let .ReadName(name) = unwrapped_value(arm) { if name not in mentioned { mentioned += [name] } }
+  }
+  var out = []
+  if let current = shared { out = current }
+  for given in some {
+    if given in mentioned and given not in out { out += [given] }
+  }
+  out
+}
+
+pure narrowed_names(value: model.ValueExpression, truthy: Bool) -> List[Str] {
+  let inner = unwrapped_value(value)
+  if let .ReadName(name) = inner {
+    return [] when truthy
+    return [name]
+  }
+  if let .Negate(wrapped) = inner { return narrowed_names(wrapped, !truthy) }
+  if let .Binary(left, operator, right) = inner {
+    if operator == .LogicalAnd {
+      return union_names(narrowed_names(left, true), narrowed_names(right, true)) when truthy
+      return intersect_names(narrowed_names(left, false), narrowed_names(right, false))
+    }
+    return logical_or_narrowed(inner, truthy) when operator == .LogicalOr
+    if operator == .StrictEqual or operator == .LooseEqual { return comparison_narrowed(left, right, false, truthy) }
+    if operator == .StrictNotEqual or operator == .NotEqual { return comparison_narrowed(left, right, true, truthy) }
+    return []
+  }
+  if let .Assignment(_, _, assigned) = inner { return narrowed_names(assigned, truthy) }
   []
 }
 
@@ -6064,7 +6171,7 @@ pure if_statement(state: scanner.Cursor, depth: Int) -> Block {
   }
   if entry.text == ";" { entry = postpone(entry, entry.start, entry.end, "TS1313", "The body of an 'if' statement cannot be the empty statement.") }
   var narrowed_entry = entry
-  for given in condition_names(condition.value) { if given not in narrowed_entry.narrowed { narrowed_entry.narrowed += [given] } }
+  for given in narrowed_names(condition.value, true) { if given not in narrowed_entry.narrowed { narrowed_entry.narrowed += [given] } }
   let consequent = branch(narrowed_entry, depth)
   if consequent.cursor.text != "else" {
     var done = consequent.cursor
@@ -6073,6 +6180,7 @@ pure if_statement(state: scanner.Cursor, depth: Int) -> Block {
   }
   var else_entry = expect(consequent.cursor, "else")
   else_entry.narrowed = state.narrowed
+  for given in narrowed_names(condition.value, false) { if given not in else_entry.narrowed { else_entry.narrowed += [given] } }
   let alternative = branch(else_entry, depth)
   var done = alternative.cursor
   done.narrowed = state.narrowed

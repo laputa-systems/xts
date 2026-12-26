@@ -270,6 +270,10 @@ for row in [
   AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (p + \"\") { await p; } }\n"),
   AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\ndeclare const xs: any;\nasync function f() { for (let p of xs) { } await p; }\n"),
   AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { try {} catch (p) {} await p; }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (p !== \"a\") { await p; } }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (p instanceof Object) { await p; } }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p !== \"string\") { await p; } }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"object\") { await p; } }\n"),
 ] {
   let parsed = checked_statements(row.source)
   let at = row.source.find("await") ?? -1
@@ -293,6 +297,11 @@ for source in [
   "type S = string | Promise<S>;\ndeclare const p: S;\ndeclare const cond: boolean;\nasync function f() { if (cond && typeof p === \"string\") { await p; } }\n",
   "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\") { const g = async () => { await p; }; } }\n",
   "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\") { async function g() {} await p; } }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p !== \"string\") {} else { await p; } }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (!(typeof p === \"string\")) {} else { await p; } }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\" || p) { await p; } }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"number\" || typeof p === \"string\") { await p; } }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\" && typeof p === \"number\") { await p; } }\n",
 ] {
   let parsed = checked_statements(source)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
