@@ -183,7 +183,7 @@ export enum BinaryOperator {
 }
 
 ## A missing initializer denotes a shorthand property reading the same name. An empty name marks a spread element whose operand is the initializer. A shorthand in an assignment pattern may have a fallback. A name is the key's written spelling, quotes included, or empty when a computed key holds the expression.
-export type ObjectElement = {name: Str, initializer: ValueExpression?, computed: ValueExpression? = null, fallback: ValueExpression? = null}
+export type ObjectElement = {name: Str, initializer: ValueExpression?, computed: ValueExpression? = null, fallback: ValueExpression? = null, at: Int = 0}
 
 ## A shorthand property binds the key itself; a rename binds the pattern after the colon, which may repeat the key. The key is its written spelling, quotes included, or empty when a computed key holds the expression.
 export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpression?, computed: ValueExpression? = null, renamed: Bool = false}

@@ -42,7 +42,7 @@ pure folded_value(found: model.Folded) -> model.ValueExpression {
     if text.starts_with("-") { return .Unary(.Minus, .Scalar(.NumberLiteral(text.byte_slice(1, text.byte_len() - 1)))) }
     return .Scalar(.NumberLiteral(text))
   }
-  .Scalar(.StringLiteral("\"" + (found.text ?? "") + "\""))
+  .Scalar(.StringLiteral("\"" + constants.escaped_text(found.text ?? "") + "\""))
 }
 
 pure literal_text(found: model.Folded) -> Str {

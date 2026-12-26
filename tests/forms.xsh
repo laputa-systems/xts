@@ -447,9 +447,7 @@ for source in [
   "class A { m() { return this.#y; } }\nexport {};\n",
   "class A { #x = 1; m() { return a + #x in o; } }\nexport {};\n",
   "class A { accessor readonly x = 1; }\nexport {};\n",
-  "[...a = 1] = o;\nexport {};\n",
   "[a = { b = 1 }] = o;\nexport {};\n",
-  "({ m() { } } = o);\nexport {};\n",
   "[eval] = o;\nexport {};\n",
   "let { [a, b]: x } = o;\nexport {};\n",
   "export { a as \"default\" };\nexport {};\n",
@@ -2129,6 +2127,37 @@ for row in [
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
   assert parsed.checks[0].code == row.error and parsed.checks[0].span.start == row.start, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Enum member shifts count modulo 32 and wrap to a signed 32-bit word, and numeric separators fold.
+for row in [
+  Form(source: "enum E { A = 1 << 32, B = 1 << -1, C = -1 >> 1, D = -1 >>> 0, E1 = 1_000, F = 0xFF_FF_FF_FF >> 1, G = 0b101 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 1] = \"A\"; E[E[\"B\"] = -2147483648] = \"B\"; E[E[\"C\"] = -1] = \"C\"; E[E[\"D\"] = 4294967295] = \"D\"; E[E[\"E1\"] = 1000] = \"E1\"; E[E[\"F\"] = -1] = \"F\"; E[E[\"G\"] = 5] = \"G\"; })(E || (E = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Object methods and rest initializers in destructuring assignment targets print as written with TS1136 at the method name and TS1186 at the initializer.
+type TargetForm = {source: Str, code: Str, error: Str, start: Int}
+for row in [
+  TargetForm(source: "({ m() { } } = o);\nexport {};\n", code: "({ m() { } } = o);\nexport {};", error: "TS1136", start: 3),
+  TargetForm(source: "[...a = 1] = o;\nexport {};\n", code: "[...a = 1] = o;\nexport {};", error: "TS1186", start: 6),
+  TargetForm(source: "({ ...a = 1 } = o);\nexport {};\n", code: "({ ...a = 1 } = o);\nexport {};", error: "TS1186", start: 8),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.error and parsed.checks[0].span.start == row.start, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Folded enum strings decode escapes and escape non-ASCII characters as uppercase \u sequences.
+for row in [
+  Form(source: "const enum Currency { Euro = \"\\\u{20AC}\" }\nconst currency = Currency.Euro;\nexport {};\n", code: "const currency = \"\\u20AC\";\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 

@@ -110,6 +110,7 @@ for row in [
   Rejection(source: "const o = { 1: 1, '1': 2 };\nexport {};\n", code: "TS1117", column: 19),
   Rejection(source: "const o = { a: 1, a: 2 };\nexport {};\n", code: "TS1117", column: 19),
   Rejection(source: "const o = { ['__proto__']: 1, __proto__: 2 };\nexport {};\n", code: "TS1117", column: 31),
+  Rejection(source: "const o = { '__\\u0070roto__': 1, __proto__: 2 };\nexport {};\n", code: "TS1117", column: 34),
   Rejection(source: "const o = { async [a]: 1 };\nexport {};\n", code: "TS1042", column: 13),
   Rejection(source: "const o = { async 'a': 1 };\nexport {};\n", code: "TS1042", column: 13),
   Rejection(source: "const o = { 'a'?: 1 };\nexport {};\n", code: "TS1162", column: 16),
@@ -168,7 +169,6 @@ for row in [
 ## Forms this slice cannot decide stay Unsupported: keys that may collide after unescaping or numeric conversion, and a few malformed members that tsc reports as syntax errors.
 for source in [
   "const o = { []: 1 };\nexport {};\n",
-  "const o = { '__\\u0070roto__': 1, __proto__: 2 };\nexport {};\n",
   "const o = { 0x10: 1, 1e3: 2, 1.5: 3, .5: 4 };\nexport {};\n",
   "const o = { a ? 1 : 2 };\nexport {};\n",
   "const o = { 9007199254740993: x, 9007199254740992: y };\nexport {};\n",

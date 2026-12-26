@@ -110,6 +110,12 @@ pure combine_bits(operator: model.BinaryOperator, left: Int, right: Int) -> Int 
   signed_word(total)
 }
 
+pure shift_count(right: Int) -> Int {
+  var count = right % 32
+  if count < 0 { count += 32 }
+  count
+}
+
 pure fold_binary(operator: model.BinaryOperator, left: Int, right: Int) -> model.Folded {
   let small = left < 94906265 and left > -94906265 and right < 94906265 and right > -94906265
   return whole(left + right) when operator == .Add
@@ -118,10 +124,13 @@ pure fold_binary(operator: model.BinaryOperator, left: Int, right: Int) -> model
   return if right > 0 and left >= 0 and left % right == 0 { whole(left / right) } else { beyond } when operator == .Divide
   return if right > 0 and left >= 0 { whole(left % right) } else { beyond } when operator == .Remainder
   if operator in [model.ShiftLeft, model.ShiftRight, model.UnsignedShiftRight] {
-    return beyond unless right >= 0 and right < 32
-    return whole(signed_word(word_bits(left) * power_of_two(right))) when operator == .ShiftLeft and word_bits(left) < 2147483648
-    return beyond when left < 0 or left >= 2147483648 or operator == .ShiftLeft
-    return whole(left / power_of_two(right))
+    let count = shift_count(right)
+    return whole(signed_word(word_bits(word_bits(left) * power_of_two(count)))) when operator == .ShiftLeft
+    return whole(word_bits(left) / power_of_two(count)) when operator == .UnsignedShiftRight
+    let signed = signed_word(left)
+    return whole(signed / power_of_two(count)) when signed >= 0 or count == 0
+    let shifted = word_bits(left) / power_of_two(count)
+    return whole(signed_word(shifted + 4294967296 - power_of_two(32 - count)))
   }
   return whole(combine_bits(operator, left, right)) when operator in [model.BitwiseAnd, model.BitwiseOr, model.BitwiseXor]
   beyond
@@ -137,17 +146,17 @@ pure radix_value(raw: Str, radix: Int) -> Int {
 }
 
 pure folded_number(raw: Str) -> model.Folded {
-  let written = raw.lower()
-  return beyond when "_" in written or written.ends_with("n")
+  let written = raw.lower().replace("_", with: "")
+  return beyond when written.ends_with("n")
   if written.byte_slice(0, 2) in radixes {
     let radix = radixes[written.byte_slice(0, 2)]
     return if written.byte_len() <= 15 { whole(radix_value(written, radix)) } else { beyond }
   }
-  guard let number = raw.parse_int() else {
-    guard let value = raw.parse_float() else { return beyond }
+  guard let number = written.parse_int() else {
+    guard let value = written.parse_float() else { return beyond }
     return float_value(value)
   }
-  return whole(number) when raw == f"{number}"
+  return whole(number) when written == f"{number}"
   beyond
 }
 
@@ -175,6 +184,28 @@ pure zeros(count: Int) -> Str {
   var text = ""
   for _ in range(count) { text += "0" }
   text
+}
+
+## The text tsc writes inside a string literal for a folded string: non-ASCII characters become uppercase \u escapes.
+export pure escaped_text(text: Str) -> Str {
+  let upper = "0123456789ABCDEF"
+  var out = ""
+  var index = 0
+  while index < text.byte_len() {
+    let byte = text.byte_at(index) ?? 0
+    if byte < 128 { out += text.byte_slice(index, 1); index += 1; continue }
+    let width = if byte < 224 { 2 } else if byte < 240 { 3 } else { 4 }
+    var point = if width == 2 { byte - 192 } else if width == 3 { byte - 224 } else { byte - 240 }
+    for step in range(1, width) {
+      point = point * 64 + ((text.byte_at(index + step) ?? 128) - 128)
+    }
+    index += width
+    let points = if point > 65535 { [55296 + (point - 65536) / 1024, 56320 + (point - 65536) % 1024] } else { [point] }
+    for unit in points {
+      out += "\\u" + upper.byte_slice(unit / 4096 % 16, 1) + upper.byte_slice(unit / 256 % 16, 1) + upper.byte_slice(unit / 16 % 16, 1) + upper.byte_slice(unit % 16, 1)
+    }
+  }
+  out
 }
 
 ## The number text tsc writes for a numeric literal name, normalized as its scanner does. A bigint keeps its suffix.
@@ -231,7 +262,11 @@ export pure number_name(raw: Str) -> Str {
 }
 
 pure folded_string(text: Str) -> model.Folded {
-  if rx"^[ !#-\[\]-~]*$".matches(text) { model.Folded(number: null, text:) } else { beyond }
+  for index in range(text.byte_len()) {
+    let byte = text.byte_at(index) ?? 0
+    return beyond when byte < 32 or byte == 34 or byte == 92 or byte == 127
+  }
+  model.Folded(number: null, text:)
 }
 
 pure folded_text(value: model.Folded) -> Str {
@@ -386,7 +421,10 @@ export pure roots(path: Str, name: Str) -> Bool {
 export pure fold(value: model.ValueExpression, known: Map[model.Folded]) -> model.Folded {
   if let .Scalar(literal) = value {
     if let .NumberLiteral(raw) = literal { return folded_number(raw) }
-    if let .StringLiteral(raw) = literal { return folded_string(raw.byte_slice(1, raw.byte_len() - 2)) }
+    if let .StringLiteral(raw) = literal {
+      guard let decoded = decoded_string(raw) else { return beyond }
+      return folded_string(decoded)
+    }
     return unfolded
   }
   if let .ParenthesizedValue(inner) = value { return fold(inner, known) }

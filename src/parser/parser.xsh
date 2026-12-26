@@ -4425,7 +4425,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           let shaped = accessor.value
           s = accessor.cursor
           s = if accessor.bodiless { postpone(s, s.previous_end - 1, s.previous_end, "TS1005", "'{' expected.") } else { accessor_grammar(s, key_token, first_parameter(opening), shaped, accessor_form == .GetterForm) }
-          yield model.ObjectElement(name: key, initializer: .FunctionExpression(model.FunctionValue(form: accessor_form, asynchronous: false, name: shaped.name, type_parameters: shaped.type_parameters, parameters: shaped.parameters, result: shaped.result, body: shaped.body)), computed:)
+          yield model.ObjectElement(name: key, initializer: .FunctionExpression(model.FunctionValue(form: accessor_form, asynchronous: false, name: shaped.name, type_parameters: shaped.type_parameters, parameters: shaped.parameters, result: shaped.result, body: shaped.body)), computed:, at: key_token.start)
         } else if s.text in ["(", "<"] {
           if known.name in used_keys {
             let earlier = used_keys[known.name]
@@ -4445,14 +4445,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
             if s.text == "," {
               let empty = model.FunctionValue(form: .MethodForm, asynchronous:, name: key, type_parameters: method.value.type_parameters, parameters: method.value.parameters, result: method.value.result, body: .ArrowBlock(model.inline([])), generator:)
               s = postpone(s, s.start, s.end, "TS1005", "'{' expected.")
-              yield model.ObjectElement(name: key, initializer: .FunctionExpression(empty), computed:)
+              yield model.ObjectElement(name: key, initializer: .FunctionExpression(empty), computed:, at: key_token.start)
               s = expect(s, ",")
               continue
             }
             s = postpone(s, s.previous_end - 1, s.previous_end, "TS1005", "'{' expected.")
             break
           }
-          yield model.ObjectElement(name: key, initializer: .FunctionExpression(method.value), computed:)
+          yield model.ObjectElement(name: key, initializer: .FunctionExpression(method.value), computed:, at: key_token.start)
         } else if s.text == ":" {
           var property_key = known
           if computed != null and property_key.name == "" and s.function_depth == 0 and s.block_depth == 0 and s.class_depth == 0 {
@@ -5037,7 +5037,6 @@ pure pattern_targets(value: model.ValueExpression) -> Int {
       continue when item == .Omitted
       var found = 0
       if let .SpreadValue(inner) = item {
-        return -1 when inner is .Assignment(_, _, _)
         found = pattern_targets(inner)
       } else {
         found = pattern_targets(item)
@@ -5059,10 +5058,9 @@ pure pattern_targets(value: model.ValueExpression) -> Int {
       var found = 0
       if element.name == "" and element.computed == null {
         found = 0
-        if let .SpreadValue(inner) = nested {
-          return -1 when inner is .Assignment(_, _, _)
-          found = pattern_targets(inner)
-        }
+        if let .SpreadValue(inner) = nested { found = pattern_targets(inner) }
+      } else if element.at > 0 and nested is .FunctionExpression(_) {
+        found = 0
       } else {
         found = pattern_targets(nested)
       }
@@ -5075,6 +5073,71 @@ pure pattern_targets(value: model.ValueExpression) -> Int {
   0
 }
 
+pure target_method_sites(value: model.ValueExpression) -> List[Int] {
+  collect {
+    if let .ArrayLiteral(items, _) = value {
+      for item in items {
+        if let .SpreadValue(inner) = item { yield @target_method_sites(inner) } else { yield @target_method_sites(item) }
+      }
+    } else if let .ObjectLiteral(elements, _) = value {
+      for element in elements {
+        if let nested = element.initializer {
+          if let .FunctionExpression(_) = nested {
+            yield element.at when element.at > 0
+          } else {
+            yield @target_method_sites(nested)
+          }
+        }
+        if let fallback = element.fallback { yield @target_method_sites(fallback) }
+      }
+    } else if let .Assignment(target, _, right) = value {
+      yield @target_method_sites(target)
+      yield @target_method_sites(right)
+    } else if let .ParenthesizedValue(inner) = value {
+      yield @target_method_sites(inner)
+    }
+  }
+}
+
+pure space_byte(byte: Int) -> Bool {
+  byte == 32 or (byte >= 9 and byte <= 13)
+}
+
+pure ident_start_byte(byte: Int) -> Bool {
+  (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte in [36, 95] or byte >= 128
+}
+
+pure ident_part_byte(byte: Int) -> Bool {
+  ident_start_byte(byte) or (byte >= 48 and byte <= 57)
+}
+
+pure rest_initializer_sites(text: Str, start: Int, end: Int) -> List[Int] {
+  collect {
+    var i = start
+    while i + 3 <= end {
+      if (text.byte_at(i) ?? -1) == 46 and (text.byte_at(i + 1) ?? -1) == 46 and (text.byte_at(i + 2) ?? -1) == 46 {
+        var j = i + 3
+        while j < end and space_byte(text.byte_at(j) ?? -1) { j += 1 }
+        if j < end and ident_start_byte(text.byte_at(j) ?? -1) {
+          j += 1
+          while j < end and ident_part_byte(text.byte_at(j) ?? -1) { j += 1 }
+          while j + 1 < end and (text.byte_at(j) ?? -1) == 46 and ident_start_byte(text.byte_at(j + 1) ?? -1) {
+            j += 2
+            while j < end and ident_part_byte(text.byte_at(j) ?? -1) { j += 1 }
+          }
+          while j < end and space_byte(text.byte_at(j) ?? -1) { j += 1 }
+          if j < end and (text.byte_at(j) ?? -1) == 61 and (text.byte_at(j + 1) ?? -1) != 61 and (text.byte_at(j + 1) ?? -1) != 62 {
+            yield j
+          }
+        }
+        i += 3
+        continue
+      }
+      i += 1
+    }
+  }
+}
+
 pure assignment_pattern(state: scanner.Cursor, start: Int, value: model.ValueExpression) -> scanner.Cursor {
   let defaults = pattern_targets(value)
   return unsupported_span(state, start, state.previous_end, "destructuring target") when defaults < 0
@@ -5082,6 +5145,12 @@ pure assignment_pattern(state: scanner.Cursor, start: Int, value: model.ValueExp
   return unsupported_span(state, start, state.previous_end, "shorthand default inside a destructuring default") when shorthand.len() != defaults
   var s = state
   s.deferred = [item for item in state.deferred if item.code not in ["TS1312", "TS1117"] or item.span.start < start]
+  for site in target_method_sites(value) {
+    s = postpone(s, site, site + 1, "TS1136", "Property assignment expected.")
+  }
+  for site in rest_initializer_sites(state.source.text, start, state.start) {
+    s = postpone(s, site, site + 1, "TS1186", "A rest element cannot have an initializer.")
+  }
   s
 }
 
