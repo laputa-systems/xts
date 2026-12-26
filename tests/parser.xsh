@@ -1493,7 +1493,11 @@ assert guarded_arrow_equal.statements.is_empty() and guarded_arrow_equal.diagnos
 assert guarded_arrow_equal.diagnostics[0].category == .Unsupported
 let guarded_nested_unary = parse("3333%!!!\r\n")
 assert guarded_nested_unary.statements.is_empty() and guarded_nested_unary.diagnostics.len() == 1
-assert guarded_nested_unary.diagnostics[0].category == .Unsupported
+assert guarded_nested_unary.diagnostics[0].code == "TS1109" and guarded_nested_unary.diagnostics[0].message == "Expression expected."
+assert guarded_nested_unary.diagnostics[0].span == model.Span(start: 8, end: 8)
+let guarded_unary_end = parse("var v = typeof")
+assert guarded_unary_end.statements.is_empty() and guarded_unary_end.diagnostics.len() == 1
+assert guarded_unary_end.diagnostics[0].code == "TS1109" and guarded_unary_end.diagnostics[0].span == model.Span(start: 14, end: 14)
 let import_assertion = parse("import data from \"./a.json\" assert { type: \"json\" };\nexport const x = data;\n")
 assert import_assertion.statements.is_empty() and import_assertion.diagnostics.len() == 1
 assert import_assertion.diagnostics[0].code == "TS2880" and import_assertion.diagnostics[0].message == "Import assertions have been replaced by import attributes. Use 'with' instead of 'assert'."
@@ -1729,6 +1733,13 @@ let super_type_arguments = parse("class C { m() { super<T>(0); } }\nexport {};\n
 assert super_type_arguments.statements.is_empty() and super_type_arguments.diagnostics.len() == 1
 assert super_type_arguments.diagnostics[0].code == "TS2754" and super_type_arguments.diagnostics[0].message == "'super' may not use type arguments."
 assert super_type_arguments.diagnostics[0].span == model.Span(start: 21, end: 24)
+let super_tagged_template = parse("class C { m() { super<T> `x`; } }\nexport {};\n")
+assert super_tagged_template.statements.is_empty() and super_tagged_template.diagnostics.len() == 1
+assert super_tagged_template.diagnostics[0].code == "TS1034" and super_tagged_template.diagnostics[0].message == "'super' must be followed by an argument list or member access."
+assert super_tagged_template.diagnostics[0].span == model.Span(start: 25, end: 28)
+let super_value_template = parse("class C { m() { super `x`; } }\nexport {};\n")
+assert super_value_template.statements.is_empty() and super_value_template.diagnostics.len() == 1
+assert super_value_template.diagnostics[0].code == "TS1034" and super_value_template.diagnostics[0].span == model.Span(start: 22, end: 25)
 let super_compared = parse("class C { m() { super < 1; } }\nexport {};\n")
 assert super_compared.diagnostics[0].code == "TS1034" and super_compared.diagnostics[0].span == model.Span(start: 22, end: 23)
 let decorated_modifier = parse("declare const dec: any;\nclass C { public @dec get accessor() { return 1; } }\nexport {};\n")
@@ -1842,6 +1853,13 @@ let let_member_name = parse("class C { public let x = 1; }\nexport {};\n")
 assert let_member_name.diagnostics[0].code == "TS1440" and let_member_name.diagnostics[0].span == model.Span(start: 17, end: 20)
 let static_member_named_var = parse("class C { static var foo = 1; }\nexport {};\n")
 assert static_member_named_var.diagnostics[0].code == "TS1440" and static_member_named_var.diagnostics[0].span == model.Span(start: 17, end: 20)
+let yield_arrow_default = parse("function * foo(a = yield => yield) { }\nexport {};\n")
+assert yield_arrow_default.statements.is_empty() and yield_arrow_default.diagnostics.len() == 1
+assert yield_arrow_default.diagnostics[0].code == "TS1005" and yield_arrow_default.diagnostics[0].span.start == 25
+let yield_arrow_statement = parse("function* f() { yield => 1 }\nexport {};\n")
+assert yield_arrow_statement.statements.is_empty() and yield_arrow_statement.diagnostics.len() == 1
+assert yield_arrow_statement.diagnostics[0].code == "TS1005" and yield_arrow_statement.diagnostics[0].message == "';' expected."
+assert yield_arrow_statement.diagnostics[0].span.start == 22
 let yield_unary_operand = parse("function* f() {\n    <number> yield 0;\n}\n")
 assert yield_unary_operand.statements.is_empty() and yield_unary_operand.diagnostics.len() == 1
 assert yield_unary_operand.diagnostics[0].code == "TS1109" and yield_unary_operand.diagnostics[0].message == "Expression expected."

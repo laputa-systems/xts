@@ -26,8 +26,6 @@ incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty6.ts#decoratorOnClassProperty6.ts
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty7.ts#decoratorOnClassProperty7.ts
 incorrect	grammar	conformance/es6/decorators/class/property/decoratorOnClassProperty1.es6.ts#decoratorOnClassProperty1.es6.ts
-incorrect	syntax	conformance/es6/functionDeclarations/FunctionDeclaration10_es6.ts#FunctionDeclaration10_es6.ts
-incorrect	syntax	conformance/es6/templates/taggedTemplatesWithTypeArguments2.ts#taggedTemplatesWithTypeArguments2.ts
 incorrect	syntax	conformance/jsdoc/jsdocDisallowedInTypescript.ts#jsdocDisallowedInTypescript.ts
 pass	declaration	compiler/aliasDoesNotDuplicateSignatures.ts#demo.d.ts
 pass	declaration	compiler/allowJsCrossMonorepoPackage.ts#node_modules/pkg/index.d.ts
@@ -16873,6 +16871,7 @@ pass	syntax	compiler/moduleKeywordRepeatError.ts#moduleKeywordRepeatError.ts
 pass	syntax	compiler/moduleProperty1.ts#moduleProperty1.ts
 pass	syntax	compiler/multipleClassPropertyModifiersErrors.ts#multipleClassPropertyModifiersErrors.ts
 pass	syntax	compiler/nestedGlobalNamespaceInClass.ts#nestedGlobalNamespaceInClass.ts
+pass	syntax	compiler/nestedUnaryExpressionHang.ts#nestedUnaryExpressionHang.ts
 pass	syntax	compiler/newExpressionWithCast.ts#newExpressionWithCast.ts
 pass	syntax	compiler/newMissingIdentifier.ts#newMissingIdentifier.ts
 pass	syntax	compiler/newOperator.ts#newOperator.ts
@@ -17050,6 +17049,7 @@ pass	syntax	conformance/es6/destructuring/objectBindingPatternKeywordIdentifiers
 pass	syntax	conformance/es6/destructuring/objectBindingPatternKeywordIdentifiers02.ts#objectBindingPatternKeywordIdentifiers02.ts
 pass	syntax	conformance/es6/destructuring/objectBindingPatternKeywordIdentifiers03.ts#objectBindingPatternKeywordIdentifiers03.ts
 pass	syntax	conformance/es6/destructuring/objectBindingPatternKeywordIdentifiers04.ts#objectBindingPatternKeywordIdentifiers04.ts
+pass	syntax	conformance/es6/functionDeclarations/FunctionDeclaration10_es6.ts#FunctionDeclaration10_es6.ts
 pass	syntax	conformance/es6/functionPropertyAssignments/FunctionPropertyAssignments2_es6.ts#FunctionPropertyAssignments2_es6.ts
 pass	syntax	conformance/es6/functionPropertyAssignments/FunctionPropertyAssignments3_es6.ts#FunctionPropertyAssignments3_es6.ts
 pass	syntax	conformance/es6/functionPropertyAssignments/FunctionPropertyAssignments4_es6.ts#FunctionPropertyAssignments4_es6.ts
@@ -17062,6 +17062,7 @@ pass	syntax	conformance/es6/modules/exportsAndImportsWithUnderscores1.ts#m1.ts
 pass	syntax	conformance/es6/shorthandPropertyAssignment/objectLiteralShorthandPropertiesErrorFromNotUsingIdentifier.ts#objectLiteralShorthandPropertiesErrorFromNotUsingIdentifier.ts
 pass	syntax	conformance/es6/shorthandPropertyAssignment/objectLiteralShorthandPropertiesErrorWithModule.ts#objectLiteralShorthandPropertiesErrorWithModule.ts
 pass	syntax	conformance/es6/templates/TemplateExpression1.ts#TemplateExpression1.ts
+pass	syntax	conformance/es6/templates/taggedTemplatesWithTypeArguments2.ts#taggedTemplatesWithTypeArguments2.ts
 pass	syntax	conformance/es6/templates/templateStringInFunctionParameterType.ts#templateStringInFunctionParameterType.ts
 pass	syntax	conformance/es6/templates/templateStringInFunctionParameterTypeES6.ts#templateStringInFunctionParameterTypeES6.ts
 pass	syntax	conformance/es6/templates/templateStringInModuleName.ts#templateStringInModuleName.ts
@@ -17567,5 +17568,4 @@ unsupported	syntax	compiler/TransportStream.ts#TransportStream.ts
 unsupported	syntax	compiler/bigintPropertyName.ts#g.ts
 unsupported	syntax	compiler/expressionWithJSDocTypeArguments.ts#expressionWithJSDocTypeArguments.ts
 unsupported	syntax	compiler/extension.ts#extension.ts
-unsupported	syntax	compiler/nestedUnaryExpressionHang.ts#nestedUnaryExpressionHang.ts
 unsupported	syntax	compiler/reservedWords2.ts#reservedWords2.ts
