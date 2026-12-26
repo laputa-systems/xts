@@ -5023,7 +5023,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .PrivateName("#" + name.text)
     let outside = name.class_depth == 0 and name.diagnostics.is_empty() and scanner.scan(name).text == "in"
     s = if outside { scanner.scan(postpone(name, name.start - 1, name.end, "TS18016", "Private identifiers are not allowed outside class bodies.")) } else { private_use(name) }
-    if s.text != "in" or minimum >= precedence(.InOperator) {
+    if s.text != "in" or !exact_word(s) or minimum >= precedence(.InOperator) {
       if name.class_depth > 0 and name.diagnostics.is_empty() and s.diagnostics.is_empty() {
         s = postpone(s, name.start - 1, name.end, "TS1451", "Private identifiers are only allowed in class bodies and may only be used as part of a class member declaration, property access, or on the left-hand-side of an 'in' expression")
       } else {
@@ -7468,9 +7468,11 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         private_names += [PrivateMember(name: written, static: is_static, role:, span: model.Span(start: hash.start, end: named.end))]
         at.end = named.end
       } else if s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] {
-        written = s.text
-        element_name = .WrittenName(s.text)
+        let escaped_word = s.kind == .Word and s.end - s.start != s.text.byte_len()
+        written = if escaped_word { s.source.text.byte_slice(s.start, s.end - s.start) } else { s.text }
+        element_name = .WrittenName(written)
         s = scanner.scan(s)
+        if escaped_word { s.escaped_keywords = false }
       } else if s.text == "@" or !decorators.is_empty() {
         s = if s.text == "}" { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { reject(s, false) }
         break
