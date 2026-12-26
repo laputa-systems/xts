@@ -2018,6 +2018,13 @@ assert conflict_jsx.statements.is_empty() and conflict_jsx.diagnostics.len() == 
 assert conflict_jsx.diagnostics[0].code == "TS1005" and conflict_jsx.diagnostics[0].span.start == 15
 assert conflict_jsx.diagnostics[1].code == "TS1185" and conflict_jsx.diagnostics[1].span.start == 16
 
+## A JSX expression container whose expression is not followed by `}` reports TS1005 at that token and the children keep scanning from it, as tsc recovers.
+let unclosed_container = parse_tsx("x = <any> { test: 1 };\n")
+assert unclosed_container.statements.is_empty() and unclosed_container.diagnostics.len() == 3
+assert unclosed_container.diagnostics[0].code == "TS17008" and unclosed_container.diagnostics[0].span.start == 5
+assert unclosed_container.diagnostics[1].code == "TS1005" and unclosed_container.diagnostics[1].span.start == 16
+assert unclosed_container.diagnostics[2].code == "TS1381" and unclosed_container.diagnostics[2].span.start == 20
+
 ## Resolution-mode attributes are accepted only with valid values on type-only imports and exports.
 for source in [
   "import type { A } from \"pkg\" with { \"resolution-mode\": \"require\" };\nexport {};\n",
