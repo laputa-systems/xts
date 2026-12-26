@@ -27,8 +27,8 @@ pure verify(text: Str, previous: edits.Snapshot, hits: Int, errors: Int) -> chec
   let entry = parse(text)
   assert entry.diagnostics.is_empty()
   let ambient = parse("")
-  let result = checker.recheck(entry, {}, ambient, previous)
-  assert result.diagnostics == checker.check(entry, {}, ambient)
+  let result = checker.recheck(entry, {}, [ambient], previous)
+  assert result.diagnostics == checker.check(entry, {}, [ambient])
   assert result.diagnostics.len() == errors
   assert result.hits == hits, f"expected {hits} hits, saw {result.hits}"
   result

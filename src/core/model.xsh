@@ -340,7 +340,7 @@ export enum ElementKind { InitializedField(ValueExpression?), InstanceMethod(Fun
 ## A decorator written on a class element: the offset of its `@` and the start of its expression.
 export type DecoratorSite = {at: Int, start: Int}
 
-## Type annotations are erased with the modifiers and overload signatures, so an emitted element keeps only what JavaScript runs; annotation keeps the written type of a field for checking an ambient class. Modifiers lists the printable words static, async, accessor and export in written order; export is kept where the checker reports TS1031 or TS1039. Decorator sites parallel decorators in source order.
+## Type annotations are erased with the modifiers and overload signatures, so an emitted element keeps only what JavaScript runs; annotation keeps the written type of a field of an ambient class, which is parsed for checking. Modifiers lists the printable words static, async, accessor and export in written order; export is kept where the checker reports TS1031 or TS1039. Decorator sites parallel decorators in source order.
 export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], modifiers: List[Str] = [], decorator_sites: List[DecoratorSite] = [], annotation: SignatureType? = null}
 
 ## A later base is written after a comma or as another extends clause.

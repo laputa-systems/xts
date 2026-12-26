@@ -5,6 +5,7 @@ use src.parser.parser
 use src.project.program
 
 const alias_source = "export type Makers<T> = { [K in keyof T]: T[K] extends new (...args: any[]) => any ? K : never }[keyof T]"
+const stub_text = "declare module 'vitest' {\n  export const test: {\n    (name: string, fn: () => void | Promise<void>): void\n    todo(name: string, fn: () => void | Promise<void>): void\n  }\n  export function describe(name: string, fn: () => void): void\n  export const expect: {\n    (actual: unknown): any\n    fail(message: string): never\n  }\n}\ndeclare module 'happy-dom' {\n  export class Window {\n    document: any\n  }\n}\n"
 const default_source = "export default function collect<T>(all?: Map<string, T>) { type Value = T; all = all || new Map(); return { all } }"
 
 const nested = "export function sweep() { for (const x of rows) { for (var item of x) { item.default(); } x.done(); } }"
@@ -2977,7 +2978,6 @@ assert array_equals_start.statements.is_empty() and array_equals_start.diagnosti
 assert array_equals_start.diagnostics[0].code == "TS1137" and array_equals_start.diagnostics[0].span == model.Span(start: 11, end: 12)
 
 ## An ambient module declaration keeps the declared shapes of its exported members for checking: functions, typed variables, classes, interfaces and type aliases, with other exported declarations opaque.
-let stub_text = "declare module 'vitest' {\n  export const test: {\n    (name: string, fn: () => void | Promise<void>): void\n    todo(name: string, fn: () => void | Promise<void>): void\n  }\n  export function describe(name: string, fn: () => void): void\n  export const expect: {\n    (actual: unknown): any\n    fail(message: string): never\n  }\n}\ndeclare module 'happy-dom' {\n  export class Window {\n    document: any\n  }\n}\n"
 let ambient_stubs = parser.parse(model.Source(id: model.FileId(0), name: "stubs.d.ts", text: stub_text))
 assert ambient_stubs.diagnostics.is_empty() and ambient_stubs.ambient_modules.len() == 2
 let vitest_record = ambient_stubs.ambient_modules[0]
@@ -2998,7 +2998,7 @@ if let .AmbientBinding(binding, target) = vitest_record.exports[0].kind {
 if let .AmbientCall(signature) = vitest_record.exports[1].kind {
   assert signature.parameters.len() == 2 and signature.result == .NamedType(["void"], [])
   if let .FunctionType(_, parameters, result) = signature.parameters[1].target {
-    assert parameters.len() == 0 and result == .NamedType(["void"], [])
+    assert parameters.is_empty() and result == .NamedType(["void"], [])
   } else { assert false, "expected function type" }
 } else { assert false, "expected call" }
 if let .AmbientBinding(_, _) = vitest_record.exports[2].kind {} else { assert false, "expected binding" }
@@ -3014,7 +3014,7 @@ let ambient_typed = parser.parse(model.Source(id: model.FileId(0), name: "mods.d
 assert ambient_typed.diagnostics.is_empty() and ambient_typed.ambient_modules.len() == 1
 assert [item.name for item in ambient_typed.ambient_modules[0].exports] == ["Item", "Pair", "Kind", "Space"]
 if let .AmbientTemplate(template) = ambient_typed.ambient_modules[0].exports[0].kind {
-  assert template.parameters.len() == 0 and template.members.len() == 1
+  assert template.parameters.is_empty() and template.members.len() == 1
 } else { assert false, "expected template" }
 if let .AmbientAlias(alias) = ambient_typed.ambient_modules[0].exports[1].kind {
   assert alias.type_parameters.len() == 1 and alias.type_parameters[0].name == "T"

@@ -425,8 +425,8 @@ pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[relati
 }
 
 ## Check a sequence of identity calls and ambient output expressions in source order.
-export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.Parsed) -> List[model.Diagnostic] {
-  evaluate(entry, libraries, ambient, null).diagnostics
+export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[model.Parsed]) -> List[model.Diagnostic] {
+  evaluate(entry, libraries, ambients, null).diagnostics
 }
 
 ## Assignments served by a previous snapshot count as hits.
@@ -438,8 +438,8 @@ pure unsupported(file: model.FileId, span: model.Span, message: Str) -> Checked 
 }
 
 ## Supply an empty snapshot or an intact prior result. Refresh diagnostic spans and explanations even on hits.
-export pure recheck(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.Parsed, previous: edits.Snapshot) -> Checked {
-  evaluate(entry, libraries, ambient, previous)
+export pure recheck(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[model.Parsed], previous: edits.Snapshot) -> Checked {
+  evaluate(entry, libraries, ambients, previous)
 }
 
 pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.Statement]?) -> Result[edits.Arena, Checked] {
@@ -1851,7 +1851,9 @@ pure entry_block(
   MethodOutcome(diagnostics, "")
 }
 
-enum ExportBinding { IdentityFunction, DefaultFunction(DefaultSignature), PrimitiveValue(Int), TypeOnly }
+enum ExportBinding { IdentityFunction, DefaultFunction(DefaultSignature), PrimitiveValue(Int), AmbientCallable(List[DefaultSignature]), AmbientClass(model.ClassDeclaration), AmbientValue, TypeOnly }
+
+type AmbientModuleDecl = {record: model.AmbientModuleRecord, file: model.FileId}
 
 type ModelScope = {
   names: Map[Bool],
@@ -1952,6 +1954,10 @@ pure generic_reference_problem(name: Str, arguments: List[model.SignatureType], 
 
 pure container_problem(name: Str, arguments: List[model.SignatureType], scope: ModelScope, depth: Int) -> Str? {
   if name in ["Array", "ReadonlyArray", "Set", "ReadonlySet"] {
+    return f"generic type reference '{name}'" unless arguments.len() == 1
+    return alias_target_problem(arguments[0], scope, depth + 1)
+  }
+  if name == "Promise" {
     return f"generic type reference '{name}'" unless arguments.len() == 1
     return alias_target_problem(arguments[0], scope, depth + 1)
   }
@@ -2084,6 +2090,74 @@ pure template_problem(template: model.InterfaceTemplate, scope: ModelScope, dept
     if let reason = member_problem(member, inner, 0) { return reason }
   }
   null
+}
+
+pure ambient_value_problem(target: model.SignatureType, scope: ModelScope, depth: Int) -> Str? {
+  return "nested ambient value" when depth > 8
+  if let .ParenthesizedType(inner) = target { return ambient_value_problem(inner, scope, depth + 1) }
+  if let .ObjectType(members) = target {
+    for member in members {
+      if let reason = member_problem(member, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  alias_target_problem(target, scope, depth)
+}
+
+pure ambient_shape_problem(shape: model.ClassDeclaration, scope: ModelScope, depth: Int) -> Str? {
+  return "nested ambient class" when depth > 8
+  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + shape.type_parameters)
+  if let reason = generic_parameter_problem(shape.type_parameters, inner, 0) { return reason }
+  for member in shape.members {
+    if let .Field(target) = member.kind {
+      if let field_type = target {
+        if let reason = alias_target_problem(field_type, inner, depth + 1) { return reason }
+      }
+      continue
+    }
+    if let .Method(signature) = member.kind {
+      if let reason = signature_problem(signature, inner, depth + 1) { return reason }
+      continue
+    }
+    return "class member"
+  }
+  null
+}
+
+pure ambient_binding_of(target: model.SignatureType) -> ExportBinding {
+  if let .ParenthesizedType(inner) = target { return ambient_binding_of(inner) }
+  if let .NamedType(path, arguments) = target {
+    if path.len() == 1 and arguments.is_empty() {
+      return .PrimitiveValue(0) when path[0] == "number"
+      return .PrimitiveValue(1) when path[0] == "string"
+      return .PrimitiveValue(2) when path[0] == "boolean"
+      return .PrimitiveValue(3) when path[0] == "undefined"
+      return .PrimitiveValue(4) when path[0] == "null"
+      return .PrimitiveValue(5) when path[0] == "symbol"
+    }
+    return .AmbientValue
+  }
+  if let .FunctionType(type_parameters, parameters, result) = target {
+    return .AmbientCallable([DefaultSignature(type_parameters:, parameters: signature_parameters(parameters), result:)])
+  }
+  if let .ObjectType(members) = target {
+    let calls = collect {
+      for member in members {
+        if let .CallSignature(signature) = member {
+          yield DefaultSignature(type_parameters: signature.type_parameters, parameters: signature_parameters(signature.parameters), result: signature.result)
+        }
+      }
+    }
+    return .AmbientCallable(calls) when ! calls.is_empty()
+    return .AmbientValue
+  }
+  if let .LiteralTypeNode(literal) = target {
+    if let .StringLiteral(_) = literal { return .PrimitiveValue(1) }
+    if let .NumberLiteral(_) = literal { return .PrimitiveValue(0) }
+    if let .BooleanLiteral(_) = literal { return .PrimitiveValue(2) }
+    return .AmbientValue
+  }
+  .AmbientValue
 }
 
 pure value_known(name: Str, values: List[Str]) -> Bool {
@@ -2547,21 +2621,31 @@ pure resolve_declaration(
   ResolvedDecl(false, [])
 }
 
-pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.Parsed, previous: edits.Snapshot?) -> Checked {
+pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[model.Parsed], previous: edits.Snapshot?) -> Checked {
   let file = entry.source.id
   let start = model.Span(start: 0, end: 0)
   var print_type = ""
-  if ambient.statements.len() > 1 {
-    return unsupported(file, start, "Expected one ambient output declaration")
-  }
-
-  if ! ambient.statements.is_empty() {
-    let declaration = ambient.statements[0]
-    guard let parameter = output_parameter(declaration.kind) else {
-      return unsupported(ambient.source.id, declaration.span, "Unsupported ambient declaration")
+  var output_declarations = 0
+  var ambient_modules: List[AmbientModuleDecl] = []
+  for ambient in ambients {
+    for stmt in ambient.statements {
+      if let .ModuleStatement(_, .AmbientModule(name, _)) = stmt.kind {
+        for record in ambient.ambient_modules {
+          if record.name == name and record.span.start >= stmt.span.start and record.span.end <= stmt.span.end {
+            ambient_modules += [AmbientModuleDecl(record:, file: ambient.source.id)]
+          }
+        }
+        continue
+      }
+      output_declarations += 1
+      if output_declarations > 1 {
+        return unsupported(file, start, "Expected one ambient output declaration")
+      }
+      guard let parameter = output_parameter(stmt.kind) else {
+        return unsupported(ambient.source.id, stmt.span, "Unsupported ambient declaration")
+      }
+      if stmt.name == "print" { print_type = parameter }
     }
-
-    if declaration.name == "print" { print_type = parameter }
   }
 
   var by_file: Map[List[model.Diagnostic]] = {}
@@ -2694,10 +2778,73 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
     if ! errors.is_empty() { by_file[library.source.name] = errors }
   }
 
+  for decl in ambient_modules {
+    let record = decl.record
+    var names = exports.get(record.name) ?? {}
+    let previous_models = type_models.get(record.name) ?? LibraryTypes(interfaces: {}, aliases: {})
+    var modeled: Map[Bool] = {}
+    var interfaces: Map[Int] = {}
+    var templates = previous_models.interfaces
+    var aliases = previous_models.aliases
+    for {key: name, value: _} in names { modeled[name] = true }
+    for {key: name, value: template} in templates { interfaces[name] = template.parameters.len() }
+    for item in record.exports {
+      if let .AmbientTemplate(template) = item.kind {
+        return unsupported(decl.file, item.span, "Duplicate export") when item.name in names
+        let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [])
+        if let reason = template_problem(template, scope, 0) {
+          return unsupported(decl.file, item.span, f"Unsupported ambient module: {reason}")
+        }
+        names[item.name] = .TypeOnly
+        modeled[item.name] = true
+        interfaces[item.name] = template.parameters.len()
+        templates[item.name] = template
+      } else if let .AmbientAlias(alias) = item.kind {
+        return unsupported(decl.file, item.span, "Duplicate export") when item.name in names
+        if let reason = alias_problem(alias, modeled, interfaces, aliases) {
+          return unsupported(decl.file, item.span, f"Unsupported ambient module: {reason}")
+        }
+        names[item.name] = .TypeOnly
+        modeled[item.name] = true
+        aliases[item.name] = alias
+      }
+    }
+    for item in record.exports {
+      continue when item.kind is .AmbientTemplate(_) or item.kind is .AmbientAlias(_)
+      return unsupported(decl.file, item.span, "Duplicate export") when item.name in names
+      let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [])
+      if let .AmbientCall(signature) = item.kind {
+        if let reason = signature_problem(signature, scope, 0) {
+          return unsupported(decl.file, item.span, f"Unsupported ambient module: {reason}")
+        }
+        names[item.name] = .AmbientCallable([DefaultSignature(type_parameters: signature.type_parameters, parameters: signature_parameters(signature.parameters), result: signature.result)])
+        continue
+      }
+      if let .AmbientBinding(_, target) = item.kind {
+        if let reason = ambient_value_problem(target, scope, 0) {
+          return unsupported(decl.file, item.span, f"Unsupported ambient module: {reason}")
+        }
+        names[item.name] = ambient_binding_of(target)
+        continue
+      }
+      if let .AmbientShape(shape) = item.kind {
+        if let reason = ambient_shape_problem(shape, scope, 0) {
+          return unsupported(decl.file, item.span, f"Unsupported ambient module: {reason}")
+        }
+        names[item.name] = .AmbientClass(shape)
+        continue
+      }
+      return unsupported(decl.file, item.span, "Unsupported ambient module export")
+    }
+    exports[record.name] = names
+    type_models[record.name] = LibraryTypes(interfaces: templates, aliases:)
+  }
+
   var diagnostics: List[model.Diagnostic] = []
   var unresolved = []
   var imports = []
   var default_functions: Map[Str] = {}
+  var ambient_imports = []
   var interface_values: Map[InterfaceInstance] = {}
   var handlers: Map[EntryFunction] = {}
   var locals: Map[Int] = {}
@@ -2753,17 +2900,19 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
     type_candidates += [name]
   }
   for name in ["undefined", "NaN", "Infinity"] { value_candidates += [name] }
-  for stmt in ambient.statements {
-    continue when stmt.name == ""
-    if stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .TypeAlias(_) {
-      known_types = known_types.add(stmt.name)
-      type_candidates += [stmt.name]
-    } else if stmt.kind is .AmbientClass(_) or stmt.kind is .ClassDeclared(_) {
-      known_types = known_types.add(stmt.name)
-      type_candidates += [stmt.name]
-      value_candidates += [stmt.name]
-    } else if stmt.kind is .Declare(_) or stmt.kind is .AmbientVariable(_, _, _) or stmt.kind is .Ambient(_) or stmt.kind is .AmbientTyped(_, _, _) or stmt.kind is .AmbientLiteral(_, _, _) or stmt.kind is .AmbientInitializer(_, _) {
-      value_candidates += [stmt.name]
+  for ambient in ambients {
+    for stmt in ambient.statements {
+      continue when stmt.name == ""
+      if stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .TypeAlias(_) {
+        known_types = known_types.add(stmt.name)
+        type_candidates += [stmt.name]
+      } else if stmt.kind is .AmbientClass(_) or stmt.kind is .ClassDeclared(_) {
+        known_types = known_types.add(stmt.name)
+        type_candidates += [stmt.name]
+        value_candidates += [stmt.name]
+      } else if stmt.kind is .Declare(_) or stmt.kind is .AmbientVariable(_, _, _) or stmt.kind is .Ambient(_) or stmt.kind is .AmbientTyped(_, _, _) or stmt.kind is .AmbientLiteral(_, _, _) or stmt.kind is .AmbientInitializer(_, _) {
+        value_candidates += [stmt.name]
+      }
     }
   }
   for stmt in entry.statements {
@@ -2844,6 +2993,12 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         locals[name] = index
       } else if let .DefaultFunction(_) = members[exported] {
         default_functions[name] = stmt.specifier
+      } else if let .AmbientCallable(_) = members[exported] {
+        ambient_imports += [name]
+      } else if let .AmbientClass(_) = members[exported] {
+        ambient_imports += [name]
+      } else if members[exported] == .AmbientValue {
+        ambient_imports += [name]
       } else {
         imports += [name]
       }
@@ -2857,6 +3012,9 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
       locals[name] = target
     } else if let .Constant(call) = stmt.kind {
       if let Ok(_) = default_functions.get(stmt.specifier) {
+        return unsupported(file, span, "Unsupported call to imported function")
+      }
+      if stmt.specifier in ambient_imports {
         return unsupported(file, span, "Unsupported call to imported function")
       }
       if stmt.specifier == "" or stmt.specifier in imports {
@@ -2958,6 +3116,8 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
             ),
           ]
         }
+      } else if name in ambient_imports {
+        return unsupported(file, span, "Unsupported print of imported value")
       } else {
         let at = name_token(text, span, "print", name, true) ?? span
         diagnostics += [missing_name(file, at, name, value_candidates)]

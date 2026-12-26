@@ -8684,7 +8684,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           s = postpone(s, at.start, at.end, "TS7008", f"Member '{s.source.text.byte_slice(at.start, at.end - at.start)}' implicitly has an 'any' type.")
         }
         if !erased and abstract_at == null {
-          yield model.ClassElement(name: element_name, static: is_static, kind: if accessor_at == null { .InitializedField(initial) } else { .AccessorField(initial) }, decorators:, modifiers: printed_modifiers, decorator_sites:, annotation: field_type)
+          yield model.ClassElement(name: element_name, static: is_static, kind: if accessor_at == null { .InitializedField(initial) } else { .AccessorField(initial) }, decorators:, modifiers: printed_modifiers, decorator_sites:, annotation: if ambient { field_type } else { null })
         }
       }
     }
@@ -9576,7 +9576,7 @@ pure class_member_parameters(parameters: List[model.ParameterBinding]) -> List[m
     for parameter in parameters {
       var name = ""
       if let .NamePattern(written) = parameter.target { name = written }
-      let target = parameter.annotation ?? model.NamedType(["any"], [])
+      let target = parameter.annotation ?? .NamedType(["any"], [])
       yield model.Parameter(name, parameter.kind, target)
     }
   }
@@ -9584,34 +9584,35 @@ pure class_member_parameters(parameters: List[model.ParameterBinding]) -> List[m
 
 pure class_shape(declaration: model.ClassImplementation) -> model.ClassDeclaration? {
   return null when declaration.base != null
-  var members: List[model.ClassMember] = []
-  for element in declaration.elements {
-    var name = ""
-    if let .WrittenName(written) = element.name { name = written } else { return null }
-    if let .InitializedField(_) = element.kind {
-      members += [model.ClassMember(name:, private: false, static: element.static, kind: .Field(element.annotation))]
-      continue
+  let members: List[model.ClassMember] = collect {
+    for element in declaration.elements {
+      var name = ""
+      if let .WrittenName(written) = element.name { name = written } else { return null }
+      if let .InitializedField(_) = element.kind {
+        yield model.ClassMember(name:, private: false, static: element.static, kind: .Field(element.annotation))
+        continue
+      }
+      if let .AccessorField(_) = element.kind {
+        yield model.ClassMember(name:, private: false, static: element.static, kind: .Field(element.annotation))
+        continue
+      }
+      if let .InstanceMethod(function) = element.kind {
+        let result = function.result ?? .NamedType(["any"], [])
+        let signature = model.Signature(exported: false, type_parameters: function.type_parameters, parameters: class_member_parameters(function.parameters), result:)
+        yield model.ClassMember(name:, private: false, static: element.static, kind: .Method(signature))
+        continue
+      }
+      if let .GetAccessor(function) = element.kind {
+        yield model.ClassMember(name:, private: false, static: element.static, kind: .Field(function.result))
+        continue
+      }
+      if let .SetAccessor(_) = element.kind {
+        yield model.ClassMember(name:, private: false, static: element.static, kind: .Field(null))
+        continue
+      }
+      continue when element.kind is .EmptyMember
+      return null
     }
-    if let .AccessorField(_) = element.kind {
-      members += [model.ClassMember(name:, private: false, static: element.static, kind: .Field(element.annotation))]
-      continue
-    }
-    if let .InstanceMethod(function) = element.kind {
-      let result = function.result ?? model.NamedType(["any"], [])
-      let signature = model.Signature(exported: false, type_parameters: function.type_parameters, parameters: class_member_parameters(function.parameters), result:)
-      members += [model.ClassMember(name:, private: false, static: element.static, kind: .Method(signature))]
-      continue
-    }
-    if let .GetAccessor(function) = element.kind {
-      members += [model.ClassMember(name:, private: false, static: element.static, kind: .Field(function.result))]
-      continue
-    }
-    if let .SetAccessor(_) = element.kind {
-      members += [model.ClassMember(name:, private: false, static: element.static, kind: .Field(null))]
-      continue
-    }
-    if element.kind is .EmptyMember { continue }
-    return null
   }
   model.ClassDeclaration(exported: false, type_parameters: declaration.type_parameters, base: null, members:)
 }
