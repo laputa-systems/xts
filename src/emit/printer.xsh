@@ -301,7 +301,7 @@ pure function_references(statements: List[model.Statement], linked: Bool, jsx: J
       continue when statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _)
       found = true
       plain = plain or !exported
-      for ref in names.block_names([statement]) { references = references.add(ref) }
+      for ref in names.collision_references(statement) { references = references.add(ref) }
     } else if let .ExportDefault(value) = stmt.kind {
       found = true
       for ref in names.expression_names(value) { references = references.add(ref) }

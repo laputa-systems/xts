@@ -2557,6 +2557,15 @@ for row in [
   Collision(source: "const x = 2;\nconst y = x;\nimport { x } from \"./m\";\n", code: "const x = 2;\nconst y = x;\nexport {};"),
   Collision(source: "import { x } from \"./m\";\nexport enum x { A }\n", code: "export var x;\n(function (x) { x[x[\"A\"] = 0] = \"A\"; })(x || (x = {}));"),
   Collision(source: "import { x } from \"./m\";\nimport { x as y } from \"./n\";\nvoid y;\n", code: "import { x as y } from \"./n.js\";\nvoid y;"),
+  Collision(source: "import x from \"./m\";\nexport namespace x { export const y = x; }\n", code: "import x from \"./m.js\";\nexport var x;\n(function (x) { x.y = x; })(x || (x = {}));"),
+  Collision(source: "import x from \"./m\";\nexport namespace x { export const y = 1; export const z = x.y; }\n", code: "import x from \"./m.js\";\nexport var x;\n(function (x) { x.y = 1; x.z = x.y; })(x || (x = {}));"),
+  Collision(source: "import x from \"./m\";\nexport namespace x { export class C { m() { return x; } } }\n", code: "import x from \"./m.js\";\nexport var x;\n(function (x) { class C { m() { return x; } } x.C = C; })(x || (x = {}));"),
+  Collision(source: "import x from \"./m\";\nexport namespace x { export const y = 1; }\n", code: "export var x;\n(function (x) { x.y = 1; })(x || (x = {}));"),
+  Collision(source: "import x from \"./m\";\nexport namespace N { export const x = 1; export const z = x; }\n", code: "export var N;\n(function (N) { N.x = 1; N.z = N.x; })(N || (N = {}));"),
+  Collision(source: "import x from \"./m\";\nexport function x(y = x) { }\n", code: "import x from \"./m.js\";\nexport function x(y = x) { }"),
+  Collision(source: "import x from \"./m\";\nexport function f(y = x) { }\n", code: "import x from \"./m.js\";\nexport function f(y = x) { }"),
+  Collision(source: "import x from \"./m\";\nexport function x() { return x; }\n", code: "import x from \"./m.js\";\nexport function x() { return x; }"),
+  Collision(source: "import x from \"./m\";\nexport function x(y = 1) { }\n", code: "export function x(y = 1) { }"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source))
   assert parsed.diagnostics.is_empty(), row.source
