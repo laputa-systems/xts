@@ -1255,6 +1255,9 @@ for row in [
   Refusal(source: "declare module { }\nexport {};\n", code: "TS1437", start: 15),
   Refusal(source: "function f(this: any, @dec this: any) {}\nexport {};\n", code: "TS1433", start: 21),
   Refusal(source: "function f(this: any,   @dec this: any) {}\nexport {};\n", code: "TS1433", start: 21),
+  Refusal(source: "function f(a: number, this: C) { }\nexport {};\n", code: "TS2680", start: 22),
+  Refusal(source: "function f(a: number, async this: C) { }\nexport {};\n", code: "TS1433", start: 21),
+  Refusal(source: "declare function f(public this: C): void;\n", code: "TS1433", start: 19),
   Refusal(source: "class C { m() { static f = 3; } }\nexport {};\n", code: "TS1128", start: 16),
   Refusal(source: "namespace N { private y = 1; }\nexport {};\n", code: "TS1128", start: 14),
   Refusal(source: "class C { constructor() { public p1 = 0; } }\nexport {};\n", code: "TS1128", start: 26),
@@ -1331,6 +1334,8 @@ for row in [
   Refusal(source: "var x = 1 => 2;\n", code: "TS1005", start: 10),
   Refusal(source: "var x: TypeModule1.\nnamespace TypeModule2 {\n}\n", code: "TS1003", start: 19),
   Refusal(source: "var x: A.\nfoo bar;\n", code: "TS1003", start: 9),
+  Refusal(source: "type T = typeof A.\nB extends string ? 1 : 2;\n", code: "TS1003", start: 18),
+  Refusal(source: "var x: typeof A.\nfoo bar;\n", code: "TS1003", start: 16),
   Refusal(source: "class C { static static p: string; }\n", code: "TS1434", start: 17),
   Refusal(source: "class C { static static [x: string]: string; }\n", code: "TS1434", start: 17),
   Refusal(source: "class C { x [y: string]: string; }\n", code: "TS1434", start: 10),
@@ -2028,6 +2033,12 @@ let conflict_jsx = parse_tsx("const x = <div>\n<<<<<<< HEAD")
 assert conflict_jsx.statements.is_empty() and conflict_jsx.diagnostics.len() == 2
 assert conflict_jsx.diagnostics[0].code == "TS1005" and conflict_jsx.diagnostics[0].span.start == 15
 assert conflict_jsx.diagnostics[1].code == "TS1185" and conflict_jsx.diagnostics[1].span.start == 16
+## Other conflict-marker shaped lines are plain JSX text, as in tsc.
+let conflict_equals_text = parse_tsx("const x = <div>\n======= HEAD\n</div>;")
+assert conflict_equals_text.diagnostics.is_empty()
+if let Ok(output) = printer.emit(conflict_equals_text, false) { assert output.code == "\"use strict\";\nconst x = <div>\n======= HEAD\n</div>;" } else { assert false }
+let conflict_base_text = parse_tsx("const x = <div>\n||||||| base\n</div>;")
+assert conflict_base_text.diagnostics.is_empty()
 
 ## A JSX expression container whose expression is not followed by `}` reports TS1005 at that token and the children keep scanning from it, as tsc recovers.
 let unclosed_container = parse_tsx("x = <any> { test: 1 };\n")

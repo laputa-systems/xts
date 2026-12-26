@@ -17460,6 +17460,7 @@ pass	syntax	conformance/types/objectTypeLiteral/propertySignatures/stringNamedPr
 pass	syntax	conformance/types/specifyingTypes/predefinedTypes/objectTypesWithPredefinedTypesAsName2.ts#objectTypesWithPredefinedTypesAsName2.ts
 pass	syntax	conformance/types/specifyingTypes/typeQueries/invalidTypeOfTarget.ts#invalidTypeOfTarget.ts
 pass	syntax	conformance/types/spread/objectSpreadNegativeParse.ts#objectSpreadNegativeParse.ts
+pass	syntax	conformance/types/thisType/thisTypeInFunctionsNegative.ts#thisTypeInFunctionsNegative.ts
 pass	syntax	conformance/types/typeAliases/reservedNamesInAliases.ts#reservedNamesInAliases.ts
 pass	syntax	conformance/types/typeParameters/typeArgumentLists/instantiationExpressionErrors.ts#instantiationExpressionErrors.ts
 pass	syntax	conformance/types/typeParameters/typeParameterLists/varianceAnnotationsWithCircularlyReferencesError.ts#varianceAnnotationsWithCircularlyReferencesError.ts
@@ -17568,4 +17569,3 @@ unsupported	syntax	compiler/nestedUnaryExpressionHang.ts#nestedUnaryExpressionHa
 unsupported	syntax	compiler/parseUnmatchedTypeAssertion.ts#parseUnmatchedTypeAssertion.ts
 unsupported	syntax	compiler/reservedWords2.ts#reservedWords2.ts
 unsupported	syntax	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList5.ts#parserErrorRecovery_ParameterList5.ts
-unsupported	syntax	conformance/types/thisType/thisTypeInFunctionsNegative.ts#thisTypeInFunctionsNegative.ts
