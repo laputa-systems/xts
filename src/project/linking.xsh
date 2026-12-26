@@ -16,6 +16,10 @@ type Built = {table: Map[Target], names: List[Str]}
 type Made = {built: Built, bound: Map[Target], aliases: List[Alias], slot: Str, problem: Str}
 type Chosen = {target: Target, problem: Str}
 type Edges = {targets: List[Str], problem: Str}
+type Package = {name: Str, key: Str}
+type Clash = {name: Str, holders: List[Str]}
+type Layout = {modules: Map[Made], tables: Map[Built], wrapped: Set[Str], outers: Map[Map[Str]], returned: Map[List[Target]]}
+type Attempt = {layout: Layout, problem: Str}
 type Walk = {order: List[Str], done: Set[Str], active: List[Str], frees: Map[Set[Str]], problem: Str, syntax: Str}
 
 ## Whether a module specifier names a file by a path (., .., ./x or ../x) and not a package.
@@ -167,6 +171,12 @@ pure rewritten(target: Target) -> Target {
   Target(module: target.module, local: target.local, written: false, stable: target.stable, checked: target.checked)
 }
 
+# The name a binding has at the top level of the bundle: its own, or the one it takes when its module hands it out of a function.
+pure outer_name(outers: Map[Map[Str]], target: Target) -> Str {
+  guard let renamed = outers.get(target.module) else { return target.local }
+  renamed.get(target.local) ?? target.local
+}
+
 pure failed_module(problem: Str) -> Made {
   Made(built: Built({}, []), bound: {}, aliases: [], slot: "", problem:)
 }
@@ -304,7 +314,7 @@ pure default_target(project: exports.Project, file: model.Parsed, stmt: model.St
   Chosen(Target(module: name, local: stmt.name, written: true, stable: (kinds.get(stmt.name) ?? "") == "const", checked: (kinds.get(stmt.name) ?? "") == "callable"), "")
 }
 
-pure build(project: exports.Project, name: Str, free: Set[Str], tables: Map[Built], entry: Bool, slot: Str) -> Made {
+pure build(project: exports.Project, name: Str, free: Set[Str], tables: Map[Built], entry: Bool, slot: Str, outers: Map[Map[Str]]) -> Made {
   let file = project.sources[name]
   let declared = printer.declared_names(file)
   var table: Map[Target] = {}
@@ -322,14 +332,14 @@ pure build(project: exports.Project, name: Str, free: Set[Str], tables: Map[Buil
       guard let source = tables.get(exports.path_of(name, stmt.specifier)) else { return failed_module(f"{stmt.specifier} is not linked before {name}") }
       let original = if stmt.kind == .DefaultImport { "default" } else if stmt.value != "" { stmt.value } else { stmt.name }
       guard let target = source.table.get(original) else { return failed_module(f"{stmt.specifier} does not export {original}") }
-      return failed_module(f"{name} binds {original} of {stmt.specifier} as {stmt.name}, which {target.module} declares as {target.local}, which is not a const or an unassigned function or class") unless target.local == stmt.name or proven(project, target)
+      return failed_module(f"{name} binds {original} of {stmt.specifier} as {stmt.name}, which {target.module} declares as {target.local}, which is not a const or an unassigned function or class") unless outer_name(outers, target) == stmt.name or proven(project, target)
       yield Alias(name: stmt.name, target:)
     }
   }
   for item in resolved {
-    bound[item.name] = if item.target.local == item.name { item.target } else { Target(module: name, local: item.name, written: false, stable: true, checked: false) }
+    bound[item.name] = if outer_name(outers, item.target) == item.name { item.target } else { Target(module: name, local: item.name, written: false, stable: true, checked: false) }
   }
-  let aliases = [item for item in resolved if item.target.local != item.name]
+  let aliases = [item for item in resolved if outer_name(outers, item.target) != item.name]
   var slot_used = false
   var starred: Map[Target] = {}
   var starred_names = []
@@ -412,30 +422,264 @@ pure returned_targets(made: Made, name: Str) -> List[Target] {
   found
 }
 
-## Each module the entry reaches through imports that survive emit is emitted without its import and export syntax, in dependency order, so the bundle runs the modules in the order the imports did. The entry keeps its own exports, and what it re-exports becomes one export clause naming the bindings. Cycles, an anonymous default export, a default import under a name other than its module's, renamed and namespace bindings, two top-level names that collide, and a name that one module reads and another declares without an import are Unsupported.
-export pure link(project: exports.Project, entry: Str, format: Format, base: Str = "./") -> Linked {
+pure refused(problem: Str) -> Attempt {
+  Attempt(layout: Layout(modules: {}, tables: {}, wrapped: set.empty(), outers: {}, returned: {}), problem:)
+}
+
+# The bindings a module takes from a package or an outside file and reads. Equal keys name one binding, so two modules can share its import.
+pure packages_of(project: exports.Project, name: Str, free: Set[Str]) -> List[Package] {
+  collect {
+    for stmt in project.sources[name].statements {
+      continue unless (stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport) and outside_import(project, name, stmt.specifier) and stmt.name in free
+      let external = exports.external_of(project, name, stmt.specifier)
+      let source = if external == "" { stmt.specifier } else { "./" + external }
+      let original = if stmt.kind == .NamespaceImport { "* as" } else if stmt.kind == .DefaultImport { "default" } else if stmt.value != "" { stmt.value } else { stmt.name }
+      let place = if stmt.phase == "" { "" } else { name }
+      yield Package(name: stmt.name, key: [original, source, stmt.attributes, stmt.phase, place].join("\n"))
+    }
+  }
+}
+
+pure package_sources(project: exports.Project, name: Str) -> List[Str] {
+  collect {
+    for stmt in project.sources[name].statements {
+      yield stmt.specifier when reference_kind(stmt.kind) and !relative(stmt.specifier)
+    }
+  }
+}
+
+# Why a module cannot run where the bundle puts it, or an empty text.
+pure misplaced(project: exports.Project, name: Str, entry: Str, format: Format, free: Set[Str]) -> Str {
+  let file = project.sources[name]
+  return f"{name} has a top-level await, which the modules beside it do not wait for" when file.module_await and name != entry
+  return f"{name} has a top-level await, which an iife cannot hold" when file.module_await and format == .Iife
+  return f"{name} reads this outside any function or class, which an iife would make the global object" when format == .Iife and "this" in free
+  ""
+}
+
+# The bindings of each module that another module or the surface of the bundle reads.
+pure read_targets(modules: Map[Made], order: List[Str], entry: Str) -> Map[List[Target]] {
+  var found: Map[List[Target]] = {name: [] for name in order}
+  for name in order {
+    let made = modules[name]
+    let imports = [alias.target for alias in made.aliases] + [made.bound[key] for key in made.bound.keys()]
+    let surface = if name == entry { [made.built.table[exported] for exported in made.built.names] } else { [] }
+    for target in [item for item in imports if item.module != name] + surface {
+      let known = found[target.module]
+      found[target.module] = known + [target] unless target.local in [item.local for item in known]
+    }
+  }
+  found
+}
+
+# Whether a module can keep its names to itself in a function that returns copies of the bindings others read. A copy of a binding that changes would go stale, and a function around the entry could not wait for it.
+pure can_wrap(project: exports.Project, name: Str, needed: List[Target]) -> Bool {
+  !project.sources[name].module_await and [target for target in needed if !proven(project, target)].is_empty()
+}
+
+# The names that modules would share at the top level of the bundle although their sources do not, each with the modules that could give it up, best first. No holders means that none can.
+pure clashes_of(project: exports.Project, order: List[Str], entry: Str, frees: Map[Set[Str]], owns: Map[Set[Str]], layout: Layout) -> List[Clash] {
+  var owners: Map[Str] = {}
+  var keys: Map[Str] = {}
+  collect {
+    for name in order {
+      for package in packages_of(project, name, frees[name]) {
+        if package.name in owners {
+          continue when (keys.get(package.name) ?? "") == package.key
+          yield Clash(package.name, if package.name in keys { [] } else { [owners[package.name]] })
+        } else {
+          owners[package.name] = name
+          keys[package.name] = package.key
+        }
+      }
+      let visible = if name in layout.wrapped { [outer_name(layout.outers, target) for target in layout.returned[name]] } else { [item for item in owns[name]] }
+      for item in visible {
+        if item in owners {
+          let holder = owners[item]
+          yield Clash(item, if item in keys { [name] } else if name == entry { [holder, name] } else { [name, holder] })
+        } else {
+          owners[item] = name
+        }
+      }
+    }
+    for name in order {
+      for alias in layout.modules[name].aliases {
+        let outer = outer_name(layout.outers, alias.target)
+        yield Clash(outer, [alias.target.module]) when outer in owns[name]
+      }
+      let imported = [package.name for package in packages_of(project, name, frees[name])]
+      for read in frees[name] {
+        continue when read in layout.modules[name].bound or read in owns[name] or read in imported
+        yield Clash(read, if read in keys { [] } else { [owners[read]] }) when read in owners
+      }
+    }
+  }
+}
+
+pure free_outer(taken: Set[Str], local: Str) -> Str {
+  var index = 1
+  while f"{local}_{index}" in taken { index += 1 }
+  f"{local}_{index}"
+}
+
+# Give each clashing name up by moving its module into a function, whose returned bindings take a new outer name where their own is in use. No source text is changed, so locals, shorthand properties, exported names and the names of functions stay as they are. Null when a name cannot be kept apart this way.
+pure settled(project: exports.Project, order: List[Str], entry: Str, format: Format, frees: Map[Set[Str]], used: Set[Str]) -> Layout? {
+  var taken = used
+  let slots = [fresh_name(used, index) for index in range(order.len())]
+  for slot in slots { taken = taken.add(slot) }
+  var ran = false
+  var loaded = []
+  for name in order {
+    let file = project.sources[name]
+    return null when "eval" in frees[name] or misplaced(project, name, entry, format, frees[name]) != ""
+    let sources = package_sources(project, name)
+    return null when ran and imports_package(file, frees[name]) and ![item for item in sources if item not in loaded].is_empty()
+    loaded += sources
+    ran = true when runs_code(file)
+    let declared = printer.declared_names(file)
+    for stmt in file.statements {
+      return null when (stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport) and stmt.name in frees[name] and stmt.name in declared
+    }
+  }
+  var wrapped: Set[Str] = set.empty()
+  var outers: Map[Map[Str]] = {}
+  loop {
+    var tables: Map[Built] = {}
+    var modules: Map[Made] = {}
+    var owns: Map[Set[Str]] = {}
+    for index in range(order.len()) {
+      let name = order[index]
+      let made = build(project, name, frees[name], tables, name == entry and name not in wrapped, slots[index], outers)
+      return null when made.problem != ""
+      tables[name] = made.built
+      modules[name] = made
+      var own: Set[Str] = set.empty()
+      for item in printer.declared_names(project.sources[name]) { own = own.add(item) }
+      for alias in made.aliases { own = own.add(alias.name) }
+      own = own.add(made.slot) unless made.slot == ""
+      owns[name] = own
+    }
+    let layout = Layout(modules:, tables:, wrapped:, outers:, returned: read_targets(modules, order, entry))
+    let clashes = clashes_of(project, order, entry, frees, owns, layout)
+    return layout when clashes.is_empty()
+    var movable: Map[Bool] = {}
+    for clash in clashes {
+      for name in clash.holders { movable[name] = can_wrap(project, name, layout.returned[name]) unless name in movable }
+    }
+    var progress = false
+    for clash in clashes {
+      let able = [name for name in clash.holders if movable[name]]
+      continue when able.is_empty()
+      let holder = able[0]
+      progress = true unless holder in wrapped
+      wrapped = wrapped.add(holder)
+      for target in layout.returned[holder] {
+        continue unless outer_name(outers, target) == clash.name
+        let outer = free_outer(taken, target.local)
+        taken = taken.add(outer)
+        var renamed = outers.get(holder) ?? {}
+        renamed[target.local] = outer
+        outers[holder] = renamed
+        progress = true
+      }
+    }
+    return null unless progress
+  }
+}
+
+pure local_part(part: Str) -> Str {
+  let words = part.split(" as ")
+  words[-1].trim()
+}
+
+# An import line without the bindings an earlier line of the bundle already makes. Empty when none is left, since the earlier line also loads the package, and null when the line cannot be read.
+pure without_bindings(line: Str, repeated: List[Str]) -> Str? {
+  return line when repeated.is_empty()
+  let clause_end = line.split(" from ")[0].byte_len()
+  let clause = line.byte_slice("import ".byte_len(), clause_end - "import ".byte_len())
+  return null when "'" in clause or "\"" in clause
+  let pieces = clause.split("{")
+  let lead = [part.trim() for part in pieces[0].split(",") if part.trim() != ""]
+  let named = if pieces.len() == 1 { [] } else { [part.trim() for part in pieces[1].split("}")[0].split(",") if part.trim() != ""] }
+  let kept_lead = [part for part in lead if local_part(part) not in repeated]
+  let kept_named = [part for part in named if local_part(part) not in repeated]
+  return line when kept_lead.len() == lead.len() and kept_named.len() == named.len()
+  let parts = kept_lead + (if kept_named.is_empty() { [] } else { ["{ " + kept_named.join(", ") + " }"] })
+  return "" when parts.is_empty()
+  "import " + parts.join(", ") + line.byte_slice(clause_end, line.byte_len() - clause_end)
+}
+
+pure written(project: exports.Project, order: List[Str], entry: Str, format: Format, base: Str, frees: Map[Set[Str]], layout: Layout) -> Linked {
+  var imports = []
+  var bodies = []
+  var imported: Set[Str] = set.empty()
+  for name in order {
+    let file = project.sources[name]
+    let made = layout.modules[name]
+    var outside: Map[Str] = {}
+    for stmt in file.statements {
+      let literal = exports.external_of(project, name, stmt.specifier)
+      outside[stmt.specifier] = base + literal unless literal == ""
+    }
+    return stopped(f"{name} imports a file outside the bundle, which stays an import of the bundle, but the bundle is not written below the project root") when base == "" and !outside.is_empty()
+    guard let lines = printer.emit_hoisted(file, exports.proven_bindings(project, file), name == entry and name not in layout.wrapped, printer.Slots(default_name: made.slot, outside:, rewrite: false)) else { return stopped(f"{name} has an unsupported emission") }
+    var inside = [f"const {alias.name} = {outer_name(layout.outers, alias.target)};" for alias in made.aliases]
+    let packages = [package.name for package in packages_of(project, name, frees[name])]
+    let repeated = [item for item in packages if item in imported]
+    for line in lines {
+      if line.starts_with("import '") or line.starts_with("import \"") {
+        imports += [line]
+      } else if line.starts_with("import ") {
+        guard let kept = without_bindings(line, repeated) else { return stopped(f"{name} has an unsupported emission") }
+        imports += [kept] unless kept == ""
+      } else { inside += [line] }
+    }
+    for item in packages { imported = imported.add(item) }
+    if name in layout.wrapped {
+      let returned = layout.returned[name]
+      let inner = [target.local for target in returned].join(", ")
+      let outer = [if outer_name(layout.outers, target) == target.local { target.local } else { f"{target.local}: {outer_name(layout.outers, target)}" } for target in returned].join(", ")
+      bodies += [if returned.is_empty() { "(() => {" } else { "const { " + outer + " } = (() => {" }]
+      bodies += inside
+      bodies += [if returned.is_empty() { "})();" } else { "return { " + inner + " };\n})();" }]
+    } else {
+      bodies += inside
+    }
+  }
+  let surface = layout.tables[entry]
+  if format == .Iife {
+    return stopped(f"{entry} exports {surface.names[0]}, which an iife cannot keep") unless surface.names.is_empty()
+    return stopped(f"{entry} or a module it reaches imports a package or a file outside the bundle, which an iife cannot hold") unless imports.is_empty()
+    return Linked(diagnostics: [], code: "(() => {\n" + bodies.join("\n") + "\n})();")
+  }
+  let clause = collect {
+    for exported in surface.names {
+      let target = surface.table[exported]
+      continue when target.written and entry not in layout.wrapped
+      let outer = outer_name(layout.outers, target)
+      yield if outer == exported { exported } else { f"{outer} as {exported}" }
+    }
+  }
+  var lines = imports + bodies
+  lines += ["export { " + clause.join(", ") + " };"] unless clause.is_empty()
+  let module_syntax = [line for line in lines if line.starts_with("import ") or line.starts_with("export ")]
+  lines += ["export {};"] when module_syntax.is_empty()
+  Linked(diagnostics: [], code: lines.join("\n"))
+}
+
+# Every module at the top level of the bundle under its own names, and one that declares a name of an earlier module inside a function that returns its exports.
+pure plain(project: exports.Project, order: List[Str], entry: Str, format: Format, frees: Map[Set[Str]], taken: Set[Str]) -> Attempt {
   let sources = project.sources
-  return stopped(f"{entry} is not a source of the project") when entry not in sources
-  let walk = visit(project, entry, Walk(order: [], done: set.empty(), active: [], frees: {}, problem: "", syntax: ""), if format == .Iife { entry } else { "" })
-  return stopped(walk.problem) when walk.problem != ""
-  return Linked(diagnostics: sources[walk.syntax].diagnostics, code: "") when walk.syntax != ""
   var tables: Map[Built] = {}
   var owners: Map[Str] = {}
   var modules: Map[Made] = {}
-  let frees = walk.frees
-  var taken: Set[Str] = set.empty()
-  for name in walk.order {
-    for used in frees[name] { taken = taken.add(used) }
-    for used in printer.declared_names(sources[name]) { taken = taken.add(used) }
-    for stmt in sources[name].statements { taken = taken.add(stmt.name) }
-  }
   var own: Map[Set[Str]] = {}
   var wrapped: Set[Str] = set.empty()
-  for index in range(walk.order.len()) {
-    let name = walk.order[index]
+  for index in range(order.len()) {
+    let name = order[index]
     let file = sources[name]
-    let made = build(project, name, frees[name], tables, name == entry, fresh_name(taken, index))
-    return stopped(made.problem) when made.problem != ""
+    let made = build(project, name, frees[name], tables, name == entry, fresh_name(taken, index), {})
+    return refused(made.problem) when made.problem != ""
     tables[name] = made.built
     modules[name] = made
     var inner = printer.declared_names(file)
@@ -449,94 +693,73 @@ export pure link(project: exports.Project, entry: Str, format: Format, base: Str
       }
     }
     for alias in made.aliases {
-      return stopped(f"{name} binds {alias.name} to {alias.target.local} of {alias.target.module}, but declares its own {alias.target.local}") when alias.target.local in own[name]
+      return refused(f"{name} binds {alias.name} to {alias.target.local} of {alias.target.module}, but declares its own {alias.target.local}") when alias.target.local in own[name]
     }
     for declared in inner {
       continue unless declared in owners and owners[declared] != name
-      return stopped(f"{declared} is declared by both {owners[declared]} and {name}") when name == entry
+      return refused(f"{declared} is declared by both {owners[declared]} and {name}") when name == entry
       wrapped = wrapped.add(name)
     }
     if name in wrapped {
       for target in returned_targets(made, name) {
         let holder = owners.get(target.local) ?? name
-        return stopped(f"{target.local} is declared by both {holder} and {name}") unless holder == name
+        return refused(f"{target.local} is declared by both {holder} and {name}") unless holder == name
         owners[target.local] = name
       }
     }
     for declared in imported + (if name in wrapped { [] } else { inner }) {
       if declared in owners {
         let holder = owners[declared]
-        return stopped(f"{declared} is declared by both {holder} and {name}") unless holder == name
+        return refused(f"{declared} is declared by both {holder} and {name}") unless holder == name
       }
       owners[declared] = name
     }
   }
   var ran = false
-  for name in walk.order {
+  for name in order {
     let file = sources[name]
-    return stopped(f"{name} has a top-level await, which the modules beside it do not wait for") when file.module_await and name != entry
-    return stopped(f"{name} has a top-level await, which an iife cannot hold") when file.module_await and format == .Iife
-    return stopped(f"{name} reads this outside any function or class, which an iife would make the global object") when format == .Iife and "this" in frees[name]
-    return stopped(f"{name} imports a package after an earlier module has run code, and the bundle imports packages first") when ran and imports_package(file, frees[name])
+    let reason = misplaced(project, name, entry, format, frees[name])
+    return refused(reason) unless reason == ""
+    return refused(f"{name} imports a package after an earlier module has run code, and the bundle imports packages first") when ran and imports_package(file, frees[name])
     ran = true when runs_code(file)
     if name in wrapped {
       for target in returned_targets(modules[name], name) {
-        return stopped(f"{name} declares names of an earlier module and exports {target.local}, which is not a const or an unassigned function or class") unless proven(project, target)
+        return refused(f"{name} declares names of an earlier module and exports {target.local}, which is not a const or an unassigned function or class") unless proven(project, target)
       }
     }
     for read in frees[name] {
       if read in modules[name].bound {
         let target = modules[name].bound[read]
-        return stopped(f"{name} reads {read}, which {target.module} declares as {target.local}") unless target.local == read
+        return refused(f"{name} reads {read}, which {target.module} declares as {target.local}") unless target.local == read
         continue
       }
       continue when read in own[name]
       let holder = owners.get(read) ?? name
       continue when holder == name
-      return stopped(f"{name} reads {read}, which {holder} declares and {name} does not import")
+      return refused(f"{name} reads {read}, which {holder} declares and {name} does not import")
     }
   }
-  var imports = []
-  var bodies = []
+  let returned = {name: returned_targets(modules[name], name) for name in order}
+  Attempt(Layout(modules:, tables:, wrapped:, outers: {}, returned:), "")
+}
+
+## Each module the entry reaches through imports that survive emit is emitted without its import and export syntax, in dependency order, so the bundle runs the modules in the order the imports did. The entry keeps its own exports, and what it re-exports becomes one export clause naming the bindings. Modules that share top-level names, or where one reads a global that another declares, are kept apart by functions around them; two modules that import one binding of a package share the import. Cycles, an anonymous default export, namespace bindings, a binding that changes and would have to be copied out of a function or read under another name, and package imports whose names clash are Unsupported.
+export pure link(project: exports.Project, entry: Str, format: Format, base: Str = "./") -> Linked {
+  let sources = project.sources
+  return stopped(f"{entry} is not a source of the project") when entry not in sources
+  let walk = visit(project, entry, Walk(order: [], done: set.empty(), active: [], frees: {}, problem: "", syntax: ""), if format == .Iife { entry } else { "" })
+  return stopped(walk.problem) when walk.problem != ""
+  return Linked(diagnostics: sources[walk.syntax].diagnostics, code: "") when walk.syntax != ""
+  var taken: Set[Str] = set.empty()
   for name in walk.order {
-    let file = sources[name]
-    var written: Map[Str] = {}
-    for stmt in file.statements {
-      let literal = exports.external_of(project, name, stmt.specifier)
-      written[stmt.specifier] = base + literal unless literal == ""
-    }
-    return stopped(f"{name} imports a file outside the bundle, which stays an import of the bundle, but the bundle is not written below the project root") when base == "" and !written.is_empty()
-    guard let lines = printer.emit_hoisted(file, exports.proven_bindings(project, file), name == entry, printer.Slots(default_name: modules[name].slot, outside: written, rewrite: false)) else { return stopped(f"{name} has an unsupported emission") }
-    var inside = [f"const {alias.name} = {alias.target.local};" for alias in modules[name].aliases]
-    for line in lines {
-      if line.starts_with("import ") { imports += [line] } else { inside += [line] }
-    }
-    if name in wrapped {
-      let returned = [target.local for target in returned_targets(modules[name], name)]
-      let list = returned.join(", ")
-      bodies += [if returned.is_empty() { "(() => {" } else { "const { " + list + " } = (() => {" }]
-      bodies += inside
-      bodies += [if returned.is_empty() { "})();" } else { "return { " + list + " };\n})();" }]
-    } else {
-      bodies += inside
-    }
+    for used in walk.frees[name] { taken = taken.add(used) }
+    for used in printer.declared_names(sources[name]) { taken = taken.add(used) }
+    for stmt in sources[name].statements { taken = taken.add(stmt.name) }
   }
-  let surface = tables[entry]
-  if format == .Iife {
-    return stopped(f"{entry} exports {surface.names[0]}, which an iife cannot keep") unless surface.names.is_empty()
-    return stopped(f"{entry} or a module it reaches imports a package or a file outside the bundle, which an iife cannot hold") unless imports.is_empty()
-    return Linked(diagnostics: [], code: "(() => {\n" + bodies.join("\n") + "\n})();")
-  }
-  let clause = collect {
-    for exported in surface.names {
-      let target = surface.table[exported]
-      continue when target.written
-      yield if target.local == exported { exported } else { f"{target.local} as {exported}" }
-    }
-  }
-  var lines = imports + bodies
-  lines += ["export { " + clause.join(", ") + " };"] unless clause.is_empty()
-  let module_syntax = [line for line in lines if line.starts_with("import ") or line.starts_with("export ")]
-  lines += ["export {};"] when module_syntax.is_empty()
-  Linked(diagnostics: [], code: lines.join("\n"))
+  let first = plain(project, walk.order, entry, format, walk.frees, taken)
+  return written(project, walk.order, entry, format, base, walk.frees, first.layout) when first.problem == ""
+  guard let layout = settled(project, walk.order, entry, format, walk.frees, taken) else { return stopped(first.problem) }
+  let linked = written(project, walk.order, entry, format, base, walk.frees, layout)
+  return stopped(first.problem) unless linked.diagnostics.is_empty()
+  linked
 }
