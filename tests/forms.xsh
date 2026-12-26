@@ -515,6 +515,29 @@ for row in [
   Rejection(source: "namespace N { export {};\n", code: "TS1005", start: 25),
   Rejection(source: "namespace N {\nexport {};\n", code: "TS1005", start: 25),
   Rejection(source: "export namespace Util { export const v\nexport {};\n", code: "TS1005", start: 50),
+  Rejection(source: "const y = = 2;\nexport {};\n", code: "TS1109", start: 10),
+  Rejection(source: "export const answer = = is;\n", code: "TS1109", start: 22),
+  Rejection(source: "if (= 1) {}\nexport {};\n", code: "TS1109", start: 4),
+  Rejection(source: "const x = * 1;\nexport {};\n", code: "TS1109", start: 10),
+  Rejection(source: "const x = !== 1;\nexport {};\n", code: "TS1109", start: 10),
+  Rejection(source: "const o = { a: , b: 1 };\nexport {};\n", code: "TS1109", start: 15),
+  Rejection(source: "const o = { :a 1 };\nexport {};\n", code: "TS1136", start: 12),
+  Rejection(source: "const o = { a: 1, : 4 };\nexport {};\n", code: "TS1136", start: 18),
+  Rejection(source: "const o = { () { } };\nexport {};\n", code: "TS1136", start: 12),
+  Rejection(source: "f(= 1);\nexport {};\n", code: "TS1135", start: 2),
+  Rejection(source: "const x = [= 1];\nexport {};\n", code: "TS1137", start: 11),
+  Rejection(source: "const [[m], [n]] = [[1][ ,2]];\nexport {};\n", code: "TS1109", start: 25),
+  Rejection(source: "function f() {\n  return n n;\n}\nexport {};\n", code: "TS1005", start: 26),
+  Rejection(source: "let total == 0;\nexport {};\n", code: "TS1005", start: 10),
+  Rejection(source: "for (defer v of arr) {}\nexport {};\n", code: "TS1005", start: 11),
+  Rejection(source: "const [p, q = 2, ...others = [1, 2, 3];\nexport {};\n", code: "TS1005", start: 38),
+  Rejection(source: "const [a\nexport {};\n", code: "TS1005", start: 9),
+  Rejection(source: "const { a\nexport {};\n", code: "TS1005", start: 10),
+  Rejection(source: "if (1) *= 1;\nexport {};\n", code: "TS1109", start: 7),
+  Rejection(source: "class A { get { } }\nexport {};\n", code: "TS1434", start: 10),
+  Rejection(source: "class A { export class B {} }\nexport {};\n", code: "TS1068", start: 10),
+  Rejection(source: "class A { public export {} }\nexport {};\n", code: "TS1434", start: 17),
+  Rejection(source: "class A { get *x() { } }\nexport {};\n", code: "TS1434", start: 10),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -526,7 +549,6 @@ assert parse("class A { #x = 1; m(o: any) { return #x in o; } }\nexport {};\n").
 ## Forms whose meaning XTS does not follow fail closed instead of printing a guess.
 for source in [
   "(eval) = 1;\nexport {};\n",
-  "class A { get *x() { } }\nexport {};\n",
   "a++`x`;\nexport {};\n",
   "0b11n;\nexport {};\n",
   "0o17n;\nexport {};\n",
