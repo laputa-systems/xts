@@ -1571,8 +1571,8 @@ assert async_default_arrow.diagnostics[0].code == "TS1109" and async_default_arr
 assert async_default_arrow.diagnostics[0].span == model.Span(start: 29, end: 30)
 let async_arrow_default = parse("var foo = async (a = await => await): Promise<void> => {};\nexport {};\n")
 assert async_arrow_default.statements.is_empty() and async_arrow_default.diagnostics.len() == 1
-assert async_arrow_default.diagnostics[0].code == "TS1005" and async_arrow_default.diagnostics[0].message == "',' expected."
-assert async_arrow_default.diagnostics[0].span == model.Span(start: 36, end: 37)
+assert async_arrow_default.diagnostics[0].code == "TS1109" and async_arrow_default.diagnostics[0].message == "Expression expected."
+assert async_arrow_default.diagnostics[0].span == model.Span(start: 27, end: 28)
 let guarded_arrow_default = parse("var v = => 1;\nexport {};\n")
 assert guarded_arrow_default.statements.is_empty() and guarded_arrow_default.diagnostics.len() == 1
 assert guarded_arrow_default.diagnostics[0].category == .Unsupported
@@ -2255,7 +2255,7 @@ assert block_assignment.diagnostics.len() == 1 and block_assignment.diagnostics[
 let array_assignment = parse("var value: any;\n['', ''] = value;\n")
 assert array_assignment.diagnostics.is_empty() and array_assignment.statements.len() == 2
 
-## An async arrow parameter list with a nested await arrow is re-read as a call, so the trailing annotation reports TS1005 at the colon.
+## An async arrow whose parameter default is an await arrow reports TS1109 at that arrow, and re-reads as a call only in a script variable declaration initializer, where the trailing annotation reports TS1005 at the colon.
 let async_arrow_await_parameter = parse("var foo = async (a = await => await): Promise<void> => {\n}\n")
 assert async_arrow_await_parameter.statements.is_empty() and async_arrow_await_parameter.diagnostics.len() == 1
 assert async_arrow_await_parameter.diagnostics[0].code == "TS1005" and async_arrow_await_parameter.diagnostics[0].message == "',' expected."
@@ -2264,5 +2264,31 @@ let async_arrow_identifier_parameter = parse("var foo = async (a = x => x): Prom
 assert async_arrow_identifier_parameter.diagnostics.is_empty() and !async_arrow_identifier_parameter.statements.is_empty()
 let async_body_await_arrow = parse("async function f() { await => await; }\n")
 assert async_body_await_arrow.diagnostics.len() == 1 and async_body_await_arrow.diagnostics[0].code == "TS1109" and async_body_await_arrow.diagnostics[0].span == model.Span(start: 27, end: 28)
+type AwaitArrowError = {source: Str, code: Str, start: Int}
+for row in [
+  AwaitArrowError(source: "async (a = await => await): Promise<void> => {};\n", code: "TS1109", start: 17),
+  AwaitArrowError(source: "x = async (a = await => await): Promise<void> => {};\n", code: "TS1109", start: 21),
+  AwaitArrowError(source: "function g() { return async (a = await => await): Promise<void> => {}; }\n", code: "TS1109", start: 39),
+  AwaitArrowError(source: "f(async (a = await => await): Promise<void> => {});\n", code: "TS1109", start: 19),
+  AwaitArrowError(source: "(async (a = await => await): Promise<void> => {});\n", code: "TS1109", start: 18),
+  AwaitArrowError(source: "[async (a = await => await): Promise<void> => {}];\n", code: "TS1109", start: 18),
+  AwaitArrowError(source: "async function h() { var foo = async (a = await => await): Promise<void> => {}; }\n", code: "TS1109", start: 48),
+  AwaitArrowError(source: "function h() { var foo = async (a = await => await): Promise<void> => {}; }\n", code: "TS1005", start: 51),
+  AwaitArrowError(source: "var o = { k: async (a = await => await): Promise<void> => {} };\n", code: "TS1005", start: 39),
+  AwaitArrowError(source: "var foo = async (a = await => await) => {};\n", code: "TS1005", start: 37),
+  AwaitArrowError(source: "var o = { k: async (a = await => await): Promise<void> => {} };\nexport {};\n", code: "TS1109", start: 30),
+  AwaitArrowError(source: "class C { p = async (a = await => await): Promise<void> => {}; }\n", code: "TS1109", start: 31),
+  AwaitArrowError(source: "function g(p = async (a = await => await): Promise<void> => {}) {}\n", code: "TS1109", start: 32),
+] {
+  let outcome = parse(row.source)
+  assert outcome.statements.is_empty() and outcome.diagnostics.len() == 1, row.source
+  assert outcome.diagnostics[0].code == row.code and outcome.diagnostics[0].span.start == row.start, row.source
+}
+let async_arrow_script_var = parse("var foo = async (a = await => await): Promise<void> => {};\n")
+assert async_arrow_script_var.diagnostics.len() == 1 and async_arrow_script_var.diagnostics[0].code == "TS1005"
+assert async_arrow_script_var.diagnostics[0].message == "',' expected." and async_arrow_script_var.diagnostics[0].span == model.Span(start: 36, end: 37)
+let async_arrow_script_var_nocolon = parse("var foo = async (a = await => await) => {};\n")
+assert async_arrow_script_var_nocolon.diagnostics[0].code == "TS1005" and async_arrow_script_var_nocolon.diagnostics[0].message == "';' expected."
+assert async_arrow_script_var_nocolon.diagnostics[0].span == model.Span(start: 37, end: 38)
 let call_assignment = parse("var value: any;\nfoo() = value;\n")
 assert call_assignment.diagnostics.len() == 1 and call_assignment.diagnostics[0].code == "TS2364" and call_assignment.diagnostics[0].span == model.Span(start: 16, end: 21)

@@ -4906,12 +4906,19 @@ pure await_arrow_recovery(state: scanner.Cursor) -> Bool {
   state.source.text.byte_at(first.span.start) == 61 and state.source.text.byte_at(first.span.start + 1) == 62
 }
 
+pure await_arrow_error(state: scanner.Cursor) -> scanner.Cursor {
+  return state when state.diagnostics.is_empty()
+  let first = state.diagnostics[0]
+  var s = state
+  s.diagnostics = [model.Diagnostic(category: .Syntax, code: "TS1109", message: "Expression expected.", file: first.file, span: first.span)] + state.diagnostics[1..]
+  s
+}
+
 pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when depth >= 48 or !state.diagnostics.is_empty()
   var s = state
   var value = model.ReadName(s.text)
   var arrow_done = false
-  var async_recovered = false
   var updated = false
   if s.text in ["!", "typeof"] {
     let bang = s
@@ -5299,15 +5306,15 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     s = expect(s, "async")
     if s.text in ["(", "<"] {
       let opening = s
+      let recover = s.text == "(" and s.declaration_initializer and s.async_context in [await_none, await_script]
       let arrow = function_value(s, .ArrowForm, "", depth + 1, asynchronous: true, annotated:)
-      if s.text == "(" and await_arrow_recovery(arrow.cursor) {
+      if recover and await_arrow_recovery(arrow.cursor) {
         value = .ReadName("async")
         s = opening
-        s.async_context = await_script
-        async_recovered = true
       } else {
         value = .FunctionExpression(arrow.value)
         s = arrow.cursor
+        if await_arrow_recovery(arrow.cursor) { s = await_arrow_error(s) }
         arrow_done = true
       }
     } else {
@@ -5825,7 +5832,6 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .Binary(value, operator, right.value)
     chain = chain_none
   }
-  if async_recovered { s.async_context = state.async_context }
   ParsedValue(s, value)
 }
 
@@ -6393,9 +6399,12 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
       var initializer: model.ValueExpression? = null
       if s.text == "=" {
         if asserted and annotation != null { s = postpone(s, definite.start, definite.end, "TS1263", "Declarations with initializers cannot also have definite assignment assertions.") }
-        let initial = expression(expect(s, "="), depth: depth + 1)
+        var entry = expect(s, "=")
+        entry.declaration_initializer = true
+        let initial = expression(entry, depth: depth + 1)
         initializer = initial.value
         s = initial.cursor
+        s.declaration_initializer = state.declaration_initializer
         if let .NamePattern(bound_name) = target.pattern {
           if let current = initializer {
             if value_void_callable(current) { s = note_void_callable(s, bound_name) }
@@ -6581,9 +6590,12 @@ pure head_declaration(state: scanner.Cursor, kind: Str, depth: Int) -> HeadDecla
     var initializer: model.ValueExpression? = null
     if s.text == "=" {
       initialized = initialized or second == null
-      let parsed = expression(expect(s, "="), minimum: if kind == "in" { precedence(.InOperator) } else { 0 }, depth: depth + 1)
+      var entry = expect(s, "=")
+      entry.declaration_initializer = true
+      let parsed = expression(entry, minimum: if kind == "in" { precedence(.InOperator) } else { 0 }, depth: depth + 1)
       initializer = parsed.value
       s = parsed.cursor
+      s.declaration_initializer = state.declaration_initializer
     }
     declarators += [model.Declarator(target: pattern, annotation:, initializer:)]
     break when s.text != ","
@@ -10095,7 +10107,12 @@ export pure parse(source: model.Source, checking = false, known: Map[model.Folde
   let assumed = parse_as(source, false, checking, known)
   return assumed when "await" not in source.text or (assumed.diagnostics.is_empty() and assumed.checks.is_empty() and !assumed.module_await) or is_module(source, assumed.statements)
   let script = parse_as(source, true, checking, known)
-  if is_module(source, script.statements) or ((!script.diagnostics.is_empty() or !script.checks.is_empty()) and (!assumed.diagnostics.is_empty() or !assumed.checks.is_empty())) { assumed } else { script }
+  let both_failed = (!script.diagnostics.is_empty() or !script.checks.is_empty()) and (!assumed.diagnostics.is_empty() or !assumed.checks.is_empty())
+  if is_module(source, script.statements) or (both_failed and module_text(source)) { assumed } else { script }
+}
+
+pure module_text(source: model.Source) -> Bool {
+  is_module(source, []) or "export" in source.text or "import" in source.text
 }
 
 pure is_module(source: model.Source, statements: List[model.Statement]) -> Bool {
