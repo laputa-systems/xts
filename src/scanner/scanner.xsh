@@ -560,6 +560,9 @@ pure scan_number(state: Cursor) -> Cursor {
         var first_digit = 1
         while first_digit < raw.byte_len() - 1 and raw.byte_at(first_digit) == 48 { first_digit += 1 }
         let digits = raw.byte_slice(first_digit, raw.byte_len() - first_digit)
+        let previous = s.previous_end
+        let minus = previous > 0 and (text.byte_at(previous - 1) ?? -1) == 45 and (previous < 2 or (text.byte_at(previous - 2) ?? -1) != 45)
+        return problem_at(s, previous - 1, "TS1121", f"Octal literals are not allowed. Use the syntax '-0o{digits}'.") when minus
         return problem(s, "TS1121", f"Octal literals are not allowed. Use the syntax '0o{digits}'.")
       }
       leading_zero = true
