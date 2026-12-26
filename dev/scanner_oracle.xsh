@@ -150,7 +150,7 @@ export pure lines(transcript: Transcript) -> Result[List[Str], Error] {
       private_uses: c.private_uses, module_level: c.module_level,
       loop_depth: c.loop_depth, labels: c.labels, loop_labels: c.loop_labels,
       switch_depth: c.switch_depth, super_kind: c.super_kind, super_calls: c.super_calls,
-      template_breaks: c.template_breaks, escaped_keywords: c.escaped_keywords,
+      template_breaks: c.template_breaks, escaped_keywords: c.escaped_keywords > 0,
       module_await: c.module_await, defaults: defaults, script: c.script, infers: c.infers,
       bound: c.bound, type_params: c.type_params, type_aliases: c.type_aliases,
       enum_names: c.enum_names, value_names: c.value_names, zero_functions: c.zero_functions,

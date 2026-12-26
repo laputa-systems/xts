@@ -301,7 +301,7 @@ pure function_references(statements: List[model.Statement], linked: Bool, jsx: J
       continue when statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _)
       found = true
       plain = plain or !exported
-      for ref in names.block_names([statement]) { references = references.add(ref) }
+      for ref in names.collision_references(statement) { references = references.add(ref) }
     } else if let .ExportDefault(value) = stmt.kind {
       found = true
       for ref in names.expression_names(value) { references = references.add(ref) }
@@ -695,12 +695,13 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
     let properties = collect {
       for element in elements {
         let nested = element.initializer
+        let written = if element.written != "" { element.written } else { element.name }
         if nested == null {
-          yield if let fallback = element.fallback { element.name + " = " + expression_code(fallback)? } else { element.name }
+          yield if let fallback = element.fallback { written + " = " + expression_code(fallback)? } else { written }
         } else if element.name == "" and element.computed == null {
           yield expression_code(nested)?
         } else {
-          var label = element.name
+          var label = written
           if let key = element.computed { label = "[" + computed_code(key)? + "]" }
           if let .FunctionExpression(function) = nested {
             if function.form == .MethodForm {
@@ -1210,7 +1211,7 @@ pure type_names(statements: List[model.Statement]) -> List[Str] {
   collect {
     for stmt in statements {
       let kind = stmt.kind
-      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) or kind is .ModuleStatement(_, .Erased(_, _)) or kind is .ModuleStatement(_, .AmbientModule(_, _)) {
+      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) or kind is .ModuleStatement(_, .Erased(_, _)) {
         yield stmt.name
       }
     }
@@ -1363,6 +1364,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let entity_types = collect {
     for stmt in file.statements {
       if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
+        continue when imports.get("kept alias " + stmt.name) ?? false
         if let real = entity_proven(path, bindings, scope) {
           yield stmt.name unless real
         }
@@ -1398,7 +1400,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     let trial = function_references(live, linked, jsx)?
     for stmt in file.statements {
       if let .ModuleStatement(exported, .EntityImport(own, path)) = stmt.kind {
-        continue when own in elided
+        continue when own in elided or (imports.get("kept alias " + own) ?? false)
         let used = !trial.complete or own in trial.names
         let aimed = entity_proven(path, bindings, scope) ?? true
         if !aimed or !(used or exported or !text_module) {

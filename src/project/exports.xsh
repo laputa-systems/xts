@@ -1069,6 +1069,20 @@ pure ambient_member_name(member: model.FunctionStatement) -> Str {
   ""
 }
 
+pure later_script_value(project: Project, current: Str, name: Str) -> Bool {
+  var seen = false
+  for source_name in project.sources.keys() {
+    if source_name == current { seen = true; continue }
+    continue unless seen and script(project.sources[source_name])
+    for stmt in project.sources[source_name].statements {
+      continue when stmt.name != name
+      if let .ModuleStatement(_, .EntityImport(_, _)) = stmt.kind { continue }
+      return true when global_meaning(stmt) == .Value
+    }
+  }
+  false
+}
+
 pure global_meanings(project: Project, skipped: Str) -> Map[Meaning] {
   var found: Map[Meaning] = {}
   for name in project.sources.keys() {
@@ -2224,6 +2238,127 @@ export pure import_type_diagnostics(project: Project) -> List[ImportTypeDiagnost
   }
 }
 
+enum ScriptDeclKind { ValueDecl, TypeDecl, ConstantEnumDecl, AliasDecl }
+
+type ScriptDecl = {name: Str, kind: ScriptDeclKind, path: List[Str] = []}
+
+pure script_decls(source: model.Parsed) -> List[ScriptDecl] {
+  collect {
+    for stmt in source.statements {
+      if let .ModuleStatement(exported, inner) = stmt.kind {
+        continue when exported
+        if let .Declaration(_, declarators) = inner {
+          for declarator in declarators {
+            for name in model.pattern_names(declarator.target) {
+              yield ScriptDecl(name:, kind: .ValueDecl) when name != ""
+            }
+          }
+        } else if let .LocalFunction(function) = inner {
+          yield ScriptDecl(function.name, .ValueDecl) when function.name != ""
+        } else if let .LocalClass(name, _) = inner {
+          yield ScriptDecl(name:, kind: .ValueDecl)
+        } else if let .EnumDeclaration(name, _, constant) = inner {
+          yield ScriptDecl(name:, kind: if constant { .ConstantEnumDecl } else { .ValueDecl })
+        } else if let .NamespaceDeclaration(name, _, _) = inner {
+          yield ScriptDecl(name:, kind: if model.instantiated(inner) { .ValueDecl } else { .TypeDecl })
+        } else if let .EntityImport(name, path) = inner {
+          yield ScriptDecl(name:, kind: .AliasDecl, path:)
+        } else if let .LocalInterface(name, _) = inner {
+          yield ScriptDecl(name:, kind: .TypeDecl)
+        } else if let .LocalType(name, _) = inner {
+          yield ScriptDecl(name:, kind: .TypeDecl)
+        } else if let .OverloadSignature(name) = inner {
+          yield ScriptDecl(name:, kind: .ValueDecl)
+        } else if let .Erased(names, space) = inner {
+          for name in names {
+            yield ScriptDecl(name:, kind: if space == .Named { .ValueDecl } else { .TypeDecl })
+          }
+        } else if stmt.name != "" {
+          let meaning = global_meaning(stmt)
+          if meaning == .Value {
+            yield ScriptDecl(stmt.name, .ValueDecl)
+          } else if meaning != .Absent {
+            yield ScriptDecl(stmt.name, if inlined_enum(stmt) { .ConstantEnumDecl } else { .TypeDecl })
+          }
+        }
+      } else {
+        continue when stmt.name == ""
+        let meaning = global_meaning(stmt)
+        continue when meaning == .Absent
+        let kind: ScriptDeclKind = if meaning == .Value { .ValueDecl } else if inlined_enum(stmt) { .ConstantEnumDecl } else { .TypeDecl }
+        yield ScriptDecl(name: stmt.name, kind:)
+      }
+    }
+  }
+}
+
+pure namespace_const_enum(members: List[model.NamespaceMember], path: List[Str]) -> Bool {
+  return false when path.is_empty()
+  for member in members {
+    if path.len() == 1 {
+      if let .EnumDeclaration(name, _, constant) = member.statement {
+        return true when name == path[0] and constant
+      }
+    } else if let .NamespaceDeclaration(name, nested, _) = member.statement {
+      return true when name == path[0] and namespace_const_enum(nested, path[1..])
+    }
+  }
+  false
+}
+
+pure script_const_enum(project: Project, path: List[Str]) -> Bool {
+  for name in project.sources.keys() {
+    let source = project.sources[name]
+    continue unless script(source)
+    for decl in script_decls(source) {
+      if decl.kind == .ConstantEnumDecl and path.len() == 1 and decl.name == path[0] { return true }
+    }
+    if path.len() > 1 {
+      for stmt in source.statements {
+        if let .ModuleStatement(_, .NamespaceDeclaration(root, members, _)) = stmt.kind {
+          return true when root == path[0] and namespace_const_enum(members, path[1..])
+        }
+      }
+    }
+  }
+  false
+}
+
+pure script_polluted_paths(project: Project) -> Set[Str] {
+  let names = [name for name in project.sources.keys() if script(project.sources[name])]
+  let decls: Map[List[ScriptDecl]] = {name: script_decls(project.sources[name]) for name in names}
+  var types: Set[Str] = set.empty()
+  var values: Set[Str] = set.empty()
+  for name in names {
+    for decl in decls[name] {
+      if decl.kind == .TypeDecl { types = types.add(decl.name) } else if decl.kind == .ValueDecl { values = values.add(decl.name) }
+    }
+  }
+  var polluted: Set[Str] = set.empty()
+  for name in types { if name in values { polluted = polluted.add(name) } }
+  for position in range(names.len()) {
+    let file = names[position]
+    for decl in decls[file] {
+      continue unless decl.kind == .AliasDecl
+      let own = decl.name
+      var earlier = false
+      var later = false
+      for other in range(names.len()) {
+        continue when other == position
+        for entry in decls[names[other]] {
+          continue when entry.name != own
+          if other < position { earlier = true } else if entry.kind == .ValueDecl { later = true }
+        }
+      }
+      continue when earlier or !later
+      let same = [entry for entry in decls[file] if entry.name == own]
+      continue when same.len() > 1
+      polluted = polluted.add(decl.path.join("."))
+    }
+  }
+  polluted
+}
+
 ## What the project decides about the names of one file.
 export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bindings {
   var values: Map[Bool] = {}
@@ -2279,7 +2414,7 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
   let outside = collect {
     for name in project.sources.keys() {
       continue when name == file.source.name or model.declaration_file(name) or !script(project.sources[name])
-      yield @[member for member in lowering.module_scope(project.sources[name].statements) if member.statement is .NamespaceDeclaration(_, _, _) or member.statement is .EnumDeclaration(_, _, true)]
+      yield @[member for member in lowering.module_scope(project.sources[name].statements) if member.statement is .NamespaceDeclaration(_, _, _) or member.statement is .EnumDeclaration(_, _, _) or member.statement is .Declaration(.Const, _)]
     }
     for name in project.sources.keys() |> sort {
       for stmt in project.sources[name].statements {
@@ -2300,14 +2435,24 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
       values[name] = false
     }
   }
+  let polluted = if script(file) { script_polluted_paths(project) } else { set.empty() }
   for stmt in file.statements {
     if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
       let key = "entity " + path.join(".")
       let resolution = resolve_entity(project, file, path, path.len() == 1, 0)
       if resolution.target == .Runtime or resolution.target == .LocalAlias {
         values[key] = true
-      } else if resolution.target == .OnlyType or resolution.target == .Forbidden {
+      } else if resolution.target == .OnlyType {
+        if path.join(".") in polluted and !script_const_enum(project, path) {
+          values[key] = true
+        } else {
+          values[key] = false
+        }
+      } else if resolution.target == .Forbidden {
         values[key] = false
+      }
+      if script(file) and resolution.target != .Runtime and resolution.target != .LocalAlias and later_script_value(project, file.source.name, stmt.name) {
+        values["kept alias " + stmt.name] = true
       }
     }
   }

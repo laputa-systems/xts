@@ -854,6 +854,8 @@ for row in [
   Refusal(source: "type A = { *a(): void };\nexport {};", code: "TS1131", start: 11),
   Refusal(source: "type A = () => ;\nexport {};", code: "TS1110", start: 15),
   Refusal(source: "type A = ;\nexport {};", code: "TS1110", start: 9),
+  Refusal(source: "type T\n", code: "TS1110", start: 6),
+  Refusal(source: "export type test\n", code: "TS1110", start: 16),
   Refusal(source: "type A = Array<string,>;\nexport {};", code: "TS1009", start: 21),
   Refusal(source: "type A = { get(): 1; set(): 1; get: 1 };\nexport {};", code: "TS2300", start: 11),
   Refusal(source: "type A = infer U;\nexport {};", code: "TS1338", start: 9),
@@ -1277,6 +1279,40 @@ for row in [
   Refusal(source: "default abstract class C {}\n", code: "TS1005", start: 0),
   Refusal(source: "class C {\n   *() { }\n}", code: "TS1003", start: 14),
   Refusal(source: "class C {\n   *\n}", code: "TS1003", start: 15),
+  Refusal(source: "a.public /*", code: "TS1010", start: 11),
+  Refusal(source: "a = 1; /* open\nstill", code: "TS1010", start: 20),
+  Refusal(source: "var v: [", code: "TS1005", start: 8),
+  Refusal(source: "var v: [number", code: "TS1005", start: 14),
+  Refusal(source: "type T = IPromise<", code: "TS1005", start: 18),
+  Refusal(source: "var v: Array<number,", code: "TS1005", start: 20),
+  Refusal(source: "const #foo = 3;\n", code: "TS18029", start: 6),
+  Refusal(source: "var #b = 2;\n", code: "TS18029", start: 4),
+  Refusal(source: "for (const #a of x) {}\n", code: "TS18029", start: 11),
+  Refusal(source: "function f(#a) {}\n", code: "TS18009", start: 11),
+  Refusal(source: "class A { setFoo(#foo: string) {} }\n", code: "TS18009", start: 17),
+  Refusal(source: "type T = string | (x: number) => void;\n", code: "TS1385", start: 17),
+  Refusal(source: "type T = string & (x: number) => void;\n", code: "TS1387", start: 17),
+  Refusal(source: "type T = string | new () => void;\n", code: "TS1386", start: 17),
+  Refusal(source: "type T = string & new () => void;\n", code: "TS1388", start: 17),
+  Refusal(source: "type T = string | abstract new () => void;\n", code: "TS1386", start: 17),
+  Refusal(source: "type T = string | <T>(x: T) => T;\n", code: "TS1385", start: 17),
+  Refusal(source: "asynd function f() {}\nexport {};\n", code: "TS1435", start: 0),
+  Refusal(source: "interfaceICompiled {\n}\nexport {};\n", code: "TS1435", start: 0),
+  Refusal(source: "classAé {}\nexport {};\n", code: "TS1435", start: 0),
+  Refusal(source: "foo bar;\nexport {};\n", code: "TS1434", start: 0),
+  Refusal(source: "foo { }\n", code: "TS1434", start: 0),
+  Refusal(source: "class C {\n    m(): any.#a { return \"\"; }\n}\n", code: "TS1003", start: 25),
+  Refusal(source: "type T = A.#b;\n", code: "TS1003", start: 13),
+  Refusal(source: "type F1 = {\n    (n: number) => string;\n}\n", code: "TS1005", start: 28),
+  Refusal(source: "type F = { (): void => number };\n", code: "TS1005", start: 20),
+  Refusal(source: "class C { static static p: string; }\n", code: "TS1434", start: 17),
+  Refusal(source: "class C { static static [x: string]: string; }\n", code: "TS1434", start: 17),
+  Refusal(source: "class C { x [y: string]: string; }\n", code: "TS1434", start: 10),
+  Refusal(source: "class C { x { } }\n", code: "TS1434", start: 10),
+  Refusal(source: "class X { get x(,) { return 0; } }\n", code: "TS1138", start: 16),
+  Refusal(source: "function f(:, 1) {}\n", code: "TS1138", start: 11),
+  Refusal(source: "function f(;) {}\n", code: "TS1138", start: 11),
+  Refusal(source: "function f((a)) {}\n", code: "TS1138", start: 11),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
@@ -2546,6 +2582,15 @@ for row in [
   Collision(source: "const x = 2;\nconst y = x;\nimport { x } from \"./m\";\n", code: "const x = 2;\nconst y = x;\nexport {};"),
   Collision(source: "import { x } from \"./m\";\nexport enum x { A }\n", code: "export var x;\n(function (x) { x[x[\"A\"] = 0] = \"A\"; })(x || (x = {}));"),
   Collision(source: "import { x } from \"./m\";\nimport { x as y } from \"./n\";\nvoid y;\n", code: "import { x as y } from \"./n.js\";\nvoid y;"),
+  Collision(source: "import x from \"./m\";\nexport namespace x { export const y = x; }\n", code: "import x from \"./m.js\";\nexport var x;\n(function (x) { x.y = x; })(x || (x = {}));"),
+  Collision(source: "import x from \"./m\";\nexport namespace x { export const y = 1; export const z = x.y; }\n", code: "import x from \"./m.js\";\nexport var x;\n(function (x) { x.y = 1; x.z = x.y; })(x || (x = {}));"),
+  Collision(source: "import x from \"./m\";\nexport namespace x { export class C { m() { return x; } } }\n", code: "import x from \"./m.js\";\nexport var x;\n(function (x) { class C { m() { return x; } } x.C = C; })(x || (x = {}));"),
+  Collision(source: "import x from \"./m\";\nexport namespace x { export const y = 1; }\n", code: "export var x;\n(function (x) { x.y = 1; })(x || (x = {}));"),
+  Collision(source: "import x from \"./m\";\nexport namespace N { export const x = 1; export const z = x; }\n", code: "export var N;\n(function (N) { N.x = 1; N.z = N.x; })(N || (N = {}));"),
+  Collision(source: "import x from \"./m\";\nexport function x(y = x) { }\n", code: "import x from \"./m.js\";\nexport function x(y = x) { }"),
+  Collision(source: "import x from \"./m\";\nexport function f(y = x) { }\n", code: "import x from \"./m.js\";\nexport function f(y = x) { }"),
+  Collision(source: "import x from \"./m\";\nexport function x() { return x; }\n", code: "import x from \"./m.js\";\nexport function x() { return x; }"),
+  Collision(source: "import x from \"./m\";\nexport function x(y = 1) { }\n", code: "export function x(y = 1) { }"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source))
   assert parsed.diagnostics.is_empty(), row.source
@@ -2580,6 +2625,12 @@ for row in [
   Form(source: "namespace Z { export namespace M { export function bar() { return \"\"; } } export interface I { } }\nnamespace A.M { import M = Z.M; import M = Z.I; export function bar() { } M.bar(); }\n", code: "\"use strict\";\nvar Z;\n(function (Z) { let M; (function (M) { function bar() { return \"\"; } M.bar = bar; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M; (function (M_1) { var M = Z.M; function bar() { } M_1.bar = bar; M.bar(); })(M = A.M || (A.M = {})); })(A || (A = {}));"),
   Form(source: "namespace Z { export namespace M { export function bar() { return \"\"; } } export interface I { } }\nnamespace A.M { import M = Z.I; import M = Z.M; export function bar() { } M.bar(); }\n", code: "\"use strict\";\nvar Z;\n(function (Z) { let M; (function (M) { function bar() { return \"\"; } M.bar = bar; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M; (function (M_1) { function bar() { } M_1.bar = bar; M.bar(); })(M = A.M || (A.M = {})); })(A || (A = {}));"),
   Form(source: "namespace A { export interface X { s: string } export var X: X; }\nnamespace B { interface A { n: number } import Y = A; import Z = A.X; var v: Z = Z; }\n", code: "\"use strict\";\nvar A;\n(function (A) { })(A || (A = {}));\nvar B;\n(function (B) { var Z = A.X; var v = Z; })(B || (B = {}));"),
+  Form(source: "namespace Z { export namespace M { export const a = 1; } }\nnamespace A { var M = 1; import M = Z.M; export const y = M; }\nexport {};\n", code: "var Z;\n(function (Z) { let M; (function (M) { M.a = 1; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M = 1; A.y = M; })(A || (A = {}));\nexport {};"),
+  Form(source: "namespace Z { export namespace M { export const a = 1; } }\nnamespace A { import M = Z.M; var M = 1; export const y = M; }\nexport {};\n", code: "var Z;\n(function (Z) { let M; (function (M) { M.a = 1; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M = 1; A.y = M; })(A || (A = {}));\nexport {};"),
+  Form(source: "namespace Z { export namespace M { export const a = 1; } }\nnamespace A { namespace M { export const q = 1; } import M = Z.M; export const y = M; }\nexport {};\n", code: "var Z;\n(function (Z) { let M; (function (M) { M.a = 1; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { let M; (function (M) { M.q = 1; })(M || (M = {})); A.y = M; })(A || (A = {}));\nexport {};"),
+  Form(source: "namespace Z { export namespace M { export const a = 1; } }\nnamespace A { import M = Z.M; namespace M { export const q = 1; } export const y = M; }\nexport {};\n", code: "var Z;\n(function (Z) { let M; (function (M) { M.a = 1; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { let M; (function (M) { M.q = 1; })(M || (M = {})); A.y = M; })(A || (A = {}));\nexport {};"),
+  Form(source: "namespace Z { export namespace M { export const a = 1; } }\nnamespace A { export namespace M { export const q = 1; } import M = Z.M; export const y = M; }\nexport {};\n", code: "var Z;\n(function (Z) { let M; (function (M) { M.a = 1; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { let M; (function (M) { M.q = 1; })(M = A.M || (A.M = {})); var M = Z.M; A.y = M; })(A || (A = {}));\nexport {};"),
+  Form(source: "namespace Z { export namespace M { export const a = 1; } }\nnamespace A { import M = Z.M; export const y = M; }\nexport {};\n", code: "var Z;\n(function (Z) { let M; (function (M) { M.a = 1; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M = Z.M; A.y = M; })(A || (A = {}));\nexport {};"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
@@ -2612,6 +2663,9 @@ for row in [
   Form(source: "class A {\n    a = 1\n    \\u{69}n\n    b = 2\n}\nexport {};\n", code: "class A { a = 1; \\u{69}n; b = 2; }\nexport {};"),
   Form(source: "class C {\n    \\u0069n() { }\n}\nexport {};\n", code: "class C { \\u0069n() { } }\nexport {};"),
   Form(source: "class E {\n    \\u0069n = 2\n    b = 3\n}\nexport {};\n", code: "class E { \\u0069n = 2; b = 3; }\nexport {};"),
+  Form(source: "x = { \\u0069f: 1 };\nclass C { \\u0061 = 1; }\nexport {};\n", code: "x = { \\u0069f: 1 };\nclass C { \\u0061 = 1; }\nexport {};"),
+  Form(source: "x = { \\u0061: 1, \\u0062() { }, get \\u0063() { return 1; } };\nexport {};\n", code: "x = { \\u0061: 1, \\u0062() { }, get \\u0063() { return 1; } };\nexport {};"),
+  Form(source: "y = 1;\nx = { \\u0061 };\nexport {};\n", code: "y = 1;\nx = { \\u0061 };\nexport {};"),
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
@@ -2623,6 +2677,13 @@ for row in [
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+for text in [
+  "x.\\u0069f;\nexport {};\n",
+  "y = \\u0069f;\nexport {};\n",
+  "const { \\u0069f: v } = o;\nexport {};\n",
+] {
+  assert printer.emit(parse(text), false) is Err(_), text
 }
 
 ## `import type from './a'` imports a default binding named `type`; `type` is a modifier only when what follows can be an import clause.
@@ -2663,6 +2724,32 @@ for row in [
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A private name as an object literal property reports TS18016 at the hash and prints as written.
+for row in [
+  ModifierForm(source: "var o = { #z: 3 };\nexport {};\n", printed: "var o = { #z: 3 };\nexport {};", error: "TS18016"),
+  ModifierForm(source: "var o = { #z() { } };\nexport {};\n", printed: "var o = { #z() { } };\nexport {};", error: "TS18016"),
+  ModifierForm(source: "var o = { get #z() { return 1; } };\nexport {};\n", printed: "var o = { get #z() { return 1; } };\nexport {};", error: "TS18016"),
+  ModifierForm(source: "var o = { a: 1, #z: 2, b: 3 };\nexport {};\n", printed: "var o = { a: 1, #z: 2, b: 3 };\nexport {};", error: "TS18016"),
+  ModifierForm(source: "class A { #foo = 1; bar() { const { #foo: foo } = this; } }\nexport {};\n", printed: "class A { #foo = 1; bar() { const { #foo: foo } = this; } }\nexport {};", error: "TS18064"),
+  ModifierForm(source: "class A { #foo = 1; bar() { let b; ({ #foo: b } = this); } }\nexport {};\n", printed: "class A { #foo = 1; bar() { let b; ({ #foo: b } = this); } }\nexport {};", error: "TS18064"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## A private name on a value outside a class body prints as written; its diagnostic depends on the type.
+for row in [
+  Form(source: "x.#foo;\nexport {};\n", code: "x.#foo;\nexport {};"),
+  Form(source: "@dec(x => x.#foo)\nclass A { #foo = 3; }\nexport {};\n", code: "@dec(x => x.#foo) class A { #foo = 3; }\nexport {};"),
+  Form(source: "a.b.#c = 1;\nexport {};\n", code: "a.b.#c = 1;\nexport {};"),
+  Form(source: "new A().#foo;\nexport {};\n", code: "new A().#foo;\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 

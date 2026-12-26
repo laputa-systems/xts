@@ -227,6 +227,33 @@ for row in [
   assert printed == row.code, row.files["main.ts"]
 }
 
+## An entity import alias of a script that names no value is printed as a var only when a later script in the program declares the same name as a value, as tsc emits it.
+type ScriptAlias = {files: Map[Str], unit: Str, code: Str}
+for row in [
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar q;\n", "b.ts": "var p;\n"}, unit: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar q;\n", "b.ts": "var p;\n"}, unit: "b.ts", code: "\"use strict\";\nvar p;"),
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar q;\n", "b.ts": "function p() {}\n"}, unit: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar q;\n", "b.ts": "interface p {}\n"}, unit: "a.ts", code: "\"use strict\";\nvar q;"),
+  ScriptAlias(files: {"a.ts": "var p;\n", "b.ts": "namespace P { }\nimport p = P;\nvar q;\n"}, unit: "b.ts", code: "\"use strict\";\nvar q;"),
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar p;\n"}, unit: "a.ts", code: "\"use strict\";\nvar p;"),
+] {
+  let project = whole_project(row.files)
+  guard let file = project.sources.get(row.unit) else { assert false, row.unit; continue }
+  if let Ok(output) = printer.emit(file, false, exports.proven_bindings(project, file)) { assert output.code == row.code, row.unit } else { assert false, row.unit }
+}
+
+## An enum member initializer folds members of a same-named enum and constants declared by another script in the program, as tsc does across scripts.
+type CrossEnum = {files: Map[Str], unit: Str, code: Str}
+for row in [
+  CrossEnum(files: {"a.ts": "enum E { A, B }\n", "b.ts": "enum E { C = E.A }\n"}, unit: "b.ts", code: "\"use strict\";\nvar E;\n(function (E) { E[E[\"C\"] = 0] = \"C\"; })(E || (E = {}));"),
+  CrossEnum(files: {"a.ts": "enum E { A, B }\n", "b.ts": "enum E { C = E.A }\n"}, unit: "a.ts", code: "\"use strict\";\nvar E;\n(function (E) { E[E[\"A\"] = 0] = \"A\"; E[E[\"B\"] = 1] = \"B\"; })(E || (E = {}));"),
+  CrossEnum(files: {"c.ts": "const d = 'd';\n", "d.ts": "enum F { D = d }\n"}, unit: "d.ts", code: "\"use strict\";\nvar F;\n(function (F) { F[\"D\"] = \"d\"; })(F || (F = {}));"),
+] {
+  let project = whole_project(row.files)
+  guard let file = project.sources.get(row.unit) else { assert false, row.unit; continue }
+  if let Ok(output) = printer.emit(file, false, exports.proven_bindings(project, file)) { assert output.code == row.code, row.unit } else { assert false, row.unit }
+}
+
 ## An export specifier naming a require import alias stays printed even though the alias declaration is erased.
 for row in [
   Whole({"main.ts": "import x = require(\"something\");\nexport { x };\n"}, "export { x };"),
@@ -450,6 +477,31 @@ for row in [
 ] {
   let project = whole_project(row.files)
   assert exports.import_equals_diagnostics(project) == row.reported, row.files["main.ts"] ?? row.files["b.ts"]
+}
+
+## Script files share one global scope in file name order: an entity alias whose type-only target a value declaration turns into a value prints as a `var` binding, while a same-file value with the alias name or an earlier value with it keeps the alias erased.
+type ScriptCase = {files: Map[Str], file: Str, code: Str}
+for row in [
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "b.ts": "namespace Q {}\nimport q = Q;\nvar p;\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "b.ts": "namespace Q {}\nimport q = Q;\nvar p;\n"}, file: "b.ts", code: "\"use strict\";\nvar p;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\n", "b.ts": "var p;\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;"),
+  ScriptCase({"a.ts": "var p;\n", "b.ts": "namespace P {}\nimport p = P;\n"}, file: "b.ts", code: "\"use strict\";"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar p;\n"}, file: "a.ts", code: "\"use strict\";\nvar p;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar P = 1;\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;\nvar P = 1;"),
+  ScriptCase({"a.ts": "const enum E { A }\nimport e = E;\n", "b.ts": "var e = 1;\n"}, file: "a.ts", code: "\"use strict\";"),
+  ScriptCase({"a.ts": "namespace P { export namespace Q {} }\nimport q = P.Q;\n", "b.ts": "var q = 1;\n"}, file: "a.ts", code: "\"use strict\";\nvar q = P.Q;"),
+  ScriptCase({"a.ts": "namespace P { export namespace Q {} }\nimport q = P.Q;\n", "b.ts": "var Q = 1;\n"}, file: "a.ts", code: "\"use strict\";"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\n", "b.ts": "namespace p {}\n"}, file: "a.ts", code: "\"use strict\";"),
+  ScriptCase({"a.ts": "namespace P {}\nvar P = 1;\n", "b.ts": "import s = P;\n"}, file: "b.ts", code: "\"use strict\";\nvar s = P;"),
+  ScriptCase({"a.ts": "namespace P { export namespace Q {} }\nimport q = P.Q;\n", "b.ts": "var q = 1;\n", "c.ts": "import s = P.Q;\n"}, file: "c.ts", code: "\"use strict\";\nvar s = P.Q;"),
+] {
+  let project = whole_project(row.files)
+  guard let file = project.sources.get(row.file) else { assert false, row.file; continue }
+  if let Ok(output) = printer.emit(file, false, exports.proven_bindings(project, file)) {
+    assert output.code == row.code, row.file + ": " + output.code
+  } else {
+    assert false, row.file
+  }
 }
 
 print "re-export tests passed"
