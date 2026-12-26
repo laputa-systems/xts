@@ -465,6 +465,20 @@ for row in [
   Rejection(source: "declare namespace N { function f(a: number): string string; }\nexport {};\n", code: "TS1144", start: 52),
   Rejection(source: "export default function f(): number x;\nexport {};\n", code: "TS1144", start: 36),
   Rejection(source: "const a = 1;\nexport default function f(): number return { 1; }\nexport {};\n", code: "TS1144", start: 49),
+  Rejection(source: "const  = [1, 2, 3];\nexport {};\n", code: "TS1134", start: 7),
+  Rejection(source: "let a = 1, 2;\nexport {};\n", code: "TS1134", start: 11),
+  Rejection(source: "const a = 1, ...rest = x;\nexport {};\n", code: "TS1134", start: 13),
+  Rejection(source: "const (a) = x;\nexport {};\n", code: "TS1134", start: 6),
+  Rejection(source: "for (const  = 0; ;) {}\n", code: "TS1134", start: 12),
+  Rejection(source: "export const  = 1;\n", code: "TS1134", start: 14),
+  Rejection(source: "var  = 1;\nexport {};\n", code: "TS1134", start: 5),
+  Rejection(source: "let class = 1;\nexport {};\n", code: "TS1440", start: 0),
+  Rejection(source: "let enum = 1;\nexport {};\n", code: "TS1440", start: 0),
+  Rejection(source: "let 1 = 2;\nexport {};\n", code: "TS1440", start: 0),
+  Rejection(source: "let ...rest = x;\nexport {};\n", code: "TS1440", start: 0),
+  Rejection(source: "let a = 1, if = 2;\nexport {};\n", code: "TS1389", start: 11),
+  Rejection(source: "for (let class = 0;;) {}\n", code: "TS1389", start: 9),
+  Rejection(source: "export let class = 1;\n", code: "TS1389", start: 11),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -1470,6 +1484,7 @@ for row in [
   Refusal(source: "declare namespace M {\n    export\n}\n", code: "TS1128", start: 26),
   Refusal(source: "namespace M {\n    export 1;\n}\n", code: "TS1128", start: 18),
   Refusal(source: "namespace M {\n    export (1);\n}\n", code: "TS1128", start: 18),
+  Refusal(source: "let \\{62} source 2;\nexport {};\n", code: "TS1440", start: 0),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

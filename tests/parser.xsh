@@ -2066,6 +2066,19 @@ let private_let_block = parse("function g() { let #x; }\n")
 assert private_let_block.diagnostics[0].code == "TS1440" and private_let_block.diagnostics[0].span == model.Span(start: 15, end: 18)
 let private_let_ambient_file = parser.parse(model.Source(id: model.FileId(0), name: "x.d.ts", text: "let #y: number;\n"))
 assert private_let_ambient_file.diagnostics[0].code == "TS1440" and private_let_ambient_file.diagnostics[0].span == model.Span(start: 0, end: 3)
+let missing_binding_name = parse("const  = [1, 2, 3];\nexport {};\n")
+assert missing_binding_name.statements.is_empty() and missing_binding_name.diagnostics.len() == 1
+assert missing_binding_name.diagnostics[0].code == "TS1134" and missing_binding_name.diagnostics[0].span == model.Span(start: 7, end: 8)
+let comma_binding_name = parse("const a = 1, ...rest = x;\nexport {};\n")
+assert comma_binding_name.diagnostics[0].code == "TS1134" and comma_binding_name.diagnostics[0].span == model.Span(start: 13, end: 14)
+let let_reserved_word = parse("let class = 1;\nexport {};\n")
+assert let_reserved_word.statements.is_empty() and let_reserved_word.diagnostics.len() == 1
+assert let_reserved_word.diagnostics[0].code == "TS1440" and let_reserved_word.diagnostics[0].span == model.Span(start: 0, end: 3)
+let let_bad_escape = parse("let \\{62} source 2;\nexport {};\n")
+assert let_bad_escape.diagnostics.len() == 2 and let_bad_escape.diagnostics[0].code == "TS1440"
+assert let_bad_escape.diagnostics[0].span == model.Span(start: 0, end: 3) and let_bad_escape.diagnostics[1].code == "TS1127"
+let let_decl_list_reserved = parse("let a = 1, if = 2;\nexport {};\n")
+assert let_decl_list_reserved.diagnostics[0].code == "TS1389" and let_decl_list_reserved.diagnostics[0].span == model.Span(start: 11, end: 13)
 let private_declare_var = parse("declare var #x;\n")
 assert private_declare_var.statements.is_empty() and private_declare_var.diagnostics.len() == 1
 assert private_declare_var.diagnostics[0].code == "TS18029" and private_declare_var.diagnostics[0].span == model.Span(start: 12, end: 13)
