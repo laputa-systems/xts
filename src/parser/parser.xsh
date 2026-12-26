@@ -5202,6 +5202,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = fail_token(s, "TS1109", "Expression expected.")
     } else if merge_marker(s) {
       s = if minimum == 0 { fail_token(s, "TS1185", "Merge conflict marker encountered.") } else { reject(s, false) }
+    } else if s.text == "yield" and s.yield_context != yield_none and minimum > 0 {
+      s = fail_token(s, "TS1109", "Expression expected.")
     } else if missing_expression(s, minimum) {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else {
@@ -7261,6 +7263,10 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         unterminated = false
         continue
       }
+      if merge_marker(s) {
+        s = fail_token(s, "TS1185", "Merge conflict marker encountered.")
+        break
+      }
       unterminated = true
       let member_start = s.start
       s.super_kind = state.super_kind
@@ -7689,6 +7695,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = fail_span(s, at.start, at.end, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
           } else if s.text == "@" {
             s = fail_token(s, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
+          } else if at.kind == .Word and at.text in ["const", "let", "var"] and element_name is .WrittenName(_) {
+            s = fail_span(s, at.start, at.end, "TS1440", "Variable declaration not allowed at this location.")
           } else if s.kind == .Word {
             s = fail_span(s, at.start, at.end, "TS1434", "Unexpected keyword or identifier.")
           } else {

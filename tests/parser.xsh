@@ -1648,6 +1648,31 @@ assert import_type_numeric_attribute.diagnostics[0].code == "TS1478" and import_
 assert import_type_numeric_attribute.diagnostics[0].span == model.Span(start: 32, end: 36)
 let import_type_string_attribute = parse("type A = import(\"pkg\", { with: { \"resolution-mode\": \"import\" } }).B;\nexport {};\n")
 assert import_type_string_attribute.diagnostics.is_empty() and !import_type_string_attribute.statements.is_empty()
+let class_conflict_marker = parse("class C {\n<<<<<<< HEAD\n    v = 1;\n=======\n    v = 2;\n>>>>>>> Branch-a\n}\n")
+assert class_conflict_marker.statements.is_empty() and class_conflict_marker.diagnostics.len() == 1
+assert class_conflict_marker.diagnostics[0].code == "TS1185" and class_conflict_marker.diagnostics[0].message == "Merge conflict marker encountered."
+assert class_conflict_marker.diagnostics[0].span == model.Span(start: 10, end: 11)
+let class_member_clean = parse("class C {\n  m() {}\n}\n")
+assert class_member_clean.diagnostics.is_empty() and !class_member_clean.statements.is_empty()
+let variable_member_name = parse("class C { public const var export foo = 10; }\nexport {};\n")
+assert variable_member_name.statements.is_empty() and variable_member_name.diagnostics.len() == 1
+assert variable_member_name.diagnostics[0].code == "TS1440" and variable_member_name.diagnostics[0].message == "Variable declaration not allowed at this location."
+assert variable_member_name.diagnostics[0].span == model.Span(start: 23, end: 26)
+let let_member_name = parse("class C { public let x = 1; }\nexport {};\n")
+assert let_member_name.diagnostics[0].code == "TS1440" and let_member_name.diagnostics[0].span == model.Span(start: 17, end: 20)
+let static_member_named_var = parse("class C { static var foo = 1; }\nexport {};\n")
+assert static_member_named_var.diagnostics[0].code == "TS1440" and static_member_named_var.diagnostics[0].span == model.Span(start: 17, end: 20)
+let yield_unary_operand = parse("function* f() {\n    <number> yield 0;\n}\n")
+assert yield_unary_operand.statements.is_empty() and yield_unary_operand.diagnostics.len() == 1
+assert yield_unary_operand.diagnostics[0].code == "TS1109" and yield_unary_operand.diagnostics[0].message == "Expression expected."
+assert yield_unary_operand.diagnostics[0].span == model.Span(start: 29, end: 34)
+let yield_binary_operand = parse("function* f() { var x = 1 + yield 0; }\nexport {};\n")
+assert yield_binary_operand.statements.is_empty() and yield_binary_operand.diagnostics.len() == 1
+assert yield_binary_operand.diagnostics[0].code == "TS1109" and yield_binary_operand.diagnostics[0].span == model.Span(start: 28, end: 33)
+let yield_parenthesized = parse("function* f() { var x = (yield 0); }\nexport {};\n")
+assert yield_parenthesized.diagnostics.is_empty() and yield_parenthesized.statements.len() == 2
+let yield_conditional = parse("function* f() { var x = 1 ? yield 1 : yield 2; }\nexport {};\n")
+assert yield_conditional.diagnostics.is_empty() and yield_conditional.statements.len() == 2
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

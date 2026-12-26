@@ -47,9 +47,6 @@ incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty
 incorrect	grammar	conformance/es6/decorators/class/accessor/decoratorOnClassAccessor1.es6.ts#decoratorOnClassAccessor1.es6.ts
 incorrect	grammar	conformance/es6/decorators/class/method/decoratorOnClassMethod1.es6.ts#decoratorOnClassMethod1.es6.ts
 incorrect	grammar	conformance/es6/decorators/class/property/decoratorOnClassProperty1.es6.ts#decoratorOnClassProperty1.es6.ts
-incorrect	syntax	compiler/ClassDeclaration26.ts#ClassDeclaration26.ts
-incorrect	syntax	compiler/conflictMarkerDiff3Trivia1.ts#conflictMarkerDiff3Trivia1.ts
-incorrect	syntax	compiler/conflictMarkerTrivia1.ts#conflictMarkerTrivia1.ts
 incorrect	syntax	compiler/defaultKeywordWithoutExport2.ts#defaultKeywordWithoutExport2.ts
 incorrect	syntax	compiler/fatarrowfunctionsOptionalArgsErrors2.ts#fatarrowfunctionsOptionalArgsErrors2.ts
 incorrect	syntax	compiler/genericCallWithoutArgs.ts#genericCallWithoutArgs.ts
@@ -16715,6 +16712,7 @@ pass	jsx	conformance/types/contextualTypes/jsxAttributes/contextuallyTypedString
 pass	jsx	conformance/types/contextualTypes/jsxAttributes/contextuallyTypedStringLiteralsInJsxAttributes02.tsx#file.tsx
 pass	jsx	conformance/types/typeRelationships/typeInference/intraExpressionInferencesJsx.tsx#intraExpressionInferencesJsx.tsx
 pass	jsx	conformance/typings/typingsLookup4.ts#node_modules/@types/mquery/mquery/index.tsx
+pass	syntax	compiler/ClassDeclaration26.ts#ClassDeclaration26.ts
 pass	syntax	compiler/aliasErrors.ts#aliasErrors.ts
 pass	syntax	compiler/ambiguousGenericAssertion1.ts#ambiguousGenericAssertion1.ts
 pass	syntax	compiler/anonymousModules.ts#anonymousModules.ts
@@ -16730,6 +16728,7 @@ pass	syntax	compiler/bigintArbirtraryIdentifier.ts#badImport.ts
 pass	syntax	compiler/bigintArbirtraryIdentifier.ts#badImport2.ts
 pass	syntax	compiler/callExpressionWithMissingTypeArgument1.ts#callExpressionWithMissingTypeArgument1.ts
 pass	syntax	compiler/cannotInvokeNewOnErrorExpression.ts#cannotInvokeNewOnErrorExpression.ts
+pass	syntax	compiler/castOfYield.ts#castOfYield.ts
 pass	syntax	compiler/class2.ts#class2.ts
 pass	syntax	compiler/classFieldsBrokenConstructorEmitNoCrash1.ts#classFieldsBrokenConstructorEmitNoCrash1.ts
 pass	syntax	compiler/classMemberWithMissingIdentifier.ts#classMemberWithMissingIdentifier.ts
@@ -16737,7 +16736,9 @@ pass	syntax	compiler/classMemberWithMissingIdentifier2.ts#classMemberWithMissing
 pass	syntax	compiler/classUpdateTests.ts#classUpdateTests.ts
 pass	syntax	compiler/commonJsExportTypeDeclarationError.ts#types2.ts
 pass	syntax	compiler/commonjsExportNestedRestBinding.ts#commonjsExportNestedRestBinding.ts
+pass	syntax	compiler/conflictMarkerDiff3Trivia1.ts#conflictMarkerDiff3Trivia1.ts
 pass	syntax	compiler/conflictMarkerDiff3Trivia2.ts#conflictMarkerDiff3Trivia2.ts
+pass	syntax	compiler/conflictMarkerTrivia1.ts#conflictMarkerTrivia1.ts
 pass	syntax	compiler/conflictMarkerTrivia2.ts#conflictMarkerTrivia2.ts
 pass	syntax	compiler/constructorWithIncompleteTypeAnnotation.ts#constructorWithIncompleteTypeAnnotation.ts
 pass	syntax	compiler/corrupted.ts#corrupted.ts
@@ -17524,7 +17525,6 @@ unsupported	jsx	conformance/jsx/jsxUnclosedParserRecovery.ts#jsxParserRecovery.t
 unsupported	syntax	compiler/TransportStream.ts#TransportStream.ts
 unsupported	syntax	compiler/arrowFunctionsMissingTokens.ts#arrowFunctionsMissingTokens.ts
 unsupported	syntax	compiler/bigintPropertyName.ts#g.ts
-unsupported	syntax	compiler/castOfYield.ts#castOfYield.ts
 unsupported	syntax	compiler/commonJsExportTypeDeclarationError.ts#types1.ts
 unsupported	syntax	compiler/commonMissingSemicolons.ts#commonMissingSemicolons.ts
 unsupported	syntax	compiler/conflictMarkerTrivia4.ts#conflictMarkerTrivia4.ts
