@@ -2590,4 +2590,15 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## `import type from './a'` imports a default binding named `type`; `type` is a modifier only when what follows can be an import clause.
+for row in [
+  Form(source: "import type from './a';\nexport {};\n", code: "export {};"),
+  Form(source: "import type from from './a';\nfrom;\n", code: "from;\nexport {};"),
+  Form(source: "import type, { Y } from './a';\nY;\n", code: "import { Y } from './a.js';\nY;"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

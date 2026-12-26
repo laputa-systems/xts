@@ -1967,6 +1967,15 @@ pure import_phase(state: scanner.Cursor) -> Bool {
   if next.text == "from" { scanner.scan(next).kind != .Quoted } else { next.text not in [",", "="] }
 }
 
+pure import_type_modifier(state: scanner.Cursor) -> Bool {
+  return false unless state.kind == .Word and state.text == "type"
+  let next = scanner.scan(state)
+  let following = scanner.scan(next)
+  let modifier = next.text != "from" or (next.kind == .Word and following.text in ["from", "="])
+  let produces = next.kind == .Word or next.text in ["*", "{"]
+  modifier and produces
+}
+
 pure type_modifier(state: scanner.Cursor) -> Bool {
   return false unless state.text == "type"
   let next = scanner.scan(state)
@@ -10022,8 +10031,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           }
         }
         let type_mark = s
-        let after_type = scanner.scan(s)
-        let erased = phase == "" and s.text == "type" and (exporting or after_type.text != "from" or scanner.scan(after_type).text in ["from", "="])
+        let erased = phase == "" and s.text == "type" and (exporting or import_type_modifier(s))
         var default_binding = false
         if erased { s = expect(s, "type") }
         if !exporting and !erased and s.kind == .Word and s.text in import_reserved_words {
