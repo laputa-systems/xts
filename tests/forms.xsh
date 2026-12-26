@@ -431,6 +431,8 @@ for row in [
   Rejection(source: "import {type A} from \"pkg\" with { \"resolution-mode\": \"require\" };\n", code: "TS1454", start: 27),
   Rejection(source: "export { A } from \"pkg\" with { \"resolution-mode\": \"require\" };\n", code: "TS1454", start: 24),
   Rejection(source: "type A = import(\"pkg\", { with: { \"resolution-mode\": \"foobar\" } }).A;\n", code: "TS1453", start: 52),
+  Rejection(source: "/// <reference types=\"pkg\" resolution-mode=\"esm\"/>\nfoo;\nexport {};\n", code: "TS1453", start: 44),
+  Rejection(source: "/// <reference types=\"pkg\" resolution-mode=\"\"/>\nfoo;\nexport {};\n", code: "TS1453", start: 44),
   Rejection(source: "class A { # x = 1; }\nexport {};\n", code: "TS1127", start: 10),
   Rejection(source: "#\nexport {};\n", code: "TS1127", start: 0),
   Rejection(source: "foo\u{0}+bar;\nexport {};\n", code: "TS1127", start: 3),

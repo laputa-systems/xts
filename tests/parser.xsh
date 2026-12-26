@@ -2017,6 +2017,30 @@ for text in [
 let declaration_self = parser.parse(model.Source(id: model.FileId(0), name: "file.d.ts", text: "///<reference path='file.d.ts'/>\ndeclare const a: number;\n"), checking: true)
 assert declaration_self.checks.is_empty() and declaration_self.diagnostics.is_empty()
 
+## A reference types directive validates resolution-mode at its quoted value.
+let reference_mode = parser.parse(model.Source(id: model.FileId(0), name: "file.ts", text: "/// <reference types=\"pkg\" resolution-mode=\"esm\"/>\nfoo;\n"), checking: true)
+assert reference_mode.statements.is_empty() and reference_mode.checks.is_empty() and reference_mode.diagnostics.len() == 1
+assert reference_mode.diagnostics[0].code == "TS1453" and reference_mode.diagnostics[0].message == "`resolution-mode` should be either `require` or `import`."
+assert reference_mode.diagnostics[0].span == model.Span(start: 44, end: 47)
+let reference_mode_empty = parse("/// <reference types=\"pkg\" resolution-mode=\"\"/>\nfoo;\n")
+assert reference_mode_empty.diagnostics.len() == 1 and reference_mode_empty.diagnostics[0].code == "TS1453"
+assert reference_mode_empty.diagnostics[0].span == model.Span(start: 44, end: 44)
+let reference_mode_declaration = declaration_file("/// <reference types=\"pkg\" resolution-mode=\"esm\"/>\ndeclare const a: number;\n")
+assert reference_mode_declaration.diagnostics.len() == 1 and reference_mode_declaration.diagnostics[0].code == "TS1453"
+assert reference_mode_declaration.diagnostics[0].span == model.Span(start: 44, end: 47)
+for text in [
+  "/// <reference types=\"pkg\" resolution-mode=\"import\"/>\nfoo;\n",
+  "/// <reference types=\"pkg\" resolution-mode=\"require\"/>\nfoo;\n",
+  "/// <reference types='pkg' resolution-mode='import'/>\nfoo;\n",
+  "/// <reference path=\"x.ts\" resolution-mode=\"esm\"/>\nfoo;\n",
+  "/// <reference lib=\"dom\" resolution-mode=\"esm\"/>\nfoo;\n",
+  "/// <reference no-default-lib=\"true\" types=\"pkg\" resolution-mode=\"esm\"/>\nfoo;\n",
+  "/// <reference types=\"pkg\" resolution-mode=esm/>\nfoo;\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
+
 ## Invalid namespace and module declaration names.
 let reserved_namespace = parse("declare namespace debugger {}\n")
 assert reserved_namespace.statements.is_empty() and reserved_namespace.diagnostics.len() == 1
