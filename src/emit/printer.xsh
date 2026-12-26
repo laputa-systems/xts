@@ -1400,6 +1400,11 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   }
   let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports) and !(stmt.kind is .ModuleStatement(_, .EntityImport(_, _)) and stmt.name in elided)]
   var uses = function_references(live, linked, jsx)?
+  if imports.get("elided export equals") ?? false {
+    for stmt in file.statements {
+      if stmt.kind == .ExportEquals and stmt.name != "" { uses.names = uses.names.remove(stmt.name.split(".")[0]) }
+    }
+  }
   for name in enum_reads(source.statements) { uses.names = uses.names.add(name) when name in imported and name not in bindings.erased }
   if let Ok(written) = function_references(source.statements, linked, jsx) {
     for name in written.names {

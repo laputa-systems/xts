@@ -864,10 +864,46 @@ export pure named_diagnostics(project: Project) -> List[NamedDiagnostic] {
   }
 }
 
+pure root_scope(project: Project, file: model.Parsed, root: Str, depth: Int) -> lowering.Scope {
+  for stmt in file.statements {
+    if stmt.name == root {
+      if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport { return imported_scope(project, file, stmt, depth) }
+      if stmt.kind is .TypeOnly(.NamedImport) and require_alias(file, root) { return imported_scope(project, file, stmt, depth) }
+    }
+  }
+  local_scope(project, file, root, root, depth)
+}
+
+pure object_scope(project: Project, file: model.Parsed, target: Str, name: Str, depth: Int) -> lowering.Scope {
+  let none = lowering.Scope()
+  return none when depth > depth_limit or target == ""
+  let parts = target.split(".")
+  let scope = root_scope(project, file, parts[0], depth + 1)
+  var next = lowering.Scope()
+  for path in scope.known.keys() {
+    if path == target {
+      next.known[name] = scope.known[path]
+    } else if path.starts_with(target + ".") {
+      next.known[name + path.byte_slice(target.byte_len(), path.byte_len() - target.byte_len())] = scope.known[path]
+    }
+  }
+  for path in scope.inlined {
+    if path == target {
+      next.inlined += [name]
+    } else if path.starts_with(target + ".") {
+      next.inlined += [name + path.byte_slice(target.byte_len(), path.byte_len() - target.byte_len())]
+    }
+  }
+  next
+}
+
 pure exported_scope(project: Project, module: Str, name: Str, depth: Int) -> lowering.Scope {
   let none = lowering.Scope()
   return none when depth > depth_limit
   guard let file = project.sources.get(module) else { return none }
+  for stmt in file.statements {
+    if stmt.kind == .ExportEquals and stmt.name != "" { return object_scope(project, file, stmt.name, name, depth + 1) }
+  }
   for stmt in file.statements {
     if let .ModuleStatement(true, _) = stmt.kind {
       return local_scope(project, file, name, name, depth) when stmt.name == name or value_name(stmt, name)
@@ -2168,6 +2204,11 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
   }
   for stmt in file.statements {
     if stmt.kind == .LocalExport and require_alias(file, stmt.value) { values["kept specifier " + stmt.value] = true }
+  }
+  for stmt in file.statements {
+    if stmt.kind == .ExportEquals and stmt.name != "" {
+      if resolve_entity(project, file, stmt.name.split("."), true, 0).target == .OnlyType { values["elided export equals"] = true }
+    }
   }
   lowering.Bindings(values:, erased:, scope:, outside:)
 }
