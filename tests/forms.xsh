@@ -854,6 +854,8 @@ for row in [
   Refusal(source: "type A = { *a(): void };\nexport {};", code: "TS1131", start: 11),
   Refusal(source: "type A = () => ;\nexport {};", code: "TS1110", start: 15),
   Refusal(source: "type A = ;\nexport {};", code: "TS1110", start: 9),
+  Refusal(source: "type T\n", code: "TS1110", start: 6),
+  Refusal(source: "export type test\n", code: "TS1110", start: 16),
   Refusal(source: "type A = Array<string,>;\nexport {};", code: "TS1009", start: 21),
   Refusal(source: "type A = { get(): 1; set(): 1; get: 1 };\nexport {};", code: "TS2300", start: 11),
   Refusal(source: "type A = infer U;\nexport {};", code: "TS1338", start: 9),
@@ -2722,6 +2724,8 @@ for row in [
   ModifierForm(source: "var o = { #z() { } };\nexport {};\n", printed: "var o = { #z() { } };\nexport {};", error: "TS18016"),
   ModifierForm(source: "var o = { get #z() { return 1; } };\nexport {};\n", printed: "var o = { get #z() { return 1; } };\nexport {};", error: "TS18016"),
   ModifierForm(source: "var o = { a: 1, #z: 2, b: 3 };\nexport {};\n", printed: "var o = { a: 1, #z: 2, b: 3 };\nexport {};", error: "TS18016"),
+  ModifierForm(source: "class A { #foo = 1; bar() { const { #foo: foo } = this; } }\nexport {};\n", printed: "class A { #foo = 1; bar() { const { #foo: foo } = this; } }\nexport {};", error: "TS18064"),
+  ModifierForm(source: "class A { #foo = 1; bar() { let b; ({ #foo: b } = this); } }\nexport {};\n", printed: "class A { #foo = 1; bar() { let b; ({ #foo: b } = this); } }\nexport {};", error: "TS18064"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source

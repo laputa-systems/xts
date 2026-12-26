@@ -2411,6 +2411,13 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           s = expect_token(s, "]")
           computed = inner.value
           key = ""
+        } else if s.text == "#" and s.kind == .Punctuation {
+          let hash = s
+          let named = private_name(s)
+          if !named.diagnostics.is_empty() { s = reject(hash, false); break }
+          key = "#" + named.text
+          s = scanner.scan(named)
+          s = postpone(s, hash.start, named.end, "TS18064", "Private identifiers cannot be used in destructuring patterns.")
         } else if s.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric] {
           s = scanner.scan(s)
           if s.text != ":" { s = fail_token(s, "TS1005", "':' expected.") }
@@ -5740,6 +5747,7 @@ pure assignment_pattern(state: scanner.Cursor, start: Int, value: model.ValueExp
   return unsupported_span(state, start, state.previous_end, "shorthand default inside a destructuring default") when shorthand.len() != defaults
   var s = state
   s.deferred = [item for item in state.deferred if item.code not in ["TS1312", "TS1117"] or item.span.start < start]
+  s.deferred = [if item.code == "TS18016" and item.span.start >= start and item.span.start < state.previous_end { model.Diagnostic(category: item.category, code: "TS18064", message: "Private identifiers cannot be used in destructuring patterns.", file: item.file, span: item.span) } else { item } for item in s.deferred]
   for site in target_method_sites(value) {
     s = postpone(s, site, site + 1, "TS1136", "Property assignment expected.")
   }
@@ -5816,7 +5824,8 @@ pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
   if s.newline { s = reject(s, false) }
   let alias_name = s.text
   let generic = parse_type_parameters(type_name(s, "TS2457", "Type alias"), variance: true, constant: false, declaration: true)
-  let target = signature_type(if generic.cursor.kind == .End { expect(generic.cursor, "=") } else { expect_syntax(generic.cursor, "=") }, 0)
+  let equal = if generic.cursor.kind == .End { postpone(generic.cursor, generic.cursor.start, generic.cursor.start, "TS1005", "'=' expected.") } else { expect_syntax(generic.cursor, "=") }
+  let target = signature_type(equal, 0)
   let declaration = model.AliasDeclaration(exported, generic.parameters, target.target)
   var out = target.cursor
   if alias_name != "" and alias_name not in out.type_aliases { out.type_aliases += [alias_name] }

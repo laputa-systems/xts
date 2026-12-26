@@ -9671,6 +9671,7 @@ pass	emit	conformance/classes/members/privateNames/privateNamesInNestedClasses-2
 pass	emit	conformance/classes/members/privateNames/privateNamesIncompatibleModifiers.ts#privateNamesIncompatibleModifiers.ts
 pass	emit	conformance/classes/members/privateNames/privateNamesInterfaceExtendingClass.ts#privateNamesInterfaceExtendingClass.ts
 pass	emit	conformance/classes/members/privateNames/privateNamesNoDelete.ts#privateNamesNoDelete.ts
+pass	emit	conformance/classes/members/privateNames/privateNamesNotAllowedAsDestructuringPatterns.ts#privateNamesNotAllowedAsDestructuringPatterns.ts
 pass	emit	conformance/classes/members/privateNames/privateNamesUnique-1.ts#privateNamesUnique-1.ts
 pass	emit	conformance/classes/members/privateNames/privateNamesUnique-2.ts#a.ts
 pass	emit	conformance/classes/members/privateNames/privateNamesUnique-2.ts#b.ts
@@ -16768,6 +16769,7 @@ pass	syntax	compiler/classFieldsBrokenConstructorEmitNoCrash1.ts#classFieldsBrok
 pass	syntax	compiler/classMemberWithMissingIdentifier.ts#classMemberWithMissingIdentifier.ts
 pass	syntax	compiler/classMemberWithMissingIdentifier2.ts#classMemberWithMissingIdentifier2.ts
 pass	syntax	compiler/classUpdateTests.ts#classUpdateTests.ts
+pass	syntax	compiler/commonJsExportTypeDeclarationError.ts#types1.ts
 pass	syntax	compiler/commonJsExportTypeDeclarationError.ts#types2.ts
 pass	syntax	compiler/commonjsExportNestedRestBinding.ts#commonjsExportNestedRestBinding.ts
 pass	syntax	compiler/conflictMarkerDiff3Trivia1.ts#conflictMarkerDiff3Trivia1.ts
@@ -17481,7 +17483,6 @@ unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEx
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape2.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape3.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameEnum.ts#privateNameEnum.ts
-unsupported	emit	conformance/classes/members/privateNames/privateNamesNotAllowedAsDestructuringPatterns.ts#privateNamesNotAllowedAsDestructuringPatterns.ts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/typeOnly/typeOnlyESMImportFromCJS.ts#common.cts
@@ -17545,7 +17546,6 @@ unsupported	jsx	conformance/jsx/jsxUnclosedParserRecovery.ts#jsxParserRecovery.t
 unsupported	syntax	compiler/TransportStream.ts#TransportStream.ts
 unsupported	syntax	compiler/arrowFunctionsMissingTokens.ts#arrowFunctionsMissingTokens.ts
 unsupported	syntax	compiler/bigintPropertyName.ts#g.ts
-unsupported	syntax	compiler/commonJsExportTypeDeclarationError.ts#types1.ts
 unsupported	syntax	compiler/commonMissingSemicolons.ts#commonMissingSemicolons.ts
 unsupported	syntax	compiler/conflictMarkerTrivia4.ts#conflictMarkerTrivia4.ts
 unsupported	syntax	compiler/destructuringControlFlowNoCrash.ts#destructuringControlFlowNoCrash.ts

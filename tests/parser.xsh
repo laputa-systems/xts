@@ -1737,7 +1737,9 @@ assert private_method_parameter.diagnostics[0].code == "TS18009" and private_met
 let private_arrow_parameter = parse("let g = (#a) => 1;\n")
 assert private_arrow_parameter.diagnostics[0].category == .Unsupported
 let private_pattern = parse("const { #a } = x;\n")
-assert private_pattern.diagnostics[0].category == .Unsupported
+assert private_pattern.diagnostics[0].code == "TS18064" and private_pattern.diagnostics[0].span == model.Span(start: 8, end: 10)
+let private_assignment_pattern = parse("let b; ({ #foo: b } = x);\n")
+assert private_assignment_pattern.diagnostics[0].code == "TS18064" and private_assignment_pattern.diagnostics[0].span == model.Span(start: 10, end: 14)
 let union_function_type = parse("type T = string | (x: number) => void;\n")
 assert union_function_type.statements.is_empty() and union_function_type.diagnostics.len() == 1
 assert union_function_type.diagnostics[0].code == "TS1385" and union_function_type.diagnostics[0].message == "Function type notation must be parenthesized when used in a union type."
