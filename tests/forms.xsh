@@ -2404,6 +2404,16 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## An enum member named with a private identifier reports TS18024 at the hash and prints an empty member name.
+for row in [
+  ModifierForm(source: "enum E { #x }\nexport {};\n", printed: "var E;\n(function (E) { E[E[] = 0] = ; })(E || (E = {}));\nexport {};", error: "TS18024"),
+  ModifierForm(source: "enum E { A, #x = 2 }\nexport {};\n", printed: "var E;\n(function (E) { E[E[\"A\"] = 0] = \"A\"; E[E[] = 2] = ; })(E || (E = {}));\nexport {};", error: "TS18024"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## A quoted local export name reports TS1003 while the clause prints as written, or is erased when type-only.
 for row in [
   ModifierForm(source: "export { \"invalid 3\" as baz };\n", printed: "export { \"invalid 3\" as baz };", error: "TS1003"),
