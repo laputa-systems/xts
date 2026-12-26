@@ -13851,6 +13851,7 @@ pass	emit	conformance/statements/returnStatements/returnStatements.ts#returnStat
 pass	emit	conformance/statements/switchStatements/switchStatements.ts#switchStatements.ts
 pass	emit	conformance/statements/throwStatements/throwInEnclosingStatements.ts#throwInEnclosingStatements.ts
 pass	emit	conformance/statements/throwStatements/throwStatements.ts#throwStatements.ts
+pass	emit	conformance/statements/tryStatements/catchClauseWithTypeAnnotation.ts#catchClauseWithTypeAnnotation.ts
 pass	emit	conformance/statements/tryStatements/tryStatements.ts#tryStatements.ts
 pass	emit	conformance/statements/withStatements/withStatements.ts#withStatements.ts
 pass	emit	conformance/types/any/anyAsConstructor.ts#anyAsConstructor.ts
@@ -15774,6 +15775,7 @@ pass	grammar	conformance/externalModules/typeOnly/exportSpecifiers.ts#imports.ts
 pass	grammar	conformance/externalModules/typeOnly/extendsClause.ts#index.ts
 pass	grammar	conformance/externalModules/typeOnly/filterNamespace_import.ts#a.ts
 pass	grammar	conformance/externalModules/typeOnly/grammarErrors.ts#b.ts
+pass	grammar	conformance/externalModules/typeOnly/grammarErrors.ts#c.ts
 pass	grammar	conformance/externalModules/typeOnly/importClause_default.ts#b.ts
 pass	grammar	conformance/externalModules/typeOnly/importClause_namedImports.ts#d.ts
 pass	grammar	conformance/externalModules/typeOnly/importClause_namespaceImport.ts#b.ts
@@ -15785,6 +15787,7 @@ pass	grammar	conformance/externalModules/typeOnly/importEquals1.ts#f.ts
 pass	grammar	conformance/externalModules/typeOnly/importEquals1.ts#g.ts
 pass	grammar	conformance/externalModules/typeOnly/importEquals2.ts#b.ts
 pass	grammar	conformance/externalModules/typeOnly/importEquals2.ts#c.ts
+pass	grammar	conformance/externalModules/typeOnly/importEquals3.ts#b.ts
 pass	grammar	conformance/externalModules/typeOnly/importEqualsDeclaration.ts#a.ts
 pass	grammar	conformance/externalModules/typeOnly/importEqualsDeclaration.ts#b.ts
 pass	grammar	conformance/externalModules/typeOnly/importEqualsDeclaration.ts#c.ts
@@ -16130,6 +16133,7 @@ pass	grammar	conformance/statements/labeledStatements/labeledStatementExportDecl
 pass	grammar	conformance/statements/labeledStatements/labeledStatementWithLabel.ts#labeledStatementWithLabel.ts
 pass	grammar	conformance/statements/labeledStatements/labeledStatementWithLabel_es2015.ts#labeledStatementWithLabel_es2015.ts
 pass	grammar	conformance/statements/labeledStatements/labeledStatementWithLabel_strict.ts#labeledStatementWithLabel_strict.ts
+pass	grammar	conformance/statements/tryStatements/catchClauseWithTypeAnnotation.ts#catchClauseWithTypeAnnotation.ts
 pass	grammar	conformance/statements/withStatements/withStatements.ts#withStatements.ts
 pass	grammar	conformance/types/conditional/inferTypes1.ts#inferTypes1.ts
 pass	grammar	conformance/types/import/importTypeGeneric.ts#usage.ts
@@ -17266,6 +17270,8 @@ rejected	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryMo
 rejected	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-decls-bad-export.ts
 rejected	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#values-bad-export.ts
 rejected	emit	conformance/expressions/optionalChaining/taggedTemplateChain/taggedTemplateChain.ts#taggedTemplateChain.ts
+rejected	emit	conformance/externalModules/typeOnly/grammarErrors.ts#c.ts
+rejected	emit	conformance/externalModules/typeOnly/importEquals3.ts#b.ts
 rejected	emit	conformance/externalModules/typeOnly/importsNotUsedAsValues_error.ts#l.ts
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause1.ts#parserErrorRecovery_ExtendsOrImplementsClause1.ts
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause2.ts#parserErrorRecovery_ExtendsOrImplementsClause2.ts
@@ -17398,9 +17404,7 @@ unsupported	emit	conformance/expressions/objectLiterals/objectLiteralGettersAndS
 unsupported	emit	conformance/externalModules/importNonStringLiteral.ts#vs/foo_0.ts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
-unsupported	emit	conformance/externalModules/typeOnly/grammarErrors.ts#c.ts
 unsupported	emit	conformance/externalModules/typeOnly/importDefaultNamedType.ts#b.ts
-unsupported	emit	conformance/externalModules/typeOnly/importEquals3.ts#b.ts
 unsupported	emit	conformance/externalModules/typeOnly/importEquals3.ts#c.ts
 unsupported	emit	conformance/externalModules/typeOnly/typeOnlyESMImportFromCJS.ts#common.cts
 unsupported	emit	conformance/functions/functionOverloadErrors.ts#functionOverloadErrors.ts
@@ -17454,7 +17458,6 @@ unsupported	emit	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/pars
 unsupported	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName29.ts#parserComputedPropertyName29.ts
 unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#a.ts
 unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
-unsupported	emit	conformance/statements/tryStatements/catchClauseWithTypeAnnotation.ts#catchClauseWithTypeAnnotation.ts
 unsupported	emit	conformance/types/conditional/inferTypesWithExtends1.ts#inferTypesWithExtends1.ts
 unsupported	emit	conformance/types/mapped/mappedTypeProperties.ts#mappedTypeProperties.ts
 unsupported	emit	conformance/types/members/objectTypeWithStringNamedPropertyOfIllegalCharacters.ts#objectTypeWithStringNamedPropertyOfIllegalCharacters.ts
@@ -17483,8 +17486,6 @@ unsupported	grammar	conformance/esDecorators/classDeclaration/accessors/esDecora
 unsupported	grammar	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
 unsupported	grammar	conformance/externalModules/importNonStringLiteral.ts#vs/foo_0.ts
 unsupported	grammar	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
-unsupported	grammar	conformance/externalModules/typeOnly/grammarErrors.ts#c.ts
-unsupported	grammar	conformance/externalModules/typeOnly/importEquals3.ts#b.ts
 unsupported	grammar	conformance/externalModules/typeOnly/importEquals3.ts#c.ts
 unsupported	grammar	conformance/node/esmModuleExports1.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports2.ts#importer-cts.cts
@@ -17498,7 +17499,6 @@ unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmit2.ts#in
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmitErrors1.ts#index.ts
 unsupported	grammar	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserErrorRecovery_VariableList1.ts#parserErrorRecovery_VariableList1.ts
 unsupported	grammar	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
-unsupported	grammar	conformance/statements/tryStatements/catchClauseWithTypeAnnotation.ts#catchClauseWithTypeAnnotation.ts
 unsupported	grammar	conformance/types/mapped/mappedTypeProperties.ts#mappedTypeProperties.ts
 unsupported	grammar	conformance/types/tuple/restTupleElements1.ts#restTupleElements1.ts
 unsupported	grammar	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts

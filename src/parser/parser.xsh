@@ -2146,10 +2146,6 @@ pure postpone_at(state: scanner.Cursor, index: Int, start: Int, end: Int, code: 
   s
 }
 
-pure redeclaration(state: scanner.Cursor, start: Int, name: Str) -> scanner.Cursor {
-  redeclaration_at(state, model.Span(start:, end: state.previous_end), name)
-}
-
 pure redeclaration_at(state: scanner.Cursor, span: model.Span, name: Str) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
   var s = state
@@ -2642,6 +2638,43 @@ pure type_node_path(target: model.SignatureType) -> Str {
   if let .ParenthesizedType(inner) = target { return type_node_path(inner) }
   if let .NamedType(path, _) = target { return path.join(".") }
   ""
+}
+
+pure any_aliases(statements: List[model.Statement]) -> List[Str] {
+  var heads: Map[Str] = {}
+  for stmt in statements {
+    if let .TypeAlias(declaration) = stmt.kind {
+      let head = type_node_path(declaration.target)
+      if stmt.name != "" and head != "" { heads[stmt.name] = head }
+    }
+  }
+  return [] when heads.is_empty()
+  collect {
+    for name in heads.keys() {
+      var current = name
+      var steps = 0
+      while steps < 8 {
+        let head = heads[current]
+        if head == "any" or head == "unknown" { yield name; break }
+        break when head == "" or head == current or head not in heads
+        current = head
+        steps += 1
+      }
+    }
+  }
+}
+
+pure annotation_alias(text: Str, start: Int, end: Int, aliases: List[Str]) -> Bool {
+  var at = start
+  while at < end and ((text.byte_at(at) ?? -1) == 32 or (text.byte_at(at) ?? -1) == 9) { at += 1 }
+  let begin = at
+  while at < end {
+    let b = text.byte_at(at) ?? -1
+    if (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or (b >= 48 and b <= 57) or b == 95 or b == 36 { at += 1; continue }
+    break
+  }
+  let name = text.byte_slice(begin, at - begin)
+  name in aliases
 }
 
 pure promise_aliases(statements: List[model.Statement]) -> List[Str] {
@@ -5132,7 +5165,7 @@ pure suite(block: Block) -> model.Suite {
   model.Suite(statements: block.statements, bare: block.bare, multiline: block.multiline)
 }
 
-pure function_block(state: scanner.Cursor, depth: Int, catching: List[Str] = [], switching = false) -> Block {
+pure function_block(state: scanner.Cursor, depth: Int, switching = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = if state.text == "," { expect_syntax(state, "{") } else { expect(state, "{") }
   let outer_block = s.block_depth
@@ -5182,12 +5215,6 @@ pure function_block(state: scanner.Cursor, depth: Int, catching: List[Str] = [],
       if switching and using {
         let word = if using_at.text == "await" { "await using" } else { "using" }
         s = postpone(s, start, s.previous_end, if word == "using" { "TS1547" } else { "TS1548" }, f"'{word}' declarations are not allowed in 'case' or 'default' clauses unless contained within a block.")
-      }
-      for statement in parsed.statements {
-        continue when statement is .Evaluate(_) or statement is .ReturnValue(_) or statement is .ReturnVoid or statement is .Reassign(_, _) or statement is .ThrowValue(_)
-        for name in model.lexical_names(statement) {
-          if name in catching and [item for item in s.deferred if item.code == "TS1196"] != [] { s = redeclaration(s, start, name) }
-        }
       }
       yield @parsed.statements
     }
@@ -6163,12 +6190,10 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     if s.text == "catch" {
       s = expect(s, "catch")
       var binding: model.Pattern? = null
-      var caught = []
       var fallback: model.ValueExpression? = null
       if s.text == "(" {
         let parameter = binding_pattern(expect(s, "("), depth + 1)
         binding = parameter.pattern
-        caught = model.pattern_names(parameter.pattern)
         s = parameter.cursor
         if s.text == ":" {
           let annotation_start = expect(s, ":").start
@@ -6186,7 +6211,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
         }
         s = expect(s, ")")
       }
-      let block = function_block(s, depth + 1, catching: caught)
+      let block = function_block(s, depth + 1)
       handler = model.CatchClause(binding:, body: suite(block), fallback:)
       s = expect(block.cursor, "}")
     }
@@ -7218,6 +7243,13 @@ pure variable_kind(keyword: Str) -> model.VariableKind {
   if keyword == "const" { .Const } else if keyword == "let" { .Let } else { .Var }
 }
 
+pure import_type_alias(statements: List[model.Statement], path: List[Str]) -> Bool {
+  for stmt in statements {
+    return true when stmt.name == path[0] and stmt.kind is .TypeOnly(.NamedImport)
+  }
+  false
+}
+
 pure import_equals_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text == "import"
   let name = scanner.scan(state)
@@ -7247,6 +7279,11 @@ pure entity_import(state: scanner.Cursor, exported: Bool, in_namespace = false) 
     let closed = declaration_end(expect(scanner.scan(module), ")"))
     return Block(postpone(closed, module.start, module.end, "TS1147", "Import declarations in a namespace cannot reference a module."), [.Erased([], .Named)])
   }
+  entity_path(s, name)
+}
+
+pure entity_path(state: scanner.Cursor, name: Str) -> Block {
+  var s = state
   var path = [s.text]
   s = name_token(s)
   while s.text == "." and s.diagnostics.is_empty() {
@@ -7907,6 +7944,7 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
     return ModuleParsed(cursor: s, statements: [item])
   }
   if import_equals_ahead(s) {
+    let keyword = s
     let marked = scanner.scan(s)
     let erased = marked.text == "type" and scanner.scan(marked).text != "="
     let binding = if erased { scanner.scan(marked) } else { marked }
@@ -7922,11 +7960,23 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
       let item = model.Statement(kind: .TypeOnly(if exporting { model.NamedExport } else { model.NamedImport }), span: model.Span(start:, end: s.previous_end), name: binding.text, annotation: "", value: "", specifier: module.text.byte_slice(1, module.text.byte_len() - 2))
       return ModuleParsed(cursor: s, statements: [item])
     }
+    var root = model.Span(start: target.start, end: target.end)
+    if erased {
+      var bs = name_token(binding)
+      if !exporting { bs = bind_name(bs, binding) }
+      bs = expect(bs, "=")
+      if bs.kind not in [scanner.Word, scanner.End] { return ModuleParsed(cursor: fail_token(bs, "TS1003", "Identifier expected."), statements: []) }
+      let alias = entity_path(bs, binding.text)
+      s = alias.cursor
+      return ModuleParsed(cursor: s, statements: []) unless s.diagnostics.is_empty()
+      s = postpone(s, keyword.start, keyword.end, "TS1392", "An import alias cannot use 'import type'")
+      let item = model.Statement(kind: .TypeOnly(.NamedImport), span: model.Span(start:, end: s.previous_end), name: binding.text, annotation: "", value: "", specifier: "", name_span: root)
+      return ModuleParsed(cursor: s, statements: [item])
+    }
     let alias = entity_import(s, exporting)
     s = alias.cursor
-    if erased { s = reject(marked, false) }
     return ModuleParsed(cursor: s, statements: []) unless s.diagnostics.is_empty()
-    let item = model.Statement(kind: .ModuleStatement(exporting, alias.statements[0]), span: model.Span(start:, end: s.previous_end), name: binding.text, annotation: "", value: "", specifier: "")
+    let item = model.Statement(kind: .ModuleStatement(exporting, alias.statements[0]), span: model.Span(start:, end: s.previous_end), name: binding.text, annotation: "", value: "", specifier: "", name_span: root)
     return ModuleParsed(cursor: s, statements: [item])
   }
   if s.kind == .Word and s.text == "declare" and !upcoming.newline and upcoming.text == "type" and scanner.scan(upcoming).kind == .Word and scanner.scan(upcoming).newline {
@@ -8224,6 +8274,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         s = general.cursor
         break unless s.diagnostics.is_empty()
         for item in general.statements {
+          if let .ModuleStatement(_, .EntityImport(_, path)) = item.kind {
+            if import_type_alias(statements, path) {
+              if let span = item.name_span { s = postpone(s, span.start, span.end, "TS1380", "An import alias cannot reference a declaration that was imported using 'import type'.") }
+            }
+          }
           statements += [prefixed(pending, item)]
           s = remember_values(s, item)
         }
@@ -9056,6 +9111,12 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     let aliases = promise_aliases(statements)
     if !aliases.is_empty() {
       s.deferred = [item for item in s.deferred if item.code != "TS1064" or !alias_head_is_promise(source.text, item.span.start, aliases)]
+    }
+  }
+  if diagnostics.is_empty() and !s.deferred.is_empty() {
+    let allowed = any_aliases(statements)
+    if !allowed.is_empty() {
+      s.deferred = [item for item in s.deferred if item.code != "TS1196" or !annotation_alias(source.text, item.span.start, item.span.end, allowed)]
     }
   }
   if diagnostics.is_empty() and !s.deferred.is_empty() and !model.declaration_file(source.name) {

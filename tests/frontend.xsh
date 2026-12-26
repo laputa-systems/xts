@@ -153,7 +153,7 @@ for collision in [
   "try { a() } catch (e: number) { let e = 1 }", "try { a() } catch (e: number) { const e = 1 }",
 ] {
   let failure = first_error(shell(collision))
-  assert failure.category == .Unsupported and failure.message.starts_with("Unsupported syntax: redeclaration of"), collision
+  assert failure.category == .Semantic and failure.code == "TS1196", collision
 }
 assert emitted(shell("try { a() } catch (e) { let e = 1 }")) == "export default function host() { try { a(); } catch (e) { let e = 1; } }"
 assert emitted(shell("try { a() } catch (e) { const e = 1 }")) == "export default function host() { try { a(); } catch (e) { const e = 1; } }"
