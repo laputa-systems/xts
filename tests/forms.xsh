@@ -2073,4 +2073,30 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## Quoted module names, mixed nullish operators, empty loop heads, ambient forms, bodiless object methods and generic-arrow calls print tsc's shape with their grammar errors.
+for row in [
+  Form(source: "a ?? b || c;\nexport {};\n", code: "a ?? b || c;\nexport {};"),
+  Form(source: "declare var [a, b];\n", code: "\"use strict\";"),
+  Form(source: "declare const a: number;\nfunction foo<T>(_x: T) {}\nconst b = foo<<T>(x: T) => number>(() => 1);\n", code: "\"use strict\";\nfunction foo(_x) { }\nconst b = foo(() => 1);"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+type RecoveryForm = {source: Str, code: Str, error: Str, start: Int}
+for row in [
+  RecoveryForm(source: "module \"Foo\" {\n}\n", code: "\"use strict\";", error: "TS1035", start: 7),
+  RecoveryForm(source: "for (var in X) {}\nexport {};\n", code: "for (var  in X) { }\nexport {};", error: "TS1123", start: 8),
+  RecoveryForm(source: "for (new foo() in b) {}\nexport {};\n", code: "for (new foo() in b) { }\nexport {};", error: "TS2406", start: 5),
+  RecoveryForm(source: "declare class C {\n  *g(): any;\n}\n", code: "\"use strict\";", error: "TS1221", start: 20),
+  RecoveryForm(source: "global {\n  interface A { x }\n}\n", code: "\"use strict\";", error: "TS2669", start: 0),
+  RecoveryForm(source: "var v = { foo(); }\n", code: "\"use strict\";\nvar v = {};", error: "TS1005", start: 15),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.error and parsed.checks[0].span.start == row.start, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"
