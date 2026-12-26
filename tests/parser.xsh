@@ -1818,6 +1818,9 @@ assert modifier_missing_name.diagnostics[0].code == "TS1146" and modifier_missin
 assert modifier_missing_name.diagnostics[0].span == model.Span(start: 16, end: 16)
 let unmodified_junk_member = parse("class C { try { } }\nexport {};\n")
 assert unmodified_junk_member.diagnostics[0].code == "TS1068" and unmodified_junk_member.diagnostics[0].span == model.Span(start: 10, end: 13)
+let exported_block_member = parse("class Esc {\nexport {};\n")
+assert exported_block_member.statements.is_empty() and exported_block_member.diagnostics.len() == 1
+assert exported_block_member.diagnostics[0].code == "TS1068" and exported_block_member.diagnostics[0].span == model.Span(start: 12, end: 18)
 let function_missing_body = parse("function f() => 4;\nexport {};\n")
 assert function_missing_body.statements.is_empty() and function_missing_body.diagnostics.len() == 1
 assert function_missing_body.diagnostics[0].code == "TS1144" and function_missing_body.diagnostics[0].message == "'{' or ';' expected."
@@ -2066,6 +2069,19 @@ let private_let_block = parse("function g() { let #x; }\n")
 assert private_let_block.diagnostics[0].code == "TS1440" and private_let_block.diagnostics[0].span == model.Span(start: 15, end: 18)
 let private_let_ambient_file = parser.parse(model.Source(id: model.FileId(0), name: "x.d.ts", text: "let #y: number;\n"))
 assert private_let_ambient_file.diagnostics[0].code == "TS1440" and private_let_ambient_file.diagnostics[0].span == model.Span(start: 0, end: 3)
+let missing_binding_name = parse("const  = [1, 2, 3];\nexport {};\n")
+assert missing_binding_name.statements.is_empty() and missing_binding_name.diagnostics.len() == 1
+assert missing_binding_name.diagnostics[0].code == "TS1134" and missing_binding_name.diagnostics[0].span == model.Span(start: 7, end: 8)
+let comma_binding_name = parse("const a = 1, ...rest = x;\nexport {};\n")
+assert comma_binding_name.diagnostics[0].code == "TS1134" and comma_binding_name.diagnostics[0].span == model.Span(start: 13, end: 14)
+let let_reserved_word = parse("let class = 1;\nexport {};\n")
+assert let_reserved_word.statements.is_empty() and let_reserved_word.diagnostics.len() == 1
+assert let_reserved_word.diagnostics[0].code == "TS1440" and let_reserved_word.diagnostics[0].span == model.Span(start: 0, end: 3)
+let let_bad_escape = parse("let \\{62} source 2;\nexport {};\n")
+assert let_bad_escape.diagnostics.len() == 2 and let_bad_escape.diagnostics[0].code == "TS1440"
+assert let_bad_escape.diagnostics[0].span == model.Span(start: 0, end: 3) and let_bad_escape.diagnostics[1].code == "TS1127"
+let let_decl_list_reserved = parse("let a = 1, if = 2;\nexport {};\n")
+assert let_decl_list_reserved.diagnostics[0].code == "TS1389" and let_decl_list_reserved.diagnostics[0].span == model.Span(start: 11, end: 13)
 let private_declare_var = parse("declare var #x;\n")
 assert private_declare_var.statements.is_empty() and private_declare_var.diagnostics.len() == 1
 assert private_declare_var.diagnostics[0].code == "TS18029" and private_declare_var.diagnostics[0].span == model.Span(start: 12, end: 13)
@@ -2652,6 +2668,11 @@ let import_object_expression = parse("var x = import { foo } from './0';\n")
 assert import_object_expression.diagnostics.len() == 1 and import_object_expression.diagnostics[0].code == "TS1109" and import_object_expression.diagnostics[0].span == model.Span(start: 8, end: 14)
 let exported_unknown_name = parse("export defer * as ns from \"a\";\n")
 assert exported_unknown_name.diagnostics.len() == 1 and exported_unknown_name.diagnostics[0].code == "TS1128" and exported_unknown_name.diagnostics[0].span == model.Span(start: 0, end: 6)
+let export_modifier_on_declaration = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "export\nexport {};\n"), checking: true)
+assert export_modifier_on_declaration.diagnostics.is_empty() and export_modifier_on_declaration.checks.len() == 1
+assert export_modifier_on_declaration.checks[0].code == "TS1193" and export_modifier_on_declaration.checks[0].span == model.Span(start: 0, end: 6)
+let export_modifier_on_class = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "export\nexport class C {}\n"), checking: true)
+assert export_modifier_on_class.checks[0].code == "TS1030" and export_modifier_on_class.checks[0].span == model.Span(start: 7, end: 13)
 let reserved_import_alias = parse("import { type import } from \"./mod.js\";\n")
 assert reserved_import_alias.diagnostics.len() == 1 and reserved_import_alias.diagnostics[0].code == "TS1003" and reserved_import_alias.diagnostics[0].span == model.Span(start: 14, end: 20)
 let ambient_modified_export = parser.parse(model.Source(id: model.FileId(0), name: "err3.d.ts", text: "static export as namespace oo1;\npublic export as namespace oo3;\nconst export as namespace oo4;\n"), checking: true)

@@ -2349,6 +2349,12 @@ pure fail_token(state: scanner.Cursor, code: Str, message: Str, category = model
   s
 }
 
+pure prepend_span(state: scanner.Cursor, start: Int, end: Int, code: Str, message: Str) -> scanner.Cursor {
+  var s = state
+  s.diagnostics = [model.Diagnostic(category: .Syntax, code:, message:, file: s.source.id, span: model.Span(start:, end:))] + s.diagnostics
+  s
+}
+
 pure leading_number_error(statement: scanner.Cursor, token: scanner.Cursor) -> scanner.Cursor {
   var s = token
   let bigint = s.text.ends_with("n")
@@ -6503,7 +6509,7 @@ pure lexical_or_var(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word
   return state.text in ["const", "var"] unless state.text == "let"
   let next = scanner.scan(state)
-  (next.kind == .Word and next.text not in ["in", "instanceof"]) or next.text in ["[", "{"]
+  next.diagnostics.is_empty() and ((next.kind == .Word and next.text not in reserved_words) or next.text in ["[", "{"])
 }
 
 type DeclarationBinding = {cursor: scanner.Cursor, binding: model.VariableKind}
@@ -6541,10 +6547,12 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
   let declarators = collect {
     while s.diagnostics.is_empty() {
       let start = s.start
-      let target = if !s.newline and s.kind == .Word and s.text in reserved_words and s.text != "in" and binding in [model.Var, model.Const] {
+      let target = if !s.newline and s.kind == .Word and s.text in reserved_words and s.text != "in" {
         ParsedPattern(fail_token(s, "TS1389", f"'{s.text}' is not allowed as a variable declaration name."), .NamePattern(""))
       } else if s.kind == .Punctuation and s.text == "#" and scanner.scan(s).kind == .Word {
         ParsedPattern(fail_token(s, "TS18029", "Private identifiers are not allowed in variable declarations."), .NamePattern(""))
+      } else if s.kind != .Word and s.text not in ["{", "["] {
+        ParsedPattern(fail_token(s, "TS1134", "Variable declaration expected."), .NamePattern(""))
       } else {
         binding_pattern(s, depth + 1)
       }
@@ -7634,7 +7642,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let named = generated_class_name(marked, local.name, declaration, false)
     return Block(expect(named.cursor, "}"), [.LocalClass(named.name, declaration)])
   }
-  if lexical_or_var(s) or using_follows(s) {
+  if (exported and s.kind == .Word and s.text in ["let", "const", "var"]) or lexical_or_var(s) or using_follows(s) {
     let declaration = variable_statement(s, depth)
     s = declaration.cursor
     return Block(expect(s, ";"), declaration.statements) when s.text == ";"
@@ -7768,14 +7776,16 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   let silent_declare = bare and state.text == "declare" and s.text not in [";", "}", "export", "using"] and !(s.text == "await" and using_follows(s)) and s.kind != .End
   if s.text == ";" or (!silent_declare and !s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
     let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len() or spelled(s, "=>")
-    s = if s.text == "=" and statement is .LocalType(_, _) {
+    s = if s.text == ";" {
+      expect(s, ";")
+    } else if bare and state.text in ["const", "let", "var"] {
+      prepend_span(s, state.start, state.end, "TS1440", "Variable declaration not allowed at this location.")
+    } else if s.text == "=" and statement is .LocalType(_, _) {
       fail_token(s, "TS1005", "';' expected.")
     } else if s.text == "=" and s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125 and statement_ends_block(statement) {
       fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.")
     } else if bare and s.kind in [scanner.Integer, scanner.Numeric] {
       leading_number_error(state, s)
-    } else if bare and s.text == "#" and state.text in ["const", "let", "var"] {
-      fail_span(s, state.start, state.end, "TS1440", "Variable declaration not allowed at this location.")
     } else if bare and !ambient_source(state.source.name) and state.text not in statement_modifier_words and (s.kind == .Word or s.text in ["{", ")", "]", "#"]) {
       let suggestion = keyword_suggestion(state.text)
       if suggestion != "" { fail_span(s, state.start, state.end, "TS1435", f"Unknown keyword or identifier. Did you mean '{suggestion}'?") } else { fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.") }
@@ -8291,7 +8301,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         s = fail_token(s, "TS1003", "Identifier expected.")
         break
       } else {
-        s = if !seen.is_empty() { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { fail_token(s, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.") }
+        s = if !seen.is_empty() { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { fail_span(s, modifiers.start, modifiers.end, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.") }
         break
       }
       let element_span = model.Span(start: at.start, end: s.previous_end)
@@ -10502,7 +10512,14 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       }
       if exporting and s.kind == .Word and s.text == "export" and scanner.scan(s).text != "=" {
         extra_exports += 1
-        s = scanner.scan(postpone(s, s.start, s.end, "TS1030", "'export' modifier already seen."))
+        let following = scanner.scan(s)
+        let after = scanner.scan(following)
+        let listed = following.text == "type" and after.text in ["{", "*"]
+        s = scanner.scan(if following.text in ["{", "*"] or listed {
+          postpone(s, start, start + 6, "TS1193", "An export declaration cannot have modifiers.")
+        } else {
+          postpone(s, s.start, s.end, "TS1030", "'export' modifier already seen.")
+        })
       }
       if exporting and s.kind == .Word and s.text in ["public", "private", "protected", "static"] {
         if let after = module_element_modifier(s) {
