@@ -1441,6 +1441,8 @@ for row in [
   Refusal(source: "g.2n;\n", code: "TS1434", start: 0),
   Refusal(source: "g.2n.x;\n", code: "TS1434", start: 0),
   Refusal(source: "g .2n;\n", code: "TS1434", start: 0),
+  Refusal(source: "G@\u{0004}\u{fffd}\u{0004}\n", code: "TS1490", start: 0),
+  Refusal(source: "const a = b / c;\n\u{fffd}\n", code: "TS1490", start: 0),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

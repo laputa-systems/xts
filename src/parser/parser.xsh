@@ -10363,7 +10363,21 @@ pure external_module(source: model.Source, statements: List[model.Statement]) ->
   "import.meta" in source.text or model.has_module_syntax(source.text, statements)
 }
 
+pure binary_diagnostic(source: model.Source) -> model.Diagnostic? {
+  return null when (source.text.find("\u{fffd}") ?? -1) < 0
+  var s = scanner.first(source)
+  while true {
+    for d in s.diagnostics {
+      if d.code == "TS1490" { return model.Diagnostic(category: .Syntax, code: "TS1490", message: "File appears to be binary.", file: source.id, span: model.Span(start: 0, end: 0)) }
+    }
+    break when s.kind == .End or s.text == "/"
+    s = scanner.scan(s)
+  }
+  null
+}
+
 pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[model.Folded] = {}) -> model.Parsed {
+  if let binary = binary_diagnostic(source) { return model.Parsed(source:, statements: [], diagnostics: [binary]) }
   var statements: List[model.Statement] = []
   var s = self_references(scanner.first(source))
   if model.declaration_file(source.name) { s.ambient_depth = 1 }

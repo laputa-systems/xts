@@ -2323,6 +2323,23 @@ assert numeric_dot_access.diagnostics.is_empty() and numeric_dot_access.statemen
 let bigint_jsx_attribute = parser.parse(model.Source(id: model.FileId(0), name: "form.tsx", text: "<test1 32data={32} />;\n"))
 assert bigint_jsx_attribute.statements.is_empty() and bigint_jsx_attribute.diagnostics[0].code == "TS1003"
 assert bigint_jsx_attribute.diagnostics[0].span == model.Span(start: 7, end: 9)
+
+## A replacement character anywhere the scanner reaches reports TS1490 at the start of the file before parsing.
+let binary_pre_scan = parse("G@\u{0004}\u{fffd}\u{0004}\n")
+assert binary_pre_scan.statements.is_empty() and binary_pre_scan.diagnostics.len() == 1
+assert binary_pre_scan.diagnostics[0].code == "TS1490" and binary_pre_scan.diagnostics[0].message == "File appears to be binary."
+assert binary_pre_scan.diagnostics[0].span == model.Span(start: 0, end: 0)
+let binary_after_division = parse("const a = b / c;\n\u{fffd}\n")
+assert binary_after_division.diagnostics.len() == 1 and binary_after_division.diagnostics[0].code == "TS1490"
+assert binary_after_division.diagnostics[0].span == model.Span(start: 0, end: 0)
+let binary_marker = parse("x;\n\u{fffd}\nexport {};\n")
+assert binary_marker.diagnostics.len() == 1 and binary_marker.diagnostics[0].code == "TS1490"
+let binary_regex_character = parse("const r = /[\u{fffd}]/;\n")
+assert binary_regex_character.diagnostics.is_empty() and binary_regex_character.statements.len() == 1
+let binary_string_character = parse("const s = \"a\u{fffd}b\";\n")
+assert binary_string_character.diagnostics.is_empty() and binary_string_character.statements.len() == 1
+let binary_comment_character = parse("// \u{fffd}\nconst x = 1;\n")
+assert binary_comment_character.diagnostics.is_empty() and binary_comment_character.statements.len() == 1
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
