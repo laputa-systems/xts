@@ -1543,7 +1543,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
   }
   var path = [state.text]
   var s = if state.text == "await" { module_export_name(state) } else if state.kind == .Word and state.text in reserved_words { scanner.scan(state) } else { name_token(state) }
-  while s.text == "." and s.diagnostics.is_empty() {
+  while s.text == "." and s.diagnostics.is_empty() and !ellipsis_ahead(s) {
     let dot = s
     s = expect(s, ".")
     if dotted and s.text == "<" and !s.newline {
@@ -1790,6 +1790,8 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
       s = expect(s, "<")
       if s.text == ">" and !declaration { s = postpone(s, opening.start, s.end, "TS1098", "Type parameter list cannot be empty.") }
       while s.diagnostics.is_empty() and s.text != ">" {
+        break when s.text in ["extends", "(", "{"]
+        if s.kind == .Word and s.text in reserved_words and s.text not in ["const", "in"] { s = fail_token(s, "TS1139", "Type parameter declaration expected."); break }
         var modifiers = []
         while s.kind == .Word and s.text in type_modifiers and scanner.scan(s).kind == .Word and ! scanner.scan(s).newline and s.diagnostics.is_empty() {
           if s.text in ["in", "out", "const"] {
@@ -1824,12 +1826,13 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
         if fallback != null { defaulted = true }
         declared += [name]
         type_parameters += [model.TypeParameter(name:, constraint:, fallback:, modifiers:)]
-        break when s.text != ","
+        break when s.text in ["extends", "implements", "(", "{", ">"] or s.kind == .End
+        if s.text != "," { s = fail_token(s, "TS1005", "',' expected."); break }
         s = expect(s, ",")
         if s.text == ">" { trailing = true }
         break when s.text == ">"
       }
-      s = if s.text == "(" { expect_syntax(s, ">") } else { expect(s, ">") }
+      s = if s.text in ["extends", "implements", "(", "{"] { expect_syntax(s, ">") } else { expect(s, ">") }
     }
   for parameter in type_parameters {
     if parameter.name != "" and parameter.name not in s.context.type_params { s.context.type_params += [parameter.name] }
@@ -2642,6 +2645,7 @@ type BindingParameters = {cursor: scanner.Cursor, parameters: List[model.Paramet
 pure property_modifier_ahead(s: scanner.Cursor) -> Bool {
   return false unless s.kind == .Word and s.text in property_modifiers
   let after = scanner.scan(s)
+  return false when after.newline
   after.kind == .Word or after.text in ["{", "["] or ellipsis_ahead(after)
 }
 
@@ -2652,6 +2656,7 @@ pure misplaced_parameter_modifier(s: scanner.Cursor) -> Bool {
     return false when after.text in ["{", "*", "as"]
     return after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] or after.text in ["[", "@"] or ellipsis_ahead(after)
   }
+  return false when s.text == "declare" and after.newline
   after.kind == .Word or after.text in ["{", "[", "."]
 }
 
@@ -2814,7 +2819,11 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       }
       starts += [start]
       parameters += [model.ParameterBinding(target:, kind:, annotation:, fallback:, decorators:)]
-      break when s.text != ","
+      if s.text != "," {
+        break when s.text == ")"
+        s = fail_token(s, "TS1005", "',' expected.")
+        break
+      }
       first = false
       let comma = s
       s = expect(s, ",")
@@ -3120,6 +3129,12 @@ pure arrow_follows(state: scanner.Cursor, annotated: Bool, generic = false) -> B
   let first_param = s
   let after_first = scanner.scan(first_param)
   let typed_first = !generic and (first_param.kind == .Word and (identifier(first_param.text) or first_param.text == "this")) and (after_first.text == ":" or (after_first.text == "?" and scanner.scan(after_first).text in [":", ",", "=", ")"]))
+  if !generic and first_param.kind == .Word and (identifier(first_param.text) or first_param.text == "this") {
+    let modifier_first = first_param.text in ["abstract", "accessor", "const", "declare", "default", "export", "in", "out", "override", "private", "protected", "public", "readonly", "static"]
+    let listed = after_first.text in [",", "=", ")"] or (modifier_first and after_first.kind == .Word and identifier(after_first.text) and after_first.text != "as")
+    let queried = after_first.text == "?" and scanner.scan(after_first).text in [":", ",", "=", ")"]
+    return false unless listed or queried or after_first.text == ":"
+  }
   return true when typed_first
   var nesting = 1
   var angle = 0
@@ -3861,6 +3876,9 @@ pure trailing_comma(state: scanner.Cursor) -> Bool {
 }
 
 pure list_end(state: scanner.Cursor, closer: Str, after_spread: Bool) -> scanner.Cursor {
+  if closer != "}" and !after_spread and state.diagnostics.is_empty() and state.text != closer and state.kind != .End and !(closer == ")" and state.text == ";") {
+    return fail_token(state, "TS1005", "',' expected.")
+  }
   return expect_token(state, closer) when closer != "}" and !after_spread
   if closer == "}" and !after_spread and state.diagnostics.is_empty() and state.text != closer and state.text != "#" {
     return fail_token(state, "TS1005", if state.kind == .End { "'}' expected." } else { "',' expected." })
@@ -9446,7 +9464,7 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
   var written: List[model.Statement] = []
   var signatures = []
   let members: List[model.NamespaceMember] = collect {
-    while s.diagnostics.is_empty() and s.text != "}" {
+    while s.diagnostics.is_empty() and s.kind != .End and s.text != "}" {
       let start = s.start
       let exported = s.kind == .Word and s.text == "export"
       let head = if exported { scanner.scan(s) } else { s }

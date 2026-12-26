@@ -293,7 +293,7 @@ for form in [
   assert failure.span == model.Span(start: form.start, end: form.end), form.source
 }
 let argument_as = first_error(shell("f(a + b as number * 2)"))
-assert argument_as.code == "TS1005" and argument_as.message == "')' expected."
+assert argument_as.code == "TS1005" and argument_as.message == "',' expected."
 assert argument_as.span == model.Span(start: 51, end: 52)
 
 ## An assertion around a reference is still a reference.

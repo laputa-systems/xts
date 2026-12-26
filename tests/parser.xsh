@@ -1176,10 +1176,10 @@ type MissingToken = {source: Str, start: Int, message: Str}
 for row in [
   MissingToken(source: "if (a { }", start: 6, message: "')' expected."),
   MissingToken(source: "foo(a;", start: 5, message: "')' expected."),
-  MissingToken(source: "var v = [a;", start: 10, message: "']' expected."),
+  MissingToken(source: "var v = [a;", start: 10, message: "',' expected."),
   MissingToken(source: "function boo {}", start: 13, message: "'(' expected."),
-  MissingToken(source: "function f(a {", start: 13, message: "')' expected."),
-  MissingToken(source: "function identity<T>(arg: T: T {", start: 27, message: "')' expected."),
+  MissingToken(source: "function f(a {", start: 13, message: "',' expected."),
+  MissingToken(source: "function identity<T>(arg: T: T {", start: 27, message: "',' expected."),
   MissingToken(source: "var { while } = o", start: 12, message: "':' expected."),
   MissingToken(source: "function a({while})", start: 17, message: "':' expected."),
   MissingToken(source: "var v = { a; }", start: 11, message: "',' expected."),
@@ -1213,6 +1213,65 @@ for row in [
 let unclosed_block = parse("if (true) {")
 assert unclosed_block.statements.is_empty() and unclosed_block.diagnostics.len() == 1
 assert unclosed_block.diagnostics[0].code == "TS1005" and unclosed_block.diagnostics[0].message == "'}' expected."
+let newline_modifier = parse("function f(public\nv: number) {}\n")
+assert newline_modifier.statements.is_empty() and newline_modifier.diagnostics.len() == 1
+assert newline_modifier.diagnostics[0].code == "TS1005" and newline_modifier.diagnostics[0].message == "',' expected."
+assert newline_modifier.diagnostics[0].span == model.Span(start: 18, end: 19)
+let newline_declare = parse("function f(declare\nx) {}\n")
+assert newline_declare.statements.is_empty() and newline_declare.diagnostics.len() == 1
+assert newline_declare.diagnostics[0].code == "TS1005" and newline_declare.diagnostics[0].span == model.Span(start: 19, end: 20)
+let missing_parameter_comma = parse("function f(a b) {}\n")
+assert missing_parameter_comma.statements.is_empty() and missing_parameter_comma.diagnostics.len() == 1
+assert missing_parameter_comma.diagnostics[0].code == "TS1005" and missing_parameter_comma.diagnostics[0].message == "',' expected."
+assert missing_parameter_comma.diagnostics[0].span == model.Span(start: 13, end: 14)
+let typed_ellipsis = parse("function f(s: T...): void {}\n")
+assert typed_ellipsis.statements.is_empty() and typed_ellipsis.diagnostics.len() == 1
+assert typed_ellipsis.diagnostics[0].code == "TS1005" and typed_ellipsis.diagnostics[0].message == "',' expected."
+assert typed_ellipsis.diagnostics[0].span == model.Span(start: 15, end: 16)
+let paren_as_not_arrow = parse("const f = (a as number) => 1;\n")
+assert paren_as_not_arrow.statements.is_empty() and paren_as_not_arrow.diagnostics.len() == 1
+assert paren_as_not_arrow.diagnostics[0].code == "TS1005" and paren_as_not_arrow.diagnostics[0].message == "';' expected."
+assert paren_as_not_arrow.diagnostics[0].span == model.Span(start: 24, end: 25)
+let missing_argument_comma = parse("f(a b);\nexport {};\n")
+assert missing_argument_comma.diagnostics.len() == 1 and missing_argument_comma.diagnostics[0].code == "TS1005"
+assert missing_argument_comma.diagnostics[0].message == "',' expected." and missing_argument_comma.diagnostics[0].span == model.Span(start: 4, end: 5)
+let missing_array_comma = parse("const x = [a;];\nexport {};\n")
+assert missing_array_comma.diagnostics.len() == 1 and missing_array_comma.diagnostics[0].code == "TS1005"
+assert missing_array_comma.diagnostics[0].message == "',' expected." and missing_array_comma.diagnostics[0].span == model.Span(start: 12, end: 13)
+let type_parameter_extends = parse("function f<extends T>() {}\nexport {};\n")
+assert type_parameter_extends.statements.is_empty() and type_parameter_extends.diagnostics.len() == 1
+assert type_parameter_extends.diagnostics[0].code == "TS1005" and type_parameter_extends.diagnostics[0].message == "'>' expected."
+assert type_parameter_extends.diagnostics[0].span == model.Span(start: 11, end: 18)
+let type_parameter_missing_comma = parse("type T<extends> = 1;\nexport {};\n")
+assert type_parameter_missing_comma.statements.is_empty() and type_parameter_missing_comma.diagnostics.len() == 1
+assert type_parameter_missing_comma.diagnostics[0].code == "TS1005" and type_parameter_missing_comma.diagnostics[0].message == "'>' expected."
+assert type_parameter_missing_comma.diagnostics[0].span == model.Span(start: 7, end: 14)
+let type_parameter_reserved = parse("interface I<var> {}\nexport {};\n")
+assert type_parameter_reserved.statements.is_empty() and type_parameter_reserved.diagnostics.len() == 1
+assert type_parameter_reserved.diagnostics[0].code == "TS1139" and type_parameter_reserved.diagnostics[0].message == "Type parameter declaration expected."
+assert type_parameter_reserved.diagnostics[0].span == model.Span(start: 12, end: 15)
+let type_parameter_trailing = parse("interface I<T,> {}\nexport {};\n")
+assert type_parameter_trailing.diagnostics.is_empty() and type_parameter_trailing.statements.len() == 2
+let unclosed_namespace = parse("namespace N {\n")
+assert unclosed_namespace.statements.is_empty() and unclosed_namespace.diagnostics.len() == 1
+assert unclosed_namespace.diagnostics[0].code == "TS1005" and unclosed_namespace.diagnostics[0].message == "'}' expected."
+assert unclosed_namespace.diagnostics[0].span == model.Span(start: 14, end: 14)
+let unclosed_export_namespace = parse("export namespace Util { export const v\nexport {};\n")
+assert unclosed_export_namespace.statements.is_empty() and unclosed_export_namespace.diagnostics.len() == 1
+assert unclosed_export_namespace.diagnostics[0].code == "TS1005" and unclosed_export_namespace.diagnostics[0].message == "'}' expected."
+assert unclosed_export_namespace.diagnostics[0].span == model.Span(start: 50, end: 50)
+let type_parameter_implements = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "function f<implements>() {}\nexport {};\n"), checking: true)
+assert type_parameter_implements.diagnostics.is_empty() and type_parameter_implements.checks.len() == 1
+assert type_parameter_implements.checks[0].code == "TS1214" and type_parameter_implements.checks[0].span == model.Span(start: 11, end: 21)
+let type_parameter_implements_pair = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "function f<implements, protected>() {}\nexport {};\n"), checking: true)
+assert type_parameter_implements_pair.diagnostics.is_empty() and type_parameter_implements_pair.checks.len() == 1
+assert type_parameter_implements_pair.checks[0].code == "TS1214" and type_parameter_implements_pair.checks[0].span.start == 11
+let type_parameter_implements_keyword = parse("function f<T implements>() {}\nexport {};\n")
+assert type_parameter_implements_keyword.statements.is_empty() and type_parameter_implements_keyword.diagnostics.len() == 1
+assert type_parameter_implements_keyword.diagnostics[0].code == "TS1005" and type_parameter_implements_keyword.diagnostics[0].span == model.Span(start: 13, end: 23)
+let type_parameter_extends_name = parse("interface I<extends> {}\nexport {};\n")
+assert type_parameter_extends_name.statements.is_empty() and type_parameter_extends_name.diagnostics.len() == 1
+assert type_parameter_extends_name.diagnostics[0].code == "TS1005" and type_parameter_extends_name.diagnostics[0].span == model.Span(start: 12, end: 19)
 assert unclosed_block.diagnostics[0].span == model.Span(start: 11, end: 11)
 let missing_then = parse("if (x)")
 assert missing_then.statements.is_empty() and missing_then.diagnostics.len() == 1
@@ -2542,7 +2601,7 @@ assert typed_paren_optional.diagnostics[0].code == "TS1005" and typed_paren_opti
 let typed_paren_this = parse("var v = (this: any).x;\n")
 assert typed_paren_this.diagnostics[0].code == "TS1005" and typed_paren_this.diagnostics[0].span == model.Span(start: 19, end: 20)
 let typed_paren_double_colon = parse("var v = (x: any: number);\n")
-assert typed_paren_double_colon.diagnostics[0].code == "TS1005" and typed_paren_double_colon.diagnostics[0].message == "')' expected."
+assert typed_paren_double_colon.diagnostics[0].code == "TS1005" and typed_paren_double_colon.diagnostics[0].message == "',' expected."
 assert typed_paren_double_colon.diagnostics[0].span == model.Span(start: 15, end: 16)
 let typed_paren_trailing = parse("var v = (x: any,);\n")
 assert typed_paren_trailing.diagnostics[0].code == "TS1005" and typed_paren_trailing.diagnostics[0].span == model.Span(start: 17, end: 18)
