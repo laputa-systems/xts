@@ -2850,12 +2850,17 @@ pure arrow_body(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedAr
   }
   if s.text == "{" {
     var inside = s
-    inside.context.module_level = false
-    inside.context.static_block = false
+    let clears_context = s.context.module_level or s.context.static_block
+    if clears_context {
+      inside.context.module_level = false
+      inside.context.static_block = false
+    }
     let block = function_block(inside, depth + 1)
     var after = expect(block.cursor, "}")
-    after.context.module_level = s.context.module_level
-    after.context.static_block = s.context.static_block
+    if clears_context {
+      after.context.module_level = s.context.module_level
+      after.context.static_block = s.context.static_block
+    }
     return ParsedArrowBody(after, .ArrowBlock(suite(block)))
   }
   let concise = expression(s, depth: depth + 1, annotated:)
@@ -2879,7 +2884,7 @@ pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool, anno
   let entry = {...base,
     context: {...base.context,
       scopes: chain, next_scope: base.context.next_scope + 1,
-      bindings: if state.text == "" { base.context.bindings } else { base.context.bindings + [scanner.ScopedBinding(name: state.text, scopes: chain)] },
+      bindings: if state.text == "" { base.context.bindings } else { base.context.bindings + [scanner.ScopedBinding(state.text, chain)] },
       function_scope: chain,
       async_context: if asynchronous { await_body } else { await_none },
       yield_context: yield_none,
@@ -3054,9 +3059,13 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   }
   let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm, constructing:, based: super_kind == super_derived_constructor)
   var s = inputs.cursor
-  s.context.arrow_parameters = outer_arrow_parameters
-  s.context.async_context = if asynchronous { await_body } else { await_none }
-  s.context.yield_context = if generator { yield_body } else { yield_none }
+  let body_async = if asynchronous { await_body } else { await_none }
+  let body_yield = if generator { yield_body } else { yield_none }
+  if s.context.arrow_parameters != outer_arrow_parameters or s.context.async_context != body_async or s.context.yield_context != body_yield {
+    s.context.arrow_parameters = outer_arrow_parameters
+    s.context.async_context = body_async
+    s.context.yield_context = body_yield
+  }
   var result: model.SignatureType? = null
   var annotation_at: scanner.Cursor? = null
   var annotation_end = 0
@@ -5454,7 +5463,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = if s.kind == .Word and s.text in reserved_words { reject(s, false) } else { binding_name(s) }
       s.context.async_context = outer
     }
-    s.context.bound = state.context.bound
+    if !state.context.bound.is_empty() { s.context.bound = state.context.bound }
     let function = function_value(s, .ExpressionForm, name, depth + 1, asynchronous:, generator:)
     value = .FunctionExpression(function.value)
     s = function.cursor
@@ -6525,19 +6534,35 @@ pure if_statement(state: scanner.Cursor, depth: Int) -> Block {
   }
   if entry.text == ";" { entry = postpone(entry, entry.start, entry.end, "TS1313", "The body of an 'if' statement cannot be the empty statement.") }
   var narrowed_entry = entry
-  for given in narrowed_names(condition.value, true) { if given not in narrowed_entry.context.narrowed { narrowed_entry.context.narrowed += [given] } }
+  var narrowed_true = false
+  let true_names = narrowed_names(condition.value, true)
+  if !true_names.is_empty() {
+    let true_fresh = [given for given in true_names if given not in narrowed_entry.context.narrowed]
+    if !true_fresh.is_empty() {
+      narrowed_entry.context.narrowed += true_fresh
+      narrowed_true = true
+    }
+  }
   let consequent = branch(narrowed_entry, depth)
   if consequent.cursor.text != "else" {
     var done = consequent.cursor
-    done.context.narrowed = state.context.narrowed
+    if narrowed_true { done.context.narrowed = state.context.narrowed }
     return Block(done, [.Conditional(condition.value, suite(consequent))])
   }
   var else_entry = expect(consequent.cursor, "else")
-  else_entry.context.narrowed = state.context.narrowed
-  for given in narrowed_names(condition.value, false) { if given not in else_entry.context.narrowed { else_entry.context.narrowed += [given] } }
+  if narrowed_true { else_entry.context.narrowed = state.context.narrowed }
+  var narrowed_false = false
+  let false_names = narrowed_names(condition.value, false)
+  if !false_names.is_empty() {
+    let false_fresh = [given for given in false_names if given not in else_entry.context.narrowed]
+    if !false_fresh.is_empty() {
+      else_entry.context.narrowed += false_fresh
+      narrowed_false = true
+    }
+  }
   let alternative = branch(else_entry, depth)
   var done = alternative.cursor
-  done.context.narrowed = state.context.narrowed
+  if narrowed_true or narrowed_false { done.context.narrowed = state.context.narrowed }
   Block(done, [.IfElse(condition.value, suite(consequent), suite(alternative))])
 }
 
@@ -6636,11 +6661,11 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
       if s.text == "=" {
         if asserted and annotation != null { s = postpone(s, definite.start, definite.end, "TS1263", "Declarations with initializers cannot also have definite assignment assertions.") }
         var entry = expect(s, "=")
-        entry.context.declaration_initializer = true
+        if !entry.context.declaration_initializer { entry.context.declaration_initializer = true }
         let initial = expression(entry, depth: depth + 1, expected: true)
         initializer = initial.value
         s = initial.cursor
-        s.context.declaration_initializer = state.context.declaration_initializer
+        if s.context.declaration_initializer != state.context.declaration_initializer { s.context.declaration_initializer = state.context.declaration_initializer }
         if let .NamePattern(bound_name) = target.pattern {
           if let current = initializer {
             if value_void_callable(current) { s = note_void_callable(s, bound_name) }
@@ -6666,10 +6691,11 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
         break
       }
     }
-  s.context.brace_lists = outer_braces
+  if s.context.brace_lists != outer_braces { s.context.brace_lists = outer_braces }
+  var declared_values = []
   for declarator in declarators {
     for value_member in model.pattern_names(declarator.target) {
-      if value_member != "" and value_member not in s.context.value_names { s.context.value_names += [value_member] }
+      if value_member != "" and value_member not in s.context.value_names and value_member not in declared_values { declared_values += [value_member] }
       s = if binding == .Var { note_var_binding(s, value_member) } else { note_binding(s, value_member) }
     }
     if let .ObjectPattern(_, _) = declarator.target {
@@ -6686,6 +6712,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
       }
     }
   }
+  if !declared_values.is_empty() { s.context.value_names += declared_values }
   Block(s, [.Declaration(binding, declarators)])
 }
 
@@ -6827,11 +6854,11 @@ pure head_declaration(state: scanner.Cursor, kind: Str, depth: Int) -> HeadDecla
     if s.text == "=" {
       initialized = initialized or second == null
       var entry = expect(s, "=")
-      entry.context.declaration_initializer = true
+      if !entry.context.declaration_initializer { entry.context.declaration_initializer = true }
       let parsed = expression(entry, minimum: if kind == "in" { precedence(.InOperator) } else { 0 }, depth: depth + 1)
       initializer = parsed.value
       s = parsed.cursor
-      s.context.declaration_initializer = state.context.declaration_initializer
+      if s.context.declaration_initializer != state.context.declaration_initializer { s.context.declaration_initializer = state.context.declaration_initializer }
     }
     declarators += [model.Declarator(target: pattern, annotation:, initializer:)]
     break when s.text != ","
@@ -8149,9 +8176,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       }
       unterminated = true
       let member_start = s.start
-      s.context.super_kind = state.context.super_kind
-      s.context.super_key_call = state.context.super_key_call
-      s.context.super_key_property = state.context.super_key_property
+      if s.context.super_kind != state.context.super_kind { s.context.super_kind = state.context.super_kind }
+      if s.context.super_key_call != state.context.super_key_call { s.context.super_key_call = state.context.super_key_call }
+      if s.context.super_key_property != state.context.super_key_property { s.context.super_key_property = state.context.super_key_property }
       var is_static = false
       var erased = false
       var constant = false
