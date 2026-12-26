@@ -8794,7 +8794,7 @@ pure import_equals_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text == "import"
   let name = scanner.scan(state)
   let after = scanner.scan(name)
-  return false unless name.kind == .Word
+  return false unless name.kind == .Word and identifier(name.text)
   after.text == "=" or (name.text == "type" and after.kind == .Word and scanner.scan(after).text == "=")
 }
 

@@ -1700,6 +1700,21 @@ let import_reserved_name = parse("import if from './a';\nexport {};\n")
 assert import_reserved_name.statements.is_empty() and import_reserved_name.diagnostics.len() == 1
 assert import_reserved_name.diagnostics[0].code == "TS1109" and import_reserved_name.diagnostics[0].message == "Expression expected."
 assert import_reserved_name.diagnostics[0].span == model.Span(start: 7, end: 9)
+let import_equals_reserved = parse("import while = require(\"dfdf\");\n")
+assert import_equals_reserved.statements.is_empty() and import_equals_reserved.diagnostics.len() == 1
+assert import_equals_reserved.diagnostics[0].code == "TS1109" and import_equals_reserved.diagnostics[0].message == "Expression expected."
+assert import_equals_reserved.diagnostics[0].span == model.Span(start: 7, end: 12)
+let import_equals_if = parse("import if = require(\"x\");\n")
+assert import_equals_if.diagnostics[0].code == "TS1109" and import_equals_if.diagnostics[0].span == model.Span(start: 7, end: 9)
+let import_equals_type_name = parse("import type = require(\"x\");\n")
+assert import_equals_type_name.statements.is_empty() and import_equals_type_name.diagnostics.len() == 1
+assert import_equals_type_name.diagnostics[0].code == "TS1202" and import_equals_type_name.diagnostics[0].span == model.Span(start: 0, end: 27)
+let import_equals_plain = parse("import x = require(\"x\");\n")
+assert import_equals_plain.diagnostics[0].code == "TS1202" and import_equals_plain.diagnostics[0].span == model.Span(start: 0, end: 24)
+let import_equals_type_alias = parse("import type X = require(\"x\");\n")
+assert import_equals_type_alias.diagnostics.is_empty() and import_equals_type_alias.statements.len() == 1
+let import_equals_while_from = parse("import while from \"foo\";\n")
+assert import_equals_while_from.diagnostics[0].code == "TS1109" and import_equals_while_from.diagnostics[0].span == model.Span(start: 7, end: 12)
 let import_split_line = parse("import\nimport { foo } from './0';\n")
 assert import_split_line.statements.is_empty() and import_split_line.diagnostics.len() == 1
 assert import_split_line.diagnostics[0].code == "TS1109" and import_split_line.diagnostics[0].span == model.Span(start: 7, end: 13)
