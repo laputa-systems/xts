@@ -1389,12 +1389,31 @@ let missing_argument = parse("foo(\n")
 assert missing_argument.statements.is_empty() and missing_argument.diagnostics.len() == 1
 assert missing_argument.diagnostics[0].code == "TS1005" and missing_argument.diagnostics[0].message == "')' expected."
 assert missing_argument.diagnostics[0].span == model.Span(start: 5, end: 5)
-let guarded_paren_brace = parse("var a = () { };\nexport {};\n")
-assert guarded_paren_brace.statements.is_empty() and guarded_paren_brace.diagnostics.len() == 1
-assert guarded_paren_brace.diagnostics[0].category == .Unsupported
-let guarded_paren_colon = parse("function f(){ return ():void {}; }\n")
-assert guarded_paren_colon.statements.is_empty() and guarded_paren_colon.diagnostics.len() == 1
-assert guarded_paren_colon.diagnostics[0].category == .Unsupported
+let paren_brace_arrow = parse("var a = () { };\nexport {};\n")
+assert paren_brace_arrow.statements.is_empty() and paren_brace_arrow.diagnostics.len() == 1
+assert paren_brace_arrow.diagnostics[0].code == "TS1005" and paren_brace_arrow.diagnostics[0].message == "'=>' expected."
+assert paren_brace_arrow.diagnostics[0].span == model.Span(start: 11, end: 12)
+let paren_colon_brace_arrow = parse("function f(){ return ():void {}; }\n")
+assert paren_colon_brace_arrow.statements.is_empty() and paren_colon_brace_arrow.diagnostics.len() == 1
+assert paren_colon_brace_arrow.diagnostics[0].code == "TS1005" and paren_colon_brace_arrow.diagnostics[0].message == "'=>' expected."
+assert paren_colon_brace_arrow.diagnostics[0].span == model.Span(start: 29, end: 30)
+let parenthesized_name_brace_arrow = parse("(x) { }\n")
+assert parenthesized_name_brace_arrow.diagnostics[0].code == "TS1005" and parenthesized_name_brace_arrow.diagnostics[0].span == model.Span(start: 4, end: 5)
+let annotated_brace_arrow = parse("var c = (x): void { };\n")
+assert annotated_brace_arrow.diagnostics[0].code == "TS1005" and annotated_brace_arrow.diagnostics[0].span == model.Span(start: 18, end: 19)
+let async_brace_arrow = parse("var c = async () { };\n")
+assert async_brace_arrow.diagnostics[0].code == "TS1005" and async_brace_arrow.diagnostics[0].span == model.Span(start: 17, end: 18)
+let generic_brace_arrow = parse("var c = <T>() { };\n")
+assert generic_brace_arrow.diagnostics[0].code == "TS1005" and generic_brace_arrow.diagnostics[0].span == model.Span(start: 14, end: 15)
+let object_return_brace_arrow = parse("var c = (x): { a: number } { };\n")
+assert object_return_brace_arrow.diagnostics[0].code == "TS1005" and object_return_brace_arrow.diagnostics[0].span == model.Span(start: 27, end: 28)
+let newline_brace_arrow = parse("var c = (x)\n{ };\n")
+assert newline_brace_arrow.diagnostics[0].code == "TS1005" and newline_brace_arrow.diagnostics[0].span == model.Span(start: 12, end: 13)
+let sum_parenthesized = parse("var c = (x + y) { };\n")
+assert sum_parenthesized.diagnostics[0].code == "TS1005" and sum_parenthesized.diagnostics[0].message == "',' expected."
+assert sum_parenthesized.diagnostics[0].span == model.Span(start: 16, end: 17)
+let guarded_paren_arrow = parse("var c = (x): void => { };\n")
+assert guarded_paren_arrow.diagnostics.is_empty() and guarded_paren_arrow.statements.len() == 1
 let guarded_arrow_equal = parse("var v = => 1;\nexport {};\n")
 assert guarded_arrow_equal.statements.is_empty() and guarded_arrow_equal.diagnostics.len() == 1
 assert guarded_arrow_equal.diagnostics[0].category == .Unsupported

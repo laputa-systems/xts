@@ -2673,6 +2673,7 @@ type ParsedArrowBody = {cursor: scanner.Cursor, body: model.ArrowBody}
 
 pure arrow_body(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedArrowBody {
   var s = state
+  if s.text == "{" { return ParsedArrowBody(fail_token(s, "TS1005", "'=>' expected."), .Concise(.ReadName(""))) }
   let {start: arrow_start, newline: arrow_newline, ..} = s
   s = expect(s, "=")
   if s.start != s.previous_end { s = reject(s, false) }
@@ -2983,9 +2984,11 @@ pure arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
   }
   return false unless nesting == 0 and s.diagnostics.is_empty()
   return true when spelled(s, "=>")
-  return false unless s.text == ":" and annotated
-  let result = return_type(expect(s, ":"))
-  result.cursor.diagnostics.is_empty() and spelled(result.cursor, "=>")
+  if s.text == ":" and annotated {
+    let result = return_type(expect(s, ":"))
+    return result.cursor.diagnostics.is_empty() and (spelled(result.cursor, "=>") or result.cursor.text == "{")
+  }
+  s.text == "{"
 }
 
 type ParsedValue = {cursor: scanner.Cursor, value: model.ValueExpression}
