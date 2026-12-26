@@ -560,6 +560,14 @@ for row in [
   ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "z.ts": "var p;\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
   ScriptCase({"z.ts": "namespace P {}\nimport p = P;\nvar q;\n", "a.ts": "declare namespace p { var x: number; }\n"}, file: "z.ts", code: "\"use strict\";\nvar q;"),
   ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "z.ts": "declare namespace p { var x: number; }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ## A const-enum-only namespace target merged before another script's values elides the alias as tsc does.
+  ScriptCase({"a.ts": "namespace P { const enum E { A } }\n", "b.ts": "var P = 1;\n", "c.ts": "import p = P;\nvar q;\n"}, file: "c.ts", code: "\"use strict\";\nvar q;"),
+  ScriptCase({"a.ts": "namespace P { const enum E { A } }\n", "b.ts": "var P = 1;\n", "c.ts": "interface P {}\nimport p = P;\n"}, file: "c.ts", code: "\"use strict\";"),
+  ScriptCase({"a.ts": "namespace P { const enum E { A } }\n", "b.ts": "class P {}\n", "c.ts": "interface P {}\nimport p = P;\n"}, file: "c.ts", code: "\"use strict\";"),
+  ScriptCase({"a.ts": "namespace P { const enum E { A } }\n", "b.ts": "interface P {}\nimport p = P;\n", "c.ts": "var P = 1;\n"}, file: "b.ts", code: "\"use strict\";"),
+  ScriptCase({"a.ts": "namespace P { const enum E { A } }\n", "b.ts": "declare namespace P { var x: number }\n", "c.ts": "import p = P;\nvar q;\n"}, file: "c.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.ts": "var P = 1;\n", "c.ts": "namespace P { const enum E { A } }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;"),
+  ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.ts": "class P {}\n", "c.ts": "namespace P { const enum E { A } }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;"),
 ] {
   let project = whole_project(row.files)
   guard let file = project.sources.get(row.file) else { assert false, row.file; continue }
