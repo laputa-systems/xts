@@ -34,38 +34,44 @@ export enum ParamFit { Fine, Never, FunctionObject }
 ## A named function's decorator-relevant signature facts; result is set when its return annotation is a function type, and returns keeps the written return annotation.
 export type DeclaredFunction = {name: Str, arity: DecoratorArity, params: List[ParamFit], result: DecoratorArity?, result_params: List[ParamFit], returns: model.SignatureType? = null}
 
+## A name bound in a lexical scope, with the chain of scope ids that encloses it.
+export type ScopedBinding = {name: Str, scopes: List[Int]}
 
-## A delegating yield whose operand is a bare identifier, with the operand span.
-export type YieldStarSite = {span: model.Span, name: Str}
+## A destructuring declaration reading a named source, with the scope chain where it is written.
+export type DestructuredSite = {pattern: model.Pattern, source: Str, scopes: List[Int]}
 
-## A satisfies expression whose operand is a bare identifier, with the satisfies keyword span and target type.
-export type SatisfiesSite = {span: model.Span, name: Str, target: model.SignatureType}
+## A delegating yield whose operand is a bare identifier, with the operand span and scope chain.
+export type YieldStarSite = {span: model.Span, name: Str, scopes: List[Int] = []}
+
+## A satisfies expression whose operand is a bare identifier, with the satisfies keyword span, target type and scope chain.
+export type SatisfiesSite = {span: model.Span, name: Str, target: model.SignatureType, scopes: List[Int] = []}
 
 ## The expression form of a class decorator recorded for the post-parse signature check.
 export enum DecoratorShape { CallableExpr, NameExpr, CallExpr }
 
-## A static method of a decorated class, with its return annotation and whether its body returns the class instance.
-export type StaticMemberShape = {name: Str, result: model.SignatureType?, returns_instance: Bool}
+## Whether a static member of a decorated class is a method or a value such as a field or accessor.
+export enum StaticKind { StaticMethod, StaticValue }
 
-## A class decorator expression with its `@` and expression starts, and facts known at parse time for callables.
+## A static member of a decorated class, with its written annotation and whether its body returns the class instance.
+export type StaticMemberShape = {name: Str, kind: StaticKind, result: model.SignatureType?, returns_instance: Bool}
+
+## A class decorator expression with its `@` and expression starts, facts known at parse time for callables, the decorated class name and its static members.
 export type ClassDecoratorSite = {shape: DecoratorShape, at: Int, start: Int, name: Str, arity: DecoratorArity, params: List[ParamFit], class_name: Str = "", statics: List[StaticMemberShape] = []}
 
-## The member a decorator applies to for the return-type check.
-export enum MemberKind { MethodMember, AccessorMember }
-
 ## A member decorator expression with its expression start and resolved name.
-export type MemberDecoratorSite = {shape: DecoratorShape, start: Int, name: Str, kind: MemberKind}
-## An await expression whose operand is a bare identifier, with the span of the await keyword.
-export type AwaitTarget = {span: model.Span, name: Str}
+export type MemberDecoratorSite = {shape: DecoratorShape, start: Int, name: Str}
 
-## A simple bound name with its written type annotation.
-export type TypedName = {name: Str, target: model.SignatureType}
+## An await expression whose operand is a bare identifier, with the span of the await keyword, the scope chain and whether an enclosing condition names it.
+export type AwaitTarget = {span: model.Span, name: Str, scopes: List[Int] = [], narrowed: Bool = false}
+
+## A simple bound name with its written type annotation and scope chain.
+export type TypedName = {name: Str, target: model.SignatureType, scopes: List[Int] = []}
 
 ## A same-file class method `then` whose receiver parameter is explicitly typed.
 export type ThenReceiver = {owner: Str, type_parameters: List[Str], receiver: model.SignatureType}
 
-## A `satisfies typeof X` site whose operand is a primitive literal, with the satisfies keyword span.
-export type TypeofSatisfies = {span: model.Span, name: Str, kind: Str}
+## A `satisfies typeof X` site whose operand is a primitive literal, with the satisfies keyword span and scope chain.
+export type TypeofSatisfies = {span: model.Span, name: Str, kind: Str, scopes: List[Int] = []}
 
 ## Saving this value marks the cursor. Restoring it rewinds diagnostics, directives and deferred
 ## diagnostics too. Deferred diagnostics are checker grammar errors that surface only when the
@@ -130,12 +136,17 @@ export type Cursor = {
   class_decorators: List[ClassDecoratorSite] = [],
   await_names: List[AwaitTarget] = [],
   typed_names: List[TypedName] = [],
-  callables: List[Str] = [],
+  callables: List[ScopedBinding] = [],
   typeof_satisfies: List[TypeofSatisfies] = [],
   yield_star_sites: List[YieldStarSite] = [],
   satisfies_sites: List[SatisfiesSite] = [],
   then_receivers: List[ThenReceiver] = [],
   member_decorators: List[MemberDecoratorSite] = [],
+  scopes: List[Int] = [],
+  next_scope: Int = 1,
+  bindings: List[ScopedBinding] = [],
+  destructured_sites: List[DestructuredSite] = [],
+  narrowed: List[Str] = [],
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.

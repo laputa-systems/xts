@@ -278,6 +278,9 @@ for source in [
   "type S = string | Promise<S>;\ndeclare const p: Promise<S>;\nasync function f(p: number) { await p; }\n",
   "type S = any | Promise<S>;\ndeclare const p: Promise<S>;\nasync function f() { await p; }\n",
   "type S = string | Promise<S>;\ndeclare function f(p: S): Promise<void>;\nasync function g() { await f(null as any); }\n",
+  "type S = string | Promise<S>;\ndeclare const p: Promise<S>;\nasync function f() { const p = 1; await p; }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\") { await p; } }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\") await p; }\n",
 ] {
   let parsed = checked_statements(source)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
@@ -292,6 +295,7 @@ for source in [
   "declare function d(): any;\nconst x = 1 satisfies typeof d;\n",
   "declare const g: () => void;\nconst x = 1 satisfies typeof g;\n",
   "const f = () => 42;\nconst x = \"s\" satisfies typeof f;\n",
+  "function h(f: () => void) { const x = 1 satisfies typeof f; }\n",
 ] {
   let parsed = checked_statements(source)
   let at = source.find("satisfies") ?? -1
@@ -306,6 +310,7 @@ for source in [
   "const f = () => 42;\nconst x = 1 satisfies number;\n",
   "const f = () => 42;\nconst x = 1 as typeof f;\n",
   "namespace N { export const v = 1; }\nconst x = 1 satisfies typeof N.v;\n",
+  "const g = (f: () => void) => {};\nconst x = 1 satisfies typeof f;\n",
 ] {
   let parsed = checked_statements(source)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
@@ -331,6 +336,8 @@ for source in [
   "var plain = { next() { return { then() {} }; } };\nasync function* g() { yield* plain; }\n",
   "async function* g(other) { yield* other; }\n",
   "var obj = { [Symbol.asyncIterator]() { return { next() { return { then() {} }; } }; } };\nasync function* g() { yield* (obj); }\n",
+  "var obj = { [Symbol.asyncIterator]() { return { next() { return { then() {} }; } }; } };\nasync function* g() { var obj = { [Symbol.asyncIterator]() { return { next() { return { value: 1, done: false }; } }; } }; yield* obj; }\n",
+  "var obj = { [Symbol.asyncIterator]() { return { next() { return { then() {} }; } }; } };\nasync function* g(obj: any) { yield* obj; }\n",
 ] {
   let parsed = checked_statements(source)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
@@ -354,6 +361,7 @@ for source in [
   "type U = { kind: 'a'; value: string } | { kind: 'b'; value: number };\nlet u: U = null as any;\nconst { value } = u;\nvalue satisfies unknown;\n",
   "const { value } = source;\nvalue satisfies string;\n",
   "type U = { kind: 'a'; value: string } | { kind: 'b'; value: number };\nlet u: U = null as any;\nconst { value } = u;\nvalue satisfies any;\n",
+  "type U = { kind: 'a'; value: string } | { kind: 'b'; value: number };\nlet u: U = null as any;\nconst { value } = u;\nfunction f() { let inner = { kind: 'a', value: 'x' as const }; const { value } = inner; value satisfies string; }\n",
 ] {
   let parsed = checked_statements(source)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
@@ -380,6 +388,8 @@ for source in [
   "class Plain<E, A> {\n  then(onfulfilled?: any, onrejected?: any): any { return null as any; }\n}\nconst value: Plain<number, string> = null as any;\nasync function f() { await value; }\n",
   "declare const value: Promise<number>;\nasync function f() { await value; }\n",
   restricted_promise() + "declare const value: EPromise<number, string>;\n",
+  restricted_promise() + "declare const value: EPromise<number, string>;\nasync function f() { const value = Promise.resolve(1); await value; }\n",
+  restricted_promise() + "declare const value: EPromise<number, string>;\nasync function f(value: Promise<number>) { await value; }\n",
 ] {
   let parsed = checked_statements(source)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
