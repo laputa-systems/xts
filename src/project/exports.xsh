@@ -2271,7 +2271,7 @@ pure script_decls(source: model.Parsed) -> List[ScriptDecl] {
           yield ScriptDecl(name:, kind: .ValueDecl)
         } else if let .Erased(names, space) = inner {
           for name in names {
-            yield ScriptDecl(name:, kind: if space == .Named { .ValueDecl } else { .TypeDecl })
+            yield ScriptDecl(name:, kind: if space == .Named or space == .Variables or space == .Space { .ValueDecl } else { .TypeDecl })
           }
         } else if stmt.name != "" {
           let meaning = global_meaning(stmt)
