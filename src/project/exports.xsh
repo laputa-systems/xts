@@ -115,7 +115,7 @@ pure entity_meaning(file: model.Parsed, stmt: model.Statement) -> Meaning {
   .Unknown
 }
 
-enum Target { Runtime, OnlyType, Open, Forbidden }
+enum Target { Runtime, OnlyType, Open, Forbidden, LocalAlias }
 
 type Resolution = {target: Target, space: Bool}
 
@@ -132,8 +132,8 @@ pure no_match() -> Match {
 pure add_match(found: Match, next: Resolution) -> Match {
   guard found.seen else { return Match(seen: true, ...next) }
   if found.target == .Forbidden or next.target == .Forbidden { return Match(seen: true, target: .Forbidden, space: false) }
-  return found when found.target == .Runtime
-  if next.target == .Runtime { return Match(seen: true, target: .Runtime, space: found.space or next.space) }
+  return found when found.target == .Runtime or found.target == .LocalAlias
+  if next.target == .Runtime or next.target == .LocalAlias { return Match(seen: true, target: .Runtime, space: found.space or next.space) }
   if found.target == .Open or next.target == .Open { return Match(seen: true, target: .Open, space: found.space or next.space) }
   Match(seen: true, target: .OnlyType, space: found.space or next.space)
 }
@@ -144,7 +144,7 @@ pure finish_match(found: Match) -> Resolution {
 }
 
 pure bare_resolution(resolution: Resolution) -> Resolution {
-  return resolution when resolution.target == .Forbidden
+  return resolution when resolution.target == .Forbidden or resolution.target == .LocalAlias
   return unresolved() unless resolution.space
   resolution
 }
@@ -227,6 +227,24 @@ pure local_type_only(file: model.Parsed, name: Str) -> Bool {
   false
 }
 
+pure type_only_namespace(file: model.Parsed, name: Str) -> Bool {
+  for stmt in file.statements {
+    if stmt.name == name and stmt.kind is .TypeOnly(.NamedImport) and stmt.value == "*" and stmt.specifier != "" and !require_alias(file, name) { return true }
+  }
+  false
+}
+
+pure type_only_path(project: Project, file: model.Parsed, module: Str, local: Str, rest: List[Str], depth: Int) -> Resolution {
+  if rest.is_empty() or !type_only_namespace(file, local) { return Resolution(.Forbidden, false) }
+  for stmt in file.statements {
+    if stmt.name == local and stmt.kind is .TypeOnly(.NamedImport) and stmt.value == "*" and stmt.specifier != "" and !require_alias(file, local) {
+      let target = resolved(project, module, stmt.specifier)
+      return module_path(project, target, rest, depth) when target != ""
+    }
+  }
+  Resolution(.Forbidden, false)
+}
+
 pure exported_bare(project: Project, module: Str, name: Str, depth: Int) -> Resolution {
   return unresolved() when depth > depth_limit
   guard let file = project.sources.get(module) else { return unresolved() }
@@ -242,7 +260,7 @@ pure exported_bare(project: Project, module: Str, name: Str, depth: Int) -> Reso
       }
     } else if stmt.kind == .LocalExport and stmt.name == name {
       if local_type_only(file, stmt.value) {
-        found = add_match(found, Resolution(.Forbidden, false))
+        found = add_match(found, if type_only_namespace(file, stmt.value) { Resolution(.OnlyType, false) } else { Resolution(.Forbidden, false) })
       } else {
         found = add_match(found, resolve_entity(project, file, [stmt.value], true, depth + 1))
       }
@@ -286,7 +304,7 @@ pure module_path(project: Project, module: Str, path: List[Str], depth: Int) -> 
       }
     } else if stmt.kind == .LocalExport and stmt.name == path[0] {
       if local_type_only(file, stmt.value) {
-        found = add_match(found, Resolution(.Forbidden, false))
+        found = add_match(found, type_only_path(project, file, module, stmt.value, path[1..], depth + 1))
       } else {
         found = add_match(found, resolve_entity(project, file, [stmt.value, @path[1..]], false, depth + 1))
       }
@@ -359,7 +377,11 @@ pure imported_entity(project: Project, file: model.Parsed, path: List[Str], dept
         let target = resolved(project, file.source.name, stmt.specifier)
         return unresolved() when target == ""
         let original = if stmt.kind == .DefaultImport { "default" } else if stmt.value != "" { stmt.value } else { stmt.name }
-        return exported_bare(project, target, original, depth + 1) when path.len() == 1
+        if path.len() == 1 {
+          let resolution = exported_bare(project, target, original, depth + 1)
+          return Resolution(.OnlyType, true) when resolution.target == .OnlyType
+          return resolution
+        }
         var next = [original]
         next += path[1..]
         return module_path(project, target, next, depth + 1)
@@ -381,7 +403,8 @@ pure resolve_entity(project: Project, file: model.Parsed, path: List[Str], bare:
   } else {
     result = imported_entity(project, file, path, depth)
   }
-  return result when result.target == .Forbidden
+  return Resolution(.LocalAlias, true) when result.target == .Forbidden and bare
+  return result when result.target == .Forbidden or result.target == .LocalAlias
   return bare_resolution(result) when bare
   result
 }
@@ -2281,9 +2304,9 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
     if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
       let key = "entity " + path.join(".")
       let resolution = resolve_entity(project, file, path, path.len() == 1, 0)
-      if resolution.target == .Runtime or resolution.target == .Forbidden {
+      if resolution.target == .Runtime or resolution.target == .LocalAlias {
         values[key] = true
-      } else if resolution.target == .OnlyType {
+      } else if resolution.target == .OnlyType or resolution.target == .Forbidden {
         values[key] = false
       }
     }

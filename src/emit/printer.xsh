@@ -1210,7 +1210,7 @@ pure type_names(statements: List[model.Statement]) -> List[Str] {
   collect {
     for stmt in statements {
       let kind = stmt.kind
-      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) or kind is .ModuleStatement(_, .Erased(_, _)) {
+      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) or kind is .ModuleStatement(_, .Erased(_, _)) or kind is .ModuleStatement(_, .AmbientModule(_, _)) {
         yield stmt.name
       }
     }
