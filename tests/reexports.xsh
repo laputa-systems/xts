@@ -555,6 +555,11 @@ for row in [
   ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.d.ts": "declare namespace P { export const x: number }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;"),
   ScriptCase({"a.ts": "interface P {}\nimport p = P;\n", "b.d.ts": "declare namespace P { export const enum E { A } }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;"),
   ScriptCase({"a.ts": "declare namespace P { interface I {} }\n", "b.ts": "interface P {}\nimport p = P;\n"}, file: "b.ts", code: "\"use strict\";"),
+  ## Script globals follow sorted file names, so z.ts is the later file.
+  ScriptCase({"z.ts": "namespace P {}\nimport p = P;\nvar q;\n", "a.ts": "var p;\n"}, file: "z.ts", code: "\"use strict\";\nvar q;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "z.ts": "var p;\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptCase({"z.ts": "namespace P {}\nimport p = P;\nvar q;\n", "a.ts": "declare namespace p { var x: number; }\n"}, file: "z.ts", code: "\"use strict\";\nvar q;"),
+  ScriptCase({"a.ts": "namespace P {}\nimport p = P;\nvar q;\n", "z.ts": "declare namespace p { var x: number; }\n"}, file: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
 ] {
   let project = whole_project(row.files)
   guard let file = project.sources.get(row.file) else { assert false, row.file; continue }

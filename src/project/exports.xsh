@@ -2657,7 +2657,7 @@ pure ambient_global_decls(source: model.Parsed) -> List[ScriptDecl] {
 }
 
 pure script_polluted_paths(project: Project) -> Set[Str] {
-  let names = [name for name in project.sources.keys() if script(project.sources[name])]
+  let names = [name for name in project.sources.keys() |> sort if script(project.sources[name])]
   let decls: Map[List[ScriptDecl]] = {name: script_decls(project.sources[name]) for name in names}
   let ambient: List[ScriptDecl] = collect {
     for name in project.sources.keys() |> sort {
