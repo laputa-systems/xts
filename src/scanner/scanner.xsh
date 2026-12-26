@@ -235,7 +235,10 @@ pure scan_string(state: Cursor, quote: Str) -> Cursor {
       s.text = text.byte_slice(s.start, s.end - s.start)
       return s
     }
-    if ch == "\\" {
+    if ch == "\\" and s.end == text.byte_len() {
+      s = problem_at(s, s.end, "TS1126", "Unexpected end of text.")
+    }
+    if ch == "\\" and s.end < text.byte_len() {
       let escape = scalar(text, s.end)
       s.end += escape.byte_len()
       if escape == "\r" and text.byte_at(s.end) == 10 { s.end += 1 }
@@ -248,7 +251,7 @@ pure scan_string(state: Cursor, quote: Str) -> Cursor {
     }
   }
   s.text = text.byte_slice(s.start, s.end - s.start)
-  problem(s, "TS1002", "Unterminated string literal.")
+  problem_at(s, s.end, "TS1002", "Unterminated string literal.")
 }
 
 pure scan_template(state: Cursor) -> Cursor {

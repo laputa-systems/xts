@@ -692,6 +692,7 @@ for row in [
   Form(source: "function f(): number { return 2; }\nconst enum E { A = f(), B = 3 }\nexport const x = E.A;\nexport const y = E.B;\n", code: "function f() { return 2; }\nexport const x = E.A;\nexport const y = 3;"),
   Form(source: "namespace x {}\nnamespace d { export import a = x.A; }\nexport {};\n", code: "var d;\n(function (d) { d.a = x.A; })(d || (d = {}));\nexport {};"),
   Form(source: "declare namespace c { export const enum A { B } }\nnamespace d { export import B = c.A; }\nexport {};\n", code: "var d;\n(function (d) { })(d || (d = {}));\nexport {};"),
+  Form(source: "var y = \"line 1\\\r\nline 2\";\nexport {};\n", code: "var y = \"line 1\\\r\nline 2\";\nexport {};"),
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
@@ -1225,6 +1226,11 @@ for row in [
   Refusal(source: "let x: C[#bar];\nexport {};\n", code: "TS1005", start: 9),
   Refusal(source: "{ a: 0 } *= value;\nexport {};\n", code: "TS1128", start: 9),
   Refusal(source: "function f() { { a: 0 } += 1; }\nexport {};\n", code: "TS1128", start: 24),
+  Refusal(source: "\"abc\nexport {};\n", code: "TS1002", start: 4),
+  Refusal(source: "\"a\\", code: "TS1126", start: 3),
+  Refusal(source: "class C { var x = 1; }\nexport {};\n", code: "TS1068", start: 10),
+  Refusal(source: "class C { try { } }\nexport {};\n", code: "TS1068", start: 10),
+  Refusal(source: "class C { foo bar; }\nexport {};\n", code: "TS1434", start: 10),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

@@ -131,6 +131,7 @@ const import_reserved_words = ["break", "case", "catch", "const", "continue", "d
 const statement_modifiers = ["accessor", "public", "private", "protected", "static", "readonly"]
 
 const declaration_starters = ["var", "let", "const", "function", "class", "enum", "using", "await", "interface", "type", "defer", "source", "module", "namespace", "abstract", "accessor", "async", "declare", "private", "protected", "public", "readonly", "static", "global", "import", "export"]
+const class_member_keywords = ["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "implements", "interface", "let", "package", "private", "protected", "public", "static", "yield", "abstract", "accessor", "as", "asserts", "assert", "any", "async", "await", "boolean", "constructor", "declare", "infer", "intrinsic", "is", "keyof", "module", "namespace", "never", "out", "readonly", "require", "number", "object", "satisfies", "string", "symbol", "type", "undefined", "unique", "unknown", "using", "from", "global", "bigint", "override", "of", "defer", "source"]
 
 pure identifier(name: Str) -> Bool {
   name not in reserved_words
@@ -4156,6 +4157,21 @@ pure const_assertion_error(value: model.ValueExpression, state: scanner.Cursor) 
   "TS1355"
 }
 
+pure unescaped_line_break(text: Str) -> Bool {
+  var i = 0
+  while i < text.byte_len() {
+    let b = text.byte_at(i) ?? -1
+    return true when b == 10 or b == 13
+    i += 1
+    if b == 92 and i < text.byte_len() {
+      let next = text.byte_at(i) ?? -1
+      i += 1
+      if next == 13 and i < text.byte_len() and (text.byte_at(i) ?? -1) == 10 { i += 1 }
+    }
+  }
+  false
+}
+
 pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when depth >= 48 or !state.diagnostics.is_empty()
   var s = state
@@ -4689,7 +4705,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .Scalar(if s.text == "null" { .NullLiteral } else { .BooleanLiteral(s.text == "true") })
     s = scanner.scan(escaped_keyword(s))
   } else if let literal = literal_type(s) {
-    if "\n" in s.text or "\r" in s.text { s = reject(s, false) }
+    if unescaped_line_break(s.text) { s = reject(s, false) }
     value = .Scalar(literal)
     s = scanner.scan(s)
   } else if s.diagnostics.is_empty() and s.kind == .Numeric {
@@ -6496,6 +6512,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         continue
       }
       unterminated = true
+      let member_start = s.start
       s.super_kind = state.super_kind
       s.super_key_call = state.super_key_call
       s.super_key_property = state.super_key_property
@@ -6908,6 +6925,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = fail_token(s, "TS1005", "';' expected.")
           } else if typed {
             s = fail_token(s, "TS1442", "Expected '=' for property initializer.")
+          } else if at.kind == .Word and at.start == member_start and at.text in class_member_keywords {
+            s = fail_span(s, at.start, at.end, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
           } else if s.kind == .Word {
             s = fail_span(s, at.start, at.end, "TS1434", "Unexpected keyword or identifier.")
           } else {
