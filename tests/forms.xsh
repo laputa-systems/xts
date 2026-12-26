@@ -2065,11 +2065,20 @@ assert numeric_jsx.diagnostics[1].code == "TS17014" and numeric_jsx.diagnostics[
 assert numeric_jsx.diagnostics[2].code == "TS1003" and numeric_jsx.diagnostics[2].span.start == 55
 assert numeric_jsx.diagnostics[3].code == "TS1382" and numeric_jsx.diagnostics[3].span.start == 59
 
-## A merge conflict marker in JSX children reports TS1005 at the children start and TS1185 at the marker.
-let conflict_jsx = parse_tsx("const x = <div>\n<<<<<<< HEAD")
-assert conflict_jsx.statements.is_empty() and conflict_jsx.diagnostics.len() == 2
-assert conflict_jsx.diagnostics[0].code == "TS1005" and conflict_jsx.diagnostics[0].span.start == 15
-assert conflict_jsx.diagnostics[1].code == "TS1185" and conflict_jsx.diagnostics[1].span.start == 16
+## A merge conflict marker in JSX children reports TS1005 at the children start or the end of the last element or expression child, and TS1185 at the marker.
+type ConflictJsx = {source: Str, missing: Int, marker: Int}
+for row in [
+  ConflictJsx(source: "const x = <div>\n<<<<<<< HEAD", missing: 15, marker: 16),
+  ConflictJsx(source: "const x = <div><a/>\n<<<<<<< HEAD\n</div>;\n", missing: 19, marker: 20),
+  ConflictJsx(source: "const x = <div>{foo}\n<<<<<<< HEAD\n</div>;\n", missing: 20, marker: 21),
+  ConflictJsx(source: "const x = <div>\n<span/>\ntext\n<<<<<<< HEAD\n</div>;\n", missing: 23, marker: 29),
+  ConflictJsx(source: "const x = <div>text\n<<<<<<< HEAD\n</div>;\n", missing: 15, marker: 20),
+] {
+  let conflict_jsx = parse_tsx(row.source)
+  assert conflict_jsx.statements.is_empty() and conflict_jsx.diagnostics.len() == 2, row.source
+  assert conflict_jsx.diagnostics[0].code == "TS1005" and conflict_jsx.diagnostics[0].span.start == row.missing, row.source
+  assert conflict_jsx.diagnostics[1].code == "TS1185" and conflict_jsx.diagnostics[1].span.start == row.marker, row.source
+}
 ## Other conflict-marker shaped lines are plain JSX text, as in tsc.
 let conflict_equals_text = parse_tsx("const x = <div>\n======= HEAD\n</div>;")
 assert conflict_equals_text.diagnostics.is_empty()

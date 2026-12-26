@@ -4291,6 +4291,7 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
   let text = state.source.text
   var cursor = state
   var pos = from
+  var boundary = from
   var children: List[model.JsxChild] = []
   while true {
     if pos >= text.byte_len() {
@@ -4355,6 +4356,7 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
       children += [.JsxChildElement(parsed)]
       cursor = child.cursor
       pos = child.after
+      boundary = child.after
       if child.parent_closed { return JsxChildren(cursor:, children:, after: child.after, ok: true) }
       continue
     }
@@ -4366,6 +4368,7 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
       children += [.JsxChildExpression(container.expression)]
       cursor = container.cursor
       pos = container.at
+      boundary = container.at
       continue
     }
     var end = pos
@@ -4376,7 +4379,7 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
       if c == 60 {
         if conflict_marker_at(text, end) {
           var added = jsx_add(scanned, end, end + 7, "TS1185", "Merge conflict marker encountered.")
-          added = jsx_add(added, from, from, "TS1005", "'</' expected.")
+          added = jsx_add(added, boundary, boundary, "TS1005", "'</' expected.")
           return JsxChildren(cursor: added, children: [], after: from, ok: false)
         }
         break
