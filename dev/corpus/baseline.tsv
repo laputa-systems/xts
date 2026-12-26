@@ -7366,6 +7366,7 @@ pass	emit	compiler/privacyGloImportParseErrors.ts#privacyGloImportParseErrors.ts
 pass	emit	compiler/privacyGloInterface.ts#privacyGloInterface.ts
 pass	emit	compiler/privacyGloVar.ts#privacyGloVar.ts
 pass	emit	compiler/privacyImport.ts#privacyImport.ts
+pass	emit	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.ts
 pass	emit	compiler/privacyInterface.ts#privacyInterface.ts
 pass	emit	compiler/privacyInterfaceExtendsClauseDeclFile.ts#privacyInterfaceExtendsClauseDeclFile_GlobalFile.ts
 pass	emit	compiler/privacyInterfaceExtendsClauseDeclFile.ts#privacyInterfaceExtendsClauseDeclFile_externalModule.ts
@@ -11359,6 +11360,7 @@ pass	emit	conformance/es7/exponentiationOperator/exponentiationOperatorWithUndef
 pass	emit	conformance/es7/trailingCommasInBindingPatterns.ts#trailingCommasInBindingPatterns.ts
 pass	emit	conformance/es7/trailingCommasInFunctionParametersAndArguments.ts#trailingCommasInFunctionParametersAndArguments.ts
 pass	emit	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-nonStatic.ts#esDecorators-classDeclaration-accessors-nonStatic.ts
+pass	emit	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-nonStaticAbstract.ts#esDecorators-classDeclaration-accessors-nonStaticAbstract.ts
 pass	emit	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-nonStaticPrivate.ts#esDecorators-classDeclaration-accessors-nonStaticPrivate.ts
 pass	emit	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-static.ts#esDecorators-classDeclaration-accessors-static.ts
 pass	emit	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-staticPrivate.ts#esDecorators-classDeclaration-accessors-staticPrivate.ts
@@ -11951,6 +11953,7 @@ pass	emit	conformance/externalModules/importImportOnlyModule.ts#foo_1.ts
 pass	emit	conformance/externalModules/importImportOnlyModule.ts#foo_2.ts
 pass	emit	conformance/externalModules/importNonExternalModule.ts#foo_0.ts
 pass	emit	conformance/externalModules/importNonExternalModule.ts#foo_1.ts
+pass	emit	conformance/externalModules/importNonStringLiteral.ts#vs/foo_0.ts
 pass	emit	conformance/externalModules/importTsBeforeDTs.ts#foo_0.ts
 pass	emit	conformance/externalModules/importTsBeforeDTs.ts#foo_1.ts
 pass	emit	conformance/externalModules/importsImplicitlyReadonly.ts#a.ts
@@ -13128,6 +13131,7 @@ pass	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClause
 pass	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause5.ts#parserErrorRecovery_ExtendsOrImplementsClause5.ts
 pass	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause6.ts#parserErrorRecovery_ExtendsOrImplementsClause6.ts
 pass	emit	conformance/parser/ecmascript5/ErrorRecovery/IncompleteMemberVariables/parserErrorRecovery_IncompleteMemberVariable1.ts#parserErrorRecovery_IncompleteMemberVariable1.ts
+pass	emit	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserErrorRecovery_VariableList1.ts#parserErrorRecovery_VariableList1.ts
 pass	emit	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserVariableStatement1.ts#parserVariableStatement1.ts
 pass	emit	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserVariableStatement2.ts#parserVariableStatement2.ts
 pass	emit	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserVariableStatement3.ts#parserVariableStatement3.ts
@@ -15311,6 +15315,7 @@ pass	grammar	compiler/privacyFunctionCannotNameParameterTypeDeclFile.ts#privacyF
 pass	grammar	compiler/privacyFunctionCannotNameReturnTypeDeclFile.ts#privacyFunctionReturnTypeDeclFile_consumer.ts
 pass	grammar	compiler/privacyFunctionCannotNameReturnTypeDeclFile.ts#privacyFunctionReturnTypeDeclFile_exporter.ts
 pass	grammar	compiler/privacyGloImportParseErrors.ts#privacyGloImportParseErrors.ts
+pass	grammar	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.ts
 pass	grammar	compiler/privacyTopLevelAmbientExternalModuleImportWithExport.ts#privacyTopLevelAmbientExternalModuleImportWithExport_core.ts
 pass	grammar	compiler/privacyTopLevelAmbientExternalModuleImportWithoutExport.ts#privacyTopLevelAmbientExternalModuleImportWithoutExport_core.ts
 pass	grammar	compiler/propertyIdentityWithPrivacyMismatch.ts#propertyIdentityWithPrivacyMismatch_1.ts
@@ -15671,6 +15676,7 @@ pass	grammar	conformance/es6/yieldExpressions/generatorTypeCheck57.ts#generatorT
 pass	grammar	conformance/es6/yieldExpressions/generatorTypeCheck58.ts#generatorTypeCheck58.ts
 pass	grammar	conformance/es7/trailingCommasInBindingPatterns.ts#trailingCommasInBindingPatterns.ts
 pass	grammar	conformance/es7/trailingCommasInFunctionParametersAndArguments.ts#trailingCommasInFunctionParametersAndArguments.ts
+pass	grammar	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-nonStaticAbstract.ts#esDecorators-classDeclaration-accessors-nonStaticAbstract.ts
 pass	grammar	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file3.ts
 pass	grammar	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-parameterDecorators.ts#esDecorators-classDeclaration-parameterDecorators.ts
 pass	grammar	conformance/esDecorators/classDeclaration/fields/esDecorators-classDeclaration-fields-nonStaticAbstract.ts#esDecorators-classDeclaration-fields-nonStaticAbstract.ts
@@ -15760,6 +15766,7 @@ pass	grammar	conformance/externalModules/exportNonVisibleType.ts#foo3.ts
 pass	grammar	conformance/externalModules/importImportOnlyModule.ts#foo_1.ts
 pass	grammar	conformance/externalModules/importImportOnlyModule.ts#foo_2.ts
 pass	grammar	conformance/externalModules/importNonExternalModule.ts#foo_1.ts
+pass	grammar	conformance/externalModules/importNonStringLiteral.ts#vs/foo_0.ts
 pass	grammar	conformance/externalModules/importTsBeforeDTs.ts#foo_1.ts
 pass	grammar	conformance/externalModules/importsImplicitlyReadonly.ts#b.ts
 pass	grammar	conformance/externalModules/moduleResolutionWithoutExtension2.ts#src/buzz.mts
@@ -15987,6 +15994,7 @@ pass	grammar	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsCla
 pass	grammar	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause4.ts#parserErrorRecovery_ExtendsOrImplementsClause4.ts
 pass	grammar	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause5.ts#parserErrorRecovery_ExtendsOrImplementsClause5.ts
 pass	grammar	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause6.ts#parserErrorRecovery_ExtendsOrImplementsClause6.ts
+pass	grammar	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserErrorRecovery_VariableList1.ts#parserErrorRecovery_VariableList1.ts
 pass	grammar	conformance/parser/ecmascript5/ErrorRecovery/parserErrantSemicolonInClass1.ts#parserErrantSemicolonInClass1.ts
 pass	grammar	conformance/parser/ecmascript5/ErrorRecovery/parserModifierOnPropertySignature1.ts#parserModifierOnPropertySignature1.ts
 pass	grammar	conformance/parser/ecmascript5/ErrorRecovery/parserModifierOnStatementInBlock1.ts#parserModifierOnStatementInBlock1.ts
@@ -17381,7 +17389,6 @@ unsupported	emit	compiler/nodeNextImportModeImplicitIndexResolution2.ts#index.ct
 unsupported	emit	compiler/nodeNextPackageSelfNameExportsEqualsDeclarationDir.ts#main.cts
 unsupported	emit	compiler/objectCreationOfElementAccessExpression.ts#objectCreationOfElementAccessExpression.ts
 unsupported	emit	compiler/overloadModifiersMustAgree.ts#overloadModifiersMustAgree.ts
-unsupported	emit	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.ts
 unsupported	emit	compiler/regexInvalidUtf8WithUnicodeFlag.ts#regexInvalidUtf8WithUnicodeFlag.ts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#index.cts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#specifier.cts
@@ -17416,11 +17423,9 @@ unsupported	emit	conformance/decorators/decoratorMetadata-jsdoc.ts#decoratorMeta
 unsupported	emit	conformance/es6/modules/defaultExportWithOverloads01.ts#defaultExportWithOverloads01.ts
 unsupported	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates10.ts#unicodeExtendedEscapesInTemplates10.ts
 unsupported	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates11.ts#unicodeExtendedEscapesInTemplates11.ts
-unsupported	emit	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-nonStaticAbstract.ts#esDecorators-classDeclaration-accessors-nonStaticAbstract.ts
 unsupported	emit	conformance/esDecorators/esDecorators-privateFieldAccess.ts#esDecorators-privateFieldAccess.ts
 unsupported	emit	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
 unsupported	emit	conformance/expressions/objectLiterals/objectLiteralGettersAndSetters.ts#objectLiteralGettersAndSetters.ts
-unsupported	emit	conformance/externalModules/importNonStringLiteral.ts#vs/foo_0.ts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/typeOnly/importDefaultNamedType.ts#b.ts
@@ -17473,7 +17478,6 @@ unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserA
 unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression12.ts#fileTs.ts
 unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression8.ts#fileTs.ts
 unsupported	emit	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList6.ts#parserErrorRecovery_ParameterList6.ts
-unsupported	emit	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserErrorRecovery_VariableList1.ts#parserErrorRecovery_VariableList1.ts
 unsupported	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName29.ts#parserComputedPropertyName29.ts
 unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#a.ts
 unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
@@ -17486,13 +17490,10 @@ unsupported	grammar	compiler/impliedNodeFormatEmit1.ts#i.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit2.ts#i.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit3.ts#i.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit4.ts#i.cts
-unsupported	grammar	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.ts
 unsupported	grammar	conformance/classes/classStaticBlock/classStaticBlock22.ts#classStaticBlock22.ts
 unsupported	grammar	conformance/decorators/class/method/decoratorOnClassMethodOverload2.ts#decoratorOnClassMethodOverload2.ts
 unsupported	grammar	conformance/decorators/missingDecoratorType.ts#b.ts
-unsupported	grammar	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-nonStaticAbstract.ts#esDecorators-classDeclaration-accessors-nonStaticAbstract.ts
 unsupported	grammar	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
-unsupported	grammar	conformance/externalModules/importNonStringLiteral.ts#vs/foo_0.ts
 unsupported	grammar	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
 unsupported	grammar	conformance/externalModules/typeOnly/importEquals3.ts#c.ts
 unsupported	grammar	conformance/node/esmModuleExports1.ts#importer-cts.cts
@@ -17505,7 +17506,6 @@ unsupported	grammar	conformance/node/nodeModulesImportAttributesModeDeclarationE
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmit1.ts#index.ts
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmit2.ts#index.ts
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmitErrors1.ts#index.ts
-unsupported	grammar	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserErrorRecovery_VariableList1.ts#parserErrorRecovery_VariableList1.ts
 unsupported	grammar	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
 unsupported	grammar	conformance/types/mapped/mappedTypeProperties.ts#mappedTypeProperties.ts
 unsupported	grammar	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts

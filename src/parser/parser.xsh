@@ -5495,6 +5495,10 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
         s = postpone(s, comma.start, comma.end, "TS1009", "Trailing comma not allowed.")
         break
       }
+      if s.newline and s.kind == .Word and s.text in reserved_words and s.text != "in" {
+        s = postpone(s, comma.start, comma.end, "TS1009", "Trailing comma not allowed.")
+        break
+      }
     }
   }
   for declarator in declarators {
@@ -6909,7 +6913,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         if !decorators.is_empty() and building {
           s = postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.")
         } else if !decorators.is_empty() and method.bodiless {
-          s = if role == .Plain { postpone(s, decorated_at, decorated_end, "TS1249", "A decorator can only decorate a method implementation, not an overload.") } else { reject(at, false) }
+          s = if role == .Plain { postpone(s, decorated_at, decorated_end, "TS1249", "A decorator can only decorate a method implementation, not an overload.") } else { postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.") }
         }
         if ambient and s.diagnostics.is_empty() {
           if !method.bodiless { s = postpone(s, method.body_start, method.body_start + 1, "TS1183", "An implementation cannot be declared in ambient contexts.") }
@@ -7460,6 +7464,13 @@ pure namespace_member(state: scanner.Cursor, depth: Int, exported: Bool) -> Bloc
     return prefixed_block(prefix, namespace_member(after, depth, exported))
   }
   if let after = async_declaration_modifier(state) { return prefixed_block("async", namespace_member(after, depth, exported)) }
+  if state.text == "@" {
+    let decorated = decorator_list(state, depth + 1)
+    if decorated.cursor.kind == .Word and decorated.cursor.text == "import" and import_equals_ahead(decorated.cursor) {
+      let marked = postpone(decorated.cursor, state.start, decorated.cursor.previous_end, "TS1206", "Decorators are not valid here.")
+      return entity_import(marked, exported, in_namespace: true)
+    }
+  }
   let next = scanner.scan(state)
   if state.kind == .Word and state.text == "global" and !next.newline and next.text == "{" { return ambient_statement(state, depth + 1) }
   if state.kind == .Word and state.text == "export" and exported {
@@ -8093,7 +8104,11 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
     let target = scanner.scan(scanner.scan(binding))
     if target.text == "require" and scanner.scan(target).text == "(" {
       let module = expect(expect(target, "require"), "(")
-      return ModuleParsed(cursor: reject(module, false), statements: []) when module.kind != .Quoted
+      if module.kind != .Quoted {
+        let named = declaration_end(expect(scanner.scan(module), ")"))
+        let item = model.Statement(kind: .TypeOnly(if exporting { model.NamedExport } else { model.NamedImport }), span: model.Span(start:, end: named.previous_end), name: binding.text, annotation: "", value: "", specifier: "")
+        return ModuleParsed(cursor: postpone(named, module.start, module.end, "TS1141", "String literal expected."), statements: [item])
+      }
       s = declaration_end(expect(scanner.scan(module), ")"))
       return ModuleParsed(cursor: reject(state, false), statements: []) when s.source.name.ends_with(".cts") and !model.declaration_file(s.source.name) and s.diagnostics.is_empty()
       if !erased and !model.declaration_file(s.source.name) {
@@ -8521,6 +8536,15 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           }
           statements += parsed.statements
           for item in parsed.statements { s = remember_values(s, item) }
+          continue
+        }
+        if target.kind == .Word and target.text in ["module", "namespace"] and !target.newline and declaration_ahead(target) {
+          s = postpone(expect(s, "declare"), keyword.start, keyword.end, "TS1029", "'export' modifier must precede 'declare' modifier.")
+          s = expect(s, "export")
+          let parsed = ambient_declaration(s, 0)
+          s = parsed.cursor
+          break unless s.diagnostics.is_empty()
+          statements += [model.Statement(kind: .ModuleStatement(true, .Erased([], .Named)), span: model.Span(start:, end: s.previous_end), name: "", annotation: "", value: "", specifier: "")]
           continue
         }
       }

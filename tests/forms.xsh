@@ -1508,11 +1508,15 @@ for row in [
   ModifierError(source: "export public import a = x.c;\nexport {};\n", code: "TS1044", start: 7),
   ModifierError(source: "function f() { declare export function g() { } }\nexport {};\n", code: "TS1184", start: 15),
   ModifierError(source: "declare module \"m\" { declare export import a = x.c; }\nexport {};\n", code: "TS1038", start: 21),
+  ModifierError(source: "declare export module \"m\" {\n}\nexport {};\n", code: "TS1029", start: 8),
+  ModifierError(source: "var x = \"filename\";\nimport foo = require(x);\n", code: "TS1141", start: 41),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
   assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
 }
+
+assert parse("export declare module \"m\" {\n}\nexport {};\n").checks.is_empty()
 
 ## A module element inside a block is erased while the checker reports TS1232 or TS1233.
 type BlockModule = {source: Str, code: Str, start: Int}
@@ -1776,6 +1780,16 @@ for row in [
   assert parsed.diagnostics.is_empty(), row.source
   let code = if parsed.checks.is_empty() { "" } else { parsed.checks[0].code }
   assert code == row.error and parsed.checks.len() <= 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## A decorator on an abstract accessor or an import alias reports TS1206 at the decorator and the member is erased.
+for row in [
+  ModifierForm(source: "declare let dec: any;\nabstract class C {\n  @dec(11) abstract get method1(): number;\n}\n", printed: "\"use strict\";\nclass C { }", error: "TS1206"),
+  ModifierForm(source: "var a,\nreturn;\n", printed: "\"use strict\";\nvar a;\nreturn;", error: "TS1009"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
