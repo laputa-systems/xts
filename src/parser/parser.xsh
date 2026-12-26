@@ -8157,7 +8157,7 @@ pure import_equals_ahead(state: scanner.Cursor) -> Bool {
 pure namespace_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text in ["namespace", "module"]
   let name = scanner.scan(state)
-  let named = (name.kind == .Word and !name.newline and (identifier(name.text) or !exact_word(name))) or (name.kind == .Quoted and !name.newline)
+  let named = (name.kind == .Word and !name.newline and (identifier(name.text) or !exact_word(name) or name.text not in ["in", "instanceof"])) or (name.kind == .Quoted and !name.newline) or (name.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] and !name.newline)
   named or (name.text == "{" and !name.newline) or (name.kind in [scanner.Integer, scanner.Numeric] and !name.newline)
 }
 
@@ -8341,6 +8341,9 @@ pure ambient_function(state: scanner.Cursor, depth: Int, named = true) -> Block 
 pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
   var s = scanner.scan(state)
   let name = s.text
+  if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
+    return Block(fail_token(s, "TS1443", "Module declaration names may only use ' or \" quoted strings."), [])
+  }
   if s.kind == .Quoted {
     let quoted = s
     s = scanner.scan(s)
@@ -8358,8 +8361,12 @@ pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
     return Block(body.cursor, [.AmbientModule(name.byte_slice(1, name.byte_len() - 2), body.statements)])
   }
   if state.text == "module" { s = postpone(s, s.start, s.end, "TS1540", "A 'namespace' declaration should not be declared using the 'module' keyword. Please use the 'namespace' keyword instead.") }
+  if s.kind == .Word and !identifier(s.text) { return Block(fail_token(s, "TS2819", f"Namespace name cannot be '{s.text}'."), []) }
   s = name_token(s)
-  while s.text == "." and s.diagnostics.is_empty() { s = name_token(expect(s, ".")) }
+  while s.text == "." and s.diagnostics.is_empty() {
+    let after = expect(s, ".")
+    s = if after.kind == .Word { scanner.scan(after) } else { name_token(after) }
+  }
   let body = ambient_members(s, depth, .Inner)
   Block(body.cursor, [.Erased(if body.values { [name] } else { [] }, .Space)])
 }
@@ -8540,7 +8547,7 @@ pure declaration_ahead(state: scanner.Cursor) -> Bool {
   return true when state.text in ["const", "let", "var"] and (next.kind == .Word or next.text in ["{", "["] or (state.text != "let" and next.text == ";"))
   return true when state.text in ["function", "class", "enum"] or async_function_follows(state) or abstract_class_follows(state) or abstract_declare_class_follows(state)
   return next.kind == .Word and !next.newline when state.text in ["interface", "type"]
-  return next.kind in [scanner.Word, scanner.Quoted] and !next.newline when state.text in ["namespace", "module"]
+  return next.kind in [scanner.Word, scanner.Quoted, scanner.TemplateHead, scanner.NoSubstitutionTemplate] and !next.newline when state.text in ["namespace", "module"]
   return next.text == "{" when state.text == "global"
   state.text == "import" and import_equals_ahead(state)
 }
@@ -8611,8 +8618,11 @@ pure namespace_export_tail(state: scanner.Cursor) -> NamespaceExportTail {
   NamespaceExportTail(cursor: s, name:)
 }
 
-pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
+pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
+  if state.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
+    return Block(fail_token(state, "TS1443", "Module declaration names may only use ' or \" quoted strings."), [])
+  }
   if state.kind == .Quoted {
     let quoted = state
     var s = scanner.scan(quoted)
@@ -8623,10 +8633,11 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
   }
   return Block(fail_token(state, "TS1437", "Namespace must be given a name."), []) when state.kind != .Word and state.text == "{"
   if state.kind in [scanner.Integer, scanner.Numeric] { return Block(fail_token(state, "TS2819", f"Namespace name cannot be '{state.text}'."), []) }
+  if !dotted and state.kind == .Word and !identifier(state.text) { return Block(fail_token(state, "TS2819", f"Namespace name cannot be '{state.text}'."), []) }
   let name = state.text
-  var s = note_binding(name_token(state), name)
+  var s = if dotted and state.kind == .Word and !identifier(state.text) { note_binding(scanner.scan(state), name) } else { note_binding(name_token(state), name) }
   if s.text == "." {
-    let inner = namespace_declaration(expect(s, "."), depth + 1)
+    let inner = namespace_declaration(expect(s, "."), depth + 1, true)
     if let .NamespaceDeclaration(nested, _, bound) = inner.statements.get(0) ?? model.EmptyStatement {
       let own = if model.instantiated(inner.statements[0]) { [nested] } else { [] }
       return Block(inner.cursor, [.NamespaceDeclaration(name, [model.NamespaceMember(exported: true, statement: inner.statements[0], dotted: true)], own + bound)])
