@@ -36,10 +36,8 @@ incorrect	grammar	conformance/decorators/class/accessor/decoratorOnClassAccessor
 incorrect	grammar	conformance/decorators/class/accessor/decoratorOnClassAccessor5.ts#decoratorOnClassAccessor5.ts
 incorrect	grammar	conformance/decorators/class/accessor/decoratorOnClassAccessor7.ts#decoratorOnClassAccessor7.ts
 incorrect	grammar	conformance/decorators/class/accessor/decoratorOnClassAccessor8.ts#decoratorOnClassAccessor8.ts
-incorrect	grammar	conformance/decorators/class/constructableDecoratorOnClass01.ts#constructableDecoratorOnClass01.ts
 incorrect	grammar	conformance/decorators/class/decoratorChecksFunctionBodies.ts#decoratorChecksFunctionBodies.ts
 incorrect	grammar	conformance/decorators/class/decoratorInstantiateModulesInFunctionBodies.ts#b.ts
-incorrect	grammar	conformance/decorators/class/decoratorOnClass8.ts#decoratorOnClass8.ts
 incorrect	grammar	conformance/decorators/class/method/decoratorOnClassMethod1.ts#decoratorOnClassMethod1.ts
 incorrect	grammar	conformance/decorators/class/method/decoratorOnClassMethod10.ts#decoratorOnClassMethod10.ts
 incorrect	grammar	conformance/decorators/class/method/decoratorOnClassMethod13.ts#decoratorOnClassMethod13.ts
@@ -58,7 +56,6 @@ incorrect	grammar	conformance/decorators/decoratorCallGeneric.ts#decoratorCallGe
 incorrect	grammar	conformance/es6/decorators/class/accessor/decoratorOnClassAccessor1.es6.ts#decoratorOnClassAccessor1.es6.ts
 incorrect	grammar	conformance/es6/decorators/class/method/decoratorOnClassMethod1.es6.ts#decoratorOnClassMethod1.es6.ts
 incorrect	grammar	conformance/es6/decorators/class/property/decoratorOnClassProperty1.es6.ts#decoratorOnClassProperty1.es6.ts
-incorrect	grammar	conformance/esDecorators/esDecorators-arguments.ts#esDecorators-arguments.ts
 incorrect	grammar	conformance/expressions/typeSatisfaction/typeSatisfaction_errorLocations1.ts#typeSatisfaction_errorLocations1.ts
 incorrect	syntax	compiler/ClassDeclaration26.ts#ClassDeclaration26.ts
 incorrect	syntax	compiler/classMemberWithMissingIdentifier.ts#classMemberWithMissingIdentifier.ts
@@ -15544,11 +15541,13 @@ pass	grammar	conformance/controlFlow/controlFlowDeleteOperator.ts#controlFlowDel
 pass	grammar	conformance/controlFlow/definiteAssignmentAssertions.ts#definiteAssignmentAssertions.ts
 pass	grammar	conformance/controlFlow/definiteAssignmentAssertionsWithObjectShortHand.ts#definiteAssignmentAssertionsWithObjectShortHand.ts
 pass	grammar	conformance/controlFlow/dependentDestructuredVariablesNoCrash1.ts#dependentDestructuredVariablesNoCrash1.ts
+pass	grammar	conformance/decorators/class/constructableDecoratorOnClass01.ts#constructableDecoratorOnClass01.ts
 pass	grammar	conformance/decorators/class/constructor/decoratorOnClassConstructor1.ts#decoratorOnClassConstructor1.ts
 pass	grammar	conformance/decorators/class/constructor/decoratorOnClassConstructor2.ts#2.ts
 pass	grammar	conformance/decorators/class/constructor/decoratorOnClassConstructor3.ts#2.ts
 pass	grammar	conformance/decorators/class/constructor/parameter/decoratorOnClassConstructorParameter1.ts#decoratorOnClassConstructorParameter1.ts
 pass	grammar	conformance/decorators/class/constructor/parameter/decoratorOnClassConstructorParameter5.ts#decoratorOnClassConstructorParameter5.ts
+pass	grammar	conformance/decorators/class/decoratorOnClass8.ts#decoratorOnClass8.ts
 pass	grammar	conformance/decorators/class/method/decoratorOnClassMethod19.ts#decoratorOnClassMethod19.ts
 pass	grammar	conformance/decorators/class/method/decoratorOnClassMethod6.ts#decoratorOnClassMethod6.ts
 pass	grammar	conformance/decorators/class/method/decoratorOnClassMethodOverload1.ts#decoratorOnClassMethodOverload1.ts
@@ -15697,6 +15696,7 @@ pass	grammar	conformance/esDecorators/classDeclaration/fields/esDecorators-class
 pass	grammar	conformance/esDecorators/classDeclaration/methods/esDecorators-classDeclaration-methods-nonStaticAbstract.ts#esDecorators-classDeclaration-methods-nonStaticAbstract.ts
 pass	grammar	conformance/esDecorators/classExpression/namedEvaluation/esDecorators-classExpression-namedEvaluation.9.ts#a.ts
 pass	grammar	conformance/esDecorators/classExpression/namedEvaluation/esDecorators-classExpression-namedEvaluation.9.ts#b.ts
+pass	grammar	conformance/esDecorators/esDecorators-arguments.ts#esDecorators-arguments.ts
 pass	grammar	conformance/esDecorators/esDecorators-decoratorExpression.1.ts#esDecorators-decoratorExpression.1.ts
 pass	grammar	conformance/expressions/binaryOperators/logicalAndOperator/logicalAndOperatorStrictMode.ts#logicalAndOperatorStrictMode.ts
 pass	grammar	conformance/expressions/binaryOperators/logicalAndOperator/logicalAndOperatorWithEveryType.ts#logicalAndOperatorWithEveryType.ts
