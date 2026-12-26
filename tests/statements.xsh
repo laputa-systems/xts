@@ -264,6 +264,10 @@ for row in [
   AwaitedCycle("type S = Promise<S>;\ndeclare const p: S;\nasync function f() { await p; }\n"),
   AwaitedCycle("type T1 = 1 | Promise<T1> | T1[];\nasync function f(param: T1) { const x = await param; }\n"),
   AwaitedCycle("type S = string | Promise<S>;\nconst p: Promise<S> = null as any;\nasync function f() { await (p); }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\") {} else { await p; } }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\") { async function g() { await p; } } }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (p) { await p; } }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (p + \"\") { await p; } }\n"),
   AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\ndeclare const xs: any;\nasync function f() { for (let p of xs) { } await p; }\n"),
   AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { try {} catch (p) {} await p; }\n"),
 ] {
@@ -286,6 +290,9 @@ for source in [
   "type S = string | Promise<S>;\ndeclare const p: S;\ndeclare const cond: boolean;\nasync function f() { if (cond) { var p: any = 1; } await p; }\n",
   "type S = string | Promise<S>;\ndeclare const p: S;\ndeclare const cond: boolean;\nasync function f() { if (cond) { var p = 1; } await p; }\n",
   "type S = string | Promise<S>;\ndeclare const p: S;\ndeclare const xs: any;\nasync function f() { for (var p of xs) { } await p; }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\ndeclare const cond: boolean;\nasync function f() { if (cond && typeof p === \"string\") { await p; } }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\") { const g = async () => { await p; }; } }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\") { async function g() {} await p; } }\n",
 ] {
   let parsed = checked_statements(source)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source

@@ -2851,6 +2851,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   entry.loop_labels = []
   entry.switch_depth = 0
   if form != .ArrowForm {
+    entry.narrowed = []
     entry.super_kind = super_kind
     entry.super_calls = 0
     entry.super_key_call = false
@@ -2938,6 +2939,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   if form != .ArrowForm { s.super_calls = state.super_calls }
   s.scopes = outer_scopes
   s.function_scope = state.function_scope
+  s.narrowed = state.narrowed
   ParsedFunctionValue(cursor: s, value: model.FunctionValue(form:, asynchronous:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:, generator:), bodiless: absent, body_start:, calls_super: calls, properties: [property.name for property in inputs.properties])
 }
 
@@ -5924,13 +5926,39 @@ pure branch(state: scanner.Cursor, depth: Int) -> Block {
   Block(single.cursor, single.statements, bare: single.statements.len() <= 1)
 }
 
-pure condition_names(value: model.ValueExpression) -> List[Str] {
+pure narrow_target(value: model.ValueExpression) -> List[Str] {
   if let .ReadName(name) = value { return [name] }
+  if let .ParenthesizedValue(inner) = value { return narrow_target(inner) }
+  if let .NonNull(inner) = value { return narrow_target(inner) }
+  if let .TypeOfValue(inner) = value { return narrow_target(inner) }
+  if let .PropertyAccess(inner, _) = value { return narrow_target(inner) }
+  []
+}
+
+pure narrow_literal(value: model.ValueExpression) -> Bool {
+  if let .ParenthesizedValue(inner) = value { return narrow_literal(inner) }
+  if let .Unary(.Minus, .Scalar(.NumberLiteral(_))) = value { return true }
+  if let .Unary(.Plus, .Scalar(.NumberLiteral(_))) = value { return true }
+  return true when value is .Scalar(_)
+  if let .TemplateValue(_, spans) = value { return spans.is_empty() }
+  false
+}
+
+pure narrowing_operator(operator: model.BinaryOperator) -> Bool {
+  operator in [model.StrictEqual, model.StrictNotEqual, model.LooseEqual, model.NotEqual]
+}
+
+pure condition_names(value: model.ValueExpression) -> List[Str] {
   if let .ParenthesizedValue(inner) = value { return condition_names(inner) }
   if let .Negate(inner) = value { return condition_names(inner) }
-  if let .TypeOfValue(inner) = value { return condition_names(inner) }
-  if let .NonNull(inner) = value { return condition_names(inner) }
-  if let .Binary(left, _, right) = value { return condition_names(left) + condition_names(right) }
+  if let .Binary(left, operator, right) = value {
+    return narrow_target(left) when operator == .InstanceOf
+    return condition_names(left) + condition_names(right) when operator == .LogicalAnd
+    if narrowing_operator(operator) {
+      return narrow_target(left) when narrow_literal(right)
+      return narrow_target(right) when narrow_literal(left)
+    }
+  }
   if let .Assignment(_, _, right) = value { return condition_names(right) }
   []
 }
@@ -5952,7 +5980,9 @@ pure if_statement(state: scanner.Cursor, depth: Int) -> Block {
     done.narrowed = state.narrowed
     return Block(done, [.Conditional(condition.value, suite(consequent))])
   }
-  let alternative = branch(expect(consequent.cursor, "else"), depth)
+  var else_entry = expect(consequent.cursor, "else")
+  else_entry.narrowed = state.narrowed
+  let alternative = branch(else_entry, depth)
   var done = alternative.cursor
   done.narrowed = state.narrowed
   Block(done, [.IfElse(condition.value, suite(consequent), suite(alternative))])
