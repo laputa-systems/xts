@@ -5368,7 +5368,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .FunctionExpression(arrow.value)
     s = arrow.cursor
     arrow_done = true
-  } else if s.kind == .Word and minimum == 0 and identifier(s.text) and trivia_follows(s) and spelled(scanner.scan(s), "=>") {
+  } else if s.kind == .Word and minimum == 0 and identifier(s.text) and !yield_follows(s) and trivia_follows(s) and spelled(scanner.scan(s), "=>") {
     let single = parameter_arrow(s, depth, false, annotated)
     value = .FunctionExpression(single.value)
     s = single.cursor

@@ -1849,6 +1849,13 @@ let let_member_name = parse("class C { public let x = 1; }\nexport {};\n")
 assert let_member_name.diagnostics[0].code == "TS1440" and let_member_name.diagnostics[0].span == model.Span(start: 17, end: 20)
 let static_member_named_var = parse("class C { static var foo = 1; }\nexport {};\n")
 assert static_member_named_var.diagnostics[0].code == "TS1440" and static_member_named_var.diagnostics[0].span == model.Span(start: 17, end: 20)
+let yield_arrow_default = parse("function * foo(a = yield => yield) { }\nexport {};\n")
+assert yield_arrow_default.statements.is_empty() and yield_arrow_default.diagnostics.len() == 1
+assert yield_arrow_default.diagnostics[0].code == "TS1005" and yield_arrow_default.diagnostics[0].span.start == 25
+let yield_arrow_statement = parse("function* f() { yield => 1 }\nexport {};\n")
+assert yield_arrow_statement.statements.is_empty() and yield_arrow_statement.diagnostics.len() == 1
+assert yield_arrow_statement.diagnostics[0].code == "TS1005" and yield_arrow_statement.diagnostics[0].message == "';' expected."
+assert yield_arrow_statement.diagnostics[0].span.start == 22
 let yield_unary_operand = parse("function* f() {\n    <number> yield 0;\n}\n")
 assert yield_unary_operand.statements.is_empty() and yield_unary_operand.diagnostics.len() == 1
 assert yield_unary_operand.diagnostics[0].code == "TS1109" and yield_unary_operand.diagnostics[0].message == "Expression expected."
