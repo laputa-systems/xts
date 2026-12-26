@@ -2557,6 +2557,15 @@ for row in [
   Collision(source: "const x = 2;\nconst y = x;\nimport { x } from \"./m\";\n", code: "const x = 2;\nconst y = x;\nexport {};"),
   Collision(source: "import { x } from \"./m\";\nexport enum x { A }\n", code: "export var x;\n(function (x) { x[x[\"A\"] = 0] = \"A\"; })(x || (x = {}));"),
   Collision(source: "import { x } from \"./m\";\nimport { x as y } from \"./n\";\nvoid y;\n", code: "import { x as y } from \"./n.js\";\nvoid y;"),
+  Collision(source: "import x from \"./m\";\nexport namespace x { export const y = x; }\n", code: "import x from \"./m.js\";\nexport var x;\n(function (x) { x.y = x; })(x || (x = {}));"),
+  Collision(source: "import x from \"./m\";\nexport namespace x { export const y = 1; export const z = x.y; }\n", code: "import x from \"./m.js\";\nexport var x;\n(function (x) { x.y = 1; x.z = x.y; })(x || (x = {}));"),
+  Collision(source: "import x from \"./m\";\nexport namespace x { export class C { m() { return x; } } }\n", code: "import x from \"./m.js\";\nexport var x;\n(function (x) { class C { m() { return x; } } x.C = C; })(x || (x = {}));"),
+  Collision(source: "import x from \"./m\";\nexport namespace x { export const y = 1; }\n", code: "export var x;\n(function (x) { x.y = 1; })(x || (x = {}));"),
+  Collision(source: "import x from \"./m\";\nexport namespace N { export const x = 1; export const z = x; }\n", code: "export var N;\n(function (N) { N.x = 1; N.z = N.x; })(N || (N = {}));"),
+  Collision(source: "import x from \"./m\";\nexport function x(y = x) { }\n", code: "import x from \"./m.js\";\nexport function x(y = x) { }"),
+  Collision(source: "import x from \"./m\";\nexport function f(y = x) { }\n", code: "import x from \"./m.js\";\nexport function f(y = x) { }"),
+  Collision(source: "import x from \"./m\";\nexport function x() { return x; }\n", code: "import x from \"./m.js\";\nexport function x() { return x; }"),
+  Collision(source: "import x from \"./m\";\nexport function x(y = 1) { }\n", code: "export function x(y = 1) { }"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source))
   assert parsed.diagnostics.is_empty(), row.source
@@ -2591,6 +2600,12 @@ for row in [
   Form(source: "namespace Z { export namespace M { export function bar() { return \"\"; } } export interface I { } }\nnamespace A.M { import M = Z.M; import M = Z.I; export function bar() { } M.bar(); }\n", code: "\"use strict\";\nvar Z;\n(function (Z) { let M; (function (M) { function bar() { return \"\"; } M.bar = bar; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M; (function (M_1) { var M = Z.M; function bar() { } M_1.bar = bar; M.bar(); })(M = A.M || (A.M = {})); })(A || (A = {}));"),
   Form(source: "namespace Z { export namespace M { export function bar() { return \"\"; } } export interface I { } }\nnamespace A.M { import M = Z.I; import M = Z.M; export function bar() { } M.bar(); }\n", code: "\"use strict\";\nvar Z;\n(function (Z) { let M; (function (M) { function bar() { return \"\"; } M.bar = bar; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M; (function (M_1) { function bar() { } M_1.bar = bar; M.bar(); })(M = A.M || (A.M = {})); })(A || (A = {}));"),
   Form(source: "namespace A { export interface X { s: string } export var X: X; }\nnamespace B { interface A { n: number } import Y = A; import Z = A.X; var v: Z = Z; }\n", code: "\"use strict\";\nvar A;\n(function (A) { })(A || (A = {}));\nvar B;\n(function (B) { var Z = A.X; var v = Z; })(B || (B = {}));"),
+  Form(source: "namespace Z { export namespace M { export const a = 1; } }\nnamespace A { var M = 1; import M = Z.M; export const y = M; }\nexport {};\n", code: "var Z;\n(function (Z) { let M; (function (M) { M.a = 1; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M = 1; A.y = M; })(A || (A = {}));\nexport {};"),
+  Form(source: "namespace Z { export namespace M { export const a = 1; } }\nnamespace A { import M = Z.M; var M = 1; export const y = M; }\nexport {};\n", code: "var Z;\n(function (Z) { let M; (function (M) { M.a = 1; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M = 1; A.y = M; })(A || (A = {}));\nexport {};"),
+  Form(source: "namespace Z { export namespace M { export const a = 1; } }\nnamespace A { namespace M { export const q = 1; } import M = Z.M; export const y = M; }\nexport {};\n", code: "var Z;\n(function (Z) { let M; (function (M) { M.a = 1; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { let M; (function (M) { M.q = 1; })(M || (M = {})); A.y = M; })(A || (A = {}));\nexport {};"),
+  Form(source: "namespace Z { export namespace M { export const a = 1; } }\nnamespace A { import M = Z.M; namespace M { export const q = 1; } export const y = M; }\nexport {};\n", code: "var Z;\n(function (Z) { let M; (function (M) { M.a = 1; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { let M; (function (M) { M.q = 1; })(M || (M = {})); A.y = M; })(A || (A = {}));\nexport {};"),
+  Form(source: "namespace Z { export namespace M { export const a = 1; } }\nnamespace A { export namespace M { export const q = 1; } import M = Z.M; export const y = M; }\nexport {};\n", code: "var Z;\n(function (Z) { let M; (function (M) { M.a = 1; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { let M; (function (M) { M.q = 1; })(M = A.M || (A.M = {})); var M = Z.M; A.y = M; })(A || (A = {}));\nexport {};"),
+  Form(source: "namespace Z { export namespace M { export const a = 1; } }\nnamespace A { import M = Z.M; export const y = M; }\nexport {};\n", code: "var Z;\n(function (Z) { let M; (function (M) { M.a = 1; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M = Z.M; A.y = M; })(A || (A = {}));\nexport {};"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
@@ -2623,6 +2638,9 @@ for row in [
   Form(source: "class A {\n    a = 1\n    \\u{69}n\n    b = 2\n}\nexport {};\n", code: "class A { a = 1; \\u{69}n; b = 2; }\nexport {};"),
   Form(source: "class C {\n    \\u0069n() { }\n}\nexport {};\n", code: "class C { \\u0069n() { } }\nexport {};"),
   Form(source: "class E {\n    \\u0069n = 2\n    b = 3\n}\nexport {};\n", code: "class E { \\u0069n = 2; b = 3; }\nexport {};"),
+  Form(source: "x = { \\u0069f: 1 };\nclass C { \\u0061 = 1; }\nexport {};\n", code: "x = { \\u0069f: 1 };\nclass C { \\u0061 = 1; }\nexport {};"),
+  Form(source: "x = { \\u0061: 1, \\u0062() { }, get \\u0063() { return 1; } };\nexport {};\n", code: "x = { \\u0061: 1, \\u0062() { }, get \\u0063() { return 1; } };\nexport {};"),
+  Form(source: "y = 1;\nx = { \\u0061 };\nexport {};\n", code: "y = 1;\nx = { \\u0061 };\nexport {};"),
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
@@ -2634,6 +2652,13 @@ for row in [
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+for text in [
+  "x.\\u0069f;\nexport {};\n",
+  "y = \\u0069f;\nexport {};\n",
+  "const { \\u0069f: v } = o;\nexport {};\n",
+] {
+  assert printer.emit(parse(text), false) is Err(_), text
 }
 
 ## `import type from './a'` imports a default binding named `type`; `type` is a modifier only when what follows can be an import clause.

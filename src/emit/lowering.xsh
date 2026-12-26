@@ -847,6 +847,14 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
   }
   var seen = []
   var seen_aliases: Set[Str] = set.empty()
+  var local_bindings: Set[Str] = set.empty()
+  for member in members {
+    continue when member.exported
+    let item = base_statement(member.statement)
+    continue when item is .EntityImport(_, _)
+    for own in object_names(item) { local_bindings = local_bindings.add(own) }
+    for own in local_names(item) { local_bindings = local_bindings.add(own) }
+  }
   var temporaries = []
   var body: List[model.FunctionStatement] = []
   for position in range(members.len()) {
@@ -917,7 +925,7 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
       continue when own in inner.inlined
       let live = own in needed
       continue when !exported and !live
-      continue when own in seen_aliases
+      continue when own in seen_aliases or own in local_bindings
       seen_aliases = seen_aliases.add(own)
       if let real = entity_value(path, scopes) { continue unless real }
       var target = value(.ReadName(path[0]), inner)

@@ -112,7 +112,7 @@ export type Cursor = {
   super_kind: Int,
   super_calls: Int,
   template_breaks: List[Int],
-  escaped_keywords: Bool,
+  escaped_keywords: Int,
   module_await: Bool,
   defaults: List[DefaultExport] = [],
   script: Bool = false,
@@ -529,9 +529,14 @@ pure scan_word(state: Cursor) -> Cursor {
   if s.end > s.start {
     s.kind = .Word
     s.text += text.byte_slice(part, s.end - part)
-    if part != s.start and s.text in keywords { s.escaped_keywords = true }
+    if part != s.start and s.text in keywords { s.escaped_keywords += 1 }
   }
   s
+}
+
+## Whether a scanned word carries an identifier escape and decodes to a keyword.
+export pure escaped_keyword_word(state: Cursor) -> Bool {
+  state.kind == .Word and state.end - state.start != state.text.byte_len() and state.text in keywords
 }
 
 pure digit(b: Int, base: Int) -> Bool {
@@ -792,7 +797,7 @@ export pure drain(state: Cursor) -> Cursor {
 
 ## Return the first significant token or EOF.
 export pure first(source: model.Source) -> Cursor {
-  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, async_context: 0, yield_context: 0, static_block: false, class_depth: 0, private_uses: [], module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], escaped_keywords: false, module_await: false, bound: []))
+  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], function_depth: 0, async_context: 0, yield_context: 0, static_block: false, class_depth: 0, private_uses: [], module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], escaped_keywords: 0, module_await: false, bound: []))
 }
 
 ## In expression context a single type closer may begin a shift or comparison.

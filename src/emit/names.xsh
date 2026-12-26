@@ -328,3 +328,12 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
   }
   [name for name in referenced if name not in declared]
 }
+
+## Names that keep a module import alive when a top-level statement declares the same name: a function's own name reads from its defaults or body count, and a namespace's own name counts when its members read it.
+export pure collision_references(statement: model.FunctionStatement) -> List[Str] {
+  if let .Exported(inner) = statement { return collision_references(inner) }
+  if let .Prefixed(_, inner) = statement { return collision_references(inner) }
+  if let .LocalFunction(function) = statement { return function_names(function) }
+  if let .NamespaceDeclaration(_, members, _) = statement { return block_names([member.statement for member in members]) }
+  block_names([statement])
+}
