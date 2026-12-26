@@ -327,13 +327,12 @@ pure hex_escape(state: Cursor, escape: Str) -> ParsedEscape {
   ParsedEscape(s, point)
 }
 
-pure scan_string(state: Cursor, quote: Str) -> Cursor {
+pure scan_string(state: Cursor, quote_byte: Int) -> Cursor {
   var s = state
   let text = s.source.text
   let limit = text.byte_len()
   s.kind = .Quoted
-  var at = s.end + 1
-  let quote_byte = if quote == "'" { 39 } else { 34 }
+  var at = s.start + 1
   var closed = false
   var stop = false
   while at < limit and ! stop {
@@ -858,12 +857,9 @@ export pure scan(state: Cursor) -> Cursor {
         }
       }
     } else if b == 39 or b == 34 {
-      s.end = start
-      s.text = ""
-      s = scan_string(s, text.byte_slice(start, 1))
+      s = scan_string(s, b)
       tail = false
     } else if b == 96 {
-      s.text = ""
       s = scan_template(s)
       tail = false
     } else if (b >= 48 and b <= 57) or (b == 46 and digit(text.byte_at(start + 1) ?? -1, 10)) {
@@ -1017,23 +1013,24 @@ export pure peek(state: Cursor) -> Peek {
 ## The offset of the token after the current one, or the end of the text.
 export pure next_offset(state: Cursor) -> Int {
   let text = state.source.text
+  let limit = text.byte_len()
   var at = state.end
-  while at < text.byte_len() {
+  while at < limit and space_byte(text.byte_at(at) ?? -1) { at += 1 }
+  if at < limit {
     let byte = text.byte_at(at) ?? -1
     if byte == 47 or byte >= 128 {
       var gap = state
       gap.end = at
       return trivia(gap).end
     }
-    break unless byte == 32 or (byte >= 9 and byte <= 13)
-    at += 1
   }
   at
 }
 
 ## The first byte of the token after the current one, or -1 at the end of the text.
 export pure next_byte(state: Cursor) -> Int {
-  state.source.text.byte_at(next_offset(state)) ?? -1
+  let at = next_offset(state)
+  state.source.text.byte_at(at) ?? -1
 }
 
 ## Whether a plain = follows, not ==, === or =>.
