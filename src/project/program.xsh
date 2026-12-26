@@ -178,7 +178,7 @@ pure check_specifier(importer: Str, specifier: Str) -> Str {
   "./" + rest
 }
 
-pure begin(files: Map[Str], prior: List[model.Parsed] = [], base: Int = 0) -> Graph {
+pure begin(files: Map[Str], prior: List[model.Parsed] = [], base = 0) -> Graph {
   Graph(sources: [parse(files, base, "main.ts", prior:)], indices: {"main.ts": 0}, edges: {}, cursor: 0, integers: false, base:)
 }
 
@@ -236,7 +236,7 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
   Ok(graph)
 }
 
-pure load(files: Map[Str], operation: Operation, prior: List[model.Parsed], base: Int = 0) -> Result[Graph, ResultSet] {
+pure load(files: Map[Str], operation: Operation, prior: List[model.Parsed], base = 0) -> Result[Graph, ResultSet] {
   let start = model.Span(start: 0, end: 0)
   if "main.ts" not in files { return Err(problem(model.FileId(base), start, "TS6053", "File 'main.ts' not found.")) }
   var graph = begin(files, prior:, base:)
