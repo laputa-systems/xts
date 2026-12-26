@@ -1916,7 +1916,7 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
           if !first { s = postpone(s, s.start, s.end, "TS2680", "A 'this' parameter must be the first parameter.") }
         }
         s = expect(s, "this")
-      } else if s.kind == .Word and s.text in reserved_words and s.text not in ["this", "export"] {
+      } else if s.kind == .Word and s.text in reserved_words and s.text not in ["this"] {
         s = if kind == .RequiredParameter and s.text in parameter_keywords { fail_token(s, "TS1390", f"'{s.text}' is not allowed as a parameter name.") } else { fail_token(s, "TS1359", f"Identifier expected. '{s.text}' is a reserved word that cannot be used here.") }
       } else {
         s = name_token(s)
@@ -2473,7 +2473,7 @@ pure rest_comma(comma: scanner.Cursor, target_start: Int) -> scanner.Cursor {
 
 pure binding_name(state: scanner.Cursor) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
-  return fail_token(state, "TS1359", f"Identifier expected. '{state.text}' is a reserved word that cannot be used here.") when state.kind == .Word and state.text in reserved_words and state.text not in ["this", "export", "in", "return"]
+  return fail_token(state, "TS1359", f"Identifier expected. '{state.text}' is a reserved word that cannot be used here.") when state.kind == .Word and state.text in reserved_words and state.text not in ["this", "in", "return"]
   return fail_token(state, "TS1003", "Identifier expected.") when state.kind != .Word
   bind_name(name_token(state), state)
 }
@@ -2636,6 +2636,10 @@ pure property_modifier_ahead(s: scanner.Cursor) -> Bool {
 pure misplaced_parameter_modifier(s: scanner.Cursor) -> Bool {
   return false unless s.kind == .Word and s.text in ["static", "export", "declare"]
   let after = scanner.scan(s)
+  if s.text == "export" {
+    return false when after.text in ["{", "*", "as"]
+    return after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] or after.text in ["[", "@"] or ellipsis_ahead(after)
+  }
   after.kind == .Word or after.text in ["{", "[", "."]
 }
 
@@ -2741,8 +2745,8 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       } else {
         modifier_led = kind != .RestParameter and s.kind == .Word and s.text in misplaced_modifiers
         if s.kind == .Punctuation and s.text in [",", ":", ";", "=", "}", "("] and (!arrow or s.text in [",", ":", "=", "("]) {
-          s = fail_token(s, "TS1138", "Parameter declaration expected.")
-        } else if !modifier_led and s.kind == .Word and s.text in reserved_words and s.text not in ["this", "export"] {
+          s = if kind == .RestParameter { fail_token(s, "TS1003", "Identifier expected.") } else { fail_token(s, "TS1138", "Parameter declaration expected.") }
+        } else if !modifier_led and s.kind == .Word and s.text in reserved_words and s.text not in ["this"] {
           if arrow {
             s = reject(s, false)
           } else {
