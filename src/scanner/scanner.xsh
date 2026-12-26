@@ -666,6 +666,18 @@ pure scan_number(state: Cursor) -> Cursor {
   s
 }
 
+pure space_byte(b: Int) -> Bool {
+  b == 32 or (b >= 9 and b <= 13)
+}
+
+pure word_byte(b: Int) -> Bool {
+  (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 36 or b == 95 or (b >= 48 and b <= 57)
+}
+
+pure word_start_byte(b: Int) -> Bool {
+  (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 36 or b == 95
+}
+
 ## Scan one token, accumulating diagnostics until drained by the consumer.
 export pure scan(state: Cursor) -> Cursor {
   var s = state
@@ -679,14 +691,11 @@ export pure scan(state: Cursor) -> Cursor {
       start += scalar(text, start).byte_len()
     }
   }
-  while true {
-    while start < text.byte_len() {
+  let limit = text.byte_len()
+  var more = true
+  while more {
+    while start < limit and space_byte(text.byte_at(start) ?? -1) {
       let space = text.byte_at(start) ?? -1
-      if space == 32 {
-        start += 1
-        continue
-      }
-      break when space < 9 or space > 13
       if space == 10 or space == 13 { newline = true }
       start += 1
     }
@@ -701,21 +710,19 @@ export pure scan(state: Cursor) -> Cursor {
     s.start = start
     let b = text.byte_at(start) ?? -1
     var end = start + 1
-    if (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 36 or b == 95 {
-      while end < text.byte_len() {
-        let c = text.byte_at(end) ?? -1
-        if (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or c == 36 or c == 95 or (c >= 48 and c <= 57) {
-          end += 1
-          continue
-        }
-        if c >= 128 or c == 92 {
-          s.end = end
-          s.text = ""
-          return scan_word(s)
-        }
-        break
+    var tail = true
+    var again = false
+    if word_start_byte(b) {
+      while end < limit and word_byte(text.byte_at(end) ?? -1) { end += 1 }
+      let stop = text.byte_at(end) ?? -1
+      if stop >= 128 or stop == 92 {
+        s.end = end
+        s.text = ""
+        s = scan_word(s)
+        tail = false
+      } else {
+        s.kind = .Word
       }
-      s.kind = .Word
     } else if b < 0 {
       s.kind = .End
       end = start
@@ -723,54 +730,70 @@ export pure scan(state: Cursor) -> Cursor {
       s.kind = .Punctuation
       s.end = start + 2
       s.text = "#!"
-      return problem(s, "TS18026", "'#!' can only be used at the start of a file.")
+      s = problem(s, "TS18026", "'#!' can only be used at the start of a file.")
+      tail = false
     } else if b == 0 {
       s.kind = .Punctuation
       s.end = start + 1
       s.text = text.byte_slice(start, 1)
-      return problem(s, "TS1127", "Invalid character.")
+      s = problem(s, "TS1127", "Invalid character.")
+      tail = false
     } else if b == 35 and !identifier_part(scalar(text, start + 1), true) and text.byte_at(start + 1) != 92 {
       s.kind = .Punctuation
       s.end = start + 1
       s.text = "#"
-      return problem(s, "TS1127", "Invalid character.")
+      s = problem(s, "TS1127", "Invalid character.")
+      tail = false
     } else if b >= 128 or b == 92 {
       s.end = start
       s.text = ""
       s = scan_word(s)
-      return s when s.end > start
-      let ch = scalar(text, start)
-      if ch == "\u{fffd}" {
-        s.end = 0
-        s = problem_at(s, 0, "TS1490", "File appears to be binary.")
-        s.start = text.byte_len()
-        s.end = text.byte_len()
-        s.kind = .End
-        return s
+      if s.end > start {
+        tail = false
+      } else {
+        let ch = scalar(text, start)
+        if ch == "\u{fffd}" {
+          s.end = 0
+          s = problem_at(s, 0, "TS1490", "File appears to be binary.")
+          s.start = text.byte_len()
+          s.end = text.byte_len()
+          s.kind = .End
+          tail = false
+        } else {
+          let size = ch.byte_len()
+          s.end = start + size
+          s = problem(s, "TS1127", "Invalid character.")
+          start += size
+          tail = false
+          again = true
+        }
       }
-      let size = ch.byte_len()
-      s.end = start + size
-      s = problem(s, "TS1127", "Invalid character.")
-      start += size
-      continue
     } else if b == 39 or b == 34 {
       s.end = start
-      return scan_string(s, text.byte_slice(start, 1))
+      s.text = ""
+      s = scan_string(s, text.byte_slice(start, 1))
+      tail = false
     } else if b == 96 {
-      return scan_template(s)
+      s.text = ""
+      s = scan_template(s)
+      tail = false
     } else if (b >= 48 and b <= 57) or (b == 46 and digit(text.byte_at(start + 1) ?? -1, 10)) {
       s.end = start
       s.text = ""
       s = scan_number(s)
-      end = s.end
+      s.text = text.byte_slice(start, s.end - start)
+      tail = false
     } else {
       s.kind = .Punctuation
       if (b == 43 or b == 45) and text.byte_at(end) == 61 { end += 1 }
     }
-    s.end = end
-    s.text = text.byte_slice(start, end - start)
-    return s
+    if tail {
+      s.end = end
+      s.text = text.byte_slice(start, end - start)
+    }
+    more = again
   }
+  s
 }
 
 ## The offset of the token after the current one, or the end of the text.
