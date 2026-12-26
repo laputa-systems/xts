@@ -1443,6 +1443,20 @@ for row in [
   Refusal(source: "g .2n;\n", code: "TS1434", start: 0),
   Refusal(source: "G@\u{0004}\u{fffd}\u{0004}\n", code: "TS1490", start: 0),
   Refusal(source: "const a = b / c;\n\u{fffd}\n", code: "TS1490", start: 0),
+  Refusal(source: "declare namespace M {\n    export extension class C {}\n}\n", code: "TS1128", start: 26),
+  Refusal(source: "namespace M {\n    export extension class C {}\n}\n", code: "TS1128", start: 18),
+  Refusal(source: "declare module \"m\" {\n    export extension class C {}\n}\n", code: "TS1128", start: 25),
+  Refusal(source: "declare global {\n    export extension class C {}\n}\n", code: "TS1128", start: 21),
+  Refusal(source: "declare namespace M {\n    export foo;\n}\n", code: "TS1128", start: 26),
+  Refusal(source: "declare namespace M {\n    export 1;\n}\n", code: "TS1128", start: 26),
+  Refusal(source: "declare namespace M {\n    export (1);\n}\n", code: "TS1128", start: 26),
+  Refusal(source: "declare namespace M {\n    export \"s\";\n}\n", code: "TS1128", start: 26),
+  Refusal(source: "declare namespace M {\n    export extension;\n}\n", code: "TS1128", start: 26),
+  Refusal(source: "namespace M {\n    export override class C {}\n}\n", code: "TS1128", start: 18),
+  Refusal(source: "declare namespace M {\n    export with class C {}\n}\n", code: "TS1128", start: 26),
+  Refusal(source: "declare namespace M {\n    export\n}\n", code: "TS1128", start: 26),
+  Refusal(source: "namespace M {\n    export 1;\n}\n", code: "TS1128", start: 18),
+  Refusal(source: "namespace M {\n    export (1);\n}\n", code: "TS1128", start: 18),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

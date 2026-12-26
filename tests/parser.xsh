@@ -2752,3 +2752,47 @@ assert async_arrow_script_var_nocolon.diagnostics[0].code == "TS1005" and async_
 assert async_arrow_script_var_nocolon.diagnostics[0].span == model.Span(start: 37, end: 38)
 let call_assignment = parse("var value: any;\nfoo() = value;\n")
 assert call_assignment.diagnostics.len() == 1 and call_assignment.diagnostics[0].code == "TS2364" and call_assignment.diagnostics[0].span == model.Span(start: 16, end: 21)
+
+## An export in a namespace body whose next token cannot start a declaration reports TS1128 at the export keyword.
+let namespace_export_valid = parse("declare namespace M {\n    export class C {}\n    export abstract class D {}\n    export interface I {}\n    export type T = number;\n    export namespace N {}\n    export let x: number;\n    export const enum E { A }\n    export function f(): void;\n    export import q = Other.y;\n}\n")
+assert namespace_export_valid.diagnostics.is_empty() and namespace_export_valid.statements.len() == 1
+let namespace_export_valid_body = parse("namespace M {\n    export class C {}\n    export abstract class D {}\n    export interface I {}\n    export type T = number;\n    export namespace N {}\n    export let x: number;\n    export enum E { A }\n    export function f() {}\n    export import q = Other.y;\n}\n")
+assert namespace_export_valid_body.diagnostics.is_empty() and namespace_export_valid_body.statements.len() == 1
+type ExportKeywordError = {source: Str, code: Str, start: Int, end: Int}
+for row in [
+  ExportKeywordError(source: "declare namespace M {\n    export extension class C {}\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "namespace M {\n    export extension class C {}\n}\n", code: "TS1128", start: 18, end: 24),
+  ExportKeywordError(source: "declare module \"m\" {\n    export extension class C {}\n}\n", code: "TS1128", start: 25, end: 31),
+  ExportKeywordError(source: "declare global {\n    export extension class C {}\n}\n", code: "TS1128", start: 21, end: 27),
+  ExportKeywordError(source: "declare namespace M {\n    export foo;\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "declare namespace M {\n    export 1;\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "declare namespace M {\n    export (1);\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "declare namespace M {\n    export \"s\";\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "declare namespace M {\n    export extension;\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "namespace M {\n    export override class C {}\n}\n", code: "TS1128", start: 18, end: 24),
+  ExportKeywordError(source: "declare namespace M {\n    export with class C {}\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "declare namespace M {\n    export\n}\n", code: "TS1128", start: 26, end: 32),
+  ExportKeywordError(source: "namespace M {\n    export 1;\n}\n", code: "TS1128", start: 18, end: 24),
+  ExportKeywordError(source: "namespace M {\n    export (1);\n}\n", code: "TS1128", start: 18, end: 24),
+] {
+  let outcome = parse(row.source)
+  assert outcome.statements.is_empty() and outcome.diagnostics.len() == 1, row.source
+  assert outcome.diagnostics[0].code == row.code and outcome.diagnostics[0].message == "Declaration or statement expected.", row.source
+  assert outcome.diagnostics[0].span == model.Span(start: row.start, end: row.end), row.source
+}
+let namespace_export_as_namespace = parse("declare namespace M {\n    export as namespace X;\n}\n")
+assert namespace_export_as_namespace.diagnostics.len() == 1 and namespace_export_as_namespace.diagnostics[0].code == "TS1316"
+let namespace_export_static_class = parse("namespace M {\n    export static class C {}\n}\n")
+assert namespace_export_static_class.diagnostics.len() == 1 and namespace_export_static_class.diagnostics[0].code == "TS1044"
+let namespace_export_static_class_ambient = parse("declare namespace M {\n    export static class C {}\n}\n")
+assert namespace_export_static_class_ambient.diagnostics[0].category == .Unsupported
+let namespace_export_readonly_class = parse("declare namespace M {\n    export readonly class C {}\n}\n")
+assert namespace_export_readonly_class.diagnostics[0].category == .Unsupported
+let namespace_export_using = parse("declare namespace M {\n    export using x = y;\n}\n")
+assert namespace_export_using.diagnostics[0].category == .Unsupported
+let namespace_export_decorator = parse("declare namespace M {\n    export @dec class C {}\n}\n")
+assert namespace_export_decorator.diagnostics[0].category == .Unsupported and namespace_export_decorator.diagnostics[0].span == model.Span(start: 33, end: 34)
+let namespace_export_as_class = parse("declare namespace M {\n    export as class C {}\n}\n")
+assert namespace_export_as_class.diagnostics[0].category == .Unsupported
+let namespace_export_static_junk = parse("namespace M {\n    export static foo;\n}\n")
+assert namespace_export_static_junk.diagnostics.len() == 1 and namespace_export_static_junk.diagnostics[0].code == "TS1128" and namespace_export_static_junk.diagnostics[0].span == model.Span(start: 25, end: 31)

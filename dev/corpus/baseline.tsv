@@ -16905,6 +16905,7 @@ pass	syntax	compiler/expressionTypeNodeShouldError.ts#boolean.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#number.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#string.ts
 pass	syntax	compiler/expressionWithJSDocTypeArguments.ts#expressionWithJSDocTypeArguments.ts
+pass	syntax	compiler/extension.ts#extension.ts
 pass	syntax	compiler/externModule.ts#externModule.ts
 pass	syntax	compiler/fatarrowfunctionsErrors.ts#fatarrowfunctionsErrors.ts
 pass	syntax	compiler/fatarrowfunctionsOptionalArgs.ts#fatarrowfunctionsOptionalArgs.ts
@@ -17568,4 +17569,3 @@ reference-failure	emit	compiler/requireOfJsonFileWithoutResolveJsonModule.ts#fil
 rejected	emit	compiler/withStatementCommonJsEmit.ts#withStatementCommonJsEmit.cts
 unsupported	emit	compiler/binderBinaryExpressionStress.ts#binderBinaryExpressionStress.ts
 unsupported	grammar	conformance/decorators/missingDecoratorType.ts#b.ts
-unsupported	syntax	compiler/extension.ts#extension.ts
