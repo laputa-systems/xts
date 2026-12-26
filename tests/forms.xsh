@@ -1000,6 +1000,7 @@ for row in [
   Refusal(source: "var x: yield;", code: "TS1212", start: 7),
   Refusal(source: "var x = function* yield() {};", code: "TS1212", start: 18),
   Refusal(source: "class C { static { await; } }", code: "TS1109", start: 24),
+  Refusal(source: "class C { static { await: 1; } }\nexport {};\n", code: "TS1109", start: 24),
   Refusal(source: "() => yield 1;", code: "TS1163", start: 6),
   Refusal(source: "yield => 1;", code: "TS1212", start: 0),
   Refusal(source: "var public = 1;", code: "TS1212", start: 4),
@@ -2316,6 +2317,36 @@ for row in [
 ## A `*` type in an annotation reports TS8020 and erases like any other type.
 for row in [
   ModifierForm(source: "class X { a?: *; }\nexport {};\n", printed: "class X { a; }\nexport {};", error: "TS8020"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## A type reference does not take type arguments that begin on a new line; the next line starts an overload signature.
+for row in [
+  Form(source: "declare const dual: {\n  <A>(x: A): A\n  <B>(y: B): B\n};\nexport {};\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A const declaration list continues across a newline before its comma.
+for row in [
+  Form(source: "const a: number = 1\n    , b: number = 2\nexport {};\n", code: "const a = 1, b = 2;\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## An await binding declared directly in a class static block reports TS1359 while the declaration is kept.
+for row in [
+  ModifierForm(source: "class C { static { let await; } }\nexport {};\n", printed: "class C { static { let await; } }\nexport {};", error: "TS1359"),
+  ModifierForm(source: "class C { static { let { await } = {} as any; } }\nexport {};\n", printed: "class C { static { let { await } = {}; } }\nexport {};", error: "TS1359"),
+  ModifierForm(source: "class C { static { function await() { }; class await { }; } }\nexport {};\n", printed: "class C { static { function await() { } ; class await { } ; } }\nexport {};", error: "TS1359"),
+  ModifierForm(source: "class C { static { (function await() { }); (class await { }); } }\nexport {};\n", printed: "class C { static { (function await() { }); (class await { }); } }\nexport {};", error: "TS1359"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source

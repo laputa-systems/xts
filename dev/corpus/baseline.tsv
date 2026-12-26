@@ -91,7 +91,6 @@ incorrect	syntax	conformance/jsdoc/jsdocDisallowedInTypescript.ts#jsdocDisallowe
 incorrect	syntax	conformance/node/nodeModulesTripleSlashReferenceModeOverrideModeError.ts#index.ts
 incorrect	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnfinishedTypeNameBeforeKeyword1.ts#parserUnfinishedTypeNameBeforeKeyword1.ts
 incorrect	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnterminatedGeneric1.ts#parserUnterminatedGeneric1.ts
-incorrect	syntax	conformance/parser/ecmascript5/ObjectTypes/parserObjectType5.ts#parserObjectType5.ts
 incorrect	syntax	conformance/parser/ecmascript5/RegressionTests/parser512325.ts#parser512325.ts
 incorrect	syntax	conformance/parser/ecmascript5/TupleTypes/TupleType4.ts#TupleType4.ts
 incorrect	syntax	conformance/parser/ecmascript5/parserKeywordsAsIdentifierName2.ts#parserKeywordsAsIdentifierName2.ts
@@ -3289,6 +3288,7 @@ pass	emit	compiler/declarationEmitGenericTypeParamerSerialization2.ts#declaratio
 pass	emit	compiler/declarationEmitGenericTypeParamerSerialization3.ts#declarationEmitGenericTypeParamerSerialization3.ts
 pass	emit	compiler/declarationEmitGlobalThisPreserved.ts#declarationEmitGlobalThisPreserved.ts
 pass	emit	compiler/declarationEmitHasTypesRefOnNamespaceUse.ts#src/index.ts
+pass	emit	compiler/declarationEmitHigherOrderRetainedGenerics.ts#declarationEmitHigherOrderRetainedGenerics.ts
 pass	emit	compiler/declarationEmitImportInExportAssignmentModule.ts#declarationEmitImportInExportAssignmentModule.ts
 pass	emit	compiler/declarationEmitImportSpecifierWithTsExtensionRelativeImport.ts#helper.ts
 pass	emit	compiler/declarationEmitImportSpecifierWithTsExtensionRelativeImport.ts#mod.ts
@@ -5660,6 +5660,7 @@ pass	emit	compiler/instanceofTypeAliasToGenericClass.ts#instanceofTypeAliasToGen
 pass	emit	compiler/instanceofWithPrimitiveUnion.ts#instanceofWithPrimitiveUnion.ts
 pass	emit	compiler/instanceofWithStructurallyIdenticalTypes.ts#instanceofWithStructurallyIdenticalTypes.ts
 pass	emit	compiler/instantiateConstraintsToTypeArguments2.ts#instantiateConstraintsToTypeArguments2.ts
+pass	emit	compiler/instantiateContextualTypes.ts#instantiateContextualTypes.ts
 pass	emit	compiler/instantiateContextuallyTypedGenericThis.ts#instantiateContextuallyTypedGenericThis.ts
 pass	emit	compiler/instantiateCrossFileMerge.ts#first.ts
 pass	emit	compiler/instantiateCrossFileMerge.ts#second.ts
@@ -9426,6 +9427,7 @@ pass	emit	conformance/classes/classStaticBlock/classStaticBlock19.ts#classStatic
 pass	emit	conformance/classes/classStaticBlock/classStaticBlock2.ts#classStaticBlock2.ts
 pass	emit	conformance/classes/classStaticBlock/classStaticBlock20.ts#classStaticBlock20.ts
 pass	emit	conformance/classes/classStaticBlock/classStaticBlock21.ts#classStaticBlock21.ts
+pass	emit	conformance/classes/classStaticBlock/classStaticBlock22.ts#classStaticBlock22.ts
 pass	emit	conformance/classes/classStaticBlock/classStaticBlock23.ts#classStaticBlock23.ts
 pass	emit	conformance/classes/classStaticBlock/classStaticBlock24.ts#classStaticBlock24.ts
 pass	emit	conformance/classes/classStaticBlock/classStaticBlock25.ts#classStaticBlock25.ts
@@ -15514,6 +15516,7 @@ pass	grammar	conformance/classes/classExpressions/extendClassExpressionFromModul
 pass	grammar	conformance/classes/classExpressions/extendClassExpressionFromModule.ts#foo2.ts
 pass	grammar	conformance/classes/classStaticBlock/classStaticBlock19.ts#classStaticBlock19.ts
 pass	grammar	conformance/classes/classStaticBlock/classStaticBlock20.ts#classStaticBlock20.ts
+pass	grammar	conformance/classes/classStaticBlock/classStaticBlock22.ts#classStaticBlock22.ts
 pass	grammar	conformance/classes/classStaticBlock/classStaticBlock7.ts#classStaticBlock7.ts
 pass	grammar	conformance/classes/classStaticBlock/classStaticBlock8.ts#classStaticBlock8.ts
 pass	grammar	conformance/classes/constructorDeclarations/constructorParameters/readonlyInConstructorParameters.ts#readonlyInConstructorParameters.ts
@@ -16902,6 +16905,7 @@ pass	syntax	conformance/classes/classDeclarations/classHeritageSpecification/cla
 pass	syntax	conformance/classes/classDeclarations/classHeritageSpecification/classExtendsEveryObjectType2.ts#classExtendsEveryObjectType2.ts
 pass	syntax	conformance/classes/classDeclarations/classWithPredefinedTypesAsNames2.ts#classWithPredefinedTypesAsNames2.ts
 pass	syntax	conformance/classes/classStaticBlock/classStaticBlock26.ts#classStaticBlock26.ts
+pass	syntax	conformance/classes/classStaticBlock/classStaticBlock6.ts#classStaticBlock6.ts
 pass	syntax	conformance/classes/indexMemberDeclarations/privateIndexer2.ts#privateIndexer2.ts
 pass	syntax	conformance/classes/members/accessibility/privateInstanceMemberAccessibility.ts#privateInstanceMemberAccessibility.ts
 pass	syntax	conformance/classes/members/privateNames/privateNameHashCharName.ts#privateNameHashCharName.ts
@@ -17245,6 +17249,7 @@ pass	syntax	conformance/parser/ecmascript5/MemberFunctionDeclarations/parserMemb
 pass	syntax	conformance/parser/ecmascript5/MemberVariableDeclarations/parserMemberVariableDeclaration2.ts#parserMemberVariableDeclaration2.ts
 pass	syntax	conformance/parser/ecmascript5/MissingTokens/parserMissingToken1.ts#parserMissingToken1.ts
 pass	syntax	conformance/parser/ecmascript5/MissingTokens/parserMissingToken2.ts#parserMissingToken2.ts
+pass	syntax	conformance/parser/ecmascript5/ObjectTypes/parserObjectType5.ts#parserObjectType5.ts
 pass	syntax	conformance/parser/ecmascript5/RealWorld/parserharness.ts#parserharness.ts
 pass	syntax	conformance/parser/ecmascript5/RegressionTests/parser509630.ts#parser509630.ts
 pass	syntax	conformance/parser/ecmascript5/RegressionTests/parser509667.ts#parser509667.ts
@@ -17357,7 +17362,6 @@ unsupported	emit	compiler/conditionalExportsRequireTypesFallback.ts#index.cts
 unsupported	emit	compiler/conflictingDeclarationsImportFromNamespace1.ts#index.ts
 unsupported	emit	compiler/conflictingDeclarationsImportFromNamespace2.ts#index.ts
 unsupported	emit	compiler/ctsFileInEsnextHelpers.ts#notmodule.cts
-unsupported	emit	compiler/declarationEmitHigherOrderRetainedGenerics.ts#declarationEmitHigherOrderRetainedGenerics.ts
 unsupported	emit	compiler/deeplyNestedConditionalTypes.ts#deeplyNestedConditionalTypes.ts
 unsupported	emit	compiler/enumWithQuotedElementName1.ts#enumWithQuotedElementName1.ts
 unsupported	emit	compiler/erasableSyntaxOnly.ts#commonjs.cts
@@ -17378,7 +17382,6 @@ unsupported	emit	compiler/impliedNodeFormatEmit4.ts#i.cts
 unsupported	emit	compiler/importAssertionNonstring.ts#mod.mts
 unsupported	emit	compiler/importAttributeValueCheckOrder.ts#importAttributeValueCheckOrder.ts
 unsupported	emit	compiler/importHelpersVerbatimModuleSyntax.ts#main.cts
-unsupported	emit	compiler/instantiateContextualTypes.ts#instantiateContextualTypes.ts
 unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum2.ts
 unsupported	emit	compiler/isolatedModulesSketchyAliasLocalMerge.ts#bad.ts
 unsupported	emit	compiler/moduleNodeDefaultImports.ts#mod.cts
@@ -17404,7 +17407,6 @@ unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEx
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape2.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape3.ts
 unsupported	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractOverloads.ts#classAbstractOverloads.ts
-unsupported	emit	conformance/classes/classStaticBlock/classStaticBlock22.ts#classStaticBlock22.ts
 unsupported	emit	conformance/classes/constructorDeclarations/quotedConstructors.ts#quotedConstructors.ts
 unsupported	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperStatementPosition.ts#derivedClassSuperStatementPosition.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameAccessorsAccess.ts#privateNameAccessorsAccess.ts
@@ -17491,7 +17493,6 @@ unsupported	grammar	compiler/impliedNodeFormatEmit1.ts#i.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit2.ts#i.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit3.ts#i.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit4.ts#i.cts
-unsupported	grammar	conformance/classes/classStaticBlock/classStaticBlock22.ts#classStaticBlock22.ts
 unsupported	grammar	conformance/decorators/class/method/decoratorOnClassMethodOverload2.ts#decoratorOnClassMethodOverload2.ts
 unsupported	grammar	conformance/decorators/missingDecoratorType.ts#b.ts
 unsupported	grammar	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
@@ -17546,7 +17547,6 @@ unsupported	syntax	conformance/ambient/ambientModuleDeclarationWithReservedIdent
 unsupported	syntax	conformance/async/es2017/asyncArrowFunction/asyncArrowFunction9_es2017.ts#asyncArrowFunction9_es2017.ts
 unsupported	syntax	conformance/async/es5/asyncArrowFunction/asyncArrowFunction9_es5.ts#asyncArrowFunction9_es5.ts
 unsupported	syntax	conformance/async/es6/asyncArrowFunction/asyncArrowFunction9_es6.ts#asyncArrowFunction9_es6.ts
-unsupported	syntax	conformance/classes/classStaticBlock/classStaticBlock6.ts#classStaticBlock6.ts
 unsupported	syntax	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperCallsInNonConstructorMembers.ts#derivedClassSuperCallsInNonConstructorMembers.ts
 unsupported	syntax	conformance/classes/members/privateNames/privateNameInInExpressionTransform.ts#privateNameInInExpressionTransform.ts
 unsupported	syntax	conformance/classes/propertyMemberDeclarations/canFollowGetSetKeyword.ts#canFollowGetSetKeyword.ts

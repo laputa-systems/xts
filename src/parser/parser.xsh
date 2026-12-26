@@ -231,14 +231,14 @@ pure reserved_use(state: scanner.Cursor, token: scanner.Cursor) -> scanner.Curso
     return postpone(used, token.start, token.end, in_module + "TS1214", f"Identifier expected. '{text}' is a reserved word in strict mode. Modules are automatically in strict mode.")
   }
   return state unless text == "await"
-  return postpone(state, token.start, token.end, "TS1359", "Identifier expected. 'await' is a reserved word that cannot be used here.") when token.async_context in [await_body, await_parameters]
+  return postpone(state, token.start, token.end, "TS1359", "Identifier expected. 'await' is a reserved word that cannot be used here.") when token.async_context in [await_body, await_parameters, await_static]
   return postpone(state, token.start, token.end, in_module + "TS1262", "Identifier expected. 'await' is a reserved word at the top-level of a module.") when token.async_context == await_module
   state
 }
 
 pure name_token(state: scanner.Cursor) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
-  return reject(state, false) when state.kind != .Word or ! identifier(state.text) or (state.text == "await" and state.async_context == await_static)
+  return reject(state, false) when state.kind != .Word or ! identifier(state.text)
   reserved_use(scanner.scan(state), state)
 }
 
@@ -1510,7 +1510,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
     s = module_export_name(s)
   }
   let arguments = collect {
-    if s.text == "<" and !(path.len() == 1 and path[0] in predefined_types) {
+    if s.text == "<" and !s.newline and !(path.len() == 1 and path[0] in predefined_types) {
       let open = s
       s = expect(s, "<")
       if s.text == ">" { s = postpone(s, open.start, s.end, "TS1099", "Type argument list cannot be empty.") }
@@ -6260,7 +6260,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   }
   var s = state
   return if_statement(s, depth) when s.text == "if"
-  if s.kind == .Word and identifier(s.text) and scanner.next_byte(s) == 58 { return labeled_statement(s, depth) }
+  if s.kind == .Word and identifier(s.text) and scanner.next_byte(s) == 58 and !(s.text == "await" and s.async_context not in [await_none, await_script]) { return labeled_statement(s, depth) }
   if s.kind == .Word and s.text in statement_modifiers {
     let after = scanner.scan(s)
     if after.kind == .Word and !after.newline and after.text not in declaration_starters {
@@ -9218,6 +9218,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         }
 
         if specifier != "" { s = expect(s, ")") }
+        if s.text == "," { s = reject(s, false) }
 
         kind = .Constant(model.Call(site:, targets:, argument:))
       } else if s.text == "print" {
