@@ -238,6 +238,7 @@ pass	declaration	compiler/decoratorMetadataElidedImportOnDeclare.ts#observable.d
 pass	declaration	compiler/deduplicatePackages.ts#node_modules/a/index.d.ts
 pass	declaration	compiler/deduplicatePackages.ts#node_modules/a/node_modules/x/index.d.ts
 pass	declaration	compiler/deduplicatePackages.ts#node_modules/b/index.d.ts
+pass	declaration	compiler/deduplicatePackages.ts#node_modules/b/node_modules/x/index.d.ts
 pass	declaration	compiler/deduplicatePackages.ts#node_modules/c/index.d.ts
 pass	declaration	compiler/deduplicatePackages.ts#node_modules/c/node_modules/x/index.d.ts
 pass	declaration	compiler/defaultPropsEmptyCurlyBecomesAnyForJs.ts#library.d.ts
@@ -254,6 +255,7 @@ pass	declaration	compiler/dtsEmitTripleSlashAvoidUnnecessaryResolutionMode.ts#no
 pass	declaration	compiler/duplicatePackage.ts#node_modules/a/index.d.ts
 pass	declaration	compiler/duplicatePackage.ts#node_modules/a/node_modules/x/index.d.ts
 pass	declaration	compiler/duplicatePackage.ts#node_modules/b/index.d.ts
+pass	declaration	compiler/duplicatePackage.ts#node_modules/b/node_modules/x/index.d.ts
 pass	declaration	compiler/duplicatePackage.ts#node_modules/c/index.d.ts
 pass	declaration	compiler/duplicatePackage.ts#node_modules/c/node_modules/x/index.d.ts
 pass	declaration	compiler/duplicatePackage_globalMerge.ts#node_modules/@types/react/index.d.ts
@@ -285,6 +287,7 @@ pass	declaration	compiler/duplicatePackage_subModule.ts#node_modules/foo/Foo.d.t
 pass	declaration	compiler/duplicatePackage_withErrors.ts#node_modules/a/index.d.ts
 pass	declaration	compiler/duplicatePackage_withErrors.ts#node_modules/a/node_modules/x/index.d.ts
 pass	declaration	compiler/duplicatePackage_withErrors.ts#node_modules/b/index.d.ts
+pass	declaration	compiler/duplicatePackage_withErrors.ts#node_modules/b/node_modules/x/index.d.ts
 pass	declaration	compiler/dynamicDeclarationDefault.ts#profiler.d.ts
 pass	declaration	compiler/elidedJSImport1.ts#node_modules/@truffle/contract/index.d.ts
 pass	declaration	compiler/elidedJSImport2.ts#other.d.ts
@@ -17563,9 +17566,6 @@ reference-failure	emit	compiler/requireOfJsonFileWithComputedPropertyName.ts#fil
 reference-failure	emit	compiler/requireOfJsonFileWithErrors.ts#file1.ts
 reference-failure	emit	compiler/requireOfJsonFileWithoutResolveJsonModule.ts#file1.ts
 rejected	emit	compiler/withStatementCommonJsEmit.ts#withStatementCommonJsEmit.cts
-unsupported	declaration	compiler/deduplicatePackages.ts#node_modules/b/node_modules/x/index.d.ts
-unsupported	declaration	compiler/duplicatePackage.ts#node_modules/b/node_modules/x/index.d.ts
-unsupported	declaration	compiler/duplicatePackage_withErrors.ts#node_modules/b/node_modules/x/index.d.ts
 unsupported	emit	compiler/binderBinaryExpressionStress.ts#binderBinaryExpressionStress.ts
 unsupported	grammar	conformance/decorators/missingDecoratorType.ts#b.ts
 unsupported	syntax	compiler/extension.ts#extension.ts
