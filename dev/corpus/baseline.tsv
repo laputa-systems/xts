@@ -5818,6 +5818,7 @@ pass	emit	compiler/isolatedModulesExportImportUninstantiatedNamespace.ts#factory
 pass	emit	compiler/isolatedModulesExportImportUninstantiatedNamespace.ts#jsx.ts
 pass	emit	compiler/isolatedModulesExternalModuleForced.ts#file1.ts
 pass	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum1.ts
+pass	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum2.ts
 pass	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#module-namespaces.ts
 pass	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#script-namespaces.ts
 pass	emit	compiler/isolatedModulesImportConstEnum.ts#file1.ts
@@ -17477,7 +17478,6 @@ unsupported	emit	compiler/impliedNodeFormatEmit3.ts#i.cts
 unsupported	emit	compiler/impliedNodeFormatEmit4.ts#c.cts
 unsupported	emit	compiler/impliedNodeFormatEmit4.ts#i.cts
 unsupported	emit	compiler/importHelpersVerbatimModuleSyntax.ts#main.cts
-unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum2.ts
 unsupported	emit	compiler/moduleNodeDefaultImports.ts#mod.cts
 unsupported	emit	compiler/modulePreserve4.ts#f.cts
 unsupported	emit	compiler/modulePreserveImportHelpers.ts#b.cts

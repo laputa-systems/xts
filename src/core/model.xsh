@@ -284,6 +284,9 @@ export type BlockImport = {parts: List[Str], specifier: Str, attributes: Str = "
 
 ## An export clause written inside a block keeps its written names and optional source.
 export type BlockExport = {names: List[Str], specifier: Str = "", attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, star: Bool = false, star_name: Str = ""}
+## Whether an enum is a plain declaration, a const enum, or an ambient declaration whose members fold but emit nothing.
+export enum EnumKind { Plain, ConstEnum, AmbientEnum }
+
 ## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start. An overload signature is erased, and so is an enum marked constant. A namespace keeps its members and the names bound anywhere inside it. An entity import binds a name to a qualified name. An erased declaration keeps the values it names. An exported wrapper keeps a stray export modifier that the checker reports as TS1184 and the printer still writes. A prefixed wrapper keeps a stray async or static modifier that the checker reports as TS1042 or TS1044. A misplaced import or export clause keeps the written module syntax that the checker reports and the printer still writes.
 export enum FunctionStatement {
   Conditional(ValueExpression, Suite), ReturnValue(ValueExpression),
@@ -297,7 +300,7 @@ export enum FunctionStatement {
   ForEach(ForEachKind, ForEachTarget, ValueExpression, Suite),
   Switch(ValueExpression, List[FunctionStatement]), Case(ValueExpression), DefaultCase, NestedBlock(Suite),
   Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]), EmptyStatement,
-  Debugger, OverloadSignature(Str), EnumDeclaration(Str, List[EnumMember], Bool),
+  Debugger, OverloadSignature(Str), EnumDeclaration(Str, List[EnumMember], EnumKind),
   NamespaceDeclaration(Str, List[NamespaceMember], List[Str]), EntityImport(Str, List[Str]), Erased(List[Str], Erasure),
   Exported(FunctionStatement), Prefixed(Str, FunctionStatement), AmbientGlobal(List[FunctionStatement]), AmbientModule(Str, List[FunctionStatement]),
   ExportAssignment(ValueExpression), ExportClause(Bool),
@@ -312,7 +315,7 @@ export type NamespaceMember = {exported: Bool, statement: FunctionStatement, dot
 export pure instantiated(statement: FunctionStatement) -> Bool {
   if let .Prefixed(_, inner) = statement { return instantiated(inner) }
   if let .NamespaceDeclaration(_, members, _) = statement { return [member for member in members if instantiated(member.statement) or (member.exported and member.statement is .EntityImport(_, _))] != [] }
-  !(statement is .LocalInterface(_, _) or statement is .LocalType(_, _) or statement is .EntityImport(_, _) or statement is .EnumDeclaration(_, _, true) or statement is .Erased([], _) or statement is .ExportClause(false) or statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _))
+  !(statement is .LocalInterface(_, _) or statement is .LocalType(_, _) or statement is .EntityImport(_, _) or statement is .EnumDeclaration(_, _, .ConstEnum) or statement is .Erased([], _) or statement is .ExportClause(false) or statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _))
 }
 
 ## A list written on one line without a trailing comma.

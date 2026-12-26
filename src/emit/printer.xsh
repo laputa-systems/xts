@@ -1326,7 +1326,7 @@ export pure emit_hoisted(file: model.Parsed, bindings: lowering.Bindings, entry:
 pure enum_reads(statements: List[model.Statement]) -> List[Str] {
   collect {
     for stmt in statements {
-      if let .ModuleStatement(_, .EnumDeclaration(_, members, false)) = stmt.kind {
+      if let .ModuleStatement(_, .EnumDeclaration(_, members, .Plain)) = stmt.kind {
         let own = [member.key for member in members]
         for member in members {
           if let initial = member.initializer {
