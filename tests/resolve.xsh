@@ -708,4 +708,27 @@ for invalid_options in [
 ] {
   assert resolver.library_options(invalid_options) == null, invalid_options
 }
+# Parent-relative specifiers and directory imports in type resolution: `..` climbs from the importer's directory, a directory specifier resolves to its index.ts, a sibling file wins over the directory index, and a specifier leaving the project stays Unsupported.
+var nested_types = files
+nested_types["lib.ts"] = ""
+nested_types["src/index.ts"] = ""
+nested_types["src/dir/index.ts"] = ""
+nested_types["src/nested/index.ts"] = ""
+nested_types["src/thing.ts"] = ""
+nested_types["src/thing/index.ts"] = ""
+let climbed = resolver.resolve(nested_types, "src/nested/index.ts", "../../lib", mode: .TypesImport)
+assert climbed.status == .Found and climbed.name == "lib.ts" and climbed.trace == ["lib.ts"]
+let climbed_dir = resolver.resolve(nested_types, "src/nested/index.ts", "../..", mode: .TypesImport)
+assert climbed_dir.status == .Found and climbed_dir.name == "src/index.ts"
+assert climbed_dir.trace == ["index.ts", "index.tsx", "index.d.ts", "index.js", "index.jsx", "src/index.ts"]
+let directory_import = resolver.resolve(nested_types, "main.ts", "./src/dir", mode: .TypesImport)
+assert directory_import.status == .Found and directory_import.name == "src/dir/index.ts"
+assert directory_import.trace == ["src/dir.ts", "src/dir.tsx", "src/dir.d.ts", "src/dir.js", "src/dir.jsx", "src/dir/index.ts"]
+let sibling_first = resolver.resolve(nested_types, "main.ts", "./src/thing", mode: .TypesImport)
+assert sibling_first.status == .Found and sibling_first.name == "src/thing.ts" and sibling_first.trace == ["src/thing.ts"]
+assert resolver.resolve(nested_types, "main.ts", "../lib", mode: .TypesImport).status == .Unsupported
+assert resolver.resolve(nested_types, "main.ts", "./../lib", mode: .TypesImport).status == .Unsupported
+assert resolver.resolve(nested_types, "main.ts", "./src/dir", mode: .Import).status == .Missing
+assert resolver.resolve_relatives(nested_types, [resolver.Request(importer: "src/nested/index.ts", specifier: "../../lib")], mode: .TypesImport)[0].name == "lib.ts"
+
 print "resolve tests passed"
