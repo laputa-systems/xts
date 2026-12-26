@@ -138,6 +138,7 @@ const statement_modifiers = ["accessor", "public", "private", "protected", "stat
 const statement_modifier_words = ["accessor", "abstract", "async", "declare", "override", "private", "protected", "public", "readonly", "static"]
 
 const declaration_starters = ["var", "let", "const", "function", "class", "enum", "using", "await", "interface", "type", "defer", "source", "module", "namespace", "abstract", "accessor", "async", "declare", "private", "protected", "public", "readonly", "static", "global", "import", "export"]
+const namespace_export_tolerated = ["export", "public", "private", "protected", "static", "readonly", "accessor", "declare", "abstract", "async", "using", "await", "const", "let", "var", "function", "class", "enum", "interface", "type", "namespace", "module", "import", "global"]
 const class_member_keywords = ["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "implements", "interface", "let", "package", "private", "protected", "public", "static", "yield", "abstract", "accessor", "as", "asserts", "assert", "any", "async", "await", "boolean", "constructor", "declare", "infer", "intrinsic", "is", "keyof", "module", "namespace", "never", "out", "readonly", "require", "number", "object", "satisfies", "string", "symbol", "type", "undefined", "unique", "unknown", "using", "from", "global", "bigint", "override", "of", "defer", "source"]
 
 pure identifier(name: Str) -> Bool {
@@ -9092,6 +9093,15 @@ enum Space { Inner, Quoted, Global }
 
 type AmbientMembers = {cursor: scanner.Cursor, values: Bool, statements: List[model.FunctionStatement], const_enum_only: Bool}
 
+pure namespace_export_unexpected(head: scanner.Cursor) -> Bool {
+  return false when head.text in ["as", "default", "@"]
+  return false when head.kind == .Word and head.text in namespace_export_tolerated
+  return false when declaration_ahead(head) or namespace_ahead(head) or import_equals_ahead(head)
+  return false when module_element_modifier(head) != null or async_declaration_modifier(head) != null
+  return false when using_follows(head)
+  true
+}
+
 pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> AmbientMembers {
   return AmbientMembers(cursor: reject(state, false), values: false, statements: [], const_enum_only: false) when depth >= 48
   var s = expect_token(state, "{")
@@ -9155,7 +9165,7 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
         statements += [member]
       }
     } else if exported {
-      s = reject(head, false)
+      s = if namespace_export_unexpected(head) { fail_span(head, start.start, start.end, "TS1128", "Declaration or statement expected.") } else { reject(head, false) }
     } else {
       if item.text == "await" { item.async_context = top_level_await(state) }
       let mark = item.deferred.len()
@@ -9470,6 +9480,10 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
         s = postpone(s, start, s.previous_end, "TS1319", "A default export can only be used in an ECMAScript-style module.")
         yield model.NamespaceMember(exported: true, statement: .ExportDefaultValue(value.value))
         continue
+      }
+      if exported and namespace_export_unexpected(head) {
+        s = fail_span(s, start, start + 6, "TS1128", "Declaration or statement expected.")
+        break
       }
       if exported and (head.kind != .Word or head.text in ["default", "as"]) { s = reject(head, false); break }
       let signature = head.text == "declare" and scanner.scan(head).text == "function"
