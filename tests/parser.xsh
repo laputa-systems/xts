@@ -1675,6 +1675,34 @@ let yield_parenthesized = parse("function* f() { var x = (yield 0); }\nexport {}
 assert yield_parenthesized.diagnostics.is_empty() and yield_parenthesized.statements.len() == 2
 let yield_conditional = parse("function* f() { var x = 1 ? yield 1 : yield 2; }\nexport {};\n")
 assert yield_conditional.diagnostics.is_empty() and yield_conditional.statements.len() == 2
+let default_statement = parse("default function () {}\n")
+assert default_statement.statements.is_empty() and default_statement.diagnostics.len() == 1
+assert default_statement.diagnostics[0].code == "TS1005" and default_statement.diagnostics[0].message == "'export' expected."
+assert default_statement.diagnostics[0].span == model.Span(start: 0, end: 7)
+let default_class = parse("default abstract class C {}\n")
+assert default_class.diagnostics[0].code == "TS1005" and default_class.diagnostics[0].span == model.Span(start: 0, end: 7)
+let default_in_namespace = parse("namespace N { default function f() {} }\n")
+assert default_in_namespace.diagnostics[0].code == "TS1128"
+let default_exported = parse("export default abstract class A {}\n")
+assert default_exported.diagnostics.is_empty()
+let class_generator_missing_name = parse("class C {\n   *() { }\n}")
+assert class_generator_missing_name.statements.is_empty() and class_generator_missing_name.diagnostics.len() == 1
+assert class_generator_missing_name.diagnostics[0].code == "TS1003" and class_generator_missing_name.diagnostics[0].message == "Identifier expected."
+assert class_generator_missing_name.diagnostics[0].span == model.Span(start: 14, end: 15)
+let class_generator_bare_star = parse("class C {\n   *\n}")
+assert class_generator_bare_star.diagnostics[0].code == "TS1003" and class_generator_bare_star.diagnostics[0].span == model.Span(start: 15, end: 16)
+let class_generator_computed = parse("class C { * [x]() {} }\n")
+assert class_generator_computed.diagnostics.is_empty()
+let class_generator_named = parse("class C { *g() {} }\n")
+assert class_generator_named.diagnostics.is_empty()
+let import_attributes_eof = parse("import data from \"./a.json\" with {\n")
+assert import_attributes_eof.statements.is_empty() and import_attributes_eof.diagnostics.len() == 1
+assert import_attributes_eof.diagnostics[0].code == "TS1005" and import_attributes_eof.diagnostics[0].message == "'}' expected."
+assert import_attributes_eof.diagnostics[0].span == model.Span(start: 35, end: 35)
+let import_attributes_eof_unterminated = parse("import data from \"./a.json\" with {")
+assert import_attributes_eof_unterminated.diagnostics[0].code == "TS1005" and import_attributes_eof_unterminated.diagnostics[0].span == model.Span(start: 34, end: 34)
+let import_attributes_junk = parse("import data from \"./a.json\" with { 1: \"json\" };\nexport const x = data;\n")
+assert import_attributes_junk.diagnostics[0].code == "TS1478"
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

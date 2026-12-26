@@ -7485,6 +7485,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       } else if s.text == "@" or !decorators.is_empty() {
         s = if s.text == "}" { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { reject(s, false) }
         break
+      } else if generator {
+        s = fail_token(s, "TS1003", "Identifier expected.")
+        break
       } else {
         s = if !seen.is_empty() { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { fail_token(s, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.") }
         break
@@ -8006,7 +8009,7 @@ pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
   var value_spans: List[model.Span] = []
   let entries = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
-      guard s.kind == .Word or s.kind == .Quoted else { s = fail_token(s, "TS1478", "Identifier or string literal expected."); break }
+      guard s.kind == .Word or s.kind == .Quoted else { s = if s.kind == .End { fail_token(s, "TS1005", "'}' expected.") } else { fail_token(s, "TS1478", "Identifier or string literal expected.") }; break }
       let key = s.text
       let key_name = unquoted_attribute(s)
       let colon = scanner.scan(s)
@@ -8740,6 +8743,9 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
     s = scanner.scan(postpone(s, start, start + 6, "TS1120", "An export assignment cannot have modifiers."))
   }
   let upcoming = scanner.scan(s)
+  if !exporting and s.kind == .Word and s.text == "default" {
+    return ModuleParsed(cursor: fail_token(s, "TS1005", "'export' expected."), statements: [])
+  }
   if exporting and s.text == "default" {
     let head = expect(s, "default")
     if head.text == "function" or async_function_follows(head) {
