@@ -569,6 +569,43 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
   if stmt.name == name and name != "" { .Unknown } else { .Absent }
 }
 
+pure ambient_export_meaning(project: Project, specifier: Str) -> Meaning {
+  for name in project.sources.keys() |> sort {
+    let file = project.sources[name]
+    for stmt in file.statements {
+      if let .ModuleStatement(_, .AmbientModule(own, members)) = stmt.kind {
+        if own == specifier {
+          var found: Meaning = .Absent
+          for member in members {
+            if let .ExportAssignment(expression) = member {
+              let root = constants.dotted(expression).split(".")[0]
+              for declaration in members {
+                if let .Erased(names, _) = declaration {
+                  if root in names { found = meaning_rank(found, .Value) }
+                } else if let .LocalInterface(declared, _) = declaration {
+                  if declared == root { found = meaning_rank(found, .Type) }
+                } else if let .LocalType(declared, _) = declaration {
+                  if declared == root { found = meaning_rank(found, .Type) }
+                } else if let .NamespaceDeclaration(declared, _, _) = declaration {
+                  if declared == root { found = meaning_rank(found, .Value) }
+                } else if let .EnumDeclaration(declared, _, _) = declaration {
+                  if declared == root { found = meaning_rank(found, .Value) }
+                } else if let .LocalFunction(function) = declaration {
+                  if function.name == root { found = meaning_rank(found, .Value) }
+                } else if let .LocalClass(declared, _) = declaration {
+                  if declared == root { found = meaning_rank(found, .Value) }
+                }
+              }
+            }
+          }
+          return found
+        }
+      }
+    }
+  }
+  .Absent
+}
+
 ## The meaning of one exported name, with "default" for the default export. A star re-export contributes every name except the default.
 export pure exported_meaning(project: Project, module: Str, name: Str, depth = 0) -> Meaning {
   return .Absent when depth > depth_limit
@@ -1819,7 +1856,7 @@ pure taint_module_origin(project: Project, files: Map[Str], unit: Str, name: Str
 ## A value use of a symbol that resolves to a type-only import or export alias.
 export type TypeOnlyDiagnostic = {unit: Str, code: Str, start: Int, message: Str}
 
-## Value uses of type-only import and export aliases, in source order.
+## Value uses of type-only import and export aliases, and import aliases referencing a declaration imported using 'import type', in source order.
 export pure type_only_diagnostics(project: Project) -> List[TypeOnlyDiagnostic] {
   var files: Map[Str] = {}
   if !project.manifests.is_empty() {
@@ -1861,6 +1898,9 @@ export pure type_only_diagnostics(project: Project) -> List[TypeOnlyDiagnostic] 
           yield TypeOnlyDiagnostic(unit:, code:, start: site.start, message:)
         }
       }
+    }
+    for item in import_equals_diagnostics(project) {
+      yield TypeOnlyDiagnostic(...item)
     }
   }
 }
@@ -2173,6 +2213,10 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
       if stmt.kind == .NamespaceImport { values[stmt.name] = true }
       let target = resolved(project, file.source.name, stmt.specifier)
       if target == "" {
+        if stmt.kind == .NamespaceImport and project.whole and ambient_export_meaning(project, stmt.specifier) == .Type {
+          values[stmt.name] = false
+          continue
+        }
         if !typed and project.whole and stmt.specifier != "" {
           values[if imported { stmt.name } else { "export " + stmt.name }] = true
         }
@@ -2237,9 +2281,7 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
     if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
       let key = "entity " + path.join(".")
       let resolution = resolve_entity(project, file, path, path.len() == 1, 0)
-      if resolution.target == .Forbidden {
-        values["refused entity " + path.join(".")] = true
-      } else if resolution.target == .Runtime {
+      if resolution.target == .Runtime or resolution.target == .Forbidden {
         values[key] = true
       } else if resolution.target == .OnlyType {
         values[key] = false

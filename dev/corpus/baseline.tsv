@@ -1,7 +1,6 @@
 incorrect	emit	compiler/duplicateVarsAcrossFileBoundaries.ts#duplicateVarsAcrossFileBoundaries_4.ts
 incorrect	emit	compiler/moduleDetectionIsolatedModulesCjsFileScope.ts#filename.cts
 incorrect	emit	conformance/externalModules/moduleResolutionWithoutExtension8.ts#src/bar.cts
-incorrect	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression10.ts#fileTs.ts
 incorrect	grammar	compiler/checkOrderAwaitedCycle.ts#a.ts
 incorrect	grammar	compiler/controlFlowAliasedDiscriminants.ts#controlFlowAliasedDiscriminants.ts
 incorrect	grammar	compiler/crashInYieldStarInAsyncFunction.ts#crashInYieldStarInAsyncFunction.ts
@@ -4233,6 +4232,7 @@ pass	emit	compiler/es6ExportDefaultFunctionDeclaration.ts#es6ExportDefaultFuncti
 pass	emit	compiler/es6ExportDefaultFunctionDeclaration2.ts#es6ExportDefaultFunctionDeclaration2.ts
 pass	emit	compiler/es6ExportDefaultIdentifier.ts#es6ExportDefaultIdentifier.ts
 pass	emit	compiler/es6ExportEquals.ts#es6ExportEquals.ts
+pass	emit	compiler/es6ExportEqualsInterop.ts#main.ts
 pass	emit	compiler/es6ImportDefaultBinding.ts#es6ImportDefaultBinding_0.ts
 pass	emit	compiler/es6ImportDefaultBinding.ts#es6ImportDefaultBinding_1.ts
 pass	emit	compiler/es6ImportDefaultBindingDts.ts#client.ts
@@ -12177,6 +12177,7 @@ pass	emit	conformance/externalModules/typeOnly/importEquals2.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/importEquals2.ts#c.ts
 pass	emit	conformance/externalModules/typeOnly/importEquals3.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/importEquals3.ts#b.ts
+pass	emit	conformance/externalModules/typeOnly/importEquals3.ts#c.ts
 pass	emit	conformance/externalModules/typeOnly/importEqualsDeclaration.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/importEqualsDeclaration.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/importEqualsDeclaration.ts#c.ts
@@ -13046,6 +13047,9 @@ pass	emit	conformance/parser/ecmascript5/ArrayLiteralExpressions/parserArrayLite
 pass	emit	conformance/parser/ecmascript5/ArrayLiteralExpressions/parserArrayLiteralExpression8.ts#parserArrayLiteralExpression8.ts
 pass	emit	conformance/parser/ecmascript5/ArrayLiteralExpressions/parserArrayLiteralExpression9.ts#parserArrayLiteralExpression9.ts
 pass	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression1.ts#parserArrowFunctionExpression1.ts
+pass	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression10.ts#fileTs.ts
+pass	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression11.ts#fileTs.ts
+pass	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression12.ts#fileTs.ts
 pass	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression13.ts#fileTs.ts
 pass	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression14.ts#fileTs.ts
 pass	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression15.ts#fileTs.ts
@@ -13055,6 +13059,7 @@ pass	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFun
 pass	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression5.ts#parserArrowFunctionExpression5.ts
 pass	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression6.ts#parserArrowFunctionExpression6.ts
 pass	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression7.ts#parserArrowFunctionExpression7.ts
+pass	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression8.ts#fileTs.ts
 pass	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression9.ts#fileTs.ts
 pass	emit	conformance/parser/ecmascript5/AutomaticSemicolonInsertion/parserAutomaticSemicolonInsertion1.ts#parserAutomaticSemicolonInsertion1.ts
 pass	emit	conformance/parser/ecmascript5/CatchClauses/parserCatchClauseWithTypeAnnotation1.ts#parserCatchClauseWithTypeAnnotation1.ts
@@ -15849,6 +15854,7 @@ pass	grammar	conformance/externalModules/typeOnly/importEquals1.ts#g.ts
 pass	grammar	conformance/externalModules/typeOnly/importEquals2.ts#b.ts
 pass	grammar	conformance/externalModules/typeOnly/importEquals2.ts#c.ts
 pass	grammar	conformance/externalModules/typeOnly/importEquals3.ts#b.ts
+pass	grammar	conformance/externalModules/typeOnly/importEquals3.ts#c.ts
 pass	grammar	conformance/externalModules/typeOnly/importEqualsDeclaration.ts#a.ts
 pass	grammar	conformance/externalModules/typeOnly/importEqualsDeclaration.ts#b.ts
 pass	grammar	conformance/externalModules/typeOnly/importEqualsDeclaration.ts#c.ts
@@ -17360,7 +17366,6 @@ pass	syntax	conformance/types/typeParameters/typeParameterLists/varianceAnnotati
 reference-failure	emit	compiler/requireOfJsonFileWithComputedPropertyName.ts#file1.ts
 reference-failure	emit	compiler/requireOfJsonFileWithErrors.ts#file1.ts
 reference-failure	emit	compiler/requireOfJsonFileWithoutResolveJsonModule.ts#file1.ts
-rejected	emit	compiler/es6ExportEqualsInterop.ts#main.ts
 rejected	emit	compiler/withStatementCommonJsEmit.ts#withStatementCommonJsEmit.cts
 unsupported	declaration	compiler/deduplicatePackages.ts#node_modules/b/node_modules/x/index.d.ts
 unsupported	declaration	compiler/duplicatePackage.ts#node_modules/b/node_modules/x/index.d.ts
@@ -17441,7 +17446,6 @@ unsupported	emit	conformance/expressions/objectLiterals/objectLiteralGettersAndS
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/typeOnly/importDefaultNamedType.ts#b.ts
-unsupported	emit	conformance/externalModules/typeOnly/importEquals3.ts#c.ts
 unsupported	emit	conformance/externalModules/typeOnly/typeOnlyESMImportFromCJS.ts#common.cts
 unsupported	emit	conformance/functions/functionOverloadErrors.ts#functionOverloadErrors.ts
 unsupported	emit	conformance/importSource/importSource13.ts#c.cts
@@ -17485,9 +17489,6 @@ unsupported	emit	conformance/node/nodeModulesResolveJsonModule.ts#index.cts
 unsupported	emit	conformance/node/nodeModulesTypesVersionPackageExports.ts#index.cts
 unsupported	emit	conformance/node/nodePackageSelfName.ts#index.cts
 unsupported	emit	conformance/node/nodePackageSelfNameScoped.ts#index.cts
-unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression11.ts#fileTs.ts
-unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression12.ts#fileTs.ts
-unsupported	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression8.ts#fileTs.ts
 unsupported	emit	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList6.ts#parserErrorRecovery_ParameterList6.ts
 unsupported	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName29.ts#parserComputedPropertyName29.ts
 unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#a.ts
@@ -17503,7 +17504,6 @@ unsupported	grammar	conformance/decorators/class/method/decoratorOnClassMethodOv
 unsupported	grammar	conformance/decorators/missingDecoratorType.ts#b.ts
 unsupported	grammar	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
 unsupported	grammar	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
-unsupported	grammar	conformance/externalModules/typeOnly/importEquals3.ts#c.ts
 unsupported	grammar	conformance/node/esmModuleExports1.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports2.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports3.ts#importer-cts.cts

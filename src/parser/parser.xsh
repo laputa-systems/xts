@@ -2607,7 +2607,7 @@ type ParsedFunctionValue = {cursor: scanner.Cursor, value: model.FunctionValue, 
 
 type ParsedArrowBody = {cursor: scanner.Cursor, body: model.ArrowBody}
 
-pure arrow_body(state: scanner.Cursor, depth: Int) -> ParsedArrowBody {
+pure arrow_body(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedArrowBody {
   var s = state
   let {start: arrow_start, newline: arrow_newline, ..} = s
   s = expect(s, "=")
@@ -2627,13 +2627,13 @@ pure arrow_body(state: scanner.Cursor, depth: Int) -> ParsedArrowBody {
     after.static_block = s.static_block
     return ParsedArrowBody(after, .ArrowBlock(suite(block)))
   }
-  let concise = expression(s, depth: depth + 1)
+  let concise = expression(s, depth: depth + 1, annotated:)
   ParsedArrowBody(concise.cursor, .Concise(concise.value))
 }
 
 type ParsedParameterArrow = {cursor: scanner.Cursor, value: model.FunctionValue}
 
-pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool) -> ParsedParameterArrow {
+pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool, annotated = true) -> ParsedParameterArrow {
   let parameter = model.ParameterBinding(target: .NamePattern(state.text), kind: .RequiredParameter, annotation: null, fallback: null)
   var entry = if state.kind == .Word and state.text in reserved_words { reject(state, false) } else { binding_name(state) }
   entry.async_context = if asynchronous { await_body } else { await_none }
@@ -2645,7 +2645,7 @@ pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool) -> P
   } else if state.super_kind == super_base_constructor {
     entry.super_kind = super_base_member
   }
-  let arrow = arrow_body(entry, depth)
+  let arrow = arrow_body(entry, depth, annotated:)
   var s = arrow.cursor
   s.async_context = state.async_context
   s.yield_context = state.yield_context
@@ -2778,7 +2778,7 @@ pure promise_type(target: model.SignatureType) -> Bool {
   false
 }
 
-pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, depth: Int, super_kind = super_outside, bodiless = false, asynchronous = false, generator = false) -> ParsedFunctionValue {
+pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, depth: Int, super_kind = super_outside, bodiless = false, asynchronous = false, generator = false, annotated = true) -> ParsedFunctionValue {
   let constructing = super_kind in [super_base_constructor, super_derived_constructor, super_null_constructor]
   var head = state
   if constructing and state.text == "<" { head = postpone(state, scanner.scan(state).start, scanner.scan(state).end, "TS1092", "Type parameters cannot appear on a constructor declaration.") }
@@ -2848,7 +2848,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   var absent = false
   let {start: body_start, ..} = s
   if form == .ArrowForm {
-    let arrow = arrow_body(s, depth)
+    let arrow = arrow_body(s, depth, annotated:)
     body = arrow.body
     s = arrow.cursor
   } else if bodiless and s.text != "{" {
@@ -4661,25 +4661,39 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let function = function_value(s, .ExpressionForm, name, depth + 1, asynchronous:, generator:)
     value = .FunctionExpression(function.value)
     s = function.cursor
+  } else if minimum == 0 and !annotated and ((s.text == "(" and arrow_follows(s, true) and !arrow_follows(s, annotated)) or (generic_arrow_follows(s, true) and !generic_arrow_follows(s, annotated))) {
+    let guess = function_value(s, .ArrowForm, "", depth + 1, annotated: false)
+    if guess.cursor.diagnostics.is_empty() and guess.cursor.text == ":" {
+      value = .FunctionExpression(guess.value)
+      s = guess.cursor
+      arrow_done = true
+    } else if s.text == "(" {
+      let nested = sequence(expect(s, "("), depth + 1)
+      value = .ParenthesizedValue(nested.value)
+      let close = nested.cursor
+      s = if !close.source.name.ends_with(".tsx") and close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
+    } else {
+      s = reject(s, false)
+    }
   } else if minimum == 0 and async_arrow_follows(s, annotated) {
     s = expect(s, "async")
     if s.text in ["(", "<"] {
-      let arrow = function_value(s, .ArrowForm, "", depth + 1, asynchronous: true)
+      let arrow = function_value(s, .ArrowForm, "", depth + 1, asynchronous: true, annotated:)
       value = .FunctionExpression(arrow.value)
       s = arrow.cursor
     } else {
-      let single = parameter_arrow(s, depth, true)
+      let single = parameter_arrow(s, depth, true, annotated)
       value = .FunctionExpression(single.value)
       s = single.cursor
     }
     arrow_done = true
   } else if minimum == 0 and ((s.text == "(" and arrow_follows(s, annotated)) or generic_arrow_follows(s, annotated)) {
-    let arrow = function_value(s, .ArrowForm, "", depth + 1)
+    let arrow = function_value(s, .ArrowForm, "", depth + 1, annotated:)
     value = .FunctionExpression(arrow.value)
     s = arrow.cursor
     arrow_done = true
   } else if s.kind == .Word and minimum == 0 and identifier(s.text) and trivia_follows(s) and spelled(scanner.scan(s), "=>") {
-    let single = parameter_arrow(s, depth, false)
+    let single = parameter_arrow(s, depth, false, annotated)
     value = .FunctionExpression(single.value)
     s = single.cursor
     arrow_done = true
@@ -4952,9 +4966,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         if truthy_void(value, s) {
           s = postpone(s, state.start, s.previous_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
         }
-        var consequent = expression(scanner.scan(s), depth: level + 1)
-        if consequent.cursor.text != ":" { consequent = expression(scanner.scan(s), depth: level + 1, annotated: false) }
-        let alternate = expression(expect(consequent.cursor, ":"), depth: level + 1)
+        let consequent = expression(scanner.scan(s), depth: level + 1, annotated: false)
+        let alternate = expression(expect(consequent.cursor, ":"), depth: level + 1, annotated:)
         value = .Ternary(value, consequent.value, alternate.value)
         s = alternate.cursor
         break
@@ -7836,7 +7849,7 @@ pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
     }
     return Block(declaration_end(s), [.Erased([], .Named)]) when s.text != "{"
     let body = ambient_members(s, depth, .Quoted)
-    return Block(body.cursor, [.Erased([], .Named)])
+    return Block(body.cursor, [.AmbientModule(name.byte_slice(1, name.byte_len() - 2), body.statements)])
   }
   if state.text == "module" { s = postpone(s, s.start, s.end, "TS1540", "A 'namespace' declaration should not be declared using the 'module' keyword. Please use the 'namespace' keyword instead.") }
   s = name_token(s)
@@ -7863,6 +7876,19 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
     if exported and head.kind == .Word and head.text == "export" and !head.newline {
       s = postpone(s, head.start, head.end, "TS1030", "'export' modifier already seen.")
       head = scanner.scan(scanner.scan(s))
+    }
+    if exported and head.text == "=" {
+      let value = expression(expect(head, "="), depth: depth + 1)
+      s = declaration_end(value.cursor)
+      if space == .Global {
+        s = postpone(s, start.start, s.previous_end, "TS2666", "Exports and export assignments are not permitted in module augmentations.")
+      } else if space == .Inner {
+        s = postpone(s, start.start, s.previous_end, "TS1063", "An export assignment cannot be used in a namespace.")
+      } else {
+        statements += [.ExportAssignment(value.value)]
+      }
+      values = true
+      continue
     }
     if clause_ahead(start, head, exported) {
       s = ambient_clause(start, depth, space)
@@ -8087,7 +8113,7 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
     if state.ambient_depth == 0 { s = postpone(s, quoted.start, quoted.end, "TS1035", "Only ambient modules can use quoted names.") }
     return Block(declaration_end(s), [.Erased([], .Named)]) when s.text != "{"
     let body = ambient_members(s, depth, .Quoted)
-    return Block(body.cursor, [.Erased([], .Named)])
+    return Block(body.cursor, [.AmbientModule(state.text.byte_slice(1, state.text.byte_len() - 2), body.statements)])
   }
   return Block(fail_token(state, "TS1437", "Namespace must be given a name."), []) when state.kind != .Word and state.text == "{"
   if state.kind in [scanner.Integer, scanner.Numeric] { return Block(fail_token(state, "TS2819", f"Namespace name cannot be '{state.text}'."), []) }
