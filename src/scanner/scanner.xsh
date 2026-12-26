@@ -878,6 +878,136 @@ export pure scan(state: Cursor) -> Cursor {
   s
 }
 
+## The kind, spelling and line-break flag of the token after a cursor.
+export type Peek = {kind: Kind, text: Str, newline: Bool}
+
+pure ident_start(byte: Int) -> Bool {
+  byte == 36 or byte == 95 or byte == 92 or byte >= 128 or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122)
+}
+
+pure peek_fallback(state: Cursor) -> Peek {
+  let scanned = scan(state)
+  Peek(scanned.kind, scanned.text, scanned.newline)
+}
+
+## Scan the token after state without building a cursor or recording diagnostics.
+export pure peek(state: Cursor) -> Peek {
+  let text = state.source.text
+  var start = state.end
+  var newline = false
+  if start == 0 and text.byte_at(0) == 35 and text.byte_at(1) == 33 {
+    start = 2
+    while start < text.byte_len() and ! line_break(scalar(text, start)) {
+      start += scalar(text, start).byte_len()
+    }
+  }
+  while start < text.byte_len() {
+    let space = text.byte_at(start) ?? -1
+    if space == 32 {
+      start += 1
+      continue
+    }
+    break when space < 9 or space > 13
+    if space == 10 or space == 13 { newline = true }
+    start += 1
+  }
+  let length = text.byte_len()
+  let lead = text.byte_at(start) ?? -1
+  return Peek(kind: .End, text: "", newline:) when lead < 0
+  if (lead >= 97 and lead <= 122) or (lead >= 65 and lead <= 90) or lead == 36 or lead == 95 {
+    var stop = start + 1
+    while stop < length {
+      let c = text.byte_at(stop) ?? -1
+      if (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or c == 36 or c == 95 or (c >= 48 and c <= 57) {
+        stop += 1
+        continue
+      }
+      break
+    }
+    let next = text.byte_at(stop) ?? -1
+    return Peek(kind: .Word, text: text.byte_slice(start, stop - start), newline:) when next < 128 and next != 92
+  } else if lead == 39 or lead == 34 {
+    var stop = start + 1
+    while stop < length {
+      let c = text.byte_at(stop) ?? -1
+      if c == lead {
+        stop += 1
+        break
+      }
+      break when c == 92 or c == 10 or c == 13
+      stop += 1
+    }
+    return peek_fallback(state) when stop < length and text.byte_at(stop) == 92
+    return Peek(kind: .Quoted, text: text.byte_slice(start, stop - start), newline:)
+  } else if lead == 96 {
+    var stop = start + 1
+    var kind: Kind = .NoSubstitutionTemplate
+    while stop < length {
+      let c = text.byte_at(stop) ?? -1
+      if c == 96 {
+        stop += 1
+        break
+      }
+      if c == 36 and (text.byte_at(stop + 1) ?? -1) == 123 {
+        stop += 2
+        kind = .TemplateHead
+        break
+      }
+      return peek_fallback(state) when c == 92
+      stop += 1
+    }
+    return Peek(kind:, text: text.byte_slice(start, stop - start), newline:)
+  } else if lead >= 48 and lead <= 57 and !(lead == 48 and ((text.byte_at(start + 1) ?? -1) in [95, 88, 120, 66, 98, 79, 111] or digit(text.byte_at(start + 1) ?? -1, 10))) {
+    var stop = start
+    while stop < length {
+      let c = text.byte_at(stop) ?? -1
+      break unless c >= 48 and c <= 57
+      stop += 1
+    }
+    let integral = stop
+    var numeric = false
+    if (text.byte_at(stop) ?? -1) == 46 {
+      numeric = true
+      stop += 1
+      while stop < length {
+        let c = text.byte_at(stop) ?? -1
+        break unless c >= 48 and c <= 57
+        stop += 1
+      }
+    }
+    let e = text.byte_at(stop) ?? -1
+    if e == 69 or e == 101 {
+      numeric = true
+      stop += 1
+      if (text.byte_at(stop) ?? -1) in [43, 45] { stop += 1 }
+      while stop < length {
+        let c = text.byte_at(stop) ?? -1
+        break unless c >= 48 and c <= 57
+        stop += 1
+      }
+    }
+    let tail = text.byte_at(stop) ?? -1
+    if tail == 110 {
+      if stop == integral and !numeric {
+        numeric = true
+        stop += 1
+      } else if numeric and !ident_start(text.byte_at(stop + 1) ?? -1) {
+        stop += 1
+      }
+    }
+    let after = text.byte_at(stop) ?? -1
+    return peek_fallback(state) when after == 95
+    let followed = ident_start(after) or (after >= 48 and after <= 57)
+    return Peek(kind: .Integer, text: text.byte_slice(start, stop - start), newline:) when !numeric and !followed
+    return Peek(kind: .Numeric, text: text.byte_slice(start, stop - start), newline:)
+  } else if lead != 47 and lead < 128 and lead != 92 and lead != 35 and lead != 0 and (lead < 48 or lead > 57) and !(lead == 46 and digit(text.byte_at(start + 1) ?? -1, 10)) {
+    var close = start + 1
+    if (lead == 43 or lead == 45) and text.byte_at(close) == 61 { close += 1 }
+    return Peek(kind: .Punctuation, text: text.byte_slice(start, close - start), newline:)
+  }
+  peek_fallback(state)
+}
+
 ## The offset of the token after the current one, or the end of the text.
 export pure next_offset(state: Cursor) -> Int {
   let text = state.source.text
