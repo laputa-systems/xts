@@ -76,8 +76,6 @@ incorrect	syntax	compiler/parseImportAttributesError.ts#index.ts
 incorrect	syntax	compiler/privateNameInTypeQuery.ts#privateNameInTypeQuery.ts
 incorrect	syntax	compiler/staticAsIdentifier.ts#staticAsIdentifier.ts
 incorrect	syntax	compiler/unparenthesizedFunctionTypeInUnionOrIntersection.ts#unparenthesizedFunctionTypeInUnionOrIntersection.ts
-incorrect	syntax	conformance/async/es2017/await_unaryExpression_es2017_3.ts#await_unaryExpression_es2017_3.ts
-incorrect	syntax	conformance/async/es6/await_unaryExpression_es6_3.ts#await_unaryExpression_es6_3.ts
 incorrect	syntax	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractManyKeywords.ts#classAbstractManyKeywords.ts
 incorrect	syntax	conformance/classes/members/privateNames/privateNameNotAllowedOutsideClass.ts#privateNameNotAllowedOutsideClass.ts
 incorrect	syntax	conformance/classes/members/privateNames/privateNamesNotAllowedAsParameters.ts#privateNamesNotAllowedAsParameters.ts
@@ -94,12 +92,10 @@ incorrect	syntax	conformance/jsdoc/jsdocDisallowedInTypescript.ts#jsdocDisallowe
 incorrect	syntax	conformance/node/nodeModulesTripleSlashReferenceModeOverrideModeError.ts#index.ts
 incorrect	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnfinishedTypeNameBeforeKeyword1.ts#parserUnfinishedTypeNameBeforeKeyword1.ts
 incorrect	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnterminatedGeneric1.ts#parserUnterminatedGeneric1.ts
-incorrect	syntax	conformance/parser/ecmascript5/Expressions/parserUnaryExpression5.ts#parserUnaryExpression5.ts
 incorrect	syntax	conformance/parser/ecmascript5/ObjectTypes/parserObjectType5.ts#parserObjectType5.ts
 incorrect	syntax	conformance/parser/ecmascript5/RegressionTests/parser512325.ts#parser512325.ts
 incorrect	syntax	conformance/parser/ecmascript5/TupleTypes/TupleType4.ts#TupleType4.ts
 incorrect	syntax	conformance/parser/ecmascript5/parserKeywordsAsIdentifierName2.ts#parserKeywordsAsIdentifierName2.ts
-incorrect	syntax	conformance/parser/ecmascript5/parserS7.9_A5.7_T1.ts#parserS7.9_A5.7_T1.ts
 incorrect	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral8.ts#scannerNumericLiteral8.ts
 incorrect	syntax	conformance/scanner/ecmascript5/scannerS7.4_A2_T2.ts#scannerS7.4_A2_T2.ts
 pass	declaration	compiler/aliasDoesNotDuplicateSignatures.ts#demo.d.ts
@@ -16709,7 +16705,9 @@ pass	syntax	compiler/createArray.ts#createArray.ts
 pass	syntax	compiler/declarationEmitInvalidExport.ts#declarationEmitInvalidExport.ts
 pass	syntax	compiler/declarationEmitPrivateMethodSignatures.ts#a.ts
 pass	syntax	compiler/declarationEmitUnknownImport2.ts#declarationEmitUnknownImport2.ts
+pass	syntax	compiler/decoratorMissingClassExpression.ts#assignment.ts
 pass	syntax	compiler/decoratorMissingClassExpression.ts#destructuring.ts
+pass	syntax	compiler/decoratorMissingClassExpression.ts#forAwait.ts
 pass	syntax	compiler/destructionAssignmentError.ts#destructionAssignmentError.ts
 pass	syntax	compiler/destructuringEmptyBinding.ts#a.ts
 pass	syntax	compiler/disallowUnerasableAssertion.ts#disallowUnerasableAssertion.ts
@@ -16859,6 +16857,7 @@ pass	syntax	compiler/varArgWithNoParamName.ts#varArgWithNoParamName.ts
 pass	syntax	conformance/async/es2017/asyncArrowFunction/asyncArrowFunction6_es2017.ts#asyncArrowFunction6_es2017.ts
 pass	syntax	conformance/async/es2017/asyncArrowFunction/asyncArrowFunction7_es2017.ts#asyncArrowFunction7_es2017.ts
 pass	syntax	conformance/async/es2017/asyncArrowFunction/asyncArrowFunction8_es2017.ts#asyncArrowFunction8_es2017.ts
+pass	syntax	conformance/async/es2017/await_unaryExpression_es2017_3.ts#await_unaryExpression_es2017_3.ts
 pass	syntax	conformance/async/es2017/functionDeclarations/asyncFunctionDeclaration10_es2017.ts#asyncFunctionDeclaration10_es2017.ts
 pass	syntax	conformance/async/es2017/functionDeclarations/asyncFunctionDeclaration6_es2017.ts#asyncFunctionDeclaration6_es2017.ts
 pass	syntax	conformance/async/es2017/functionDeclarations/asyncFunctionDeclaration7_es2017.ts#asyncFunctionDeclaration7_es2017.ts
@@ -16873,6 +16872,7 @@ pass	syntax	conformance/async/es5/functionDeclarations/asyncFunctionDeclaration9
 pass	syntax	conformance/async/es6/asyncArrowFunction/asyncArrowFunction6_es6.ts#asyncArrowFunction6_es6.ts
 pass	syntax	conformance/async/es6/asyncArrowFunction/asyncArrowFunction7_es6.ts#asyncArrowFunction7_es6.ts
 pass	syntax	conformance/async/es6/asyncArrowFunction/asyncArrowFunction8_es6.ts#asyncArrowFunction8_es6.ts
+pass	syntax	conformance/async/es6/await_unaryExpression_es6_3.ts#await_unaryExpression_es6_3.ts
 pass	syntax	conformance/async/es6/functionDeclarations/asyncFunctionDeclaration10_es6.ts#asyncFunctionDeclaration10_es6.ts
 pass	syntax	conformance/async/es6/functionDeclarations/asyncFunctionDeclaration6_es6.ts#asyncFunctionDeclaration6_es6.ts
 pass	syntax	conformance/async/es6/functionDeclarations/asyncFunctionDeclaration7_es6.ts#asyncFunctionDeclaration7_es6.ts
@@ -16898,7 +16898,9 @@ pass	syntax	conformance/decorators/class/constructor/parameter/decoratorOnClassC
 pass	syntax	conformance/decorators/class/method/decoratorOnClassMethod17.ts#decoratorOnClassMethod17.ts
 pass	syntax	conformance/decorators/class/method/decoratorOnClassMethod3.ts#decoratorOnClassMethod3.ts
 pass	syntax	conformance/decorators/class/property/decoratorOnClassProperty3.ts#decoratorOnClassProperty3.ts
+pass	syntax	conformance/decorators/invalid/decoratorOnArrowFunction.ts#decoratorOnArrowFunction.ts
 pass	syntax	conformance/decorators/invalid/decoratorOnEnum2.ts#decoratorOnEnum2.ts
+pass	syntax	conformance/decorators/invalid/decoratorOnFunctionExpression.ts#decoratorOnFunctionExpression.ts
 pass	syntax	conformance/dynamicImport/importCallExpressionIncorrect1.ts#1.ts
 pass	syntax	conformance/enums/enumErrors.ts#enumErrors.ts
 pass	syntax	conformance/es2018/invalidTaggedTemplateEscapeSequences.ts#invalidTaggedTemplateEscapeSequences.ts
@@ -17050,6 +17052,7 @@ pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSe
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#13.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#14.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#15.ts
+pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#16.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#17.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#18.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#19.ts
@@ -17063,6 +17066,7 @@ pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSe
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#26.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#27.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#28.ts
+pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#29.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#3.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#30.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#31.ts
@@ -17077,6 +17081,7 @@ pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSe
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#4.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#40.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#41.ts
+pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#42.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#43.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#44.ts
 pass	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#45.ts
@@ -17200,6 +17205,7 @@ pass	syntax	conformance/parser/ecmascript5/Expressions/parserMemberAccessAfterPo
 pass	syntax	conformance/parser/ecmascript5/Expressions/parserPostfixPostfixExpression1.ts#parserPostfixPostfixExpression1.ts
 pass	syntax	conformance/parser/ecmascript5/Expressions/parserPostfixUnaryExpression1.ts#parserPostfixUnaryExpression1.ts
 pass	syntax	conformance/parser/ecmascript5/Expressions/parserTypeAssertionInObjectCreationExpression1.ts#parserTypeAssertionInObjectCreationExpression1.ts
+pass	syntax	conformance/parser/ecmascript5/Expressions/parserUnaryExpression5.ts#parserUnaryExpression5.ts
 pass	syntax	conformance/parser/ecmascript5/Fuzz/parser0_004152.ts#parser0_004152.ts
 pass	syntax	conformance/parser/ecmascript5/Generics/parserGreaterThanTokenAmbiguity12.ts#parserGreaterThanTokenAmbiguity12.ts
 pass	syntax	conformance/parser/ecmascript5/Generics/parserGreaterThanTokenAmbiguity13.ts#parserGreaterThanTokenAmbiguity13.ts
@@ -17268,6 +17274,7 @@ pass	syntax	conformance/parser/ecmascript5/parserRealSource4.ts#parserRealSource
 pass	syntax	conformance/parser/ecmascript5/parserRealSource7.ts#parserRealSource7.ts
 pass	syntax	conformance/parser/ecmascript5/parserRealSource9.ts#parserRealSource9.ts
 pass	syntax	conformance/parser/ecmascript5/parserS12.11_A3_T4.ts#parserS12.11_A3_T4.ts
+pass	syntax	conformance/parser/ecmascript5/parserS7.9_A5.7_T1.ts#parserS7.9_A5.7_T1.ts
 pass	syntax	conformance/parser/ecmascript5/parservoidInQualifiedName1.ts#parservoidInQualifiedName1.ts
 pass	syntax	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName1.ts#parserComputedPropertyName1.ts
 pass	syntax	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName27.ts#parserComputedPropertyName27.ts
@@ -17520,8 +17527,6 @@ unsupported	syntax	compiler/castOfYield.ts#castOfYield.ts
 unsupported	syntax	compiler/commonJsExportTypeDeclarationError.ts#types1.ts
 unsupported	syntax	compiler/commonMissingSemicolons.ts#commonMissingSemicolons.ts
 unsupported	syntax	compiler/conflictMarkerTrivia4.ts#conflictMarkerTrivia4.ts
-unsupported	syntax	compiler/decoratorMissingClassExpression.ts#assignment.ts
-unsupported	syntax	compiler/decoratorMissingClassExpression.ts#forAwait.ts
 unsupported	syntax	compiler/destructuringControlFlowNoCrash.ts#destructuringControlFlowNoCrash.ts
 unsupported	syntax	compiler/es6ImportNamedImportIdentifiersParsing.ts#es6ImportNamedImportIdentifiersParsing.ts
 unsupported	syntax	compiler/es6ImportParseErrors.ts#es6ImportParseErrors.ts
@@ -17546,9 +17551,7 @@ unsupported	syntax	conformance/classes/constructorDeclarations/superCalls/derive
 unsupported	syntax	conformance/classes/members/privateNames/privateNameInInExpressionTransform.ts#privateNameInInExpressionTransform.ts
 unsupported	syntax	conformance/classes/propertyMemberDeclarations/canFollowGetSetKeyword.ts#canFollowGetSetKeyword.ts
 unsupported	syntax	conformance/decorators/class/method/parameter/decoratorOnClassMethodThisParameter.ts#decoratorOnClassMethodThisParameter.ts
-unsupported	syntax	conformance/decorators/invalid/decoratorOnArrowFunction.ts#decoratorOnArrowFunction.ts
 unsupported	syntax	conformance/decorators/invalid/decoratorOnAwait.ts#decoratorOnAwait.ts
-unsupported	syntax	conformance/decorators/invalid/decoratorOnFunctionExpression.ts#decoratorOnFunctionExpression.ts
 unsupported	syntax	conformance/decorators/invalid/decoratorOnUsing.ts#decoratorOnUsing.ts
 unsupported	syntax	conformance/dynamicImport/importCallExpressionIncorrect2.ts#1.ts
 unsupported	syntax	conformance/es6/templates/templateStringInModuleName.ts#templateStringInModuleName.ts
@@ -17561,9 +17564,6 @@ unsupported	syntax	conformance/externalModules/umd-errors.ts#err3.d.ts
 unsupported	syntax	conformance/importDefer/exportDeferInvalid.ts#b.ts
 unsupported	syntax	conformance/importSource/importSource5.ts#c.ts
 unsupported	syntax	conformance/importSource/importSource5.ts#d.ts
-unsupported	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#16.ts
-unsupported	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#29.ts
-unsupported	syntax	conformance/parser/ecmascript2021/numericSeparators/parser.numericSeparators.decmialNegative.ts#42.ts
 unsupported	syntax	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList5.ts#parserErrorRecovery_ParameterList5.ts
 unsupported	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnterminatedGeneric2.ts#parserUnterminatedGeneric2.ts
 unsupported	syntax	conformance/parser/ecmascript5/RegressionTests/parser509669.ts#parser509669.ts

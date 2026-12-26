@@ -4222,6 +4222,15 @@ pure unescaped_line_break(text: Str) -> Bool {
   false
 }
 
+pure update_operand_rejected(state: scanner.Cursor) -> Bool {
+  return false unless state.diagnostics.is_empty()
+  return false unless state.kind == .Word or state.kind == .Punctuation
+  if state.kind == .Punctuation { return operator_text(state) in ["++", "--", "!", "~", "+", "-"] }
+  return true when state.text in ["delete", "typeof", "void"]
+  return true when state.text == "await" and state.async_context not in [await_none, await_script]
+  state.text == "yield" and state.yield_context != yield_none
+}
+
 pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when depth >= 48 or !state.diagnostics.is_empty()
   var s = state
@@ -4261,6 +4270,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   } else if (s.text == "+" or s.text == "-") and (spelled(s, "++") or spelled(s, "--")) {
     let operator = if s.text == "+" { model.Increment } else { model.Decrement }
     let after = skip(s, 2)
+    if update_operand_rejected(after) { return ParsedValue(fail_token(after, "TS1109", "Expression expected."), .ReadName(after.text)) }
     let operand = expression(after, minimum: unary_precedence, depth: depth + 1)
     value = .PrefixUpdate(operator, operand.value)
     s = written_name(operand.cursor, operand.value, after.start)
@@ -4546,8 +4556,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   } else if s.text == "@" or (s.kind == .Word and s.text == "class") {
     let decorated = decorator_list(s, depth + 1)
     s = decorated.cursor
-    if s.text != "class" and s.start == s.previous_end {
-      s = fail_token(s, "TS1109", "Expression expected.")
+    if s.text != "class" {
+      s = fail_span(s, s.previous_end, s.end, "TS1109", "Expression expected.")
     } else {
       let expressed = class_declaration(s, s.start, false, true, depth + 1)
       value = .ClassExpression(expressed.name, model.ClassImplementation(exported: false, default_export: false, type_parameters: expressed.declaration.type_parameters, base: expressed.declaration.base, elements: expressed.declaration.elements, decorators: decorated.decorators, heritage: expressed.declaration.heritage))
@@ -6391,7 +6401,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   if s.text == ";" or (!s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
     let bare = if let .Evaluate(.ReadName(_)) = statement { true } else { false }
     let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len()
-    s = if !s.source.name.ends_with(".tsx") and !bare and (punctuation or s.text == "{") { expect_syntax(s, ";") } else { expect(s, ";") }
+    s = if bare and s.kind in [scanner.Integer, scanner.Numeric] { fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.") } else if !s.source.name.ends_with(".tsx") and !bare and (punctuation or s.text == "{") { expect_syntax(s, ";") } else { expect(s, ";") }
   }
   Block(s, [statement])
 }

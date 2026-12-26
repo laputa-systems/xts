@@ -1450,9 +1450,19 @@ let decorator_spread = parse("({...@d} = {});\n")
 assert decorator_spread.statements.is_empty() and decorator_spread.diagnostics.len() == 1
 assert decorator_spread.diagnostics[0].code == "TS1109" and decorator_spread.diagnostics[0].message == "Expression expected."
 assert decorator_spread.diagnostics[0].span == model.Span(start: 7, end: 8)
-let guarded_decorator_space = parse("var x = @d 1;\nexport {};\n")
-assert guarded_decorator_space.statements.is_empty() and guarded_decorator_space.diagnostics.len() == 1
-assert guarded_decorator_space.diagnostics[0].category == .Unsupported
+let spaced_decorator_value = parse("var x = @d 1;\nexport {};\n")
+assert spaced_decorator_value.statements.is_empty() and spaced_decorator_value.diagnostics.len() == 1
+assert spaced_decorator_value.diagnostics[0].code == "TS1109" and spaced_decorator_value.diagnostics[0].message == "Expression expected."
+assert spaced_decorator_value.diagnostics[0].span == model.Span(start: 10, end: 12)
+let decorator_arrow = parse("var F = @dec () => {\n}\n")
+assert decorator_arrow.statements.is_empty() and decorator_arrow.diagnostics.len() == 1
+assert decorator_arrow.diagnostics[0].code == "TS1109" and decorator_arrow.diagnostics[0].span == model.Span(start: 15, end: 17)
+let decorator_function_expression = parse("var F = @dec function () {\n}\n")
+assert decorator_function_expression.statements.is_empty() and decorator_function_expression.diagnostics.len() == 1
+assert decorator_function_expression.diagnostics[0].code == "TS1109" and decorator_function_expression.diagnostics[0].span == model.Span(start: 12, end: 21)
+let decorator_assigned_value = parse("x = @dec 1;\nexport {};\n")
+assert decorator_assigned_value.statements.is_empty() and decorator_assigned_value.diagnostics.len() == 1
+assert decorator_assigned_value.diagnostics[0].code == "TS1109" and decorator_assigned_value.diagnostics[0].span == model.Span(start: 8, end: 10)
 let accepted_decorator_class = parse("const cc = @f class { };\nexport {};\n")
 assert accepted_decorator_class.diagnostics.is_empty() and !accepted_decorator_class.statements.is_empty()
 let decorator_angle = parse("{ @g<number> class C {} }\nexport {};\n")
@@ -1579,6 +1589,31 @@ assert decorated_modifier.diagnostics[0].code == "TS1436" and decorated_modifier
 assert decorated_modifier.diagnostics[0].span == model.Span(start: 41, end: 45)
 let decorated_property = parse("declare const dec: any;\nclass C { prop @dec }\nexport {};\n")
 assert decorated_property.diagnostics[0].code == "TS1436" and decorated_property.diagnostics[0].span == model.Span(start: 39, end: 40)
+let update_delete = parse("++ delete x;\nexport {};\n")
+assert update_delete.statements.is_empty() and update_delete.diagnostics.len() == 1
+assert update_delete.diagnostics[0].code == "TS1109" and update_delete.diagnostics[0].message == "Expression expected."
+assert update_delete.diagnostics[0].span == model.Span(start: 3, end: 9)
+let update_await = parse("async function f() { ++ await 42; }\nexport {};\n")
+assert update_await.statements.is_empty() and update_await.diagnostics.len() == 1
+assert update_await.diagnostics[0].code == "TS1109" and update_await.diagnostics[0].span == model.Span(start: 24, end: 29)
+let update_doubled = parse("var x = 1;\n++\n++\nx;\nexport {};\n")
+assert update_doubled.statements.is_empty() and update_doubled.diagnostics.len() == 1
+assert update_doubled.diagnostics[0].code == "TS1109" and update_doubled.diagnostics[0].span == model.Span(start: 14, end: 15)
+let update_plus = parse("+++x;\nexport {};\n")
+assert update_plus.diagnostics[0].code == "TS1109" and update_plus.diagnostics[0].span == model.Span(start: 2, end: 3)
+let update_parenthesized = parse("++ (x);\nexport {};\n")
+assert update_parenthesized.diagnostics.is_empty() and update_parenthesized.statements.len() == 2
+let update_postfix = parse("async function f() { await x++; }\nexport {};\n")
+assert update_postfix.diagnostics.is_empty() and update_postfix.statements.len() == 2
+let identifier_number = parse("_0.0e0\n\n")
+assert identifier_number.statements.is_empty() and identifier_number.diagnostics.len() == 1
+assert identifier_number.diagnostics[0].code == "TS1434" and identifier_number.diagnostics[0].message == "Unexpected keyword or identifier."
+assert identifier_number.diagnostics[0].span == model.Span(start: 0, end: 2)
+let identifier_decimal = parse("foo 1.5;\nexport {};\n")
+assert identifier_decimal.statements.is_empty() and identifier_decimal.diagnostics.len() == 1
+assert identifier_decimal.diagnostics[0].code == "TS1434" and identifier_decimal.diagnostics[0].span == model.Span(start: 0, end: 3)
+let identifier_word_junk = parse("foo bar;\nexport {};\n")
+assert identifier_word_junk.diagnostics[0].category == .Unsupported
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
