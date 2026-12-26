@@ -2448,4 +2448,18 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## A parenthesized arrow with a return type is parsed in a conditional consequent only when the arrow ends at the colon, as tsc resolves the ambiguity.
+for row in [
+  Form(source: "a ? (b) : c => (d) : e => f;\nexport {};\n", code: "a ? (b) => (d) : e => f;\nexport {};"),
+  Form(source: "a ? (b) => (d) : e => f;\nexport {};\n", code: "a ? (b) => (d) : e => f;\nexport {};"),
+  Form(source: "a ? (b) => (c): d => e;\nexport {};\n", code: "a ? (b) => (c) : d => e;\nexport {};"),
+  Form(source: "a ? b ? c : (d) : e => f;\nexport {};\n", code: "a ? b ? c : (d) : e => f;\nexport {};"),
+  Form(source: "x ? y => ({ y }) : z => ({ z });\nexport {};\n", code: "x ? y => ({ y }) : z => ({ z });\nexport {};"),
+  Form(source: "a ? (b) : c;\nexport {};\n", code: "a ? (b) : c;\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"
