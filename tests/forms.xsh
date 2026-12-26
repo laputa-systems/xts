@@ -1438,6 +1438,9 @@ for row in [
   Refusal(source: "const HuhFoo = foo<string?>;\n", code: "TS17019", start: 19),
   Refusal(source: "const NopeFoo = foo<?string>;\n", code: "TS17020", start: 20),
   Refusal(source: "type T = Array<?number>;\n", code: "TS17020", start: 15),
+  Refusal(source: "g.2n;\n", code: "TS1434", start: 0),
+  Refusal(source: "g.2n.x;\n", code: "TS1434", start: 0),
+  Refusal(source: "g .2n;\n", code: "TS1434", start: 0),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
