@@ -217,6 +217,35 @@ assert named_default_mixed.len() == 8 and named_default_mixed[1].starts_with("va
 assert named_default_mixed[5] == "const m_1 = __importStar(require(\"./m\"));"
 assert named_default_mixed[6] == "(0, m_1.default)();" and named_default_mixed[7] == "(0, m_1.a)();"
 
+let pat_obj = emitted("a.cts", "export const { a, b } = obj;\nconsole.log(a, b);\n").split("\n")
+assert pat_obj.len() == 5 and pat_obj[2] == "exports.b = exports.a = void 0;"
+assert pat_obj[3] == "({ a: exports.a, b: exports.b } = obj);" and pat_obj[4] == "console.log(exports.a, exports.b);"
+
+let pat_arr = emitted("a.cts", "export var [x, y] = arr;\n").split("\n")
+assert pat_arr.len() == 4 and pat_arr[2] == "exports.y = exports.x = void 0;" and pat_arr[3] == "[exports.x, exports.y] = arr;"
+
+let pat_rename = emitted("a.cts", "export const { a: y = 1 } = obj;\nconsole.log(y);\n").split("\n")
+assert pat_rename[2] == "exports.y = void 0;" and pat_rename[3] == "({ a: exports.y = 1 } = obj);" and pat_rename[4] == "console.log(exports.y);"
+
+let pat_rest = emitted("a.cts", "export let { a, ...rest } = obj;\n").split("\n")
+assert pat_rest[2] == "exports.rest = exports.a = void 0;" and pat_rest[3] == "({ a: exports.a, ...exports.rest } = obj);"
+
+let pat_nested = emitted("a.cts", "export const { a: { b } } = obj;\nexport const { [k]: v } = obj;\n").split("\n")
+assert pat_nested.len() == 5 and pat_nested[2] == "exports.v = exports.b = void 0;"
+assert pat_nested[3] == "({ a: { b: exports.b } } = obj);" and pat_nested[4] == "({ [k]: exports.v } = obj);"
+
+let pat_multi = emitted("a.cts", "export const { a } = obj, b = 2;\n").split("\n")
+assert pat_multi[2] == "exports.b = exports.a = void 0;" and pat_multi[3] == "({ a: exports.a } = obj, exports.b = 2);"
+
+let pat_arr_rest = emitted("a.cts", "export const [a = 1, ...r] = arr;\n").split("\n")
+assert pat_arr_rest[2] == "exports.r = exports.a = void 0;" and pat_arr_rest[3] == "[exports.a = 1, ...exports.r] = arr;"
+
+let uninit = emitted("a.cts", "export let a;\nexport var b;\n").split("\n")
+assert uninit.len() == 3 and uninit[2] == "exports.b = exports.a = void 0;"
+
+let meta = emitted("a.cts", "export const u = import.meta.url;\n").split("\n")
+assert meta.len() == 4 and meta[2] == "exports.u = void 0;" and meta[3] == "exports.u = import.meta.url;"
+
 let checks = parsed("a.cts", "import foo = require(\"./other.cjs\");\nexport = foo;\n").checks
 assert checks.len() == 1 and checks[0].code == "TS1202" and checks[0].span.start == 0
 assert parsed("a.cts", "export = foo;\n").checks.is_empty()

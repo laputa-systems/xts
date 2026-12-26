@@ -2359,6 +2359,83 @@ pure cjs_erased_kind(kind: model.Kind) -> Bool {
   or kind is .Declare(_) or kind is .Overload(_)
 }
 
+pure cjs_target_property(property: model.PatternProperty, rename: Map[CjsRef]) -> model.ObjectElement? {
+  guard let target = cjs_pattern_target(property.target, rename) else { return null }
+  return model.ObjectElement("", .SpreadValue(target)) when property.rest
+  var value = target
+  if let fallback = property.fallback {
+    guard let mapped = cjs_value(fallback, rename) else { return null }
+    value = .Assignment(target, .Assign, mapped)
+  }
+  var computed: model.ValueExpression? = null
+  if let key = property.computed {
+    guard let mapped = cjs_value(key, rename) else { return null }
+    computed = mapped
+  }
+  let label = if property.written != "" { property.written } else { property.key }
+  model.ObjectElement(name: label, initializer: value, computed:, written: property.written)
+}
+
+pure cjs_target_properties(properties: List[model.PatternProperty], rename: Map[CjsRef]) -> List[model.ObjectElement]? {
+  return [] when properties.is_empty()
+  guard let first = cjs_target_property(properties[0], rename) else { return null }
+  guard let rest = cjs_target_properties(properties[1..], rename) else { return null }
+  [first] + rest
+}
+
+pure cjs_target_item(element: model.PatternElement, rename: Map[CjsRef]) -> model.ValueExpression? {
+  guard let written = element.target else { return .Omitted }
+  guard let target = cjs_pattern_target(written, rename) else { return null }
+  var value = target
+  if let fallback = element.fallback {
+    guard let mapped = cjs_value(fallback, rename) else { return null }
+    value = .Assignment(target, .Assign, mapped)
+  }
+  return .SpreadValue(value) when element.rest
+  value
+}
+
+pure cjs_target_items(elements: List[model.PatternElement], rename: Map[CjsRef]) -> List[model.ValueExpression]? {
+  return [] when elements.is_empty()
+  guard let first = cjs_target_item(elements[0], rename) else { return null }
+  guard let rest = cjs_target_items(elements[1..], rename) else { return null }
+  [first] + rest
+}
+
+pure cjs_pattern_target(pattern: model.Pattern, rename: Map[CjsRef]) -> model.ValueExpression? {
+  if let .NamePattern(name) = pattern {
+    if let Ok(ref) = rename.get(name) { return .PropertyAccess(.ReadName(ref.base), ref.member) }
+    return .PropertyAccess(.ReadName("exports"), name)
+  }
+  if let .ObjectPattern(properties, _) = pattern {
+    guard let elements = cjs_target_properties(properties, rename) else { return null }
+    return .ObjectLiteral(elements, model.flat)
+  }
+  if let .ArrayPattern(elements, _) = pattern {
+    guard let items = cjs_target_items(elements, rename) else { return null }
+    return .ArrayLiteral(items, model.flat)
+  }
+  null
+}
+
+pure cjs_export_term(declarator: model.Declarator, rename: Map[CjsRef]) -> model.ValueExpression? {
+  guard let initializer = declarator.initializer else { return null }
+  guard let mapped = cjs_value(initializer, rename) else { return null }
+  if let .NamePattern(written) = declarator.target {
+    return null when mapped is .FunctionExpression(_) or mapped is .ClassExpression(_, _)
+    return .Assignment(.PropertyAccess(.ReadName("exports"), written), .Assign, mapped)
+  }
+  guard let target = cjs_pattern_target(declarator.target, rename) else { return null }
+  .Assignment(target, .Assign, mapped)
+}
+
+pure cjs_export_terms(declarators: List[model.Declarator], rename: Map[CjsRef]) -> List[model.ValueExpression]? {
+  return [] when declarators.is_empty()
+  guard let first = cjs_export_term(declarators[0], rename) else { return null }
+  guard let rest = cjs_export_terms(declarators[1..], rename) else { return null }
+  [first] + rest
+}
+
 pure cjs_imported(member: model.Statement) -> Str {
   if member.value == "" { member.name } else { member.value }
 }
@@ -2376,7 +2453,6 @@ pure cjs_helpers(star: Bool, default_helper: Bool, export_star: Bool) -> List[St
 pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
   let statements = file.statements
   let referenced = cjs_references(statements)
-  return Err(Unsupported) when "import.meta" in referenced
   var taken = ["exports", "module", "require", "Object", "Promise", "default"]
   for stmt in statements {
     if stmt.name != "" { taken += [stmt.name] }
@@ -2450,15 +2526,19 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       continue unless exported
       if let .Declaration(_, declarators) = inner {
         for declarator in declarators {
-          var name = ""
-          if let .NamePattern(written) = declarator.target { name = written } else { return Err(Unsupported) }
-          if name in iife_names {
-            for target in enum_exports[name] { if target not in chain { chain += [target] } }
+          if let .NamePattern(written) = declarator.target {
+            if written in iife_names {
+              for target in enum_exports[written] { if target not in chain { chain += [target] } }
+              continue
+            }
+            if written not in chain { chain += [written] }
+            direct += [written]
             continue
           }
-          return Err(Unsupported) when declarator.initializer == null
-          if name not in chain { chain += [name] }
-          direct += [name]
+          for bound in model.pattern_names(declarator.target) {
+            if bound not in chain { chain += [bound] }
+            direct += [bound]
+          }
         }
         continue
       }
@@ -2714,6 +2794,17 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       }
       continue when inner is .Erased(_, _) or inner is .OverloadSignature(_) or inner is .AmbientGlobal(_) or inner is .AmbientModule(_, _)
       if let .Declaration(binding, declarators) = inner {
+        guard [declarator for declarator in declarators if !(declarator.target is .NamePattern(_))] == [] else {
+          guard let terms = cjs_export_terms(declarators, rename) else { return Err(Unsupported) }
+          var combined: model.ValueExpression? = null
+          for term in terms { combined = if let earlier = combined { .Sequence(earlier, term) } else { term } }
+          if let expression = combined {
+            let evaluated: model.FunctionStatement = .Evaluate(expression)
+            guard let mapped = cjs_statement(evaluated, rename) else { return Err(Unsupported) }
+            lines += [cjs_line(mapped)?]
+          }
+          continue
+        }
         var assigns = []
         for declarator in declarators {
           var name = ""
