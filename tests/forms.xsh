@@ -2408,6 +2408,7 @@ for row in [
   ModifierForm(source: "var [...a, x] = o;\nexport {};\n", printed: "var [...a, x] = o;\nexport {};", error: "TS2462"),
   ModifierForm(source: "function f({ ...a, x }) { }\nexport {};\n", printed: "function f({ ...a, x }) { }\nexport {};", error: "TS2462"),
   ModifierForm(source: "var { ...rest: x } = o;\nexport {};\n", printed: "var { ...rest: x } = o;\nexport {};", error: "TS2566"),
+  ModifierForm(source: "const { ...\\u0061: b } = o;\nexport {};\n", printed: "const { ...\\u0061: b } = o;\nexport {};", error: "TS2566"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
@@ -2709,11 +2710,46 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 for text in [
-  "x.\\u0069f;\nexport {};\n",
   "y = \\u0069f;\nexport {};\n",
-  "const { \\u0069f: v } = o;\nexport {};\n",
 ] {
   assert printer.emit(parse(text), false) is Err(_), text
+}
+
+## Escapes stay written in binding-pattern keys, member access names and labels; a dotted path still resolves to the decoded name.
+for row in [
+  Form(source: "x.\\u0061;\nexport {};\n", code: "x.\\u0061;\nexport {};"),
+  Form(source: "x.\\u0061.\\u0062;\nexport {};\n", code: "x.\\u0061.\\u0062;\nexport {};"),
+  Form(source: "x?.\\u0061;\nexport {};\n", code: "x?.\\u0061;\nexport {};"),
+  Form(source: "x?.\\u0061.\\u0062;\nexport {};\n", code: "x?.\\u0061.\\u0062;\nexport {};"),
+  Form(source: "x.\\u0069f;\nexport {};\n", code: "x.\\u0069f;\nexport {};"),
+  Form(source: "x?.\\u0069f;\nexport {};\n", code: "x?.\\u0069f;\nexport {};"),
+  Form(source: "x.\\u{61};\nexport {};\n", code: "x.\\u{61};\nexport {};"),
+  Form(source: "new C().\\u0061;\nexport {};\n", code: "new C().\\u0061;\nexport {};"),
+  Form(source: "class C { m() { return this.\\u0061; } }\nexport {};\n", code: "class C { m() { return this.\\u0061; } }\nexport {};"),
+  Form(source: "f().\\u0061;\nexport {};\n", code: "f().\\u0061;\nexport {};"),
+  Form(source: "const { \\u0061: v } = o;\nexport {};\n", code: "const { \\u0061: v } = o;\nexport {};"),
+  Form(source: "const { \\u0061 } = o;\nexport {};\n", code: "const { \\u0061 } = o;\nexport {};"),
+  Form(source: "const { \\u0061: { \\u0062: v } } = o;\nexport {};\n", code: "const { \\u0061: { \\u0062: v } } = o;\nexport {};"),
+  Form(source: "const { \\u0061 = 1 } = o;\nexport {};\n", code: "const { \\u0061 = 1 } = o;\nexport {};"),
+  Form(source: "const { \\u0069f: v } = o;\nexport {};\n", code: "const { \\u0069f: v } = o;\nexport {};"),
+  Form(source: "function f({ \\u0061: v }) {}\nexport {};\n", code: "function f({ \\u0061: v }) { }\nexport {};"),
+  Form(source: "const f = ({ \\u0061: v }) => v;\nexport {};\n", code: "const f = ({ \\u0061: v }) => v;\nexport {};"),
+  Form(source: "try {} catch ({ \\u0061: v }) {}\nexport {};\n", code: "try { } catch ({ \\u0061: v }) { }\nexport {};"),
+  Form(source: "for (const { \\u0061: v } of xs) {}\nexport {};\n", code: "for (const { \\u0061: v } of xs) { }\nexport {};"),
+  Form(source: "var { \\u0061: v = x } = o;\nexport {};\n", code: "var { \\u0061: v = x } = o;\nexport {};"),
+  Form(source: "namespace N { export const { \\u0061: v } = o; }\nexport {};\n", code: "var N;\n(function (N) { N.v = o.a; })(N || (N = {}));\nexport {};"),
+  Form(source: "\\u0061: for (;;) { break \\u0061; }\nexport {};\n", code: "\\u0061: for (; ; ) { break \\u0061; }\nexport {};"),
+  Form(source: "\\u0061: for (;;) { continue \\u0061; }\nexport {};\n", code: "\\u0061: for (; ; ) { continue \\u0061; }\nexport {};"),
+  Form(source: "\\u0061: for (;;) { break a; }\nexport {};\n", code: "\\u0061: for (; ; ) { break a; }\nexport {};"),
+  Form(source: "a: for (;;) { break \\u0061; }\nexport {};\n", code: "a: for (; ; ) { break \\u0061; }\nexport {};"),
+  Form(source: "\\u0061: { break \\u0061; }\nexport {};\n", code: "\\u0061: { break \\u0061; }\nexport {};"),
+  Form(source: "\\u0061: switch (x) { default: break \\u0061; }\nexport {};\n", code: "\\u0061: switch (x) { default: break \\u0061; }\nexport {};"),
+  Form(source: "\\u{61}: for (;;) { break \\u{61}; }\nexport {};\n", code: "\\u{61}: for (; ; ) { break \\u{61}; }\nexport {};"),
+  Form(source: "const enum E { \\u0041 = 1 }\nE.\\u0041;\nexport {};\n", code: "1;\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
 ## `import type from './a'` imports a default binding named `type`; `type` is a modifier only when what follows can be an import clause.

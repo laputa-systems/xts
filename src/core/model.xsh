@@ -185,8 +185,8 @@ export enum BinaryOperator {
 ## A missing initializer denotes a shorthand property reading the same name. An empty name marks a spread element whose operand is the initializer. A shorthand in an assignment pattern may have a fallback. A name is the key's written spelling, quotes included, or empty when a computed key holds the expression.
 export type ObjectElement = {name: Str, initializer: ValueExpression?, computed: ValueExpression? = null, fallback: ValueExpression? = null, at: Int = 0, written: Str = ""}
 
-## A shorthand property binds the key itself; a rename binds the pattern after the colon, which may repeat the key. The key is its written spelling, quotes included, or empty when a computed key holds the expression. A rest property is written with a leading `...`, and its key is the name written before a colon in `{ ...name: target }`, otherwise empty.
-export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpression?, computed: ValueExpression? = null, renamed: Bool = false, rest: Bool = false}
+## A shorthand property binds the key itself; a rename binds the pattern after the colon, which may repeat the key. The key is its spelling, quotes included, or empty when a computed key holds the expression; a name key written with Unicode escapes keeps the written spelling in written. A rest property is written with a leading `...`, and its key is the name written before a colon in `{ ...name: target }`, otherwise empty.
+export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpression?, computed: ValueExpression? = null, renamed: Bool = false, rest: Bool = false, written: Str = ""}
 
 ## An elision has no target. A default applies when the source element is undefined, and a rest element is written with a leading `...`.
 export type PatternElement = {target: Pattern?, fallback: ValueExpression?, rest: Bool = false}
