@@ -7888,6 +7888,7 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
   var enums: Set[Str] = set.empty()
   var aliases: Set[Str] = set.empty()
   var exported_locals: Set[Str] = set.empty()
+  var entity_aliases: Set[Str] = set.empty()
   for stmt in statements {
     let kind = stmt.kind
     let watching = kind is .ModuleStatement(_, _) or kind is .AmbientVariable(_, _) or kind is .Ambient(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .TypeOnly(.NamedImport)
@@ -7907,7 +7908,9 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
         clash = if merging { name in values and !declared.exported } else { name in values or name in lexical }
       } else if role == .Lexical {
         if namespace and declared.alias {
+          let entity = kind is .ModuleStatement(_, .EntityImport(_, _))
           clash = name in aliases or name in values or name in lexical or name in functions
+          if entity and name in entity_aliases and name not in values and name not in lexical and name not in functions { clash = false }
         } else {
           clash = if merging { name in values and !declared.exported } else { name in values or name in lexical or name in functions }
         }
@@ -7926,7 +7929,10 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
         values = values.add(name)
       } else if role == .Lexical or role == .Enum {
         if role == .Enum { enums = enums.add(name) }
-        if namespace and declared.alias { aliases = aliases.add(name) } else { lexical = lexical.add(name) }
+        if namespace and declared.alias {
+          aliases = aliases.add(name)
+          if kind is .ModuleStatement(_, .EntityImport(_, _)) { entity_aliases = entity_aliases.add(name) }
+        } else { lexical = lexical.add(name) }
       } else if role == .Function {
         functions = functions.add(name)
       } else {

@@ -2540,4 +2540,15 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A type-only namespace alias is erased, and a local interface does not hide an outer namespace for a qualified alias.
+for row in [
+  Form(source: "namespace Z { export namespace M { export function bar() { return \"\"; } } export interface I { } }\nnamespace A.M { import M = Z.M; import M = Z.I; export function bar() { } M.bar(); }\n", code: "\"use strict\";\nvar Z;\n(function (Z) { let M; (function (M) { function bar() { return \"\"; } M.bar = bar; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M; (function (M_1) { var M = Z.M; function bar() { } M_1.bar = bar; M.bar(); })(M = A.M || (A.M = {})); })(A || (A = {}));"),
+  Form(source: "namespace Z { export namespace M { export function bar() { return \"\"; } } export interface I { } }\nnamespace A.M { import M = Z.I; import M = Z.M; export function bar() { } M.bar(); }\n", code: "\"use strict\";\nvar Z;\n(function (Z) { let M; (function (M) { function bar() { return \"\"; } M.bar = bar; })(M = Z.M || (Z.M = {})); })(Z || (Z = {}));\nvar A;\n(function (A) { var M; (function (M_1) { function bar() { } M_1.bar = bar; M.bar(); })(M = A.M || (A.M = {})); })(A || (A = {}));"),
+  Form(source: "namespace A { export interface X { s: string } export var X: X; }\nnamespace B { interface A { n: number } import Y = A; import Z = A.X; var v: Z = Z; }\n", code: "\"use strict\";\nvar A;\n(function (A) { })(A || (A = {}));\nvar B;\n(function (B) { var Z = A.X; var v = Z; })(B || (B = {}));"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"
