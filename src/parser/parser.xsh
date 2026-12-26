@@ -5039,7 +5039,7 @@ pure assignment_pattern(state: scanner.Cursor, start: Int, value: model.ValueExp
 pure import_call(opening: scanner.Cursor, phase: Str, depth: Int, callee: Bool, keyword: scanner.Cursor) -> ParsedValue {
   let inputs = argument_list(opening, depth + 1)
   if callee { return ParsedValue(reject(inputs.cursor, false), .ImportCall(phase, inputs.items)) }
-  if phase != "" { return ParsedValue(inputs.cursor, .ImportCall(phase, inputs.items)) }
+  return ParsedValue(inputs.cursor, .ImportCall(phase, inputs.items)) when phase != ""
   var s = inputs.cursor
   for at in inputs.spreads {
     s = postpone(s, at, at + 3, "TS1325", "Argument of dynamic import cannot be spread element.")
