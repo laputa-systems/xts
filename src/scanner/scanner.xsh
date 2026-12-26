@@ -15,6 +15,16 @@ const keywords = [
 
 ## Integer is the parser's plain decimal subset. Numeric preserves all other raw spellings.
 export enum Kind { Word, Integer, Numeric, Quoted, TemplateHead, TemplateMiddle, TemplateTail, NoSubstitutionTemplate, Punctuation, End }
+const kind_word: Kind = .Word
+const kind_integer: Kind = .Integer
+const kind_numeric: Kind = .Numeric
+const kind_quoted: Kind = .Quoted
+const kind_template_head: Kind = .TemplateHead
+const kind_template_middle: Kind = .TemplateMiddle
+const kind_template_tail: Kind = .TemplateTail
+const kind_no_substitution: Kind = .NoSubstitutionTemplate
+const kind_punct: Kind = .Punctuation
+const kind_end: Kind = .End
 
 ## What gives a module its default export: a declaration, an assigned name or value, or an export specifier.
 export enum DefaultForm { TypeDefault, ClassDefault, FunctionDefault, NameDefault, ValueDefault, SpecifierDefault }
@@ -337,7 +347,7 @@ pure scan_string(state: Cursor, quote_byte: Int) -> Cursor {
   var s = state
   let text = s.source.text
   let limit = text.byte_len()
-  s.kind = .Quoted
+  s.kind = kind_quoted
   var at = s.start + 1
   var closed = false
   var stop = false
@@ -401,12 +411,12 @@ pure scan_template(state: Cursor) -> Cursor {
     let b = text.byte_at(at) ?? -1
     if b == 96 {
       at += 1
-      kind = if head { .NoSubstitutionTemplate } else { .TemplateTail }
+      if head { kind = kind_no_substitution } else { kind = kind_template_tail }
       closed = true
       stop = true
     } else if b == 36 and (text.byte_at(at + 1) ?? -1) == 123 {
       at += 2
-      kind = if head { .TemplateHead } else { .TemplateMiddle }
+      if head { kind = kind_template_head } else { kind = kind_template_middle }
       closed = true
       stop = true
     } else if b == 92 {
@@ -431,7 +441,7 @@ pure scan_template(state: Cursor) -> Cursor {
     }
   }
   if ! closed {
-    kind = if head { .NoSubstitutionTemplate } else { .TemplateTail }
+    if head { kind = kind_no_substitution } else { kind = kind_template_tail }
   }
   s.kind = kind
   s.end = at
@@ -583,36 +593,45 @@ pure identifier_escape(text: Str, i: Int) -> IdentifierEscape {
   IdentifierEscape(decode_point(point) ?? "", hex.end)
 }
 
-pure scan_word(state: Cursor) -> Cursor {
-  var s = state
-  let text = s.source.text
-  var part = s.start
-  var end = s.end
-  while end < text.byte_len() {
+pure scan_word(state: Cursor, from: Int, to: Int) -> Cursor {
+  let text = state.source.text
+  let limit = text.byte_len()
+  var part = from
+  var end = to
+  var joined = ""
+  var escaped = false
+  var live = true
+  while end < limit and live {
     let b = text.byte_at(end) ?? -1
     if b < 128 and b != 92 {
-      break unless (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 36 or b == 95 or
-        (end != s.start and b >= 48 and b <= 57)
-      end += 1
-      continue
-    }
-    let ch = scalar(text, end)
-    if ch == "\\" {
-      let escaped = identifier_escape(text, end)
-      break when ! identifier_part(escaped.value, end == s.start)
-      s.text += text.byte_slice(part, end - part) + escaped.value
-      end = escaped.end
-      part = end
+      let member = (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 36 or b == 95 or
+        (end != from and b >= 48 and b <= 57)
+      if member { end += 1 } else { live = false }
     } else {
-      break when ! identifier_part(ch, end == s.start)
-      end += ch.byte_len()
+      let ch = scalar(text, end)
+      if ch == "\\" {
+        let next = identifier_escape(text, end)
+        if identifier_part(next.value, end == from) {
+          joined += text.byte_slice(part, end - part) + next.value
+          end = next.end
+          part = end
+          escaped = true
+        } else {
+          live = false
+        }
+      } else if identifier_part(ch, end == from) {
+        end += ch.byte_len()
+      } else {
+        live = false
+      }
     }
   }
+  var s = state
   s.end = end
-  if s.end > s.start {
-    s.kind = .Word
-    s.text += text.byte_slice(part, s.end - part)
-    if part != s.start and s.text in keywords { s.context.escaped_keywords += 1 }
+  if end > from {
+    s.kind = kind_word
+    s.text = joined + text.byte_slice(part, end - part)
+    if escaped and s.text in keywords { s.context.escaped_keywords += 1 }
   }
   s
 }
@@ -684,7 +703,7 @@ pure scan_number_fragment(state: Cursor, base: Int, exponent = false) -> Cursor 
 pure scan_number(state: Cursor) -> Cursor {
   var s = state
   let text = s.source.text
-  s.kind = .Numeric
+  s.kind = kind_numeric
   var leading_zero = false
   if text.byte_at(s.start) == 48 {
     let next = text.byte_at(s.start + 1) ?? -1
@@ -737,9 +756,7 @@ pure scan_number(state: Cursor) -> Cursor {
   if bigint { s.end += 1 }
   if identifier_part(scalar(text, s.end), true) {
     let end = s.end
-    var lookahead = s
-    lookahead.start = end
-    lookahead = scan_word(lookahead)
+    let lookahead = scan_word(s, end, end)
     s.end = lookahead.end
     if ! bigint and end > fixed_end and s.end == end + 1 and lookahead.text == "n" {
       return problem(s, "TS1352", "A bigint literal cannot use exponential notation.") when scientific
@@ -748,7 +765,7 @@ pure scan_number(state: Cursor) -> Cursor {
     s = problem_at(s, end, "TS1351", "An identifier or keyword cannot immediately follow a numeric literal.")
     s.end = end
   } else if fixed_end == s.end and rx"^[0-9]+$".matches(text.byte_slice(s.start, s.end - s.start)) {
-    s.kind = .Integer
+    s.kind = kind_integer
   }
   s
 }
@@ -807,41 +824,37 @@ export pure scan(state: Cursor) -> Cursor {
       while end < limit and word_byte(text.byte_at(end) ?? -1) { end += 1 }
       let stop = text.byte_at(end) ?? -1
       if stop >= 128 or stop == 92 {
-        s.end = end
-        s.text = ""
-        s = scan_word(s)
+        s = scan_word(s, start, end)
         tail = false
       } else {
-        s.kind = .Word
+        s.kind = kind_word
       }
     } else if punct_start(b) or (b == 46 and !digit(text.byte_at(end) ?? -1, 10)) {
-      s.kind = .Punctuation
+      s.kind = kind_punct
       if (b == 43 or b == 45) and text.byte_at(end) == 61 { end += 1 }
     } else if b < 0 {
-      s.kind = .End
+      s.kind = kind_end
       end = start
     } else if b == 35 and text.byte_at(start + 1) == 33 {
-      s.kind = .Punctuation
+      s.kind = kind_punct
       s.end = start + 2
       s.text = "#!"
       s = problem(s, "TS18026", "'#!' can only be used at the start of a file.")
       tail = false
     } else if b == 0 {
-      s.kind = .Punctuation
+      s.kind = kind_punct
       s.end = start + 1
       s.text = text.byte_slice(start, 1)
       s = problem(s, "TS1127", "Invalid character.")
       tail = false
     } else if b == 35 and !identifier_part(scalar(text, start + 1), true) and text.byte_at(start + 1) != 92 {
-      s.kind = .Punctuation
+      s.kind = kind_punct
       s.end = start + 1
       s.text = "#"
       s = problem(s, "TS1127", "Invalid character.")
       tail = false
     } else if b >= 128 or b == 92 {
-      s.end = start
-      s.text = ""
-      s = scan_word(s)
+      s = scan_word(s, start, start)
       if s.end > start {
         tail = false
       } else {
@@ -851,7 +864,7 @@ export pure scan(state: Cursor) -> Cursor {
           s = problem_at(s, 0, "TS1490", "File appears to be binary.")
           s.start = text.byte_len()
           s.end = text.byte_len()
-          s.kind = .End
+          s.kind = kind_end
           tail = false
         } else {
           let size = ch.byte_len()
@@ -875,7 +888,7 @@ export pure scan(state: Cursor) -> Cursor {
       s.text = text.byte_slice(start, s.end - start)
       tail = false
     } else {
-      s.kind = .Punctuation
+      s.kind = kind_punct
     }
     if tail {
       s.end = end
@@ -949,7 +962,7 @@ export pure peek(state: Cursor) -> Peek {
     return Peek(kind: .Quoted, text: text.byte_slice(start, stop - start), newline:)
   } else if lead == 96 {
     var stop = start + 1
-    var kind: Kind = .NoSubstitutionTemplate
+    var kind: Kind = kind_no_substitution
     while stop < length {
       let c = text.byte_at(stop) ?? -1
       if c == 96 {
@@ -958,7 +971,7 @@ export pure peek(state: Cursor) -> Peek {
       }
       if c == 36 and (text.byte_at(stop + 1) ?? -1) == 123 {
         stop += 2
-        kind = .TemplateHead
+        kind = kind_template_head
         break
       }
       return peek_fallback(state) when c == 92
@@ -1055,7 +1068,7 @@ export pure drain(state: Cursor) -> Cursor {
 
 ## Return the first significant token or EOF.
 export pure first(source: model.Source) -> Cursor {
-  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: .End, text: "", newline: false, diagnostics: [], directives: [], deferred: [], context: CursorContext(function_depth: 0, async_context: 0, yield_context: 0, static_block: false, class_depth: 0, private_uses: [], module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], escaped_keywords: 0, module_await: false, bound: [])))
+  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: kind_end, text: "", newline: false, diagnostics: [], directives: [], deferred: [], context: CursorContext(function_depth: 0, async_context: 0, yield_context: 0, static_block: false, class_depth: 0, private_uses: [], module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], escaped_keywords: 0, module_await: false, bound: [])))
 }
 
 ## In expression context a single type closer may begin a shift or comparison.
