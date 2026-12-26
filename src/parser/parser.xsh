@@ -2867,26 +2867,35 @@ type ParsedParameterArrow = {cursor: scanner.Cursor, value: model.FunctionValue}
 pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool, annotated = true) -> ParsedParameterArrow {
   let parameter = model.ParameterBinding(target: .NamePattern(state.text), kind: .RequiredParameter, annotation: null, fallback: null)
   let arrow_scopes = current_scopes(state)
-  var entry = if state.kind == .Word and state.text in reserved_words { reject(state, false) } else { binding_name(state) }
-  entry = note_binding(push_scope(entry), state.text)
-  entry.context.function_scope = current_scopes(entry)
-  entry.context.async_context = if asynchronous { await_body } else { await_none }
-  entry.context.yield_context = yield_none
-  entry.context.super_key_call = false
-  entry.context.super_key_property = state.context.super_key_property
-  if state.context.super_kind in [super_derived_constructor, super_null_constructor] {
-    entry.context.super_kind = super_derived_member
+  let base = if state.kind == .Word and state.text in reserved_words { reject(state, false) } else { binding_name(state) }
+  let chain = [@arrow_scopes, base.context.next_scope]
+  let super_inside = if state.context.super_kind in [super_derived_constructor, super_null_constructor] {
+    super_derived_member
   } else if state.context.super_kind == super_base_constructor {
-    entry.context.super_kind = super_base_member
+    super_base_member
+  } else {
+    state.context.super_kind
+  }
+  let entry = {...base,
+    context: {...base.context,
+      scopes: chain, next_scope: base.context.next_scope + 1,
+      bindings: if state.text == "" { base.context.bindings } else { base.context.bindings + [scanner.ScopedBinding(name: state.text, scopes: chain)] },
+      function_scope: chain,
+      async_context: if asynchronous { await_body } else { await_none },
+      yield_context: yield_none,
+      super_key_call: false,
+      super_key_property: state.context.super_key_property,
+      super_kind: super_inside,
+    },
   }
   let arrow = arrow_body(entry, depth, annotated:)
-  var s = arrow.cursor
-  s.context.scopes = arrow_scopes
-  s.context.function_scope = state.context.function_scope
-  s.context.async_context = state.context.async_context
-  s.context.yield_context = state.context.yield_context
-  s.context.super_key_call = state.context.super_key_call
-  s.context.super_key_property = state.context.super_key_property
+  var s = {...arrow.cursor,
+    context: {...arrow.cursor.context,
+      scopes: arrow_scopes, function_scope: state.context.function_scope,
+      async_context: state.context.async_context, yield_context: state.context.yield_context,
+      super_key_call: state.context.super_key_call, super_key_property: state.context.super_key_property,
+    },
+  }
   let value = model.FunctionValue(form: .ArrowForm, asynchronous:, name: "", type_parameters: [], parameters: [parameter], result: null, body: arrow.body, bare_parameter: !asynchronous)
   ParsedParameterArrow(cursor: s, value:)
 }
@@ -6251,10 +6260,14 @@ pure function_block(state: scanner.Cursor, depth: Int, switching = false, var_sc
   let {context: {block_depth: outer_block, brace_lists: outer_braces, ..}, ..} = s
   let outer_scopes = current_scopes(s)
   let outer_function_scope = s.context.function_scope
-  s = push_scope(s)
-  if var_scope { s.context.function_scope = current_scopes(s) }
-  s.context.block_depth += 1
-  s.context.brace_lists += 1
+  let scope_chain = [@outer_scopes, s.context.next_scope]
+  s = {...s,
+    context: {...s.context,
+      scopes: scope_chain, next_scope: s.context.next_scope + 1,
+      function_scope: if var_scope { scope_chain } else { outer_function_scope },
+      block_depth: outer_block + 1, brace_lists: outer_braces + 1,
+    },
+  }
   let multiline = s.newline
   var labelled = false
   var defaulted = false
@@ -8234,33 +8247,25 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           s = missing_implementation(s, pending, pending_start, pending_end)
           pending = ""
         }
-        var inside = scanner.scan(s)
         let outer = s
-        inside.context.super_kind = member_kind
-        inside.context.super_key_call = false
-        inside.context.super_key_property = false
-        inside.context.async_context = await_static
-        inside.context.yield_context = yield_none
-        inside.context.static_block = true
-        inside.context.module_level = false
-        inside.context.function_depth = 0
-        inside.context.loop_depth = 0
-        inside.context.switch_depth = 0
-        inside.context.labels = []
-        inside.context.loop_labels = []
+        let inside = {...scanner.scan(s),
+          context: {...s.context,
+            super_kind: member_kind, super_key_call: false, super_key_property: false,
+            async_context: await_static, yield_context: yield_none, static_block: true, module_level: false,
+            function_depth: 0, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [],
+          },
+        }
         let block = function_block(inside, depth + 1, var_scope: true)
         s = expect_token(block.cursor, "}")
-        s.context.super_key_call = outer.context.super_key_call
-        s.context.super_key_property = outer.context.super_key_property
-        s.context.async_context = outer.context.async_context
-        s.context.yield_context = outer.context.yield_context
-        s.context.static_block = outer.context.static_block
-        s.context.module_level = outer.context.module_level
-        s.context.function_depth = outer.context.function_depth
-        s.context.loop_depth = outer.context.loop_depth
-        s.context.switch_depth = outer.context.switch_depth
-        s.context.labels = outer.context.labels
-        s.context.loop_labels = outer.context.loop_labels
+        s = {...s,
+          context: {...s.context,
+            super_key_call: outer.context.super_key_call, super_key_property: outer.context.super_key_property,
+            async_context: outer.context.async_context, yield_context: outer.context.yield_context,
+            static_block: outer.context.static_block, module_level: outer.context.module_level,
+            function_depth: outer.context.function_depth, loop_depth: outer.context.loop_depth,
+            switch_depth: outer.context.switch_depth, labels: outer.context.labels, loop_labels: outer.context.loop_labels,
+          },
+        }
         yield model.ClassElement(name: .WrittenName(""), static: true, kind: .StaticBlock(suite(block)))
         unterminated = false
         continue
@@ -8599,13 +8604,17 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   if s.text != "}" { s = fail_token(s, "TS1005", "'}' expected.") }
   let elements = [model.ClassElement(name: .WrittenName(property), static: false, kind: .InitializedField(null)) for property in properties] + written_elements
   s = private_scope(s, private_names)
-  s.context.class_depth -= 1
-  s.context.brace_lists -= 1
-  s.context.private_uses = outer_uses + s.context.private_uses
-  s.context.super_kind = state.context.super_kind
-  s.context.super_key_call = state.context.super_key_call
-  s.context.super_key_property = state.context.super_key_property
-  s.context.async_context = state.context.async_context
+  s = {...s,
+    context: {...s.context,
+      class_depth: s.context.class_depth - 1,
+      brace_lists: s.context.brace_lists - 1,
+      private_uses: outer_uses + s.context.private_uses,
+      super_kind: state.context.super_kind,
+      super_key_call: state.context.super_key_call,
+      super_key_property: state.context.super_key_property,
+      async_context: state.context.async_context,
+    },
+  }
   if name != "" and name not in s.context.class_names { s.context.class_names += [name] }
   if name != "" and state.context.function_depth == 0 and state.context.block_depth == 0 and state.context.class_depth == 0 {
     let names = [parameter.name for parameter in generic.parameters]
@@ -9448,19 +9457,14 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
   }
   s = expect_token(s, "{")
   let namespace_scopes = current_scopes(s)
-  s = push_scope(s)
-  s.context.function_scope = current_scopes(s)
-  s.context.bound = [""]
-  s.context.namespace_body = true
-  s.context.module_level = true
-  s.context.async_context = await_none
-  s.context.yield_context = yield_none
-  s.context.super_kind = super_outside
-  s.context.function_depth = 0
-  s.context.loop_depth = 0
-  s.context.switch_depth = 0
-  s.context.labels = []
-  s.context.loop_labels = []
+  let namespace_chain = [@namespace_scopes, s.context.next_scope]
+  s = {...s,
+    context: {...s.context,
+      scopes: namespace_chain, next_scope: s.context.next_scope + 1, function_scope: namespace_chain,
+      bound: [""], namespace_body: true, module_level: true, async_context: await_none, yield_context: yield_none,
+      super_kind: super_outside, function_depth: 0, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [],
+    },
+  }
   var written: List[model.Statement] = []
   var signatures = []
   let members: List[model.NamespaceMember] = collect {
@@ -9586,19 +9590,17 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
   }
   let bound = s.context.bound[1..]
   s = expect_token(s, "}")
-  s.context.bound = if state.context.bound.is_empty() { [] } else { state.context.bound + bound }
-  s.context.scopes = namespace_scopes
-  s.context.function_scope = state.context.function_scope
-  s.context.namespace_body = state.context.namespace_body
-  s.context.module_level = state.context.module_level
-  s.context.async_context = state.context.async_context
-  s.context.yield_context = state.context.yield_context
-  s.context.super_kind = state.context.super_kind
-  s.context.function_depth = state.context.function_depth
-  s.context.loop_depth = state.context.loop_depth
-  s.context.switch_depth = state.context.switch_depth
-  s.context.labels = state.context.labels
-  s.context.loop_labels = state.context.loop_labels
+  s = {...s,
+    context: {...s.context,
+      bound: if state.context.bound.is_empty() { [] } else { state.context.bound + bound },
+      scopes: namespace_scopes, function_scope: state.context.function_scope,
+      namespace_body: state.context.namespace_body, module_level: state.context.module_level,
+      async_context: state.context.async_context, yield_context: state.context.yield_context,
+      super_kind: state.context.super_kind, function_depth: state.context.function_depth,
+      loop_depth: state.context.loop_depth, switch_depth: state.context.switch_depth,
+      labels: state.context.labels, loop_labels: state.context.loop_labels,
+    },
+  }
   Block(s, [.NamespaceDeclaration(name, members, bound)])
 }
 
