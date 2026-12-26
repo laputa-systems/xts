@@ -457,14 +457,22 @@ export pure lexical_names(statement: FunctionStatement) -> List[Str] {
 
 ## Whether a statement declares a name that a type of the same name may merge with: an ambient variable, function, class or namespace, or an import alias.
 export pure ambient_declaration(kind: Kind) -> Bool {
-  return true when kind is .AmbientVariable(_, _, _) or kind is .Ambient(_) or kind is .AmbientTyped(_, _, _) or kind is .AmbientLiteral(_, _, _) or kind is .AmbientInitializer(_, _)
-  kind is .AmbientClass(_) or kind is .AmbientNamespace(_) or kind is .Declare(_) or kind is .ImportEquals(_)
+  match kind {
+    AmbientVariable(_, _, _) | .Ambient(_) | .AmbientTyped(_, _, _) | .AmbientLiteral(_, _, _) | .AmbientInitializer(_, _) | .AmbientClass(_) | .AmbientNamespace(_) | .Declare(_) | .ImportEquals(_) => true
+    else => false
+  }
 }
 
 ## Whether an ambient declaration names a value rather than only a type.
 export pure ambient_value(kind: Kind) -> Bool {
-  if let .AmbientNamespace(space) = kind { return [stmt for stmt in space.body if ambient_value(stmt.kind)] != [] }
-  ambient_declaration(kind) and !(kind is .ImportEquals(_))
+  match kind {
+    AmbientNamespace(space) => {
+      for stmt in space.body { return true when ambient_value(stmt.kind) }
+      false
+    }
+    ImportEquals(_) => false
+    else => ambient_declaration(kind)
+  }
 }
 
 ## The name a statement declares as a local function, or none.
@@ -545,11 +553,20 @@ pure keyword_at(text: Str, at: Int, word: List[Int]) -> Bool {
 ## Whether any statement of a source is an import or an export.
 export pure has_module_syntax(text: Str, statements: List[Statement]) -> Bool {
   for stmt in statements {
-    if let .ClassDeclared(declaration) = stmt.kind { return true when declaration.exported }
-    continue when stmt.kind == .NamespaceExport
-    return true when keyword_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116])
-    continue when stmt.kind is .TypeOnly(.NamedImport) and stmt.specifier == "" and keyword_at(text, stmt.span.start + 7, [116, 121, 112, 101])
-    return true when keyword_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116]) and !(stmt.kind is .ModuleStatement(_, _))
+    match stmt.kind {
+      ClassDeclared(declaration) => { return true when declaration.exported }
+      NamespaceExport => { continue }
+      TypeOnly(clause) => {
+        return true when keyword_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116])
+        continue when clause == .NamedImport and stmt.specifier == "" and keyword_at(text, stmt.span.start + 7, [116, 121, 112, 101])
+        return true when keyword_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116])
+      }
+      ModuleStatement(_, _) => { return true when keyword_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116]) }
+      else => {
+        return true when keyword_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116])
+        return true when keyword_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116])
+      }
+    }
   }
   false
 }
