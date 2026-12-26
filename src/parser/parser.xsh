@@ -3830,7 +3830,8 @@ pure jsx_container(state: scanner.Cursor, from: Int, depth: Int, need_expression
   }
   let parsed = sequence(first, depth + 1)
   if !parsed.cursor.diagnostics.is_empty() {
-    return JsxContainer(cursor: jsx_refuse(state, from), expression: null, at: from, ok: false)
+    let syntax = parsed.cursor.diagnostics[0].category == .Syntax
+    return JsxContainer(cursor: if syntax { parsed.cursor } else { jsx_refuse(state, from) }, expression: null, at: from, ok: false)
   }
   if parsed.cursor.kind == .Punctuation and parsed.cursor.text == "}" {
     return JsxContainer(cursor: parsed.cursor, expression: parsed.value, at: parsed.cursor.end, ok: true)
@@ -3853,7 +3854,7 @@ pure jsx_attribute_value(state: scanner.Cursor, from: Int, depth: Int) -> JsxVal
     var end = at + 1
     while end < text.byte_len() and (text.byte_at(end) ?? -1) != b { end += 1 }
     if end >= text.byte_len() {
-      return JsxValue(cursor: jsx_refuse(state, from), value: null, at: from, ok: false)
+      return JsxValue(cursor: jsx_add(state, text.byte_len(), text.byte_len(), "TS1002", "Unterminated string literal."), value: null, at: from, ok: false)
     }
     end += 1
     return JsxValue(cursor: state, value: .JsxString(text.byte_slice(at, end - at)), at: end, ok: true)
