@@ -91,6 +91,29 @@ cp dev/external/mitt-upstream/package.json dev/external/mitt-upstream/bun.lock .
 
 The harness runs `xts config` on the unmodified tsconfig.json and requires tsc 7.1.2's one diagnostic ([tsconfig.expected](mitt-upstream/tsconfig.expected)). It then bundles `src/index.ts` to `dist/mitt.mjs` with `xts bundle-library`, transpiles `test/index_test.ts` with `xts transpile`, requires that their tokens (layout and comments aside) equal tsc 7.1.2's emit of the same files, recorded under [tsc-emit](mitt-upstream/tsc-emit) with its digests, and runs the 19 mocha tests of the emitted test under Node (mocha 11.7.5, through [hook.mjs](mitt-upstream/hook.mjs)) and Bun (`bun test`). Three corrupted bundles (`handlers.push` to `handlers.unshift`, the wildcard lookup emptied, and the first handler not stored) must each fail them on both. The Opus reviewer could not run the Bun half; Bun 1.5.0 ran only in the XTS worker's tools. Checking the project and `test-types-compilation.ts` is blocked on the bulk checker ([XTS-18](../../TODO.md)): in a derived project (bundler resolution, strict, `--types mocha`, the declaration file tsc writes for `src` as the root `index.d.ts`) tsc 7.1.2 reports no diagnostics, and 10 when the `@ts-expect-error` lines are removed.
 
+# mitt type-check qualification
+
+[mitt-types.xsh](mitt-types.xsh) qualifies the native checker on mitt's type-level tests (`test/test-types-compilation.ts`, 10 `@ts-expect-error` negative controls) against Microsoft tsc 7.1.2. It checks the five fixture SHA-256s under [tests/external/mitt](../../tests/external/mitt) (`src/index.ts`, `test/test-types-compilation.ts`, `package.json`, `tsconfig.json`, `LICENSE`) and the checker binary's SHA-256 (`e3da09cd5f0df936cc6d15af4ec891be4cddcfe1787d4657afd576847cf45d29` darwin-arm64 or `0adaee78a80a98212ef25e0d85ebcb73ab94e18384decb7a57a79608006d2502` linux-x64) and `--version` before running anything; a hash, digest or argument mismatch exits 2.
+
+```sh
+(ulimit -t 60 && sandbox-exec -p '(version 1)(allow default)(deny network*)' xsh dev/external/mitt-types.xsh -- .work/tmp/climb/package/lib/tsc)
+```
+
+The tsc oracle runs first and must self-check. The harness copies the unmodified bytes into a scratch project under `.work/tmp`, emits a root `index.d.ts` from `src/index.ts` (`tsc src/index.ts --ignoreConfig --declaration --emitDeclarationOnly --strict --skipLibCheck --esModuleInterop --moduleResolution bundler --module esnext --target es2015 --outDir .`, SHA-256 `b55d63cfd2ba5cc013980284fe155690573fe48511bf33ea07acd71280736478`), writes a derived `tsconfig.json` (`target: es2015`, `module: esnext`, `moduleResolution: bundler`, `strict`, `skipLibCheck`, `esModuleInterop`, `types: []`, `noEmit`, `files: ["src/index.ts", "test/test-types-compilation.ts"]`) and requires:
+
+- clean: exit 0 and no output;
+- blanked markers (`// @ts-expect-error` replaced by `//`, all 10): exit 2 and exactly 10 diagnostics in `test/test-types-compilation.ts` — TS2769 at (27,20), (32,20), (38,13), (46,21), (51,21), (57,14) and TS2345 at (65,28), (69,15), (71,22), (77,22);
+- unused-marker control (line 27 `barHandler` changed to `fooHandler`, marker kept): exit 2 and TS2578 at (26,2), the marker's line;
+- single-marker-removed control (only the first marker blanked): exit 2 and TS2769 at (27,20).
+
+Any oracle or control mismatch exits 1.
+
+The XTS side builds a scratch check project from the unmodified test bytes as `main.ts` with `src/index.ts`, a `{"moduleResolution":"bundler","noLib":true}` `tsconfig.json` and an ambient `declare function print(x: number): void;`. It runs both `xsh src/xts.xsh check <dir>` (its exit code and printed codes must agree) and the in-process `program.directory(root, .Check)` with `locations.locate` rendering `path(line,col): error CODE: message`, and compares the clean, blanked, unused-marker and single-marker-removed projects against the tsc oracle positions and codes. A diagnostic in the Unsupported category is reported as `blocked: XTS check unsupported at <file>:<line>:<col>` and exits 1. On this checkout the checker is blocked at `main.ts:3:1` (`import mitt from '..'` is a default import, not a graph edge, so the checker reports `Unsupported statement in entry module`).
+
+Every run prints a receipt JSON line plus a short summary: the git HEAD and SHA-256 of each dirty tracked path, every input SHA-256, the derived `index.d.ts` and `tsconfig.json` hashes, the tsc path, version and SHA-256, the oracle counts (clean 0, blanked 10 = TS2769 ×6 and TS2345 ×4, unused-marker 1, single-marker 1), the XTS CLI exit code, diagnostic count and first diagnostic, and the verdict. Exit 0 means qualified: all oracle and control expectations and all four XTS projects match tsc with no unsupported diagnostic; 1 a qualification failure (including blocked); 2 a usage, input or hash mismatch; 3 an unexpected error.
+
+Negative control on the harness itself: `xsh dev/external/mitt-types.xsh -- TSC --tamper` replaces the first expected blanked-marker code (TS2769 at 27,20) with TS2345 and must exit 1 at the oracle comparison with `oracle mismatch: blanked markers give 10 diagnostics: ...`, which shows the expectation check can fail.
+
 # Tinyspy upstream tests
 
 [Tinyspy 3.0.2](https://github.com/tinylibs/tinyspy/tree/2650a4a2cc68e68c245f82da1fcb6351f4f8fe6c) is the second library taken through the ladder. [tests/external/tinyspy](../../tests/external/tinyspy) holds its seven `src` files, `test/class.test.ts`, `test/index.test.ts`, `test/mod/mod.test.ts`, `test/mod/mod.ts`, `test/mod/other.ts`, `package.json`, `tsconfig.json`, LICENCE and AUTHORS byte for byte; the harness checks each SHA-256. The tests use vitest 1.6.1 and happy-dom 14.12.3, locked in [bun.lock](tinyspy-upstream/bun.lock).
