@@ -2276,6 +2276,24 @@ pure cjs_erased_kind(kind: model.Kind) -> Bool {
   or kind is .Declare(_) or kind is .Overload(_)
 }
 
+pure cjs_helpers(star: Bool, default_helper: Bool, export_star: Bool) -> List[Str] {
+  var out: List[Str] = []
+  if star or export_star {
+    out += ["var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) { if (k2 === undefined) k2 = k; var desc = Object.getOwnPropertyDescriptor(m, k); if (!desc || (\"get\" in desc ? !m.__esModule : desc.writable || desc.configurable)) { desc = { enumerable: true, get: function() { return m[k]; } }; } Object.defineProperty(o, k2, desc); }) : (function(o, m, k, k2) { if (k2 === undefined) k2 = k; o[k2] = m[k]; }));"]
+  }
+  if star {
+    out += ["var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) { Object.defineProperty(o, \"default\", { enumerable: true, value: v }); }) : function(o, v) { o[\"default\"] = v; });"]
+    out += ["var __importStar = (this && this.__importStar) || (function () { var ownKeys = function(o) { ownKeys = Object.getOwnPropertyNames || function (o) { var ar = []; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k; return ar; }; return ownKeys(o); }; return function (mod) { if (mod && mod.__esModule) return mod; var result = {}; if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== \"default\") __createBinding(result, mod, k[i]); __setModuleDefault(result, mod); return result; }; })();"]
+  }
+  if default_helper {
+    out += ["var __importDefault = (this && this.__importDefault) || function (mod) { return (mod && mod.__esModule) ? mod : { \"default\": mod }; };"]
+  }
+  if export_star {
+    out += ["var __exportStar = (this && this.__exportStar) || function(m, exports) { for (var p in m) if (p !== \"default\" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p); };"]
+  }
+  out
+}
+
 pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
   let statements = file.statements
   let referenced = cjs_references(statements)
@@ -2400,11 +2418,21 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       }
       continue
     }
-    if kind == .Reexport or kind == .ExportAll { return Err(Unsupported) }
+    if kind == .Reexport {
+      if stmt.name not in chain { chain += [stmt.name] }
+      continue
+    }
+    if kind == .ExportAll {
+      if stmt.name != "" and stmt.name not in chain { chain += [stmt.name] }
+      continue
+    }
   }
   var rename: Map[CjsRef] = {}
   for name in direct { rename[name] = CjsRef(base: "exports", member: name) }
   var heads: List[Str] = collect { for index in range(statements.len()) { yield "" } }
+  var need_star = false
+  var need_default = false
+  var need_export_star = false
   var index = 0
   while index < statements.len() {
     let start = index
@@ -2432,36 +2460,91 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
     let members = statements[start..end]
     let head = statements[start]
     index = end
-    if head.kind == .LocalExport or head.kind == .Reexport or head.kind == .ExportAll { continue }
+    let quote = if head.single_quoted { "'" } else { "\"" }
+    let source = quote + head.specifier + quote
+    if head.kind == .LocalExport { continue }
     if head.kind is .TypeOnly(_) { continue }
+    if head.kind == .ExportAll {
+      if head.name == "" {
+        need_export_star = true
+        heads[start] = f"__exportStar(require({source}), exports);"
+      } else {
+        need_star = true
+        heads[start] = f"exports.{head.name} = __importStar(require({source}));"
+      }
+      continue
+    }
+    if head.kind == .Reexport {
+      let generated = cjs_unique(cjs_ident(head.specifier), taken)
+      taken += [generated]
+      var block = f"var {generated} = require({source});"
+      for member in members {
+        return Err(Unsupported) when member.name == "default" or member.value == "default"
+        let imported = if member.value == "" { member.name } else { member.value }
+        block += "\n" + "Object.defineProperty(exports, \"" + member.name + "\", { enumerable: true, get: function () { return " + generated + "." + imported + "; } });"
+      }
+      heads[start] = block
+      continue
+    }
     var names_live: List[model.Statement] = []
-    var default_live = false
-    var namespace_live = false
+    var default_live = ""
+    var namespace_live = ""
     for member in members {
       if member.kind is .Import(_) {
         if member.name in referenced { names_live += [member] }
       } else if member.kind == .DefaultImport {
-        if member.name in referenced { default_live = true }
+        if member.name in referenced { default_live = member.name }
       } else if member.kind == .NamespaceImport {
-        if member.name in referenced { namespace_live = true }
+        if member.name in referenced { namespace_live = member.name }
       } else if member.kind is .TypeOnly(_) {
         continue
       } else {
         return Err(Unsupported)
       }
     }
-    if namespace_live or default_live { return Err(Unsupported) }
-    if names_live.is_empty() { continue }
+    if namespace_live != "" and default_live == "" and names_live.is_empty() {
+      need_star = true
+      heads[start] = f"const {namespace_live} = __importStar(require({source}));"
+      continue
+    }
+    if namespace_live != "" and default_live != "" {
+      let generated = cjs_unique(cjs_ident(head.specifier), taken)
+      taken += [generated]
+      need_star = true
+      heads[start] = f"const {generated} = __importStar(require({source})), {namespace_live} = {generated};"
+      rename[default_live] = CjsRef(base: generated, member: "default")
+      continue
+    }
+    if namespace_live != "" { return Err(Unsupported) }
+    if default_live == "" and names_live.is_empty() { continue }
     let generated = cjs_unique(cjs_ident(head.specifier), taken)
     taken += [generated]
-    let quote = if head.single_quoted { "'" } else { "\"" }
-    heads[start] = f"const {generated} = require({quote}{head.specifier}{quote});"
+    if default_live != "" and names_live.is_empty() {
+      need_default = true
+      heads[start] = f"const {generated} = __importDefault(require({source}));"
+      rename[default_live] = CjsRef(base: generated, member: "default")
+      continue
+    }
+    if default_live != "" {
+      need_star = true
+      heads[start] = f"const {generated} = __importStar(require({source}));"
+      rename[default_live] = CjsRef(base: generated, member: "default")
+      for member in names_live {
+        return Err(Unsupported) when member.value == "default"
+        let imported = if member.value == "" { member.name } else { member.value }
+        rename[member.name] = CjsRef(base: generated, member: imported)
+      }
+      continue
+    }
+    heads[start] = f"const {generated} = require({source});"
     for member in names_live {
+      return Err(Unsupported) when member.value == "default"
       let imported = if member.value == "" { member.name } else { member.value }
       rename[member.name] = CjsRef(base: generated, member: imported)
     }
   }
   var lines: List[Str] = ["\"use strict\";"]
+  lines += cjs_helpers(need_star, need_default, need_export_star)
   if !has_export_equals {
     lines += ["Object.defineProperty(exports, \"__esModule\", { value: true });"]
     if !chain.is_empty() {

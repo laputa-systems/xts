@@ -66,14 +66,46 @@ for row in [
 
 for source in [
   "export enum E { A, B }\n",
-  "import * as ns from \"./m\";\nns;\n",
-  "import d from \"./m\";\nd;\n",
   "export const a = import(\"./a\");\n",
-  "export { a } from \"./m\";\n",
-  "export * from \"./m\";\n",
 ] {
   assert refused("a.cts", source), source
 }
+
+let star = emitted("a.cts", "import * as ns from \"./m\";\nns.a();\n").split("\n")
+assert star.len() == 7 and star[0] == strict
+assert star[1].starts_with("var __createBinding = (this && this.__createBinding) || ")
+assert star[2].starts_with("var __setModuleDefault = (this && this.__setModuleDefault) || ")
+assert star[3].starts_with("var __importStar = (this && this.__importStar) || ")
+assert star[4] == esmodule and star[5] == "const ns = __importStar(require(\"./m\"));" and star[6] == "ns.a();"
+
+let def = emitted("a.cts", "import d from \"./m\";\nd();\n").split("\n")
+assert def.len() == 5 and def[0] == strict
+assert def[1].starts_with("var __importDefault = (this && this.__importDefault) || ")
+assert def[2] == esmodule and def[3] == "const m_1 = __importDefault(require(\"./m\"));" and def[4] == "(0, m_1.default)();"
+
+let mixed = emitted("a.cts", "import d, { a } from \"./m\";\nd();\na();\n").split("\n")
+assert mixed.len() == 8 and mixed[0] == strict and mixed[1].starts_with("var __createBinding = ")
+assert mixed[3].starts_with("var __importStar = ")
+assert mixed[5] == "const m_1 = __importStar(require(\"./m\"));"
+assert mixed[6] == "(0, m_1.default)();" and mixed[7] == "(0, m_1.a)();"
+
+let both = emitted("a.cts", "import d, * as ns from \"./m\";\nd();\nns.a();\n").split("\n")
+assert both[3].starts_with("var __importStar = ") and both[5] == "const m_1 = __importStar(require(\"./m\")), ns = m_1;"
+assert both[6] == "(0, m_1.default)();" and both[7] == "ns.a();"
+
+let rule = emitted("a.cts", "export { a } from \"./m\";\n").split("\n")
+assert rule.len() == 5 and rule[0] == strict and rule[1] == esmodule and rule[2] == "exports.a = void 0;"
+assert rule[3] == "var m_1 = require(\"./m\");"
+assert rule[4] == "Object.defineProperty(exports, \"a\", { enumerable: true, get: function () { return m_1.a; } });"
+
+let stars = emitted("a.cts", "export * from \"./m\";\n").split("\n")
+assert stars.len() == 5 and stars[0] == strict
+assert stars[1].starts_with("var __createBinding = ") and stars[2].starts_with("var __exportStar = ")
+assert stars[3] == esmodule and stars[4] == "__exportStar(require(\"./m\"), exports);"
+
+let alias = emitted("a.cts", "export * as ns from \"./m\";\n").split("\n")
+assert alias.len() == 7 and alias[3].starts_with("var __importStar = ")
+assert alias[4] == esmodule and alias[5] == "exports.ns = void 0;" and alias[6] == "exports.ns = __importStar(require(\"./m\"));"
 
 let checks = parsed("a.cts", "import foo = require(\"./other.cjs\");\nexport = foo;\n").checks
 assert checks.len() == 1 and checks[0].code == "TS1202" and checks[0].span.start == 0
