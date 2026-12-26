@@ -205,6 +205,12 @@ command = ["xsh", "tests/emit.xsh"]
 level = "local"
 timeout = 120
 
+[checks.commonjs]
+needs = ["check"]
+command = ["xsh", "tests/commonjs.xsh"]
+level = "local"
+timeout = 120
+
 [checks.resolve]
 needs = ["check"]
 command = ["xsh", "tests/resolve.xsh"]
