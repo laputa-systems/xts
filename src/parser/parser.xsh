@@ -792,7 +792,7 @@ pure type_member_start(state: scanner.Cursor) -> Bool {
 
 pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> ParsedMembers {
   var s = state
-  if s.text == "#" { return ParsedMembers(fail_token(s, "TS18016", "Private identifiers are not allowed outside class bodies."), []) }
+  if s.text == "#" { s = scanner.scan(postpone(s, s.start, s.end, "TS18016", "Private identifiers are not allowed outside class bodies.")) }
   if ! type_member_start(s) { return ParsedMembers(fail_token(s, "TS1131", "Property or signature expected."), []) }
   if s.text in ["(", "<"] {
     let call = loose_signature(s, depth + 1)
@@ -1135,7 +1135,8 @@ pure unique_symbol(state: scanner.Cursor) -> ParsedType {
   if operand.kind == .End or operand.text in [";", ")", ",", "}", "]", "=", ">", "|", "&", "?", ":"] {
     return ParsedType(fail_token(operand, "TS1110", "Type expected."), .UniqueSymbol)
   }
-  ParsedType(fail_token(operand, "TS1005", "'symbol' expected."), .UniqueSymbol)
+  let following = signature_type(operand, 1)
+  ParsedType(postpone(following.cursor, operand.start, operand.end, "TS1005", "'symbol' expected."), following.target)
 }
 
 pure bare_unique(target: model.SignatureType) -> Bool {
@@ -2282,28 +2283,30 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
   var s = state
   if state.text == "{" {
     s = expect(s, "{")
-    var rest: model.Pattern? = null
-    var rest_name = ""
     let properties = collect {
       while s.diagnostics.is_empty() and s.text != "}" {
         if s.text == "." {
           s = ellipsis(s)
           let {start: target_start, text: property, ..} = s
-          rest = .NamePattern(property)
+          var target: model.Pattern = .NamePattern(property)
+          var rest_name = ""
           s = if s.kind == .Word and s.text in reserved_words { reject(s, false) } else { binding_name(s) }
           if s.text == ":" {
             s = expect(s, ":")
             rest_name = property
             let bound = s
-            rest = .NamePattern(bound.text)
+            target = .NamePattern(bound.text)
             s = if bound.kind == .Word and bound.text in reserved_words { reject(bound, false) } else { binding_name(bound) }
             s = postpone(s, bound.start, bound.end, "TS2566", "A rest element cannot have a property name.")
           }
+          var fallback: model.ValueExpression? = null
           if s.text == "=" {
             let eq = s
             let initial = expression(scanner.scan(eq), depth: depth + 1)
+            fallback = initial.value
             s = postpone(initial.cursor, eq.start, eq.end, "TS1186", "A rest element cannot have an initializer.")
           }
+          yield model.PatternProperty(key: rest_name, target:, fallback:, rest: true)
           if s.text == "," {
             s = expect(rest_comma(s, target_start), ",")
             continue
@@ -2350,12 +2353,10 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         s = expect(s, ",")
       }
     }
-    return ParsedPattern(expect(s, "}"), .ObjectPattern(properties, rest, trailing_comma(s), rest_name))
+    return ParsedPattern(expect(s, "}"), .ObjectPattern(properties, trailing_comma(s)))
   }
   if state.text == "[" {
     s = expect(s, "[")
-    var rest: model.Pattern? = null
-    var rest_fallback: model.ValueExpression? = null
     let elements = collect {
       while s.diagnostics.is_empty() and s.text != "]" {
         if s.text == "," {
@@ -2366,14 +2367,15 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         if s.text == "." {
           let target_start = ellipsis(s).start
           let nested = binding_pattern(ellipsis(s), depth + 1)
-          rest = nested.pattern
+          var fallback: model.ValueExpression? = null
           s = nested.cursor
           if s.text == "=" {
             let eq = s
             let initial = expression(scanner.scan(eq), depth: depth + 1)
-            rest_fallback = initial.value
+            fallback = initial.value
             s = postpone(initial.cursor, eq.start, eq.end, "TS1186", "A rest element cannot have an initializer.")
           }
+          yield model.PatternElement(target: nested.pattern, fallback:, rest: true)
           if s.text == "," {
             s = expect(rest_comma(s, target_start), ",")
             continue
@@ -2395,7 +2397,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         s = expect(s, ",")
       }
     }
-    return ParsedPattern(expect(s, "]"), .ArrayPattern(elements, rest, rest_fallback, trailing_comma(s)))
+    return ParsedPattern(expect(s, "]"), .ArrayPattern(elements, trailing_comma(s)))
   }
   ParsedPattern(binding_name(state), .NamePattern(state.text))
 }
@@ -4868,7 +4870,12 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         value = .OptionalIndex(value, index.value)
         s = expect(index.cursor, "]")
       } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
-        s = fail_token(s, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
+        s = postpone(s, s.start, s.end, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
+        let template = template_value(s, level + 1, tagged: true)
+        value = .TaggedTemplate(value, template.head, template.spans)
+        s = template.cursor
+        chain = chain_open
+        continue
       } else if operator_text(s) == "<" {
         let attempt = type_arguments_expression(s, level)
         if attempt.status == type_arguments_found and attempt.cursor.text == "(" and attempt.cursor.diagnostics.is_empty() {
@@ -4891,7 +4898,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
     if chain == chain_asserted and s.text in [".", "(", "["] { chain = chain_open }
     if chain == chain_open and s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
-      s = fail_token(s, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
+      s = postpone(s, s.start, s.end, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
+      let template = template_value(s, level + 1, tagged: true)
+      value = .TaggedTemplate(value, template.head, template.spans)
+      s = template.cursor
       break
     }
     if (text == "++" or text == "--") and !s.newline and !callee {
@@ -9015,7 +9025,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           local_export = true
           for item in bindings {
             if (item.original.byte_at(0) ?? 0) in [34, 39] {
-              s = fail_span(s, item.at, item.at + item.original.byte_len(), "TS1003", "Identifier expected.")
+              s = postpone(s, item.at, item.at + item.original.byte_len(), "TS1003", "Identifier expected.")
             } else if !identifier(item.original) or item.original in reserved_words {
               s = reject(s, false)
             }

@@ -9606,6 +9606,7 @@ pass	emit	conformance/classes/members/privateNames/privateNameAmbientNoImplicitA
 pass	emit	conformance/classes/members/privateNames/privateNameAndAny.ts#privateNameAndAny.ts
 pass	emit	conformance/classes/members/privateNames/privateNameAndIndexSignature.ts#privateNameAndIndexSignature.ts
 pass	emit	conformance/classes/members/privateNames/privateNameAndObjectRestSpread.ts#privateNameAndObjectRestSpread.ts
+pass	emit	conformance/classes/members/privateNames/privateNameAndPropertySignature.ts#privateNameAndPropertySignature.ts
 pass	emit	conformance/classes/members/privateNames/privateNameAndStaticInitializer.ts#privateNameAndStaticInitializer.ts
 pass	emit	conformance/classes/members/privateNames/privateNameBadSuper.ts#privateNameBadSuper.ts
 pass	emit	conformance/classes/members/privateNames/privateNameBadSuperUseDefineForClassFields.ts#privateNameBadSuperUseDefineForClassFields.ts
@@ -10277,8 +10278,11 @@ pass	emit	conformance/es2021/logicalAssignment/logicalAssignment9.ts#logicalAssi
 pass	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_exportEmpty.ts#arbitraryModuleNamespaceIdentifiers_exportEmpty.ts
 pass	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_importEmpty.ts#arbitraryModuleNamespaceIdentifiers_importEmpty.ts
 pass	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_module.ts#arbitraryModuleNamespaceIdentifiers_module.ts
+pass	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-clause-bad-export.ts
 pass	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-clause-valid.ts
+pass	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-decls-bad-export.ts
 pass	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-decls-valid.ts
+pass	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#values-bad-export.ts
 pass	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#values-valid.ts
 pass	emit	conformance/es2022/es2022IntlAPIs.ts#es2022IntlAPIs.ts
 pass	emit	conformance/es2022/es2022LocalesObjectArgument.ts#es2022LocalesObjectArgument.ts
@@ -11681,6 +11685,7 @@ pass	emit	conformance/expressions/optionalChaining/optionalChainingInference.ts#
 pass	emit	conformance/expressions/optionalChaining/propertyAccessChain/propertyAccessChain.2.ts#propertyAccessChain.2.ts
 pass	emit	conformance/expressions/optionalChaining/propertyAccessChain/propertyAccessChain.3.ts#propertyAccessChain.3.ts
 pass	emit	conformance/expressions/optionalChaining/propertyAccessChain/propertyAccessChain.ts#propertyAccessChain.ts
+pass	emit	conformance/expressions/optionalChaining/taggedTemplateChain/taggedTemplateChain.ts#taggedTemplateChain.ts
 pass	emit	conformance/expressions/propertyAccess/propertyAccess.ts#propertyAccess.ts
 pass	emit	conformance/expressions/propertyAccess/propertyAccessStringIndexSignature.ts#propertyAccessStringIndexSignature.ts
 pass	emit	conformance/expressions/propertyAccess/propertyAccessWidening.ts#propertyAccessWidening.ts
@@ -14187,9 +14192,12 @@ pass	emit	conformance/types/rest/objectRest2.ts#objectRest2.ts
 pass	emit	conformance/types/rest/objectRestAssignment.ts#objectRestAssignment.ts
 pass	emit	conformance/types/rest/objectRestCatchES5.ts#objectRestCatchES5.ts
 pass	emit	conformance/types/rest/objectRestForOf.ts#objectRestForOf.ts
+pass	emit	conformance/types/rest/objectRestNegative.ts#objectRestNegative.ts
 pass	emit	conformance/types/rest/objectRestParameter.ts#objectRestParameter.ts
 pass	emit	conformance/types/rest/objectRestParameterES5.ts#objectRestParameterES5.ts
+pass	emit	conformance/types/rest/objectRestPropertyMustBeLast.ts#objectRestPropertyMustBeLast.ts
 pass	emit	conformance/types/rest/objectRestReadonly.ts#objectRestReadonly.ts
+pass	emit	conformance/types/rest/restElementMustBeLast.ts#restElementMustBeLast.ts
 pass	emit	conformance/types/rest/restTuplesFromContextualTypes.ts#restTuplesFromContextualTypes.ts
 pass	emit	conformance/types/specifyingTypes/predefinedTypes/objectTypesWithPredefinedTypesAsName.ts#objectTypesWithPredefinedTypesAsName.ts
 pass	emit	conformance/types/specifyingTypes/typeLiterals/arrayLiteral.ts#arrayLiteral.ts
@@ -14683,6 +14691,7 @@ pass	emit	conformance/types/union/unionTypeWithIndexSignature.ts#unionTypeWithIn
 pass	emit	conformance/types/uniqueSymbol/uniqueSymbols.ts#uniqueSymbols.ts
 pass	emit	conformance/types/uniqueSymbol/uniqueSymbolsDeclarations.ts#uniqueSymbolsDeclarations.ts
 pass	emit	conformance/types/uniqueSymbol/uniqueSymbolsDeclarationsErrors.ts#uniqueSymbolsDeclarationsErrors.ts
+pass	emit	conformance/types/uniqueSymbol/uniqueSymbolsErrors.ts#uniqueSymbolsErrors.ts
 pass	emit	conformance/types/uniqueSymbol/uniqueSymbolsPropertyNames.ts#uniqueSymbolsPropertyNames.ts
 pass	emit	conformance/types/unknown/unknownControlFlow.ts#unknownControlFlow.ts
 pass	emit	conformance/types/unknown/unknownType1.ts#unknownType1.ts
@@ -17297,18 +17306,9 @@ reference-failure	emit	compiler/requireOfJsonFileWithErrors.ts#file1.ts
 reference-failure	emit	compiler/requireOfJsonFileWithoutResolveJsonModule.ts#file1.ts
 rejected	emit	compiler/es6ExportEqualsInterop.ts#main.ts
 rejected	emit	compiler/withStatementCommonJsEmit.ts#withStatementCommonJsEmit.cts
-rejected	emit	conformance/classes/members/privateNames/privateNameAndPropertySignature.ts#privateNameAndPropertySignature.ts
 rejected	emit	conformance/classes/propertyMemberDeclarations/autoAccessorDisallowedModifiers.ts#autoAccessorDisallowedModifiers.ts
-rejected	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-clause-bad-export.ts
-rejected	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-decls-bad-export.ts
-rejected	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#values-bad-export.ts
-rejected	emit	conformance/expressions/optionalChaining/taggedTemplateChain/taggedTemplateChain.ts#taggedTemplateChain.ts
 rejected	emit	conformance/externalModules/typeOnly/grammarErrors.ts#c.ts
 rejected	emit	conformance/externalModules/typeOnly/importEquals3.ts#b.ts
-rejected	emit	conformance/types/rest/objectRestNegative.ts#objectRestNegative.ts
-rejected	emit	conformance/types/rest/objectRestPropertyMustBeLast.ts#objectRestPropertyMustBeLast.ts
-rejected	emit	conformance/types/rest/restElementMustBeLast.ts#restElementMustBeLast.ts
-rejected	emit	conformance/types/uniqueSymbol/uniqueSymbolsErrors.ts#uniqueSymbolsErrors.ts
 unsupported	declaration	compiler/ambientConstInitializerNonEnumReference.ts#a.d.ts
 unsupported	declaration	compiler/ambientExportDefaultErrors.ts#foo2.d.ts
 unsupported	declaration	compiler/deduplicatePackages.ts#node_modules/b/node_modules/x/index.d.ts

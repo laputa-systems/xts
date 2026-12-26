@@ -1771,7 +1771,7 @@ for row in [
   Checked(source: "for (a = 1 in b) {\n}\n", code: "\"use strict\";\nfor (a = 1 in b) { }", check: "TS2405"),
   Checked(source: "try {\n}\ncatch (e = 1) {\n}\n", code: "\"use strict\";\ntry { } catch (e = 1) { }", check: "TS1197"),
   Checked(source: "var [...x = a] = a;\n", code: "\"use strict\";\nvar [...x = a] = a;", check: "TS1186"),
-  Checked(source: "declare var b: any;\nvar {...x = a} = b;\n", code: "\"use strict\";\nvar { ...x } = b;", check: "TS1186"),
+  Checked(source: "declare var b: any;\nvar {...x = a} = b;\n", code: "\"use strict\";\nvar { ...x = a } = b;", check: "TS1186"),
   Checked(source: "var f = ()\n  => 1;\n", code: "\"use strict\";\nvar f = () => 1;", check: "TS1200"),
   Checked(source: "interface I {\n  [a = 0]\n}\n", code: "\"use strict\";", check: "TS1169"),
   Checked(source: "type T = { [y = 0]: string };\n", code: "\"use strict\";", check: "TS1170"),
@@ -2196,6 +2196,59 @@ for row in [
   ModifierForm(source: "class C implements A, { }\nexport {};\n", printed: "class C { }\nexport {};", error: "TS1009"),
   ModifierForm(source: "class C extends A implements B, { }\nexport {};\n", printed: "class C extends A { }\nexport {};", error: "TS1009"),
   ModifierForm(source: "class C { foo: number }\nclass D extends C, {\n}\nexport {};\n", printed: "class C { foo; }\nclass D extends C { }\nexport {};", error: "TS1009"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+## A rest element written before other properties or elements reports TS2462 and prints in its written position.
+for row in [
+  ModifierForm(source: "var { ...a, x } = o;\nexport {};\n", printed: "var { ...a, x } = o;\nexport {};", error: "TS2462"),
+  ModifierForm(source: "var { ...a, x, ...b } = o;\nexport {};\n", printed: "var { ...a, x, ...b } = o;\nexport {};", error: "TS2462"),
+  ModifierForm(source: "var [...a, x] = o;\nexport {};\n", printed: "var [...a, x] = o;\nexport {};", error: "TS2462"),
+  ModifierForm(source: "function f({ ...a, x }) { }\nexport {};\n", printed: "function f({ ...a, x }) { }\nexport {};", error: "TS2462"),
+  ModifierForm(source: "var { ...rest: x } = o;\nexport {};\n", printed: "var { ...rest: x } = o;\nexport {};", error: "TS2566"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## A quoted local export name reports TS1003 while the clause prints as written, or is erased when type-only.
+for row in [
+  ModifierForm(source: "export { \"invalid 3\" as baz };\n", printed: "export { \"invalid 3\" as baz };", error: "TS1003"),
+  ModifierForm(source: "export type { \"invalid 3\" as baz };\n", printed: "export {};", error: "TS1003"),
+  ModifierForm(source: "export { type \"invalid 3\" as baz };\n", printed: "export {};", error: "TS1003"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## A tagged template after an optional chain reports TS1358 and prints as a plain tagged template.
+for row in [
+  ModifierForm(source: "declare let a: any;\na?.`b`;\nexport {};\n", printed: "a `b`;\nexport {};", error: "TS1358"),
+  ModifierForm(source: "declare let a: any;\na?.`b\u{24}{1}c`;\nexport {};\n", printed: "a `b\u{24}{1}c`;\nexport {};", error: "TS1358"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## A private name in a type member reports TS18016 and the member stays erased.
+for row in [
+  ModifierForm(source: "type A = { #foo: string; };\nexport {};\n", printed: "export {};", error: "TS18016"),
+  ModifierForm(source: "interface B { #bar(): string; }\nexport {};\n", printed: "export {};", error: "TS18016"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## A unique type that does not name symbol reports TS1005 and the declaration stays erased.
+for row in [
+  ModifierForm(source: "declare const x: unique number;\nexport {};\n", printed: "export {};", error: "TS1005"),
+  ModifierForm(source: "let a: unique number;\n", printed: "\"use strict\";\nlet a;", error: "TS1005"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source

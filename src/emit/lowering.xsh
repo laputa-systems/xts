@@ -332,7 +332,7 @@ pure jsx_children(children: List[model.JsxChild], scope: Scope) -> List[model.Js
 }
 
 pure pattern(source: model.Pattern, scope: Scope) -> model.Pattern {
-  if let .ObjectPattern(properties, rest, trailing, rest_name) = source {
+  if let .ObjectPattern(properties, trailing) = source {
     let next = collect {
       for property in properties {
         var changed = property
@@ -342,9 +342,9 @@ pure pattern(source: model.Pattern, scope: Scope) -> model.Pattern {
         yield changed
       }
     }
-    return .ObjectPattern(next, rest, trailing, rest_name)
+    return .ObjectPattern(next, trailing)
   }
-  if let .ArrayPattern(elements, rest, assigned, trailing) = source {
+  if let .ArrayPattern(elements, trailing) = source {
     let next = collect {
       for element in elements {
         var changed = element
@@ -353,7 +353,7 @@ pure pattern(source: model.Pattern, scope: Scope) -> model.Pattern {
         yield changed
       }
     }
-    return .ArrayPattern(next, if let tail = rest { pattern(tail, scope) } else { null }, optional_value(assigned, scope), trailing)
+    return .ArrayPattern(next, trailing)
   }
   source
 }
@@ -703,8 +703,8 @@ pure flattened(flat: Flattened, target: model.Pattern, source: model.ValueExpres
   var from = source
   if let .NamePattern(name) = target {
     next.writes += [assign(member_of(space, name), source)]
-  } else if let .ObjectPattern(properties, rest, _, _) = target {
-    return null when rest != null
+  } else if let .ObjectPattern(properties, _) = target {
+    return null when [property for property in properties if property.rest] != []
     if properties.len() != 1 {
       let known = reused(next, from, text)
       next = known.flat
@@ -725,27 +725,30 @@ pure flattened(flat: Flattened, target: model.Pattern, source: model.ValueExpres
       guard let inner = flattened(chosen.flat, property.target, chosen.value, space, text) else { return null }
       next = inner
     }
-  } else if let .ArrayPattern(elements, rest, assigned, _) = target {
-    let count = elements.len() + (if rest == null { 0 } else { 1 })
+  } else if let .ArrayPattern(elements, _) = target {
+    let rest_index = [index for index in range(elements.len()) if elements[index].rest].get(0) ?? -1
+    let rest = if rest_index >= 0 { elements[rest_index].target } else { null }
+    let count = elements.len()
     if count != 1 or (rest == null and [element for element in elements if element.target != null].is_empty()) {
       let known = reused(next, from, text)
       next = known.flat
       from = known.value
     }
     for index in range(elements.len()) {
+      continue when elements[index].rest
       guard let own = elements[index].target else { continue }
       let chosen = defaulted(next, .Indexed(from, .Scalar(.NumberLiteral(f"{index}"))), elements[index].fallback, !(own is .NamePattern(_)), text)
       guard let inner = flattened(chosen.flat, own, chosen.value, space, text) else { return null }
       next = inner
     }
-    if let last = rest {
-      let sliced: model.ValueExpression = if elements.is_empty() {
+    if let tail = rest {
+      let sliced: model.ValueExpression = if rest_index == 0 {
         .Apply(.PropertyAccess(from, "slice"), [])
       } else {
-        .Apply(.PropertyAccess(from, "slice"), [.Scalar(.NumberLiteral(f"{elements.len()}"))])
+        .Apply(.PropertyAccess(from, "slice"), [.Scalar(.NumberLiteral(f"{rest_index}"))])
       }
-      let chosen = defaulted(next, sliced, assigned, !(last is .NamePattern(_)), text)
-      return flattened(chosen.flat, last, chosen.value, space, text)
+      let chosen = defaulted(next, sliced, elements[rest_index].fallback, !(tail is .NamePattern(_)), text)
+      return flattened(chosen.flat, tail, chosen.value, space, text)
     }
   }
   next

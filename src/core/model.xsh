@@ -185,14 +185,14 @@ export enum BinaryOperator {
 ## A missing initializer denotes a shorthand property reading the same name. An empty name marks a spread element whose operand is the initializer. A shorthand in an assignment pattern may have a fallback. A name is the key's written spelling, quotes included, or empty when a computed key holds the expression.
 export type ObjectElement = {name: Str, initializer: ValueExpression?, computed: ValueExpression? = null, fallback: ValueExpression? = null, at: Int = 0}
 
-## A shorthand property binds the key itself; a rename binds the pattern after the colon, which may repeat the key. The key is its written spelling, quotes included, or empty when a computed key holds the expression.
-export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpression?, computed: ValueExpression? = null, renamed: Bool = false}
+## A shorthand property binds the key itself; a rename binds the pattern after the colon, which may repeat the key. The key is its written spelling, quotes included, or empty when a computed key holds the expression. A rest property is written with a leading `...`, and its key is the name written before a colon in `{ ...name: target }`, otherwise empty.
+export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpression?, computed: ValueExpression? = null, renamed: Bool = false, rest: Bool = false}
 
-## An elision has no target. A default applies when the source element is undefined.
-export type PatternElement = {target: Pattern?, fallback: ValueExpression?}
+## An elision has no target. A default applies when the source element is undefined, and a rest element is written with a leading `...`.
+export type PatternElement = {target: Pattern?, fallback: ValueExpression?, rest: Bool = false}
 
 ## Binding patterns keep names, renames, defaults and rest targets in source order.
-export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?, Bool, Str), ArrayPattern(List[PatternElement], Pattern?, ValueExpression?, Bool) }
+export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Bool), ArrayPattern(List[PatternElement], Bool) }
 
 ## Parameters bind a pattern. The receiver parameter binds the name this and is erased.
 export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?, decorators: List[ValueExpression] = []}
@@ -551,14 +551,12 @@ export pure has_module_syntax(text: Str, statements: List[Statement]) -> Bool {
 export pure pattern_names(pattern: Pattern) -> List[Str] {
   if let .NamePattern(name) = pattern { return [name] }
   collect {
-    if let .ObjectPattern(properties, rest, _, _) = pattern {
+    if let .ObjectPattern(properties, _) = pattern {
       for property in properties { yield @pattern_names(property.target) }
-      if let tail = rest { yield @pattern_names(tail) }
-    } else if let .ArrayPattern(elements, rest, _, _) = pattern {
+    } else if let .ArrayPattern(elements, _) = pattern {
       for element in elements {
         if let target = element.target { yield @pattern_names(target) }
       }
-      if let tail = rest { yield @pattern_names(tail) }
     }
   }
 }
