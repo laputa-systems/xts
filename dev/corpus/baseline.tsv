@@ -1,8 +1,6 @@
 incorrect	emit	compiler/duplicateVarsAcrossFileBoundaries.ts#duplicateVarsAcrossFileBoundaries_4.ts
 incorrect	emit	compiler/moduleDetectionIsolatedModulesCjsFileScope.ts#filename.cts
 incorrect	emit	conformance/externalModules/moduleResolutionWithoutExtension8.ts#src/bar.cts
-incorrect	grammar	compiler/controlFlowAliasedDiscriminants.ts#controlFlowAliasedDiscriminants.ts
-incorrect	grammar	compiler/crashInYieldStarInAsyncFunction.ts#crashInYieldStarInAsyncFunction.ts
 incorrect	grammar	compiler/decoratorMetadataConditionalType.ts#decoratorMetadataConditionalType.ts
 incorrect	grammar	compiler/decoratorMetadataNoStrictNull.ts#decoratorMetadataNoStrictNull.ts
 incorrect	grammar	compiler/decoratorMetadataOnInferredType.ts#decoratorMetadataOnInferredType.ts
@@ -46,7 +44,6 @@ incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty2.ts#decoratorOnClassProperty2.ts
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty6.ts#decoratorOnClassProperty6.ts
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty7.ts#decoratorOnClassProperty7.ts
-incorrect	grammar	conformance/decorators/decoratorCallGeneric.ts#decoratorCallGeneric.ts
 incorrect	grammar	conformance/es6/decorators/class/accessor/decoratorOnClassAccessor1.es6.ts#decoratorOnClassAccessor1.es6.ts
 incorrect	grammar	conformance/es6/decorators/class/method/decoratorOnClassMethod1.es6.ts#decoratorOnClassMethod1.es6.ts
 incorrect	grammar	conformance/es6/decorators/class/property/decoratorOnClassProperty1.es6.ts#decoratorOnClassProperty1.es6.ts
@@ -14888,10 +14885,12 @@ pass	grammar	compiler/continueNotInIterationStatement4.ts#continueNotInIteration
 pass	grammar	compiler/continueTarget1.ts#continueTarget1.ts
 pass	grammar	compiler/continueTarget5.ts#continueTarget5.ts
 pass	grammar	compiler/continueTarget6.ts#continueTarget6.ts
+pass	grammar	compiler/controlFlowAliasedDiscriminants.ts#controlFlowAliasedDiscriminants.ts
 pass	grammar	compiler/controlFlowFunctionLikeCircular1.ts#controlFlowFunctionLikeCircular_1.ts
 pass	grammar	compiler/convertKeywordsYes.ts#convertKeywordsYes.ts
 pass	grammar	compiler/copyrightWithNewLine1.ts#copyrightWithNewLine1.ts
 pass	grammar	compiler/copyrightWithoutNewLine1.ts#copyrightWithoutNewLine1.ts
+pass	grammar	compiler/crashInYieldStarInAsyncFunction.ts#crashInYieldStarInAsyncFunction.ts
 pass	grammar	compiler/declFileAliasUseBeforeDeclaration.ts#declFileAliasUseBeforeDeclaration_test.ts
 pass	grammar	compiler/declFileAmbientExternalModuleWithSingleExportedModule.ts#declFileAmbientExternalModuleWithSingleExportedModule_1.ts
 pass	grammar	compiler/declFileExportAssignmentImportInternalModule.ts#declFileExportAssignmentImportInternalModule.ts
@@ -15561,6 +15560,7 @@ pass	grammar	conformance/decorators/class/method/parameter/decoratorOnClassMetho
 pass	grammar	conformance/decorators/class/method/parameter/decoratorOnClassMethodParameter2.ts#decoratorOnClassMethodParameter2.ts
 pass	grammar	conformance/decorators/class/method/parameter/decoratorOnClassMethodParameter3.ts#decoratorOnClassMethodParameter3.ts
 pass	grammar	conformance/decorators/class/property/decoratorOnClassProperty11.ts#decoratorOnClassProperty11.ts
+pass	grammar	conformance/decorators/decoratorCallGeneric.ts#decoratorCallGeneric.ts
 pass	grammar	conformance/decorators/decoratorInAmbientContext.ts#decoratorInAmbientContext.ts
 pass	grammar	conformance/decorators/invalid/decoratorOnEnum.ts#decoratorOnEnum.ts
 pass	grammar	conformance/decorators/invalid/decoratorOnFunctionDeclaration.ts#decoratorOnFunctionDeclaration.ts

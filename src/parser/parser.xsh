@@ -4232,6 +4232,220 @@ pure yielded_thenable(value: model.ValueExpression) -> Bool {
   false
 }
 
+pure returned_value(function: model.FunctionValue) -> model.ValueExpression? {
+  var found: model.ValueExpression? = null
+  if let .ArrowBlock(block) = function.body {
+    for stmt in block.statements {
+      if let .ReturnValue(value) = stmt { found = value }
+    }
+  } else if let .Concise(value) = function.body { found = value }
+  guard let initial = found else { return null }
+  var value = initial
+  while true {
+    if let .ParenthesizedValue(inner) = value { value = inner; continue }
+    break
+  }
+  value
+}
+
+pure next_returns_thenable(function: model.FunctionValue) -> Bool {
+  guard let returned = returned_value(function) else { return false }
+  if let .ObjectLiteral(elements, _) = returned {
+    for element in elements {
+      var named = element.name == "next" or element.name == "\"next\"" or element.name == "'next'"
+      if let computed = element.computed {
+        if let .Scalar(.StringLiteral(text)) = computed { named = text == "next" or text == "\"next\"" or text == "'next'" }
+      }
+      continue unless named
+      guard let initializer = element.initializer else { continue }
+      if let .FunctionExpression(method) = initializer {
+        if let value = returned_value(method) { return yielded_thenable(value) }
+      }
+    }
+  }
+  false
+}
+
+pure thenable_async_iterable(value: model.ValueExpression) -> Bool {
+  if let .ObjectLiteral(elements, _) = value {
+    for element in elements {
+      guard let computed = element.computed else { continue }
+      guard let initializer = element.initializer else { continue }
+      var symbol = false
+      if let .PropertyAccess(receiver, member) = computed {
+        symbol = receiver == .ReadName("Symbol") and member == "asyncIterator"
+      }
+      continue unless symbol
+      if let .FunctionExpression(method) = initializer { return next_returns_thenable(method) }
+    }
+  }
+  false
+}
+
+type BoundKinds = {name: Str, kinds: List[Str]}
+
+pure primitive_kind(target: model.SignatureType) -> Str {
+  if let .NamedType(path, arguments) = target {
+    return path[0] when path.len() == 1 and arguments.is_empty() and path[0] in ["string", "number", "boolean"]
+  }
+  ""
+}
+
+pure property_type(target: model.SignatureType, key: Str) -> model.SignatureType? {
+  if let .ObjectType(members) = target {
+    for member in members {
+      if let .TypedProperty(name, _, value) = member { return value when name == key }
+      if let .RequiredProperty(property) = member {
+        if property.name == key and property.target.argument == "" { return .NamedType([property.target.name], []) }
+      }
+    }
+  }
+  null
+}
+
+pure destructured_kinds(types: List[model.SignatureType], key: Str) -> List[Str]? {
+  var kinds = []
+  for member in types {
+    guard let found = property_type(member, key) else { return null }
+    let kind = primitive_kind(found)
+    return null when kind == ""
+    if kind not in kinds { kinds += [kind] }
+  }
+  kinds
+}
+
+pure destructured_objects(types: List[model.SignatureType], key: Str) -> List[model.SignatureType]? {
+  var ok = true
+  let found: List[model.SignatureType] = collect {
+    for member in types {
+      guard let value = property_type(member, key) else { ok = false; break }
+      if value is .ObjectType(_) { yield value } else { ok = false; break }
+    }
+  }
+  return null unless ok
+  found
+}
+
+pure destructured_bindings(pattern: model.Pattern, types: List[model.SignatureType], depth: Int) -> List[BoundKinds] {
+  var result: List[BoundKinds] = []
+  return result when depth > 4
+  if let .ObjectPattern(properties, _) = pattern {
+    for property in properties {
+      continue when property.rest or property.computed != null
+      if let .NamePattern(name) = property.target {
+        if let kinds = destructured_kinds(types, property.key) { result += [BoundKinds(name:, kinds:)] }
+      } else if let .ObjectPattern(inner, _) = property.target {
+        if let nested = destructured_objects(types, property.key) {
+          for bound in destructured_bindings(.ObjectPattern(inner, false), nested, depth + 1) { result += [bound] }
+        }
+      }
+    }
+  }
+  result
+}
+
+pure module_declarators(statements: List[model.Statement]) -> List[model.Declarator] {
+  collect {
+    for stmt in statements {
+      if let .ModuleStatement(_, inner) = stmt.kind {
+        if let .Declaration(_, declarators) = inner { for declarator in declarators { yield declarator } } else if let .NestedBlock(block) = inner {
+          for nested in block.statements {
+            if let .Declaration(_, nested_declarators) = nested { for declarator in nested_declarators { yield declarator } }
+          }
+        }
+      }
+    }
+  }
+}
+
+pure type_alias_target(statements: List[model.Statement], name: Str) -> model.SignatureType? {
+  for stmt in statements {
+    if let .TypeAlias(alias) = stmt.kind {
+      return alias.target when stmt.name == name and alias.type_parameters.is_empty()
+    }
+  }
+  null
+}
+
+pure join_kinds(kinds: List[Str]) -> Str {
+  var out = ""
+  for kind in kinds { out = if out == "" { kind } else { out + " | " + kind } }
+  out
+}
+
+pure resolve_satisfies_bindings(state: scanner.Cursor, statements: List[model.Statement]) -> scanner.Cursor {
+  return state when state.satisfies_sites.is_empty()
+  let declarators = module_declarators(statements)
+  let bindings: List[BoundKinds] = collect {
+    for declarator in declarators {
+      if let .ObjectPattern(_, _) = declarator.target {
+        guard let initializer = declarator.initializer else { continue }
+        var source = ""
+        if let .ReadName(given) = initializer { source = given }
+        continue when source == ""
+        var annotation = null
+        for other in declarators { if let .NamePattern(bound) = other.target { if bound == source { annotation = other.annotation } } }
+        guard let annotated = annotation else { continue }
+        var path = []
+        var arguments: List[model.SignatureType] = []
+        if let .NamedType(found_path, found_arguments) = annotated { path = found_path; arguments = found_arguments }
+        continue unless path.len() == 1 and arguments.is_empty()
+        guard let target = type_alias_target(statements, path[0]) else { continue }
+        var types: List[model.SignatureType] = []
+        if let .UnionType(members) = target { types = members }
+        if !types.is_empty() {
+          for bound in destructured_bindings(declarator.target, types, 0) { yield bound }
+        }
+      }
+    }
+  }
+  return state when bindings.is_empty()
+  var s = state
+  for site in s.satisfies_sites {
+    var word = ""
+    if let .NamedType(path, arguments) = site.target {
+      if path.len() == 1 and arguments.is_empty() and path[0] in ["string", "number", "boolean"] { word = path[0] }
+    }
+    continue when word == ""
+    for binding in bindings {
+      continue unless binding.name == site.name
+      var bad = false
+      for kind in binding.kinds { if kind != word { bad = true } }
+      if bad { s = postpone(s, site.span.start, site.span.end, "TS1360", f"Type '{join_kinds(binding.kinds)}' does not satisfy the expected type '{word}'.") }
+    }
+  }
+  s
+}
+
+pure yield_star_thenable_names(statements: List[model.Statement]) -> List[Str] {
+  collect {
+    for stmt in statements {
+      if let .ModuleStatement(_, .Declaration(_, declarators)) = stmt.kind {
+        for declarator in declarators {
+          if let .NamePattern(name) = declarator.target {
+            if let initializer = declarator.initializer {
+              yield name when thenable_async_iterable(initializer)
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+pure resolve_yield_star_thenables(state: scanner.Cursor, statements: List[model.Statement]) -> scanner.Cursor {
+  return state when state.yield_star_sites.is_empty()
+  let thenable_names = yield_star_thenable_names(statements)
+  return state when thenable_names.is_empty()
+  var s = state
+  for site in s.yield_star_sites {
+    if site.name in thenable_names {
+      s = postpone(s, site.span.start, site.span.end, "TS1320", "Type of 'await' operand must either be a valid promise or must not contain a callable 'then' member.")
+    }
+  }
+  s
+}
+
 pure const_assertion_entity(value: model.ValueExpression, parens: Bool) -> List[Str]? {
   if let .ParenthesizedValue(inner) = value {
     return const_assertion_entity(inner, parens) when parens
@@ -4721,7 +4935,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     } else {
       let expressed = class_declaration(s, s.start, false, true, depth + 1)
       value = .ClassExpression(expressed.name, model.ClassImplementation(exported: false, default_export: false, type_parameters: expressed.declaration.type_parameters, base: expressed.declaration.base, elements: expressed.declaration.elements, decorators: decorated.decorators, heritage: expressed.declaration.heritage))
-      s = expect(note_class_decorators(expressed.cursor, decorated), "}")
+      s = expect(note_class_decorators(expressed.cursor, decorated, expressed.name, expressed.declaration.elements), "}")
     }
   } else if s.text == "function" or async_function_follows(s) {
     let asynchronous = s.text == "async"
@@ -4782,9 +4996,15 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let after = scanner.scan(keyword)
     s = after
     if !after.newline and after.text == "*" {
-      let operand = expression(expect(after, "*"), depth: depth + 1)
+      let handed = expect(after, "*")
+      let operand = expression(handed, depth: depth + 1)
       value = .YieldValue(operand.value, true)
       s = operand.cursor
+      if after.async_context == await_body and after.yield_context == yield_body {
+        if let .ReadName(name) = operand.value {
+          if s.diagnostics.is_empty() { s.yield_star_sites += [scanner.YieldStarSite(span: model.Span(start: handed.start, end: handed.end), name:)] }
+        }
+      }
     } else if !after.newline and expression_start(after) {
       let operand = expression(after, depth: depth + 1)
       value = .YieldValue(operand.value, false)
@@ -5001,6 +5221,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       level += 1
       let keyword_at = s.start
       let satisfies = s.text == "satisfies"
+      var satisfies_name = ""
+      if satisfies { if let .ReadName(given) = value { satisfies_name = given } }
       let keyword = expect(s, s.text)
       if keyword.text == "const" and s.text == "as" {
         let verdict = const_assertion_error(value, s)
@@ -5025,6 +5247,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         } else if !satisfies_annotation_fit(assertion.target, literal_kind) {
           s = postpone(s, keyword_at, keyword_at + 9, "TS1360", f"Type '{literal_kind}' does not satisfy the expected type.")
         }
+      }
+      if satisfies_name != "" and s.diagnostics.is_empty() {
+        s.satisfies_sites += [scanner.SatisfiesSite(span: model.Span(start: keyword_at, end: keyword_at + 9), name: satisfies_name, target: assertion.target)]
       }
       chain = chain_none
       continue
@@ -6126,10 +6351,41 @@ pure decorator_site(at: Int, start: Int, value: model.ValueExpression) -> scanne
   null
 }
 
-pure note_class_decorators(state: scanner.Cursor, decorated: Decorated) -> scanner.Cursor {
+pure class_static_shapes(elements: List[model.ClassElement], class_name: Str) -> List[scanner.StaticMemberShape] {
+  collect {
+    for element in elements {
+      continue unless element.static
+      var label = ""
+      if let .WrittenName(written) = element.name { label = written }
+      continue when label == ""
+      if let .InstanceMethod(function) = element.kind {
+        var returns_instance = false
+        if let result = function.result {
+          if let .NamedType(path, arguments) = result {
+            returns_instance = path.len() == 1 and arguments.is_empty() and path[0] == class_name and class_name != ""
+          }
+        } else if let .ArrowBlock(block) = function.body {
+          for stmt in block.statements {
+            if let .ReturnValue(value) = stmt {
+              if let .Construct(target, _) = value {
+                if target == .ReadName(class_name) and class_name != "" { returns_instance = true }
+              }
+            }
+          }
+        }
+        yield scanner.StaticMemberShape(name: label, result: function.result, returns_instance:)
+      }
+    }
+  }
+}
+
+pure note_class_decorators(state: scanner.Cursor, decorated: Decorated, class_name: Str, elements: List[model.ClassElement]) -> scanner.Cursor {
   return state when decorated.sites.is_empty()
+  let statics = class_static_shapes(elements, class_name)
   var s = state
-  s.class_decorators += decorated.sites
+  for site in decorated.sites {
+    s.class_decorators += [scanner.ClassDecoratorSite(shape: site.shape, at: site.at, start: site.start, name: site.name, arity: site.arity, params: site.params, class_name:, statics:)]
+  }
   s
 }
 
@@ -6585,7 +6841,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let local = class_declaration(s, s.start, false, false, depth + 1, abstract:)
     var declaration = local.declaration
     declaration.decorators = decorated.decorators
-    let marked = note_class_decorators(local.cursor, decorated)
+    let marked = note_class_decorators(local.cursor, decorated, local.name, local.declaration.elements)
     let named = generated_class_name(marked, local.name, declaration, false)
     return Block(expect(named.cursor, "}"), [.LocalClass(named.name, declaration)])
   }
@@ -8716,6 +8972,129 @@ pure declared_function_shape(state: scanner.Cursor, name: Str) -> scanner.Declar
   found
 }
 
+type InterfaceProperty = {name: Str, target: model.SignatureType}
+type InterfaceShape = {name: Str, parameters: List[Str], properties: List[InterfaceProperty]}
+type FunctionParamShape = {name: Str, type_parameters: List[Str], first: model.SignatureType?}
+
+pure decorator_ref_type(ref: model.TypeRef) -> model.SignatureType {
+  var target: model.SignatureType = .NamedType([ref.name], [])
+  if ref.argument != "" { target = .NamedType([ref.name], [.NamedType([ref.argument], [])]) }
+  target
+}
+
+pure interface_properties(members: List[model.InterfaceMember]) -> List[InterfaceProperty] {
+  collect {
+    for member in members {
+      if let .RequiredProperty(property) = member { yield InterfaceProperty(name: property.name, target: decorator_ref_type(property.target)) } else if let .OptionalProperty(property) = member { yield InterfaceProperty(name: property.name, target: decorator_ref_type(property.target)) } else if let .TypedProperty(label, _, target) = member { yield InterfaceProperty(name: label, target:) } else if let .MethodSignature(label, signature) = member {
+        yield InterfaceProperty(name: label, target: .FunctionType(signature.type_parameters, signature.parameters, signature.result))
+      }
+    }
+  }
+}
+
+pure interface_shapes(statements: List[model.Statement]) -> List[InterfaceShape] {
+  collect {
+    for stmt in statements {
+      if let .TemplateInterface(template) = stmt.kind {
+        continue when stmt.name == ""
+        let parameters = [parameter.name for parameter in template.parameters]
+        yield InterfaceShape(name: stmt.name, parameters:, properties: interface_properties(template.members))
+      }
+    }
+  }
+}
+
+pure function_first_params(statements: List[model.Statement]) -> List[FunctionParamShape] {
+  collect {
+    for stmt in statements {
+      continue when stmt.name == ""
+      if let .ModuleStatement(_, inner) = stmt.kind {
+        var body: model.FunctionStatement = inner
+        if let .Exported(wrapped) = inner { body = wrapped }
+        if let .LocalFunction(function) = body {
+          if function.parameters.len() == 1 and function.parameters[0].kind == .RequiredParameter {
+            let type_parameters = [parameter.name for parameter in function.type_parameters]
+            yield FunctionParamShape(name: stmt.name, type_parameters:, first: function.parameters[0].annotation)
+          }
+        }
+      }
+    }
+  }
+}
+
+pure decorator_property_mismatch(property: InterfaceProperty, parameter: Str, binding: Str, class_name: Str, statics: List[scanner.StaticMemberShape]) -> Bool {
+  var result: model.SignatureType = property.target
+  if let .ParenthesizedType(inner) = result { result = inner }
+  if let .NamedType(path, arguments) = result {
+    return false unless path.len() == 1 and arguments.is_empty() and path[0] == parameter
+    if property.name == "prototype" { return !(binding == "instance" or binding == class_name) }
+    for entry in statics { return false when entry.name == property.name }
+    return true
+  }
+  if let .FunctionType(_, _, inner) = result {
+    var word = ""
+    if let .NamedType(path, arguments) = inner {
+      if path.len() == 1 and arguments.is_empty() { word = path[0] }
+    }
+    return false unless word == parameter
+    return false unless binding == "instance" or binding == class_name
+    for entry in statics {
+      if entry.name == property.name {
+        return false when entry.returns_instance
+        if let annotated = entry.result {
+          if let .NamedType(path, arguments) = annotated { return false when path.len() == 1 and arguments.is_empty() and path[0] == class_name }
+        }
+        return true
+      }
+    }
+    return true
+  }
+  false
+}
+
+pure resolve_decorator_shapes(state: scanner.Cursor, statements: List[model.Statement]) -> scanner.Cursor {
+  return state when state.class_decorators.is_empty()
+  let shapes = interface_shapes(statements)
+  return state when shapes.is_empty()
+  let functions = function_first_params(statements)
+  return state when functions.is_empty()
+  var s = state
+  for site in s.class_decorators {
+    continue unless site.shape == .NameExpr
+    continue when site.class_name == ""
+    var first: model.SignatureType? = null
+    var type_params = []
+    for function in functions {
+      if function.name == site.name { first = function.first; type_params = function.type_parameters }
+    }
+    guard let annotation = first else { continue }
+    var iface_name = ""
+    var binding = ""
+    if let .NamedType(path, arguments) = annotation {
+      if path.len() == 1 and arguments.len() == 1 {
+        if let .NamedType(inner_path, inner_arguments) = arguments[0] {
+          if inner_path.len() == 1 and inner_arguments.is_empty() {
+            iface_name = path[0]
+            binding = if inner_path[0] in type_params { "instance" } else { inner_path[0] }
+          }
+        }
+      }
+    }
+    continue when iface_name == ""
+    var shape: InterfaceShape? = null
+    for candidate in shapes { if candidate.name == iface_name { shape = candidate } }
+    guard let found = shape else { continue }
+    continue unless found.parameters.len() == 1
+    let parameter = found.parameters[0]
+    var mismatch = false
+    for property in found.properties {
+      if decorator_property_mismatch(property, parameter, binding, site.class_name, site.statics) { mismatch = true }
+    }
+    if mismatch { s = postpone(s, site.start, site.start + 1, "TS1238", "Unable to resolve signature of class decorator when called as an expression.") }
+  }
+  s
+}
+
 pure resolve_class_decorators(state: scanner.Cursor) -> scanner.Cursor {
   return state when state.class_decorators.is_empty()
   var s = state
@@ -9376,7 +9755,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         declaration.decorators = leading_decorators
         declaration.export_decorators = export_decorators
         declaration.default_after_decorators = default_after_decorators
-        let marked = note_class_decorators(parsed.cursor, decorated)
+        let marked = note_class_decorators(parsed.cursor, decorated, parsed.name, parsed.declaration.elements)
         let named = generated_class_name(marked, parsed.name, declaration, default_export and exporting)
         name = named.name
         kind = .ClassDeclared(declaration)
@@ -9798,6 +10177,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   s = resolve_class_decorators(s)
   s = resolve_awaited_cycles(s, statements)
   s = resolve_typeof_satisfies(s)
+  s = resolve_decorator_shapes(s, statements)
+  s = resolve_yield_star_thenables(s, statements)
+  s = resolve_satisfies_bindings(s, statements)
   var diagnostics = s.diagnostics
   var checks: List[model.Diagnostic] = []
   let elsewhere = if is_module(source, statements) { in_script } else { in_module }

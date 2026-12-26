@@ -34,11 +34,21 @@ export enum ParamFit { Fine, Never, FunctionObject }
 ## A named function's decorator-relevant signature facts; result is set when its return annotation is a function type.
 export type DeclaredFunction = {name: Str, arity: DecoratorArity, params: List[ParamFit], result: DecoratorArity?, result_params: List[ParamFit]}
 
+## A delegating yield whose operand is a bare identifier, with the operand span.
+export type YieldStarSite = {span: model.Span, name: Str}
+
+## A satisfies expression whose operand is a bare identifier, with the satisfies keyword span and target type.
+export type SatisfiesSite = {span: model.Span, name: Str, target: model.SignatureType}
+
 ## The expression form of a class decorator recorded for the post-parse signature check.
 export enum DecoratorShape { CallableExpr, NameExpr, CallExpr }
 
+## A static method of a decorated class, with its return annotation and whether its body returns the class instance.
+export type StaticMemberShape = {name: Str, result: model.SignatureType?, returns_instance: Bool}
+
 ## A class decorator expression with its `@` and expression starts, and facts known at parse time for callables.
-export type ClassDecoratorSite = {shape: DecoratorShape, at: Int, start: Int, name: Str, arity: DecoratorArity, params: List[ParamFit]}
+export type ClassDecoratorSite = {shape: DecoratorShape, at: Int, start: Int, name: Str, arity: DecoratorArity, params: List[ParamFit], class_name: Str = "", statics: List[StaticMemberShape] = []}
+
 ## An await expression whose operand is a bare identifier, with the span of the await keyword.
 export type AwaitTarget = {span: model.Span, name: Str}
 
@@ -113,6 +123,8 @@ export type Cursor = {
   typed_names: List[TypedName] = [],
   callables: List[Str] = [],
   typeof_satisfies: List[TypeofSatisfies] = [],
+  yield_star_sites: List[YieldStarSite] = [],
+  satisfies_sites: List[SatisfiesSite] = [],
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.
