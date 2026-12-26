@@ -45,6 +45,7 @@ export pure controls() -> Result[List[Transcript], Error] {
   mark.async_context = 1
   mark.loop_depth = 1
   mark.block_depth = 1
+  mark.function_scope = [0, 7]
   mark.ambient_depth = 2
   mark.import_types = [model.ImportTypeSite("first", 1), model.ImportTypeSite("second", 3)]
   mark.namespace_body = true
@@ -125,8 +126,8 @@ pure default_name(form: scanner.DefaultForm) -> Str {
 }
 
 ## JSON cannot encode the enum-bearing Cursor directly. Record source text once
-## and require that every observation preserves it, then emit every other field
-## with enum names and nominal file identifiers made explicit.
+## and require that every observation preserves it, then emit the tracked cursor
+## fields with enum names and nominal file identifiers made explicit.
 export pure lines(transcript: Transcript) -> Result[List[Str], Error] {
   let source = transcript.source
   var output = [json.encode({source: {id: source.id.index, name: source.name, text: source.text}})?]
@@ -144,6 +145,7 @@ export pure lines(transcript: Transcript) -> Result[List[Str], Error] {
       kind: kind_name(c.kind), text: c.text, newline: c.newline,
       diagnostics: diagnostics, directives: c.directives, deferred: deferred,
       function_depth: c.function_depth, async_context: c.async_context, arrow_parameters: c.arrow_parameters,
+      function_scope: c.function_scope,
       yield_context: c.yield_context, static_block: c.static_block,
       class_depth: c.class_depth, ambient_depth: c.ambient_depth, block_depth: c.block_depth,
       void_names: c.void_names, void_callables: c.void_callables,

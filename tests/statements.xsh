@@ -99,9 +99,10 @@ assert emitted("(function () {} as any)();\nexport {};\n") == "(function () { })
 assert emitted("x = (function () {} as any).x;\nexport {};\n") == "x = function () { }.x;\nexport {};"
 assert emitted("(function () {} as any) + 1;\nexport {};\n") == "(function () { } + 1);\nexport {};"
 
-## An identifier escape prints as the character it names. A word that spells a keyword that way fails closed.
-assert emitted("x.\\u0061 = \\u{62};\nexport {};\n") == "x.a = b;\nexport {};"
-assert emitted("x.cl\\u0061ss = 1;\nexport {};\n") == "emit error"
+## A member name keeps its written escape; a bare identifier escape prints as the character it names, and an escaped keyword used as an identifier fails closed.
+assert emitted("x.\\u0061 = \\u{62};\nexport {};\n") == "x.\\u0061 = b;\nexport {};"
+assert emitted("x.cl\\u0061ss = 1;\nexport {};\n") == "x.cl\\u0061ss = 1;\nexport {};"
+assert emitted("var \\u0061wait = 12;\nexport {};\n") == "emit error"
 assert emitted("importer();\nthis.y = 1;") == "\"use strict\";\nimporter();\nthis.y = 1;"
 assert emitted("importX.y;\nthis.y = 1;") == "\"use strict\";\nimportX.y;\nthis.y = 1;"
 assert emitted("functionName();\nexport {};\n") == "functionName();\nexport {};"
@@ -270,6 +271,10 @@ for row in [
   AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (p + \"\") { await p; } }\n"),
   AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\ndeclare const xs: any;\nasync function f() { for (let p of xs) { } await p; }\n"),
   AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { try {} catch (p) {} await p; }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (p !== \"a\") { await p; } }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (p instanceof Object) { await p; } }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p !== \"string\") { await p; } }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"object\") { await p; } }\n"),
 ] {
   let parsed = checked_statements(row.source)
   let at = row.source.find("await") ?? -1
@@ -293,6 +298,11 @@ for source in [
   "type S = string | Promise<S>;\ndeclare const p: S;\ndeclare const cond: boolean;\nasync function f() { if (cond && typeof p === \"string\") { await p; } }\n",
   "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\") { const g = async () => { await p; }; } }\n",
   "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\") { async function g() {} await p; } }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p !== \"string\") {} else { await p; } }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (!(typeof p === \"string\")) {} else { await p; } }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\" || p) { await p; } }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"number\" || typeof p === \"string\") { await p; } }\n",
+  "type S = string | Promise<S>;\ndeclare const p: S;\nasync function f() { if (typeof p === \"string\" && typeof p === \"number\") { await p; } }\n",
 ] {
   let parsed = checked_statements(source)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source

@@ -756,14 +756,15 @@ pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
     let parts = collect {
       for property in properties {
         if property.rest {
-          var text = "..." + (if property.key == "" { "" } else { property.key + ": " }) + pattern_code(property.target)?
+          let key = if property.written != "" { property.written } else { property.key }
+          var text = "..." + (if key == "" { "" } else { key + ": " }) + pattern_code(property.target)?
           if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
           yield text
           continue
         }
-        var text = property.key
+        var text = if property.written != "" { property.written } else { property.key }
         if let key = property.computed { text = "[" + computed_code(key)? + "]" }
-        if property.renamed or property.target != .NamePattern(text) { text += ": " + pattern_code(property.target)? }
+        if property.renamed or property.target != .NamePattern(property.key) { text += ": " + pattern_code(property.target)? }
         if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
         yield text
       }
@@ -1326,7 +1327,7 @@ export pure emit_hoisted(file: model.Parsed, bindings: lowering.Bindings, entry:
 pure enum_reads(statements: List[model.Statement]) -> List[Str] {
   collect {
     for stmt in statements {
-      if let .ModuleStatement(_, .EnumDeclaration(_, members, false)) = stmt.kind {
+      if let .ModuleStatement(_, .EnumDeclaration(_, members, .Plain)) = stmt.kind {
         let own = [member.key for member in members]
         for member in members {
           if let initial = member.initializer {

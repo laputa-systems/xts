@@ -176,10 +176,10 @@ pure declare_item(scope: Scope, item: model.FunctionStatement, later: List[Str],
   var next = scope
   if let .Exported(inner) = item { return declare_item(scope, inner, later, prefix) }
   if let .Prefixed(_, inner) = item { return declare_item(scope, inner, later, prefix) }
-  if let .EnumDeclaration(name, members, constant) = item {
+  if let .EnumDeclaration(name, members, form) = item {
     guard let settled = settled_members(name, members, next, later, prefix) else { return next }
     for member in settled { next.known[f"{name}.{member.key}"] = member.value when member.initializer == null and member.value != constants.unfolded }
-    if constant and name not in next.inlined { next.inlined += [name] }
+    if form == .ConstEnum and name not in next.inlined { next.inlined += [name] }
   } else if let .Declaration(.Const, constants_of) = item {
     for declarator in constants_of {
       if let .NamePattern(name) = declarator.target {
@@ -461,10 +461,12 @@ pure block(statements: List[model.FunctionStatement], scope: Scope, binding: mod
     let item = statements[position]
     let initial = if position < before.len() { before[position] } else { inner }
     let later = if item is .EnumDeclaration(_, _, _) { later_enum_paths(statements, position + 1) } else { [] }
-    if let .EnumDeclaration(name, members, constant) = item {
-      if constant and name in inner.inlined {
+    if let .EnumDeclaration(name, members, form) = item {
+      if form == .AmbientEnum {
         lowered += [.Erased([], .Named)]
-      } else if constant {
+      } else if form == .ConstEnum and name in inner.inlined {
+        lowered += [.Erased([], .Named)]
+      } else if form == .ConstEnum {
         lowered += [item]
       } else if let settled = settled_members(name, members, initial, later) {
         if name not in seen {
@@ -498,7 +500,7 @@ pure block(statements: List[model.FunctionStatement], scope: Scope, binding: mod
 pure inlined_names(statements: List[model.FunctionStatement], scope: Scope) -> List[Str] {
   collect {
     for item in statements {
-      if let .EnumDeclaration(name, _, true) = item { yield name when name in scope.inlined }
+      if let .EnumDeclaration(name, _, form) = item { yield name when form == .ConstEnum and name in scope.inlined }
     }
   }
 }
@@ -681,7 +683,7 @@ export pure entity_value(path: List[Str], scopes: List[Members], depth = 0) -> B
       if path[0] in object_names(item) + local_names(item) {
         continue when item is .NamespaceDeclaration(_, _, _) and path.len() > 1
         if let .EntityImport(_, target) = item { return entity_value([@target, @path[1..]], scopes, depth + 1) }
-        return !(item is .EnumDeclaration(_, _, true)) when path.len() == 1 or item is .EnumDeclaration(_, _, _)
+        return !(item is .EnumDeclaration(_, _, .ConstEnum)) when path.len() == 1 or item is .EnumDeclaration(_, _, _)
         return null
       }
       if let .NamespaceDeclaration(name, _, _) = item { if name == path[0] and path.len() == 1 { found = false } }
@@ -904,11 +906,12 @@ pure namespace_call(name: Str, members: Members, bound: List[Str], container: St
       taken += [own]
       body += [statement(.LocalClass(own, declaration), inner)]
       body += [.Evaluate(assign(member_of(parameter, own), .ReadName(own)))]
-    } else if let .EnumDeclaration(own, entries, constant) = base {
-      if constant {
+    } else if let .EnumDeclaration(own, entries, form) = base {
+      if form == .ConstEnum {
         return Err(Undecided) unless own in inner.inlined and own not in needed
         continue
       }
+      continue when form == .AmbientEnum
       guard let settled = settled_members(own, entries, prefix, later, path_prefix + name + ".") else { return Err(Undecided) }
       if own not in seen { body += [preserving(word, binding_of(.Let, own))] }
       seen += [own]
@@ -1050,6 +1053,7 @@ export pure lower(statements: List[model.Statement], text: Str, bindings: Bindin
     if stmt.kind is .ClassDeclared(_) or stmt.kind is .Implementation(_) or stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) or stmt.kind is .ExportSetter(_) or stmt.kind is .Overload(_) or stmt.kind == .Identity or stmt.kind is .DefaultFunction(_) { seen += [stmt.name] }
     var calls: List[model.FunctionStatement]? = null
     var erased = false
+    var erased_names = []
     if let .ModuleStatement(_, wrapped) = stmt.kind {
       let inner = base_statement(wrapped)
       if let .NamespaceDeclaration(name, members, names) = inner {
@@ -1063,10 +1067,13 @@ export pure lower(statements: List[model.Statement], text: Str, bindings: Bindin
         } else {
           erased = true
         }
-      } else if let .EnumDeclaration(name, members, constant) = inner {
-        if constant {
+      } else if let .EnumDeclaration(name, members, form) = inner {
+        if form == .ConstEnum {
           return null unless name in scope.inlined
           erased = true
+        } else if form == .AmbientEnum {
+          erased = true
+          erased_names = [name]
         } else {
           guard let settled = settled_members(name, members, before, later) else { return null }
           calls = [enum_call(name, settled, "")]
@@ -1081,7 +1088,7 @@ export pure lower(statements: List[model.Statement], text: Str, bindings: Bindin
     }
     if erased {
       var empty = stmt
-      empty.kind = .ModuleStatement(false, .Erased([], .Named))
+      empty.kind = .ModuleStatement(false, .Erased(erased_names, .Named))
       lowered += [empty]
     } else if let written = calls {
       if stmt.name not in seen {

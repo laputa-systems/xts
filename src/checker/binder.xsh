@@ -345,9 +345,9 @@ pure bind_statement(state: State, text: Str, stmt: model.Statement) -> State {
       return state when local_name == ""
       return declare_module(state, declaration(local_name, span, exported, space_value_type), class_flag, class_excludes)
     }
-    if let .EnumDeclaration(enum_name, _, is_const) = inner {
-      let flags = if is_const { const_enum } else { regular_enum }
-      let excludes = if is_const { 899967 } else { regular_enum_excludes }
+    if let .EnumDeclaration(enum_name, _, form) = inner {
+      let flags = if form == .ConstEnum { const_enum } else { regular_enum }
+      let excludes = if form == .ConstEnum { 899967 } else { regular_enum_excludes }
       return declare_module(state, declaration(enum_name, span, exported, space_value_type), flags, excludes)
     }
     if let .NamespaceDeclaration(namespace_name, _, _) = inner {

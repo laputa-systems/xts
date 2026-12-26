@@ -281,6 +281,7 @@ for observation in shifts {
   assert c.type_params == ["T"] and c.type_aliases == ["Alias"] and c.enum_names == ["Choice"]
   assert c.value_names == ["value"] and c.zero_functions == ["zero"]
   assert c.index_named_spans == [model.Span(start: 0, end: 1)] and c.index_named_names == ["key"]
+  assert c.function_scope == [0, 7]
 }
 for transcript in transcripts[1..] {
   for observation in transcript.observations {
@@ -290,6 +291,7 @@ for transcript in transcripts[1..] {
     assert c.type_params == [] and c.type_aliases == [] and c.enum_names == []
     assert c.value_names == [] and c.zero_functions == []
     assert c.index_named_spans == [] and c.index_named_names == []
+    assert c.function_scope == [0]
   }
 }
 let slashes = transcripts[1].observations
@@ -314,6 +316,6 @@ let transcript_lines = collect {
 }
 assert transcript_lines.len() == 2776
 let digest = bytes.from_text(transcript_lines.join("\n") + "\n").sha256().hex()
-assert digest == "9592ef32ee091e6832da63699343e2b730c50afd334870a8d6e310824658dbc5"
+assert digest == "5b7dcc2b6d9608ca7b1ffc638982a63a2703bd6d8e1447042b28c772f7929930"
 
 print "scanner tests passed"

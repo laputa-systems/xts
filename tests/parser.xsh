@@ -1310,6 +1310,19 @@ assert anonymous_module.diagnostics[0].span == model.Span(start: 7, end: 8)
 let anonymous_namespace = parse("namespace { }\n")
 assert anonymous_namespace.statements.is_empty() and anonymous_namespace.diagnostics.len() == 1
 assert anonymous_namespace.diagnostics[0].code == "TS1437" and anonymous_namespace.diagnostics[0].span == model.Span(start: 10, end: 11)
+let declared_module_brace = parse("declare module {\n    export class XDate {}\n}\n")
+assert declared_module_brace.statements.is_empty() and declared_module_brace.diagnostics.len() == 1
+assert declared_module_brace.diagnostics[0].code == "TS1437" and declared_module_brace.diagnostics[0].message == "Namespace must be given a name."
+assert declared_module_brace.diagnostics[0].span == model.Span(start: 15, end: 16)
+let declared_namespace_brace = parse("declare namespace {}\n")
+assert declared_namespace_brace.statements.is_empty() and declared_namespace_brace.diagnostics.len() == 1
+assert declared_namespace_brace.diagnostics[0].code == "TS1437" and declared_namespace_brace.diagnostics[0].span == model.Span(start: 18, end: 19)
+let declared_module_named = parse("declare module M {}\n")
+assert declared_module_named.diagnostics[0].code == "TS1540"
+let declared_module_quoted = parse("declare module \"x\" {}\n")
+assert declared_module_quoted.diagnostics.is_empty()
+let declared_namespace_named = parse("declare namespace N {}\n")
+assert declared_namespace_named.diagnostics.is_empty()
 let anonymous_interface = parse("interface { }\n")
 assert anonymous_interface.statements.is_empty() and anonymous_interface.diagnostics.len() == 1
 assert anonymous_interface.diagnostics[0].code == "TS1438" and anonymous_interface.diagnostics[0].message == "Interface must be given a name."
@@ -1389,12 +1402,70 @@ let missing_argument = parse("foo(\n")
 assert missing_argument.statements.is_empty() and missing_argument.diagnostics.len() == 1
 assert missing_argument.diagnostics[0].code == "TS1005" and missing_argument.diagnostics[0].message == "')' expected."
 assert missing_argument.diagnostics[0].span == model.Span(start: 5, end: 5)
-let guarded_paren_brace = parse("var a = () { };\nexport {};\n")
-assert guarded_paren_brace.statements.is_empty() and guarded_paren_brace.diagnostics.len() == 1
-assert guarded_paren_brace.diagnostics[0].category == .Unsupported
-let guarded_paren_colon = parse("function f(){ return ():void {}; }\n")
-assert guarded_paren_colon.statements.is_empty() and guarded_paren_colon.diagnostics.len() == 1
-assert guarded_paren_colon.diagnostics[0].category == .Unsupported
+let paren_brace_arrow = parse("var a = () { };\nexport {};\n")
+assert paren_brace_arrow.statements.is_empty() and paren_brace_arrow.diagnostics.len() == 1
+assert paren_brace_arrow.diagnostics[0].code == "TS1005" and paren_brace_arrow.diagnostics[0].message == "'=>' expected."
+assert paren_brace_arrow.diagnostics[0].span == model.Span(start: 11, end: 12)
+let paren_colon_brace_arrow = parse("function f(){ return ():void {}; }\n")
+assert paren_colon_brace_arrow.statements.is_empty() and paren_colon_brace_arrow.diagnostics.len() == 1
+assert paren_colon_brace_arrow.diagnostics[0].code == "TS1005" and paren_colon_brace_arrow.diagnostics[0].message == "'=>' expected."
+assert paren_colon_brace_arrow.diagnostics[0].span == model.Span(start: 29, end: 30)
+let parenthesized_name_brace_arrow = parse("(x) { }\n")
+assert parenthesized_name_brace_arrow.diagnostics[0].code == "TS1005" and parenthesized_name_brace_arrow.diagnostics[0].span == model.Span(start: 4, end: 5)
+let annotated_brace_arrow = parse("var c = (x): void { };\n")
+assert annotated_brace_arrow.diagnostics[0].code == "TS1005" and annotated_brace_arrow.diagnostics[0].span == model.Span(start: 18, end: 19)
+let async_brace_arrow = parse("var c = async () { };\n")
+assert async_brace_arrow.diagnostics[0].code == "TS1005" and async_brace_arrow.diagnostics[0].span == model.Span(start: 17, end: 18)
+let generic_brace_arrow = parse("var c = <T>() { };\n")
+assert generic_brace_arrow.diagnostics[0].code == "TS1005" and generic_brace_arrow.diagnostics[0].span == model.Span(start: 14, end: 15)
+let object_return_brace_arrow = parse("var c = (x): { a: number } { };\n")
+assert object_return_brace_arrow.diagnostics[0].code == "TS1005" and object_return_brace_arrow.diagnostics[0].span == model.Span(start: 27, end: 28)
+let newline_brace_arrow = parse("var c = (x)\n{ };\n")
+assert newline_brace_arrow.diagnostics[0].code == "TS1005" and newline_brace_arrow.diagnostics[0].span == model.Span(start: 12, end: 13)
+let sum_parenthesized = parse("var c = (x + y) { };\n")
+assert sum_parenthesized.diagnostics[0].code == "TS1005" and sum_parenthesized.diagnostics[0].message == "',' expected."
+assert sum_parenthesized.diagnostics[0].span == model.Span(start: 16, end: 17)
+let guarded_paren_arrow = parse("var c = (x): void => { };\n")
+assert guarded_paren_arrow.diagnostics.is_empty() and guarded_paren_arrow.statements.len() == 1
+let nested_paren_parameters = parse("var tt = (a, (b, c)) => a+b+c;\n")
+assert nested_paren_parameters.statements.is_empty() and nested_paren_parameters.diagnostics.len() == 1
+assert nested_paren_parameters.diagnostics[0].code == "TS1005" and nested_paren_parameters.diagnostics[0].message == "';' expected."
+assert nested_paren_parameters.diagnostics[0].span == model.Span(start: 21, end: 22)
+let parenthesized_first_parameter = parse("var tt2 = ((a), b, c) => a+b+c;\n")
+assert parenthesized_first_parameter.diagnostics[0].code == "TS1005" and parenthesized_first_parameter.diagnostics[0].span == model.Span(start: 22, end: 23)
+let call_before_arrow = parse("foo() => 1;\n")
+assert call_before_arrow.diagnostics[0].code == "TS1005" and call_before_arrow.diagnostics[0].message == "';' expected."
+assert call_before_arrow.diagnostics[0].span == model.Span(start: 6, end: 7)
+let initializer_before_arrow = parse("var x = 1 => 2;\n")
+assert initializer_before_arrow.diagnostics[0].code == "TS1005" and initializer_before_arrow.diagnostics[0].message == "';' expected."
+assert initializer_before_arrow.diagnostics[0].span == model.Span(start: 10, end: 11)
+let declaration_junk_guard = parse("var x = 1 2;\n")
+assert declaration_junk_guard.diagnostics[0].code == "TS1005" and declaration_junk_guard.diagnostics[0].message == "',' expected."
+let default_parenthesized_guard = parse("var f = (a = (b)) => a;\n")
+assert default_parenthesized_guard.diagnostics.is_empty() and default_parenthesized_guard.statements.len() == 1
+let type_argument_function_guard = parse("var f = (a: Map<string, (x: number) => void>) => a;\n")
+assert type_argument_function_guard.diagnostics.is_empty()
+let annotated_function_parameter_guard = parse("var f = (a: (b: number) => void, c) => c;\n")
+assert annotated_function_parameter_guard.diagnostics.is_empty()
+let nested_paren_brace = parse("var c = (a, (b)) { };\n")
+assert nested_paren_brace.diagnostics[0].code == "TS1005" and nested_paren_brace.diagnostics[0].message == "',' expected."
+assert nested_paren_brace.diagnostics[0].span == model.Span(start: 17, end: 18)
+let unfinished_type_name = parse("var x: TypeModule1.\nnamespace TypeModule2 {\n}\n")
+assert unfinished_type_name.statements.is_empty() and unfinished_type_name.diagnostics.len() == 1
+assert unfinished_type_name.diagnostics[0].code == "TS1003" and unfinished_type_name.diagnostics[0].message == "Identifier expected."
+assert unfinished_type_name.diagnostics[0].span == model.Span(start: 19, end: 19)
+let unfinished_type_name_keyword = parse("var x: A.\nnamespace B {\n}\n")
+assert unfinished_type_name_keyword.diagnostics[0].code == "TS1003" and unfinished_type_name_keyword.diagnostics[0].span == model.Span(start: 9, end: 9)
+let dotted_type_statement = parse("var x: A.\nfoo bar;\n")
+assert dotted_type_statement.diagnostics[0].code == "TS1003" and dotted_type_statement.diagnostics[0].span == model.Span(start: 9, end: 9)
+let qualified_type_newline = parse("var x: A.\nfoo;\n")
+assert qualified_type_newline.diagnostics.is_empty()
+let qualified_type_keyword_name = parse("var x: A.\nnamespace;\n")
+assert qualified_type_keyword_name.diagnostics.is_empty()
+let qualified_type_nested = parse("var x: A.\nB.C;\n")
+assert qualified_type_nested.diagnostics.is_empty()
+let qualified_type_alias = parse("type T = A.\nB;\n")
+assert qualified_type_alias.diagnostics.is_empty()
 let guarded_arrow_equal = parse("var v = => 1;\nexport {};\n")
 assert guarded_arrow_equal.statements.is_empty() and guarded_arrow_equal.diagnostics.len() == 1
 assert guarded_arrow_equal.diagnostics[0].category == .Unsupported
@@ -1433,7 +1504,7 @@ assert guarded_for_in.statements.is_empty() and guarded_for_in.diagnostics.len()
 assert guarded_for_in.diagnostics[0].code == "TS1123"
 let guarded_private_enum = parse("enum E { #x }\nexport {};\n")
 assert guarded_private_enum.statements.is_empty() and guarded_private_enum.diagnostics.len() == 1
-assert guarded_private_enum.diagnostics[0].category == .Unsupported
+assert guarded_private_enum.diagnostics[0].code == "TS18024" and guarded_private_enum.diagnostics[0].span == model.Span(start: 9, end: 11)
 let new_cast = parse("new <T>Foo()\nexport {};\n")
 assert new_cast.statements.is_empty() and new_cast.diagnostics.len() == 1
 assert new_cast.diagnostics[0].code == "TS1109" and new_cast.diagnostics[0].message == "Expression expected."
@@ -1447,9 +1518,10 @@ let async_default_arrow = parse("async function foo(a = await => await): Promise
 assert async_default_arrow.statements.is_empty() and async_default_arrow.diagnostics.len() == 1
 assert async_default_arrow.diagnostics[0].code == "TS1109" and async_default_arrow.diagnostics[0].message == "Expression expected."
 assert async_default_arrow.diagnostics[0].span == model.Span(start: 29, end: 30)
-let guarded_async_arrow_default = parse("var foo = async (a = await => await): Promise<void> => {};\nexport {};\n")
-assert guarded_async_arrow_default.statements.is_empty() and guarded_async_arrow_default.diagnostics.len() == 1
-assert guarded_async_arrow_default.diagnostics[0].category == .Unsupported
+let async_arrow_default = parse("var foo = async (a = await => await): Promise<void> => {};\nexport {};\n")
+assert async_arrow_default.statements.is_empty() and async_arrow_default.diagnostics.len() == 1
+assert async_arrow_default.diagnostics[0].code == "TS1005" and async_arrow_default.diagnostics[0].message == "',' expected."
+assert async_arrow_default.diagnostics[0].span == model.Span(start: 36, end: 37)
 let guarded_arrow_default = parse("var v = => 1;\nexport {};\n")
 assert guarded_arrow_default.statements.is_empty() and guarded_arrow_default.diagnostics.len() == 1
 assert guarded_arrow_default.diagnostics[0].category == .Unsupported
@@ -1787,11 +1859,71 @@ assert private_parameter.diagnostics[0].span == model.Span(start: 11, end: 12)
 let private_method_parameter = parse("class A { setFoo(#foo: string) {} }\n")
 assert private_method_parameter.diagnostics[0].code == "TS18009" and private_method_parameter.diagnostics[0].span == model.Span(start: 17, end: 18)
 let private_arrow_parameter = parse("let g = (#a) => 1;\n")
-assert private_arrow_parameter.diagnostics[0].category == .Unsupported
+assert private_arrow_parameter.statements.is_empty() and private_arrow_parameter.diagnostics.len() == 1
+assert private_arrow_parameter.diagnostics[0].code == "TS1005" and private_arrow_parameter.diagnostics[0].message == "';' expected."
+assert private_arrow_parameter.diagnostics[0].span == model.Span(start: 13, end: 14)
+let private_arrow_declaration = parse("const f = (#x) => 1;\n")
+assert private_arrow_declaration.diagnostics[0].code == "TS1005" and private_arrow_declaration.diagnostics[0].span == model.Span(start: 15, end: 16)
+let private_arrow_method = parse("class C { m() { const f = (#x) => 1; } }\n")
+assert private_arrow_method.diagnostics[0].code == "TS1005" and private_arrow_method.diagnostics[0].span == model.Span(start: 31, end: 32)
+let private_expression = parse("const q = #x;\n")
+assert private_expression.diagnostics.is_empty() and private_expression.statements.len() == 1
 let private_pattern = parse("const { #a } = x;\n")
-assert private_pattern.diagnostics[0].code == "TS18064" and private_pattern.diagnostics[0].span == model.Span(start: 8, end: 10)
+assert private_pattern.statements.is_empty() and private_pattern.diagnostics.len() == 1
+assert private_pattern.diagnostics[0].code == "TS1005" and private_pattern.diagnostics[0].message == "':' expected."
+assert private_pattern.diagnostics[0].span == model.Span(start: 11, end: 12)
+let private_pattern_comma = parse("var {#x, a} = y;\n")
+assert private_pattern_comma.diagnostics[0].code == "TS1005" and private_pattern_comma.diagnostics[0].span == model.Span(start: 7, end: 8)
+let private_pattern_default = parse("var {#x = 1} = y;\n")
+assert private_pattern_default.diagnostics[0].code == "TS1005" and private_pattern_default.diagnostics[0].span == model.Span(start: 8, end: 9)
+let private_pattern_later = parse("var {a, #x} = y;\n")
+assert private_pattern_later.diagnostics[0].code == "TS1005" and private_pattern_later.diagnostics[0].span == model.Span(start: 10, end: 11)
+let private_pattern_renamed = parse("var {#p: z} = y;\n")
+assert private_pattern_renamed.diagnostics[0].code == "TS18064" and private_pattern_renamed.diagnostics[0].span == model.Span(start: 5, end: 7)
 let private_assignment_pattern = parse("let b; ({ #foo: b } = x);\n")
 assert private_assignment_pattern.diagnostics[0].code == "TS18064" and private_assignment_pattern.diagnostics[0].span == model.Span(start: 10, end: 14)
+let private_let_statement = parse("let #x;\n")
+assert private_let_statement.statements.is_empty() and private_let_statement.diagnostics.len() == 1
+assert private_let_statement.diagnostics[0].code == "TS1440" and private_let_statement.diagnostics[0].message == "Variable declaration not allowed at this location."
+assert private_let_statement.diagnostics[0].span == model.Span(start: 0, end: 3)
+let private_let_initializer = parse("let #x = 1;\n")
+assert private_let_initializer.diagnostics[0].code == "TS1440" and private_let_initializer.diagnostics[0].span == model.Span(start: 0, end: 3)
+let private_let_block = parse("function g() { let #x; }\n")
+assert private_let_block.diagnostics[0].code == "TS1440" and private_let_block.diagnostics[0].span == model.Span(start: 15, end: 18)
+let private_let_ambient_file = parser.parse(model.Source(id: model.FileId(0), name: "x.d.ts", text: "let #y: number;\n"))
+assert private_let_ambient_file.diagnostics[0].code == "TS1440" and private_let_ambient_file.diagnostics[0].span == model.Span(start: 0, end: 3)
+let private_declare_var = parse("declare var #x;\n")
+assert private_declare_var.statements.is_empty() and private_declare_var.diagnostics.len() == 1
+assert private_declare_var.diagnostics[0].code == "TS18029" and private_declare_var.diagnostics[0].span == model.Span(start: 12, end: 13)
+let private_declare_let = parse("declare let #x;\n")
+assert private_declare_let.statements.is_empty() and private_declare_let.diagnostics.len() == 1
+assert private_declare_let.diagnostics[0].code == "TS18029" and private_declare_let.diagnostics[0].span == model.Span(start: 12, end: 13)
+let private_declare_const = parse("declare const #c: number;\n")
+assert private_declare_const.diagnostics[0].code == "TS18029" and private_declare_const.diagnostics[0].span == model.Span(start: 14, end: 15)
+let private_declare_later = parse("declare var a, #b;\n")
+assert private_declare_later.diagnostics[0].code == "TS18029" and private_declare_later.diagnostics[0].span == model.Span(start: 15, end: 16)
+let private_ambient_var = parser.parse(model.Source(id: model.FileId(0), name: "x.d.ts", text: "var #y: number;\n"))
+assert private_ambient_var.diagnostics[0].code == "TS18029" and private_ambient_var.diagnostics[0].span == model.Span(start: 4, end: 5)
+let private_declare_ambient_var = parser.parse(model.Source(id: model.FileId(0), name: "x.d.ts", text: "declare var #y: number;\n"))
+assert private_declare_ambient_var.diagnostics[0].code == "TS18029" and private_declare_ambient_var.diagnostics[0].span == model.Span(start: 12, end: 13)
+let private_using_statement = parse("using #x = 1;\n")
+assert private_using_statement.statements.is_empty() and private_using_statement.diagnostics.len() == 1
+assert private_using_statement.diagnostics[0].code == "TS1434" and private_using_statement.diagnostics[0].message == "Unexpected keyword or identifier."
+assert private_using_statement.diagnostics[0].span == model.Span(start: 0, end: 5)
+let private_statement_junk = parse("foo #x;\n")
+assert private_statement_junk.diagnostics[0].code == "TS1434" and private_statement_junk.diagnostics[0].span == model.Span(start: 0, end: 3)
+let arrow_comma_operand = parse("const f = (a, , b) => 1;\n")
+assert arrow_comma_operand.statements.is_empty() and arrow_comma_operand.diagnostics.len() == 1
+assert arrow_comma_operand.diagnostics[0].code == "TS1138" and arrow_comma_operand.diagnostics[0].message == "Parameter declaration expected."
+assert arrow_comma_operand.diagnostics[0].span == model.Span(start: 14, end: 15)
+let arrow_colon_operand = parse("const f = (a, : b) => 1;\n")
+assert arrow_colon_operand.diagnostics[0].code == "TS1138" and arrow_colon_operand.diagnostics[0].span == model.Span(start: 14, end: 15)
+let arrow_equals_operand = parse("const f = (a, = b) => 1;\n")
+assert arrow_equals_operand.diagnostics[0].code == "TS1138" and arrow_equals_operand.diagnostics[0].span == model.Span(start: 14, end: 15)
+let arrow_parameters_valid = parse("const f = (a, b) => 1;\n")
+assert arrow_parameters_valid.diagnostics.is_empty() and arrow_parameters_valid.statements.len() == 1
+let arrow_patterns_valid = parse("const f = ({a}, [b]) => 1;\n")
+assert arrow_patterns_valid.diagnostics.is_empty() and arrow_patterns_valid.statements.len() == 1
 let union_function_type = parse("type T = string | (x: number) => void;\n")
 assert union_function_type.statements.is_empty() and union_function_type.diagnostics.len() == 1
 assert union_function_type.diagnostics[0].code == "TS1385" and union_function_type.diagnostics[0].message == "Function type notation must be parenthesized when used in a union type."
@@ -1885,6 +2017,30 @@ for text in [
 let declaration_self = parser.parse(model.Source(id: model.FileId(0), name: "file.d.ts", text: "///<reference path='file.d.ts'/>\ndeclare const a: number;\n"), checking: true)
 assert declaration_self.checks.is_empty() and declaration_self.diagnostics.is_empty()
 
+## A reference types directive validates resolution-mode at its quoted value.
+let reference_mode = parser.parse(model.Source(id: model.FileId(0), name: "file.ts", text: "/// <reference types=\"pkg\" resolution-mode=\"esm\"/>\nfoo;\n"), checking: true)
+assert reference_mode.statements.is_empty() and reference_mode.checks.is_empty() and reference_mode.diagnostics.len() == 1
+assert reference_mode.diagnostics[0].code == "TS1453" and reference_mode.diagnostics[0].message == "`resolution-mode` should be either `require` or `import`."
+assert reference_mode.diagnostics[0].span == model.Span(start: 44, end: 47)
+let reference_mode_empty = parse("/// <reference types=\"pkg\" resolution-mode=\"\"/>\nfoo;\n")
+assert reference_mode_empty.diagnostics.len() == 1 and reference_mode_empty.diagnostics[0].code == "TS1453"
+assert reference_mode_empty.diagnostics[0].span == model.Span(start: 44, end: 44)
+let reference_mode_declaration = declaration_file("/// <reference types=\"pkg\" resolution-mode=\"esm\"/>\ndeclare const a: number;\n")
+assert reference_mode_declaration.diagnostics.len() == 1 and reference_mode_declaration.diagnostics[0].code == "TS1453"
+assert reference_mode_declaration.diagnostics[0].span == model.Span(start: 44, end: 47)
+for text in [
+  "/// <reference types=\"pkg\" resolution-mode=\"import\"/>\nfoo;\n",
+  "/// <reference types=\"pkg\" resolution-mode=\"require\"/>\nfoo;\n",
+  "/// <reference types='pkg' resolution-mode='import'/>\nfoo;\n",
+  "/// <reference path=\"x.ts\" resolution-mode=\"esm\"/>\nfoo;\n",
+  "/// <reference lib=\"dom\" resolution-mode=\"esm\"/>\nfoo;\n",
+  "/// <reference no-default-lib=\"true\" types=\"pkg\" resolution-mode=\"esm\"/>\nfoo;\n",
+  "/// <reference types=\"pkg\" resolution-mode=esm/>\nfoo;\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
+
 ## Invalid namespace and module declaration names.
 let reserved_namespace = parse("declare namespace debugger {}\n")
 assert reserved_namespace.statements.is_empty() and reserved_namespace.diagnostics.len() == 1
@@ -1894,6 +2050,28 @@ let dotted_namespace = parser.parse(model.Source(id: model.FileId(0), name: "tes
 assert dotted_namespace.diagnostics.is_empty() and dotted_namespace.checks.len() == 1 and dotted_namespace.checks[0].code == "TS1038" and !dotted_namespace.statements.is_empty()
 let operator_namespace = parse("module in {}\n")
 assert operator_namespace.diagnostics.is_empty() and !operator_namespace.statements.is_empty()
+## An operator word after declare names an expression, not a module, so declare ends as its own statement.
+let declared_module_in = parse("declare module in {}\n")
+assert declared_module_in.diagnostics.is_empty() and declared_module_in.statements.len() == 2
+if let Ok(output) = printer.emit(declared_module_in, false) { assert output.code == "\"use strict\";\ndeclare;\nmodule in {};" } else { assert false }
+let declared_namespace_in = parse("declare namespace in {}\n")
+assert declared_namespace_in.diagnostics.is_empty() and declared_namespace_in.statements.len() == 2
+if let Ok(output) = printer.emit(declared_namespace_in, false) { assert output.code == "\"use strict\";\ndeclare;\nnamespace in {};" } else { assert false }
+let declared_module_instanceof = parse("declare module instanceof {}\n")
+assert declared_module_instanceof.diagnostics.is_empty() and declared_module_instanceof.statements.len() == 2
+if let Ok(output) = printer.emit(declared_module_instanceof, false) { assert output.code == "\"use strict\";\ndeclare;\nmodule instanceof {};" } else { assert false }
+let declared_namespace_instanceof = parse("declare namespace instanceof {}\n")
+assert declared_namespace_instanceof.diagnostics.is_empty() and declared_namespace_instanceof.statements.len() == 2
+if let Ok(output) = printer.emit(declared_namespace_instanceof, false) { assert output.code == "\"use strict\";\ndeclare;\nnamespace instanceof {};" } else { assert false }
+let declared_identifier = parse("declare x;\n")
+assert declared_identifier.diagnostics.is_empty() and declared_identifier.statements.len() == 2
+if let Ok(output) = printer.emit(declared_identifier, false) { assert output.code == "\"use strict\";\ndeclare;\nx;" } else { assert false }
+let declared_module_number = parse("declare module 1 {}\n")
+assert declared_module_number.statements.is_empty() and declared_module_number.diagnostics.len() == 1
+assert declared_module_number.diagnostics[0].code == "TS2819" and declared_module_number.diagnostics[0].span == model.Span(start: 15, end: 16)
+let declared_module_anonymous = parse("declare module { }\n")
+assert declared_module_anonymous.statements.is_empty() and declared_module_anonymous.diagnostics.len() == 1
+assert declared_module_anonymous.diagnostics[0].code == "TS1437" and declared_module_anonymous.diagnostics[0].span == model.Span(start: 15, end: 16)
 let template_module = parse("declare module `M1` {\n}\n")
 assert template_module.statements.is_empty() and template_module.diagnostics.len() == 1
 assert template_module.diagnostics[0].code == "TS1443" and template_module.diagnostics[0].message == "Module declaration names may only use ' or \" quoted strings."
@@ -1903,6 +2081,15 @@ assert template_module.diagnostics[0].span == model.Span(start: 15, end: 19)
 let decorated_this_parameter = parse("class C {\n    method(@dec this: C) {}\n}\n")
 assert decorated_this_parameter.diagnostics.len() == 1
 assert decorated_this_parameter.diagnostics[0].code == "TS1433" and decorated_this_parameter.diagnostics[0].span == model.Span(start: 21, end: 25)
+let decorated_later_this = parse("function f(this: any, @dec this: any) {}\n")
+assert decorated_later_this.diagnostics.len() == 1
+assert decorated_later_this.diagnostics[0].code == "TS1433" and decorated_later_this.diagnostics[0].span == model.Span(start: 21, end: 26)
+let decorated_spaced_this = parse("function f(  @dec this: any) {}\n")
+assert decorated_spaced_this.diagnostics.len() == 1
+assert decorated_spaced_this.diagnostics[0].code == "TS1433" and decorated_spaced_this.diagnostics[0].span == model.Span(start: 11, end: 17)
+let modified_later_this = parse("class C { constructor(this: any, private this: any) {} }\n")
+assert modified_later_this.diagnostics.len() == 1
+assert modified_later_this.diagnostics[0].code == "TS1433" and modified_later_this.diagnostics[0].span.start == 32
 let decorated_await = parse("@dec\nawait 1\n")
 assert decorated_await.diagnostics.len() == 1 and decorated_await.diagnostics[0].code == "TS1146" and decorated_await.diagnostics[0].span == model.Span(start: 4, end: 5)
 let decorated_using = parse("@dec\nusing 1\n")
@@ -1932,3 +2119,31 @@ assert reserved_import_alias.diagnostics.len() == 1 and reserved_import_alias.di
 let ambient_modified_export = parser.parse(model.Source(id: model.FileId(0), name: "err3.d.ts", text: "static export as namespace oo1;\npublic export as namespace oo3;\nconst export as namespace oo4;\n"), checking: true)
 assert ambient_modified_export.diagnostics.len() == 1 and ambient_modified_export.diagnostics[0].code == "TS1389"
 assert ambient_modified_export.diagnostics[0].span == model.Span(start: 70, end: 76)
+
+## Assignment LHS statements follow tsc: reserved words parse as expressions, super needs a call or member access, and an own-line arrow or block followed by '=' is TS2809.
+let this_assignment = parse("var value: any;\nthis = value;\n")
+assert this_assignment.diagnostics.is_empty() and this_assignment.statements.len() == 2
+let null_assignment = parse("var value: any;\nnull = value;\n")
+assert null_assignment.diagnostics.len() == 1 and null_assignment.diagnostics[0].code == "TS2364" and null_assignment.diagnostics[0].span == model.Span(start: 16, end: 20)
+let super_assignment = parse("var value: any;\nclass D extends C {\n    constructor() { super(); super = value; }\n}\n")
+assert super_assignment.diagnostics.len() == 1 and super_assignment.diagnostics[0].code == "TS1034" and super_assignment.diagnostics[0].span == model.Span(start: 71, end: 72)
+let arrow_assignment = parse("var value: any;\n() => { } = value;\n")
+assert arrow_assignment.diagnostics.len() == 1 and arrow_assignment.diagnostics[0].code == "TS2809" and arrow_assignment.diagnostics[0].span == model.Span(start: 26, end: 27)
+let function_assignment = parse("var value: any;\nfunction bar() { } = value;\n")
+assert function_assignment.diagnostics.len() == 1 and function_assignment.diagnostics[0].code == "TS2809" and function_assignment.diagnostics[0].span == model.Span(start: 35, end: 36)
+let block_assignment = parse("var value: any;\n{ a: 0} = value;\n")
+assert block_assignment.diagnostics.len() == 1 and block_assignment.diagnostics[0].code == "TS2809" and block_assignment.diagnostics[0].span == model.Span(start: 24, end: 25)
+let array_assignment = parse("var value: any;\n['', ''] = value;\n")
+assert array_assignment.diagnostics.is_empty() and array_assignment.statements.len() == 2
+
+## An async arrow parameter list with a nested await arrow is re-read as a call, so the trailing annotation reports TS1005 at the colon.
+let async_arrow_await_parameter = parse("var foo = async (a = await => await): Promise<void> => {\n}\n")
+assert async_arrow_await_parameter.statements.is_empty() and async_arrow_await_parameter.diagnostics.len() == 1
+assert async_arrow_await_parameter.diagnostics[0].code == "TS1005" and async_arrow_await_parameter.diagnostics[0].message == "',' expected."
+assert async_arrow_await_parameter.diagnostics[0].span == model.Span(start: 36, end: 37)
+let async_arrow_identifier_parameter = parse("var foo = async (a = x => x): Promise<void> => {\n}\n")
+assert async_arrow_identifier_parameter.diagnostics.is_empty() and !async_arrow_identifier_parameter.statements.is_empty()
+let async_body_await_arrow = parse("async function f() { await => await; }\n")
+assert async_body_await_arrow.diagnostics.len() == 1 and async_body_await_arrow.diagnostics[0].code == "TS1109" and async_body_await_arrow.diagnostics[0].span == model.Span(start: 27, end: 28)
+let call_assignment = parse("var value: any;\nfoo() = value;\n")
+assert call_assignment.diagnostics.len() == 1 and call_assignment.diagnostics[0].code == "TS2364" and call_assignment.diagnostics[0].span == model.Span(start: 16, end: 21)
