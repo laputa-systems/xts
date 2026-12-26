@@ -8476,6 +8476,13 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         if after.text == "default" { s = postpone(s, late.start, after.previous_end, "TS1206", "Decorators are not valid here.") }
         if decorated_default and s.text != "class" and !abstract_class_follows(s) { s = reject(s, false); break }
       }
+      if !exporting and s.text == "default" and !decorated.decorators.is_empty() {
+        let after = scanner.scan(s)
+        if after.text == "class" or abstract_class_follows(after) {
+          s = scanner.scan(postpone(s, s.start, s.end, "TS1029", "'export' modifier must precede 'default' modifier."))
+          decorated_default = true
+        }
+      }
       if !decorated.decorators.is_empty() {
         let head = if exporting and s.text == "default" { scanner.scan(s) } else { s }
         if !(head.text == "class" or abstract_class_follows(head)) {
@@ -8772,7 +8779,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         declaration.decorators = leading_decorators
         declaration.export_decorators = export_decorators
         declaration.default_after_decorators = default_after_decorators
-        let named = generated_class_name(parsed.cursor, parsed.name, declaration, default_export)
+        let named = generated_class_name(parsed.cursor, parsed.name, declaration, default_export and exporting)
         name = named.name
         kind = .ClassDeclared(declaration)
         s = named.cursor

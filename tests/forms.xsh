@@ -1743,6 +1743,8 @@ for row in [
   ModifierForm(source: "export default class { @x m() {} }\n", printed: "export default class default_1 { @x m() { } }", error: ""),
   ModifierForm(source: "@dec export default class {}\nexport {};\n", printed: "@dec export default class { }", error: ""),
   ModifierForm(source: "class { @x m() {} };\nclass { @x m() {} };\nexport {};\n", printed: "class default_1 { @x m() { } }\n;\nclass default_2 { @x m() { } }\n;\nexport {};", error: "TS1211"),
+  ModifierForm(source: "declare var dec: any;\n@dec default class {}\nexport {};\n", printed: "@dec default class default_1 { }\nexport {};", error: "TS1029"),
+  ModifierForm(source: "declare function decorator(constructor: any): any;\n@decorator\ndefault class {}\n", printed: "\"use strict\";\n@decorator default class default_1 { }", error: "TS1029"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty(), row.source

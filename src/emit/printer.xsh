@@ -861,8 +861,10 @@ pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str
   let posted = decorator_code(declaration.export_decorators)?
   let head = if declaration.default_after_decorators {
     leading + "export " + posted + "default "
-  } else if declaration.default_export {
+  } else if declaration.default_export and declaration.exported {
     leading + "export default " + posted
+  } else if declaration.default_export {
+    leading + "default " + posted
   } else if declaration.exported {
     leading + "export " + posted
   } else {
