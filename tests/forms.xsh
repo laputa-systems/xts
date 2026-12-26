@@ -1497,11 +1497,15 @@ for row in [
   ModifierError(source: "export public import a = x.c;\nexport {};\n", code: "TS1044", start: 7),
   ModifierError(source: "function f() { declare export function g() { } }\nexport {};\n", code: "TS1184", start: 15),
   ModifierError(source: "declare module \"m\" { declare export import a = x.c; }\nexport {};\n", code: "TS1038", start: 21),
+  ModifierError(source: "declare export module \"m\" {\n}\nexport {};\n", code: "TS1029", start: 8),
+  ModifierError(source: "var x = \"filename\";\nimport foo = require(x);\n", code: "TS1141", start: 41),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
   assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
 }
+
+assert parse("export declare module \"m\" {\n}\nexport {};\n").checks.is_empty()
 
 ## A module element inside a block is erased while the checker reports TS1232 or TS1233.
 type BlockModule = {source: Str, code: Str, start: Int}

@@ -8094,7 +8094,11 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
     let target = scanner.scan(scanner.scan(binding))
     if target.text == "require" and scanner.scan(target).text == "(" {
       let module = expect(expect(target, "require"), "(")
-      return ModuleParsed(cursor: reject(module, false), statements: []) when module.kind != .Quoted
+      if module.kind != .Quoted {
+        let named = declaration_end(expect(scanner.scan(module), ")"))
+        let item = model.Statement(kind: .TypeOnly(if exporting { model.NamedExport } else { model.NamedImport }), span: model.Span(start:, end: named.previous_end), name: binding.text, annotation: "", value: "", specifier: "")
+        return ModuleParsed(cursor: postpone(named, module.start, module.end, "TS1141", "String literal expected."), statements: [item])
+      }
       s = declaration_end(expect(scanner.scan(module), ")"))
       return ModuleParsed(cursor: reject(state, false), statements: []) when s.source.name.ends_with(".cts") and !model.declaration_file(s.source.name) and s.diagnostics.is_empty()
       if !erased and !model.declaration_file(s.source.name) {
@@ -8522,6 +8526,15 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           }
           statements += parsed.statements
           for item in parsed.statements { s = remember_values(s, item) }
+          continue
+        }
+        if target.kind == .Word and target.text in ["module", "namespace"] and !target.newline and declaration_ahead(target) {
+          s = postpone(expect(s, "declare"), keyword.start, keyword.end, "TS1029", "'export' modifier must precede 'declare' modifier.")
+          s = expect(s, "export")
+          let parsed = ambient_declaration(s, 0)
+          s = parsed.cursor
+          break unless s.diagnostics.is_empty()
+          statements += [model.Statement(kind: .ModuleStatement(true, .Erased([], .Named)), span: model.Span(start:, end: s.previous_end), name: "", annotation: "", value: "", specifier: "")]
           continue
         }
       }
