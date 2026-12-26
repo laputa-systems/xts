@@ -1176,7 +1176,7 @@ type MissingToken = {source: Str, start: Int, message: Str}
 for row in [
   MissingToken(source: "if (a { }", start: 6, message: "')' expected."),
   MissingToken(source: "foo(a;", start: 5, message: "')' expected."),
-  MissingToken(source: "var v = [a;", start: 10, message: "']' expected."),
+  MissingToken(source: "var v = [a;", start: 10, message: "',' expected."),
   MissingToken(source: "function boo {}", start: 13, message: "'(' expected."),
   MissingToken(source: "function f(a {", start: 13, message: "',' expected."),
   MissingToken(source: "function identity<T>(arg: T: T {", start: 27, message: "',' expected."),
@@ -1232,6 +1232,12 @@ let paren_as_not_arrow = parse("const f = (a as number) => 1;\n")
 assert paren_as_not_arrow.statements.is_empty() and paren_as_not_arrow.diagnostics.len() == 1
 assert paren_as_not_arrow.diagnostics[0].code == "TS1005" and paren_as_not_arrow.diagnostics[0].message == "';' expected."
 assert paren_as_not_arrow.diagnostics[0].span == model.Span(start: 24, end: 25)
+let missing_argument_comma = parse("f(a b);\nexport {};\n")
+assert missing_argument_comma.diagnostics.len() == 1 and missing_argument_comma.diagnostics[0].code == "TS1005"
+assert missing_argument_comma.diagnostics[0].message == "',' expected." and missing_argument_comma.diagnostics[0].span == model.Span(start: 4, end: 5)
+let missing_array_comma = parse("const x = [a;];\nexport {};\n")
+assert missing_array_comma.diagnostics.len() == 1 and missing_array_comma.diagnostics[0].code == "TS1005"
+assert missing_array_comma.diagnostics[0].message == "',' expected." and missing_array_comma.diagnostics[0].span == model.Span(start: 12, end: 13)
 assert unclosed_block.diagnostics[0].span == model.Span(start: 11, end: 11)
 let missing_then = parse("if (x)")
 assert missing_then.statements.is_empty() and missing_then.diagnostics.len() == 1

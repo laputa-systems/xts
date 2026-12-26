@@ -3873,6 +3873,9 @@ pure trailing_comma(state: scanner.Cursor) -> Bool {
 }
 
 pure list_end(state: scanner.Cursor, closer: Str, after_spread: Bool) -> scanner.Cursor {
+  if closer != "}" and !after_spread and state.diagnostics.is_empty() and state.text != closer and state.kind != .End and !(closer == ")" and state.text == ";") {
+    return fail_token(state, "TS1005", "',' expected.")
+  }
   return expect_token(state, closer) when closer != "}" and !after_spread
   if closer == "}" and !after_spread and state.diagnostics.is_empty() and state.text != closer and state.text != "#" {
     return fail_token(state, "TS1005", if state.kind == .End { "'}' expected." } else { "',' expected." })

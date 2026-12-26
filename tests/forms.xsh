@@ -491,6 +491,15 @@ for row in [
   Rejection(source: "class A { constructor(override\nx: number) {} }\nexport {};\n", code: "TS1005", start: 31),
   Rejection(source: "const f = (a as number) => 1;\nexport {};\n", code: "TS1005", start: 24),
   Rejection(source: "function f(s: T...): void {}\nexport {};\n", code: "TS1005", start: 15),
+  Rejection(source: "f(a b);\nexport {};\n", code: "TS1005", start: 4),
+  Rejection(source: "f(a });\nexport {};\n", code: "TS1005", start: 4),
+  Rejection(source: "f(a, b c);\nexport {};\n", code: "TS1005", start: 7),
+  Rejection(source: "new F(a b);\nexport {};\n", code: "TS1005", start: 8),
+  Rejection(source: "f(...a b);\nexport {};\n", code: "TS1005", start: 7),
+  Rejection(source: "[a b];\nexport {};\n", code: "TS1005", start: 3),
+  Rejection(source: "const x = [a;];\nexport {};\n", code: "TS1005", start: 12),
+  Rejection(source: "const x = [a }];\nexport {};\n", code: "TS1005", start: 13),
+  Rejection(source: "[...a b];\nexport {};\n", code: "TS1005", start: 6),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
