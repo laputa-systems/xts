@@ -99,9 +99,10 @@ assert emitted("(function () {} as any)();\nexport {};\n") == "(function () { })
 assert emitted("x = (function () {} as any).x;\nexport {};\n") == "x = function () { }.x;\nexport {};"
 assert emitted("(function () {} as any) + 1;\nexport {};\n") == "(function () { } + 1);\nexport {};"
 
-## An identifier escape prints as the character it names. A word that spells a keyword that way fails closed.
-assert emitted("x.\\u0061 = \\u{62};\nexport {};\n") == "x.a = b;\nexport {};"
-assert emitted("x.cl\\u0061ss = 1;\nexport {};\n") == "emit error"
+## A member name keeps its written escape; a bare identifier escape prints as the character it names, and an escaped keyword used as an identifier fails closed.
+assert emitted("x.\\u0061 = \\u{62};\nexport {};\n") == "x.\\u0061 = b;\nexport {};"
+assert emitted("x.cl\\u0061ss = 1;\nexport {};\n") == "x.cl\\u0061ss = 1;\nexport {};"
+assert emitted("var \\u0061wait = 12;\nexport {};\n") == "emit error"
 assert emitted("importer();\nthis.y = 1;") == "\"use strict\";\nimporter();\nthis.y = 1;"
 assert emitted("importX.y;\nthis.y = 1;") == "\"use strict\";\nimportX.y;\nthis.y = 1;"
 assert emitted("functionName();\nexport {};\n") == "functionName();\nexport {};"
