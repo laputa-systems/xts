@@ -4,6 +4,12 @@ use tests.diagnostic_output
 
 const fixture = p"tests/oracles/relations.ts"
 const roots = """{"compilerOptions":{"noLib":true},"files":["globals.d.ts","main.ts"]}"""
+const union_tsconfig = """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}"""
+const aliased_argument_library = "export type Table<T> = Map<string, T>;\nexport default function f(all?: Table<number>): number { return 1; }\n"
+const map_library = "export default function g(all?: Map<string, number>): number { return 1; }\n"
+const primitive_constraint_library = "export default function h<T extends string>(x: T): T { return x; }\n"
+const handler_project_library = "export default function f(x: number): number { return x; }\n"
+const mitt_entry = "import mitt from './m';\ninterface SomeEventData { name: string }\nconst emitter = mitt<{ foo: string; someEvent: SomeEventData; bar?: number }>();\nconst barHandler = (x?: number) => {};\nconst fooHandler = (x: string) => {};\nconst wildcardHandler = (_type: 'foo' | 'bar' | 'someEvent', _event: string | SomeEventData | number | undefined) => {};\n"
 
 let globals_text = p"tests/globals.d.ts".read_text()?
 var explicit: Map[Str] = {
@@ -671,12 +677,173 @@ assert default_call_result.diagnostics.len() == 1 and default_call_result.diagno
 assert default_call_result.diagnostics[0].message == "Unsupported call to imported function"
 assert default_call_result.diagnostics[0].span == model.Span(start: 21, end: 48)
 
+# An entry generic call against a library default-exported function checks type arguments against the type parameters' constraints, checks the argument count and argument types against the parameters, and binds the declared name to the substituted return type. Expected diagnostics match Microsoft tsc 7.1.2.
+pure default_call_diags(source: Str, library: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": source, "m.ts": library, "tsconfig.json": """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}""", "ambient.d.ts": ""}, .Check).diagnostics
+}
+let mitt_generic = default_function["m.ts"]?
+assert default_call_diags("import mitt from './m';\nconst e = mitt<{ foo: string }>();\n", mitt_generic).is_empty()
+assert default_call_diags("import mitt from './m';\nconst e = mitt<{}>();\n", mitt_generic).is_empty()
+assert default_call_diags("import mitt from './m';\nconst e = mitt<any>();\n", mitt_generic).is_empty()
+assert default_call_diags("import mitt from './m';\nconst e = mitt();\n", mitt_generic).is_empty()
+assert default_call_diags("import mitt from './m';\nconst e = mitt<{ foo: string }>(new Map());\n", mitt_generic).is_empty()
+assert default_call_diags("import mitt from './m';\nconst e = mitt<{ foo: string }>(undefined);\n", mitt_generic).is_empty()
+assert default_call_diags("import mitt from './m';\n// @ts-expect-error\nconst e = mitt<number>();\n", mitt_generic).is_empty()
+let constraint_number = default_call_diags("import mitt from './m';\nconst e = mitt<number>();\n", mitt_generic)
+assert constraint_number.len() == 1 and constraint_number[0].code == "TS2344" and constraint_number[0].span == model.Span(start: 39, end: 45)
+assert constraint_number[0].message == "Type 'number' does not satisfy the constraint 'Record<EventType, unknown>'."
+let constraint_unknown = default_call_diags("import mitt from './m';\nconst e = mitt<unknown>();\n", mitt_generic)
+assert constraint_unknown.len() == 1 and constraint_unknown[0].code == "TS2344" and constraint_unknown[0].span == model.Span(start: 39, end: 46)
+assert constraint_unknown[0].message == "Type 'unknown' does not satisfy the constraint 'Record<EventType, unknown>'."
+let constraint_literal = default_call_diags("import mitt from './m';\nconst e = mitt<'a'>();\n", mitt_generic)
+assert constraint_literal.len() == 1 and constraint_literal[0].code == "TS2344" and constraint_literal[0].span == model.Span(start: 39, end: 42)
+assert constraint_literal[0].message == "Type 'string' does not satisfy the constraint 'Record<EventType, unknown>'."
+let constraint_union = default_call_diags("import mitt from './m';\nconst e = mitt<string | number>();\n", mitt_generic)
+assert constraint_union.len() == 1 and constraint_union[0].code == "TS2344" and constraint_union[0].span == model.Span(start: 39, end: 54)
+assert constraint_union[0].message == "Type 'string | number' does not satisfy the constraint 'Record<EventType, unknown>'.\n  Type 'string' is not assignable to type 'Record<EventType, unknown>'."
+let constraint_iface = default_call_diags("import mitt from './m';\ninterface E { foo: string }\nconst e = mitt<E>();\n", mitt_generic)
+assert constraint_iface.len() == 1 and constraint_iface[0].code == "TS2344" and constraint_iface[0].span == model.Span(start: 67, end: 68)
+assert constraint_iface[0].message == "Type 'E' does not satisfy the constraint 'Record<EventType, unknown>'.\n  Index signature for type 'string' is missing in type 'E'."
+let constraint_alias_iface = default_call_diags("import mitt from './m';\ninterface I { foo: string }\ntype E = I;\nconst e = mitt<E>();\n", mitt_generic)
+assert constraint_alias_iface.len() == 1 and constraint_alias_iface[0].code == "TS2344" and constraint_alias_iface[0].span == model.Span(start: 79, end: 80)
+assert constraint_alias_iface[0].message == "Type 'I' does not satisfy the constraint 'Record<EventType, unknown>'.\n  Index signature for type 'string' is missing in type 'I'."
+let type_argument_count = default_call_diags("import mitt from './m';\nconst e = mitt<{ foo: string }, number>();\n", mitt_generic)
+assert type_argument_count.len() == 1 and type_argument_count[0].code == "TS2558" and type_argument_count[0].span == model.Span(start: 39, end: 54)
+assert type_argument_count[0].message == "Expected 1 type arguments, but got 2."
+let extra_call_argument = default_call_diags("import mitt from './m';\nconst e = mitt<{ foo: string }>(undefined, 2);\n", mitt_generic)
+assert extra_call_argument.len() == 1 and extra_call_argument[0].code == "TS2554" and extra_call_argument[0].span == model.Span(start: 67, end: 68)
+assert extra_call_argument[0].message == "Expected 0-1 arguments, but got 2."
+let unused_constraint_directive = default_call_diags("import mitt from './m';\n// @ts-expect-error\nconst e = mitt<{ foo: string }>();\n", mitt_generic)
+assert unused_constraint_directive.len() == 1 and unused_constraint_directive[0].code == "TS2578" and unused_constraint_directive[0].span == model.Span(start: 24, end: 43)
+assert unused_constraint_directive[0].message == "Unused '@ts-expect-error' directive."
+assert default_call_diags("import f from './m';\nconst e = f();\n", aliased_argument_library).is_empty()
+let unmodeled_argument = default_call_diags("import f from './m';\nconst e = f(1);\n", aliased_argument_library)
+assert unmodeled_argument.len() == 1 and unmodeled_argument[0].category == .Unsupported and unmodeled_argument[0].message == "Unsupported default export argument"
+assert unmodeled_argument[0].span == model.Span(start: 21, end: 36)
+assert default_call_diags("import g from './m';\nconst x = g();\n", map_library).is_empty()
+assert default_call_diags("import g from './m';\nconst x = g(undefined);\n", map_library).is_empty()
+assert default_call_diags("import g from './m';\nconst x = g(new Map());\n", map_library).is_empty()
+let map_null = default_call_diags("import g from './m';\nconst x = g(null);\n", map_library)
+assert map_null.len() == 1 and map_null[0].code == "TS2345" and map_null[0].span == model.Span(start: 33, end: 37)
+assert map_null[0].message == "Argument of type 'null' is not assignable to parameter of type 'Map<string, number> | undefined'."
+let map_number = default_call_diags("import g from './m';\nconst x = g(1);\n", map_library)
+assert map_number.len() == 1 and map_number[0].code == "TS2345" and map_number[0].span == model.Span(start: 33, end: 34)
+assert map_number[0].message == "Argument of type 'number' is not assignable to parameter of type 'Map<string, number>'."
+let map_extra = default_call_diags("import g from './m';\nconst x = g(1, 2);\n", map_library)
+assert map_extra.len() == 1 and map_extra[0].code == "TS2554" and map_extra[0].span == model.Span(start: 36, end: 37)
+assert map_extra[0].message == "Expected 0-1 arguments, but got 2."
+assert default_call_diags("import h from './m';\nconst x = h<string>('a');\n", primitive_constraint_library).is_empty()
+assert default_call_diags("import h from './m';\nconst x = h<'a'>('a');\n", primitive_constraint_library).is_empty()
+let string_constraint = default_call_diags("import h from './m';\nconst x = h<number>('a');\n", primitive_constraint_library)
+assert string_constraint.len() == 1 and string_constraint[0].code == "TS2344" and string_constraint[0].span == model.Span(start: 33, end: 39)
+assert string_constraint[0].message == "Type 'number' does not satisfy the constraint 'string'."
+let string_union_constraint = default_call_diags("import h from './m';\nconst x = h<string | number>('a');\n", primitive_constraint_library)
+assert string_union_constraint.len() == 1 and string_union_constraint[0].code == "TS2344" and string_union_constraint[0].span == model.Span(start: 33, end: 48)
+assert string_union_constraint[0].message == "Type 'string | number' does not satisfy the constraint 'string'.\n  Type 'number' is not assignable to type 'string'."
+let string_interface_constraint = default_call_diags("import h from './m';\ninterface I { a: string }\nconst x = h<I>('a');\n", primitive_constraint_library)
+assert string_interface_constraint.len() == 1 and string_interface_constraint[0].code == "TS2344" and string_interface_constraint[0].span == model.Span(start: 59, end: 60)
+assert string_interface_constraint[0].message == "Type 'I' does not satisfy the constraint 'string'."
+
+# An entry function-expression declaration checks its type parameters, parameter annotations, result and body with the same structural rules as a library function: annotated arrows and function expressions with literal unions, entry interfaces and returns are accepted, while an unknown annotation, unknown value or unmodeled statement reports at the declaration.
+pure handler_diags(source: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": source, "m.ts": handler_project_library, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+assert handler_diags("import f from './m';\nconst h = (x?: number) => {};\n").is_empty()
+assert handler_diags("import f from './m';\nconst h = (x: number) => x;\n").is_empty()
+assert handler_diags("import f from './m';\nconst h = function (x: number): number { return x; };\n").is_empty()
+assert handler_diags("import f from './m';\nconst h = (_type: 'foo' | 'bar' | 'someEvent') => {};\n").is_empty()
+assert handler_diags("import f from './m';\ninterface D { name: string }\nconst h = (_event: string | D | number | undefined) => {};\n").is_empty()
+assert handler_diags("import f from './m';\nconst h = (x: number): number => { return x; };\n").is_empty()
+type HandlerProblem = {source: Str, code: Str, span: model.Span}
+for row in [
+  HandlerProblem(source: "import f from './m';\nconst h = (x: Missing) => {};\n", code: "Unsupported function declaration: named type reference 'Missing'", span: model.Span(start: 21, end: 50)),
+  HandlerProblem(source: "import f from './m';\nconst h = (x: number) => y;\n", code: "Unsupported function declaration: unknown value 'y'", span: model.Span(start: 21, end: 48)),
+  HandlerProblem(source: "import f from './m';\nconst h = (x: number) => { try {} catch {} };\n", code: "Unsupported function declaration: try statement", span: model.Span(start: 21, end: 66)),
+  HandlerProblem(source: "import f from './m';\nconst h = (x: number) => { switch (x) { default: break; } };\n", code: "Unsupported function declaration: switch statement", span: model.Span(start: 21, end: 81)),
+  HandlerProblem(source: "import f from './m';\nconst h = (x: number): Missing => { return x; };\n", code: "Unsupported function declaration: named type reference 'Missing'", span: model.Span(start: 21, end: 69)),
+] {
+  let handler_result = handler_diags(row.source)
+  assert handler_result.len() == 1, row.source
+  assert handler_result[0].category == .Unsupported and handler_result[0].message == row.code, row.source
+  assert handler_result[0].file == model.FileId(0) and handler_result[0].span == row.span, row.source
+}
+
+# Entry method calls on an interface instance returned by a generic library call resolve the interface's method signatures with the instance's type arguments: a matching signature is accepted, an argument mismatch across overloads reports TS2769 at the failing argument's position, and a single failing signature reports TS2345 with the resolved parameter type. Expected diagnostics match Microsoft tsc 7.1.2.
+pure mitt_diags(source: Str, library: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": source, "m.ts": library, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+let mitt_library_text = p"tests/external/mitt/src/index.ts".read_text()?
+assert mitt_diags(mitt_entry + "{\nemitter.on('foo', fooHandler);\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.on('bar', barHandler);\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.on('*', wildcardHandler);\n}\n", mitt_library_text).is_empty()
+let method_on_foo_bar = mitt_diags(mitt_entry + "{\nemitter.on('foo', barHandler);\n}\n", mitt_library_text)
+assert method_on_foo_bar.len() == 1 and method_on_foo_bar[0].code == "TS2769" and method_on_foo_bar[0].span == model.Span(start: 364, end: 374)
+assert method_on_foo_bar[0].message == "No overload matches this call."
+let method_on_star_bar = mitt_diags(mitt_entry + "{\nemitter.on('*', barHandler);\n}\n", mitt_library_text)
+assert method_on_star_bar.len() == 1 and method_on_star_bar[0].code == "TS2769" and method_on_star_bar[0].span == model.Span(start: 357, end: 360)
+assert method_on_star_bar[0].message == "No overload matches this call."
+assert mitt_diags(mitt_entry + "{\nemitter.off('foo', fooHandler);\n}\n", mitt_library_text).is_empty()
+let method_off_foo_bar = mitt_diags(mitt_entry + "{\nemitter.off('foo', barHandler);\n}\n", mitt_library_text)
+assert method_off_foo_bar.len() == 1 and method_off_foo_bar[0].code == "TS2769" and method_off_foo_bar[0].span == model.Span(start: 365, end: 375)
+assert method_off_foo_bar[0].message == "No overload matches this call."
+assert mitt_diags(mitt_entry + "{\nemitter.off('bar', barHandler);\n}\n", mitt_library_text).is_empty()
+let method_off_bar_foo = mitt_diags(mitt_entry + "{\nemitter.off('bar', fooHandler);\n}\n", mitt_library_text)
+assert method_off_bar_foo.len() == 1 and method_off_bar_foo[0].code == "TS2769" and method_off_bar_foo[0].span == model.Span(start: 365, end: 375)
+assert method_off_bar_foo[0].message == "No overload matches this call."
+assert mitt_diags(mitt_entry + "{\nemitter.off('*', wildcardHandler);\n}\n", mitt_library_text).is_empty()
+let method_off_star_bar = mitt_diags(mitt_entry + "{\nemitter.off('*', barHandler);\n}\n", mitt_library_text)
+assert method_off_star_bar.len() == 1 and method_off_star_bar[0].code == "TS2769" and method_off_star_bar[0].span == model.Span(start: 358, end: 361)
+assert method_off_star_bar[0].message == "No overload matches this call."
+assert mitt_diags(mitt_entry + "{\nemitter.off('foo');\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.emit('foo', 'string');\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.emit('bar');\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.emit('someEvent', { name: 'jack' });\n}\n", mitt_library_text).is_empty()
+let method_emit_bad = mitt_diags(mitt_entry + "{\nemitter.emit('someEvent', 'NOT VALID');\n}\n", mitt_library_text)
+assert method_emit_bad.len() == 1 and method_emit_bad[0].code == "TS2345" and method_emit_bad[0].span == model.Span(start: 372, end: 383)
+assert method_emit_bad[0].message == "Argument of type 'string' is not assignable to parameter of type 'SomeEventData'."
+let method_emit_one = mitt_diags(mitt_entry + "{\nemitter.emit('foo');\n}\n", mitt_library_text)
+assert method_emit_one.len() == 1 and method_emit_one[0].code == "TS2345" and method_emit_one[0].span == model.Span(start: 359, end: 364)
+assert method_emit_one[0].message == "Argument of type '\"foo\"' is not assignable to parameter of type 'never'."
+let method_emit_num = mitt_diags(mitt_entry + "{\nemitter.emit('foo', 1);\n}\n", mitt_library_text)
+assert method_emit_num.len() == 1 and method_emit_num[0].code == "TS2345" and method_emit_num[0].span == model.Span(start: 366, end: 367)
+assert method_emit_num[0].message == "Argument of type 'number' is not assignable to parameter of type 'string'."
+let method_emit_bar_str = mitt_diags(mitt_entry + "{\nemitter.emit('bar', 'string');\n}\n", mitt_library_text)
+assert method_emit_bar_str.len() == 1 and method_emit_bar_str[0].code == "TS2345" and method_emit_bar_str[0].span == model.Span(start: 366, end: 374)
+assert method_emit_bar_str[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
+let method_unmodeled = mitt_diags(mitt_entry + "{\nemitter.emit('foo', y);\n}\n", mitt_library_text)
+assert method_unmodeled.len() == 1 and method_unmodeled[0].category == .Unsupported and method_unmodeled[0].message == "unmodeled method call"
+assert method_unmodeled[0].span == model.Span(start: 344, end: 371)
+let method_statement = mitt_diags(mitt_entry + "{\nconst x = 1;\n}\n", mitt_library_text)
+assert method_statement.len() == 1 and method_statement[0].category == .Unsupported and method_statement[0].message == "Unsupported statement in entry module"
+assert method_statement[0].span == model.Span(start: 344, end: 360)
+
+# The qualification fixture's full test file checks clean, reports the ten call-mismatch diagnostics when the markers are blanked, and reports the marker/diagnostic controls at the tsc 7.1.2 positions.
+let mitt_test_raw = p"tests/external/mitt/test/test-types-compilation.ts".read_text()?
+let mitt_test_text = mitt_test_raw.replace("from '..'", with: "from './m'")
+assert mitt_diags(mitt_test_text, mitt_library_text).is_empty()
+let mitt_blanked_source = mitt_test_text.replace("// @ts-expect-error", with: "//")
+let mitt_blanked = mitt_diags(mitt_blanked_source, mitt_library_text)
+assert mitt_blanked.len() == 10
+let blanked_codes = [d.code for d in mitt_blanked].join(",")
+assert blanked_codes == "TS2769,TS2769,TS2769,TS2769,TS2769,TS2769,TS2345,TS2345,TS2345,TS2345"
+let blanked_spans = [f"{d.span.start}:{d.span.end}" for d in mitt_blanked].join(" ")
+assert blanked_spans == "528:538 629:639 799:802 901:911 1005:1015 1178:1181 1288:1299 1367:1372 1400:1401 1509:1517"
+let blanked_messages = [d.message for d in mitt_blanked].join(" | ")
+assert blanked_messages == "No overload matches this call. | No overload matches this call. | No overload matches this call. | No overload matches this call. | No overload matches this call. | No overload matches this call. | Argument of type 'string' is not assignable to parameter of type 'SomeEventData'. | Argument of type '\"foo\"' is not assignable to parameter of type 'never'. | Argument of type 'number' is not assignable to parameter of type 'string'. | Argument of type 'string' is not assignable to parameter of type 'number'."
+let mitt_unused_source = mitt_test_text.replace("emitter.on('foo', barHandler);", with: "emitter.on('foo', fooHandler);")
+let mitt_unused = mitt_diags(mitt_unused_source, mitt_library_text)
+assert mitt_unused.len() == 1 and mitt_unused[0].code == "TS2578" and mitt_unused[0].span == model.Span(start: 506, end: 525)
+assert mitt_unused[0].message == "Unused '@ts-expect-error' directive."
+let mitt_single_source = mitt_test_text.replace("\t// @ts-expect-error\n\temitter.on('foo', barHandler);", with: "\t//\n\temitter.on('foo', barHandler);")
+let mitt_single = mitt_diags(mitt_single_source, mitt_library_text)
+assert mitt_single.len() == 1 and mitt_single[0].code == "TS2769" and mitt_single[0].span == model.Span(start: 528, end: 538)
+assert mitt_single[0].message == "No overload matches this call."
+
 typed_library["m.ts"] = "export interface Item { value: string }\nexport default 42;\n"
 typed_library["main.ts"] = "import value from './m';\nimport { Item } from './m';\nconst total: number = value;\n"
 assert program.compile(typed_library, .Check).diagnostics.is_empty()
 
 # Union type aliases of primitives, symbol and literals check like inline unions: each arm is accepted, a value outside the alias reports TS2322 at the declared name, and an alias of an alias shares its type.
-const union_tsconfig = """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}"""
 pure checked_project(source: Str) -> List[model.Diagnostic] {
   program.compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 }

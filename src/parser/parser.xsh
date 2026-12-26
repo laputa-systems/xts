@@ -3710,7 +3710,7 @@ pure unary_spelling(value: model.ValueExpression) -> Str {
   ""
 }
 
-type TypeArguments = {cursor: scanner.Cursor, status: Int, open: Int, close: Int}
+type TypeArguments = {cursor: scanner.Cursor, status: Int, open: Int, close: Int, arguments: List[model.CallTypeArgument] = []}
 
 pure expression_start(next: scanner.Cursor) -> Bool {
   return false when next.kind == .End
@@ -3851,18 +3851,23 @@ pure type_arguments_expression(state: scanner.Cursor, depth: Int) -> TypeArgumen
   var s = expect(state, "<")
   var empty = false
   var trailing = -1
+  var collected: List[model.CallTypeArgument] = []
   if s.text == ">" {
     empty = true
   } else {
-    while s.diagnostics.is_empty() {
-      let argument = signature_type(s, depth + 1)
-      s = argument.cursor
-      break when s.text != ","
-      let comma = s
-      s = expect(s, ",")
-      if s.text == ">" {
-        trailing = comma.start
-        break
+    collected = collect {
+      while s.diagnostics.is_empty() {
+        let start = s.start
+        let argument = signature_type(s, depth + 1)
+        yield model.CallTypeArgument(argument.target, model.Span(start:, end: argument.cursor.previous_end))
+        s = argument.cursor
+        break when s.text != ","
+        let comma = s
+        s = expect(s, ",")
+        if s.text == ">" {
+          trailing = comma.start
+          break
+        }
       }
     }
   }
@@ -3871,13 +3876,13 @@ pure type_arguments_expression(state: scanner.Cursor, depth: Int) -> TypeArgumen
   if s.diagnostics.is_empty() and operator_text(close) == ">" and follows_type_arguments(s) {
     if empty { s = postpone(s, state.start, close.end, "TS1099", "Type argument list cannot be empty.") }
     if trailing >= 0 { s = fail_span(s, trailing, trailing + 1, "TS1009", "Trailing comma not allowed.") }
-    return TypeArguments(cursor: s, status: type_arguments_found, open: state.start, close: close.end)
+    return TypeArguments(cursor: s, status: type_arguments_found, open: state.start, close: close.end, arguments: collected)
   }
   return TypeArguments(cursor: s, status: type_arguments_unknown, open: state.start, close: close.end) when !s.diagnostics.is_empty()
   TypeArguments(cursor: unsupported_construct(state, "type arguments in an expression"), status: type_arguments_unknown, open: state.start, close: close.end)
 }
 
-type Arguments = {cursor: scanner.Cursor, items: List[model.ValueExpression], spreads: List[Int] = []}
+type Arguments = {cursor: scanner.Cursor, items: List[model.ValueExpression], spreads: List[Int] = [], spans: List[model.Span] = []}
 
 pure ellipsis_ahead(state: scanner.Cursor) -> Bool {
   state.text == "." and (state.source.text.byte_at(state.start + 1) ?? -1) == 46 and (state.source.text.byte_at(state.start + 2) ?? -1) == 46
@@ -3921,7 +3926,8 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
   var spread_last = false
   var spreads = []
   var items: List[model.ValueExpression] = []
-    while s.text != ")" and s.diagnostics.is_empty() {
+  var spans: List[model.Span] = []
+  while s.text != ")" and s.diagnostics.is_empty() {
       break when s.kind == .End
       if s.text == "," {
         s = fail_token(s, "TS1135", "Argument expression expected.")
@@ -3945,13 +3951,15 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
       }
       spread_last = s.text == "."
       if spread_last { spreads += [s.start] }
+      let argument_start = s.start
       let argument = if spread_last { spread_operand(s, depth, "TS1135", "Argument expression expected.") } else { expression(s, depth:) }
       items += [argument.value]
+      spans += [model.Span(start: argument_start, end: argument.cursor.previous_end)]
       s = argument.cursor
       break when s.text != ","
       s = expect(s, ",")
     }
-  Arguments(cursor: list_end(s, ")", spread_last), items:, spreads:)
+  Arguments(cursor: list_end(s, ")", spread_last), items:, spreads:, spans:)
 }
 
 pure for_head_paren(state: scanner.Cursor) -> Bool {
@@ -5989,9 +5997,11 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       if level >= 48 { s = reject(s, false); break }
       level += 1
       if s.text == "(" {
+        let open = s.start
         let inputs = argument_list(s, level)
-        value = .Apply(value, inputs.items)
         s = inputs.cursor
+        if s.context.function_depth == 0 { s.context.calls += [model.CallSite(start: open, end: s.previous_end, arguments: inputs.spans)] }
+        value = .Apply(value, inputs.items)
       } else {
         let bracket = expect(s, "[")
         if bracket.text == "]" {
@@ -6023,9 +6033,11 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         s = attempt.cursor
         level += 1
         if s.text == "(" {
+          let open = s.start
           let inputs = argument_list(s, level)
-          value = .Apply(value, inputs.items)
           s = inputs.cursor
+          if s.context.function_depth == 0 { s.context.calls += [model.CallSite(start: open, end: s.previous_end, arguments: inputs.spans, type_arguments: attempt.arguments)] }
+          value = .Apply(value, inputs.items)
         } else if (s.text == "." and !ellipsis_ahead(s)) or (operator_text(s) == "?." and skip(s, 2).kind == .Word) {
           s = postpone(s, attempt.open, attempt.close, "TS1477", "An instantiation expression cannot be followed by a property access.")
         }
@@ -11650,5 +11662,5 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     }
   }
   if !diagnostics.is_empty() { statements = [] }
-  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives)
+  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls)
 }
