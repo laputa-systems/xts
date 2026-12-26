@@ -2514,4 +2514,20 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An exported declaration that collides with an import binding keeps the import only when the name is read as a value, as tsc emits it.
+type Collision = {source: Str, code: Str}
+for row in [
+  Collision(source: "import Obj from \"./assignment\";\n\nexport const Obj = void Obj;\n", code: "import Obj from \"./assignment.js\";\nexport const Obj = void Obj;"),
+  Collision(source: "import { x } from \"./m\";\n\nexport const x = 1;\nvoid x;\n", code: "import { x } from \"./m.js\";\nexport const x = 1;\nvoid x;"),
+  Collision(source: "import Obj from \"./assignment\";\n\nexport const Obj = 1;\n", code: "export const Obj = 1;"),
+  Collision(source: "import Obj from \"./assignment\";\n\nexport { Obj };\nconst Obj = 1;\n", code: "export { Obj };\nconst Obj = 1;"),
+  Collision(source: "export const Obj = 1;\nimport Obj from \"./assignment\";\nvoid Obj;\n", code: "export const Obj = 1;\nimport Obj from \"./assignment.js\";\nvoid Obj;"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source))
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+let local_collision = parse("import Obj from \"./assignment\";\nconst Obj = void Obj;\n")
+assert local_collision.statements.is_empty() and local_collision.diagnostics.len() == 1 and local_collision.diagnostics[0].category == .Unsupported
+
 print "form tests passed"

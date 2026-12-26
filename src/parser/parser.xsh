@@ -7887,6 +7887,7 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
   var watched: Set[Str] = set.empty()
   var enums: Set[Str] = set.empty()
   var aliases: Set[Str] = set.empty()
+  var exported_locals: Set[Str] = set.empty()
   for stmt in statements {
     let kind = stmt.kind
     let watching = kind is .ModuleStatement(_, _) or kind is .AmbientVariable(_, _) or kind is .Ambient(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .TypeOnly(.NamedImport)
@@ -7901,19 +7902,20 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
       if role == .TypeImport {
         clash = name in imports
       } else if role == .Import {
-        clash = name in imports or local
+        clash = name in imports or (local and (namespace or name not in exported_locals))
       } else if role == .Function {
-        clash = if merging { name in values } else { name in values or name in lexical }
+        clash = if merging { name in values and !declared.exported } else { name in values or name in lexical }
       } else if role == .Lexical {
         if namespace and declared.alias {
           clash = name in aliases or name in values or name in lexical or name in functions
         } else {
-          clash = if merging { name in values } else { name in values or name in lexical or name in functions }
+          clash = if merging { name in values and !declared.exported } else { name in values or name in lexical or name in functions }
         }
       } else if role == .Var {
-        clash = if namespace and merging { name in values } else { name in values or name in (if declared.exported { local_vars } else { exported_vars }) }
+        let mixed = name in (if declared.exported { local_vars } else { exported_vars })
+        clash = if namespace and merging { name in values } else { (name in values and !declared.exported) or mixed }
       } else if role == .Enum and merging {
-        clash = name in values
+        clash = name in values and !declared.exported
       }
       return Conflict(span: stmt.span, name:) when clash and !repeated and (watching or name in watched)
       watched = if watching { watched.add(name) } else { watched }
@@ -7931,6 +7933,7 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
         vars = vars.add(name)
         if declared.exported { exported_vars = exported_vars.add(name) } else { local_vars = local_vars.add(name) }
       }
+      if declared.exported and role != .Import and role != .TypeImport { exported_locals = exported_locals.add(name) }
     }
   }
   null
