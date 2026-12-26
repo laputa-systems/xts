@@ -17,6 +17,8 @@ type Made = {built: Built, bound: Map[Target], aliases: List[Alias], slot: Str, 
 type Chosen = {target: Target, problem: Str}
 type Edges = {targets: List[Str], problem: Str}
 type Package = {name: Str, key: Str}
+type Clause = {lead: List[Str], named: List[Str], end: Int}
+type Trimmed = {line: Str, dropped: Int}
 type Clash = {name: Str, holders: List[Str]}
 type Layout = {modules: Map[Made], tables: Map[Built], wrapped: Set[Str], outers: Map[Map[Str]], returned: Map[List[Target]]}
 type Attempt = {layout: Layout, problem: Str}
@@ -587,26 +589,60 @@ pure settled(project: exports.Project, order: List[Str], entry: Str, format: For
   }
 }
 
+# The name a printed part of an import clause binds: x, x as y or * as y.
 pure local_part(part: Str) -> Str {
-  let words = part.split(" as ")
-  words[-1].trim()
+  let words = part.split(" ")
+  words[-1]
 }
 
-# An import line without the bindings an earlier line of the bundle already makes. Empty when none is left, since the earlier line also loads the package, and null when the line cannot be read.
-pure without_bindings(line: Str, repeated: List[Str]) -> Str? {
-  return line when repeated.is_empty()
-  let clause_end = line.split(" from ")[0].byte_len()
-  let clause = line.byte_slice("import ".byte_len(), clause_end - "import ".byte_len())
-  return null when "'" in clause or "\"" in clause
-  let pieces = clause.split("{")
-  let lead = [part.trim() for part in pieces[0].split(",") if part.trim() != ""]
-  let named = if pieces.len() == 1 { [] } else { [part.trim() for part in pieces[1].split("}")[0].split(",") if part.trim() != ""] }
-  let kept_lead = [part for part in lead if local_part(part) not in repeated]
-  let kept_named = [part for part in named if local_part(part) not in repeated]
-  return line when kept_lead.len() == lead.len() and kept_named.len() == named.len()
-  let parts = kept_lead + (if kept_named.is_empty() { [] } else { ["{ " + kept_named.join(", ") + " }"] })
-  return "" when parts.is_empty()
-  "import " + parts.join(", ") + line.byte_slice(clause_end, line.byte_len() - clause_end)
+# The end of a run of identifier bytes. Every printed name ends at a blank, a comma or a bracket.
+pure after_word(text: Str, position: Int) -> Int {
+  var at = position
+  while at < text.byte_len() and word_byte(byte_of(text, at)) { at += 1 }
+  at
+}
+
+# The parts of the clause of a printed import line and where the clause ends, read forward, since a binding may itself be called from or as. Null for a clause that is not a default name, a namespace or plain named bindings.
+pure import_clause(line: Str) -> Clause? {
+  var at = "import ".byte_len()
+  let lead = collect {
+    if byte_of(line, at) not in [42, 123] {
+      let end = after_word(line, at)
+      yield line.byte_slice(at, end - at)
+      at = end
+      at += 2 when word_at(line, at, ", ")
+    }
+    if word_at(line, at, "* as ") {
+      let end = after_word(line, at + 5)
+      yield line.byte_slice(at, end - at)
+      at = end
+    }
+  }
+  var named = []
+  if byte_of(line, at) == 123 {
+    let start = at + 1
+    while at < line.byte_len() and byte_of(line, at) != 125 {
+      return null when byte_of(line, at) in [34, 39]
+      at += 1
+    }
+    named = [part.trim() for part in line.byte_slice(start, at - start).split(",") if part.trim() != ""]
+    at += 1
+  }
+  return null unless word_at(line, at, " from '") or word_at(line, at, " from \"")
+  Clause(lead:, named:, end: at)
+}
+
+# An import line without the bindings an earlier line of the bundle already makes, and how many it lost. Its line is empty when none is left, since the earlier line also loads the package. Null when the line cannot be read.
+pure without_bindings(line: Str, repeated: List[Str]) -> Trimmed? {
+  return Trimmed(line:, dropped: 0) when repeated.is_empty()
+  guard let clause = import_clause(line) else { return null }
+  let lead = [part for part in clause.lead if local_part(part) not in repeated]
+  let named = [part for part in clause.named if local_part(part) not in repeated]
+  let dropped = clause.lead.len() + clause.named.len() - lead.len() - named.len()
+  return Trimmed(line:, dropped:) when dropped == 0
+  let parts = lead + (if named.is_empty() { [] } else { ["{ " + named.join(", ") + " }"] })
+  return Trimmed(line: "", dropped:) when parts.is_empty()
+  Trimmed(line: "import " + parts.join(", ") + line.byte_slice(clause.end, line.byte_len() - clause.end), dropped:)
 }
 
 pure written(project: exports.Project, order: List[Str], entry: Str, format: Format, base: Str, frees: Map[Set[Str]], layout: Layout) -> Linked {
@@ -626,14 +662,17 @@ pure written(project: exports.Project, order: List[Str], entry: Str, format: For
     var inside = [f"const {alias.name} = {outer_name(layout.outers, alias.target)};" for alias in made.aliases]
     let packages = [package.name for package in packages_of(project, name, frees[name])]
     let repeated = [item for item in packages if item in imported]
+    var dropped = 0
     for line in lines {
       if line.starts_with("import '") or line.starts_with("import \"") {
         imports += [line]
       } else if line.starts_with("import ") {
         guard let kept = without_bindings(line, repeated) else { return stopped(f"{name} has an unsupported emission") }
-        imports += [kept] unless kept == ""
+        imports += [kept.line] unless kept.line == ""
+        dropped += kept.dropped
       } else { inside += [line] }
     }
+    return stopped(f"{name} has an unsupported emission") unless dropped == repeated.len()
     for item in packages { imported = imported.add(item) }
     if name in layout.wrapped {
       let returned = layout.returned[name]
