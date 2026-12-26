@@ -1,6 +1,15 @@
 Prefix: XTS
 Next: 27
 
+### XTS-21 · P2 · Two emit choices need the owner
+
+- **Area:** Emitter
+- **Where:** src/emit/printer.xsh; dev/corpus/judge.mjs `difference`; dev/corpus/parked.tsv
+- **Problem:** (1) XTS adds `.js` to an extensionless relative specifier, and tsc keeps it as written. It is the only cause that keeps 7 of the 46 Tier 1 files from token identity, and it turns `./` into `./.js`, `./sub/` into `./sub/.js` and `./data?raw` into `./data?raw.js`. The evaluator accepts the suffix today. (2) tsc prints CommonJS for `.cts` files and XTS has no CommonJS printer. 76 corpus files wait for it and are parked.
+- **Recommendation:** Keep specifiers as written, and drop the tolerance from the evaluator in the same change. Decide `.cts` by whether Bun's transpiler, the product contract, ever prints CommonJS for a consumer of XTS. A plan for the CommonJS printer exists: all 54 emit-profile `.cts` units parse and meet one refusal (`printer.xsh` `!script and name.ends_with(".cts")`); grouped by feature: prologue only 10, `exports.x = void 0;` chain and `exports.x = expr;` 12, hoisted `exports.f = f;` 2, `export default` 3, named `require` bindings 3, `import * as` `__importStar` with `__createBinding`/`__setModuleDefault` 15, dynamic `import()` `Promise.resolve().then(() => __importStar(require(...)))` 5, `import source` and `__importDefault` 2, JSON mix 1, decorator 1; new `src/emit/commonjs.xsh`, printer-only prologue first, then the chain and default, named imports, namespace helpers, dynamic import, default import, decorator; risks are byte-exact helper texts and refusing when `uses.complete` is false. The remaining 12 unsupported `.cts` units need `export =`, `import = require` and re-export lowering.
+- **Fix with:** none
+- **Effort:** S
+
 ### XTS-7 · P3 · An exported function whose body starts with an assignment is rejected unless it is a setter
 
 - **Area:** Parser, linker
@@ -28,6 +37,24 @@ Next: 27
 - **Fix with:** none
 - **Effort:** L
 
+### XTS-22 · P3 · TS1240 and TS1241 on decorators are checker diagnostics, parked
+
+- **Area:** Checker
+- **Where:** src/checker/checker.xsh, src/parser/parser.xsh `decorator_list`; tests/forms.xsh Rejection and Form; dev/corpus/parked.tsv
+- **Problem:** tsc reports TS1241 ("Unable to resolve signature of method decorator when called as an expression.") and TS1240 (the same for a property decorator) from `resolveDecorator` in its checker, once it has resolved the decorator expression's call signature and compared it with `ClassMethodDecoratorContext` or `ClassFieldDecoratorContext` from lib. XTS reports nothing on all 49 grammar units, so the `grammar` verdict is `TS1240 | accepted` or `TS1241 | accepted` (47 incorrect and 2 another status). Both codes are TS1xxx only numerically; nothing in the parser can decide them. A decorator whose callable takes `any`, `object`, `unknown`, an optional parameter, a rest parameter, two overloads, or an imported type changes the answer, and the 49 cases include all of those. A syntactic proxy would report a diagnostic on valid `any`-typed decorators that are `emit pass` today and lose those cases. The AST holds decorators as span-less `model.ValueExpression`s, so even a later phase cannot report tsc's `@` or expression column without a model change.
+- **Recommendation:** Park until a checker that resolves call signatures and reads the lib decorator types is admitted. Then report TS1241 for a method, getter, setter or accessor method decorator and TS1240 for a field or `accessor` field decorator, at the `@` when the arity disagrees and at the decorator expression when an argument type disagrees; leave an `any` callee alone (`isUntypedFunctionCall`). The probes and the 47 rows are recorded in the campaign report for the decorator scout. Side finding: `declare class C { @dec x: number }` is accepted by tsc and rejected by XTS at `parser.xsh` line 4926 with TS1206.
+- **Fix with:** none
+- **Effort:** L
+
+### XTS-23 · P3 · TS1361 and TS1362 on type-only alias value uses are checker diagnostics, parked
+
+- **Area:** Checker, parser model
+- **Where:** src/checker/checker.xsh, src/parser/parser.xsh, src/core/model.xsh, src/project/exports.xsh, dev/corpus/candidate.xsh; dev/corpus/parked.tsv; probes under `.work/tmp/scout-typeonly/`
+- **Problem:** tsc reports TS1361 ("'A' cannot be used as a value because it was imported using 'import type'.") or TS1362 (the same for `export type`) only on a value-position identifier whose resolved symbol is a type-only alias, direct or through an import/export alias chain; unresolved modules often give only TS2307. XTS reports nothing on the 32 grammar units (18 first TS1361, 14 first TS1362), and some units expect several occurrences at exact identifier positions. A parser heuristic is unsound: unresolved default type-only imports give only TS2307, merging a local value cancels the diagnostic, a local re-export or `export default` of a type-only import gives none, and `export type *` does not taint a real value of the same name. Expressions in `model.ValueExpression` are span-less, so even a later phase cannot report the identifier columns without a model change; `project/exports.xsh` folds type-only aliases into `Type` beside genuine type declarations, and the checker has no symbol table. The candidate runner also turns any parse diagnostic into a diagnostic-only row, so reporting these during parse would preempt emit and lose the 28 emit-pass units among the 32.
+- **Recommendation:** Park until the checker has a binder symbol table with type-only alias taint and a check-only diagnostic channel separate from no-check emit (a second row or field in `candidate.xsh` and `judge.mjs`). Then record value-use identifier spans in the parser model, resolve alias chains across project modules, report TS1361 or TS1362 at the identifier start for value positions only (not type positions, `typeof` type queries, `implements`, interface `extends`, or type-valid computed property names), and leave merged local values, local re-exports and `export default` of a type-only import alone. The 54 probes and findings are in `.work/tmp/scout-typeonly/NOTES.md`; the 32 rows are recorded in `dev/corpus/parked.tsv`. TS1192 ("Module ... has no default export") is a separate 13-row grammar signature.
+- **Fix with:** none
+- **Effort:** L
+
 ### XTS-25 · P3 · No version output to name the installed build
 
 - **Area:** Owned-tool CLI
@@ -38,11 +65,24 @@ Next: 27
 - **Fix with:** none
 - **Effort:** S
 
+### XTS-26 · P3 · TS1192 (no default export) needs a check-only diagnostic channel
+
+- **Area:** Project exports, corpus harness
+- **Where:** dev/corpus/candidate.xsh, dev/corpus/judge.mjs, src/project/exports.xsh; probes under `.work/tmp/scout-ts1192/`
+- **Problem:** 13 grammar units report TS1192 (`Module '...' has no default export.`) at the default binding name and pass emit today, so grammar shows `TS1192 | accepted`. The candidate runner reports only `parser.parse` diagnostics; there is no check-only diagnostic field in `Row` or `judge.mjs`, and a parser heuristic would preempt emit and lose those 13 emit passes. `src/project/exports.xsh` already resolves default meanings (`export default`, re-exports, `export *` exclusion) but exposes no diagnostics, maps `.ExportEquals` to `Unknown`, returns `Absent` on a depth cap, and has no local span for `.DefaultImport`. Declaration files allow synthetic defaults except on ESNext targets (`.d.mts` or `type: module` package), `export *` never provides a default, `export =` is not a real default, and package `type` metadata is absent from `exports.Project`. Ranked slices in the scout notes: slice 1 (project default check + local default-binding span + check-only channel in `candidate.xsh`/`judge.mjs`) recovers 11 of 13; slice 2 (package/format and `ExportEquals` synthetic-default rules) reaches 13 of 13; product `program.Check` stays blocked on declaration resolution and default-import graph edges.
+- **Recommendation:** Add a check-only diagnostic channel separate from no-check emit (a second field in `Row` and `judge.mjs`), then report TS1192 at the default binding name when the resolved module has no default meaning. Do it after the checker binder exists so the default-binding span comes from the model rather than source scanning.
+- **Fix with:** none
+- **Effort:** L
+
 ### XTS-20 · P4 · Small sources that tsc 7.1.2 decides and XTS does not
 
 - **Area:** Parser, printer
 - **Where:** src/parser/parser.xsh, src/parser/regexp.xsh; compare each with `dev/corpus/climb try FILE`
 - **Problem:** The corpus does not hold every form. Each source below is followed by what tsc does with it; XTS refuses it unless the line says otherwise. Columns count from 1. In a file that contains `@ts-ignore`, `with` is refused too, because the parser does not model which report the comment hides. The checker, the linker and the bundler still refuse most of what the frontend now prints.
+- **Recommendation:** Take one after the corpus unit that touches the same function, and delete its line here.
+- **Fix with:** none
+- **Effort:** M
+
   - `x = (class {} as any).x;` · accepted
   - `class B {} class A extends B { constructor(private x: number) { if (1) { super(); } } }` · accepted
   - `class C { "\x63onstructor"() {} }` · accepted
@@ -97,36 +137,6 @@ Next: 27
   - `/[\q{ab}]/v;` · accepted
   - `/(?<\u0061>a)/;` · accepted
   - `/[😀-😁]/;` · TS1517 at 3
-- **Recommendation:** Take one after the corpus unit that touches the same function, and delete its line here.
-- **Fix with:** none
-- **Effort:** M
-
-### XTS-21 · P2 · Two emit choices need the owner
-
-- **Area:** Emitter
-- **Where:** src/emit/printer.xsh; dev/corpus/judge.mjs `difference`; dev/corpus/parked.tsv
-- **Problem:** (1) XTS adds `.js` to an extensionless relative specifier, and tsc keeps it as written. It is the only cause that keeps 7 of the 46 Tier 1 files from token identity, and it turns `./` into `./.js`, `./sub/` into `./sub/.js` and `./data?raw` into `./data?raw.js`. The evaluator accepts the suffix today. (2) tsc prints CommonJS for `.cts` files and XTS has no CommonJS printer. 76 corpus files wait for it and are parked.
-- **Recommendation:** Keep specifiers as written, and drop the tolerance from the evaluator in the same change. Decide `.cts` by whether Bun's transpiler, the product contract, ever prints CommonJS for a consumer of XTS. A plan for the CommonJS printer exists: all 54 emit-profile `.cts` units parse and meet one refusal (`printer.xsh` `!script and name.ends_with(".cts")`); grouped by feature: prologue only 10, `exports.x = void 0;` chain and `exports.x = expr;` 12, hoisted `exports.f = f;` 2, `export default` 3, named `require` bindings 3, `import * as` `__importStar` with `__createBinding`/`__setModuleDefault` 15, dynamic `import()` `Promise.resolve().then(() => __importStar(require(...)))` 5, `import source` and `__importDefault` 2, JSON mix 1, decorator 1; new `src/emit/commonjs.xsh`, printer-only prologue first, then the chain and default, named imports, namespace helpers, dynamic import, default import, decorator; risks are byte-exact helper texts and refusing when `uses.complete` is false. The remaining 12 unsupported `.cts` units need `export =`, `import = require` and re-export lowering.
-- **Fix with:** none
-- **Effort:** S
-
-### XTS-22 · P3 · TS1240 and TS1241 on decorators are checker diagnostics, parked
-
-- **Area:** Checker
-- **Where:** src/checker/checker.xsh, src/parser/parser.xsh `decorator_list`; tests/forms.xsh Rejection and Form; dev/corpus/parked.tsv
-- **Problem:** tsc reports TS1241 ("Unable to resolve signature of method decorator when called as an expression.") and TS1240 (the same for a property decorator) from `resolveDecorator` in its checker, once it has resolved the decorator expression's call signature and compared it with `ClassMethodDecoratorContext` or `ClassFieldDecoratorContext` from lib. XTS reports nothing on all 49 grammar units, so the `grammar` verdict is `TS1240 | accepted` or `TS1241 | accepted` (47 incorrect and 2 another status). Both codes are TS1xxx only numerically; nothing in the parser can decide them. A decorator whose callable takes `any`, `object`, `unknown`, an optional parameter, a rest parameter, two overloads, or an imported type changes the answer, and the 49 cases include all of those. A syntactic proxy would report a diagnostic on valid `any`-typed decorators that are `emit pass` today and lose those cases. The AST holds decorators as span-less `model.ValueExpression`s, so even a later phase cannot report tsc's `@` or expression column without a model change.
-- **Recommendation:** Park until a checker that resolves call signatures and reads the lib decorator types is admitted. Then report TS1241 for a method, getter, setter or accessor method decorator and TS1240 for a field or `accessor` field decorator, at the `@` when the arity disagrees and at the decorator expression when an argument type disagrees; leave an `any` callee alone (`isUntypedFunctionCall`). The probes and the 47 rows are recorded in the campaign report for the decorator scout. Side finding: `declare class C { @dec x: number }` is accepted by tsc and rejected by XTS at `parser.xsh` line 4926 with TS1206.
-- **Fix with:** none
-- **Effort:** L
-
-### XTS-23 · P3 · TS1361 and TS1362 on type-only alias value uses are checker diagnostics, parked
-
-- **Area:** Checker, parser model
-- **Where:** src/checker/checker.xsh, src/parser/parser.xsh, src/core/model.xsh, src/project/exports.xsh, dev/corpus/candidate.xsh; dev/corpus/parked.tsv; probes under `.work/tmp/scout-typeonly/`
-- **Problem:** tsc reports TS1361 ("'A' cannot be used as a value because it was imported using 'import type'.") or TS1362 (the same for `export type`) only on a value-position identifier whose resolved symbol is a type-only alias, direct or through an import/export alias chain; unresolved modules often give only TS2307. XTS reports nothing on the 32 grammar units (18 first TS1361, 14 first TS1362), and some units expect several occurrences at exact identifier positions. A parser heuristic is unsound: unresolved default type-only imports give only TS2307, merging a local value cancels the diagnostic, a local re-export or `export default` of a type-only import gives none, and `export type *` does not taint a real value of the same name. Expressions in `model.ValueExpression` are span-less, so even a later phase cannot report the identifier columns without a model change; `project/exports.xsh` folds type-only aliases into `Type` beside genuine type declarations, and the checker has no symbol table. The candidate runner also turns any parse diagnostic into a diagnostic-only row, so reporting these during parse would preempt emit and lose the 28 emit-pass units among the 32.
-- **Recommendation:** Park until the checker has a binder symbol table with type-only alias taint and a check-only diagnostic channel separate from no-check emit (a second row or field in `candidate.xsh` and `judge.mjs`). Then record value-use identifier spans in the parser model, resolve alias chains across project modules, report TS1361 or TS1362 at the identifier start for value positions only (not type positions, `typeof` type queries, `implements`, interface `extends`, or type-valid computed property names), and leave merged local values, local re-exports and `export default` of a type-only import alone. The 54 probes and findings are in `.work/tmp/scout-typeonly/NOTES.md`; the 32 rows are recorded in `dev/corpus/parked.tsv`. TS1192 ("Module ... has no default export") is a separate 13-row grammar signature.
-- **Fix with:** none
-- **Effort:** L
 
 ### XTS-24 · P4 · Escaped identifiers print decoded, and TS1451 is missing
 
@@ -136,12 +146,3 @@ Next: 27
 - **Recommendation:** Carry the raw spelling of an escaped identifier name through the model and print it verbatim; add TS1451 for a private name in expression position; then delete the `escaped_keywords` flag, the printer refusal and its scanner setter together.
 - **Fix with:** none
 - **Effort:** M
-
-### XTS-26 · P3 · TS1192 (no default export) needs a check-only diagnostic channel
-
-- **Area:** Project exports, corpus harness
-- **Where:** dev/corpus/candidate.xsh, dev/corpus/judge.mjs, src/project/exports.xsh; probes under `.work/tmp/scout-ts1192/`
-- **Problem:** 13 grammar units report TS1192 (`Module '...' has no default export.`) at the default binding name and pass emit today, so grammar shows `TS1192 | accepted`. The candidate runner reports only `parser.parse` diagnostics; there is no check-only diagnostic field in `Row` or `judge.mjs`, and a parser heuristic would preempt emit and lose those 13 emit passes. `src/project/exports.xsh` already resolves default meanings (`export default`, re-exports, `export *` exclusion) but exposes no diagnostics, maps `.ExportEquals` to `Unknown`, returns `Absent` on a depth cap, and has no local span for `.DefaultImport`. Declaration files allow synthetic defaults except on ESNext targets (`.d.mts` or `type: module` package), `export *` never provides a default, `export =` is not a real default, and package `type` metadata is absent from `exports.Project`. Ranked slices in the scout notes: slice 1 (project default check + local default-binding span + check-only channel in `candidate.xsh`/`judge.mjs`) recovers 11 of 13; slice 2 (package/format and `ExportEquals` synthetic-default rules) reaches 13 of 13; product `program.Check` stays blocked on declaration resolution and default-import graph edges.
-- **Recommendation:** Add a check-only diagnostic channel separate from no-check emit (a second field in `Row` and `judge.mjs`), then report TS1192 at the default binding name when the resolved module has no default meaning. Do it after the checker binder exists so the default-binding span comes from the model rather than source scanning.
-- **Fix with:** none
-- **Effort:** L
