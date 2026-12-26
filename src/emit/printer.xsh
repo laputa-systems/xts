@@ -105,7 +105,7 @@ pure module_syntax(kind: model.Kind) -> Bool {
   if kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) or kind is .ExportConstruction(_, _) or kind is .ExportMemberCall(_, _) { return true }
   if kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind is .ExportFunction(_, _) or kind is .Implementation(_) or kind is .DefaultFunction(_) or kind == .Identity { return true }
   if let .ModuleStatement(exported, _) = kind { return exported }
-  if let .AmbientVariable(_, exported) = kind { return exported }
+  if let .AmbientVariable(_, exported, _) = kind { return exported }
   if let .ArrowLet(arrow) = kind { return arrow.exported }
   if let .ClassDeclared(declaration) = kind { return declaration.exported }
   if let .AmbientNamespace(space) = kind { return space.exported }
@@ -1503,7 +1503,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     continue when stmt.kind is .Declare(_)
     continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_)
     continue when stmt.kind is .AmbientInterface(_) and !model.declaration_file(file.source.name)
-    continue when stmt.kind is .Ambient(_) or stmt.kind is .AmbientVariable(_, _) or stmt.kind is .AmbientTyped(_, _, _) or (stmt.kind is .AmbientNamespace(_) and !model.declaration_file(file.source.name))
+    continue when stmt.kind is .Ambient(_) or stmt.kind is .AmbientVariable(_, _, _) or stmt.kind is .AmbientTyped(_, _, _) or (stmt.kind is .AmbientNamespace(_) and !model.declaration_file(file.source.name))
     continue when stmt.kind is .TypeAlias(_) and !model.declaration_file(file.source.name)
     continue when stmt.kind == .NamespaceExport
     return Err(Unsupported) when stmt.kind == .ExportEquals and model.declaration_file(file.source.name)

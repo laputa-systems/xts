@@ -337,8 +337,11 @@ export enum ElementName { WrittenName(Str), ComputedName(ValueExpression) }
 ## A field keeps its optional initializer. A method, accessor or constructor shares the function body representation.
 export enum ElementKind { InitializedField(ValueExpression?), InstanceMethod(FunctionValue), GetAccessor(FunctionValue), SetAccessor(FunctionValue), ConstructorBody(FunctionValue), AccessorField(ValueExpression?), StaticBlock(Suite), EmptyMember }
 
-## Type annotations, erased modifiers, and overload signatures are dropped, so an element keeps only what JavaScript runs. Modifiers lists the printable words static, async, accessor and export in written order; export is kept where the checker reports TS1031 or TS1039.
-export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], modifiers: List[Str] = []}
+## A decorator written on a class element: the offset of its `@` and the start of its expression.
+export type DecoratorSite = {at: Int, start: Int}
+
+## Type annotations, erased modifiers, and overload signatures are dropped, so an element keeps only what JavaScript runs. Modifiers lists the printable words static, async, accessor and export in written order; export is kept where the checker reports TS1031 or TS1039. Decorator sites parallel decorators in source order.
+export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], modifiers: List[Str] = [], decorator_sites: List[DecoratorSite] = []}
 
 ## A later base is written after a comma or as another extends clause.
 export enum HeritageKind { Extends, Comma }
@@ -385,7 +388,7 @@ export type ArrowDeclaration = {
 }
 
 ## Statement forms accepted by the shared frontend. A module statement reuses the function-body forms for a declaration or a statement at the top level and carries its export modifier. A default or namespace import binds its name. A local export names the exported binding and keeps the local one in the value. An export default holds its expression, and a default function declaration its function, whose name is empty when it has none.
-export enum Kind { Identity, Import(ImportSite), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger(Span), ExportString(Span), ExportLet(Int), ArrowLet(ArrowDeclaration), ExportConstruction(List[Str], List[SignatureType]), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke(Int?), IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration), TemplateInterface(InterfaceTemplate), ExportFunction(Signature, FunctionBody), Overload(Signature), Implementation(FunctionImplementation), ClassDeclared(ClassImplementation), ModuleStatement(Bool, FunctionStatement), DefaultImport, NamespaceImport, LocalExport, ExportDefault(ValueExpression), AmbientVariable(VariableKind, Bool), DefaultFunction(FunctionValue), NamespaceExport }
+export enum Kind { Identity, Import(ImportSite), SideEffectImport, ModuleMarker, Reexport, ExportAll, TypeOnly(TypeClause), ExportInteger(Span), ExportString(Span), ExportLet(Int), ArrowLet(ArrowDeclaration), ExportConstruction(List[Str], List[SignatureType]), ExportSetter(Setter), ExportProcedure(List[BodyStatement]), Invoke(Int?), IdentifierExpression, ExportMemberCall(List[Str], List[Str]), Constant(Call), Print, PrintInteger(Int), Declare(Signature), Ambient(Variable), AmbientTyped(VariableKind, Bool, SignatureType), AmbientLiteral(VariableKind, Bool, LiteralType), AmbientInitializer(Bool, LiteralType), AmbientClass(ClassDeclaration), Interface(Shape), Generic(Shape), AmbientInterface(InterfaceDeclaration), AmbientNamespace(Namespace), ImportEquals(ImportAlias), ExportEquals, TypeAlias(AliasDeclaration), GenericInterface(GenericDeclaration), TemplateInterface(InterfaceTemplate), ExportFunction(Signature, FunctionBody), Overload(Signature), Implementation(FunctionImplementation), ClassDeclared(ClassImplementation), ModuleStatement(Bool, FunctionStatement), DefaultImport, NamespaceImport, LocalExport, ExportDefault(ValueExpression), AmbientVariable(VariableKind, Bool, SignatureType), DefaultFunction(FunctionValue), NamespaceExport }
 
 ## Syntax errors and unsupported features have different command statuses.
 export enum Category { Syntax, Semantic, Unsupported, Internal }
@@ -450,7 +453,7 @@ export pure lexical_names(statement: FunctionStatement) -> List[Str] {
 
 ## Whether a statement declares a name that a type of the same name may merge with: an ambient variable, function, class or namespace, or an import alias.
 export pure ambient_declaration(kind: Kind) -> Bool {
-  return true when kind is .AmbientVariable(_, _) or kind is .Ambient(_) or kind is .AmbientTyped(_, _, _) or kind is .AmbientLiteral(_, _, _) or kind is .AmbientInitializer(_, _)
+  return true when kind is .AmbientVariable(_, _, _) or kind is .Ambient(_) or kind is .AmbientTyped(_, _, _) or kind is .AmbientLiteral(_, _, _) or kind is .AmbientInitializer(_, _)
   kind is .AmbientClass(_) or kind is .AmbientNamespace(_) or kind is .Declare(_) or kind is .ImportEquals(_)
 }
 
