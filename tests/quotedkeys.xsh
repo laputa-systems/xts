@@ -31,6 +31,7 @@ for row in [
   Printed(source: "const o = { 1: 'a' };\nexport {};\n", code: "const o = { 1: 'a' };\nexport {};"),
   Printed(source: "const o = { 1.5: 'a' };\nexport {};\n", code: "const o = { 1.5: 'a' };\nexport {};"),
   Printed(source: "const o = { 0x10: 1 };\nexport {};\n", code: "const o = { 0x10: 1 };\nexport {};"),
+  Printed(source: "const o = { 0b1111111111111111111111111111111111111111111111111111111: 1, 0xFFFF_FFFF_FFFF_FFFF_FFFF: 2 };\nexport {};\n", code: "const o = { 0b1111111111111111111111111111111111111111111111111111111: 1, 0xFFFF_FFFF_FFFF_FFFF_FFFF: 2 };\nexport {};"),
   Printed(source: "const o = { 1e3: 1 };\nexport {};\n", code: "const o = { 1e3: 1 };\nexport {};"),
   Printed(source: "const o = { 1_0: 1 };\nexport {};\n", code: "const o = { 1_0: 1 };\nexport {};"),
   Printed(source: "const o = { .5: 1 };\nexport {};\n", code: "const o = { .5: 1 };\nexport {};"),

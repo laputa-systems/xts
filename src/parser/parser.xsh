@@ -3188,7 +3188,9 @@ pure numeric_key(token: scanner.Cursor) -> ObjectKeyName {
   let text = if rx"^[0-9]+\.[0-9]*0*$".matches(token.text) { rx"\.?0*$".replace(token.text, with: "") } else { token.text }
   return ObjectKeyName("=" + text, false) when exact_number(text)
   let folded = constants.fold(.Scalar(.NumberLiteral(token.text)), {})
-  if let number = folded.number { ObjectKeyName(f"={number}", false) } else { ObjectKeyName("", true) }
+  if let number = folded.number { return ObjectKeyName(f"={number}", false) }
+  if folded.beyond and token.text.byte_len() > 2 and token.text.lower().byte_slice(0, 2) in ["0x", "0o", "0b"] { return ObjectKeyName("=" + token.text, false) }
+  ObjectKeyName("", true)
 }
 
 pure text_key(token: scanner.Cursor) -> ObjectKeyName {
