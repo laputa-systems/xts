@@ -629,6 +629,41 @@ emitter_library["m.ts"] = "export type EventType = string | symbol;\nexport type
 emitter_library["main.ts"] = "import value from './m';\nimport { Emitter, Boxed, Wrapped } from './m';\nconst total: number = value;\n"
 assert program.compile(emitter_library, .Check).diagnostics.is_empty()
 
+# A default-exported library function validates its type parameters, parameter and return types against the modeled aliases, interfaces and containers, and its body structurally: modeled statements and expressions check, while unmodeled constructs and unknown names report at the function statement.
+var default_function: Map[Str] = default_imports
+default_function["m.ts"] = "export type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport interface Emitter<Events> { all: Map<string, unknown>; on<Key extends keyof Events>(type: Key, handler: Handler<Events[Key]>): void }\nexport default function mitt<Events extends Record<EventType, unknown>>(all?: Map<keyof Events, Handler<Events[keyof Events]>>): Emitter<Events> {\n  type Local = Handler<Events[keyof Events]>;\n  let handlers = all!.get('a');\n  if (handlers) { handlers = handlers; } else { handlers = new Map(); }\n  const next = (value: number): number => value + 1;\n  function inner(flag: boolean): number { return flag ? 1 : 0; }\n  return { all: all!, on(type: 'a', handler: (event: string) => void) { handler(type); } };\n}\n"
+default_function["main.ts"] = "import value from './m';\nconst total: number = 1;\n"
+assert program.compile(default_function, .Check).diagnostics.is_empty()
+
+type DefaultFunctionProblem = {source: Str, code: Str}
+for row in [
+  DefaultFunctionProblem(source: "export default function f(x: Missing): number { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
+  DefaultFunctionProblem(source: "export default function f(x: number): number { return y; }\n", code: "Unsupported default export: unknown value 'y'"),
+  DefaultFunctionProblem(source: "export default function f(): void { try {} catch {} }\n", code: "Unsupported default export: try statement"),
+  DefaultFunctionProblem(source: "export default function f() { return Object.assign({}, {}); }\n", code: "Unsupported default export: unknown value 'Object'"),
+  DefaultFunctionProblem(source: "export default function f<T extends Missing>(x: T): T { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
+  DefaultFunctionProblem(source: "export default function f(x: number): number { class C {} ; return x; }\n", code: "Unsupported default export: class declaration"),
+  DefaultFunctionProblem(source: "export default function f(xs: number[]): number { for (const x of xs) {} return 1; }\n", code: "Unsupported default export: for-in or for-of loop"),
+  DefaultFunctionProblem(source: "export default function f(x: number): number { switch (x) { case 1: return 1; default: return 2; } }\n", code: "Unsupported default export: switch statement"),
+  DefaultFunctionProblem(source: "export default function f(x: number): number { throw new Error('x'); }\n", code: "Unsupported default export: unknown value 'Error'"),
+] {
+  var default_problem: Map[Str] = default_imports
+  default_problem["m.ts"] = row.source
+  let default_result = program.compile(default_problem, .Check)
+  assert default_result.diagnostics.len() == 1, row.source
+  assert default_result.diagnostics[0].category == .Unsupported and default_result.diagnostics[0].message == row.code, row.source
+  assert default_result.diagnostics[0].file == model.FileId(1) and default_result.diagnostics[0].span == model.Span(start: 0, end: row.source.byte_len() - 1), row.source
+}
+
+# A call to a default-exported library function whose result cannot be inferred reports at the call statement instead of assuming an identity call.
+var default_call: Map[Str] = default_imports
+default_call["m.ts"] = "export default function f(x: number): number { return x; }\n"
+default_call["main.ts"] = "import f from './m';\nconst total: number = f(1);\n"
+let default_call_result = program.compile(default_call, .Check)
+assert default_call_result.diagnostics.len() == 1 and default_call_result.diagnostics[0].category == .Unsupported
+assert default_call_result.diagnostics[0].message == "Unsupported call to imported function"
+assert default_call_result.diagnostics[0].span == model.Span(start: 21, end: 48)
+
 typed_library["m.ts"] = "export interface Item { value: string }\nexport default 42;\n"
 typed_library["main.ts"] = "import value from './m';\nimport { Item } from './m';\nconst total: number = value;\n"
 assert program.compile(typed_library, .Check).diagnostics.is_empty()

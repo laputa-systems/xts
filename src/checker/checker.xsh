@@ -5,6 +5,9 @@ use src.checker.relations
 use src.checker.suggest
 use src.core.model
 
+const body_runtime_names = ["undefined", "NaN", "Infinity", "this", "arguments"]
+const body_container_names = ["Map", "Set", "Array"]
+
 ## Infer T for a signature whose argument and result share T.
 export pure infer(parameter: Str, argument: Str) -> Str {
   var substitutions: Map[Str] = {}
@@ -642,7 +645,7 @@ pure output_parameter(kind: model.Kind) -> Str? {
   null
 }
 
-enum ExportBinding { IdentityFunction, PrimitiveValue(Int), TypeOnly }
+enum ExportBinding { IdentityFunction, DefaultFunction, PrimitiveValue(Int), TypeOnly }
 
 type ModelScope = {
   names: Map[Bool],
@@ -866,6 +869,251 @@ pure member_problem(member: model.InterfaceMember, scope: ModelScope, depth: Int
   "interface member"
 }
 
+pure template_problem(template: model.InterfaceTemplate, scope: ModelScope, depth: Int) -> Str? {
+  return "nested interface" when depth > 8
+  return "derived interface" unless template.bases.is_empty()
+  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + template.parameters)
+  if let reason = generic_parameter_problem(template.parameters, inner, 0) { return reason }
+  for member in template.members {
+    if let reason = member_problem(member, inner, 0) { return reason }
+  }
+  null
+}
+
+pure value_known(name: Str, values: List[Str]) -> Bool {
+  return true when name in values or name in body_runtime_names or name in body_container_names
+  false
+}
+
+pure statement_construct(statement: model.FunctionStatement) -> Str {
+  return "try statement" when statement is .Try(_, _, _)
+  return "while loop" when statement is .While(_, _)
+  return "do-while loop" when statement is .DoWhile(_, _)
+  return "with statement" when statement is .With(_, _)
+  return "for loop" when statement is .ForLoop(_, _, _, _)
+  return "for-in or for-of loop" when statement is .ForEach(_, _, _, _)
+  return "switch statement" when statement is .Switch(_, _)
+  return "debugger statement" when statement == .Debugger
+  return "enum declaration" when statement is .EnumDeclaration(_, _, _)
+  return "namespace declaration" when statement is .NamespaceDeclaration(_, _, _)
+  return "import equals declaration" when statement is .EntityImport(_, _)
+  return "ambient declaration" when statement is .Erased(_, _)
+  return "class declaration" when statement is .LocalClass(_, _)
+  return "default function declaration" when statement is .ExportDefaultFunction(_)
+  return "default class declaration" when statement is .AnonymousDefaultClass(_)
+  return "export assignment" when statement is .ExportDefaultValue(_) or statement is .ExportAssignment(_)
+  return "overload signature" when statement is .OverloadSignature(_)
+  return "labeled jump statement" when statement is .BreakTo(_) or statement is .ContinueTo(_)
+  return "jump statement" when statement == .Break or statement == .Continue
+  return "labeled statement" when statement is .Labeled(_, _)
+  return "case clause" when statement is .Case(_)
+  return "default clause" when statement == .DefaultCase
+  return "ambient module" when statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _)
+  return "prefixed statement" when statement is .Prefixed(_, _)
+  return "exported statement" when statement is .Exported(_)
+  return "export clause" when statement is .ExportClause(_)
+  return "misplaced import" when statement is .MisplacedImport(_)
+  return "misplaced export" when statement is .MisplacedExport(_)
+  return "misplaced import equals" when statement is .MisplacedImportEquals(_, _)
+  "statement"
+}
+
+pure argument_list_problem(arguments: List[model.ValueExpression], values: List[Str], scope: ModelScope, depth: Int) -> Str? {
+  for argument in arguments {
+    if let reason = value_problem(argument, values, scope, depth + 1) { return reason }
+  }
+  null
+}
+
+pure value_problem(expression: model.ValueExpression, values: List[Str], scope: ModelScope, depth: Int) -> Str? {
+  return "deep expression" when depth > 24
+  if let .ReadName(name) = expression {
+    return null when value_known(name, values)
+    return f"unknown value '{name}'"
+  }
+  return null when expression is .Scalar(_) or expression is .RegularExpression(_)
+  if let .ParenthesizedValue(inner) = expression { return value_problem(inner, values, scope, depth + 1) }
+  if let .NonNull(inner) = expression { return value_problem(inner, values, scope, depth + 1) }
+  if let .Negate(inner) = expression { return value_problem(inner, values, scope, depth + 1) }
+  if let .TypeOfValue(inner) = expression { return value_problem(inner, values, scope, depth + 1) }
+  if let .Unary(_, inner) = expression { return value_problem(inner, values, scope, depth + 1) }
+  if let .PrefixUpdate(_, inner) = expression { return value_problem(inner, values, scope, depth + 1) }
+  if let .Update(inner, _) = expression { return value_problem(inner, values, scope, depth + 1) }
+  if let .DeleteValue(inner) = expression { return value_problem(inner, values, scope, depth + 1) }
+  if let .SpreadValue(inner) = expression { return value_problem(inner, values, scope, depth + 1) }
+  if let .AwaitValue(inner) = expression { return value_problem(inner, values, scope, depth + 1) }
+  if let .AsExpression(inner, target) = expression {
+    if let reason = alias_target_problem(target, scope, 0) { return reason }
+    return value_problem(inner, values, scope, depth + 1)
+  }
+  if let .PropertyAccess(inner, _) = expression { return value_problem(inner, values, scope, depth + 1) }
+  if let .OptionalAccess(inner, _) = expression { return value_problem(inner, values, scope, depth + 1) }
+  if let .Indexed(inner, key) = expression {
+    if let reason = value_problem(inner, values, scope, depth + 1) { return reason }
+    return value_problem(key, values, scope, depth + 1)
+  }
+  if let .OptionalIndex(inner, key) = expression {
+    if let reason = value_problem(inner, values, scope, depth + 1) { return reason }
+    return value_problem(key, values, scope, depth + 1)
+  }
+  if let .Binary(left, _, right) = expression { return binary_value_problem(left, right, values, scope, depth) }
+  if let .Sequence(left, right) = expression { return binary_value_problem(left, right, values, scope, depth) }
+  if let .Assignment(left, _, right) = expression { return binary_value_problem(left, right, values, scope, depth) }
+  if let .Ternary(condition, then_value, else_value) = expression {
+    if let reason = value_problem(condition, values, scope, depth + 1) { return reason }
+    if let reason = value_problem(then_value, values, scope, depth + 1) { return reason }
+    return value_problem(else_value, values, scope, depth + 1)
+  }
+  if let .Apply(callee, arguments) = expression {
+    if let reason = value_problem(callee, values, scope, depth + 1) { return reason }
+    return argument_list_problem(arguments, values, scope, depth)
+  }
+  if let .OptionalCall(callee, arguments) = expression {
+    if let reason = value_problem(callee, values, scope, depth + 1) { return reason }
+    return argument_list_problem(arguments, values, scope, depth)
+  }
+  if let .Construct(callee, arguments) = expression {
+    if let reason = value_problem(callee, values, scope, depth + 1) { return reason }
+    if let items = arguments { return argument_list_problem(items, values, scope, depth) }
+    return null
+  }
+  if let .ArrayLiteral(elements, _) = expression { return argument_list_problem(elements, values, scope, depth) }
+  if let .ObjectLiteral(elements, _) = expression {
+    for element in elements {
+      if let computed = element.computed {
+        if let reason = value_problem(computed, values, scope, depth + 1) { return reason }
+      }
+      if let initializer = element.initializer {
+        if let reason = value_problem(initializer, values, scope, depth + 1) { return reason }
+      } else if ! value_known(element.name, values) {
+        return f"unknown value '{element.name}'"
+      }
+    }
+    return null
+  }
+  if let .FunctionExpression(function) = expression { return function_value_problem(function, values, scope, depth + 1) }
+  if let .TemplateValue(_, spans) = expression {
+    for span in spans {
+      if let reason = value_problem(span.value, values, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  "expression"
+}
+
+pure binary_value_problem(left: model.ValueExpression, right: model.ValueExpression, values: List[Str], scope: ModelScope, depth: Int) -> Str? {
+  if let reason = value_problem(left, values, scope, depth + 1) { return reason }
+  value_problem(right, values, scope, depth + 1)
+}
+
+pure function_value_problem(function: model.FunctionValue, values: List[Str], scope: ModelScope, depth: Int) -> Str? {
+  return "nested function body" when depth > 8
+  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + function.type_parameters)
+  if let reason = generic_parameter_problem(function.type_parameters, inner, 0) { return reason }
+  var locals = values
+  for parameter in function.parameters {
+    if let annotation = parameter.annotation {
+      if let reason = alias_target_problem(annotation, inner, 0) { return reason }
+    }
+    if let fallback = parameter.fallback {
+      if let reason = value_problem(fallback, locals, inner, depth + 1) { return reason }
+    }
+    if let .NamePattern(name) = parameter.target {
+      if name not in locals { locals += [name] }
+    } else {
+      return "binding pattern parameter"
+    }
+  }
+  if let result = function.result {
+    if let reason = alias_target_problem(result, inner, 0) { return reason }
+  }
+  if let .ArrowBlock(body) = function.body { return suite_problem(body, locals, inner, depth + 1) }
+  if let .Concise(expression) = function.body { return value_problem(expression, locals, inner, depth + 1) }
+  null
+}
+
+pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, depth: Int) -> Str? {
+  return "nested statements" when depth > 16
+  var values = values0
+  var scope = scope0
+  for statement in suite.statements {
+    if let .LocalType(name, alias) = statement {
+      let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + alias.type_parameters)
+      if let reason = generic_parameter_problem(alias.type_parameters, inner, 0) { return reason }
+      if let reason = alias_target_problem(alias.target, inner, 0) { return reason }
+      var aliases = scope.aliases
+      aliases[name] = alias
+      var names = scope.names
+      names[name] = true
+      scope = ModelScope(names:, interfaces: scope.interfaces, aliases:, parameters: scope.parameters)
+      continue
+    }
+    if let .LocalInterface(name, template) = statement {
+      if let reason = template_problem(template, scope, depth + 1) { return reason }
+      var interfaces = scope.interfaces
+      interfaces[name] = template.parameters.len()
+      scope = ModelScope(names: scope.names, interfaces:, aliases: scope.aliases, parameters: scope.parameters)
+      continue
+    }
+    if let .Declaration(_, declarators) = statement {
+      for declarator in declarators {
+        if let annotation = declarator.annotation {
+          if let reason = alias_target_problem(annotation, scope, 0) { return reason }
+        }
+        if let initializer = declarator.initializer {
+          if let reason = value_problem(initializer, values, scope, depth + 1) { return reason }
+        }
+        if let .NamePattern(name) = declarator.target {
+          if name not in values { values += [name] }
+        } else {
+          return "binding pattern declaration"
+        }
+      }
+      continue
+    }
+    continue when statement is .ReturnVoid or statement == .EmptyStatement
+    if let .ReturnValue(expression) = statement {
+      if let reason = value_problem(expression, values, scope, depth + 1) { return reason }
+      continue
+    }
+    if let .ThrowValue(expression) = statement {
+      if let reason = value_problem(expression, values, scope, depth + 1) { return reason }
+      continue
+    }
+    if let .Evaluate(expression) = statement {
+      if let reason = value_problem(expression, values, scope, depth + 1) { return reason }
+      continue
+    }
+    if let .Reassign(name, expression) = statement {
+      guard value_known(name, values) else { return f"unknown value '{name}'" }
+      if let reason = value_problem(expression, values, scope, depth + 1) { return reason }
+      continue
+    }
+    if let .IfElse(condition, then_suite, else_suite) = statement {
+      if let reason = value_problem(condition, values, scope, depth + 1) { return reason }
+      if let reason = suite_problem(then_suite, values, scope, depth + 1) { return reason }
+      if let reason = suite_problem(else_suite, values, scope, depth + 1) { return reason }
+      continue
+    }
+    if let .Conditional(condition, body) = statement {
+      if let reason = value_problem(condition, values, scope, depth + 1) { return reason }
+      if let reason = suite_problem(body, values, scope, depth + 1) { return reason }
+      continue
+    }
+    if let .NestedBlock(inner) = statement {
+      if let reason = suite_problem(inner, values, scope, depth + 1) { return reason }
+      continue
+    }
+    if let .LocalFunction(function) = statement {
+      if let reason = function_value_problem(function, values, scope, depth + 1) { return reason }
+      if function.name != "" and function.name not in values { values += [function.name] }
+      continue
+    }
+    return statement_construct(statement)
+  }
+  null
+}
+
 type PrimitiveExport = {site: model.Span, target: Int, error: model.Diagnostic?}
 
 pure primitive_export(file: model.FileId, stmt: model.Statement) -> PrimitiveExport? {
@@ -1077,15 +1325,9 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         }
         if let .TemplateInterface(template) = stmt.kind {
           return unsupported(library.source.id, stmt.span, "Expected exported interface") unless template.exported
-          return unsupported(library.source.id, stmt.span, "Unsupported exported interface: derived interface") unless template.bases.is_empty()
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: template.parameters)
-          if let reason = generic_parameter_problem(template.parameters, scope, 0) {
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [])
+          if let reason = template_problem(template, scope, 0) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported interface: {reason}")
-          }
-          for member in template.members {
-            if let reason = member_problem(member, scope, 0) {
-              return unsupported(library.source.id, stmt.span, f"Unsupported exported interface: {reason}")
-            }
           }
           names[stmt.name] = .TypeOnly
           modeled[stmt.name] = true
@@ -1109,7 +1351,27 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
           continue
         }
         if let .Implementation(implementation) = stmt.kind {
-          return unsupported(library.source.id, stmt.span, if implementation.default_export { "Unsupported default export" } else { "Unsupported exported function" })
+          return unsupported(library.source.id, stmt.span, "Unsupported exported function") unless implementation.default_export
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: implementation.type_parameters)
+          if let reason = generic_parameter_problem(implementation.type_parameters, scope, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported default export: {reason}")
+          }
+          for parameter in implementation.parameters {
+            if let reason = alias_target_problem(parameter.target, scope, 0) {
+              return unsupported(library.source.id, stmt.span, f"Unsupported default export: {reason}")
+            }
+          }
+          if let result = implementation.result {
+            if let reason = alias_target_problem(result, scope, 0) {
+              return unsupported(library.source.id, stmt.span, f"Unsupported default export: {reason}")
+            }
+          }
+          let values = [parameter.name for parameter in implementation.parameters]
+          if let reason = suite_problem(implementation.body, values, scope, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported default export: {reason}")
+          }
+          names["default"] = .DefaultFunction
+          continue
         }
         if stmt.kind is .DefaultFunction(_) { return unsupported(library.source.id, stmt.span, "Unsupported default export") }
         if stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) { return unsupported(library.source.id, stmt.span, "Unsupported exported function") }
@@ -1131,6 +1393,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   var diagnostics: List[model.Diagnostic] = []
   var unresolved = []
   var imports = []
+  var default_functions = []
   var locals: Map[Int] = {}
   let prior = previous?.arena
   var retained = edits.empty_snapshot()
@@ -1249,6 +1512,8 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         continue
       } else if let .PrimitiveValue(index) = members[exported] {
         locals[name] = index
+      } else if members[exported] == .DefaultFunction {
+        default_functions += [name]
       } else {
         imports += [name]
       }
@@ -1261,6 +1526,9 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
       if name in locals or name in imports { return unsupported(file, span, "Duplicate binding") }
       locals[name] = target
     } else if let .Constant(call) = stmt.kind {
+      if stmt.specifier in default_functions {
+        return unsupported(file, span, "Unsupported call to imported function")
+      }
       if stmt.specifier == "" or stmt.specifier in imports {
         var argument = 0
         var access_errors: List[model.Diagnostic] = []
