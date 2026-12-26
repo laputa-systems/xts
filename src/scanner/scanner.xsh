@@ -195,51 +195,85 @@ pure problem(state: Cursor, code: Str, message: Str, category: model.Category = 
 pure trivia(state: Cursor) -> Cursor {
   var s = state
   let text = s.source.text
-  while s.end < text.byte_len() {
-    let byte = text.byte_at(s.end) ?? -1
-    if byte == 32 or (byte >= 9 and byte <= 13) {
-      if byte == 10 or byte == 13 { s.newline = true }
-      s.end += 1
-      continue
-    }
-    break when byte < 128 and byte != 47
-    let c = scalar(text, s.end)
-    if line_break(c) {
-      s.newline = true
-      s.end += c.byte_len()
-    } else if c == "\u{feff}" or space_separator(c) {
-      s.end += c.byte_len()
-    } else if c == "/" and (text.byte_at(s.end + 1) ?? -1) in [42, 47] {
-      let block = text.byte_at(s.end + 1) == 42
-      s.start = s.end
-      s.end += 2
-      var last = s.start
-      var closed = ! block
-      while s.end < text.byte_len() {
-        let ch = scalar(text, s.end)
-        if line_break(ch) {
-          break when ! block
-          s.newline = true
-          last = s.end + ch.byte_len()
-        }
-        s.end += ch.byte_len()
-        if block and ch == "*" and text.byte_at(s.end) == 47 {
-          s.end += 1
-          closed = true
-          break
-        }
-      }
-      return problem_at(s, s.end, "TS1010", "'*/' expected.") unless closed
-      let tail = text.byte_slice(last, s.end - last)
-      var directive = rx"^///*[ \t]*@ts-(ignore|expect-error)".matches(tail)
-      if block { directive = rx"^[ \t]*[/*]*[ \t]*@ts-(ignore|expect-error)".matches(tail) }
-      if directive {
-        s.directives += [model.Span(start: last, end: s.end)]
-      }
+  let limit = text.byte_len()
+  var at = s.end
+  var newline = s.newline
+  var comment_start = s.start
+  var lively = true
+  while at < limit and lively {
+    let byte = text.byte_at(at) ?? -1
+    if space_byte(byte) {
+      if byte == 10 or byte == 13 { newline = true }
+      at += 1
+    } else if byte < 128 and byte != 47 {
+      lively = false
     } else {
-      break
+      let c = scalar(text, at)
+      let second = text.byte_at(at + 1) ?? -1
+      if line_break(c) {
+        newline = true
+        at += c.byte_len()
+      } else if c == "\u{feff}" or space_separator(c) {
+        at += c.byte_len()
+      } else if c == "/" and (second == 42 or second == 47) {
+        let block = second == 42
+        let begin = at
+        at += 2
+        var last = begin
+        var closed = ! block
+        var scanning = true
+        while at < limit and scanning {
+          let b = text.byte_at(at) ?? -1
+          if b == 10 or b == 13 {
+            if block {
+              newline = true
+              last = at + 1
+              at += 1
+            } else {
+              scanning = false
+            }
+          } else if b == 42 and block and (text.byte_at(at + 1) ?? -1) == 47 {
+            at += 2
+            closed = true
+            scanning = false
+          } else if b < 128 {
+            at += 1
+          } else {
+            let ch = scalar(text, at)
+            if line_break(ch) and ! block {
+              scanning = false
+            } else {
+              if line_break(ch) {
+                newline = true
+                last = at + ch.byte_len()
+              }
+              at += ch.byte_len()
+            }
+          }
+        }
+        if ! closed {
+          s.start = begin
+          s.end = at
+          s.newline = newline
+          return problem_at(s, at, "TS1010", "'*/' expected.")
+        }
+        let tail = text.byte_slice(last, at - last)
+        var directive = rx"^///*[ \t]*@ts-(ignore|expect-error)".matches(tail)
+        if block { directive = rx"^[ \t]*[/*]*[ \t]*@ts-(ignore|expect-error)".matches(tail) }
+        if directive {
+          var marked = s
+          marked.directives += [model.Span(start: last, end: at)]
+          s = marked
+        }
+        comment_start = begin
+      } else {
+        lively = false
+      }
     }
   }
+  s.start = comment_start
+  s.end = at
+  s.newline = newline
   s
 }
 
@@ -293,72 +327,111 @@ pure hex_escape(state: Cursor, escape: Str) -> ParsedEscape {
   ParsedEscape(s, point)
 }
 
-pure scan_string(state: Cursor, quote: Str) -> Cursor {
+pure scan_string(state: Cursor, quote_byte: Int) -> Cursor {
   var s = state
   let text = s.source.text
+  let limit = text.byte_len()
   s.kind = .Quoted
-  s.end += 1
-  while s.end < text.byte_len() {
-    let ch = scalar(text, s.end)
-    break when ch in ["\n", "\r"]
-    s.end += ch.byte_len()
-    if ch == quote {
-      s.text = text.byte_slice(s.start, s.end - s.start)
-      return s
-    }
-    if ch == "\\" and s.end == text.byte_len() {
-      s = problem_at(s, s.end, "TS1126", "Unexpected end of text.")
-    }
-    if ch == "\\" and s.end < text.byte_len() {
-      let escape = scalar(text, s.end)
-      s.end += escape.byte_len()
-      if escape == "\r" and text.byte_at(s.end) == 10 { s.end += 1 }
-      if rx"^[0-9]$".matches(escape) and (escape != "0" or rx"^[0-9]$".matches(scalar(text, s.end))) {
-        s = problem(s, "unsupported", "Legacy numeric escape", category: .Unsupported)
+  var at = s.start + 1
+  var closed = false
+  var stop = false
+  while at < limit and ! stop {
+    let b = text.byte_at(at) ?? -1
+    if b == 10 or b == 13 {
+      stop = true
+    } else if b == quote_byte {
+      at += 1
+      closed = true
+      stop = true
+    } else if b == 92 {
+      at += 1
+      if at == limit {
+        s.end = at
+        s = problem_at(s, at, "TS1126", "Unexpected end of text.")
+        stop = true
+      } else {
+        let eb = text.byte_at(at) ?? -1
+        if eb < 128 {
+          at += 1
+          if eb == 13 and (text.byte_at(at) ?? -1) == 10 { at += 1 }
+          if eb >= 48 and eb <= 57 {
+            let following = text.byte_at(at) ?? -1
+            if eb != 48 or (following >= 48 and following <= 57) {
+              s.end = at
+              s = problem(s, "unsupported", "Legacy numeric escape", category: .Unsupported)
+            }
+          }
+          if eb == 120 or eb == 117 {
+            s.end = at
+            s = hex_escape(s, if eb == 120 { "x" } else { "u" }).cursor
+            at = s.end
+          }
+        } else {
+          at += scalar(text, at).byte_len()
+        }
       }
-      if escape in ["x", "u"] {
-        s = hex_escape(s, escape).cursor
-      }
+    } else if b < 128 {
+      at += 1
+    } else {
+      at += scalar(text, at).byte_len()
     }
   }
-  s.text = text.byte_slice(s.start, s.end - s.start)
-  problem_at(s, s.end, "TS1002", "Unterminated string literal.")
+  s.end = at
+  s.text = text.byte_slice(s.start, at - s.start)
+  return s when closed
+  problem_at(s, at, "TS1002", "Unterminated string literal.")
 }
 
 pure scan_template(state: Cursor) -> Cursor {
   var s = state
   let text = s.source.text
+  let limit = text.byte_len()
   let head = text.byte_at(s.start) == 96
-  s.end = s.start + 1
-  while s.end < text.byte_len() {
-    let ch = scalar(text, s.end)
-    s.end += ch.byte_len()
-    if ch == "`" {
-      s.kind = .TemplateTail
-      if head { s.kind = .NoSubstitutionTemplate }
-      s.text = text.byte_slice(s.start, s.end - s.start)
-      return s
-    }
-    if ch == "$" and text.byte_at(s.end) == 123 {
-      s.end += 1
-      s.kind = .TemplateMiddle
-      if head { s.kind = .TemplateHead }
-      s.text = text.byte_slice(s.start, s.end - s.start)
-      return s
-    }
-    if ch == "\\" and s.end == text.byte_len() {
-      s = problem_at(s, s.end, "TS1126", "Unexpected end of text.")
-    }
-    if ch == "\\" and s.end < text.byte_len() {
-      let escaped = scalar(text, s.end)
-      s.end += escaped.byte_len()
-      if escaped == "\r" and text.byte_at(s.end) == 10 { s.end += 1 }
+  var at = s.start + 1
+  var kind = s.kind
+  var closed = false
+  var stop = false
+  while at < limit and ! stop {
+    let b = text.byte_at(at) ?? -1
+    if b == 96 {
+      at += 1
+      kind = if head { .NoSubstitutionTemplate } else { .TemplateTail }
+      closed = true
+      stop = true
+    } else if b == 36 and (text.byte_at(at + 1) ?? -1) == 123 {
+      at += 2
+      kind = if head { .TemplateHead } else { .TemplateMiddle }
+      closed = true
+      stop = true
+    } else if b == 92 {
+      at += 1
+      if at == limit {
+        s.end = at
+        s = problem_at(s, at, "TS1126", "Unexpected end of text.")
+        stop = true
+      } else {
+        let eb = text.byte_at(at) ?? -1
+        if eb < 128 {
+          at += 1
+          if eb == 13 and (text.byte_at(at) ?? -1) == 10 { at += 1 }
+        } else {
+          at += scalar(text, at).byte_len()
+        }
+      }
+    } else if b < 128 {
+      at += 1
+    } else {
+      at += scalar(text, at).byte_len()
     }
   }
-  s.kind = .TemplateTail
-  if head { s.kind = .NoSubstitutionTemplate }
-  s.text = text.byte_slice(s.start, s.end - s.start)
-  problem_at(s, s.end, "TS1160", "Unterminated template literal.")
+  if ! closed {
+    kind = if head { .NoSubstitutionTemplate } else { .TemplateTail }
+  }
+  s.kind = kind
+  s.end = at
+  s.text = text.byte_slice(s.start, at - s.start)
+  return s when closed
+  problem_at(s, at, "TS1160", "Unterminated template literal.")
 }
 
 ## Rescan a closing brace as a raw template middle or tail.
@@ -565,33 +638,39 @@ pure invalid_separator(state: Cursor) -> Cursor {
 pure scan_number_fragment(state: Cursor, base: Int, exponent = false) -> Cursor {
   var s = state
   let text = s.source.text
+  let limit = text.byte_len()
+  var end = s.end
   var has_digits = false
   var separator = false
-  while s.end < text.byte_len() {
-    let b = text.byte_at(s.end) ?? -1
+  var scan_digits = true
+  while end < limit and scan_digits {
+    let b = text.byte_at(end) ?? -1
     if digit(b, base) {
-      s.end += 1
+      end += 1
       has_digits = true
       separator = false
     } else if b == 95 {
-      s.end += 1
+      end += 1
       if ! has_digits {
+        s.end = end
         s = invalid_separator(s)
       } else if separator {
-        s = problem_at(s, s.end - 1, "TS6189", "Multiple consecutive numeric separators are not permitted.")
+        s.end = end
+        s = problem_at(s, end - 1, "TS6189", "Multiple consecutive numeric separators are not permitted.")
       } else {
         separator = true
       }
     } else {
-      break
+      scan_digits = false
     }
   }
+  s.end = end
   if separator { s = invalid_separator(s) }
   if ! has_digits {
-    return problem_at(s, s.end, "TS1124", "Digit expected.") when exponent
-    return problem_at(s, s.end, "TS1177", "Binary digit expected.") when base == 2
-    return problem_at(s, s.end, "TS1178", "Octal digit expected.") when base == 8
-    return problem_at(s, s.end, "TS1125", "Hexadecimal digit expected.") when base == 16
+    return problem_at(s, end, "TS1124", "Digit expected.") when exponent
+    return problem_at(s, end, "TS1177", "Binary digit expected.") when base == 2
+    return problem_at(s, end, "TS1178", "Octal digit expected.") when base == 8
+    return problem_at(s, end, "TS1125", "Hexadecimal digit expected.") when base == 16
   }
   s
 }
@@ -619,8 +698,10 @@ pure scan_number(state: Cursor) -> Cursor {
       s.end = s.start
     }
     if digit(next, 10) {
-      while digit(text.byte_at(s.end) ?? -1, 10) { s.end += 1 }
-      let raw = text.byte_slice(s.start, s.end - s.start)
+      var zero_end = s.end
+      while digit(text.byte_at(zero_end) ?? -1, 10) { zero_end += 1 }
+      s.end = zero_end
+      let raw = text.byte_slice(s.start, zero_end - s.start)
       if rx"^0[0-7]+$".matches(raw) {
         var first_digit = 1
         while first_digit < raw.byte_len() - 1 and raw.byte_at(first_digit) == 48 { first_digit += 1 }
@@ -666,6 +747,22 @@ pure scan_number(state: Cursor) -> Cursor {
   s
 }
 
+pure space_byte(b: Int) -> Bool {
+  b == 32 or (b >= 9 and b <= 13)
+}
+
+pure word_byte(b: Int) -> Bool {
+  (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 36 or b == 95 or (b >= 48 and b <= 57)
+}
+
+pure word_start_byte(b: Int) -> Bool {
+  (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 36 or b == 95
+}
+
+pure punct_start(b: Int) -> Bool {
+  b >= 33 and b < 128 and b != 35 and b != 39 and b != 34 and b != 46 and b != 47 and b != 92 and b != 96 and (b < 48 or b > 57)
+}
+
 ## Scan one token, accumulating diagnostics until drained by the consumer.
 export pure scan(state: Cursor) -> Cursor {
   var s = state
@@ -679,18 +776,15 @@ export pure scan(state: Cursor) -> Cursor {
       start += scalar(text, start).byte_len()
     }
   }
-  while true {
-    while start < text.byte_len() {
+  let limit = text.byte_len()
+  var more = true
+  while more {
+    while start < limit and space_byte(text.byte_at(start) ?? -1) {
       let space = text.byte_at(start) ?? -1
-      if space == 32 {
-        start += 1
-        continue
-      }
-      break when space < 9 or space > 13
       if space == 10 or space == 13 { newline = true }
       start += 1
     }
-    s.newline = newline
+    if newline or state.newline { s.newline = newline }
     let leading = text.byte_at(start) ?? -1
     if leading == 47 or leading >= 128 {
       s.end = start
@@ -701,21 +795,22 @@ export pure scan(state: Cursor) -> Cursor {
     s.start = start
     let b = text.byte_at(start) ?? -1
     var end = start + 1
-    if (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 36 or b == 95 {
-      while end < text.byte_len() {
-        let c = text.byte_at(end) ?? -1
-        if (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or c == 36 or c == 95 or (c >= 48 and c <= 57) {
-          end += 1
-          continue
-        }
-        if c >= 128 or c == 92 {
-          s.end = end
-          s.text = ""
-          return scan_word(s)
-        }
-        break
+    var tail = true
+    var again = false
+    if word_start_byte(b) {
+      while end < limit and word_byte(text.byte_at(end) ?? -1) { end += 1 }
+      let stop = text.byte_at(end) ?? -1
+      if stop >= 128 or stop == 92 {
+        s.end = end
+        s.text = ""
+        s = scan_word(s)
+        tail = false
+      } else {
+        s.kind = .Word
       }
-      s.kind = .Word
+    } else if punct_start(b) or (b == 46 and !digit(text.byte_at(end) ?? -1, 10)) {
+      s.kind = .Punctuation
+      if (b == 43 or b == 45) and text.byte_at(end) == 61 { end += 1 }
     } else if b < 0 {
       s.kind = .End
       end = start
@@ -723,76 +818,219 @@ export pure scan(state: Cursor) -> Cursor {
       s.kind = .Punctuation
       s.end = start + 2
       s.text = "#!"
-      return problem(s, "TS18026", "'#!' can only be used at the start of a file.")
+      s = problem(s, "TS18026", "'#!' can only be used at the start of a file.")
+      tail = false
     } else if b == 0 {
       s.kind = .Punctuation
       s.end = start + 1
       s.text = text.byte_slice(start, 1)
-      return problem(s, "TS1127", "Invalid character.")
+      s = problem(s, "TS1127", "Invalid character.")
+      tail = false
     } else if b == 35 and !identifier_part(scalar(text, start + 1), true) and text.byte_at(start + 1) != 92 {
       s.kind = .Punctuation
       s.end = start + 1
       s.text = "#"
-      return problem(s, "TS1127", "Invalid character.")
+      s = problem(s, "TS1127", "Invalid character.")
+      tail = false
     } else if b >= 128 or b == 92 {
       s.end = start
       s.text = ""
       s = scan_word(s)
-      return s when s.end > start
-      let ch = scalar(text, start)
-      if ch == "\u{fffd}" {
-        s.end = 0
-        s = problem_at(s, 0, "TS1490", "File appears to be binary.")
-        s.start = text.byte_len()
-        s.end = text.byte_len()
-        s.kind = .End
-        return s
+      if s.end > start {
+        tail = false
+      } else {
+        let ch = scalar(text, start)
+        if ch == "\u{fffd}" {
+          s.end = 0
+          s = problem_at(s, 0, "TS1490", "File appears to be binary.")
+          s.start = text.byte_len()
+          s.end = text.byte_len()
+          s.kind = .End
+          tail = false
+        } else {
+          let size = ch.byte_len()
+          s.end = start + size
+          s = problem(s, "TS1127", "Invalid character.")
+          start += size
+          tail = false
+          again = true
+        }
       }
-      let size = ch.byte_len()
-      s.end = start + size
-      s = problem(s, "TS1127", "Invalid character.")
-      start += size
-      continue
     } else if b == 39 or b == 34 {
-      s.end = start
-      return scan_string(s, text.byte_slice(start, 1))
+      s = scan_string(s, b)
+      tail = false
     } else if b == 96 {
-      return scan_template(s)
+      s = scan_template(s)
+      tail = false
     } else if (b >= 48 and b <= 57) or (b == 46 and digit(text.byte_at(start + 1) ?? -1, 10)) {
       s.end = start
       s.text = ""
       s = scan_number(s)
-      end = s.end
+      s.text = text.byte_slice(start, s.end - start)
+      tail = false
     } else {
       s.kind = .Punctuation
-      if (b == 43 or b == 45) and text.byte_at(end) == 61 { end += 1 }
     }
-    s.end = end
-    s.text = text.byte_slice(start, end - start)
-    return s
+    if tail {
+      s.end = end
+      s.text = text.byte_slice(start, end - start)
+    }
+    more = again
   }
+  s
+}
+
+## The kind, spelling and line-break flag of the token after a cursor.
+export type Peek = {kind: Kind, text: Str, newline: Bool}
+
+pure ident_start(byte: Int) -> Bool {
+  byte == 36 or byte == 95 or byte == 92 or byte >= 128 or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122)
+}
+
+pure peek_fallback(state: Cursor) -> Peek {
+  let scanned = scan(state)
+  Peek(scanned.kind, scanned.text, scanned.newline)
+}
+
+## Scan the token after state without building a cursor or recording diagnostics.
+export pure peek(state: Cursor) -> Peek {
+  let text = state.source.text
+  var start = state.end
+  var newline = false
+  if start == 0 and text.byte_at(0) == 35 and text.byte_at(1) == 33 {
+    start = 2
+    while start < text.byte_len() and ! line_break(scalar(text, start)) {
+      start += scalar(text, start).byte_len()
+    }
+  }
+  while start < text.byte_len() {
+    let space = text.byte_at(start) ?? -1
+    if space == 32 {
+      start += 1
+      continue
+    }
+    break when space < 9 or space > 13
+    if space == 10 or space == 13 { newline = true }
+    start += 1
+  }
+  let length = text.byte_len()
+  let lead = text.byte_at(start) ?? -1
+  return Peek(kind: .End, text: "", newline:) when lead < 0
+  if (lead >= 97 and lead <= 122) or (lead >= 65 and lead <= 90) or lead == 36 or lead == 95 {
+    var stop = start + 1
+    while stop < length {
+      let c = text.byte_at(stop) ?? -1
+      if (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or c == 36 or c == 95 or (c >= 48 and c <= 57) {
+        stop += 1
+        continue
+      }
+      break
+    }
+    let next = text.byte_at(stop) ?? -1
+    return Peek(kind: .Word, text: text.byte_slice(start, stop - start), newline:) when next < 128 and next != 92
+  } else if lead == 39 or lead == 34 {
+    var stop = start + 1
+    while stop < length {
+      let c = text.byte_at(stop) ?? -1
+      if c == lead {
+        stop += 1
+        break
+      }
+      break when c == 92 or c == 10 or c == 13
+      stop += 1
+    }
+    return peek_fallback(state) when stop < length and text.byte_at(stop) == 92
+    return Peek(kind: .Quoted, text: text.byte_slice(start, stop - start), newline:)
+  } else if lead == 96 {
+    var stop = start + 1
+    var kind: Kind = .NoSubstitutionTemplate
+    while stop < length {
+      let c = text.byte_at(stop) ?? -1
+      if c == 96 {
+        stop += 1
+        break
+      }
+      if c == 36 and (text.byte_at(stop + 1) ?? -1) == 123 {
+        stop += 2
+        kind = .TemplateHead
+        break
+      }
+      return peek_fallback(state) when c == 92
+      stop += 1
+    }
+    return Peek(kind:, text: text.byte_slice(start, stop - start), newline:)
+  } else if lead >= 48 and lead <= 57 and !(lead == 48 and ((text.byte_at(start + 1) ?? -1) in [95, 88, 120, 66, 98, 79, 111] or digit(text.byte_at(start + 1) ?? -1, 10))) {
+    var stop = start
+    while stop < length {
+      let c = text.byte_at(stop) ?? -1
+      break unless c >= 48 and c <= 57
+      stop += 1
+    }
+    let integral = stop
+    var numeric = false
+    if (text.byte_at(stop) ?? -1) == 46 {
+      numeric = true
+      stop += 1
+      while stop < length {
+        let c = text.byte_at(stop) ?? -1
+        break unless c >= 48 and c <= 57
+        stop += 1
+      }
+    }
+    let e = text.byte_at(stop) ?? -1
+    if e == 69 or e == 101 {
+      numeric = true
+      stop += 1
+      if (text.byte_at(stop) ?? -1) in [43, 45] { stop += 1 }
+      while stop < length {
+        let c = text.byte_at(stop) ?? -1
+        break unless c >= 48 and c <= 57
+        stop += 1
+      }
+    }
+    let tail = text.byte_at(stop) ?? -1
+    if tail == 110 {
+      if stop == integral and !numeric {
+        numeric = true
+        stop += 1
+      } else if numeric and !ident_start(text.byte_at(stop + 1) ?? -1) {
+        stop += 1
+      }
+    }
+    let after = text.byte_at(stop) ?? -1
+    return peek_fallback(state) when after == 95
+    let followed = ident_start(after) or (after >= 48 and after <= 57)
+    return Peek(kind: .Integer, text: text.byte_slice(start, stop - start), newline:) when !numeric and !followed
+    return Peek(kind: .Numeric, text: text.byte_slice(start, stop - start), newline:)
+  } else if lead != 47 and lead < 128 and lead != 92 and lead != 35 and lead != 0 and (lead < 48 or lead > 57) and !(lead == 46 and digit(text.byte_at(start + 1) ?? -1, 10)) {
+    var close = start + 1
+    if (lead == 43 or lead == 45) and text.byte_at(close) == 61 { close += 1 }
+    return Peek(kind: .Punctuation, text: text.byte_slice(start, close - start), newline:)
+  }
+  peek_fallback(state)
 }
 
 ## The offset of the token after the current one, or the end of the text.
 export pure next_offset(state: Cursor) -> Int {
   let text = state.source.text
+  let limit = text.byte_len()
   var at = state.end
-  while at < text.byte_len() {
+  while at < limit and space_byte(text.byte_at(at) ?? -1) { at += 1 }
+  if at < limit {
     let byte = text.byte_at(at) ?? -1
     if byte == 47 or byte >= 128 {
       var gap = state
       gap.end = at
       return trivia(gap).end
     }
-    break unless byte == 32 or (byte >= 9 and byte <= 13)
-    at += 1
   }
   at
 }
 
 ## The first byte of the token after the current one, or -1 at the end of the text.
 export pure next_byte(state: Cursor) -> Int {
-  state.source.text.byte_at(next_offset(state)) ?? -1
+  let at = next_offset(state)
+  state.source.text.byte_at(at) ?? -1
 }
 
 ## Whether a plain = follows, not ==, === or =>.

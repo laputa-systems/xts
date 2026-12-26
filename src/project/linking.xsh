@@ -783,7 +783,7 @@ pure plain(project: exports.Project, order: List[Str], entry: Str, format: Forma
 }
 
 ## Each module the entry reaches through imports that survive emit is emitted without its import and export syntax, in dependency order, so the bundle runs the modules in the order the imports did. The entry keeps its own exports, and what it re-exports becomes one export clause naming the bindings. Modules that share top-level names, or where one reads a global that another declares, are kept apart by functions around them; two modules that import one binding of a package share the import. Cycles, an anonymous default export, namespace bindings, a binding that changes and would have to be copied out of a function or read under another name, and package imports whose names clash are Unsupported.
-export pure link(project: exports.Project, entry: Str, format: Format, base: Str = "./") -> Linked {
+export pure link(project: exports.Project, entry: Str, format: Format, base = "./") -> Linked {
   let sources = project.sources
   return stopped(f"{entry} is not a source of the project") when entry not in sources
   let walk = visit(project, entry, Walk(order: [], done: set.empty(), active: [], frees: {}, problem: "", syntax: ""), if format == .Iife { entry } else { "" })

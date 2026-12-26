@@ -5,6 +5,7 @@ use src.parser.parser
 use src.project.program
 
 const named = "interface Box { x: number } declare const source: Box; const copy: Box = source;"
+const literal_alias = "type M = 'foo' | 'bar'; const m: M = 'foo';"
 
 const generic = "interface Pair<X> { prior: Pair<X>; first: X; last: X } declare const p: Pair<string>; const q: Pair<number> = p;"
 const interleaved = "declare const a: A; interface A { x: number } const b: B = a; interface B { x: number } const c: number = a.x;"
@@ -78,6 +79,11 @@ let disconnected = verify(severed, connected.snapshot, hits: 2, errors: 4)
 assert verify(rewired, disconnected.snapshot, hits: 2, errors: 1).snapshot == connected.snapshot
 let isolated = extended.replace("Link { next: C", with: "Link { next: Independent")
 assert verify(isolated, extra.snapshot, hits: 5, errors: 1).diagnostics == initial.diagnostics
+let literal_ok = verify(literal_alias, empty, hits: 0, errors: 0)
+let literal_bad = verify(literal_alias.replace("m: M = 'foo'", with: "m: M = 'baz'"), literal_ok.snapshot, hits: 0, errors: 1)
+assert literal_bad.diagnostics[0].code == "TS2322"
+assert literal_bad.diagnostics[0].message == "Type '\"baz\"' is not assignable to type 'M'."
+assert verify(literal_alias, literal_bad.snapshot, hits: 0, errors: 0).diagnostics.is_empty()
 let detached = changed.replace("next: B", with: "next: Y")
 let rerouted = verify(detached, broken.snapshot, hits: 2, errors: 1)
 let dead = detached.replace("back: A; payload: string", with: "back: A; payload: boolean")

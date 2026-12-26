@@ -40,6 +40,12 @@ export pure changed_interfaces(entry: model.Parsed, prior: Arena) -> List[model.
       let stmt = entry.statements[i]
       let before = old.statements[i]
       return null unless stmt.name == before.name
+      if let .Constant(call) = stmt.kind {
+        if let .Constant(previous) = before.kind {
+          let literal = call.argument == .QuotedArgument or call.argument == .NumericArgument
+          if literal and call.targets == previous.targets and stmt.value != before.value { return null }
+        }
+      }
       continue when stmt.kind == before.kind
       if stmt.kind is .Interface(_) and before.kind is .Interface(_) {
         yield stmt

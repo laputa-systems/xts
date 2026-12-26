@@ -24,7 +24,7 @@ guard args.len() == 1 or (args.len() == 2 and args[1] == "--tamper") else {
 let tamper = args.len() == 2
 let tsc = fp"{args[0]}"
 
-proc file_sha(path: Path) [fs] -> Str {
+proc file_sha(path: Path) -> Str {
   if let Ok(digest) = hash.sha256(path) { return digest.hex() }
   "missing"
 }

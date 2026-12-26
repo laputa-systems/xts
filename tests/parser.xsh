@@ -1818,12 +1818,53 @@ assert modifier_missing_name.diagnostics[0].code == "TS1146" and modifier_missin
 assert modifier_missing_name.diagnostics[0].span == model.Span(start: 16, end: 16)
 let unmodified_junk_member = parse("class C { try { } }\nexport {};\n")
 assert unmodified_junk_member.diagnostics[0].code == "TS1068" and unmodified_junk_member.diagnostics[0].span == model.Span(start: 10, end: 13)
+let exported_block_member = parse("class Esc {\nexport {};\n")
+assert exported_block_member.statements.is_empty() and exported_block_member.diagnostics.len() == 1
+assert exported_block_member.diagnostics[0].code == "TS1068" and exported_block_member.diagnostics[0].span == model.Span(start: 12, end: 18)
+let suggested_member_name = parse("class C { masync q }\n")
+assert suggested_member_name.diagnostics.len() == 1 and suggested_member_name.diagnostics[0].code == "TS1435"
+assert suggested_member_name.diagnostics[0].message == "Unknown keyword or identifier. Did you mean 'async'?" and suggested_member_name.diagnostics[0].span == model.Span(start: 10, end: 16)
+let spaced_member_suggestion = parse("class C { asyncfoo q }\n")
+assert spaced_member_suggestion.diagnostics[0].code == "TS1435" and spaced_member_suggestion.diagnostics[0].message == "Unknown keyword or identifier. Did you mean 'async foo'?"
+let unsuggested_member_name = parse("class C { fooo bar; }\n")
+assert unsuggested_member_name.diagnostics[0].code == "TS1434" and unsuggested_member_name.diagnostics[0].message == "Unexpected keyword or identifier."
+let bracketed_missing_close = parse("let x: number[)];\n")
+assert bracketed_missing_close.diagnostics.len() == 1 and bracketed_missing_close.diagnostics[0].code == "TS1005"
+assert bracketed_missing_close.diagnostics[0].message == "']' expected." and bracketed_missing_close.diagnostics[0].span == model.Span(start: 14, end: 15)
+let bracketed_expected_type = parse("let x: number[?];\n")
+assert bracketed_expected_type.diagnostics[0].code == "TS1110" and bracketed_expected_type.diagnostics[0].span == model.Span(start: 15, end: 16)
+let switch_dot_statement = parse("switch (x) { case 1: .x; }\n")
+assert switch_dot_statement.diagnostics[0].code == "TS1129" and switch_dot_statement.diagnostics[0].message == "Statement expected."
+assert switch_dot_statement.diagnostics[0].span == model.Span(start: 21, end: 22)
+let block_dot_statement = parse("function f() { .x; }\n")
+assert block_dot_statement.diagnostics[0].code == "TS1128" and block_dot_statement.diagnostics[0].span == model.Span(start: 15, end: 16)
+let single_dot_statement = parse("if (a) .x;\n")
+assert single_dot_statement.diagnostics[0].code == "TS1109" and single_dot_statement.diagnostics[0].span == model.Span(start: 7, end: 8)
+let newline_empty_var = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "var\n1;\nexport {};\n"), checking: true)
+assert newline_empty_var.diagnostics.is_empty() and newline_empty_var.checks.len() == 1
+assert newline_empty_var.checks[0].code == "TS1123" and newline_empty_var.checks[0].span.start == 3
+let newline_empty_const = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "const\nexport {};\n"), checking: true)
+assert newline_empty_const.diagnostics.is_empty() and newline_empty_const.checks.len() == 1
+assert newline_empty_const.checks[0].code == "TS1123" and newline_empty_const.checks[0].span.start == 5
+let newline_for_let = parse("for (let\nexport {};\n")
+assert newline_for_let.diagnostics[0].code == "TS1005" and newline_for_let.diagnostics[0].message == "';' expected."
+assert newline_for_let.diagnostics[0].span == model.Span(start: 9, end: 15)
 let function_missing_body = parse("function f() => 4;\nexport {};\n")
 assert function_missing_body.statements.is_empty() and function_missing_body.diagnostics.len() == 1
 assert function_missing_body.diagnostics[0].code == "TS1144" and function_missing_body.diagnostics[0].message == "'{' or ';' expected."
 assert function_missing_body.diagnostics[0].span == model.Span(start: 13, end: 14)
 let function_overload_comma = parse("function f() {}\nfunction g() => 1;\nexport {};\n")
 assert function_overload_comma.diagnostics[0].code == "TS1144" and function_overload_comma.diagnostics[0].span == model.Span(start: 29, end: 30)
+let method_missing_body = parse("class C { m() x }\nexport {};\n")
+assert method_missing_body.statements.is_empty() and method_missing_body.diagnostics.len() == 1
+assert method_missing_body.diagnostics[0].code == "TS1144" and method_missing_body.diagnostics[0].span == model.Span(start: 14, end: 15)
+let accessor_missing_body = parse("class C { get x() y }\nexport {};\n")
+assert accessor_missing_body.diagnostics[0].code == "TS1005" and accessor_missing_body.diagnostics[0].message == "'{' expected."
+assert accessor_missing_body.diagnostics[0].span == model.Span(start: 18, end: 19)
+let ambient_function_missing_body = parse("declare function f(): number x;\nexport {};\n")
+assert ambient_function_missing_body.diagnostics[0].code == "TS1144" and ambient_function_missing_body.diagnostics[0].span == model.Span(start: 29, end: 30)
+let default_function_missing_body = parse("const a = 1;\nexport default function f(): number return { 1; }\nexport {};\n")
+assert default_function_missing_body.diagnostics[0].code == "TS1144" and default_function_missing_body.diagnostics[0].span == model.Span(start: 49, end: 55)
 let super_type_arguments = parse("class C { m() { super<T>(0); } }\nexport {};\n")
 assert super_type_arguments.statements.is_empty() and super_type_arguments.diagnostics.len() == 1
 assert super_type_arguments.diagnostics[0].code == "TS2754" and super_type_arguments.diagnostics[0].message == "'super' may not use type arguments."
@@ -1918,7 +1959,7 @@ assert signature_initializer_guard.diagnostics[0].code == "TS7020"
 let closed_member_signatures = parse("type OK = { (n: number): string; m(): void; new (): X };\n")
 assert closed_member_signatures.diagnostics.is_empty()
 let ambient_arrow_signature = parse("declare function f(n: number) => string;\n")
-assert ambient_arrow_signature.diagnostics[0].code == "TS1005" and ambient_arrow_signature.diagnostics[0].span == model.Span(start: 30, end: 31)
+assert ambient_arrow_signature.diagnostics[0].code == "TS1144" and ambient_arrow_signature.diagnostics[0].span == model.Span(start: 30, end: 31)
 let negative_octal = parse("x = -01;\n")
 assert negative_octal.statements.is_empty() and negative_octal.diagnostics.len() == 1
 assert negative_octal.diagnostics[0].code == "TS1121" and negative_octal.diagnostics[0].message == "Octal literals are not allowed. Use the syntax '-0o1'."
@@ -2056,6 +2097,19 @@ let private_let_block = parse("function g() { let #x; }\n")
 assert private_let_block.diagnostics[0].code == "TS1440" and private_let_block.diagnostics[0].span == model.Span(start: 15, end: 18)
 let private_let_ambient_file = parser.parse(model.Source(id: model.FileId(0), name: "x.d.ts", text: "let #y: number;\n"))
 assert private_let_ambient_file.diagnostics[0].code == "TS1440" and private_let_ambient_file.diagnostics[0].span == model.Span(start: 0, end: 3)
+let missing_binding_name = parse("const  = [1, 2, 3];\nexport {};\n")
+assert missing_binding_name.statements.is_empty() and missing_binding_name.diagnostics.len() == 1
+assert missing_binding_name.diagnostics[0].code == "TS1134" and missing_binding_name.diagnostics[0].span == model.Span(start: 7, end: 8)
+let comma_binding_name = parse("const a = 1, ...rest = x;\nexport {};\n")
+assert comma_binding_name.diagnostics[0].code == "TS1134" and comma_binding_name.diagnostics[0].span == model.Span(start: 13, end: 14)
+let let_reserved_word = parse("let class = 1;\nexport {};\n")
+assert let_reserved_word.statements.is_empty() and let_reserved_word.diagnostics.len() == 1
+assert let_reserved_word.diagnostics[0].code == "TS1440" and let_reserved_word.diagnostics[0].span == model.Span(start: 0, end: 3)
+let let_bad_escape = parse("let \\{62} source 2;\nexport {};\n")
+assert let_bad_escape.diagnostics.len() == 2 and let_bad_escape.diagnostics[0].code == "TS1440"
+assert let_bad_escape.diagnostics[0].span == model.Span(start: 0, end: 3) and let_bad_escape.diagnostics[1].code == "TS1127"
+let let_decl_list_reserved = parse("let a = 1, if = 2;\nexport {};\n")
+assert let_decl_list_reserved.diagnostics[0].code == "TS1389" and let_decl_list_reserved.diagnostics[0].span == model.Span(start: 11, end: 13)
 let private_declare_var = parse("declare var #x;\n")
 assert private_declare_var.statements.is_empty() and private_declare_var.diagnostics.len() == 1
 assert private_declare_var.diagnostics[0].code == "TS18029" and private_declare_var.diagnostics[0].span == model.Span(start: 12, end: 13)
@@ -2642,6 +2696,11 @@ let import_object_expression = parse("var x = import { foo } from './0';\n")
 assert import_object_expression.diagnostics.len() == 1 and import_object_expression.diagnostics[0].code == "TS1109" and import_object_expression.diagnostics[0].span == model.Span(start: 8, end: 14)
 let exported_unknown_name = parse("export defer * as ns from \"a\";\n")
 assert exported_unknown_name.diagnostics.len() == 1 and exported_unknown_name.diagnostics[0].code == "TS1128" and exported_unknown_name.diagnostics[0].span == model.Span(start: 0, end: 6)
+let export_modifier_on_declaration = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "export\nexport {};\n"), checking: true)
+assert export_modifier_on_declaration.diagnostics.is_empty() and export_modifier_on_declaration.checks.len() == 1
+assert export_modifier_on_declaration.checks[0].code == "TS1193" and export_modifier_on_declaration.checks[0].span == model.Span(start: 0, end: 6)
+let export_modifier_on_class = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "export\nexport class C {}\n"), checking: true)
+assert export_modifier_on_class.checks[0].code == "TS1030" and export_modifier_on_class.checks[0].span == model.Span(start: 7, end: 13)
 let reserved_import_alias = parse("import { type import } from \"./mod.js\";\n")
 assert reserved_import_alias.diagnostics.len() == 1 and reserved_import_alias.diagnostics[0].code == "TS1003" and reserved_import_alias.diagnostics[0].span == model.Span(start: 14, end: 20)
 let ambient_modified_export = parser.parse(model.Source(id: model.FileId(0), name: "err3.d.ts", text: "static export as namespace oo1;\npublic export as namespace oo3;\nconst export as namespace oo4;\n"), checking: true)

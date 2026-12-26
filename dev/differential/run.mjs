@@ -52,22 +52,36 @@ for (const entry of cases) {
   }
 }
 
-const position = /^(.*)\((\d+),(\d+)\): error (TS\d+): /;
-
 async function reference() {
   const results = new Map();
   let failure = '';
+  const keep = (record) => {
+    for (const unit of record.units) results.set(unit.name, record.failure === '' ? unit : { name: unit.name, failure: record.failure });
+    if (record.failure !== '') failure ||= record.failure;
+  };
+  // A .tsx case declares global JSX intrinsic elements; two cases with different declarations in one
+  // tsc invocation conflict (TS2717) and poison every later syntax-clean file in the chunk, so each
+  // .tsx case gets its own invocation.
+  const isolated = cases.filter((entry) => kind(entry.file) === 'jsx');
+  const chunked = cases.filter((entry) => kind(entry.file) !== 'jsx');
   const width = 200;
-  for (let start = 0; start < cases.length; start += width) {
-    const chunk = cases.slice(start, start + width);
+  for (let start = 0; start < chunked.length; start += width) {
+    const chunk = chunked.slice(start, start + width);
     const home = join(work, `tsc-${start / width}`);
     rmSync(home, { recursive: true, force: true });
     mkdirSync(join(home, 'src'), { recursive: true });
     for (const entry of chunk) copyFileSync(join(work, 'cases', entry.id, 'src', entry.file), join(home, 'src', entry.file));
     const node = { id: 'chunk', units: chunk.map((entry) => ({ name: entry.file, kind: kind(entry.file) })) };
-    const record = await answer(tsc, pins.flags, node, home);
-    for (const unit of record.units) results.set(unit.name, record.failure === '' ? unit : { name: unit.name, failure: record.failure });
-    if (record.failure !== '') failure ||= record.failure;
+    keep(await answer(tsc, pins.flags, node, home));
+    rmSync(home, { recursive: true, force: true });
+  }
+  for (const entry of isolated) {
+    const home = join(work, `tsc-${entry.id}`);
+    rmSync(home, { recursive: true, force: true });
+    mkdirSync(join(home, 'src'), { recursive: true });
+    copyFileSync(join(work, 'cases', entry.id, 'src', entry.file), join(home, 'src', entry.file));
+    const node = { id: entry.id, units: [{ name: entry.file, kind: kind(entry.file) }] };
+    keep(await answer(tsc, pins.flags, node, home));
     rmSync(home, { recursive: true, force: true });
   }
   return { results, failure };

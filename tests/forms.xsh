@@ -452,6 +452,35 @@ for row in [
   Rejection(source: "class A { constructor(export a: number) { } }\nexport {};\n", code: "TS1090", start: 22),
   Rejection(source: "class A { constructor(declare p) { } }\nexport {};\n", code: "TS1090", start: 22),
   Rejection(source: "class A { m(override x: number) {} }\nexport {};\n", code: "TS2369", start: 12),
+  Rejection(source: "class C { m() x }\nexport {};\n", code: "TS1144", start: 14),
+  Rejection(source: "class C { m() ) {} }\nexport {};\n", code: "TS1144", start: 14),
+  Rejection(source: "class C { constructor() x }\nexport {};\n", code: "TS1144", start: 24),
+  Rejection(source: "class C { static m() x }\nexport {};\n", code: "TS1144", start: 21),
+  Rejection(source: "class C { get x() y }\nexport {};\n", code: "TS1005", start: 18),
+  Rejection(source: "abstract class C { abstract m() x }\nexport {};\n", code: "TS1144", start: 32),
+  Rejection(source: "abstract class C { abstract get x() y }\nexport {};\n", code: "TS1005", start: 36),
+  Rejection(source: "declare class C { m() x; }\nexport {};\n", code: "TS1144", start: 22),
+  Rejection(source: "declare class C { get x() y; }\nexport {};\n", code: "TS1005", start: 26),
+  Rejection(source: "declare function f(): number x;\nexport {};\n", code: "TS1144", start: 29),
+  Rejection(source: "declare namespace N { function f(a: number): string string; }\nexport {};\n", code: "TS1144", start: 52),
+  Rejection(source: "export default function f(): number x;\nexport {};\n", code: "TS1144", start: 36),
+  Rejection(source: "const a = 1;\nexport default function f(): number return { 1; }\nexport {};\n", code: "TS1144", start: 49),
+  Rejection(source: "const  = [1, 2, 3];\nexport {};\n", code: "TS1134", start: 7),
+  Rejection(source: "let a = 1, 2;\nexport {};\n", code: "TS1134", start: 11),
+  Rejection(source: "const a = 1, ...rest = x;\nexport {};\n", code: "TS1134", start: 13),
+  Rejection(source: "const (a) = x;\nexport {};\n", code: "TS1134", start: 6),
+  Rejection(source: "for (const  = 0; ;) {}\n", code: "TS1134", start: 12),
+  Rejection(source: "export const  = 1;\n", code: "TS1134", start: 14),
+  Rejection(source: "var  = 1;\nexport {};\n", code: "TS1134", start: 5),
+  Rejection(source: "let class = 1;\nexport {};\n", code: "TS1440", start: 0),
+  Rejection(source: "let enum = 1;\nexport {};\n", code: "TS1440", start: 0),
+  Rejection(source: "let 1 = 2;\nexport {};\n", code: "TS1440", start: 0),
+  Rejection(source: "let ...rest = x;\nexport {};\n", code: "TS1440", start: 0),
+  Rejection(source: "let a = 1, if = 2;\nexport {};\n", code: "TS1389", start: 11),
+  Rejection(source: "for (let class = 0;;) {}\n", code: "TS1389", start: 9),
+  Rejection(source: "export let class = 1;\n", code: "TS1389", start: 11),
+  Rejection(source: "class Esc {\nexport {};\n", code: "TS1068", start: 12),
+  Rejection(source: "class Esc { export {}; }\n", code: "TS1068", start: 12),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -1371,10 +1400,38 @@ for row in [
   Refusal(source: "class C { static static [x: string]: string; }\n", code: "TS1434", start: 17),
   Refusal(source: "class C { x [y: string]: string; }\n", code: "TS1434", start: 10),
   Refusal(source: "class C { x { } }\n", code: "TS1434", start: 10),
+  Refusal(source: "class C { fooo bar; }\n", code: "TS1434", start: 10),
+  Refusal(source: "class C { gget x(): number { return 1; } }\n", code: "TS1435", start: 10),
+  Refusal(source: "class C { asyn q }\n", code: "TS1435", start: 10),
+  Refusal(source: "class C { asyncfoo q }\n", code: "TS1435", start: 10),
+  Refusal(source: "class C { ASYNC q }\n", code: "TS1435", start: 10),
+  Refusal(source: "class Base { masync): number { return 1; } }\n", code: "TS1435", start: 13),
+  Refusal(source: "class Config { readonly idfrom number = 1; }\n", code: "TS1435", start: 24),
+  Refusal(source: "let x: number[)];\n", code: "TS1005", start: 14),
+  Refusal(source: "let x: number[}];\n", code: "TS1005", start: 14),
+  Refusal(source: "let x: number[;];\n", code: "TS1005", start: 14),
+  Refusal(source: "let x: number[?];\n", code: "TS1110", start: 15),
+  Refusal(source: "function f() { .x; }\n", code: "TS1128", start: 15),
+  Refusal(source: "const f = () => { .x; };\n", code: "TS1128", start: 18),
+  Refusal(source: "switch (x) { case 1: .x; }\n", code: "TS1129", start: 21),
+  Refusal(source: "if (a) .x;\n", code: "TS1109", start: 7),
+  Refusal(source: "for (let\nexport {};\n", code: "TS1005", start: 9),
+  Refusal(source: "var\nclass = 1;\n", code: "TS1005", start: 10),
+  Refusal(source: "const\nclass = 1;\n", code: "TS1005", start: 12),
   Refusal(source: "class X { get x(,) { return 0; } }\n", code: "TS1138", start: 16),
   Refusal(source: "function f(:, 1) {}\n", code: "TS1138", start: 11),
   Refusal(source: "function f(;) {}\n", code: "TS1138", start: 11),
   Refusal(source: "function f((a)) {}\n", code: "TS1138", start: 11),
+  Refusal(source: "function f(export) {}\n", code: "TS1359", start: 11),
+  Refusal(source: "function f(export: number) {}\n", code: "TS1359", start: 11),
+  Refusal(source: "function f(a, export) {}\n", code: "TS1359", start: 14),
+  Refusal(source: "class A { m(export) {} }\n", code: "TS1359", start: 12),
+  Refusal(source: "declare function f(export: number): void;\n", code: "TS1359", start: 19),
+  Refusal(source: "const { a: export } = o;\n", code: "TS1359", start: 11),
+  Refusal(source: "function f(export {}) {}\n", code: "TS1359", start: 11),
+  Refusal(source: "function f(...: number[]) {}\n", code: "TS1003", start: 14),
+  Refusal(source: "function f(..., a) {}\n", code: "TS1003", start: 14),
+  Refusal(source: "function f(... = 1) {}\n", code: "TS1003", start: 15),
   Refusal(source: "let #x;\n", code: "TS1440", start: 0),
   Refusal(source: "declare var #x;\n", code: "TS18029", start: 12),
   Refusal(source: "declare let #x;\n", code: "TS18029", start: 12),
@@ -1457,6 +1514,7 @@ for row in [
   Refusal(source: "declare namespace M {\n    export\n}\n", code: "TS1128", start: 26),
   Refusal(source: "namespace M {\n    export 1;\n}\n", code: "TS1128", start: 18),
   Refusal(source: "namespace M {\n    export (1);\n}\n", code: "TS1128", start: 18),
+  Refusal(source: "let \\{62} source 2;\nexport {};\n", code: "TS1440", start: 0),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
@@ -1697,6 +1755,20 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.output, row.source } else { assert false, row.source }
 }
 
+## A second export keyword in front of an export declaration defers TS1193 at the first one.
+type ExportModifierError = {source: Str, code: Str, start: Int}
+for row in [
+  ExportModifierError(source: "export\nexport {};\n", code: "TS1193", start: 0),
+  ExportModifierError(source: "export export {};\n", code: "TS1193", start: 0),
+  ExportModifierError(source: "export\nexport * from \"m\";\n", code: "TS1193", start: 0),
+  ExportModifierError(source: "export\nexport type { A } from \"m\";\n", code: "TS1193", start: 0),
+  ExportModifierError(source: "const local = 1;\nexport { local as alias };\nexport\nexport {};\n", code: "TS1193", start: 44),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
+}
+
 ## A misplaced modifier sequence is reported while the declaration is erased.
 type ModifierError = {source: Str, code: Str, start: Int}
 for row in [
@@ -1884,6 +1956,8 @@ for row in [
 for row in [
   Form(source: "var;\nexport {};\n", code: "var ;\nexport {};"),
   Form(source: "const;\nexport {};\n", code: "const ;\nexport {};"),
+  Form(source: "var\n1;\nexport {};\n", code: "var ;\n1;\nexport {};"),
+  Form(source: "const\nexport {};\n", code: "const ;\nexport {};"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1123", row.source
