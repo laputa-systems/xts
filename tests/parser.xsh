@@ -1245,7 +1245,7 @@ assert type_is_word.diagnostics[0].code == "TS1005" and type_is_word.diagnostics
 assert type_is_word.diagnostics[0].span == model.Span(start: 13, end: 15)
 let guarded_arrow_params = parse("(a:number => { }\n")
 assert guarded_arrow_params.statements.is_empty() and guarded_arrow_params.diagnostics.len() == 1
-assert guarded_arrow_params.diagnostics[0].category == .Unsupported
+assert guarded_arrow_params.diagnostics[0].code == "TS1005" and guarded_arrow_params.diagnostics[0].span == model.Span(start: 10, end: 11)
 let guarded_method_semicolon = parse("var v = { foo(); }\nexport {};\n")
 assert guarded_method_semicolon.statements.is_empty() and guarded_method_semicolon.diagnostics.len() == 1
 assert guarded_method_semicolon.diagnostics[0].code == "TS1005" and guarded_method_semicolon.diagnostics[0].message == "'{' expected."
@@ -2191,6 +2191,78 @@ for text in [
   "///<reference path=\"a.ts\" foo=bar />\nconst a = 1;\n",
   "/* block */\n/// <reference path=\"x\"\nconst a = 1;\n",
   "/// <reference PATH=\"a.ts\" />\nconst a = 1;\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
+
+## A typed parenthesized parameter list that is not an arrow reports the missing arrow at the next token.
+let typed_paren_property = parse("var v = (x: any).y;\n")
+assert typed_paren_property.statements.is_empty() and typed_paren_property.diagnostics.len() == 1
+assert typed_paren_property.diagnostics[0].code == "TS1005" and typed_paren_property.diagnostics[0].message == "'=>' expected."
+assert typed_paren_property.diagnostics[0].span == model.Span(start: 16, end: 17)
+let typed_paren_plus = parse("var v = (x: any) + 1;\n")
+assert typed_paren_plus.diagnostics[0].code == "TS1005" and typed_paren_plus.diagnostics[0].span == model.Span(start: 17, end: 18)
+let typed_paren_semicolon = parse("var v = (x: any);\n")
+assert typed_paren_semicolon.diagnostics[0].code == "TS1005" and typed_paren_semicolon.diagnostics[0].span == model.Span(start: 16, end: 17)
+let typed_paren_bracket = parse("var v = (x: any)[0];\n")
+assert typed_paren_bracket.diagnostics[0].code == "TS1005" and typed_paren_bracket.diagnostics[0].span == model.Span(start: 16, end: 17)
+let typed_paren_conditional = parse("var v = (x: any) ? 1 : 2;\n")
+assert typed_paren_conditional.diagnostics[0].code == "TS1005" and typed_paren_conditional.diagnostics[0].span == model.Span(start: 17, end: 18)
+let typed_paren_return = parse("var v = (x: any): number;\n")
+assert typed_paren_return.diagnostics[0].code == "TS1005" and typed_paren_return.diagnostics[0].span == model.Span(start: 24, end: 25)
+let typed_paren_optional = parse("var v = (x?: any).y;\n")
+assert typed_paren_optional.diagnostics[0].code == "TS1005" and typed_paren_optional.diagnostics[0].span == model.Span(start: 17, end: 18)
+let typed_paren_this = parse("var v = (this: any).x;\n")
+assert typed_paren_this.diagnostics[0].code == "TS1005" and typed_paren_this.diagnostics[0].span == model.Span(start: 19, end: 20)
+let typed_paren_double_colon = parse("var v = (x: any: number);\n")
+assert typed_paren_double_colon.diagnostics[0].code == "TS1005" and typed_paren_double_colon.diagnostics[0].message == "')' expected."
+assert typed_paren_double_colon.diagnostics[0].span == model.Span(start: 15, end: 16)
+let typed_paren_trailing = parse("var v = (x: any,);\n")
+assert typed_paren_trailing.diagnostics[0].code == "TS1005" and typed_paren_trailing.diagnostics[0].span == model.Span(start: 17, end: 18)
+let typed_paren_pair = parse("var v = (x: any, y: any).z;\n")
+assert typed_paren_pair.diagnostics[0].code == "TS1005" and typed_paren_pair.diagnostics[0].span == model.Span(start: 24, end: 25)
+let typed_paren_argument = parse("f((x: any).y);\n")
+assert typed_paren_argument.diagnostics[0].code == "TS1005" and typed_paren_argument.diagnostics[0].span == model.Span(start: 10, end: 11)
+let typed_paren_default_argument = parse("function f(a = (x: any).y) {}\n")
+assert typed_paren_default_argument.diagnostics[0].code == "TS1005" and typed_paren_default_argument.diagnostics[0].span == model.Span(start: 23, end: 24)
+let typed_paren_bang = parse("var v = (x: any)!\n")
+assert typed_paren_bang.diagnostics[0].code == "TS1005" and typed_paren_bang.diagnostics[0].span == model.Span(start: 16, end: 17)
+let typed_paren_missing_return = parse("var v = (x: any): ;\n")
+assert typed_paren_missing_return.diagnostics[0].code == "TS1110" and typed_paren_missing_return.diagnostics[0].span == model.Span(start: 18, end: 19)
+let typed_paren_unclosed_arrow = parse("(a:number => { }\n")
+assert typed_paren_unclosed_arrow.diagnostics[0].code == "TS1005" and typed_paren_unclosed_arrow.diagnostics[0].span == model.Span(start: 10, end: 11)
+let typed_paren_unclosed_arrow_value = parse("(a: number => 1)\n")
+assert typed_paren_unclosed_arrow_value.diagnostics[0].code == "TS1005" and typed_paren_unclosed_arrow_value.diagnostics[0].span == model.Span(start: 11, end: 12)
+let typed_paren_default_brace = parse("(a: number = 1 { }\n")
+assert typed_paren_default_brace.diagnostics[0].code == "TS1005" and typed_paren_default_brace.diagnostics[0].span == model.Span(start: 15, end: 16)
+let typed_paren_second_arrow = parse("(a: number, b => { }\n")
+assert typed_paren_second_arrow.diagnostics[0].code == "TS1005" and typed_paren_second_arrow.diagnostics[0].span == model.Span(start: 14, end: 15)
+let typed_function_unclosed_arrow = parse("function f(a: number => 1) {}\n")
+assert typed_function_unclosed_arrow.diagnostics[0].code == "TS1005" and typed_function_unclosed_arrow.diagnostics[0].span == model.Span(start: 21, end: 22)
+let function_arrow_param = parse("function f(a=> 1) {}\n")
+assert function_arrow_param.diagnostics[0].code == "TS1005" and function_arrow_param.diagnostics[0].span == model.Span(start: 12, end: 13)
+let spaced_arrow_initializer = parse("var f = (a= > 1);\n")
+assert spaced_arrow_initializer.diagnostics[0].code == "TS1109" and spaced_arrow_initializer.diagnostics[0].span == model.Span(start: 12, end: 13)
+let typed_paren_second = parse("var v = (x: any) => x;\nvar w = (y: any).z;\n")
+assert typed_paren_second.diagnostics[0].code == "TS1005" and typed_paren_second.diagnostics[0].span == model.Span(start: 39, end: 40)
+for text in [
+  "var v = (x: any) => 1;\n",
+  "var v = (x: any, y: any) => 1;\n",
+  "var v = (x: any): number => 1;\n",
+  "var v = (x?, y?) => 1;\n",
+  "var v = (x) => 1;\n",
+  "var v = (x) + 1;\n",
+  "var v = (x = 1) + 2;\n",
+  "var v = (x = 1).y;\n",
+  "var v = (a ? b : c);\n",
+  "var v = (a, b) + 1;\n",
+  "var v = (a, b) => 1;\n",
+  "function f(a = () => 1) {}\n",
+  "var f = (a: number = b => 1) => a;\n",
+  "var f = (a? : number) => a;\n",
+  "function f(...a: number[]) {}\n",
+  "const f = <T>(x: T) => x;\n",
 ] {
   let quiet = parse(text)
   assert quiet.diagnostics.is_empty(), text

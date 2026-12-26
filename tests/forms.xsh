@@ -1386,6 +1386,16 @@ for row in [
   Refusal(source: "/// <reference resolution-mode=\"import\" />\nclass C {}\n", code: "TS1084", start: 0),
   Refusal(source: "/// <reference preserve=\"true\"/>\nconst a = 1;\n", code: "TS1084", start: 0),
   Refusal(source: "// plain comment\n/// <reference />\nconst a = 1;\n", code: "TS1084", start: 17),
+  Refusal(source: "var v = (x: any).y;\n", code: "TS1005", start: 16),
+  Refusal(source: "var v = (x: any) + 1;\n", code: "TS1005", start: 17),
+  Refusal(source: "var v = (x?: any).y;\n", code: "TS1005", start: 17),
+  Refusal(source: "var v = (x: any): number;\n", code: "TS1005", start: 24),
+  Refusal(source: "var v = (x: any: number);\n", code: "TS1005", start: 15),
+  Refusal(source: "var v = (x: any,);\n", code: "TS1005", start: 17),
+  Refusal(source: "function f(a = (x: any).y) {}\n", code: "TS1005", start: 23),
+  Refusal(source: "var v = (x: any)!\n", code: "TS1005", start: 16),
+  Refusal(source: "(a:number => { }\n", code: "TS1005", start: 10),
+  Refusal(source: "function f(a=> 1) {}\n", code: "TS1005", start: 12),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
