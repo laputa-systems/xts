@@ -546,24 +546,35 @@ var two_defaults: Map[Str] = {
 }
 assert program.compile(two_defaults, .Check).diagnostics.is_empty()
 
-# A library exporting an interface and a modeled union type alias keeps both type-only bindings; a generic type alias is reported as unsupported at its statement until type parameters are modeled.
+# A library exporting an interface and modeled type aliases keeps their type-only bindings: a union alias, a function type alias with a type parameter default, a generic function type and an alias of a type parameter all check.
 var typed_library: Map[Str] = default_imports
-typed_library["m.ts"] = "export interface Item { value: string }\nexport type EventType = string | symbol;\nexport default 42;\n"
+typed_library["m.ts"] = "export interface Item { value: string }\nexport type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport type Generic = <T>(x: T) => T;\nexport type Identity<T> = T;\nexport type Defaulted<T extends string = 'a'> = (x: T) => void;\nexport default 42;\n"
+typed_library["main.ts"] = "import value from './m';\nimport { Item, Handler } from './m';\nconst total: number = value;\n"
 assert program.compile(typed_library, .Check).diagnostics.is_empty()
-typed_library["m.ts"] = "export interface Item { value: string }\nexport type Handler<T = unknown> = (event: T) => void;\nexport default 42;\n"
-let typed_result = program.compile(typed_library, .Check)
-assert typed_result.diagnostics.len() == 1
-assert typed_result.diagnostics[0].category == .Unsupported and typed_result.diagnostics[0].message == "Unsupported exported type alias: generic type parameters"
-assert typed_result.diagnostics[0].file == model.FileId(1)
-assert typed_result.diagnostics[0].span == model.Span(start: 40, end: 94)
+
+# An exported type alias the checker cannot model reports the construct at the alias statement.
+type AliasProblem = {source: Str, code: Str, span: model.Span}
+for row in [
+  AliasProblem(source: "export type Handler<T = unknown> = (event: keyof T) => void;\nexport default 42;\n", code: "Unsupported exported type alias: keyed access", span: model.Span(start: 0, end: 60)),
+  AliasProblem(source: "export type W<T extends Record<string, unknown>> = (x: T[keyof T]) => void;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Record'", span: model.Span(start: 0, end: 75)),
+  AliasProblem(source: "export type K<T> = keyof T;\nexport default 42;\n", code: "Unsupported exported type alias: keyed access", span: model.Span(start: 0, end: 27)),
+  AliasProblem(source: "export type O = { a: number };\nexport default 42;\n", code: "Unsupported exported type alias: object type", span: model.Span(start: 0, end: 30)),
+] {
+  var alias_library: Map[Str] = default_imports
+  alias_library["m.ts"] = row.source
+  let alias_result = program.compile(alias_library, .Check)
+  assert alias_result.diagnostics.len() == 1, row.source
+  assert alias_result.diagnostics[0].category == .Unsupported and alias_result.diagnostics[0].message == row.code, row.source
+  assert alias_result.diagnostics[0].file == model.FileId(1) and alias_result.diagnostics[0].span == row.span, row.source
+}
 typed_library["m.ts"] = "export interface Item { value: string }\nexport default 42;\n"
 typed_library["main.ts"] = "import value from './m';\nimport { Item } from './m';\nconst total: number = value;\n"
 assert program.compile(typed_library, .Check).diagnostics.is_empty()
 
 # Union type aliases of primitives, symbol and literals check like inline unions: each arm is accepted, a value outside the alias reports TS2322 at the declared name, and an alias of an alias shares its type.
 const union_tsconfig = """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}"""
-pure checked_project(text: Str) -> List[model.Diagnostic] {
-  program.compile({"main.ts": text, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+pure checked_project(source: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 }
 assert checked_project("type M = 'foo' | 'bar';\nconst m: M = 'foo';\n").is_empty()
 assert checked_project("type M = 'foo' | 'bar';\nconst m: M = 'bar';\n").is_empty()

@@ -464,25 +464,46 @@ pure output_parameter(kind: model.Kind) -> Str? {
 
 enum ExportBinding { IdentityFunction, PrimitiveValue(Int), TypeOnly }
 
-pure alias_target_problem(target: model.SignatureType, modeled: Map[Bool], depth: Int) -> Str? {
+pure generic_parameter_problem(parameters: List[model.TypeParameter], modeled: Map[Bool], scope: List[Str], depth: Int) -> Str? {
+  for parameter in parameters {
+    if let constraint = parameter.constraint {
+      if let reason = alias_target_problem(constraint, modeled, scope, depth + 1) { return reason }
+    }
+    if let fallback = parameter.fallback {
+      if let reason = alias_target_problem(fallback, modeled, scope, depth + 1) { return reason }
+    }
+  }
+  null
+}
+
+pure alias_target_problem(target: model.SignatureType, modeled: Map[Bool], scope: List[Str], depth: Int) -> Str? {
   return "recursive type alias" when depth > 8
-  if let .ParenthesizedType(inner) = target { return alias_target_problem(inner, modeled, depth + 1) }
-  return null when target is .LiteralTypeNode(_)
+  if let .ParenthesizedType(inner) = target { return alias_target_problem(inner, modeled, scope, depth + 1) }
+  return null when target is .LiteralTypeNode(_) or target is .UniqueSymbol
   if let .NamedType(path, arguments) = target {
     return "qualified type name" when path.len() != 1
     return f"generic type reference '{path[0]}'" unless arguments.is_empty()
     let name = path[0]
     return null when name in ["number", "string", "boolean", "symbol", "undefined", "null", "void", "never", "any", "unknown", "object", "bigint"]
+    return null when name in scope
     if let Ok(_) = modeled.get(name) { return null }
     return f"named type reference '{name}'"
   }
   if let .UnionType(parts) = target {
     for part in parts {
-      if let reason = alias_target_problem(part, modeled, depth + 1) { return reason }
+      if let reason = alias_target_problem(part, modeled, scope, depth + 1) { return reason }
     }
     return null
   }
-  return "function type" when target is .FunctionType(_, _, _)
+  if let .FunctionType(parameters, arguments, result) = target {
+    var inner = scope
+    for parameter in parameters { inner += [parameter.name] }
+    if let reason = generic_parameter_problem(parameters, modeled, inner, depth) { return reason }
+    for argument in arguments {
+      if let reason = alias_target_problem(argument.target, modeled, inner, depth + 1) { return reason }
+    }
+    return alias_target_problem(result, modeled, inner, depth + 1)
+  }
   return "intersection type" when target is .IntersectionType(_)
   return "keyed access" when target is .KeyOf(_)
   return "indexed access" when target is .IndexedAccess(_, _)
@@ -498,8 +519,9 @@ pure alias_target_problem(target: model.SignatureType, modeled: Map[Bool], depth
 }
 
 pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool]) -> Str? {
-  return "generic type parameters" unless alias.type_parameters.is_empty()
-  alias_target_problem(alias.target, modeled, 0)
+  let scope = [parameter.name for parameter in alias.type_parameters]
+  if let reason = generic_parameter_problem(alias.type_parameters, modeled, scope, 0) { return reason }
+  alias_target_problem(alias.target, modeled, scope, 0)
 }
 
 type PrimitiveExport = {site: model.Span, target: Int, error: model.Diagnostic?}
