@@ -8343,7 +8343,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           if async_at != null { s = reject(at, false) }
           continue unless method.bodiless
           if !building and role == .Plain and method.value.result == null and "private" not in seen and !s.source.text.byte_slice(at.start, at.end - at.start).starts_with("#") { s = implicit_result(s, at.start, at.end) }
-          if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "';' expected.") }
+          s = member_body_end(s, role != .Plain)
           continue
         }
         if building and generator { s = postpone_at(s, mark, at.start, at.end, "TS1368", "Class constructor may not be a generator.") }
@@ -8384,7 +8384,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             }
             if pending != "" { s = reject(s, false) }
             if role == .Plain and method.value.result == null { s = implicit_result(s, at.start, at.end) }
-            if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "';' expected.") }
+            s = member_body_end(s, role != .Plain)
             continue
           }
         }
@@ -8414,7 +8414,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           pending_end = at.end
         }
         if overload {
-          if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() { s = fail_token(s, "TS1005", "';' expected.") }
+          s = member_body_end(s, false)
         }
         unterminated = overload
         if overload {
@@ -8842,6 +8842,19 @@ pure declaration_end(state: scanner.Cursor) -> scanner.Cursor {
   fail_token(state, "TS1005", "';' expected.")
 }
 
+pure function_body_end(state: scanner.Cursor) -> scanner.Cursor {
+  return scanner.scan(state) when state.text == ";" and state.diagnostics.is_empty()
+  return state when state.kind == .End or state.newline or state.text == "}" or !state.diagnostics.is_empty()
+  fail_token(state, "TS1144", "'{' or ';' expected.")
+}
+
+pure member_body_end(state: scanner.Cursor, accessor: Bool) -> scanner.Cursor {
+  return state when state.diagnostics.is_empty() and (state.text in [";", "}"] or state.kind == .End or state.newline)
+  return state unless state.diagnostics.is_empty()
+  return fail_token(state, "TS1005", "'{' expected.") when accessor
+  fail_token(state, "TS1144", "'{' or ';' expected.")
+}
+
 pure variable_kind(keyword: Str) -> model.VariableKind {
   if keyword == "const" { .Const } else if keyword == "let" { .Let } else { .Var }
 }
@@ -9048,7 +9061,7 @@ pure ambient_function(state: scanner.Cursor, depth: Int, named = true) -> Block 
     if signature.implicit {
       s = if anonymous { reject(s, false) } else { postpone(s, site.start, site.end, "TS7010", f"'{site.text}', which lacks return-type annotation, implicitly has an 'any' return type.") }
     }
-    s = declaration_end(s)
+    s = function_body_end(s)
   }
   if !anonymous and site.text != "" and signature.signature.parameters.is_empty() and site.text not in s.zero_functions {
     s.zero_functions += [site.text]
@@ -9602,14 +9615,19 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
         s = if s.kind == .Word and s.text in reserved_words { reject(s, false) } else { binding_name(s) }
       }
       let named = if name == "" { model.Span(start:, end: s.previous_end) } else { model.Span(start: s.previous_end - name.byte_len(), end: s.previous_end) }
-      let bodiless = model.declaration_file(s.source.name)
-      let function = function_value(s, .DeclarationForm, name, 1, asynchronous:, generator:, bodiless:)
+      let declaration_file = model.declaration_file(s.source.name)
+      let function = function_value(s, .DeclarationForm, name, 1, asynchronous:, generator:, bodiless: true)
       s = function.cursor
-      if bodiless and !function.bodiless {
+      if declaration_file and !function.bodiless {
         s = postpone(s, function.body_start, function.body_start + 1, "TS1183", "An implementation cannot be declared in ambient contexts.")
       }
+      if !declaration_file and function.bodiless {
+        return ModuleParsed(cursor: s, statements: []) when !s.diagnostics.is_empty()
+        return ModuleParsed(cursor: reject(s, false), statements: []) when s.text in [";", "}"] or s.kind == .End or s.newline
+        return ModuleParsed(cursor: fail_token(s, "TS1144", "'{' or ';' expected."), statements: [])
+      }
       s = defaulting(s, .FunctionDefault, start, named)
-      if bodiless and s.diagnostics.is_empty() { s = declaration_end(s) }
+      if declaration_file and s.diagnostics.is_empty() { s = function_body_end(s) }
       let item = model.Statement(kind: .DefaultFunction(function.value), span: model.Span(start:, end: s.previous_end), name:, annotation: "", value: "", specifier: "")
       return ModuleParsed(cursor: s, statements: [item])
     }
@@ -10946,6 +10964,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
               guard let target = result else { s = reject(s, false); break }
               kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: target, default_export:))
             }
+            if s.diagnostics.is_empty() and s.text not in [";", "}"] and s.kind != .End and !s.newline { s = fail_token(s, "TS1144", "'{' or ';' expected.") }
           } else {
             terminator = "}"
             let first = expect(s, "{")
