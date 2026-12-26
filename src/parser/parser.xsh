@@ -5519,8 +5519,12 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       if attempt.status == type_arguments_found { type_arguments = attempt }
     }
     if let arguments = type_arguments {
-      s = fail_span(arguments.cursor, arguments.open, arguments.close, "TS2754", "'super' may not use type arguments.")
-      if arguments.cursor.text == "(" and s.super_kind == super_derived_constructor { s.super_calls += 1 }
+      if arguments.cursor.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
+        s = fail_token(arguments.cursor, "TS1034", "'super' must be followed by an argument list or member access.")
+      } else {
+        s = fail_span(arguments.cursor, arguments.open, arguments.close, "TS2754", "'super' may not use type arguments.")
+        if arguments.cursor.text == "(" and s.super_kind == super_derived_constructor { s.super_calls += 1 }
+      }
     } else if after.text not in ["(", ".", "["] {
       s = fail_token(after, "TS1034", "'super' must be followed by an argument list or member access.")
     } else {

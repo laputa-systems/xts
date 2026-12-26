@@ -1729,6 +1729,13 @@ let super_type_arguments = parse("class C { m() { super<T>(0); } }\nexport {};\n
 assert super_type_arguments.statements.is_empty() and super_type_arguments.diagnostics.len() == 1
 assert super_type_arguments.diagnostics[0].code == "TS2754" and super_type_arguments.diagnostics[0].message == "'super' may not use type arguments."
 assert super_type_arguments.diagnostics[0].span == model.Span(start: 21, end: 24)
+let super_tagged_template = parse("class C { m() { super<T> `x`; } }\nexport {};\n")
+assert super_tagged_template.statements.is_empty() and super_tagged_template.diagnostics.len() == 1
+assert super_tagged_template.diagnostics[0].code == "TS1034" and super_tagged_template.diagnostics[0].message == "'super' must be followed by an argument list or member access."
+assert super_tagged_template.diagnostics[0].span == model.Span(start: 25, end: 28)
+let super_value_template = parse("class C { m() { super `x`; } }\nexport {};\n")
+assert super_value_template.statements.is_empty() and super_value_template.diagnostics.len() == 1
+assert super_value_template.diagnostics[0].code == "TS1034" and super_value_template.diagnostics[0].span == model.Span(start: 22, end: 25)
 let super_compared = parse("class C { m() { super < 1; } }\nexport {};\n")
 assert super_compared.diagnostics[0].code == "TS1034" and super_compared.diagnostics[0].span == model.Span(start: 22, end: 23)
 let decorated_modifier = parse("declare const dec: any;\nclass C { public @dec get accessor() { return 1; } }\nexport {};\n")
