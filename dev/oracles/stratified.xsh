@@ -30,7 +30,7 @@ pure bun_summary(text: Str, status: Int) -> Bool {
   rx"^(note: Stopped before type checking [0-9]+ files\. Fix the errors above to see the rest\.\n)?Found [0-9]+ errors? in [0-9]+ files?, checked [0-9]+ files \[[0-9.]+ms\]\n$".matches(text)
 }
 
-proc compare(argv: List[Str], expected: Str, status: Int, summary = false) -> Outcome {
+proc compare(argv: NonEmpty[Str], expected: Str, status: Int, summary = false) -> Outcome {
   let result = try run.capture --text --timeout=10s @argv
   match result {
     Err(ProcessError.Timeout {..}) => .Timeout

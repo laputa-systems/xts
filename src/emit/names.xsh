@@ -70,6 +70,7 @@ export pure expression_names(value: model.ValueExpression) -> List[Str] {
   if let .TemplateValue(_, spans) = value { return collect { for span in spans { yield @expression_names(span.value) } } }
   if let .FunctionExpression(function) = value { return function_names(function) }
   return ["import.meta"] when value == .ImportMeta
+  if let .InvalidImportMeta(name) = value { return ["import." + name] }
   return [] when value is .PrivateName(_)
   if let .YieldValue(operand, _) = value { return if operand == null { [] } else { expression_names(operand) } }
   if let .ClassExpression(name, declaration) = value { return [used for used in class_names(declaration) if used != name] }
@@ -112,19 +113,20 @@ export pure expression_names(value: model.ValueExpression) -> List[Str] {
 ## Free names in the keys and defaults of a binding pattern.
 export pure pattern_references(pattern: model.Pattern) -> List[Str] {
   collect {
-    if let .ObjectPattern(properties, rest, _) = pattern {
+    if let .ObjectPattern(properties, rest, _, _) = pattern {
       for property in properties {
         if let key = property.computed { yield @expression_names(key) }
         yield @pattern_references(property.target)
         if let fallback = property.fallback { yield @expression_names(fallback) }
       }
       if let tail = rest { yield @pattern_references(tail) }
-    } else if let .ArrayPattern(elements, rest, _) = pattern {
+    } else if let .ArrayPattern(elements, rest, assigned, _) = pattern {
       for element in elements {
         if let target = element.target { yield @pattern_references(target) }
         if let fallback = element.fallback { yield @expression_names(fallback) }
       }
       if let tail = rest { yield @pattern_references(tail) }
+      if let fallback = assigned { yield @expression_names(fallback) }
     }
   }
 }
@@ -182,7 +184,10 @@ export pure class_names(declaration: model.ClassImplementation) -> List[Str] {
 ## Free names of a statement list.
 export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
   let declared = collect {
-    for statement in body {
+    for item in body {
+      var statement = item
+      if let .Exported(inner) = item { statement = inner }
+      if let .Prefixed(_, inner) = statement { statement = inner }
       if let .Declaration(_, declarators) = statement {
         for declarator in declarators { yield @model.pattern_names(declarator.target) }
       } else if let .LocalFunction(function) = statement {
@@ -195,23 +200,14 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
         yield name
       } else if let .NamespaceDeclaration(name, _, _) = statement {
         yield name
-      } else if let .Exported(inner) = statement {
-        if let .Declaration(_, declarators) = inner {
-          for declarator in declarators { yield @model.pattern_names(declarator.target) }
-        } else if let .LocalFunction(function) = inner {
-          yield function.name
-        } else if let .LocalClass(name, _) = inner {
-          yield name
-        }
       }
     }
   }
   let referenced = collect {
-    for statement in body {
-      if let .Exported(inner) = statement {
-        yield @block_names([inner])
-        continue
-      }
+    for item in body {
+      var statement = item
+      if let .Exported(inner) = item { statement = inner }
+      if let .Prefixed(_, inner) = statement { statement = inner }
       if let .Reassign(target, right) = statement {
         yield target
         yield @expression_names(right)
@@ -311,6 +307,7 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
             bound = model.pattern_names(binding)
             yield @pattern_references(binding)
           }
+          if let fallback = clause.fallback { yield @expression_names(fallback) }
           yield @[name for name in block_names(clause.body.statements) if name not in bound]
         }
         if let final = cleanup { yield @block_names(final.statements) }

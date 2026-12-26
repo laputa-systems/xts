@@ -134,6 +134,12 @@ for row in [
   Truthiness(source: "class C { static doIt: () => void; } C.doIt() ? 1 : 2;", code: "TS1345", column: 38),
   Truthiness(source: "declare var v: void; if ((v)) {}", code: "TS1345", column: 26),
   Truthiness(source: "declare var v: void; function g() { if (v) {} }", code: "TS1345", column: 41),
+  Truthiness(source: "class B {}; class D extends B { constructor() { if (super()) {} } }", code: "TS1345", column: 53),
+  Truthiness(source: "class B {}; class D extends B { constructor() { while (super()) {} } }", code: "TS1345", column: 56),
+  Truthiness(source: "class B {}; class D extends B { constructor() { for (; super();) {} } }", code: "TS1345", column: 56),
+  Truthiness(source: "class B {}; class D extends B { constructor() { const x = super() ? 1 : 2; } }", code: "TS1345", column: 59),
+  Truthiness(source: "class B {}; class D extends B { constructor() { const x = !super(); } }", code: "TS1345", column: 60),
+  Truthiness(source: "class B {}; class D extends B { constructor() { const x = super() && 1; } }", code: "TS1345", column: 59),
 ] {
   let failure = first_failure(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -147,6 +153,8 @@ for source in [
   "declare var n: number; if (n) {}",
   "const v = undefined; if (v) {}",
   "declare var v: void; const r = 1; if (r) {}",
+  "class B {}; class D extends B { constructor() { if (super().x) {} } }",
+  "class B {}; class D extends B { constructor() { super(); } }",
 ] {
   assert parse(source).diagnostics.is_empty(), source
   assert emitted(source) != "emit error", source

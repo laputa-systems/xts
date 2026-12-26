@@ -351,6 +351,8 @@ if let .AmbientInterface(shape) = literals.statements[3].kind {
     model.LiteralProperty("none", false, .NullLiteral),
   ]
 } else { exit 1 }
+let declaration_statements = parser.parse(model.Source(id: model.FileId(4), name: "x.d.ts", text: "for (;;) {}\nwhile (e) {}\nreturn;\nbreak;\n{}"))
+assert declaration_statements.diagnostics.is_empty() and declaration_statements.checks.is_empty() and declaration_statements.statements.len() == 5
 for bad in ["export const missing: ;", "export let a = 1;", "declare const b = null;", "export const c: 01;"] {
   let rejected = parser.parse(model.Source(id: model.FileId(4), name: "x.d.ts", text: bad))
   assert (!rejected.diagnostics.is_empty() and rejected.statements.is_empty()) or !rejected.withheld.is_empty(), bad
@@ -406,11 +408,13 @@ if let .AmbientInterface(values) = computed_fields.statements[0].kind {
     model.ComputedProperty(["N", "k"], true, .NamedType(["B"], [])),
   ]
 } else { exit 1 }
-for invalid in ["extends {}", "extends A,,B {}", "{ [k: string: number }", "{ [k.]: number }", "{ [k + a]: number }"] {
+for invalid in ["extends {}", "extends A,,B {}", "{ [k: string: number }", "{ [k.]: number }"] {
   let bad_env = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad " + invalid))
   if invalid == "extends {}" { assert bad_env.withheld[0].code == "TS1097"; continue }
-  assert bad_env.statements.is_empty() and (bad_env.diagnostics[0].category == .Unsupported or bad_env.diagnostics[0].code == "TS1005"), invalid
+  assert bad_env.statements.is_empty() and (bad_env.diagnostics[0].category == .Unsupported or bad_env.diagnostics[0].code == "TS1005" or bad_env.diagnostics[0].code == "TS1003"), invalid
 }
+let computed_initializer = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad { [k + a]: number }"))
+assert computed_initializer.diagnostics.is_empty() and computed_initializer.withheld[0].code == "TS1169"
 for invalid in ["{ x?: }", "{ [k: string]: number | }", "{ [k]: }"] {
   let bad_env = parser.parse(model.Source(id: model.FileId(8), name: "env.d.ts", text: "interface Valid { k: number } interface Bad " + invalid))
   assert bad_env.statements.is_empty() and bad_env.diagnostics[0].code == "TS1110"
@@ -686,9 +690,11 @@ for invalid in ["A |", "{ [K in ]: T }", "{ [K in A]: }", "A[K", "A extends B ? 
   let failed = declaration_file(f"type Ok = A; type Invalid = {invalid}")
   assert failed.statements.is_empty() and (failed.diagnostics[0].category == .Unsupported or failed.diagnostics[0].code in ["TS1110", "TS1005"]), invalid
 }
-for invalid in ["type\nX = A", "type X<K extends> = K", "type X<K => = K"] {
+for invalid in ["type X<K extends> = K", "type X<K => = K"] {
   assert reported(invalid)
 }
+let declaration_type_line_break = declaration_file("type\nX = A")
+assert declaration_type_line_break.diagnostics.is_empty() and declaration_type_line_break.statements.len() == 2
 let variance_file = declaration_file("""
 export interface B<out T> { f: (x: T) => void }
 export interface D<T> extends B<T> { d: number }
@@ -763,10 +769,12 @@ let computed = declaration_file("type Iterable = { [Symbol.iterator](): this }")
 assert computed.diagnostics.is_empty() and computed.statements.len() == 1
 var nested_method = "string"
 for _ in range(55) { nested_method = "{ get(): " + nested_method + " }" }
-for bad in ["{ x: infer }", "{ f(x: ): void }", "{ mod: typeof import(other) }", "{ [Symbol.](): A }", "Box<{ x: A y: B }>", nested_method] {
+for bad in ["{ x: infer }", "{ f(x: ): void }", "{ [Symbol.](): A }", "Box<{ x: A y: B }>", nested_method] {
   let rejected = declaration_file(f"declare const ok: string; declare const bad: {bad};")
   assert rejected.statements.is_empty() and !rejected.diagnostics.is_empty(), bad
 }
+let import_other = declaration_file("declare const ok: string; declare const bad: { mod: typeof import(other) };")
+assert import_other.diagnostics.is_empty() and import_other.withheld[0].code == "TS1141"
 let callable = declaration_file("""
 interface Factory {
   <A extends any[], R>(spy: Impl<A, R>): State<A, R>
@@ -954,13 +962,21 @@ export default function tweak(type: any) {
 }
 """)
 assert printer.emit(contextual_type, false)?.code == "export default function tweak(type) { type = type || fallback(); return type; }"
+let newline_type = parse("export default function f() { type\nAlias = T }")
+assert printer.emit(newline_type, false)?.code == "export default function f() { type; Alias = T; }"
 let continuation = parse("export default function f(x: any) { x = get\n(x); return x }")
 assert printer.emit(continuation, false)?.code == "export default function f(x) { x = get(x); return x; }"
 assert printer.emit(parse("export function f(x: any): any; export default function f(x: any) { return x }"), false) is Err(.Unsupported)
+let default_overloads = parse("export default function f(x: number): number; export default function f(x: any) { return x }")
+assert default_overloads.diagnostics.is_empty() and default_overloads.checks.is_empty()
+assert printer.emit(default_overloads, false)?.code == "export default function f(x) { return x; }"
+let orphan_default = parse("export default function f(x: number): number;\nexport {};\n")
+assert orphan_default.statements.is_empty() and orphan_default.diagnostics.len() == 1
+assert orphan_default.diagnostics[0].code == "TS2391" and orphan_default.diagnostics[0].span.start == 24
 for invalid in [
   "function f<T>(x: T): T;",
   "function f<T extends>(x: T) {}", "function f() {} export default function g() {}",
-  "function f() { type\nAlias = T }", "function f() { type X = }", "function f() { type T = X return x }",
+  "function f() { type X = }", "function f() { type T = X return x }",
   "function f() { type X = A | ; }", "function f() { x = }", "function f() { x = y = }",
   "function f() { eval = x }", "function f() { arguments = x }", "function f() { x = = y }",
   "function f() { x = y return x }",
@@ -1178,7 +1194,7 @@ assert prefix_of_update.diagnostics[0].code == "TS1005" and prefix_of_update.dia
 assert prefix_of_update.diagnostics[0].span == model.Span(start: 6, end: 8)
 let guarded_this_assignment = parse("(this as any) = 1;\nexport {};\n")
 assert guarded_this_assignment.statements.is_empty() and guarded_this_assignment.diagnostics.len() == 1
-assert guarded_this_assignment.diagnostics[0].category == .Unsupported
+assert guarded_this_assignment.diagnostics[0].code == "TS2364" and guarded_this_assignment.diagnostics[0].span.start == 0
 let generator_missing_name = parse("var v = { *() { } }\nexport {};\n")
 assert generator_missing_name.statements.is_empty() and generator_missing_name.diagnostics.len() == 1
 assert generator_missing_name.diagnostics[0].code == "TS1003" and generator_missing_name.diagnostics[0].message == "Identifier expected."
@@ -1206,7 +1222,8 @@ assert guarded_arrow_params.statements.is_empty() and guarded_arrow_params.diagn
 assert guarded_arrow_params.diagnostics[0].category == .Unsupported
 let guarded_method_semicolon = parse("var v = { foo(); }\nexport {};\n")
 assert guarded_method_semicolon.statements.is_empty() and guarded_method_semicolon.diagnostics.len() == 1
-assert guarded_method_semicolon.diagnostics[0].category == .Unsupported
+assert guarded_method_semicolon.diagnostics[0].code == "TS1005" and guarded_method_semicolon.diagnostics[0].message == "'{' expected."
+assert guarded_method_semicolon.diagnostics[0].span == model.Span(start: 15, end: 16)
 let guarded_decorated_abstract = parse("export default abstract @dec class C15 {}\nexport {};\n")
 assert guarded_decorated_abstract.statements.is_empty() and guarded_decorated_abstract.diagnostics.len() == 1
 assert guarded_decorated_abstract.diagnostics[0].category == .Unsupported
@@ -1223,6 +1240,17 @@ let type_alias_line_break = parse("declare type\nT1 = null;\nexport {};\n")
 assert type_alias_line_break.statements.is_empty() and type_alias_line_break.diagnostics.len() == 1
 assert type_alias_line_break.diagnostics[0].code == "TS1142" and type_alias_line_break.diagnostics[0].message == "Line break not permitted here."
 assert type_alias_line_break.diagnostics[0].span == model.Span(start: 13, end: 15)
+let type_line_break_expression = parse("type\nFoo = string;\nexport {};\n")
+assert type_line_break_expression.diagnostics.is_empty() and type_line_break_expression.statements.len() == 3
+if let Ok(output) = printer.emit(type_line_break_expression, false) { assert output.code == "type;\nFoo = string;\nexport {};" } else { assert false }
+let interface_line_break = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "var interface: number;\ninterface\nI\n{ }\n"), checking: true)
+assert interface_line_break.diagnostics.is_empty() and interface_line_break.statements.len() == 4
+assert interface_line_break.checks.len() == 1 and interface_line_break.checks[0].code == "TS1212" and interface_line_break.checks[0].span == model.Span(start: 4, end: 13)
+if let Ok(output) = printer.emit(interface_line_break, false) { assert output.code == "\"use strict\";\nvar interface;\ninterface;\nI;\n{ }" } else { assert false }
+let throw_line_break = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "throw\na;\n"), checking: true)
+assert throw_line_break.diagnostics.is_empty() and throw_line_break.checks.len() == 1
+assert throw_line_break.checks[0].code == "TS1142" and throw_line_break.checks[0].span == model.Span(start: 5, end: 5)
+if let Ok(output) = printer.emit(throw_line_break, false) { assert output.code == "\"use strict\";\nthrow ;\na;" } else { assert false }
 let enum_member_continuation = parse("enum E { A = 1 B = 2 }\nexport {};\n")
 assert enum_member_continuation.statements.is_empty() and enum_member_continuation.diagnostics.len() == 1
 assert enum_member_continuation.diagnostics[0].code == "TS1357" and enum_member_continuation.diagnostics[0].message == "An enum member name must be followed by a ',', '=', or '}'."
@@ -1263,7 +1291,20 @@ assert anonymous_interface.diagnostics[0].code == "TS1438" and anonymous_interfa
 assert anonymous_interface.diagnostics[0].span == model.Span(start: 10, end: 11)
 let numeric_module_name = parse("module 1 { }\n")
 assert numeric_module_name.statements.is_empty() and numeric_module_name.diagnostics.len() == 1
-assert numeric_module_name.diagnostics[0].category == .Unsupported
+assert numeric_module_name.diagnostics[0].code == "TS2819" and numeric_module_name.diagnostics[0].message == "Namespace name cannot be '1'."
+assert numeric_module_name.diagnostics[0].span == model.Span(start: 7, end: 8)
+let numeric_namespace_name = parse("namespace 100 {}\nexport {};\n")
+assert numeric_namespace_name.statements.is_empty() and numeric_namespace_name.diagnostics.len() == 1
+assert numeric_namespace_name.diagnostics[0].code == "TS2819" and numeric_namespace_name.diagnostics[0].span == model.Span(start: 10, end: 13)
+let quoted_module = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "module 'M' {}\n"), checking: true)
+assert quoted_module.diagnostics.is_empty() and quoted_module.statements.len() == 1
+assert quoted_module.checks.len() == 1 and quoted_module.checks[0].code == "TS1035" and quoted_module.checks[0].span == model.Span(start: 7, end: 10)
+if let Ok(output) = printer.emit(quoted_module, false) { assert output.code == "\"use strict\";" } else { assert false }
+let ambient_quoted_module = declaration_file("module \"Foo\" {}\n")
+assert ambient_quoted_module.diagnostics.is_empty() and ambient_quoted_module.withheld.is_empty()
+let module_expression = parse("let module = 10;\nmodule in {};\n")
+assert module_expression.diagnostics.is_empty() and module_expression.statements.len() == 2
+if let Ok(output) = printer.emit(module_expression, false) { assert output.code == "\"use strict\";\nlet module = 10;\nmodule in {};" } else { assert false }
 let stray_brace = parse("}\n")
 assert stray_brace.statements.is_empty() and stray_brace.diagnostics.len() == 1
 assert stray_brace.diagnostics[0].code == "TS1128" and stray_brace.diagnostics[0].message == "Declaration or statement expected."
@@ -1364,7 +1405,7 @@ assert guarded_reserved_this.statements.is_empty() and guarded_reserved_this.dia
 assert guarded_reserved_this.diagnostics[0].category == .Unsupported
 let guarded_for_in = parse("for (var in X) {}\nexport {};\n")
 assert guarded_for_in.statements.is_empty() and guarded_for_in.diagnostics.len() == 1
-assert guarded_for_in.diagnostics[0].category == .Unsupported
+assert guarded_for_in.diagnostics[0].code == "TS1123"
 let guarded_private_enum = parse("enum E { #x }\nexport {};\n")
 assert guarded_private_enum.statements.is_empty() and guarded_private_enum.diagnostics.len() == 1
 assert guarded_private_enum.diagnostics[0].category == .Unsupported
@@ -1389,6 +1430,130 @@ assert guarded_arrow_default.statements.is_empty() and guarded_arrow_default.dia
 assert guarded_arrow_default.diagnostics[0].category == .Unsupported
 let accepted_arrow_default = parse("async function f(a = (x) => x) {}\nexport {};\n")
 assert accepted_arrow_default.diagnostics.is_empty() and !accepted_arrow_default.statements.is_empty()
+let unclosed_template = parse(r"var v = `foo ${ a ")
+assert unclosed_template.statements.is_empty() and unclosed_template.diagnostics.len() == 1
+assert unclosed_template.diagnostics[0].code == "TS1005" and unclosed_template.diagnostics[0].message == "'}' expected."
+assert unclosed_template.diagnostics[0].span == model.Span(start: 18, end: 18)
+let accepted_template = parse(r"""var v = `foo ${a}`;
+export {};
+""")
+assert accepted_template.diagnostics.is_empty() and !accepted_template.statements.is_empty()
+let decorator_spread = parse("({...@d} = {});\n")
+assert decorator_spread.statements.is_empty() and decorator_spread.diagnostics.len() == 1
+assert decorator_spread.diagnostics[0].code == "TS1109" and decorator_spread.diagnostics[0].message == "Expression expected."
+assert decorator_spread.diagnostics[0].span == model.Span(start: 7, end: 8)
+let guarded_decorator_space = parse("var x = @d 1;\nexport {};\n")
+assert guarded_decorator_space.statements.is_empty() and guarded_decorator_space.diagnostics.len() == 1
+assert guarded_decorator_space.diagnostics[0].category == .Unsupported
+let accepted_decorator_class = parse("const cc = @f class { };\nexport {};\n")
+assert accepted_decorator_class.diagnostics.is_empty() and !accepted_decorator_class.statements.is_empty()
+let decorator_angle = parse("{ @g<number> class C {} }\nexport {};\n")
+assert decorator_angle.statements.is_empty() and decorator_angle.diagnostics.len() == 1
+assert decorator_angle.diagnostics[0].code == "TS1146" and decorator_angle.diagnostics[0].message == "Declaration expected."
+assert decorator_angle.diagnostics[0].span == model.Span(start: 4, end: 5)
+let decorator_top_angle = parse("@g<number> class C {}\nexport {};\n")
+assert decorator_top_angle.statements.is_empty() and decorator_top_angle.diagnostics.len() == 1
+assert decorator_top_angle.diagnostics[0].code == "TS1146" and decorator_top_angle.diagnostics[0].span == model.Span(start: 2, end: 3)
+let guarded_decorator_number = parse("@d 1;\nexport {};\n")
+assert guarded_decorator_number.statements.is_empty() and guarded_decorator_number.diagnostics.len() == 1
+assert guarded_decorator_number.diagnostics[0].category == .Unsupported
+let type_param_punctuation = parse("var f: { <- };\nexport {};\n")
+assert type_param_punctuation.statements.is_empty() and type_param_punctuation.diagnostics.len() == 1
+assert type_param_punctuation.diagnostics[0].code == "TS1139" and type_param_punctuation.diagnostics[0].message == "Type parameter declaration expected."
+assert type_param_punctuation.diagnostics[0].span == model.Span(start: 10, end: 11)
+let type_param_number = parse("function f<1>() {}\nexport {};\n")
+assert type_param_number.statements.is_empty() and type_param_number.diagnostics.len() == 1
+assert type_param_number.diagnostics[0].code == "TS1139" and type_param_number.diagnostics[0].span == model.Span(start: 11, end: 12)
+let type_param_trailing = parse("type T1<T,> = 1;\nexport {};\n")
+assert type_param_trailing.diagnostics.is_empty() and !type_param_trailing.statements.is_empty()
+let type_param_eof = parse("type T<")
+assert type_param_eof.statements.is_empty() and type_param_eof.diagnostics.len() == 1
+assert type_param_eof.diagnostics[0].category == .Unsupported
+let abstract_decorator = parse("abstract @dec class C13 {}\n")
+assert abstract_decorator.statements.is_empty() and abstract_decorator.diagnostics.len() == 1
+assert abstract_decorator.diagnostics[0].code == "TS1434" and abstract_decorator.diagnostics[0].message == "Unexpected keyword or identifier."
+assert abstract_decorator.diagnostics[0].span == model.Span(start: 0, end: 8)
+let abstract_literal = parse("function g() { abstract 1; }\nexport {};\n")
+assert abstract_literal.statements.is_empty() and abstract_literal.diagnostics.len() == 1
+assert abstract_literal.diagnostics[0].code == "TS1434" and abstract_literal.diagnostics[0].span == model.Span(start: 15, end: 23)
+let abstract_assignment = parse("abstract = 1;\nexport {};\n")
+assert abstract_assignment.statements.is_empty() and abstract_assignment.diagnostics.len() == 1
+assert abstract_assignment.diagnostics[0].category == .Unsupported
+let abstract_call = parse("abstract (1);\nexport {};\n")
+assert abstract_call.diagnostics.is_empty() and !abstract_call.statements.is_empty()
+let import_reserved_name = parse("import if from './a';\nexport {};\n")
+assert import_reserved_name.statements.is_empty() and import_reserved_name.diagnostics.len() == 1
+assert import_reserved_name.diagnostics[0].code == "TS1109" and import_reserved_name.diagnostics[0].message == "Expression expected."
+assert import_reserved_name.diagnostics[0].span == model.Span(start: 7, end: 9)
+let import_split_line = parse("import\nimport { foo } from './0';\n")
+assert import_split_line.statements.is_empty() and import_split_line.diagnostics.len() == 1
+assert import_split_line.diagnostics[0].code == "TS1109" and import_split_line.diagnostics[0].span == model.Span(start: 7, end: 13)
+let import_this_name = parse("import this from './a';\n")
+assert import_this_name.statements.is_empty() and import_this_name.diagnostics.len() == 1
+assert import_this_name.diagnostics[0].category == .Unsupported
+let import_class_name = parse("import class from './a';\n")
+assert import_class_name.statements.is_empty() and import_class_name.diagnostics.len() == 1
+assert import_class_name.diagnostics[0].category == .Unsupported
+let truncated_export = parse("export { x, from \"./t1\"\n")
+assert truncated_export.statements.is_empty() and truncated_export.diagnostics.len() == 1
+assert truncated_export.diagnostics[0].code == "TS1005" and truncated_export.diagnostics[0].message == "'}' expected."
+assert truncated_export.diagnostics[0].span == model.Span(start: 12, end: 16)
+let truncated_export_head = parse("export { from \"./t1\"\n")
+assert truncated_export_head.statements.is_empty() and truncated_export_head.diagnostics.len() == 1
+assert truncated_export_head.diagnostics[0].code == "TS1005" and truncated_export_head.diagnostics[0].span == model.Span(start: 9, end: 13)
+let missing_comma_export = parse("export { x as a from \"./t1\"\n")
+assert missing_comma_export.statements.is_empty() and missing_comma_export.diagnostics.len() == 1
+assert missing_comma_export.diagnostics[0].code == "TS1005" and missing_comma_export.diagnostics[0].message == "',' expected."
+assert missing_comma_export.diagnostics[0].span == model.Span(start: 16, end: 20)
+let export_from_name = parse("export { from } from \"./m\";\n")
+assert export_from_name.diagnostics.is_empty() and !export_from_name.statements.is_empty()
+let type_as_as_import = parse("import { type as as \"invalid 4\" } from \"./m\";\n")
+assert type_as_as_import.statements.is_empty() and type_as_as_import.diagnostics.len() == 1
+assert type_as_as_import.diagnostics[0].code == "TS1003" and type_as_as_import.diagnostics[0].message == "Identifier expected."
+assert type_as_as_import.diagnostics[0].span == model.Span(start: 20, end: 31)
+let type_as_as_name = parse("import { type as as } from \"./m\";\n")
+assert type_as_as_name.diagnostics.is_empty() and !type_as_as_name.statements.is_empty()
+let statement_modifier = parse("class C { m() { static f = 3; } }\nexport {};\n")
+assert statement_modifier.statements.is_empty() and statement_modifier.diagnostics.len() == 1
+assert statement_modifier.diagnostics[0].code == "TS1128" and statement_modifier.diagnostics[0].message == "Declaration or statement expected."
+assert statement_modifier.diagnostics[0].span == model.Span(start: 16, end: 22)
+let statement_modifier_decl = parse("class C { m() { static class C {} } }\nexport {};\n")
+assert statement_modifier_decl.statements.is_empty() and statement_modifier_decl.diagnostics.len() == 1
+assert statement_modifier_decl.diagnostics[0].category == .Unsupported
+let statement_modifier_newline = parse("class C { m() { static\nf = 3; } }\nexport {};\n")
+assert statement_modifier_newline.diagnostics[0].code == "TS1213"
+let private_type_index = parse("let x: C[#bar];\nexport {};\n")
+assert private_type_index.statements.is_empty() and private_type_index.diagnostics.len() == 1
+assert private_type_index.diagnostics[0].code == "TS1005" and private_type_index.diagnostics[0].message == "']' expected."
+assert private_type_index.diagnostics[0].span == model.Span(start: 9, end: 10)
+let lone_hash_type_index = parse("type X = C[#];\nexport {};\n")
+assert lone_hash_type_index.statements.is_empty() and lone_hash_type_index.diagnostics.len() == 1
+assert lone_hash_type_index.diagnostics[0].code == "TS1127" and lone_hash_type_index.diagnostics[0].span == model.Span(start: 11, end: 12)
+let quoted_hash_type_index = parse("type X = C[\"#a\"];\nexport {};\n")
+assert quoted_hash_type_index.diagnostics.is_empty() and !quoted_hash_type_index.statements.is_empty()
+let compound_after_block = parse("{ a: 0 } *= value;\nexport {};\n")
+assert compound_after_block.statements.is_empty() and compound_after_block.diagnostics.len() == 1
+assert compound_after_block.diagnostics[0].code == "TS1128" and compound_after_block.diagnostics[0].message == "Declaration or statement expected."
+assert compound_after_block.diagnostics[0].span == model.Span(start: 9, end: 10)
+let compound_in_branch = parse("if (1) *= 1;\nexport {};\n")
+assert compound_in_branch.statements.is_empty() and compound_in_branch.diagnostics.len() == 1
+assert compound_in_branch.diagnostics[0].category == .Unsupported
+let plus_after_block = parse("{ a: 0 } + value;\nexport {};\n")
+assert plus_after_block.diagnostics.is_empty() and !plus_after_block.statements.is_empty()
+let line_continuation = parse("var y = \"line 1\\\r\nline 2\";\nexport {};\n")
+assert line_continuation.diagnostics.is_empty() and line_continuation.statements.len() == 2
+assert printer.emit(line_continuation, false)?.code == "var y = \"line 1\\\r\nline 2\";\nexport {};"
+let raw_break = parse("var y = \"a\nb\";\nexport {};\n")
+assert raw_break.diagnostics[0].code == "TS1002" and raw_break.diagnostics[0].span == model.Span(start: 10, end: 10)
+let class_keyword_member = parse("class C { var x = 1; }\nexport {};\n")
+assert class_keyword_member.statements.is_empty() and class_keyword_member.diagnostics.len() == 1
+assert class_keyword_member.diagnostics[0].code == "TS1068" and class_keyword_member.diagnostics[0].message == "Unexpected token. A constructor, method, accessor, or property was expected."
+assert class_keyword_member.diagnostics[0].span == model.Span(start: 10, end: 13)
+let class_identifier_member = parse("class C { foo bar; }\nexport {};\n")
+assert class_identifier_member.statements.is_empty() and class_identifier_member.diagnostics.len() == 1
+assert class_identifier_member.diagnostics[0].code == "TS1434" and class_identifier_member.diagnostics[0].span == model.Span(start: 10, end: 13)
+let class_modifier_member = parse("class C { static f = 1; any: number; }\nexport {};\n")
+assert class_modifier_member.diagnostics.is_empty() and class_modifier_member.statements.len() == 2
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

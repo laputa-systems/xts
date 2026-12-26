@@ -57,6 +57,11 @@ assert scanner.scan(scan("a/*\u{2029}*/b")).newline
 assert ! scanner.scan(scan("a/* */b")).newline
 assert scan("/*").diagnostics[0].code == "TS1010"
 assert scan("'bad\r").diagnostics[0].code == "TS1002"
+let unterminated_quote = scan("\"abc\n")
+assert unterminated_quote.diagnostics[0].code == "TS1002" and unterminated_quote.diagnostics[0].span == model.Span(start: 4, end: 4)
+let trailing_escape = scan("\"a\\")
+assert [d.code for d in trailing_escape.diagnostics] == ["TS1126", "TS1002"]
+assert trailing_escape.diagnostics[0].span == model.Span(start: 3, end: 3)
 assert scan("\"a\\\r\nb\"").diagnostics == []
 assert scan("😀").end == 4
 assert scan("\u{feff}变量").start == 3
@@ -302,6 +307,6 @@ let transcript_lines = collect {
 }
 assert transcript_lines.len() == 2776
 let digest = bytes.from_text(transcript_lines.join("\n") + "\n").sha256().hex()
-assert digest == "66ee2fc3403333d17e0d1a8c679c838bf21b8c592001b081ca16f9af11070999"
+assert digest == "fdd81a7e6a5867d95f40e07056ca5eb0674cf4e71eb0f98a22c63572783166a5"
 
 print "scanner tests passed"

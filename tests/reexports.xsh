@@ -5,6 +5,7 @@ use src.project.exports
 use src.project.program
 
 const shapes = "export default class M<T> { x?: T }\nexport type Opt = { a: number }\nexport interface I { b: string }\nexport const v = 1;\nexport class C {}\n"
+const alias_message = "An import alias cannot reference a declaration that was imported using 'import type'."
 let nested: Map[Str] = {"main.ts": "import {a} from \"./sub/A.ts\";\nexport {a};", "sub/A.ts": "export * from \"../M.ts\";", "M.ts": "export type a = number;"}
 let suffixed: Map[Str] = {"main.ts": "import {I} from \"./M.js\";\nexport {I};", "M.ts": shapes}
 let bare: Map[Str] = {"main.ts": "import {I} from \"./M\";\nexport {I};", "M.ts": shapes}
@@ -226,6 +227,16 @@ for row in [
   assert printed == row.code, row.files["main.ts"]
 }
 
+## An export specifier naming a require import alias stays printed even though the alias declaration is erased.
+for row in [
+  Whole({"main.ts": "import x = require(\"something\");\nexport { x };\n"}, "export { x };"),
+  Whole({"main.ts": "import B = require(\"./b\");\nexport { B };\n"}, "export { B };"),
+  Whole({"main.ts": "import n2 = require('file2');\nexport { n2 };\nexport { n2 as n3 };\n"}, "export { n2 };\nexport { n2 as n3 };"),
+] {
+  let printed = whole_emit(row.files)
+  assert printed == row.code, row.files["main.ts"]
+}
+
 ## An import alias merged with a local uninstantiated namespace keeps a value meaning when its target is a const enum, so an export specifier and an importing module keep the name.
 for row in [
   Whole({"main.ts": "import { Enum } from \"./merge.ts\";\nEnum.One;\n", "merge.ts": "import { Enum } from \"./enum.ts\";\nnamespace Enum { export type Foo = number; }\nexport { Enum };\n", "enum.ts": "export const enum Enum { One = 1 }"}, "import { Enum } from \"./merge.ts\";\n1;"),
@@ -368,6 +379,30 @@ for row in [
 ] {
   let project = whole_project(row.files, manifests: row.manifests)
   assert exports.named_diagnostics(project) == row.reported, row.files["main.ts"]
+}
+
+## An import alias that resolves to a declaration imported using import type reports TS1380 at its root name.
+type ImportEqualsCase = {files: Map[Str], reported: List[exports.ImportEqualsDiagnostic]}
+for row in [
+  ImportEqualsCase({"a.ts": "export class A {}\n", "b.ts": "import type * as a from \"./a\";\nimport A = a.A;\nimport aa = a;\nexport { a, A };\n"}, [
+    exports.ImportEqualsDiagnostic(unit: "b.ts", code: "TS1380", start: 42, message: alias_message),
+    exports.ImportEqualsDiagnostic(unit: "b.ts", code: "TS1380", start: 59, message: alias_message),
+  ]),
+  ImportEqualsCase({"a.ts": "export class A {}\n", "b.ts": "import type * as a from \"./a\";\nimport A = a.A;\nconst x = 0;\nexport { a, A, x };\n", "c.ts": "import * as b from \"./b\";\nimport A = b.a.A;\nimport AA = b.A;\nimport x = b.x;\n"}, [
+    exports.ImportEqualsDiagnostic(unit: "b.ts", code: "TS1380", start: 42, message: alias_message),
+    exports.ImportEqualsDiagnostic(unit: "c.ts", code: "TS1380", start: 37, message: alias_message),
+    exports.ImportEqualsDiagnostic(unit: "c.ts", code: "TS1380", start: 56, message: alias_message),
+  ]),
+  ImportEqualsCase({"main.ts": "import type { X } from \"./a\";\nimport Y = X;\n", "a.ts": "export interface X {}\n"}, [
+    exports.ImportEqualsDiagnostic(unit: "main.ts", code: "TS1380", start: 41, message: alias_message),
+  ]),
+  ImportEqualsCase({"main.ts": "import * as ns from \"./a\";\nimport A = ns.A;\n", "a.ts": "export class A {}\n"}, []),
+  ImportEqualsCase({"main.ts": "namespace N { export type T = 1; }\nimport t = N.T;\nexport {};\n"}, []),
+  ImportEqualsCase({"main.ts": "import * as b from \"./b\";\nimport x = b.x;\n", "b.ts": "export const x = 1;\n"}, []),
+  ImportEqualsCase({"main.ts": "import type * as a from \"./missing\";\nimport A = a.A;\n"}, []),
+] {
+  let project = whole_project(row.files)
+  assert exports.import_equals_diagnostics(project) == row.reported, row.files["main.ts"] ?? row.files["b.ts"]
 }
 
 print "re-export tests passed"

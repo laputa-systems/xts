@@ -91,7 +91,7 @@ export enum SignatureType {
 }
 
 ## Function declarations retain source order for type parameters and arguments.
-export type Signature = {exported: Bool, type_parameters: List[TypeParameter], parameters: List[Parameter], result: SignatureType}
+export type Signature = {exported: Bool, type_parameters: List[TypeParameter], parameters: List[Parameter], result: SignatureType, default_export: Bool = false}
 
 ## Ambient fields may omit their type. Methods retain their call signature.
 export enum ClassMemberKind { Field(SignatureType?), Method(Signature) }
@@ -183,7 +183,7 @@ export enum BinaryOperator {
 }
 
 ## A missing initializer denotes a shorthand property reading the same name. An empty name marks a spread element whose operand is the initializer. A shorthand in an assignment pattern may have a fallback. A name is the key's written spelling, quotes included, or empty when a computed key holds the expression.
-export type ObjectElement = {name: Str, initializer: ValueExpression?, computed: ValueExpression? = null, fallback: ValueExpression? = null}
+export type ObjectElement = {name: Str, initializer: ValueExpression?, computed: ValueExpression? = null, fallback: ValueExpression? = null, at: Int = 0}
 
 ## A shorthand property binds the key itself; a rename binds the pattern after the colon, which may repeat the key. The key is its written spelling, quotes included, or empty when a computed key holds the expression.
 export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpression?, computed: ValueExpression? = null, renamed: Bool = false}
@@ -192,7 +192,7 @@ export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpress
 export type PatternElement = {target: Pattern?, fallback: ValueExpression?}
 
 ## Binding patterns keep names, renames, defaults and rest targets in source order.
-export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?, Bool), ArrayPattern(List[PatternElement], Pattern?, Bool) }
+export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?, Bool, Str), ArrayPattern(List[PatternElement], Pattern?, ValueExpression?, Bool) }
 
 ## Parameters bind a pattern. The receiver parameter binds the name this and is erased.
 export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?, decorators: List[ValueExpression] = []}
@@ -220,7 +220,7 @@ export type Declarator = {target: Pattern, annotation: SignatureType?, initializ
 export type TemplateValueSpan = {value: ValueExpression, literal: TemplateText}
 
 ## The binding is absent for a catch clause without a parameter.
-export type CatchClause = {binding: Pattern?, body: Suite}
+export type CatchClause = {binding: Pattern?, body: Suite, fallback: ValueExpression? = null}
 
 ## Nested expressions retain evaluation order through type erasure. Omitted is an array hole. A yield without an operand has none, and a delegating yield is written with a star.
 export enum ValueExpression {
@@ -235,7 +235,7 @@ export enum ValueExpression {
   Unary(UnaryOperator, ValueExpression), PrefixUpdate(UpdateOperator, ValueExpression), Sequence(ValueExpression, ValueExpression),
   OptionalAccess(ValueExpression, Str), OptionalIndex(ValueExpression, ValueExpression), OptionalCall(ValueExpression, List[ValueExpression]),
   SpreadValue(ValueExpression), AwaitValue(ValueExpression), RegularExpression(Str), ClassExpression(Str, ClassImplementation),
-  TaggedTemplate(ValueExpression, TemplateText, List[TemplateValueSpan]), Omitted, ImportMeta, ImportCall(Str, List[ValueExpression]),
+  TaggedTemplate(ValueExpression, TemplateText, List[TemplateValueSpan]), Omitted, ImportMeta, InvalidImportMeta(Str), ImportCall(Str, List[ValueExpression]),
   YieldValue(ValueExpression?, Bool), PrivateName(Str),
   JsxElement(Str, List[JsxAttribute], List[JsxChild]), JsxSelfClosing(Str, List[JsxAttribute]), JsxFragment(List[JsxChild]),
 }
@@ -270,8 +270,8 @@ export type Suite = {statements: List[FunctionStatement], bare: Bool, multiline:
 ## Source spelling of a bracketed list. It is multiline when a line break follows the opening bracket, and trailing when a comma precedes the closing one.
 export type Layout = {multiline: Bool, trailing: Bool}
 
-## A constant that is known to be one but whose value is not computed is beyond the evaluator. With no number, no text and no such mark, the expression is not a constant.
-export type Folded = {number: Int?, text: Str?, beyond: Bool = false}
+## A constant that is known to be one but whose value is not computed is beyond the evaluator. A number holds an integer a double holds exactly, a float holds any other double, and a text holds a string. With none of number, float, text and no such mark, the expression is not a constant.
+export type Folded = {number: Int?, text: Str?, beyond: Bool = false, float: Float? = null}
 
 ## An enum member keeps its constant value. An initializer that is not a constant by itself is kept instead, and a member after one has neither. Textual marks an initializer written as a string, whose member has no reverse mapping. A numeric member name stores its normalized number text as a numeric scalar in computed.
 export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?, textual: Bool = false, computed: ValueExpression? = null}
@@ -279,7 +279,12 @@ export type EnumMember = {key: Str, value: Folded, initializer: ValueExpression?
 ## What an erased declaration declared: variables, a namespace, a function, or a named class or enum.
 export enum Erasure { Variables, Space, Named, Function }
 
-## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start. An overload signature is erased, and so is an enum marked constant. A namespace keeps its members and the names bound anywhere inside it. An entity import binds a name to a qualified name. An erased declaration keeps the values it names. An exported wrapper keeps a stray export modifier that the checker reports as TS1184 and the printer still writes.
+## An import written inside a block keeps its written parts, source and attributes for printing.
+export type BlockImport = {parts: List[Str], specifier: Str, attributes: Str = "", single_quoted: Bool = false, side_effect: Bool = false, phase: Str = ""}
+
+## An export clause written inside a block keeps its written names and optional source.
+export type BlockExport = {names: List[Str], specifier: Str = "", attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, star: Bool = false, star_name: Str = ""}
+## Block statements in a source function preserve execution order. A switch keeps its case block flat, where Case and DefaultCase mark each clause start. An overload signature is erased, and so is an enum marked constant. A namespace keeps its members and the names bound anywhere inside it. An entity import binds a name to a qualified name. An erased declaration keeps the values it names. An exported wrapper keeps a stray export modifier that the checker reports as TS1184 and the printer still writes. A prefixed wrapper keeps a stray async or static modifier that the checker reports as TS1042 or TS1044. A misplaced import or export clause keeps the written module syntax that the checker reports and the printer still writes.
 export enum FunctionStatement {
   Conditional(ValueExpression, Suite), ReturnValue(ValueExpression),
   ThrowValue(ValueExpression), Evaluate(ValueExpression),
@@ -294,9 +299,10 @@ export enum FunctionStatement {
   Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]), EmptyStatement,
   Debugger, OverloadSignature(Str), EnumDeclaration(Str, List[EnumMember], Bool),
   NamespaceDeclaration(Str, List[NamespaceMember], List[Str]), EntityImport(Str, List[Str]), Erased(List[Str], Erasure),
-  Exported(FunctionStatement),
+  Exported(FunctionStatement), Prefixed(Str, FunctionStatement),
   ExportAssignment(ValueExpression), ExportClause(Bool),
   ExportDefaultValue(ValueExpression), ExportDefaultFunction(FunctionValue), AnonymousDefaultClass(ClassImplementation),
+  MisplacedImport(BlockImport), MisplacedExport(BlockExport), MisplacedImportEquals(Str, Str),
 }
 
 ## One statement of a namespace body and whether the namespace exports it. The inner part of a dotted name is its only member.
@@ -304,6 +310,7 @@ export type NamespaceMember = {exported: Bool, statement: FunctionStatement, dot
 
 ## Whether a declaration makes its namespace exist when the program runs, as opposed to one that only holds types.
 export pure instantiated(statement: FunctionStatement) -> Bool {
+  if let .Prefixed(_, inner) = statement { return instantiated(inner) }
   if let .NamespaceDeclaration(_, members, _) = statement { return [member for member in members if instantiated(member.statement) or (member.exported and member.statement is .EntityImport(_, _))] != [] }
   !(statement is .LocalInterface(_, _) or statement is .LocalType(_, _) or statement is .EntityImport(_, _) or statement is .EnumDeclaration(_, _, true) or statement is .Erased([], _) or statement is .ExportClause(false))
 }
@@ -336,7 +343,7 @@ export enum HeritageKind { Extends, Comma }
 ## A later base of an invalid class heritage, which the checker rejects but the printer keeps.
 export type HeritagePart = {kind: HeritageKind, value: ValueExpression}
 
-## A source class declaration. The name is empty only for an anonymous default export.
+## A source class declaration. The name is empty only for an anonymous default export. Modifiers lists printable words kept from invalid syntax, such as async. Decorators were written before export and export_decorators after it, where they print between export and default; default_after_decorators marks export @dec default.
 export type ClassImplementation = {
   exported: Bool,
   default_export: Bool,
@@ -344,8 +351,10 @@ export type ClassImplementation = {
   base: ValueExpression?,
   elements: List[ClassElement],
   decorators: List[ValueExpression] = [],
-  exported_first: Bool = false,
+  export_decorators: List[ValueExpression] = [],
+  default_after_decorators: Bool = false,
   heritage: List[HeritagePart] = [],
+  modifiers: List[Str] = [],
 }
 
 ## A named function with a block body may be the module's default export.
@@ -381,11 +390,14 @@ export enum Category { Syntax, Semantic, Unsupported, Internal }
 ## A diagnostic belongs to one source and a half-open byte range.
 export type Diagnostic = {category: Category, code: Str, message: Str, file: FileId, span: Span}
 
-## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one, the quote that delimits its specifier, and whether its named list ends with a comma. A phase is source or defer. Statements of one declaration share a span. A default import keeps the span of its binding name in name_span, and a named import or re-export keeps the span of its imported or exported member name there. An ambient variable and a global augmentation are erased and not modeled. An import written with an `export` modifier reports TS1191 and stays printed with the modifier.
-export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, phase: Str = "", name_span: Span? = null, exported: Bool = false}
+## Generic carries the payload and recursive field names. Constant carries the binding span, targets and access path. An import or re-export keeps its attribute clause as written, from `with` on, when it has one, the quote that delimits its specifier, and whether its named list ends with a comma. A phase is source or defer. Statements of one declaration share a span. A default import keeps the span of its binding name in name_span, and a named import or re-export keeps the span of its imported or exported member name there. An ambient variable and a global augmentation are erased and not modeled. An import written with an `export` modifier reports TS1191 and stays printed with the modifier. Extra exports counts repeated `export` modifiers that the checker reports as TS1030 and the printer still writes.
+export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, value: Str, specifier: Str, attributes: Str = "", single_quoted: Bool = false, trailing: Bool = false, phase: Str = "", name_span: Span? = null, exported: Bool = false, extra_exports: Int = 0}
 
-## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit.
-export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = []}
+## A bare non-typeof import type node, with the offset of its `import` keyword and the unquoted specifier.
+export type ImportTypeSite = {specifier: Str, start: Int}
+
+## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit. Import types lists bare import type nodes without a qualifier, in source order.
+export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = []}
 
 ## Program-local symbol slot.
 export nominal type SymbolId = {generation: Int, index: Int}
@@ -419,6 +431,7 @@ export pure bind_node(graph: Graph, binding: Binding) -> Graph {
 export pure lexical_names(statement: FunctionStatement) -> List[Str] {
   collect {
     if let .Exported(inner) = statement { yield @lexical_names(inner) }
+    if let .Prefixed(_, inner) = statement { yield @lexical_names(inner) }
     if let .LocalClass(name, _) = statement { yield name }
     if let .EnumDeclaration(name, _, _) = statement { yield name }
     if let .EntityImport(name, _) = statement { yield name }
@@ -447,6 +460,7 @@ export pure ambient_value(kind: Kind) -> Bool {
 ## The name a statement declares as a local function, or none.
 export pure declared_functions(statement: FunctionStatement) -> List[Str] {
   if let .Exported(inner) = statement { return declared_functions(inner) }
+  if let .Prefixed(_, inner) = statement { return declared_functions(inner) }
   if let .LocalFunction(function) = statement { return [function.name] }
   []
 }
@@ -456,6 +470,8 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
   collect {
     for statement in statements {
       if let .Exported(inner) = statement {
+        yield @hoisted_vars([inner])
+      } else if let .Prefixed(_, inner) = statement {
         yield @hoisted_vars([inner])
       } else if let .Declaration(binding, declarators) = statement {
         if binding == .Var {
@@ -535,10 +551,10 @@ export pure has_module_syntax(text: Str, statements: List[Statement]) -> Bool {
 export pure pattern_names(pattern: Pattern) -> List[Str] {
   if let .NamePattern(name) = pattern { return [name] }
   collect {
-    if let .ObjectPattern(properties, rest, _) = pattern {
+    if let .ObjectPattern(properties, rest, _, _) = pattern {
       for property in properties { yield @pattern_names(property.target) }
       if let tail = rest { yield @pattern_names(tail) }
-    } else if let .ArrayPattern(elements, rest, _) = pattern {
+    } else if let .ArrayPattern(elements, rest, _, _) = pattern {
       for element in elements {
         if let target = element.target { yield @pattern_names(target) }
       }

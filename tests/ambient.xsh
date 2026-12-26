@@ -82,6 +82,8 @@ for row in [
   Printed(source: "import data from \"./a.json\" with {};\nexport const x = data;\n", code: "import data from \"./a.json\" with {};\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\" with { type: 'json' };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: 'json' };\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\" with { type: \"json\", type: \"json\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\", type: \"json\" };\nexport const x = data;"),
+  Printed(source: "import data from \"./a.json\" with { type: /* c */ \"json\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\" };\nexport const x = data;"),
+  Printed(source: "import data from \"./a.json\" with { type: /* a */ \"json\", other: /* b */ \"x\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\", other: \"x\" };\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\" with { default: \"json\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { default: \"json\" };\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\"\nwith { type: \"json\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\" };\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\" with\n{ type: \"json\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\" };\nexport const x = data;"),
@@ -160,8 +162,6 @@ for source in [
   "import data from \"./a.json\" with { type: `json` };\nexport const x = data;\n",
   "declare export const x: number;\n",
   "export default declare const x: number;\n",
-  "declare using x: number;\nexport {};\n",
-  "declare\nglobal { var a: number; }\nexport {};\n",
   "export declare var x: number;\nvar x = 1;\nexport {};\n",
   "declare var x: number;\nexport var x = 1;\n",
   "import { x } from \"./a.js\";\ndeclare let x: number;\nexport {};\n",
@@ -169,6 +169,10 @@ for source in [
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source
 }
+
+## A declare that is followed by a line break is an identifier, so the global block after it reports the augmentation position.
+let split_declare = first_error("declare\nglobal { var a: number; }\nexport {};\n")
+assert split_declare.code == "TS2669" and split_declare.span.start == 8, split_declare.message
 
 ## The attribute clause is kept on the statement, spelled as it will be printed.
 let attributed = parse("import data from \"./a.json\" with { 'type': \"json\", };\nexport const x = data;\n")

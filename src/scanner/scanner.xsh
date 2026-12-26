@@ -48,6 +48,7 @@ export type Cursor = {
   yield_context: Int,
   static_block: Bool,
   class_depth: Int,
+  ambient_depth: Int = 0,
   block_depth: Int = 0,
   void_names: List[Str] = [],
   void_callables: List[Str] = [],
@@ -73,9 +74,12 @@ export type Cursor = {
   zero_functions: List[Str] = [],
   index_named_spans: List[model.Span] = [],
   index_named_names: List[Str] = [],
+  import_types: List[model.ImportTypeSite] = [],
   known: Map[model.Folded] = {},
   super_key_call: Bool = false,
   super_key_property: Bool = false,
+  namespace_body: Bool = false,
+  default_classes: List[Str] = [],
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.
@@ -231,7 +235,10 @@ pure scan_string(state: Cursor, quote: Str) -> Cursor {
       s.text = text.byte_slice(s.start, s.end - s.start)
       return s
     }
-    if ch == "\\" {
+    if ch == "\\" and s.end == text.byte_len() {
+      s = problem_at(s, s.end, "TS1126", "Unexpected end of text.")
+    }
+    if ch == "\\" and s.end < text.byte_len() {
       let escape = scalar(text, s.end)
       s.end += escape.byte_len()
       if escape == "\r" and text.byte_at(s.end) == 10 { s.end += 1 }
@@ -244,7 +251,7 @@ pure scan_string(state: Cursor, quote: Str) -> Cursor {
     }
   }
   s.text = text.byte_slice(s.start, s.end - s.start)
-  problem(s, "TS1002", "Unterminated string literal.")
+  problem_at(s, s.end, "TS1002", "Unterminated string literal.")
 }
 
 pure scan_template(state: Cursor) -> Cursor {
