@@ -517,4 +517,64 @@ library_disk.write(p"main.ts", library_files["main.ts"])
 let syntax_from_disk = program.directory(library_disk_path, .Check, [syntax_library])?
 assert syntax_from_disk == bad_library
 library_disk.close()
+# Default imports are graph edges in checked operations: the default export binds a primitive value, a wrong assignment reports TS2322 at the declared name, and a module without a default export reports TS1192 at the imported name.
+var default_imports: Map[Str] = {
+  "main.ts": "import value from './m';\nconst total: number = value;\n",
+  "m.ts": "export default 42;\n",
+  "tsconfig.json": """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}""",
+  "ambient.d.ts": "",
+}
+let default_checked = program.compile(default_imports, .Check)
+assert default_checked.diagnostics.is_empty()
+var default_wrong = default_imports
+default_wrong["main.ts"] = "import value from './m';\nconst total: string = value;\n"
+let default_mismatch = program.compile(default_wrong, .Check)
+assert default_mismatch.diagnostics.len() == 1 and default_mismatch.diagnostics[0].code == "TS2322"
+assert default_mismatch.diagnostics[0].file == model.FileId(0)
+assert default_mismatch.diagnostics[0].span == model.Span(start: 31, end: 36)
+var default_absent = default_imports
+default_absent["m.ts"] = "export const other = 1;\n"
+let no_default = program.compile(default_absent, .Check)
+assert [item.code for item in no_default.diagnostics] == ["TS1192"]
+assert no_default.diagnostics[0].span == model.Span(start: 7, end: 12)
+var two_defaults: Map[Str] = {
+  "main.ts": "import value from './one';\nimport other from './two';\nconst a: number = value;\nconst b: number = other;\n",
+  "one.ts": "export default 1;\n",
+  "two.ts": "export default 2;\n",
+  "tsconfig.json": default_imports["tsconfig.json"]?,
+  "ambient.d.ts": "",
+}
+assert program.compile(two_defaults, .Check).diagnostics.is_empty()
+
+# A library exporting an interface and a type alias: the interface export keeps its type-only binding while the type alias is reported as unsupported at its statement.
+var typed_library: Map[Str] = default_imports
+typed_library["m.ts"] = "export interface Item { value: string }\nexport type EventType = string | symbol;\nexport default 42;\n"
+let typed_result = program.compile(typed_library, .Check)
+assert typed_result.diagnostics.len() == 1
+assert typed_result.diagnostics[0].category == .Unsupported and typed_result.diagnostics[0].message == "Unsupported exported type alias"
+assert typed_result.diagnostics[0].file == model.FileId(1)
+assert typed_result.diagnostics[0].span == model.Span(start: 40, end: 80)
+typed_library["m.ts"] = "export interface Item { value: string }\nexport default 42;\n"
+typed_library["main.ts"] = "import value from './m';\nimport { Item } from './m';\nconst total: number = value;\n"
+assert program.compile(typed_library, .Check).diagnostics.is_empty()
+
+# The qualification check project shape places main.ts at the root and the package module under src/: a parent-relative specifier from main.ts names the project root, so `..` is the root directory import and `../src/index` names the module.
+let check_shape = fs.tempdir_in(p".work/tmp")?
+check_shape.mkdir(p"src")
+check_shape.write(p"main.ts", "import value from '..';\nconst total: number = value;\n")
+check_shape.write(p"src/index.ts", "export default 42;\n")
+check_shape.write(p"tsconfig.json", default_imports["tsconfig.json"]?)
+check_shape.write(p"ambient.d.ts", "")
+let check_shape_path = check_shape.host_path()?
+assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
+check_shape.write(p"main.ts", "import value from '../src/index';\nconst total: number = value;\n")
+assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
+check_shape.write(p"src/index.ts", "export interface Item { value: string }\nexport type EventType = string | symbol;\nexport default 42;\n")
+let blocked_shape = program.directory(check_shape_path, .Check)?
+assert blocked_shape.diagnostics.len() == 1
+assert blocked_shape.diagnostics[0].category == .Unsupported and blocked_shape.diagnostics[0].message == "Unsupported exported type alias"
+assert blocked_shape.diagnostics[0].file == model.FileId(1)
+assert blocked_shape.diagnostics[0].span == model.Span(start: 40, end: 80)
+check_shape.close()
+
 print "project passed"
