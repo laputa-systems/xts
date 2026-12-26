@@ -1818,6 +1818,9 @@ assert modifier_missing_name.diagnostics[0].code == "TS1146" and modifier_missin
 assert modifier_missing_name.diagnostics[0].span == model.Span(start: 16, end: 16)
 let unmodified_junk_member = parse("class C { try { } }\nexport {};\n")
 assert unmodified_junk_member.diagnostics[0].code == "TS1068" and unmodified_junk_member.diagnostics[0].span == model.Span(start: 10, end: 13)
+let exported_block_member = parse("class Esc {\nexport {};\n")
+assert exported_block_member.statements.is_empty() and exported_block_member.diagnostics.len() == 1
+assert exported_block_member.diagnostics[0].code == "TS1068" and exported_block_member.diagnostics[0].span == model.Span(start: 12, end: 18)
 let function_missing_body = parse("function f() => 4;\nexport {};\n")
 assert function_missing_body.statements.is_empty() and function_missing_body.diagnostics.len() == 1
 assert function_missing_body.diagnostics[0].code == "TS1144" and function_missing_body.diagnostics[0].message == "'{' or ';' expected."
