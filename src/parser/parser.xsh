@@ -1510,7 +1510,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
     return ParsedType(scanner.scan(escaped_keyword(state)), .NamedType([state.text], []))
   }
   var path = [state.text]
-  var s = if state.text == "await" { module_export_name(state) } else { name_token(state) }
+  var s = if state.text == "await" { module_export_name(state) } else if state.kind == .Word and state.text in reserved_words { scanner.scan(state) } else { name_token(state) }
   while s.text == "." and s.diagnostics.is_empty() {
     s = expect(s, ".")
     if s.kind != .Word { s = fail_token(s, "TS1003", "Identifier expected.") }
@@ -7714,6 +7714,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline and s.diagnostics.is_empty() {
           if initial != null {
             s = fail_token(s, "TS1005", "';' expected.")
+          } else if typed and s.text == "(" {
+            s = fail_token(s, "TS1441", "Cannot start a function call in a type annotation.")
           } else if typed {
             s = fail_token(s, "TS1442", "Expected '=' for property initializer.")
           } else if at.kind == .Word and at.start == member_start and at.text in class_member_keywords {

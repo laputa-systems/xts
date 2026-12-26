@@ -2601,4 +2601,14 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A keyword written where a type name belongs is recovered as a type name and its annotation is erased.
+for row in [
+  Form(source: "class Foo {\n    public banana (x: break) { }\n}\nexport {};\n", code: "class Foo { banana(x) { } }\nexport {};"),
+  Form(source: "const x: return = f(1);\nexport {};\n", code: "const x = f(1);\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"
