@@ -2679,7 +2679,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         s = expect(s, "this")
       } else {
         modifier_led = kind != .RestParameter and s.kind == .Word and s.text in misplaced_modifiers
-        if s.kind == .Punctuation and s.text in [",", ":", ";", "=", "}", "("] and (!arrow or s.text in [",", ":", "="]) {
+        if s.kind == .Punctuation and s.text in [",", ":", ";", "=", "}", "("] and (!arrow or s.text in [",", ":", "=", "("]) {
           s = fail_token(s, "TS1138", "Parameter declaration expected.")
         } else if !modifier_led and s.kind == .Word and s.text in reserved_words and s.text not in ["this", "export"] {
           if arrow {
@@ -8810,7 +8810,7 @@ pure import_equals_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text == "import"
   let name = scanner.scan(state)
   let after = scanner.scan(name)
-  return false unless name.kind == .Word
+  return false unless name.kind == .Word and identifier(name.text)
   after.text == "=" or (name.text == "type" and after.kind == .Word and scanner.scan(after).text == "=")
 }
 

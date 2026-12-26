@@ -16910,6 +16910,7 @@ pass	syntax	compiler/prettyContextNotDebugAssertion.ts#index.ts
 pass	syntax	compiler/privateNameInTypeQuery.ts#privateNameInTypeQuery.ts
 pass	syntax	compiler/propertyWrappedInTry.ts#propertyWrappedInTry.ts
 pass	syntax	compiler/reachabilityChecksNoCrash1.ts#reachabilityChecksNoCrash1.ts
+pass	syntax	compiler/reservedWords2.ts#reservedWords2.ts
 pass	syntax	compiler/reservedWords3.ts#reservedWords3.ts
 pass	syntax	compiler/restArgMissingName.ts#restArgMissingName.ts
 pass	syntax	compiler/restParamModifier.ts#restParamModifier.ts
@@ -17568,4 +17569,3 @@ unsupported	syntax	compiler/TransportStream.ts#TransportStream.ts
 unsupported	syntax	compiler/bigintPropertyName.ts#g.ts
 unsupported	syntax	compiler/expressionWithJSDocTypeArguments.ts#expressionWithJSDocTypeArguments.ts
 unsupported	syntax	compiler/extension.ts#extension.ts
-unsupported	syntax	compiler/reservedWords2.ts#reservedWords2.ts

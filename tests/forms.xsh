@@ -1420,6 +1420,14 @@ for row in [
   Refusal(source: "@<[[import(obju2c77,\n", code: "TS1109", start: 1),
   Refusal(source: "class C { @<T> m() {} }\n", code: "TS1109", start: 11),
   Refusal(source: "@dec<T>.x() class C {}\n", code: "TS1477", start: 4),
+  Refusal(source: "(a: number, (b: number)) => a\n", code: "TS1138", start: 12),
+  Refusal(source: "(a: number, (b)) => a\n", code: "TS1138", start: 12),
+  Refusal(source: "(a: number, b: number, (c: number)) => a\n", code: "TS1138", start: 23),
+  Refusal(source: "export const f = (a: number, (b: number)) => a;\n", code: "TS1138", start: 29),
+  Refusal(source: "async (a: number, (b: number)) => a\n", code: "TS1138", start: 18),
+  Refusal(source: "import while = require(\"dfdf\");\n", code: "TS1109", start: 7),
+  Refusal(source: "import if = require(\"x\");\n", code: "TS1109", start: 7),
+  Refusal(source: "import type = require(\"x\");\n", code: "TS1202", start: 0),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
