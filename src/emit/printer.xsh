@@ -298,6 +298,7 @@ pure function_references(statements: List[model.Statement], linked: Bool, jsx: J
     } else if stmt.kind is .Import(_) {
       continue
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
+      continue when statement is .AmbientGlobal(_)
       found = true
       plain = plain or !exported
       for ref in names.block_names([statement]) { references = references.add(ref) }
@@ -665,6 +666,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
   if let .DeleteValue(inner) = value { return Ok("delete " + child_code(inner, 15)?) }
   if let .Update(inner, operator) = value { return Ok(child_code(inner, 18)? + (if operator == .Increment { "++" } else { "--" })) }
   return Ok("new.target") when value == .NewTarget
+  if let .InvalidNewMeta(name) = value { return Ok("new." + name) }
   if let .Assignment(target, operator, right) = value {
     return Ok(child_code(target, 18)? + f" {assignment_token(operator)} " + expression_code(right)?)
   }
@@ -749,31 +751,32 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
 
 pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
   if let .NamePattern(name) = pattern { return Ok(name) }
-  if let .ObjectPattern(properties, rest, trailing, rest_name) = pattern {
+  if let .ObjectPattern(properties, trailing) = pattern {
     let parts = collect {
       for property in properties {
+        if property.rest {
+          var text = "..." + (if property.key == "" { "" } else { property.key + ": " }) + pattern_code(property.target)?
+          if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
+          yield text
+          continue
+        }
         var text = property.key
         if let key = property.computed { text = "[" + computed_code(key)? + "]" }
         if property.renamed or property.target != .NamePattern(text) { text += ": " + pattern_code(property.target)? }
         if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
         yield text
       }
-      if let tail = rest { yield "..." + (if rest_name == "" { "" } else { rest_name + ": " }) + pattern_code(tail)? }
     }
     return Ok("{}") when parts.is_empty()
     return Ok("{ " + parts.join(", ") + (if trailing { "," } else { "" }) + " }")
   }
-  if let .ArrayPattern(elements, rest, assigned, trailing) = pattern {
+  if let .ArrayPattern(elements, trailing) = pattern {
     let parts = collect {
       for element in elements {
         var text = ""
-        if let target = element.target { text = pattern_code(target)? }
+        if element.rest { text = "..." }
+        if let target = element.target { text += pattern_code(target)? }
         if let fallback = element.fallback { text += " = " + expression_code(fallback)? }
-        yield text
-      }
-      if let tail = rest {
-        var text = "..." + pattern_code(tail)?
-        if let fallback = assigned { text += " = " + expression_code(fallback)? }
         yield text
       }
     }
@@ -861,8 +864,10 @@ pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str
   let posted = decorator_code(declaration.export_decorators)?
   let head = if declaration.default_after_decorators {
     leading + "export " + posted + "default "
-  } else if declaration.default_export {
+  } else if declaration.default_export and declaration.exported {
     leading + "export default " + posted
+  } else if declaration.default_export {
+    leading + "default " + posted
   } else if declaration.exported {
     leading + "export " + posted
   } else {
@@ -873,9 +878,13 @@ pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str
   if name != "" {
     code += " " + name
   }
-  if let base = declaration.base { code += " extends " + expression_code(base)? }
+  if let base = declaration.base {
+    let text = expression_code(base)?
+    code += " extends " + (if optional_chain(base) { "(" + text + ")" } else { text })
+  }
   for part in declaration.heritage {
-    code += (if part.kind == .Comma { ", " } else { " extends " }) + expression_code(part.value)?
+    let text = expression_code(part.value)?
+    code += (if part.kind == .Comma { ", " } else { " extends " }) + (if optional_chain(part.value) { "(" + text + ")" } else { text })
   }
   code += " { "
   for element in declaration.elements { code += element_code(element)? }
@@ -932,7 +941,7 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       continue
     }
     let statement = item
-    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_) or statement is .ExportClause(_)
+    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_) or statement is .ExportClause(_) or statement is .AmbientGlobal(_)
     if statement == .Debugger {
       code += "debugger; "
       continue
@@ -1192,12 +1201,6 @@ pure leads_with_strict(statements: List[model.Statement]) -> Result[Bool, Failur
   Ok(false)
 }
 
-pure require_import(source: model.Parsed, stmt: model.Statement) -> Bool {
-  let written = source.source.text.byte_slice(stmt.span.start, stmt.span.end - stmt.span.start)
-  return false when written.starts_with("import type ") or written.starts_with("export import type ")
-  "= require(" in written
-}
-
 pure entity_proven(path: List[Str], bindings: lowering.Bindings, scope: lowering.Members) -> Bool? {
   if let Ok(proven) = bindings.values.get("entity " + path.join(".")) { return proven }
   lowering.entity_value(path, [scope])
@@ -1351,10 +1354,8 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let scope = lowering.module_scope(source.statements)
   let jsx = jsx_factory_config(source.source.text)
   let imports = bindings.values
-  let typed_imports = [stmt.name for stmt in source.statements if stmt.kind is .TypeOnly(.NamedImport) and !require_import(source, stmt)]
   for stmt in source.statements {
     if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
-      return Err(Unsupported) when path[0] in typed_imports
       if let Ok(refused) = bindings.values.get("refused entity " + path.join(".")) {
         return Err(Unsupported) when refused
       }
@@ -1400,6 +1401,11 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   }
   let live = [stmt for stmt in file.statements if !erased_export(stmt, locals, types, imports) and !(stmt.kind is .ModuleStatement(_, .EntityImport(_, _)) and stmt.name in elided)]
   var uses = function_references(live, linked, jsx)?
+  if imports.get("elided export equals") ?? false {
+    for stmt in file.statements {
+      if stmt.kind == .ExportEquals and stmt.name != "" { uses.names = uses.names.remove(stmt.name.split(".")[0]) }
+    }
+  }
   for name in enum_reads(source.statements) { uses.names = uses.names.add(name) when name in imported and name not in bindings.erased }
   if let Ok(written) = function_references(source.statements, linked, jsx) {
     for name in written.names {
@@ -1476,7 +1482,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       code = class_code(name, declaration)?
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
       return Err(Unsupported) when linked
-      continue when statement is .OverloadSignature(_) or statement is .Erased(_, _)
+      continue when statement is .OverloadSignature(_) or statement is .Erased(_, _) or statement is .AmbientGlobal(_)
       let prefix = if exported { "export " } else { "" }
       if let .EntityImport(own, path) = statement {
         continue when own in elided
@@ -1534,7 +1540,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       return Err(Unsupported) when slots.rewrite and spec not in slots.outside and tsx_specifier(spec)
       let quote = if stmt.single_quoted { "'" } else { "\"" }
       let modifier = if stmt.exported { "export " } else { "" }
-      code = modifier + "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
+      code = (if stmt.prefix == "" { "" } else { stmt.prefix + " " }) + modifier + "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
     } else if stmt.kind is .Constant(_) {
       let expression = if spec == "" { value } else { f"{spec}({value})" }
       code = f"const {name} = {expression};"

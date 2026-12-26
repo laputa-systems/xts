@@ -182,7 +182,6 @@ for row in [
   Rejection(source: "new typeof a();\nexport {};\n", code: "TS1109", column: 5),
   Rejection(source: "new a.b.;\nexport {};\n", code: "TS1003", column: 9),
   Rejection(source: "new a(,);\nexport {};\n", code: "TS1135", column: 7),
-  Rejection(source: "new a.b<>();\nexport {};\n", code: "TS1099", column: 8),
   Rejection(source: "new a.b?.c();\nexport {};\n", code: "TS1209", column: 8),
   Rejection(source: "x = new a<T>?.b;\nexport {};\n", code: "TS1209", column: 13),
   Rejection(source: "x = new -a();\nexport {};\n", code: "TS1109", column: 9),
@@ -202,6 +201,11 @@ for row in [
   assert failure.category == .Syntax, row.source
   assert emitted(row.source) == "emit error", row.source
 }
+
+## An empty type argument list on a construction reports TS1099 while the construction still prints.
+let empty_type_arguments = parser.parse(model.Source(id: model.FileId(0), name: "constructions.ts", text: "new a.b<>();\nexport {};\n"), checking: true)
+assert empty_type_arguments.diagnostics.is_empty() and empty_type_arguments.checks.len() == 1 and empty_type_arguments.checks[0].code == "TS1099" and empty_type_arguments.checks[0].span.start == 7, "new a.b<>()"
+if let Ok(output) = printer.emit(empty_type_arguments, false) { assert output.code == "new a.b();\nexport {};", "new a.b<>()" } else { assert false, "new a.b<>()" }
 
 ## An arrow after a line terminator prints as tsc prints it while the checker reports TS1200.
 for row in [

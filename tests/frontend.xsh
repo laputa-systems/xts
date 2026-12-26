@@ -177,12 +177,12 @@ if let .Implementation(host) = patterns.statements[0].kind {
     assert declarators[0].target == .ArrayPattern([
       model.PatternElement(target: .NamePattern("type"), fallback: null),
       model.PatternElement(target: .NamePattern("result"), fallback: null),
-    ], null, null, false)
+    ], false)
   } else { exit 1 }
   if let .Declaration(binding, declarators) = host.body.statements[1] {
     assert binding == .Let
-    let properties = [model.PatternProperty("value", .NamePattern("value"), null)]
-    assert declarators[0].target == .ObjectPattern(properties, .NamePattern("desc"), false, "")
+    let properties = [model.PatternProperty("value", .NamePattern("value"), null), model.PatternProperty("", .NamePattern("desc"), null, rest: true)]
+    assert declarators[0].target == .ObjectPattern(properties, false)
     assert declarators[0].initializer == .Binary(.ReadName("original"), .LogicalOr, .ObjectLiteral([], model.flat))
   } else { exit 1 }
 } else { exit 1 }
