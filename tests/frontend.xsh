@@ -182,7 +182,7 @@ if let .Implementation(host) = patterns.statements[0].kind {
   if let .Declaration(binding, declarators) = host.body.statements[1] {
     assert binding == .Let
     let properties = [model.PatternProperty("value", .NamePattern("value"), null)]
-    assert declarators[0].target == .ObjectPattern(properties, .NamePattern("desc"), false)
+    assert declarators[0].target == .ObjectPattern(properties, .NamePattern("desc"), false, "")
     assert declarators[0].initializer == .Binary(.ReadName("original"), .LogicalOr, .ObjectLiteral([], model.flat))
   } else { exit 1 }
 } else { exit 1 }

@@ -1714,6 +1714,7 @@ pass	emit	compiler/arrowFunctionWithObjectLiteralBody4.ts#arrowFunctionWithObjec
 pass	emit	compiler/arrowFunctionWithObjectLiteralBody5.ts#arrowFunctionWithObjectLiteralBody5.ts
 pass	emit	compiler/arrowFunctionWithObjectLiteralBody6.ts#arrowFunctionWithObjectLiteralBody6.ts
 pass	emit	compiler/asConstReadonlyTupleInferenceThroughNestedGenericCall.ts#asConstReadonlyTupleInferenceThroughNestedGenericCall.ts
+pass	emit	compiler/asiAbstract.ts#asiAbstract.ts
 pass	emit	compiler/asiAmbientFunctionDeclaration.ts#asiAmbientFunctionDeclaration.ts
 pass	emit	compiler/asiArith.ts#asiArith.ts
 pass	emit	compiler/asiBreak.ts#asiBreak.ts
@@ -7006,6 +7007,7 @@ pass	emit	compiler/numericUnderscoredSeparator.ts#numericUnderscoredSeparator.ts
 pass	emit	compiler/objectAssignLikeNonUnionResult.ts#objectAssignLikeNonUnionResult.ts
 pass	emit	compiler/objectBindingPatternContextuallyTypesArgument.ts#objectBindingPatternContextuallyTypesArgument.ts
 pass	emit	compiler/objectBindingPatternDefaultMissingElements.ts#main.ts
+pass	emit	compiler/objectBindingPattern_restElementWithPropertyName.ts#objectBindingPattern_restElementWithPropertyName.ts
 pass	emit	compiler/objectCreate-errors.ts#objectCreate-errors.ts
 pass	emit	compiler/objectCreate.ts#objectCreate.ts
 pass	emit	compiler/objectCreate2.ts#objectCreate2.ts
@@ -7784,6 +7786,7 @@ pass	emit	compiler/restParameterNotLast.ts#restParameterNotLast.ts
 pass	emit	compiler/restParameterTypeInstantiation.ts#restParameterTypeInstantiation.ts
 pass	emit	compiler/restParameterWithBindingPattern1.ts#restParameterWithBindingPattern1.ts
 pass	emit	compiler/restParameterWithBindingPattern2.ts#restParameterWithBindingPattern2.ts
+pass	emit	compiler/restParameterWithBindingPattern3.ts#restParameterWithBindingPattern3.ts
 pass	emit	compiler/restParameters.ts#restParameters.ts
 pass	emit	compiler/restParamsWithNonRestParams.ts#restParamsWithNonRestParams.ts
 pass	emit	compiler/restTypeRetainsMappyness.ts#restTypeRetainsMappyness.ts
@@ -9343,9 +9346,11 @@ pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstra
 pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractMixedWithModifiers.ts#classAbstractMixedWithModifiers.ts
 pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractOverrideWithAbstract.ts#classAbstractOverrideWithAbstract.ts
 pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractProperties.ts#classAbstractProperties.ts
+pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractSingleLineDecl.ts#classAbstractSingleLineDecl.ts
 pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractSuperCalls.ts#classAbstractSuperCalls.ts
 pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractUsingAbstractMethod1.ts#classAbstractUsingAbstractMethod1.ts
 pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractUsingAbstractMethods2.ts#classAbstractUsingAbstractMethods2.ts
+pass	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractWithInterface.ts#classAbstractWithInterface.ts
 pass	emit	conformance/classes/classDeclarations/classAndInterfaceMergeConflictingMembers.ts#classAndInterfaceMergeConflictingMembers.ts
 pass	emit	conformance/classes/classDeclarations/classAndInterfaceWithSameName.ts#classAndInterfaceWithSameName.ts
 pass	emit	conformance/classes/classDeclarations/classAndVariableWithSameName.ts#classAndVariableWithSameName.ts
@@ -10751,6 +10756,7 @@ pass	emit	conformance/es6/destructuring/restElementWithBindingPattern.ts#restEle
 pass	emit	conformance/es6/destructuring/restElementWithBindingPattern2.ts#restElementWithBindingPattern2.ts
 pass	emit	conformance/es6/destructuring/restElementWithInitializer1.ts#restElementWithInitializer1.ts
 pass	emit	conformance/es6/destructuring/restElementWithNullInitializer.ts#restElementWithNullInitializer.ts
+pass	emit	conformance/es6/destructuring/restPropertyWithBindingPattern.ts#restPropertyWithBindingPattern.ts
 pass	emit	conformance/es6/for-ofStatements/for-of-excess-declarations.ts#for-of-excess-declarations.ts
 pass	emit	conformance/es6/for-ofStatements/for-of1.ts#for-of1.ts
 pass	emit	conformance/es6/for-ofStatements/for-of10.ts#for-of10.ts
@@ -11321,6 +11327,7 @@ pass	emit	conformance/es7/exponentiationOperator/exponentiationOperatorWithTempl
 pass	emit	conformance/es7/exponentiationOperator/exponentiationOperatorWithTypeParameter.ts#exponentiationOperatorWithTypeParameter.ts
 pass	emit	conformance/es7/exponentiationOperator/exponentiationOperatorWithUndefinedValueAndInvalidOperands.ts#exponentiationOperatorWithUndefinedValueAndInvalidOperands.ts
 pass	emit	conformance/es7/exponentiationOperator/exponentiationOperatorWithUndefinedValueAndValidOperands.ts#exponentiationOperatorWithUndefinedValueAndValidOperands.ts
+pass	emit	conformance/es7/trailingCommasInBindingPatterns.ts#trailingCommasInBindingPatterns.ts
 pass	emit	conformance/es7/trailingCommasInFunctionParametersAndArguments.ts#trailingCommasInFunctionParametersAndArguments.ts
 pass	emit	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-nonStatic.ts#esDecorators-classDeclaration-accessors-nonStatic.ts
 pass	emit	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-nonStaticPrivate.ts#esDecorators-classDeclaration-accessors-nonStaticPrivate.ts
@@ -11639,6 +11646,7 @@ pass	emit	conformance/expressions/optionalChaining/callChain/superMethodCall.ts#
 pass	emit	conformance/expressions/optionalChaining/callChain/thisMethodCall.ts#thisMethodCall.ts
 pass	emit	conformance/expressions/optionalChaining/delete/deleteChain.ts#deleteChain.ts
 pass	emit	conformance/expressions/optionalChaining/elementAccessChain/elementAccessChain.2.ts#elementAccessChain.2.ts
+pass	emit	conformance/expressions/optionalChaining/elementAccessChain/elementAccessChain.3.ts#elementAccessChain.3.ts
 pass	emit	conformance/expressions/optionalChaining/elementAccessChain/elementAccessChain.ts#elementAccessChain.ts
 pass	emit	conformance/expressions/optionalChaining/optionalChainingInArrow.ts#optionalChainingInArrow.ts
 pass	emit	conformance/expressions/optionalChaining/optionalChainingInLoop.ts#optionalChainingInLoop.ts
@@ -11649,6 +11657,7 @@ pass	emit	conformance/expressions/optionalChaining/optionalChainingInParameterIn
 pass	emit	conformance/expressions/optionalChaining/optionalChainingInTypeAssertions.ts#optionalChainingInTypeAssertions.ts
 pass	emit	conformance/expressions/optionalChaining/optionalChainingInference.ts#optionalChainingInference.ts
 pass	emit	conformance/expressions/optionalChaining/propertyAccessChain/propertyAccessChain.2.ts#propertyAccessChain.2.ts
+pass	emit	conformance/expressions/optionalChaining/propertyAccessChain/propertyAccessChain.3.ts#propertyAccessChain.3.ts
 pass	emit	conformance/expressions/optionalChaining/propertyAccessChain/propertyAccessChain.ts#propertyAccessChain.ts
 pass	emit	conformance/expressions/propertyAccess/propertyAccess.ts#propertyAccess.ts
 pass	emit	conformance/expressions/propertyAccess/propertyAccessStringIndexSignature.ts#propertyAccessStringIndexSignature.ts
@@ -13762,6 +13771,7 @@ pass	emit	conformance/statements/for-ofStatements/ES3For-ofTypeCheck6.ts#ES3For-
 pass	emit	conformance/statements/for-ofStatements/ES5For-of1.ts#ES5For-of1.ts
 pass	emit	conformance/statements/for-ofStatements/ES5For-of10.ts#ES5For-of10.ts
 pass	emit	conformance/statements/for-ofStatements/ES5For-of11.ts#ES5For-of11.ts
+pass	emit	conformance/statements/for-ofStatements/ES5For-of12.ts#ES5For-of12.ts
 pass	emit	conformance/statements/for-ofStatements/ES5For-of13.ts#ES5For-of13.ts
 pass	emit	conformance/statements/for-ofStatements/ES5For-of14.ts#ES5For-of14.ts
 pass	emit	conformance/statements/for-ofStatements/ES5For-of15.ts#ES5For-of15.ts
@@ -14712,6 +14722,7 @@ pass	grammar	compiler/arrayOfExportedClass.ts#arrayOfExportedClass_0.ts
 pass	grammar	compiler/arrayOfExportedClass.ts#arrayOfExportedClass_1.ts
 pass	grammar	compiler/arraySigChecking.ts#arraySigChecking.ts
 pass	grammar	compiler/arrowFunctionErrorSpan.ts#arrowFunctionErrorSpan.ts
+pass	grammar	compiler/asiAbstract.ts#asiAbstract.ts
 pass	grammar	compiler/asiPublicPrivateProtected.ts#asiPublicPrivateProtected.ts
 pass	grammar	compiler/asiReturn.ts#asiReturn.ts
 pass	grammar	compiler/assertsPredicateParameterMismatch.ts#assertsPredicateParameterMismatch.ts
@@ -15310,6 +15321,7 @@ pass	grammar	compiler/requireTypesOnly.ts#t.ts
 pass	grammar	compiler/restParamAsOptional.ts#restParamAsOptional.ts
 pass	grammar	compiler/restParamModifier2.ts#restParamModifier2.ts
 pass	grammar	compiler/restParameterNotLast.ts#restParameterNotLast.ts
+pass	grammar	compiler/restParameterWithBindingPattern3.ts#restParameterWithBindingPattern3.ts
 pass	grammar	compiler/reuseInnerModuleMember.ts#reuseInnerModuleMember_1.ts
 pass	grammar	compiler/satisfiesEmit.ts#satisfiesEmit.ts
 pass	grammar	compiler/selfReferencingFile.ts#selfReferencingFile.ts
@@ -15429,6 +15441,7 @@ pass	grammar	conformance/classes/classDeclarations/classAbstractKeyword/classAbs
 pass	grammar	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractMixedWithModifiers.ts#classAbstractMixedWithModifiers.ts
 pass	grammar	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractProperties.ts#classAbstractProperties.ts
 pass	grammar	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractUsingAbstractMethods2.ts#classAbstractUsingAbstractMethods2.ts
+pass	grammar	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractWithInterface.ts#classAbstractWithInterface.ts
 pass	grammar	conformance/classes/classExpressions/extendClassExpressionFromModule.ts#foo1.ts
 pass	grammar	conformance/classes/classExpressions/extendClassExpressionFromModule.ts#foo2.ts
 pass	grammar	conformance/classes/classStaticBlock/classStaticBlock19.ts#classStaticBlock19.ts
@@ -15593,6 +15606,7 @@ pass	grammar	conformance/es6/yieldExpressions/generatorTypeCheck38.ts#generatorT
 pass	grammar	conformance/es6/yieldExpressions/generatorTypeCheck39.ts#generatorTypeCheck39.ts
 pass	grammar	conformance/es6/yieldExpressions/generatorTypeCheck57.ts#generatorTypeCheck57.ts
 pass	grammar	conformance/es6/yieldExpressions/generatorTypeCheck58.ts#generatorTypeCheck58.ts
+pass	grammar	conformance/es7/trailingCommasInBindingPatterns.ts#trailingCommasInBindingPatterns.ts
 pass	grammar	conformance/es7/trailingCommasInFunctionParametersAndArguments.ts#trailingCommasInFunctionParametersAndArguments.ts
 pass	grammar	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file3.ts
 pass	grammar	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-parameterDecorators.ts#esDecorators-classDeclaration-parameterDecorators.ts
@@ -17222,6 +17236,9 @@ rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsCl
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause3.ts#parserErrorRecovery_ExtendsOrImplementsClause3.ts
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause4.ts#parserErrorRecovery_ExtendsOrImplementsClause4.ts
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause5.ts#parserErrorRecovery_ExtendsOrImplementsClause5.ts
+rejected	emit	conformance/types/rest/objectRestNegative.ts#objectRestNegative.ts
+rejected	emit	conformance/types/rest/objectRestPropertyMustBeLast.ts#objectRestPropertyMustBeLast.ts
+rejected	emit	conformance/types/rest/restElementMustBeLast.ts#restElementMustBeLast.ts
 rejected	emit	conformance/types/typeParameters/typeArgumentLists/instantiationExpressions.ts#instantiationExpressions.ts
 rejected	emit	conformance/types/uniqueSymbol/uniqueSymbolsErrors.ts#uniqueSymbolsErrors.ts
 unsupported	declaration	compiler/ambientConstInitializerNonEnumReference.ts#a.d.ts
@@ -17231,7 +17248,6 @@ unsupported	declaration	compiler/duplicatePackage.ts#node_modules/b/node_modules
 unsupported	declaration	compiler/duplicatePackage_withErrors.ts#node_modules/b/node_modules/x/index.d.ts
 unsupported	declaration	conformance/es6/yieldExpressions/generatorInAmbientContext3.d.ts#generatorInAmbientContext3.d.ts
 unsupported	emit	compiler/anonymousClassDeclarationWithClassDecorator.ts#anonymousClassDeclarationWithClassDecorator.ts
-unsupported	emit	compiler/asiAbstract.ts#asiAbstract.ts
 unsupported	emit	compiler/backslashBeforeNonSpecialChar.ts#backslashBeforeNonSpecialChar.ts
 unsupported	emit	compiler/binderBinaryExpressionStress.ts#binderBinaryExpressionStress.ts
 unsupported	emit	compiler/bom-utf16be.ts#bom-utf16be.ts
@@ -17294,7 +17310,6 @@ unsupported	emit	compiler/nodeNextCjsNamespaceImportDefault1.ts#src/a.cts
 unsupported	emit	compiler/nodeNextCjsNamespaceImportDefault2.ts#src/a.cts
 unsupported	emit	compiler/nodeNextImportModeImplicitIndexResolution2.ts#index.cts
 unsupported	emit	compiler/nodeNextPackageSelfNameExportsEqualsDeclarationDir.ts#main.cts
-unsupported	emit	compiler/objectBindingPattern_restElementWithPropertyName.ts#objectBindingPattern_restElementWithPropertyName.ts
 unsupported	emit	compiler/objectCreationOfElementAccessExpression.ts#objectCreationOfElementAccessExpression.ts
 unsupported	emit	compiler/objectLiteralMemberWithoutBlock1.ts#objectLiteralMemberWithoutBlock1.ts
 unsupported	emit	compiler/overloadModifiersMustAgree.ts#overloadModifiersMustAgree.ts
@@ -17302,7 +17317,6 @@ unsupported	emit	compiler/overshifts.ts#overshifts.ts
 unsupported	emit	compiler/parseGenericArrowRatherThanLeftShift.ts#parseGenericArrowRatherThanLeftShift.ts
 unsupported	emit	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.ts
 unsupported	emit	compiler/regexInvalidUtf8WithUnicodeFlag.ts#regexInvalidUtf8WithUnicodeFlag.ts
-unsupported	emit	compiler/restParameterWithBindingPattern3.ts#restParameterWithBindingPattern3.ts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#index.cts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#specifier.cts
 unsupported	emit	compiler/sourceMap-LineBreaks.ts#sourceMap-LineBreaks.ts
@@ -17314,8 +17328,6 @@ unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEx
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape2.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape3.ts
 unsupported	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractOverloads.ts#classAbstractOverloads.ts
-unsupported	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractSingleLineDecl.ts#classAbstractSingleLineDecl.ts
-unsupported	emit	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractWithInterface.ts#classAbstractWithInterface.ts
 unsupported	emit	conformance/classes/classStaticBlock/classStaticBlock16.ts#classStaticBlock16.ts
 unsupported	emit	conformance/classes/classStaticBlock/classStaticBlock22.ts#classStaticBlock22.ts
 unsupported	emit	conformance/classes/classStaticBlock/classStaticBlock23.ts#classStaticBlock23.ts
@@ -17360,19 +17372,15 @@ unsupported	emit	conformance/es6/binaryAndOctalIntegerLiteral/octalIntegerLitera
 unsupported	emit	conformance/es6/binaryAndOctalIntegerLiteral/octalIntegerLiteralES6.ts#octalIntegerLiteralES6.ts
 unsupported	emit	conformance/es6/destructuring/declarationInAmbientContext.ts#declarationInAmbientContext.ts
 unsupported	emit	conformance/es6/destructuring/restElementWithInitializer2.ts#restElementWithInitializer2.ts
-unsupported	emit	conformance/es6/destructuring/restPropertyWithBindingPattern.ts#restPropertyWithBindingPattern.ts
 unsupported	emit	conformance/es6/modules/defaultExportWithOverloads01.ts#defaultExportWithOverloads01.ts
 unsupported	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates10.ts#unicodeExtendedEscapesInTemplates10.ts
 unsupported	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates11.ts#unicodeExtendedEscapesInTemplates11.ts
 unsupported	emit	conformance/es6/yieldExpressions/generatorInAmbientContext1.ts#generatorInAmbientContext1.ts
-unsupported	emit	conformance/es7/trailingCommasInBindingPatterns.ts#trailingCommasInBindingPatterns.ts
 unsupported	emit	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-nonStaticAbstract.ts#esDecorators-classDeclaration-accessors-nonStaticAbstract.ts
 unsupported	emit	conformance/esDecorators/esDecorators-privateFieldAccess.ts#esDecorators-privateFieldAccess.ts
 unsupported	emit	conformance/expressions/nullishCoalescingOperator/nullishCoalescingOperator5.ts#nullishCoalescingOperator5.ts
 unsupported	emit	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
 unsupported	emit	conformance/expressions/objectLiterals/objectLiteralGettersAndSetters.ts#objectLiteralGettersAndSetters.ts
-unsupported	emit	conformance/expressions/optionalChaining/elementAccessChain/elementAccessChain.3.ts#elementAccessChain.3.ts
-unsupported	emit	conformance/expressions/optionalChaining/propertyAccessChain/propertyAccessChain.3.ts#propertyAccessChain.3.ts
 unsupported	emit	conformance/externalModules/importNonStringLiteral.ts#vs/foo_0.ts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
@@ -17436,20 +17444,15 @@ unsupported	emit	conformance/parser/ecmascript5/Statements/parserForStatement7.t
 unsupported	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName29.ts#parserComputedPropertyName29.ts
 unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#a.ts
 unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
-unsupported	emit	conformance/statements/for-ofStatements/ES5For-of12.ts#ES5For-of12.ts
 unsupported	emit	conformance/statements/tryStatements/catchClauseWithTypeAnnotation.ts#catchClauseWithTypeAnnotation.ts
 unsupported	emit	conformance/types/conditional/inferTypesWithExtends1.ts#inferTypesWithExtends1.ts
 unsupported	emit	conformance/types/import/importWithTypeArguments.ts#importWithTypeArguments.ts
 unsupported	emit	conformance/types/mapped/mappedTypeProperties.ts#mappedTypeProperties.ts
 unsupported	emit	conformance/types/members/objectTypeWithStringNamedPropertyOfIllegalCharacters.ts#objectTypeWithStringNamedPropertyOfIllegalCharacters.ts
-unsupported	emit	conformance/types/rest/objectRestNegative.ts#objectRestNegative.ts
-unsupported	emit	conformance/types/rest/objectRestPropertyMustBeLast.ts#objectRestPropertyMustBeLast.ts
-unsupported	emit	conformance/types/rest/restElementMustBeLast.ts#restElementMustBeLast.ts
 unsupported	emit	conformance/types/tuple/named/namedTupleMembersErrors.ts#namedTupleMembersErrors.ts
 unsupported	emit	conformance/types/tuple/restTupleElements1.ts#restTupleElements1.ts
 unsupported	emit	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	grammar	compiler/anonymousClassDeclarationWithClassDecorator.ts#anonymousClassDeclarationWithClassDecorator.ts
-unsupported	grammar	compiler/asiAbstract.ts#asiAbstract.ts
 unsupported	grammar	compiler/defaultKeywordWithoutExport1.ts#defaultKeywordWithoutExport1.ts
 unsupported	grammar	compiler/erasableSyntaxOnly.ts#commonjs.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit1.ts#i.cts
@@ -17460,8 +17463,6 @@ unsupported	grammar	compiler/malformedDestructuringAssignmentTransformVariants.t
 unsupported	grammar	compiler/malformedObjectDestructuringAssignmentESDecorators.ts#malformedObjectDestructuringAssignmentESDecorators.ts
 unsupported	grammar	compiler/objectLiteralMemberWithoutBlock1.ts#objectLiteralMemberWithoutBlock1.ts
 unsupported	grammar	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.ts
-unsupported	grammar	compiler/restParameterWithBindingPattern3.ts#restParameterWithBindingPattern3.ts
-unsupported	grammar	conformance/classes/classDeclarations/classAbstractKeyword/classAbstractWithInterface.ts#classAbstractWithInterface.ts
 unsupported	grammar	conformance/classes/classStaticBlock/classStaticBlock22.ts#classStaticBlock22.ts
 unsupported	grammar	conformance/classes/members/privateNames/privateNameInInExpression.ts#privateNameInInExpression.ts
 unsupported	grammar	conformance/classes/propertyMemberDeclarations/autoAccessorDisallowedModifiers.ts#autoAccessorDisallowedModifiers.ts
@@ -17473,7 +17474,6 @@ unsupported	grammar	conformance/dynamicImport/importCallExpressionGrammarError.t
 unsupported	grammar	conformance/dynamicImport/importCallExpressionWithTypeArgument.ts#1.ts
 unsupported	grammar	conformance/es6/destructuring/restElementWithInitializer2.ts#restElementWithInitializer2.ts
 unsupported	grammar	conformance/es6/yieldExpressions/generatorInAmbientContext1.ts#generatorInAmbientContext1.ts
-unsupported	grammar	conformance/es7/trailingCommasInBindingPatterns.ts#trailingCommasInBindingPatterns.ts
 unsupported	grammar	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-nonStaticAbstract.ts#esDecorators-classDeclaration-accessors-nonStaticAbstract.ts
 unsupported	grammar	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
 unsupported	grammar	conformance/externalModules/importNonStringLiteral.ts#vs/foo_0.ts

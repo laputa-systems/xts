@@ -749,7 +749,7 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
 
 pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
   if let .NamePattern(name) = pattern { return Ok(name) }
-  if let .ObjectPattern(properties, rest, trailing) = pattern {
+  if let .ObjectPattern(properties, rest, trailing, rest_name) = pattern {
     let parts = collect {
       for property in properties {
         var text = property.key
@@ -758,7 +758,7 @@ pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
         if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
         yield text
       }
-      if let tail = rest { yield "..." + pattern_code(tail)? }
+      if let tail = rest { yield "..." + (if rest_name == "" { "" } else { rest_name + ": " }) + pattern_code(tail)? }
     }
     return Ok("{}") when parts.is_empty()
     return Ok("{ " + parts.join(", ") + (if trailing { "," } else { "" }) + " }")
