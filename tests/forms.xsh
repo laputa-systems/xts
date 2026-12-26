@@ -481,6 +481,16 @@ for row in [
   Rejection(source: "export let class = 1;\n", code: "TS1389", start: 11),
   Rejection(source: "class Esc {\nexport {};\n", code: "TS1068", start: 12),
   Rejection(source: "class Esc { export {}; }\n", code: "TS1068", start: 12),
+  Rejection(source: "function f(public\nv: number) {}\nexport {};\n", code: "TS1005", start: 18),
+  Rejection(source: "function f(declare\nx) {}\nexport {};\n", code: "TS1005", start: 19),
+  Rejection(source: "function f(a b) {}\nexport {};\n", code: "TS1005", start: 13),
+  Rejection(source: "function f(a: number b: string) {}\nexport {};\n", code: "TS1005", start: 21),
+  Rejection(source: "function f(a: number, b c) {}\nexport {};\n", code: "TS1005", start: 24),
+  Rejection(source: "declare function f(a b): void;\nexport {};\n", code: "TS1005", start: 21),
+  Rejection(source: "class A { m(a b) {} }\nexport {};\n", code: "TS1005", start: 14),
+  Rejection(source: "class A { constructor(override\nx: number) {} }\nexport {};\n", code: "TS1005", start: 31),
+  Rejection(source: "const f = (a as number) => 1;\nexport {};\n", code: "TS1005", start: 24),
+  Rejection(source: "function f(s: T...): void {}\nexport {};\n", code: "TS1005", start: 15),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
