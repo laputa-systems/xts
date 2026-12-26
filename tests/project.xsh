@@ -9,6 +9,7 @@ const aliased_argument_library = "export type Table<T> = Map<string, T>;\nexport
 const map_library = "export default function g(all?: Map<string, number>): number { return 1; }\n"
 const primitive_constraint_library = "export default function h<T extends string>(x: T): T { return x; }\n"
 const handler_project_library = "export default function f(x: number): number { return x; }\n"
+const mitt_entry = "import mitt from './m';\ninterface SomeEventData { name: string }\nconst emitter = mitt<{ foo: string; someEvent: SomeEventData; bar?: number }>();\nconst barHandler = (x?: number) => {};\nconst fooHandler = (x: string) => {};\nconst wildcardHandler = (_type: 'foo' | 'bar' | 'someEvent', _event: string | SomeEventData | number | undefined) => {};\n"
 
 let globals_text = p"tests/globals.d.ts".read_text()?
 var explicit: Map[Str] = {
@@ -766,6 +767,77 @@ for row in [
   assert handler_result[0].category == .Unsupported and handler_result[0].message == row.code, row.source
   assert handler_result[0].file == model.FileId(0) and handler_result[0].span == row.span, row.source
 }
+
+# Entry method calls on an interface instance returned by a generic library call resolve the interface's method signatures with the instance's type arguments: a matching signature is accepted, an argument mismatch across overloads reports TS2769 at the failing argument's position, and a single failing signature reports TS2345 with the resolved parameter type. Expected diagnostics match Microsoft tsc 7.1.2.
+pure mitt_diags(source: Str, library: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": source, "m.ts": library, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+let mitt_library_text = p"tests/external/mitt/src/index.ts".read_text()?
+assert mitt_diags(mitt_entry + "{\nemitter.on('foo', fooHandler);\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.on('bar', barHandler);\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.on('*', wildcardHandler);\n}\n", mitt_library_text).is_empty()
+let method_on_foo_bar = mitt_diags(mitt_entry + "{\nemitter.on('foo', barHandler);\n}\n", mitt_library_text)
+assert method_on_foo_bar.len() == 1 and method_on_foo_bar[0].code == "TS2769" and method_on_foo_bar[0].span == model.Span(start: 364, end: 374)
+assert method_on_foo_bar[0].message == "No overload matches this call."
+let method_on_star_bar = mitt_diags(mitt_entry + "{\nemitter.on('*', barHandler);\n}\n", mitt_library_text)
+assert method_on_star_bar.len() == 1 and method_on_star_bar[0].code == "TS2769" and method_on_star_bar[0].span == model.Span(start: 357, end: 360)
+assert method_on_star_bar[0].message == "No overload matches this call."
+assert mitt_diags(mitt_entry + "{\nemitter.off('foo', fooHandler);\n}\n", mitt_library_text).is_empty()
+let method_off_foo_bar = mitt_diags(mitt_entry + "{\nemitter.off('foo', barHandler);\n}\n", mitt_library_text)
+assert method_off_foo_bar.len() == 1 and method_off_foo_bar[0].code == "TS2769" and method_off_foo_bar[0].span == model.Span(start: 365, end: 375)
+assert method_off_foo_bar[0].message == "No overload matches this call."
+assert mitt_diags(mitt_entry + "{\nemitter.off('bar', barHandler);\n}\n", mitt_library_text).is_empty()
+let method_off_bar_foo = mitt_diags(mitt_entry + "{\nemitter.off('bar', fooHandler);\n}\n", mitt_library_text)
+assert method_off_bar_foo.len() == 1 and method_off_bar_foo[0].code == "TS2769" and method_off_bar_foo[0].span == model.Span(start: 365, end: 375)
+assert method_off_bar_foo[0].message == "No overload matches this call."
+assert mitt_diags(mitt_entry + "{\nemitter.off('*', wildcardHandler);\n}\n", mitt_library_text).is_empty()
+let method_off_star_bar = mitt_diags(mitt_entry + "{\nemitter.off('*', barHandler);\n}\n", mitt_library_text)
+assert method_off_star_bar.len() == 1 and method_off_star_bar[0].code == "TS2769" and method_off_star_bar[0].span == model.Span(start: 358, end: 361)
+assert method_off_star_bar[0].message == "No overload matches this call."
+assert mitt_diags(mitt_entry + "{\nemitter.off('foo');\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.emit('foo', 'string');\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.emit('bar');\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.emit('someEvent', { name: 'jack' });\n}\n", mitt_library_text).is_empty()
+let method_emit_bad = mitt_diags(mitt_entry + "{\nemitter.emit('someEvent', 'NOT VALID');\n}\n", mitt_library_text)
+assert method_emit_bad.len() == 1 and method_emit_bad[0].code == "TS2345" and method_emit_bad[0].span == model.Span(start: 372, end: 383)
+assert method_emit_bad[0].message == "Argument of type 'string' is not assignable to parameter of type 'SomeEventData'."
+let method_emit_one = mitt_diags(mitt_entry + "{\nemitter.emit('foo');\n}\n", mitt_library_text)
+assert method_emit_one.len() == 1 and method_emit_one[0].code == "TS2345" and method_emit_one[0].span == model.Span(start: 359, end: 364)
+assert method_emit_one[0].message == "Argument of type '\"foo\"' is not assignable to parameter of type 'never'."
+let method_emit_num = mitt_diags(mitt_entry + "{\nemitter.emit('foo', 1);\n}\n", mitt_library_text)
+assert method_emit_num.len() == 1 and method_emit_num[0].code == "TS2345" and method_emit_num[0].span == model.Span(start: 366, end: 367)
+assert method_emit_num[0].message == "Argument of type 'number' is not assignable to parameter of type 'string'."
+let method_emit_bar_str = mitt_diags(mitt_entry + "{\nemitter.emit('bar', 'string');\n}\n", mitt_library_text)
+assert method_emit_bar_str.len() == 1 and method_emit_bar_str[0].code == "TS2345" and method_emit_bar_str[0].span == model.Span(start: 366, end: 374)
+assert method_emit_bar_str[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
+let method_unmodeled = mitt_diags(mitt_entry + "{\nemitter.emit('foo', y);\n}\n", mitt_library_text)
+assert method_unmodeled.len() == 1 and method_unmodeled[0].category == .Unsupported and method_unmodeled[0].message == "unmodeled method call"
+assert method_unmodeled[0].span == model.Span(start: 344, end: 371)
+let method_statement = mitt_diags(mitt_entry + "{\nconst x = 1;\n}\n", mitt_library_text)
+assert method_statement.len() == 1 and method_statement[0].category == .Unsupported and method_statement[0].message == "Unsupported statement in entry module"
+assert method_statement[0].span == model.Span(start: 344, end: 360)
+
+# The qualification fixture's full test file checks clean, reports the ten call-mismatch diagnostics when the markers are blanked, and reports the marker/diagnostic controls at the tsc 7.1.2 positions.
+let mitt_test_raw = p"tests/external/mitt/test/test-types-compilation.ts".read_text()?
+let mitt_test_text = mitt_test_raw.replace("from '..'", with: "from './m'")
+assert mitt_diags(mitt_test_text, mitt_library_text).is_empty()
+let mitt_blanked_source = mitt_test_text.replace("// @ts-expect-error", with: "//")
+let mitt_blanked = mitt_diags(mitt_blanked_source, mitt_library_text)
+assert mitt_blanked.len() == 10
+let blanked_codes = [d.code for d in mitt_blanked].join(",")
+assert blanked_codes == "TS2769,TS2769,TS2769,TS2769,TS2769,TS2769,TS2345,TS2345,TS2345,TS2345"
+let blanked_spans = [f"{d.span.start}:{d.span.end}" for d in mitt_blanked].join(" ")
+assert blanked_spans == "528:538 629:639 799:802 901:911 1005:1015 1178:1181 1288:1299 1367:1372 1400:1401 1509:1517"
+let blanked_messages = [d.message for d in mitt_blanked].join(" | ")
+assert blanked_messages == "No overload matches this call. | No overload matches this call. | No overload matches this call. | No overload matches this call. | No overload matches this call. | No overload matches this call. | Argument of type 'string' is not assignable to parameter of type 'SomeEventData'. | Argument of type '\"foo\"' is not assignable to parameter of type 'never'. | Argument of type 'number' is not assignable to parameter of type 'string'. | Argument of type 'string' is not assignable to parameter of type 'number'."
+let mitt_unused_source = mitt_test_text.replace("emitter.on('foo', barHandler);", with: "emitter.on('foo', fooHandler);")
+let mitt_unused = mitt_diags(mitt_unused_source, mitt_library_text)
+assert mitt_unused.len() == 1 and mitt_unused[0].code == "TS2578" and mitt_unused[0].span == model.Span(start: 506, end: 525)
+assert mitt_unused[0].message == "Unused '@ts-expect-error' directive."
+let mitt_single_source = mitt_test_text.replace("\t// @ts-expect-error\n\temitter.on('foo', barHandler);", with: "\t//\n\temitter.on('foo', barHandler);")
+let mitt_single = mitt_diags(mitt_single_source, mitt_library_text)
+assert mitt_single.len() == 1 and mitt_single[0].code == "TS2769" and mitt_single[0].span == model.Span(start: 528, end: 538)
+assert mitt_single[0].message == "No overload matches this call."
 
 typed_library["m.ts"] = "export interface Item { value: string }\nexport default 42;\n"
 typed_library["main.ts"] = "import value from './m';\nimport { Item } from './m';\nconst total: number = value;\n"

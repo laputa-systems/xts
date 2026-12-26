@@ -657,7 +657,7 @@ type LibraryTypes = {interfaces: Map[model.InterfaceTemplate], aliases: Map[mode
 
 type TypeBinding = {name: Str, target: model.SignatureType}
 
-type InterfaceInstance = {declaration: Str, bindings: List[TypeBinding]}
+type InterfaceInstance = {declaration: Str, bindings: List[TypeBinding], template: model.InterfaceTemplate, types: LibraryTypes}
 
 type EntryFunction = {parameters: List[DefaultParameter], result: model.SignatureType?}
 
@@ -1067,7 +1067,7 @@ pure result_binding(
           yield TypeBinding(template.parameters[i].name, arguments[i])
         }
       }
-      return ResultBinding(InterfaceInstance(name, instance_bindings))
+      return ResultBinding(InterfaceInstance(name, instance_bindings, template:, types:))
     }
     if let Ok(index) = ids.get(name) { return ResultBinding(target: index) }
     return ResultBinding()
@@ -1174,6 +1174,681 @@ pure entry_default_call(
   let binding = result_binding(signature.result, bindings, types, ids, 0)
   return EntryCall(handled: true, diagnostics:, reason: binding.reason) when binding.reason != ""
   EntryCall(handled: true, diagnostics:, reason: "", instance: binding.instance, target: binding.target)
+}
+
+type Shapes = Map[model.Shape]
+
+type MethodOutcome = {diagnostics: List[model.Diagnostic], reason: Str}
+
+type CandidateCheck = {
+  status: Str,
+  index: Int,
+  argument_type: model.SignatureType,
+  parameter_type: model.SignatureType,
+}
+
+pure unquoted_literal(raw: Str) -> Str {
+  return raw unless raw.byte_len() >= 2
+  let first = raw.byte_slice(0, 1)
+  return raw unless first == "'" or first == "\""
+  let last = raw.byte_slice(raw.byte_len() - 1, 1)
+  return raw unless last == first
+  raw.byte_slice(1, raw.byte_len() - 2)
+}
+
+pure literal_value(literal: model.LiteralType) -> Str {
+  if let .StringLiteral(raw) = literal { return "s:" + unquoted_literal(raw) }
+  if let .NumberLiteral(raw) = literal { return "n:" + raw }
+  if let .BooleanLiteral(flag) = literal { return if flag { "b:true" } else { "b:false" } }
+  "null"
+}
+
+pure literal_kind(literal: model.LiteralType) -> Str {
+  if let .StringLiteral(_) = literal { return "string" }
+  if let .NumberLiteral(_) = literal { return "number" }
+  if let .BooleanLiteral(_) = literal { return "boolean" }
+  "null"
+}
+
+pure primitive_name(name: Str) -> Bool {
+  name in ["string", "number", "boolean", "symbol", "bigint", "undefined", "null", "void", "unknown", "any", "never"]
+}
+
+pure type_display(target: model.SignatureType, drop_undefined: Bool, depth: Int) -> Str {
+  return "type" when depth > 8
+  if let .NamedType(path, arguments) = target {
+    let name = path.join(".")
+    return name when arguments.is_empty()
+    return name + "<" + [type_display(argument, false, depth + 1) for argument in arguments].join(", ") + ">"
+  }
+  if let .LiteralTypeNode(literal) = target {
+    if let .StringLiteral(raw) = literal { return "\"" + unquoted_literal(raw) + "\"" }
+    if let .NumberLiteral(raw) = literal { return raw }
+    if let .BooleanLiteral(flag) = literal { return if flag { "true" } else { "false" } }
+    return "null"
+  }
+  if let .UnionType(parts) = target {
+    let kept = collect {
+      for part in parts {
+        continue when drop_undefined and part == .NamedType(["undefined"], [])
+        yield type_display(part, false, depth + 1)
+      }
+    }
+    return kept.join(" | ")
+  }
+  if let .FunctionType(_, parameters, result) = target {
+    let inputs = collect {
+      for parameter in parameters {
+        var marker = ": "
+        if parameter.kind == .OptionalParameter { marker = "?: " }
+        yield parameter.name + marker + type_display(parameter.target, false, depth + 1)
+      }
+    }
+    return "(" + inputs.join(", ") + ") => " + type_display(result, false, depth + 1)
+  }
+  if let .ObjectType(members) = target {
+    let fields = collect {
+      for member in members {
+        if let .TypedProperty(name, optional, field) = member {
+          var marker = ": "
+          if optional { marker = "?: " }
+          yield name + marker + type_display(field, false, depth + 1) + ";"
+        }
+      }
+    }
+    return "{}" when fields.is_empty()
+    return "{ " + fields.join(" ") + " }"
+  }
+  if let .ArrayType(inner) = target { return type_display(inner, false, depth + 1) + "[]" }
+  "type"
+}
+
+pure flatten_union(parts: List[model.SignatureType]) -> List[model.SignatureType] {
+  collect {
+    for part in parts {
+      if let .UnionType(inner) = part {
+        for item in inner { yield item }
+      } else {
+        yield part
+      }
+    }
+  }
+}
+
+pure make_union(parts: List[model.SignatureType]) -> model.SignatureType {
+  var items: List[model.SignatureType] = []
+  for part in flatten_union(parts) {
+    if part not in items { items += [part] }
+  }
+  return .NamedType(["never"], []) when items.is_empty()
+  return items[0] when items.len() == 1
+  let union: model.SignatureType = .UnionType(items)
+  union
+}
+
+pure shape_of(shapes: Shapes, name: Str) -> model.Shape? {
+  if let Ok(shape) = shapes.get(name) { return shape }
+  null
+}
+
+pure object_names(value: model.SignatureType, shapes: Shapes) -> List[Str]? {
+  if let .ObjectType(members) = value {
+    var names = []
+    for member in members {
+      if let .TypedProperty(name, _, _) = member {
+        if name not in names { names += [name] }
+      } else if let .RequiredProperty(property) = member {
+        if property.name not in names { names += [property.name] }
+      } else if let .OptionalProperty(property) = member {
+        if property.name not in names { names += [property.name] }
+      } else { return null }
+    }
+    return names
+  }
+  if let .NamedType(path, arguments) = value {
+    if path.len() == 1 and arguments.is_empty() {
+      guard let shape = shape_of(shapes, path[0]) else { return null }
+      return [property.name for property in shape.properties]
+    }
+  }
+  null
+}
+
+pure indexed_lookup(base: model.SignatureType, key: Str, shapes: Shapes) -> model.SignatureType? {
+  if let .ObjectType(members) = base {
+    for member in members {
+      if let .TypedProperty(name, optional, field) = member {
+        if name == key {
+          return make_union([field, .NamedType(["undefined"], [])]) when optional
+          return field
+        }
+      } else if let .RequiredProperty(property) = member {
+        return typeref_type(property.target) when property.name == key
+      } else if let .OptionalProperty(property) = member {
+        if property.name == key { return make_union([typeref_type(property.target), .NamedType(["undefined"], [])]) }
+      } else { return null }
+    }
+    return null
+  }
+  if let .NamedType(path, arguments) = base {
+    if path.len() == 1 and arguments.is_empty() {
+      guard let shape = shape_of(shapes, path[0]) else { return null }
+      for property in shape.properties {
+        return typeref_type(property.target) when property.name == key
+      }
+      return null
+    }
+  }
+  null
+}
+
+pure indexed_type(base: model.SignatureType, index: model.SignatureType, shapes: Shapes) -> model.SignatureType? {
+  if index is .LiteralTypeNode(.StringLiteral(_)) {
+    if let .LiteralTypeNode(.StringLiteral(raw)) = index {
+      return indexed_lookup(base, unquoted_literal(raw), shapes)
+    }
+  }
+  if let .UnionType(parts) = index {
+    let collected = collect {
+      for part in parts {
+        guard let value = indexed_type(base, part, shapes) else { return null }
+        yield value
+      }
+    }
+    return make_union(collected)
+  }
+  null
+}
+
+pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: LibraryTypes, shapes: Shapes, depth: Int) -> model.SignatureType? {
+  return null when depth > 12
+  if let .ParenthesizedType(inner) = target { return eval_type(inner, bindings, types, shapes, depth + 1) }
+  if let .NamedType(path, arguments) = target {
+    return target unless path.len() == 1
+    let name = path[0]
+    if arguments.is_empty() {
+      for binding in bindings {
+        if binding.name == name {
+          let rest = [other for other in bindings if other.name != name]
+          return eval_type(binding.target, rest, types, shapes, depth + 1)
+        }
+      }
+    }
+    if let Ok(alias) = types.aliases.get(name) {
+      let alias_bindings = collect {
+        for i in range(arguments.len()) {
+          break when i >= alias.type_parameters.len()
+          yield TypeBinding(alias.type_parameters[i].name, arguments[i])
+        }
+      }
+      return eval_type(alias.target, [@bindings, @alias_bindings], types, shapes, depth + 1)
+    }
+    let evaluated = collect {
+      for argument in arguments {
+        guard let value = eval_type(argument, bindings, types, shapes, depth + 1) else { return null }
+        yield value
+      }
+    }
+    return .NamedType(path, evaluated)
+  }
+  if let .UnionType(parts) = target {
+    let evaluated = collect {
+      for part in parts {
+        guard let value = eval_type(part, bindings, types, shapes, depth + 1) else { return null }
+        yield value
+      }
+    }
+    return make_union(evaluated)
+  }
+  if let .ArrayType(inner) = target {
+    guard let value = eval_type(inner, bindings, types, shapes, depth + 1) else { return null }
+    return .ArrayType(value)
+  }
+  if let .KeyOf(inner) = target {
+    guard let value = eval_type(inner, bindings, types, shapes, depth + 1) else { return null }
+    guard let names = object_names(value, shapes) else { return null }
+    let literals: List[model.SignatureType] = [.LiteralTypeNode(.StringLiteral("\"" + name + "\"")) for name in names]
+    return make_union(literals)
+  }
+  if let .IndexedAccess(base, index) = target {
+    guard let base_value = eval_type(base, bindings, types, shapes, depth + 1) else { return null }
+    guard let index_value = eval_type(index, bindings, types, shapes, depth + 1) else { return null }
+    return indexed_type(base_value, index_value, shapes)
+  }
+  if let .ConditionalType(subject, against, when_true, when_false) = target {
+    guard let check_value = eval_type(subject, bindings, types, shapes, depth + 1) else { return null }
+    guard let against_value = eval_type(against, bindings, types, shapes, depth + 1) else { return null }
+    guard let holds = is_assignable(check_value, against_value, shapes, depth + 1) else { return null }
+    return eval_type(when_true, bindings, types, shapes, depth + 1) when holds
+    return eval_type(when_false, bindings, types, shapes, depth + 1)
+  }
+  if let .FunctionType(type_parameters, parameters, result) = target {
+    let evaluated = collect {
+      for parameter in parameters {
+        guard let value = eval_type(parameter.target, bindings, types, shapes, depth + 1) else { return null }
+        yield model.Parameter(parameter.name, parameter.kind, value)
+      }
+    }
+    guard let outcome = eval_type(result, bindings, types, shapes, depth + 1) else { return null }
+    return .FunctionType(type_parameters, evaluated, outcome)
+  }
+  if let .ObjectType(members) = target {
+    let evaluated: List[model.InterfaceMember] = collect {
+      for member in members {
+        if let .TypedProperty(name, optional, field) = member {
+          guard let value = eval_type(field, bindings, types, shapes, depth + 1) else { return null }
+          yield .TypedProperty(name, optional, value)
+        } else if let .RequiredProperty(property) = member {
+          guard let value = eval_type(typeref_type(property.target), bindings, types, shapes, depth + 1) else { return null }
+          yield .TypedProperty(property.name, false, value)
+        } else if let .OptionalProperty(property) = member {
+          guard let value = eval_type(typeref_type(property.target), bindings, types, shapes, depth + 1) else { return null }
+          yield .TypedProperty(property.name, true, value)
+        } else {
+          return null
+        }
+      }
+    }
+    return .ObjectType(evaluated)
+  }
+  target
+}
+
+pure is_assignable(source: model.SignatureType, target: model.SignatureType, shapes: Shapes, depth: Int) -> Bool? {
+  return null when depth > 16
+  return true when source == target
+  return true when target == .NamedType(["any"], []) or target == .NamedType(["unknown"], [])
+  return true when source == .NamedType(["any"], [])
+  return false when target == .NamedType(["never"], [])
+  return true when source == .NamedType(["never"], [])
+  if let .UnionType(parts) = source {
+    for part in parts {
+      let one = is_assignable(part, target, shapes, depth + 1)
+      return false when one == false
+      return null when one == null
+    }
+    return true
+  }
+  if let .UnionType(parts) = target {
+    var incomplete = false
+    for part in parts {
+      let one = is_assignable(source, part, shapes, depth + 1)
+      return true when one == true
+      if one == null { incomplete = true }
+    }
+    return null when incomplete
+    return false
+  }
+  if let .LiteralTypeNode(literal) = source {
+    let value = literal_value(literal)
+    if let .LiteralTypeNode(other) = target { return literal_value(other) == value }
+    if let .NamedType(path, arguments) = target {
+      return path[0] == literal_kind(literal) when path.len() == 1 and arguments.is_empty()
+    }
+    return false
+  }
+  if let .NamedType(path, arguments) = source {
+    if path.len() == 1 and arguments.is_empty() {
+      let name = path[0]
+      return target == .NamedType(["null"], []) when name == "null"
+      if name == "undefined" {
+        if target == .NamedType(["undefined"], []) or target == .NamedType(["void"], []) { return true }
+        return false
+      }
+    }
+    let source_named = path.len() == 1 and arguments.is_empty()
+    if let .NamedType(target_path, target_arguments) = target {
+      return true when path == target_path and arguments == target_arguments
+      let target_named = target_path.len() == 1 and target_arguments.is_empty()
+      return false when target_named and primitive_name(target_path[0])
+      return false when source_named and primitive_name(path[0])
+      if source_named and target_named {
+        let source_shape = shape_of(shapes, path[0])
+        let target_shape = shape_of(shapes, target_path[0])
+        if source_shape != null and target_shape != null {
+          return shape_assignable(source, target, shapes, depth + 1)
+        }
+        return null
+      }
+    }
+    if target is .ObjectType(_) and source_named {
+      return shape_assignable(source, target, shapes, depth + 1) when shape_of(shapes, path[0]) != null
+      return null
+    }
+    return false
+  }
+  if let .ObjectType(_) = source {
+    if let .NamedType(target_path, target_arguments) = target {
+      if target_path.len() == 1 and target_arguments.is_empty() {
+        return shape_assignable(source, target, shapes, depth + 1) when shape_of(shapes, target_path[0]) != null
+        return false
+      }
+    }
+    if let .ObjectType(_) = target { return shape_assignable(source, target, shapes, depth + 1) }
+    return false
+  }
+  if let .FunctionType(_, source_params, source_result) = source {
+    if let .FunctionType(_, target_params, target_result) = target {
+      if source_params.len() > target_params.len() {
+        for i in range(target_params.len(), source_params.len()) {
+          return false when source_params[i].kind == .RequiredParameter
+        }
+      }
+      var limit = source_params.len()
+      if target_params.len() < limit { limit = target_params.len() }
+      for i in range(limit) {
+        let source_param = source_params[i]
+        var source_type = source_param.target
+        if source_param.kind == .OptionalParameter or source_param.kind == .RestParameter {
+          source_type = make_union([source_type, .NamedType(["undefined"], [])])
+        }
+        guard let ok = is_assignable(target_params[i].target, source_type, shapes, depth + 1) else { return null }
+        return false when !ok
+      }
+      return true when target_result == .NamedType(["void"], [])
+      return is_assignable(source_result, target_result, shapes, depth + 1)
+    }
+    if let .NamedType(target_path, target_arguments) = target {
+      if target_path.len() == 1 and target_arguments.is_empty() and primitive_name(target_path[0]) { return false }
+    }
+    return null
+  }
+  null
+}
+
+pure shape_assignable(source: model.SignatureType, target: model.SignatureType, shapes: Shapes, depth: Int) -> Bool? {
+  var target_properties: List[model.Property] = []
+  if let .NamedType(path, arguments) = target {
+    if path.len() == 1 and arguments.is_empty() {
+      guard let shape = shape_of(shapes, path[0]) else { return null }
+      target_properties = shape.properties
+    }
+  }
+  if let .ObjectType(members) = source {
+    for property in target_properties {
+      var found = false
+      var value_type = model.NamedType(["any"], [])
+      for member in members {
+        if let .TypedProperty(name, _, field) = member {
+          if name == property.name {
+            found = true
+            value_type = field
+          }
+        }
+      }
+      return false when !found
+      guard let ok = is_assignable(value_type, typeref_type(property.target), shapes, depth + 1) else { return null }
+      return false when !ok
+    }
+    if let .ObjectType(target_members) = target {
+      for member in target_members {
+        if let .TypedProperty(name, optional, field) = member {
+          continue when optional
+          var found = false
+          var value_type = model.NamedType(["any"], [])
+          for source_member in members {
+            if let .TypedProperty(source_name, _, source_field) = source_member {
+              if source_name == name {
+                found = true
+                value_type = source_field
+              }
+            }
+          }
+          return false when !found
+          guard let ok = is_assignable(value_type, field, shapes, depth + 1) else { return null }
+          return false when !ok
+        }
+      }
+    }
+    return true
+  }
+  if let .NamedType(path, arguments) = source {
+    if path.len() == 1 and arguments.is_empty() {
+      guard let source_shape = shape_of(shapes, path[0]) else { return null }
+      for property in target_properties {
+        var found = false
+        for source_property in source_shape.properties {
+          if source_property.name == property.name {
+            found = true
+            guard let ok = is_assignable(typeref_type(source_property.target), typeref_type(property.target), shapes, depth + 1) else { return null }
+            return false when !ok
+          }
+        }
+        return false when !found
+      }
+      if let .ObjectType(target_members) = target {
+        for member in target_members {
+          if let .TypedProperty(name, optional, field) = member {
+            continue when optional
+            var found = false
+            for source_property in source_shape.properties {
+              if source_property.name == name {
+                found = true
+                guard let ok = is_assignable(typeref_type(source_property.target), field, shapes, depth + 1) else { return null }
+                return false when !ok
+              }
+            }
+            return false when !found
+          }
+        }
+      }
+      return true
+    }
+  }
+  null
+}
+
+pure handler_parameter_kind(parameter: DefaultParameter) -> model.ParameterKind {
+  return .RestParameter when parameter.rest
+  return .OptionalParameter when parameter.optional
+  let required: model.ParameterKind = .RequiredParameter
+  required
+}
+
+pure handler_type(handler: EntryFunction) -> model.SignatureType {
+  let parameters = [model.Parameter(parameter.name, handler_parameter_kind(parameter), parameter.target) for parameter in handler.parameters]
+  var result: model.SignatureType = .NamedType(["void"], [])
+  if let value = handler.result { result = value }
+  let signature: model.SignatureType = .FunctionType([], parameters, result)
+  signature
+}
+
+pure expression_type(value: model.ValueExpression, handlers: Map[EntryFunction], depth: Int) -> model.SignatureType? {
+  return null when depth > 8
+  if let .ParenthesizedValue(inner) = value { return expression_type(inner, handlers, depth + 1) }
+  if let .Scalar(.StringLiteral(raw)) = value { return .LiteralTypeNode(.StringLiteral(raw)) }
+  if let .Scalar(.NumberLiteral(raw)) = value { return .LiteralTypeNode(.NumberLiteral(raw)) }
+  if let .Scalar(.BooleanLiteral(flag)) = value { return .LiteralTypeNode(.BooleanLiteral(flag)) }
+  return .NamedType(["null"], []) when value is .Scalar(.NullLiteral)
+  return .NamedType(["undefined"], []) when value == .ReadName("undefined")
+  if let .ReadName(name) = value {
+    if let Ok(handler) = handlers.get(name) { return handler_type(handler) }
+    return null
+  }
+  if let .ObjectLiteral(elements, _) = value {
+    let members: List[model.InterfaceMember] = collect {
+      for element in elements {
+        return null when element.name == "" or element.computed != null
+        guard let initializer = element.initializer else { return null }
+        guard let computed = expression_type(initializer, handlers, depth + 1) else { return null }
+        yield .TypedProperty(unquoted_literal(element.name), false, computed)
+      }
+    }
+    return .ObjectType(members)
+  }
+  null
+}
+
+pure infer_named(parameter: model.SignatureType, argument: model.SignatureType, type_parameters: List[Str], bindings: List[TypeBinding], types: LibraryTypes, depth: Int) -> List[TypeBinding] {
+  return bindings when depth > 8
+  if let .ParenthesizedType(inner) = parameter { return infer_named(inner, argument, type_parameters, bindings, types, depth + 1) }
+  if let .NamedType(path, arguments) = parameter {
+    if path.len() == 1 and arguments.is_empty() {
+      let name = path[0]
+      if name in type_parameters {
+        for binding in bindings {
+          return bindings when binding.name == name
+        }
+        return [@bindings, TypeBinding(name, argument)]
+      }
+    }
+    if let Ok(alias) = types.aliases.get(path[0]) {
+      let alias_bindings = collect {
+        for i in range(arguments.len()) {
+          break when i >= alias.type_parameters.len()
+          yield TypeBinding(alias.type_parameters[i].name, arguments[i])
+        }
+      }
+      return infer_named(alias.target, argument, type_parameters, [@bindings, @alias_bindings], types, depth + 1)
+    }
+    return bindings
+  }
+  if let .ConditionalType(_, _, when_true, _) = parameter {
+    return infer_named(when_true, argument, type_parameters, bindings, types, depth + 1)
+  }
+  bindings
+}
+
+pure check_candidate(signature: model.Signature, arguments: List[model.SignatureType], instance: InterfaceInstance, shapes: Shapes) -> CandidateCheck? {
+  let none = model.NamedType(["any"], [])
+  let parameters = [parameter for parameter in signature.parameters if parameter.kind != .ThisParameter]
+  var minimum = 0
+  var has_rest = false
+  for parameter in parameters {
+    if parameter.kind == .RestParameter { has_rest = true }
+    if parameter.kind == .RequiredParameter { minimum += 1 }
+  }
+  var maximum = parameters.len()
+  if has_rest { maximum = -1 }
+  let got = arguments.len()
+  if got < minimum or (maximum >= 0 and got > maximum) {
+    return CandidateCheck(status: "count", index: -1, argument_type: none, parameter_type: none)
+  }
+  let type_parameter_names = [parameter.name for parameter in signature.type_parameters]
+  var bindings: List[TypeBinding] = instance.bindings
+  var inferred_at: Map[Int] = {}
+  if !has_rest {
+    for i in range(got) {
+      let before = bindings.len()
+      bindings = infer_named(parameters[i].target, arguments[i], type_parameter_names, bindings, instance.types, 0)
+      for binding in bindings[before..bindings.len()] { inferred_at[binding.name] = i }
+    }
+  }
+  for parameter in signature.type_parameters {
+    if let constraint = parameter.constraint {
+      guard let expected = eval_type(constraint, bindings, instance.types, shapes, 0) else { return null }
+      for binding in bindings {
+        if binding.name == parameter.name {
+          guard let ok = is_assignable(binding.target, expected, shapes, 0) else { return null }
+          if !ok {
+            var index = 0
+            if let Ok(at) = inferred_at.get(parameter.name) { index = at }
+            return CandidateCheck(status: "argument", index:, argument_type: binding.target, parameter_type: expected)
+          }
+        }
+      }
+    }
+  }
+  for i in range(got) {
+    break when parameters.is_empty()
+    var index = i
+    if index >= parameters.len() { index = parameters.len() - 1 }
+    let parameter = parameters[index]
+    guard let evaluated = eval_type(parameter.target, bindings, instance.types, shapes, 0) else { return null }
+    var parameter_type = evaluated
+    if parameter.kind == .OptionalParameter { parameter_type = make_union([parameter_type, .NamedType(["undefined"], [])]) }
+    guard let ok = is_assignable(arguments[i], parameter_type, shapes, 0) else { return null }
+    if !ok { return CandidateCheck(status: "argument", index: i, argument_type: arguments[i], parameter_type:) }
+  }
+  CandidateCheck(status: "applicable", index: -1, argument_type: none, parameter_type: none)
+}
+
+pure argument_display(argument: model.SignatureType, parameter: model.SignatureType) -> Str {
+  if let .LiteralTypeNode(literal) = argument {
+    return type_display(argument, false, 0) when parameter == .NamedType(["never"], [])
+    return literal_kind(literal)
+  }
+  type_display(argument, false, 0)
+}
+
+pure method_call(
+  file: model.FileId,
+  instance: InterfaceInstance,
+  method: Str,
+  arguments: List[model.ValueExpression],
+  argument_spans: List[model.Span],
+  handlers: Map[EntryFunction],
+  shapes: Shapes,
+) -> MethodOutcome {
+  let signatures = collect {
+    for member in instance.template.members {
+      if let .MethodSignature(name, signature) = member {
+        yield signature when name == method
+      } else if let .OptionalMethod(name, signature) = member {
+        yield signature when name == method
+      }
+    }
+  }
+  return MethodOutcome([], "unknown interface method") when signatures.is_empty()
+  let argument_types = collect {
+    for value in arguments {
+      guard let kind = expression_type(value, handlers, 0) else { return MethodOutcome([], "unmodeled method call") }
+      yield kind
+    }
+  }
+  let candidates: List[CandidateCheck] = collect {
+    for signature in signatures {
+      guard let result = check_candidate(signature, argument_types, instance, shapes) else {
+        return MethodOutcome([], "unmodeled method call")
+      }
+      return MethodOutcome([], "") when result.status == "applicable"
+      yield result
+    }
+  }
+  let failing = [candidate for candidate in candidates if candidate.status == "argument"]
+  return MethodOutcome([], "unmodeled method call") when failing.is_empty()
+  if let [candidate] = failing {
+    return MethodOutcome([], "unmodeled method call") when candidate.index >= argument_spans.len()
+    let {argument_type, parameter_type, ..} = candidate
+    var drop = true
+    if argument_type == .NamedType(["null"], []) or argument_type == .NamedType(["undefined"], []) { drop = false }
+    let message = f"Argument of type '{argument_display(argument_type, parameter_type)}' is not assignable to parameter of type '{type_display(parameter_type, drop, 0)}'."
+    return MethodOutcome([problem(file, argument_spans[candidate.index], "TS2345", message)], "")
+  }
+  let first = failing[0]
+  return MethodOutcome([], "unmodeled method call") when first.index >= argument_spans.len()
+  MethodOutcome([problem(file, argument_spans[first.index], "TS2769", "No overload matches this call.")], "")
+}
+
+pure entry_block(
+  file: model.FileId,
+  entry: model.Parsed,
+  stmt: model.Statement,
+  suite: model.Suite,
+  instances: Map[InterfaceInstance],
+  handlers: Map[EntryFunction],
+  shapes: Shapes,
+) -> MethodOutcome {
+  let sites = [site for site in entry.calls if site.start >= stmt.span.start and site.end <= stmt.span.end]
+  var next = 0
+  var diagnostics: List[model.Diagnostic] = []
+  for statement in suite.statements {
+    if let .Evaluate(expression) = statement {
+      if let .Apply(.PropertyAccess(.ReadName(binding), method), call_arguments) = expression {
+        if let Ok(instance) = instances.get(binding) {
+          return MethodOutcome(diagnostics, "unmodeled method call") when next >= sites.len()
+          let site = sites[next]
+          next += 1
+          let outcome = method_call(file, instance, method, call_arguments, site.arguments, handlers, shapes)
+          return MethodOutcome(diagnostics, outcome.reason) when outcome.reason != ""
+          diagnostics += outcome.diagnostics
+          continue
+        }
+      }
+    }
+    return MethodOutcome(diagnostics, "Unsupported statement in entry module")
+  }
+  MethodOutcome(diagnostics, "")
 }
 
 enum ExportBinding { IdentityFunction, DefaultFunction(DefaultSignature), PrimitiveValue(Int), TypeOnly }
@@ -2049,10 +2724,12 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   var entry_templates: Map[model.InterfaceTemplate] = {}
   var entry_aliases: Map[model.AliasDeclaration] = {}
   var entry_names: Map[Bool] = {}
+  var entry_shapes: Shapes = {}
   for stmt in entry.statements {
-    if let .Interface(_) = stmt.kind {
+    if let .Interface(shape) = stmt.kind {
       entry_interfaces[stmt.name] = 0
       entry_names[stmt.name] = true
+      entry_shapes[stmt.name] = shape
     } else if let .TemplateInterface(template) = stmt.kind {
       entry_interfaces[stmt.name] = template.parameters.len()
       entry_templates[stmt.name] = template
@@ -2324,6 +3001,12 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
           }
         }
       }
+      if let .ModuleStatement(_, .NestedBlock(suite)) = stmt.kind {
+        let outcome = entry_block(file, entry, stmt, suite, interface_values, handlers, entry_shapes)
+        return unsupported(file, span, outcome.reason) when outcome.reason != ""
+        diagnostics += outcome.diagnostics
+        continue
+      }
       if let .ModuleStatement(_, .Declaration(_, declarators)) = stmt.kind {
         if declarators.len() == 1 {
           let declarator = declarators[0]
@@ -2331,11 +3014,13 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
             if let .NamePattern(_) = declarator.target {
               if let initializer = declarator.initializer {
                 if let .FunctionExpression(function) = initializer {
-                  if let reason = function_value_problem(function, [stmt.name, @value_candidates], entry_scope, 0) {
-                    return unsupported(file, span, f"Unsupported function declaration: {reason}")
+                  if function.type_parameters.is_empty() and !function.asynchronous {
+                    if let reason = function_value_problem(function, [stmt.name, @value_candidates], entry_scope, 0) {
+                      return unsupported(file, span, f"Unsupported function declaration: {reason}")
+                    }
+                    handlers[stmt.name] = EntryFunction(parameters: binding_parameters(function.parameters), result: function.result)
+                    continue
                   }
-                  handlers[stmt.name] = EntryFunction(parameters: binding_parameters(function.parameters), result: function.result)
-                  continue
                 }
               }
             }
