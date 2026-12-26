@@ -66,10 +66,37 @@ for row in [
 
 for source in [
   "export enum E { A, B }\n",
-  "export const a = import(\"./a\");\n",
 ] {
   assert refused("a.cts", source), source
 }
+
+let dyn = emitted("a.cts", "export const a = import(\"./a\");\n").split("\n")
+assert dyn.len() == 7 and dyn[3].starts_with("var __importStar = ") and dyn[4] == esmodule
+assert dyn[5] == "exports.a = void 0;" and dyn[6] == "exports.a = Promise.resolve().then(() => __importStar(require(\"./a\")));"
+
+let annotated = emitted("a.cts", "import d from \"./m\";\nconst b: T = d;\n").split("\n")
+assert annotated.len() == 5 and annotated[3] == "const m_1 = __importDefault(require(\"./m\"));"
+assert annotated[4] == "const b = m_1.default;"
+
+let computed = emitted("a.cts", "const v = import(expr);\n").split("\n")
+assert computed.len() == 6 and computed[5] == r"""const v = Promise.resolve(`${expr}`).then(s => __importStar(require(s)));"""
+
+let chained = emitted("a.cts", "import(\"./foo\").then(x => x);\n").split("\n")
+assert chained.len() == 6 and chained[5] == "Promise.resolve().then(() => __importStar(require(\"./foo\"))).then(x => x);"
+
+let calls = emitted("a.cts", "import { getSpecifier } from \"./specifier.cjs\";\nimport(getSpecifier());\nimport(`./target.ts`);\n").split("\n")
+assert calls.len() == 8 and calls[5] == "const specifier_cjs_1 = require(\"./specifier.cjs\");"
+assert calls[6] == r"""Promise.resolve(`${(0, specifier_cjs_1.getSpecifier)()}`).then(s => __importStar(require(s)));"""
+assert calls[7] == "Promise.resolve().then(() => __importStar(require(`./target.ts`)));"
+
+let source_call = emitted("a.cts", "export const a = import.source(\"./a.ts\");\n").split("\n")
+assert source_call.len() == 4 and source_call[1] == esmodule and source_call[2] == "exports.a = void 0;"
+assert source_call[3] == "exports.a = import.source(\"./a.ts\");"
+
+let source_import = emitted("a.cts", "import source a from \"./a.wasm\";\nconst b = a;\nconst c = import.source(\"./a.wasm\");\n").split("\n")
+assert source_import.len() == 6 and source_import[1].starts_with("var __importDefault = ")
+assert source_import[3] == "const a_wasm_1 = __importDefault(require(\"./a.wasm\"));"
+assert source_import[4] == "const b = a_wasm_1.default;" and source_import[5] == "const c = import.source(\"./a.wasm\");"
 
 let star = emitted("a.cts", "import * as ns from \"./m\";\nns.a();\n").split("\n")
 assert star.len() == 7 and star[0] == strict

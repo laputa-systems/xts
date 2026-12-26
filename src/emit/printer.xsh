@@ -1650,11 +1650,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
 type CjsRef = {base: Str, member: Str}
 
 pure cjs_without(rename: Map[CjsRef], names: List[Str]) -> Map[CjsRef] {
-  var next: Map[CjsRef] = {}
-  for name in rename.keys() {
-    if name not in names { next[name] = rename[name] }
-  }
-  next
+  {name: rename[name] for name in rename.keys() if name not in names}
 }
 
 pure cjs_declared(statements: List[model.FunctionStatement]) -> List[Str] {
@@ -1668,12 +1664,10 @@ pure cjs_declared(statements: List[model.FunctionStatement]) -> List[Str] {
 }
 
 pure cjs_values(items: List[model.ValueExpression], rename: Map[CjsRef]) -> List[model.ValueExpression]? {
-  var out: List[model.ValueExpression] = []
-  for item in items {
-    guard let mapped = cjs_value(item, rename) else { return null }
-    out += [mapped]
-  }
-  out
+  return [] when items.is_empty()
+  guard let first = cjs_value(items[0], rename) else { return null }
+  guard let rest = cjs_values(items[1..], rename) else { return null }
+  [first] + rest
 }
 
 pure cjs_suite(suite: model.Suite, rename: Map[CjsRef]) -> model.Suite? {
@@ -1682,90 +1676,112 @@ pure cjs_suite(suite: model.Suite, rename: Map[CjsRef]) -> model.Suite? {
 }
 
 pure cjs_block(statements: List[model.FunctionStatement], rename: Map[CjsRef]) -> List[model.FunctionStatement]? {
+  return [] when statements.is_empty()
   let inner = cjs_without(rename, cjs_declared(statements))
-  var out: List[model.FunctionStatement] = []
-  for item in statements {
-    guard let mapped = cjs_statement(item, inner) else { return null }
-    out += [mapped]
+  guard let first = cjs_statement(statements[0], inner) else { return null }
+  guard let rest = cjs_block(statements[1..], inner) else { return null }
+  [first] + rest
+}
+
+pure cjs_property(property: model.PatternProperty, rename: Map[CjsRef]) -> model.PatternProperty? {
+  var next = property
+  if let key = property.computed {
+    guard let mapped = cjs_value(key, rename) else { return null }
+    next.computed = mapped
   }
-  out
+  guard let target = cjs_pattern(property.target, rename) else { return null }
+  next.target = target
+  if let fallback = property.fallback {
+    guard let mapped = cjs_value(fallback, rename) else { return null }
+    next.fallback = mapped
+  }
+  next
+}
+
+pure cjs_properties(properties: List[model.PatternProperty], rename: Map[CjsRef]) -> List[model.PatternProperty]? {
+  return [] when properties.is_empty()
+  guard let first = cjs_property(properties[0], rename) else { return null }
+  guard let rest = cjs_properties(properties[1..], rename) else { return null }
+  [first] + rest
+}
+
+pure cjs_pattern_element(element: model.PatternElement, rename: Map[CjsRef]) -> model.PatternElement? {
+  var next = element
+  if let target = element.target {
+    guard let mapped = cjs_pattern(target, rename) else { return null }
+    next.target = mapped
+  }
+  if let fallback = element.fallback {
+    guard let mapped = cjs_value(fallback, rename) else { return null }
+    next.fallback = mapped
+  }
+  next
+}
+
+pure cjs_pattern_elements(elements: List[model.PatternElement], rename: Map[CjsRef]) -> List[model.PatternElement]? {
+  return [] when elements.is_empty()
+  guard let first = cjs_pattern_element(elements[0], rename) else { return null }
+  guard let rest = cjs_pattern_elements(elements[1..], rename) else { return null }
+  [first] + rest
 }
 
 pure cjs_pattern(pattern: model.Pattern, rename: Map[CjsRef]) -> model.Pattern? {
   if let .NamePattern(_) = pattern { return pattern }
   if let .ObjectPattern(properties, trailing) = pattern {
-    var out: List[model.PatternProperty] = []
-    for property in properties {
-      var next = property
-      if let key = property.computed {
-        guard let mapped = cjs_value(key, rename) else { return null }
-        next.computed = mapped
-      }
-      guard let target = cjs_pattern(property.target, rename) else { return null }
-      next.target = target
-      if let fallback = property.fallback {
-        guard let mapped = cjs_value(fallback, rename) else { return null }
-        next.fallback = mapped
-      }
-      out += [next]
-    }
-    return .ObjectPattern(out, trailing)
+    guard let mapped = cjs_properties(properties, rename) else { return null }
+    return .ObjectPattern(mapped, trailing)
   }
   if let .ArrayPattern(elements, trailing) = pattern {
-    var out: List[model.PatternElement] = []
-    for element in elements {
-      var next = element
-      if let target = element.target {
-        guard let mapped = cjs_pattern(target, rename) else { return null }
-        next.target = mapped
-      }
-      if let fallback = element.fallback {
-        guard let mapped = cjs_value(fallback, rename) else { return null }
-        next.fallback = mapped
-      }
-      out += [next]
-    }
-    return .ArrayPattern(out, trailing)
+    guard let mapped = cjs_pattern_elements(elements, rename) else { return null }
+    return .ArrayPattern(mapped, trailing)
   }
   null
 }
 
-pure cjs_declarators(declarators: List[model.Declarator], rename: Map[CjsRef]) -> List[model.Declarator]? {
-  var out: List[model.Declarator] = []
-  for declarator in declarators {
-    var next = declarator
-    guard let target = cjs_pattern(declarator.target, rename) else { return null }
-    next.target = target
-    if let initializer = declarator.initializer {
-      guard let mapped = cjs_value(initializer, rename) else { return null }
-      next.initializer = mapped
-    }
-    out += [next]
+pure cjs_declarator(declarator: model.Declarator, rename: Map[CjsRef]) -> model.Declarator? {
+  var next = declarator
+  guard let target = cjs_pattern(declarator.target, rename) else { return null }
+  next.target = target
+  if let initializer = declarator.initializer {
+    guard let mapped = cjs_value(initializer, rename) else { return null }
+    next.initializer = mapped
   }
-  out
+  next
+}
+
+pure cjs_declarators(declarators: List[model.Declarator], rename: Map[CjsRef]) -> List[model.Declarator]? {
+  return [] when declarators.is_empty()
+  guard let first = cjs_declarator(declarators[0], rename) else { return null }
+  guard let rest = cjs_declarators(declarators[1..], rename) else { return null }
+  [first] + rest
+}
+
+pure cjs_parameter(parameter: model.ParameterBinding, rename: Map[CjsRef]) -> model.ParameterBinding? {
+  var next = parameter
+  guard let target = cjs_pattern(parameter.target, rename) else { return null }
+  next.target = target
+  if let fallback = parameter.fallback {
+    guard let mapped = cjs_value(fallback, rename) else { return null }
+    next.fallback = mapped
+  }
+  guard let decorators = cjs_values(parameter.decorators, rename) else { return null }
+  next.decorators = decorators
+  next
+}
+
+pure cjs_parameters(parameters: List[model.ParameterBinding], rename: Map[CjsRef]) -> List[model.ParameterBinding]? {
+  return [] when parameters.is_empty()
+  guard let first = cjs_parameter(parameters[0], rename) else { return null }
+  guard let rest = cjs_parameters(parameters[1..], rename) else { return null }
+  [first] + rest
 }
 
 pure cjs_function(function: model.FunctionValue, rename: Map[CjsRef]) -> model.FunctionValue? {
-  var bound: List[Str] = []
-  for parameter in function.parameters { bound += model.pattern_names(parameter.target) }
-  if function.form == .ExpressionForm and function.name != "" { bound += [function.name] }
-  var mapped_parameters: List[model.ParameterBinding] = []
-  for parameter in function.parameters {
-    var next = parameter
-    guard let target = cjs_pattern(parameter.target, rename) else { return null }
-    next.target = target
-    if let fallback = parameter.fallback {
-      guard let mapped = cjs_value(fallback, rename) else { return null }
-      next.fallback = mapped
-    }
-    var decorators: List[model.ValueExpression] = []
-    for decorator in parameter.decorators {
-      guard let mapped = cjs_value(decorator, rename) else { return null }
-      decorators += [mapped]
-    }
-    next.decorators = decorators
-    mapped_parameters += [next]
+  let bound = collect {
+    for parameter in function.parameters { yield @model.pattern_names(parameter.target) }
+    yield function.name when function.form == .ExpressionForm and function.name != ""
   }
+  guard let mapped_parameters = cjs_parameters(function.parameters, rename) else { return null }
   let inner = cjs_without(rename, bound)
   var mapped_body: model.ArrowBody? = null
   if let .Concise(value) = function.body {
@@ -1788,11 +1804,7 @@ pure cjs_element(element: model.ClassElement, rename: Map[CjsRef]) -> model.Clas
     guard let mapped = cjs_value(key, rename) else { return null }
     next.name = .ComputedName(mapped)
   }
-  var decorators: List[model.ValueExpression] = []
-  for decorator in element.decorators {
-    guard let mapped = cjs_value(decorator, rename) else { return null }
-    decorators += [mapped]
-  }
+  guard let decorators = cjs_values(element.decorators, rename) else { return null }
   next.decorators = decorators
   if let .InitializedField(initial) = element.kind {
     if let value = initial {
@@ -1833,36 +1845,34 @@ pure cjs_element(element: model.ClassElement, rename: Map[CjsRef]) -> model.Clas
     next.kind = .ConstructorBody(mapped)
     return next
   }
-  if element.kind == .EmptyMember { return next }
+  return next when element.kind == .EmptyMember
   null
 }
 
+pure cjs_heritage(parts: List[model.HeritagePart], rename: Map[CjsRef]) -> List[model.HeritagePart]? {
+  return [] when parts.is_empty()
+  guard let first = cjs_value(parts[0].value, rename) else { return null }
+  guard let rest = cjs_heritage(parts[1..], rename) else { return null }
+  [model.HeritagePart(parts[0].kind, first)] + rest
+}
+
+pure cjs_elements(elements: List[model.ClassElement], rename: Map[CjsRef]) -> List[model.ClassElement]? {
+  return [] when elements.is_empty()
+  guard let first = cjs_element(elements[0], rename) else { return null }
+  guard let rest = cjs_elements(elements[1..], rename) else { return null }
+  [first] + rest
+}
+
 pure cjs_class(declaration: model.ClassImplementation, rename: Map[CjsRef]) -> model.ClassImplementation? {
-  var decorators: List[model.ValueExpression] = []
-  for decorator in declaration.decorators {
-    guard let mapped = cjs_value(decorator, rename) else { return null }
-    decorators += [mapped]
-  }
-  var export_decorators: List[model.ValueExpression] = []
-  for decorator in declaration.export_decorators {
-    guard let mapped = cjs_value(decorator, rename) else { return null }
-    export_decorators += [mapped]
-  }
+  guard let decorators = cjs_values(declaration.decorators, rename) else { return null }
+  guard let export_decorators = cjs_values(declaration.export_decorators, rename) else { return null }
   var base: model.ValueExpression? = null
   if let written = declaration.base {
     guard let mapped = cjs_value(written, rename) else { return null }
     base = mapped
   }
-  var heritage: List[model.HeritagePart] = []
-  for part in declaration.heritage {
-    guard let mapped = cjs_value(part.value, rename) else { return null }
-    heritage += [model.HeritagePart(kind: part.kind, value: mapped)]
-  }
-  var elements: List[model.ClassElement] = []
-  for element in declaration.elements {
-    guard let mapped = cjs_element(element, rename) else { return null }
-    elements += [mapped]
-  }
+  guard let heritage = cjs_heritage(declaration.heritage, rename) else { return null }
+  guard let elements = cjs_elements(declaration.elements, rename) else { return null }
   var next = declaration
   next.exported = false
   next.default_export = false
@@ -1875,6 +1885,51 @@ pure cjs_class(declaration: model.ClassImplementation, rename: Map[CjsRef]) -> m
   next
 }
 
+pure cjs_spans(spans: List[model.TemplateValueSpan], rename: Map[CjsRef]) -> List[model.TemplateValueSpan]? {
+  return [] when spans.is_empty()
+  guard let first = cjs_value(spans[0].value, rename) else { return null }
+  guard let rest = cjs_spans(spans[1..], rename) else { return null }
+  [model.TemplateValueSpan(first, spans[0].literal)] + rest
+}
+
+pure cjs_object_element(element: model.ObjectElement, rename: Map[CjsRef]) -> model.ObjectElement? {
+  var next = element
+  if let key = element.computed {
+    guard let mapped = cjs_value(key, rename) else { return null }
+    next.computed = mapped
+  }
+  if let initial = element.initializer {
+    guard let mapped = cjs_value(initial, rename) else { return null }
+    next.initializer = mapped
+  } else if let branch = element.fallback {
+    guard let mapped = cjs_value(branch, rename) else { return null }
+    next.fallback = mapped
+  } else if element.name != "" and element.computed == null {
+    if let Ok(ref) = rename.get(element.name) {
+      next.initializer = .PropertyAccess(.ReadName(ref.base), ref.member)
+    }
+  }
+  next
+}
+
+pure cjs_object_elements(elements: List[model.ObjectElement], rename: Map[CjsRef]) -> List[model.ObjectElement]? {
+  return [] when elements.is_empty()
+  guard let first = cjs_object_element(elements[0], rename) else { return null }
+  guard let rest = cjs_object_elements(elements[1..], rename) else { return null }
+  [first] + rest
+}
+
+pure cjs_template_spans(value: model.ValueExpression) -> List[model.TemplateValueSpan] {
+  if let .TemplateValue(_, spans) = value { return spans }
+  []
+}
+
+pure cjs_inlineable(value: model.ValueExpression) -> Bool {
+  return true when value is .Scalar(.StringLiteral(_))
+  return cjs_template_spans(value).is_empty() when value is .TemplateValue(_, _)
+  false
+}
+
 pure cjs_value(value: model.ValueExpression, rename: Map[CjsRef]) -> model.ValueExpression? {
   if let .ReadName(name) = value {
     if let Ok(ref) = rename.get(name) { return .PropertyAccess(.ReadName(ref.base), ref.member) }
@@ -1882,7 +1937,7 @@ pure cjs_value(value: model.ValueExpression, rename: Map[CjsRef]) -> model.Value
   }
   if let .Scalar(_) = value { return value }
   if let .RegularExpression(_) = value { return value }
-  if value == .ImportMeta or value == .NewTarget or value == .Omitted { return value }
+  return value when value == .ImportMeta or value == .NewTarget or value == .Omitted
   if let .PrivateName(_) = value { return value }
   if let .InvalidNewMeta(_) = value { return value }
   if let .InvalidImportMeta(_) = value { return value }
@@ -1978,7 +2033,7 @@ pure cjs_value(value: model.ValueExpression, rename: Map[CjsRef]) -> model.Value
     var target: model.ValueExpression? = null
     if let .ReadName(name) = callee {
       if let Ok(ref) = rename.get(name) {
-        target = .Sequence(.Scalar(.NumberLiteral("0")), .PropertyAccess(.ReadName(ref.base), ref.member))
+        target = .ParenthesizedValue(.Sequence(.Scalar(.NumberLiteral("0")), .PropertyAccess(.ReadName(ref.base), ref.member)))
       }
     }
     if target == null { target = cjs_value(callee, rename) }
@@ -1998,20 +2053,12 @@ pure cjs_value(value: model.ValueExpression, rename: Map[CjsRef]) -> model.Value
     return .Construct(resolved, mapped)
   }
   if let .TemplateValue(head, spans) = value {
-    var out: List[model.TemplateValueSpan] = []
-    for span in spans {
-      guard let mapped = cjs_value(span.value, rename) else { return null }
-      out += [model.TemplateValueSpan(value: mapped, literal: span.literal)]
-    }
+    guard let out = cjs_spans(spans, rename) else { return null }
     return .TemplateValue(head, out)
   }
   if let .TaggedTemplate(tag, head, spans) = value {
     guard let mapped_tag = cjs_value(tag, rename) else { return null }
-    var out: List[model.TemplateValueSpan] = []
-    for span in spans {
-      guard let mapped = cjs_value(span.value, rename) else { return null }
-      out += [model.TemplateValueSpan(value: mapped, literal: span.literal)]
-    }
+    guard let out = cjs_spans(spans, rename) else { return null }
     return .TaggedTemplate(mapped_tag, head, out)
   }
   if let .ArrayLiteral(items, layout) = value {
@@ -2019,26 +2066,7 @@ pure cjs_value(value: model.ValueExpression, rename: Map[CjsRef]) -> model.Value
     return .ArrayLiteral(mapped, layout)
   }
   if let .ObjectLiteral(elements, layout) = value {
-    var out: List[model.ObjectElement] = []
-    for element in elements {
-      var next = element
-      if let key = element.computed {
-        guard let mapped = cjs_value(key, rename) else { return null }
-        next.computed = mapped
-      }
-      if let initial = element.initializer {
-        guard let mapped = cjs_value(initial, rename) else { return null }
-        next.initializer = mapped
-      } else if let branch = element.fallback {
-        guard let mapped = cjs_value(branch, rename) else { return null }
-        next.fallback = mapped
-      } else if element.name != "" and element.computed == null {
-        if let Ok(ref) = rename.get(element.name) {
-          next.initializer = .PropertyAccess(.ReadName(ref.base), ref.member)
-        }
-      }
-      out += [next]
-    }
+    guard let out = cjs_object_elements(elements, rename) else { return null }
     return .ObjectLiteral(out, layout)
   }
   if let .FunctionExpression(function) = value {
@@ -2048,6 +2076,24 @@ pure cjs_value(value: model.ValueExpression, rename: Map[CjsRef]) -> model.Value
   if let .ClassExpression(name, declaration) = value {
     guard let mapped = cjs_class(declaration, rename) else { return null }
     return .ClassExpression(name, mapped)
+  }
+  if let .ImportCall(phase, arguments) = value {
+    return null when arguments.is_empty()
+    guard let mapped_all = cjs_values(arguments, rename) else { return null }
+    return .ImportCall(phase, mapped_all) when phase != ""
+    let mapped = mapped_all[0]
+    if cjs_inlineable(mapped) {
+      let required = model.Apply(.ReadName("require"), [mapped])
+      let arrow = model.FunctionValue(form: .ArrowForm, asynchronous: false, name: "", type_parameters: [], parameters: [], result: null, body: .Concise(.Apply(.ReadName("__importStar"), [required])))
+      let empty = model.Apply(.PropertyAccess(.ReadName("Promise"), "resolve"), [])
+      return .Apply(.PropertyAccess(empty, "then"), [.FunctionExpression(arrow)])
+    }
+    let template = model.TemplateValue(model.TemplateText(raw: r"""`${""", cooked: ""), [model.TemplateValueSpan(mapped, model.TemplateText(raw: r"""}`""", cooked: ""))])
+    let resolved = model.Apply(.PropertyAccess(.ReadName("Promise"), "resolve"), [template])
+    let parameter = model.ParameterBinding(.NamePattern("s"), .RequiredParameter, annotation: null, fallback: null)
+    let required = model.Apply(.ReadName("require"), [.ReadName("s")])
+    let arrow = model.FunctionValue(form: .ArrowForm, asynchronous: false, name: "", type_parameters: [], parameters: [parameter], result: null, body: .Concise(.Apply(.ReadName("__importStar"), [required])), bare_parameter: true)
+    return .Apply(.PropertyAccess(resolved, "then"), [.FunctionExpression(arrow)])
   }
   null
 }
@@ -2142,7 +2188,7 @@ pure cjs_statement(item: model.FunctionStatement, rename: Map[CjsRef]) -> model.
     guard let mapped_attempt = cjs_suite(attempt, rename) else { return null }
     var mapped_handler: model.CatchClause? = null
     if let clause = handler {
-      var bound: List[Str] = []
+      var bound = []
       var binding: model.Pattern? = null
       if let written = clause.binding {
         bound = model.pattern_names(written)
@@ -2206,28 +2252,35 @@ pure cjs_references(statements: List[model.Statement]) -> List[Str] {
       } else if let .DefaultFunction(function) = stmt.kind {
         yield @[used for used in names.function_names(function) if used != stmt.name]
       } else if stmt.kind == .ExportEquals {
-        if stmt.name != "" { yield stmt.name.split(".")[0] }
+        yield stmt.name.split(".")[0] when stmt.name != ""
       } else if let .ClassDeclared(declaration) = stmt.kind {
         yield @names.class_names(declaration)
       } else if let .Implementation(implementation) = stmt.kind {
         yield @names.block_names(implementation.body.statements)
       } else if let .ExportFunction(signature, body) = stmt.kind {
-        var locals = [parameter.name for parameter in signature.parameters if parameter.kind != .ThisParameter]
-        for action in body.actions { if let binding = action.binding { locals += [binding] } }
-        for action in body.actions { yield @[name for name in names.expression_names(action.call) if name not in locals] }
-        if body.returned not in locals { yield body.returned }
+        let parameters = [parameter.name for parameter in signature.parameters if parameter.kind != .ThisParameter]
+        let bindings = collect {
+          for action in body.actions {
+            if let binding = action.binding { yield binding }
+          }
+        }
+        let locals = parameters + bindings
+        for action in body.actions {
+          yield @[name for name in names.expression_names(action.call) if name not in locals]
+        }
+        yield body.returned when body.returned not in locals
       } else if let .ArrowLet(arrow) = stmt.kind {
         let bound = [parameter.name for parameter in arrow.parameters]
         let used = if let .Concise(value) = arrow.body { names.expression_names(value) } else if let .ArrowBlock(suite) = arrow.body { names.block_names(suite.statements) } else { [] }
         yield @[name for name in used if name not in bound]
       } else if let .ExportConstruction(path, _) = stmt.kind {
-        if !path.is_empty() { yield path[0] }
+        yield path[0] unless path.is_empty()
       } else if let .ExportMemberCall(path, _) = stmt.kind {
-        if !path.is_empty() { yield path[0] }
+        yield path[0] unless path.is_empty()
       } else if stmt.kind == .Print or stmt.kind is .Invoke(_) or stmt.kind == .IdentifierExpression {
         yield stmt.name
       } else if let .Constant(call) = stmt.kind {
-        if stmt.specifier != "" { yield stmt.specifier }
+        yield stmt.specifier when stmt.specifier != ""
         if let .Access(root, _) = call.argument { yield root }
       }
     }
@@ -2236,7 +2289,7 @@ pure cjs_references(statements: List[model.Statement]) -> List[Str] {
 
 pure cjs_ident(specifier: Str) -> Str {
   let parts = specifier.split("/")
-  let base = if parts.is_empty() { "module" } else { parts[parts.len() - 1] }
+  let base = if parts.is_empty() { "module" } else { parts[-1] }
   var out = ""
   var at = 0
   while at < base.byte_len() {
@@ -2244,7 +2297,7 @@ pure cjs_ident(specifier: Str) -> Str {
     let digit = b >= 48 and b <= 57
     let word = digit or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 36 or b == 95
     if at == 0 and digit { out += "_" }
-    if word { out += base.byte_slice(at, 1) } else { out += "_" }
+    out += if word { base.byte_slice(at, 1) } else { "_" }
     at += 1
   }
   return "module" when out == ""
@@ -2253,10 +2306,10 @@ pure cjs_ident(specifier: Str) -> Str {
 
 pure cjs_unique(base: Str, taken: List[Str]) -> Str {
   var stem = base
-  if stem.byte_len() > 0 and (stem.byte_at(stem.byte_len() - 1) ?? 0) != 95 { stem += "_" }
-  var index = 1
-  while f"{stem}{index}" in taken { index += 1 }
-  f"{stem}{index}"
+  if !stem.is_empty() and (stem.byte_at(stem.byte_len() - 1) ?? 0) != 95 { stem += "_" }
+  var number = 1
+  while f"{stem}{number}" in taken { number += 1 }
+  f"{stem}{number}"
 }
 
 pure cjs_line(item: model.FunctionStatement) -> Result[Str, Failure] {
@@ -2277,64 +2330,49 @@ pure cjs_erased_kind(kind: model.Kind) -> Bool {
 }
 
 pure cjs_helpers(star: Bool, default_helper: Bool, export_star: Bool) -> List[Str] {
-  var out: List[Str] = []
-  if star or export_star {
-    out += ["var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) { if (k2 === undefined) k2 = k; var desc = Object.getOwnPropertyDescriptor(m, k); if (!desc || (\"get\" in desc ? !m.__esModule : desc.writable || desc.configurable)) { desc = { enumerable: true, get: function() { return m[k]; } }; } Object.defineProperty(o, k2, desc); }) : (function(o, m, k, k2) { if (k2 === undefined) k2 = k; o[k2] = m[k]; }));"]
+  collect {
+    yield "var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) { if (k2 === undefined) k2 = k; var desc = Object.getOwnPropertyDescriptor(m, k); if (!desc || (\"get\" in desc ? !m.__esModule : desc.writable || desc.configurable)) { desc = { enumerable: true, get: function() { return m[k]; } }; } Object.defineProperty(o, k2, desc); }) : (function(o, m, k, k2) { if (k2 === undefined) k2 = k; o[k2] = m[k]; }));" when star or export_star
+    yield "var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) { Object.defineProperty(o, \"default\", { enumerable: true, value: v }); }) : function(o, v) { o[\"default\"] = v; });" when star
+    yield "var __importStar = (this && this.__importStar) || (function () { var ownKeys = function(o) { ownKeys = Object.getOwnPropertyNames || function (o) { var ar = []; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k; return ar; }; return ownKeys(o); }; return function (mod) { if (mod && mod.__esModule) return mod; var result = {}; if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== \"default\") __createBinding(result, mod, k[i]); __setModuleDefault(result, mod); return result; }; })();" when star
+    yield "var __importDefault = (this && this.__importDefault) || function (mod) { return (mod && mod.__esModule) ? mod : { \"default\": mod }; };" when default_helper
+    yield "var __exportStar = (this && this.__exportStar) || function(m, exports) { for (var p in m) if (p !== \"default\" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p); };" when export_star
   }
-  if star {
-    out += ["var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) { Object.defineProperty(o, \"default\", { enumerable: true, value: v }); }) : function(o, v) { o[\"default\"] = v; });"]
-    out += ["var __importStar = (this && this.__importStar) || (function () { var ownKeys = function(o) { ownKeys = Object.getOwnPropertyNames || function (o) { var ar = []; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k; return ar; }; return ownKeys(o); }; return function (mod) { if (mod && mod.__esModule) return mod; var result = {}; if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== \"default\") __createBinding(result, mod, k[i]); __setModuleDefault(result, mod); return result; }; })();"]
-  }
-  if default_helper {
-    out += ["var __importDefault = (this && this.__importDefault) || function (mod) { return (mod && mod.__esModule) ? mod : { \"default\": mod }; };"]
-  }
-  if export_star {
-    out += ["var __exportStar = (this && this.__exportStar) || function(m, exports) { for (var p in m) if (p !== \"default\" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p); };"]
-  }
-  out
 }
 
 pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
   let statements = file.statements
   let referenced = cjs_references(statements)
-  return Err(Unsupported) when "import.meta" in referenced or "import()" in referenced
-  var taken: List[Str] = ["exports", "module", "require", "Object", "Promise", "default"]
+  return Err(Unsupported) when "import.meta" in referenced
+  var taken = ["exports", "module", "require", "Object", "Promise", "default"]
   for stmt in statements {
     if stmt.name != "" { taken += [stmt.name] }
     if stmt.kind == .LocalExport { taken += [stmt.value] }
     if let .ModuleStatement(_, inner) = stmt.kind { taken += cjs_declared([inner]) }
   }
   taken += referenced
-  var erased: List[Str] = []
-  var functions: List[Str] = []
-  for stmt in statements {
-    let kind = stmt.kind
-    if let .ModuleStatement(_, .Erased(names, _)) = kind {
-      erased += names
-      continue
-    }
-    if let .ModuleStatement(_, .LocalFunction(function)) = kind {
-      functions += [function.name]
-      continue
-    }
-    if cjs_erased_kind(kind) {
-      if stmt.name != "" { erased += [stmt.name] }
-      continue
-    }
-    if kind is .Implementation(_) {
-      functions += [stmt.name]
-      continue
+  let ambient_names = collect {
+    for stmt in statements {
+      if let .ModuleStatement(_, .Erased(names, _)) = stmt.kind {
+        yield @names
+      } else if cjs_erased_kind(stmt.kind) and stmt.name != "" {
+        yield stmt.name
+      }
     }
   }
-  var chain: List[Str] = []
-  var hoisted: List[Str] = []
-  var after: List[Str] = collect { for index in range(statements.len()) { yield "" } }
-  var locals: List[Str] = collect { for index in range(statements.len()) { yield "" } }
+  let function_names = collect {
+    for stmt in statements {
+      if let .ModuleStatement(_, .LocalFunction(function)) = stmt.kind { yield function.name } else if stmt.kind is .Implementation(_) { yield stmt.name }
+    }
+  }
+  var chain = []
+  var hoisted = []
+  var after = collect { for _ in range(statements.len()) { yield "" } }
+  var locals = collect { for _ in range(statements.len()) { yield "" } }
   var has_export_equals = false
   var export_equals = ""
-  var direct: List[Str] = []
-  for index in range(statements.len()) {
-    let stmt = statements[index]
+  var direct = []
+  for position in range(statements.len()) {
+    let stmt = statements[position]
     let kind = stmt.kind
     if kind == .ExportEquals {
       has_export_equals = true
@@ -2359,16 +2397,16 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
           local = cjs_unique("default", taken)
           taken += [local]
         }
-        locals[index] = local
+        locals[position] = local
         hoisted += [f"exports.{local} = {local};"]
         continue
       }
-      if inner is .Erased(_, _) or inner is .OverloadSignature(_) { continue }
+      continue when inner is .Erased(_, _) or inner is .OverloadSignature(_)
       return Err(Unsupported)
     }
     if kind == .LocalExport {
       let local = stmt.value
-      if local in functions {
+      if local in function_names {
         hoisted += [f"exports.{stmt.name} = {local};"]
         continue
       }
@@ -2387,11 +2425,11 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
         local = cjs_unique("default", taken)
         taken += [local]
       }
-      locals[index] = local
+      locals[position] = local
       if declaration.default_export {
-        after[index] = f"exports.default = {local};"
+        after[position] = f"exports.default = {local};"
       } else {
-        after[index] = f"exports.{local} = {local};"
+        after[position] = f"exports.{local} = {local};"
         if local not in chain { chain += [local] }
       }
       continue
@@ -2407,7 +2445,7 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
         local = cjs_unique("default", taken)
         taken += [local]
       }
-      locals[index] = local
+      locals[position] = local
       hoisted += [f"exports.default = {local};"]
       continue
     }
@@ -2427,43 +2465,42 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       continue
     }
   }
-  var rename: Map[CjsRef] = {}
-  for name in direct { rename[name] = CjsRef(base: "exports", member: name) }
-  var heads: List[Str] = collect { for index in range(statements.len()) { yield "" } }
+  var rename: Map[CjsRef] = {name: CjsRef(base: "exports", member: name) for name in direct}
+  var heads = collect { for _ in range(statements.len()) { yield "" } }
   var need_star = false
   var need_default = false
   var need_export_star = false
-  var index = 0
-  while index < statements.len() {
-    let start = index
-    let stmt = statements[index]
+  var cursor = 0
+  while cursor < statements.len() {
+    let start = cursor
+    let stmt = statements[cursor]
     let kind = stmt.kind
     if cjs_import_equals(stmt) {
       if stmt.name in referenced {
         let quote = if stmt.single_quoted { "'" } else { "\"" }
         heads[start] = f"const {stmt.name} = require({quote}{stmt.specifier}{quote});"
       }
-      index += 1
+      cursor += 1
       continue
     }
     if kind == .SideEffectImport {
       let quote = if stmt.single_quoted { "'" } else { "\"" }
       heads[start] = f"require({quote}{stmt.specifier}{quote});"
-      index += 1
+      cursor += 1
       continue
     }
     if !clause_kind(kind) {
-      index += 1
+      cursor += 1
       continue
     }
     let end = group_end(statements, start)
     let members = statements[start..end]
     let head = statements[start]
-    index = end
+    cursor = end
     let quote = if head.single_quoted { "'" } else { "\"" }
     let source = quote + head.specifier + quote
-    if head.kind == .LocalExport { continue }
-    if head.kind is .TypeOnly(_) { continue }
+    continue when head.kind == .LocalExport
+    continue when head.kind is .TypeOnly(_)
     if head.kind == .ExportAll {
       if head.name == "" {
         need_export_star = true
@@ -2475,31 +2512,29 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       continue
     }
     if head.kind == .Reexport {
-      let generated = cjs_unique(cjs_ident(head.specifier), taken)
+      for member in members { return Err(Unsupported) when member.name == "default" or member.value == "default" }
+      let generated = cjs_ident(head.specifier) |> cjs_unique(_, taken)
       taken += [generated]
-      var block = f"var {generated} = require({source});"
-      for member in members {
-        return Err(Unsupported) when member.name == "default" or member.value == "default"
-        let imported = if member.value == "" { member.name } else { member.value }
-        block += "\n" + "Object.defineProperty(exports, \"" + member.name + "\", { enumerable: true, get: function () { return " + generated + "." + imported + "; } });"
+      let rules = collect {
+        for member in members {
+          let imported = if member.value == "" { member.name } else { member.value }
+          yield "\nObject.defineProperty(exports, \"" + member.name + "\", { enumerable: true, get: function () { return " + generated + "." + imported + "; } });"
+        }
       }
-      heads[start] = block
+      heads[start] = f"var {generated} = require({source});" + rules.join("")
       continue
     }
-    var names_live: List[model.Statement] = []
     var default_live = ""
     var namespace_live = ""
     for member in members {
-      if member.kind is .Import(_) {
-        if member.name in referenced { names_live += [member] }
-      } else if member.kind == .DefaultImport {
-        if member.name in referenced { default_live = member.name }
-      } else if member.kind == .NamespaceImport {
-        if member.name in referenced { namespace_live = member.name }
-      } else if member.kind is .TypeOnly(_) {
-        continue
-      } else {
-        return Err(Unsupported)
+      if member.kind == .DefaultImport and member.name in referenced { default_live = member.name }
+      if member.kind == .NamespaceImport and member.name in referenced { namespace_live = member.name }
+      continue when member.kind is .Import(_) or member.kind is .TypeOnly(_) or member.kind == .DefaultImport or member.kind == .NamespaceImport
+      return Err(Unsupported)
+    }
+    let names_live = collect {
+      for member in members {
+        yield member when member.kind is .Import(_) and member.name in referenced
       }
     }
     if namespace_live != "" and default_live == "" and names_live.is_empty() {
@@ -2508,16 +2543,16 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       continue
     }
     if namespace_live != "" and default_live != "" {
-      let generated = cjs_unique(cjs_ident(head.specifier), taken)
+      let generated = cjs_ident(head.specifier) |> cjs_unique(_, taken)
       taken += [generated]
       need_star = true
       heads[start] = f"const {generated} = __importStar(require({source})), {namespace_live} = {generated};"
       rename[default_live] = CjsRef(base: generated, member: "default")
       continue
     }
-    if namespace_live != "" { return Err(Unsupported) }
-    if default_live == "" and names_live.is_empty() { continue }
-    let generated = cjs_unique(cjs_ident(head.specifier), taken)
+    return Err(Unsupported) when namespace_live != ""
+    continue when default_live == "" and names_live.is_empty()
+    let generated = cjs_ident(head.specifier) |> cjs_unique(_, taken)
     taken += [generated]
     if default_live != "" and names_live.is_empty() {
       need_default = true
@@ -2543,8 +2578,7 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       rename[member.name] = CjsRef(base: generated, member: imported)
     }
   }
-  var lines: List[Str] = ["\"use strict\";"]
-  lines += cjs_helpers(need_star, need_default, need_export_star)
+  var lines = []
   if !has_export_equals {
     lines += ["Object.defineProperty(exports, \"__esModule\", { value: true });"]
     if !chain.is_empty() {
@@ -2555,43 +2589,42 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
     for line in hoisted { lines += [line] }
   }
   var consumed = 0
-  for index in range(statements.len()) {
-    continue when index < consumed
-    let stmt = statements[index]
+  for position in range(statements.len()) {
+    continue when position < consumed
+    let stmt = statements[position]
     let kind = stmt.kind
-    if kind == .ExportEquals { continue }
+    continue when kind == .ExportEquals
     if cjs_import_equals(stmt) {
-      if heads[index] != "" { lines += [heads[index]] }
+      if heads[position] != "" { lines += [heads[position]] }
       continue
     }
     if kind == .SideEffectImport {
-      lines += [heads[index]]
+      lines += [heads[position]]
       continue
     }
     if kind == .LocalExport {
       let local = stmt.value
-      if local in functions or local in erased { continue }
+      continue when local in function_names or local in ambient_names
       var value = local
       if let Ok(ref) = rename.get(local) { value = f"{ref.base}.{ref.member}" }
       lines += [f"exports.{stmt.name} = {value};"]
       continue
     }
     if clause_kind(kind) {
-      let end = group_end(statements, index)
-      consumed = end
-      if heads[index] != "" { lines += [heads[index]] }
+      consumed = group_end(statements, position)
+      if heads[position] != "" { lines += [heads[position]] }
       continue
     }
     if let .ModuleStatement(exported, inner) = kind {
-      if !exported {
-        if inner is .Erased(_, _) or inner is .LocalType(_, _) or inner is .LocalInterface(_, _) or inner is .OverloadSignature(_) { continue }
+      guard exported else {
+        continue when inner is .Erased(_, _) or inner is .LocalType(_, _) or inner is .LocalInterface(_, _) or inner is .OverloadSignature(_)
         guard let mapped = cjs_statement(inner, rename) else { return Err(Unsupported) }
         lines += [cjs_line(mapped)?]
         continue
       }
-      if inner is .Erased(_, _) or inner is .OverloadSignature(_) { continue }
+      continue when inner is .Erased(_, _) or inner is .OverloadSignature(_)
       if let .Declaration(binding, declarators) = inner {
-        var assigns: List[Str] = []
+        var assigns = []
         for declarator in declarators {
           var name = ""
           if let .NamePattern(written) = declarator.target { name = written } else { return Err(Unsupported) }
@@ -2609,7 +2642,7 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       }
       if let .LocalFunction(function) = inner {
         var named = function
-        named.name = locals[index]
+        named.name = locals[position]
         guard let mapped = cjs_function(named, rename) else { return Err(Unsupported) }
         lines += [cjs_line(.LocalFunction(mapped))?]
         continue
@@ -2635,9 +2668,9 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
     }
     if let .ClassDeclared(declaration) = kind {
       guard let mapped = cjs_class(declaration, rename) else { return Err(Unsupported) }
-      let local = if locals[index] != "" { locals[index] } else { stmt.name }
+      let local = if locals[position] != "" { locals[position] } else { stmt.name }
       lines += [class_code(local, mapped)?]
-      if after[index] != "" { lines += [after[index]] }
+      if after[position] != "" { lines += [after[position]] }
       continue
     }
     if let .Implementation(implementation) = kind {
@@ -2648,13 +2681,21 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
     }
     if let .DefaultFunction(function) = kind {
       var named = function
-      named.name = locals[index]
+      named.name = locals[position]
       guard let mapped = cjs_function(named, rename) else { return Err(Unsupported) }
       lines += [cjs_line(.LocalFunction(mapped))?]
       continue
     }
-    if let .Constant(_) = kind {
-      let expression = if stmt.specifier == "" { stmt.value } else { f"{stmt.specifier}({stmt.value})" }
+    if let .Constant(call) = kind {
+      var expression = if stmt.specifier == "" { stmt.value } else { f"{stmt.specifier}({stmt.value})" }
+      if stmt.specifier == "" {
+        if let .Access(root, segments) = call.argument {
+          if let Ok(ref) = rename.get(root) {
+            expression = f"{ref.base}.{ref.member}"
+            for segment in segments { expression += "." + segment.name }
+          }
+        }
+      }
       lines += [f"const {stmt.name} = {expression};"]
       continue
     }
@@ -2666,11 +2707,13 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       lines += [invocation(stmt.name, argument)]
       continue
     }
-    if kind == .ModuleMarker or kind is .TypeOnly(_) or kind == .NamespaceExport or cjs_erased_kind(kind) { continue }
+    continue when kind == .ModuleMarker or kind is .TypeOnly(_) or kind == .NamespaceExport or cjs_erased_kind(kind)
     return Err(Unsupported)
   }
   if has_export_equals {
     lines += [f"module.exports = {export_equals};"]
   }
-  Ok(Lines(lines:, segments: ["AAAA" for index in range(lines.len())]))
+  let dynamic = [line for line in lines if "__importStar(require(" in line] != []
+  lines = ["\"use strict\";", @cjs_helpers(need_star or dynamic, need_default, need_export_star), @lines]
+  Ok(Lines(lines:, segments: ["AAAA" for _ in range(lines.len())]))
 }
