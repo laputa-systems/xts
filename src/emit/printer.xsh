@@ -947,168 +947,102 @@ pure called_function(value: model.ValueExpression) -> model.ValueExpression {
 pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
   var code = ""
   for item in body {
-    if let .Exported(inner) = item {
-      code += "export " + statements_code([inner])?
-      continue
-    }
-    if let .Prefixed(prefix, inner) = item {
-      code += prefix + " " + statements_code([inner])?
-      continue
-    }
-    if let .MisplacedImport(clause) = item {
-      let quote = if clause.single_quoted { "'" } else { "\"" }
-      let source = quote + clause.specifier + quote + clause.attributes
-      if clause.side_effect {
-        code += "import " + source + "; "
-      } else {
-        code += "import " + (if clause.phase == "" { "" } else { clause.phase + " " }) + clause.parts.join(", ") + " from " + source + "; "
+    match item {
+      model.Exported(inner) => { code += "export " + statements_code([inner])? }
+      model.Prefixed(prefix, inner) => { code += prefix + " " + statements_code([inner])? }
+      model.MisplacedImport(clause) => {
+        let quote = if clause.single_quoted { "'" } else { "\"" }
+        let source = quote + clause.specifier + quote + clause.attributes
+        if clause.side_effect {
+          code += "import " + source + "; "
+        } else {
+          code += "import " + (if clause.phase == "" { "" } else { clause.phase + " " }) + clause.parts.join(", ") + " from " + source + "; "
+        }
       }
-      continue
-    }
-    if let .MisplacedExport(clause) = item {
-      let quote = if clause.single_quoted { "'" } else { "\"" }
-      let listed = if clause.star { "*" + (if clause.star_name == "" { "" } else { " as " + clause.star_name }) } else { "{ " + clause.names.join(", ") + (if clause.trailing { "," } else { "" }) + " }" }
-      code += "export " + listed + (if clause.specifier == "" { "" } else { " from " + quote + clause.specifier + quote + clause.attributes }) + "; "
-      continue
-    }
-    if let .MisplacedImportEquals(own, module) = item {
-      code += f"import {own} = require(" + module + "); "
-      continue
-    }
-    let statement = item
-    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_) or statement is .ExportClause(_) or statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _)
-    if statement == .Debugger {
-      code += "debugger; "
-      continue
-    }
-    if let .Declaration(binding, declarators) = statement {
-      code += declaration_code(binding, declarators)? + "; "
-      continue
-    }
-    if let .While(condition, contents) = statement {
-      code += "while (" + expression_code(condition)? + ") " + block_code(contents)? + " "
-      continue
-    }
-    if let .With(condition, contents) = statement {
-      code += "with (" + expression_code(condition)? + ") " + block_code(contents)? + " "
-      continue
-    }
-    if let .DoWhile(contents, condition) = statement {
-      code += "do " + block_code(contents)? + " while (" + expression_code(condition)? + "); "
-      continue
-    }
-    if let .ForLoop(init, condition, update, contents) = statement {
-      var head = ""
-      if let clause = init {
-        if let .InitDeclaration(binding, declarators) = clause {
+      model.MisplacedExport(clause) => {
+        let quote = if clause.single_quoted { "'" } else { "\"" }
+        let listed = if clause.star { "*" + (if clause.star_name == "" { "" } else { " as " + clause.star_name }) } else { "{ " + clause.names.join(", ") + (if clause.trailing { "," } else { "" }) + " }" }
+        code += "export " + listed + (if clause.specifier == "" { "" } else { " from " + quote + clause.specifier + quote + clause.attributes }) + "; "
+      }
+      model.MisplacedImportEquals(own, module) => { code += f"import {own} = require(" + module + "); " }
+      model.Erased(_, _) => {}
+      model.LocalType(_, _) => {}
+      model.LocalInterface(_, _) => {}
+      model.OverloadSignature(_) => {}
+      model.ExportClause(_) => {}
+      model.AmbientGlobal(_) => {}
+      model.AmbientModule(_, _) => {}
+      model.Debugger => { code += "debugger; " }
+      model.Declaration(binding, declarators) => { code += declaration_code(binding, declarators)? + "; " }
+      model.While(condition, contents) => { code += "while (" + expression_code(condition)? + ") " + block_code(contents)? + " " }
+      model.With(condition, contents) => { code += "with (" + expression_code(condition)? + ") " + block_code(contents)? + " " }
+      model.DoWhile(contents, condition) => { code += "do " + block_code(contents)? + " while (" + expression_code(condition)? + "); " }
+      model.ForLoop(init, condition, update, contents) => {
+        var head = ""
+        if let clause = init {
+          if let .InitDeclaration(binding, declarators) = clause {
+            head = declaration_code(binding, declarators)?
+          } else if let .InitExpression(value) = clause {
+            head = expression_code(value)?
+          }
+        }
+        head += "; "
+        if let test = condition { head += expression_code(test)? }
+        head += "; "
+        if let step = update { head += expression_code(step)? }
+        code += f"for ({head}) " + block_code(contents)? + " "
+      }
+      model.ForEach(kind, target, source, contents) => {
+        var head = ""
+        if let .Declared(binding, declarators) = target {
           head = declaration_code(binding, declarators)?
-        } else if let .InitExpression(value) = clause {
+        } else if let .Existing(value) = target {
           head = expression_code(value)?
         }
+        let word = if kind == .IterateKeys { "in" } else { "of" }
+        let awaiting = if kind == .AwaitValues { "await " } else { "" }
+        code += f"for {awaiting}({head} {word} " + expression_code(source)? + ") " + block_code(contents)? + " "
       }
-      head += "; "
-      if let test = condition { head += expression_code(test)? }
-      head += "; "
-      if let step = update { head += expression_code(step)? }
-      code += f"for ({head}) " + block_code(contents)? + " "
-      continue
-    }
-    if let .ForEach(kind, target, source, contents) = statement {
-      var head = ""
-      if let .Declared(binding, declarators) = target {
-        head = declaration_code(binding, declarators)?
-      } else if let .Existing(value) = target {
-        head = expression_code(value)?
-      }
-      let word = if kind == .IterateKeys { "in" } else { "of" }
-      let awaiting = if kind == .AwaitValues { "await " } else { "" }
-      code += f"for {awaiting}({head} {word} " + expression_code(source)? + ") " + block_code(contents)? + " "
-      continue
-    }
-    if statement == .Break {
-      code += "break; "
-      continue
-    }
-    if statement == .Continue {
-      code += "continue; "
-      continue
-    }
-    if let .LocalFunction(function) = statement {
-      code += function_code_value(function)? + " "
-      continue
-    }
-    if let .LocalClass(name, declaration) = statement {
-      code += class_code(name, declaration)? + " "
-      continue
-    }
-    if let .ExportAssignment(assigned) = statement {
-      code += "export = " + expression_code(assigned)? + "; "
-      continue
-    }
-    if let .ExportDefaultValue(assigned) = statement {
-      code += "export default " + expression_code(assigned)? + "; "
-      continue
-    }
-    if let .ExportDefaultFunction(function) = statement {
-      code += "default " + function_code_value(function)? + " "
-      continue
-    }
-    if let .IfElse(condition, consequent, alternative) = statement {
-      code += "if (" + expression_code(condition)? + ") " + block_code(consequent)? + " else " + block_code(alternative)? + " "
-      continue
-    }
-    if let .Try(attempt, handler, cleanup) = statement {
-      code += "try " + block_code(attempt)? + " "
-      if let clause = handler {
-        var caught = ""
-        if let binding = clause.binding {
-          caught = pattern_code(binding)?
-          if let fallback = clause.fallback { caught += " = " + expression_code(fallback)? }
+      model.Break => { code += "break; " }
+      model.Continue => { code += "continue; " }
+      model.LocalFunction(function) => { code += function_code_value(function)? + " " }
+      model.LocalClass(name, declaration) => { code += class_code(name, declaration)? + " " }
+      model.ExportAssignment(assigned) => { code += "export = " + expression_code(assigned)? + "; " }
+      model.ExportDefaultValue(assigned) => { code += "export default " + expression_code(assigned)? + "; " }
+      model.ExportDefaultFunction(function) => { code += "default " + function_code_value(function)? + " " }
+      model.IfElse(condition, consequent, alternative) => { code += "if (" + expression_code(condition)? + ") " + block_code(consequent)? + " else " + block_code(alternative)? + " " }
+      model.Try(attempt, handler, cleanup) => {
+        code += "try " + block_code(attempt)? + " "
+        if let clause = handler {
+          var caught = ""
+          if let binding = clause.binding {
+            caught = pattern_code(binding)?
+            if let fallback = clause.fallback { caught += " = " + expression_code(fallback)? }
+          }
+          code += if caught == "" { "catch " } else { "catch (" + caught + ") " }
+          code += block_code(clause.body)? + " "
         }
-        code += if caught == "" { "catch " } else { "catch (" + caught + ") " }
-        code += block_code(clause.body)? + " "
+        if let final = cleanup { code += "finally " + block_code(final)? + " " }
       }
-      if let final = cleanup { code += "finally " + block_code(final)? + " " }
-      continue
-    }
-    if statement == .ReturnVoid {
-      code += "return; "
-      continue
-    }
-    if statement == .EmptyStatement {
-      code += "; "
-      continue
-    }
-    if let .Reassign(target, right) = statement {
-      code += f"{target} = " + expression_code(right)? + "; "
-      continue
-    }
-    if let .Conditional(condition, nested) = statement {
-      code += "if (" + expression_code(condition)? + ") " + block_code(nested)? + " "
-    } else if let .ReturnValue(value) = statement {
-      code += "return " + expression_code(value)? + "; "
-    } else if let .ThrowValue(value) = statement {
-      code += "throw " + expression_code(value)? + "; "
-    } else if let .Evaluate(written) = statement {
-      let value = called_function(written)
-      let text = expression_code(value)?
-      code += (if text.starts_with("{") or text.starts_with("function ") or text.starts_with("function(") or text.starts_with("function*") or text.starts_with("async function") { "(" + text + ")" } else { text }) + "; "
-    } else if let .Switch(subject, contents) = statement {
-      code += "switch (" + expression_code(subject)? + ") " + block_code(model.inline(contents))? + " "
-    } else if let .Case(test) = statement {
-      code += "case " + expression_code(test)? + ": "
-    } else if statement == .DefaultCase {
-      code += "default: "
-    } else if let .NestedBlock(contents) = statement {
-      code += block_code(contents)? + " "
-    } else if let .BreakTo(label) = statement {
-      code += f"break {label}; "
-    } else if let .ContinueTo(label) = statement {
-      code += f"continue {label}; "
-    } else if let .Labeled(label, labeled) = statement {
-      code += f"{label}: " + (if statements_code(labeled)? == "" { "; " } else { statements_code(labeled)? })
-    } else {
-      return Err(Unsupported)
+      model.ReturnVoid => { code += "return; " }
+      model.EmptyStatement => { code += "; " }
+      model.Reassign(target, right) => { code += f"{target} = " + expression_code(right)? + "; " }
+      model.Conditional(condition, nested) => { code += "if (" + expression_code(condition)? + ") " + block_code(nested)? + " " }
+      model.ReturnValue(value) => { code += "return " + expression_code(value)? + "; " }
+      model.ThrowValue(value) => { code += "throw " + expression_code(value)? + "; " }
+      model.Evaluate(written) => {
+        let value = called_function(written)
+        let text = expression_code(value)?
+        code += (if text.starts_with("{") or text.starts_with("function ") or text.starts_with("function(") or text.starts_with("function*") or text.starts_with("async function") { "(" + text + ")" } else { text }) + "; "
+      }
+      model.Switch(subject, contents) => { code += "switch (" + expression_code(subject)? + ") " + block_code(model.inline(contents))? + " " }
+      model.Case(test) => { code += "case " + expression_code(test)? + ": " }
+      model.DefaultCase => { code += "default: " }
+      model.NestedBlock(contents) => { code += block_code(contents)? + " " }
+      model.BreakTo(label) => { code += f"break {label}; " }
+      model.ContinueTo(label) => { code += f"continue {label}; " }
+      model.Labeled(label, labeled) => { code += f"{label}: " + (if statements_code(labeled)? == "" { "; " } else { statements_code(labeled)? }) }
+      else => { return Err(Unsupported) }
     }
   }
   Ok(code)
