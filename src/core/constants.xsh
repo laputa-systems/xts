@@ -403,12 +403,19 @@ export pure decoded_string(raw: Str) -> Str? {
   text + raw.byte_slice(part, stop - part)
 }
 
+## An identifier written with Unicode escapes keeps the written spelling; plain_name decodes it to the name the program uses.
+export pure plain_name(written: Str) -> Str {
+  return written unless "\\" in written
+  if let decoded = decoded_string("\"" + written + "\"") { return decoded }
+  written
+}
+
 ## The dotted path of a name and its members, where a member may be written as a quoted index, or an empty string for any other expression.
 export pure dotted(value: model.ValueExpression) -> Str {
-  if let .ReadName(name) = value { return name }
+  if let .ReadName(name) = value { return plain_name(name) }
   if let .PropertyAccess(receiver, member) = value {
     let path = dotted(receiver)
-    return if path == "" { "" } else { f"{path}.{member}" }
+    return if path == "" { "" } else { f"{path}.{plain_name(member)}" }
   }
   if let .Indexed(receiver, .Scalar(.StringLiteral(raw))) = value {
     let path = dotted(receiver)

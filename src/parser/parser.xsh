@@ -265,6 +265,11 @@ pure module_export_name(state: scanner.Cursor) -> scanner.Cursor {
   scanner.scan(state)
 }
 
+pure written_word(state: scanner.Cursor) -> Str {
+  return state.source.text.byte_slice(state.start, state.end - state.start) when state.kind == .Word and state.end - state.start != state.text.byte_len()
+  state.text
+}
+
 type Reference = {cursor: scanner.Cursor, ref: model.TypeRef}
 
 pure reference(state: scanner.Cursor) -> Reference {
@@ -2395,10 +2400,13 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           let {start: target_start, text: property, ..} = s
           var target: model.Pattern = .NamePattern(property)
           var rest_name = ""
+          let rest_written = written_word(s)
+          var rest_key_written = ""
           s = if s.kind == .Word and s.text in reserved_words { reject(s, false) } else { binding_name(s) }
           if s.text == ":" {
             s = expect(s, ":")
             rest_name = property
+            rest_key_written = rest_written
             let bound = s
             target = .NamePattern(bound.text)
             s = if bound.kind == .Word and bound.text in reserved_words { reject(bound, false) } else { binding_name(bound) }
@@ -2411,7 +2419,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
             fallback = initial.value
             s = postpone(initial.cursor, eq.start, eq.end, "TS1186", "A rest element cannot have an initializer.")
           }
-          yield model.PatternProperty(key: rest_name, target:, fallback:, rest: true)
+          yield model.PatternProperty(key: rest_name, target:, fallback:, rest: true, written: rest_key_written)
           if s.text == "," {
             s = expect(rest_comma(s, target_start), ",")
             continue
@@ -2421,6 +2429,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         var key = s.text
         let key_token = s
         var computed: model.ValueExpression? = null
+        var written_key = ""
         if key == "[" {
           let inner = sequence(expect(s, "["), depth + 1)
           s = inner.cursor
@@ -2439,7 +2448,10 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           s = scanner.scan(s)
           if s.text != ":" { s = fail_token(s, "TS1005", "':' expected.") }
         } else {
+          let keyword_escape = scanner.escaped_keyword_word(key_token)
+          if key_token.end - key_token.start != key_token.text.byte_len() { written_key = written_word(key_token) }
           s = module_export_name(s)
+          if keyword_escape and s.escaped_keywords > 0 { s.escaped_keywords -= 1 }
         }
         if computed != null and s.text != ":" { s = fail_token(s, "TS1005", "':' expected.") }
         var target = model.NamePattern(key)
@@ -2459,7 +2471,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           fallback = initial.value
           s = initial.cursor
         }
-        yield model.PatternProperty(key:, target:, fallback:, computed:, renamed:)
+        yield model.PatternProperty(key:, target:, fallback:, computed:, renamed:, written: written_key)
         if s.text not in [",", "}"] { s = fail_token(s, "TS1005", "',' expected.") }
         break when s.text != ","
         s = expect(s, ",")
@@ -4400,7 +4412,7 @@ pure thenable_async_iterable(value: model.ValueExpression) -> Bool {
       guard let initializer = element.initializer else { continue }
       var symbol = false
       if let .PropertyAccess(receiver, member) = computed {
-        symbol = receiver == .ReadName("Symbol") and member == "asyncIterator"
+        symbol = receiver == .ReadName("Symbol") and constants.plain_name(member) == "asyncIterator"
       }
       continue unless symbol
       if let .FunctionExpression(method) = initializer { return next_returns_thenable(method) }
@@ -4585,11 +4597,11 @@ pure const_assertion_entity(value: model.ValueExpression, parens: Bool) -> List[
   if let .ReadName(name) = value { return [name] }
   if let .PropertyAccess(inner, member) = value {
     guard let base = const_assertion_entity(inner, false) else { return null }
-    return [@base, member]
+    return [@base, constants.plain_name(member)]
   }
   if let .OptionalAccess(inner, member) = value {
     guard let base = const_assertion_entity(inner, false) else { return null }
-    return [@base, member]
+    return [@base, constants.plain_name(member)]
   }
   null
 }
@@ -5545,8 +5557,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = if attempt.status == type_arguments_unknown { attempt.cursor } else { unsupported_construct(s, "type arguments in a call") }
         }
       } else if s.kind == .Word {
-        value = .OptionalAccess(value, s.text)
+        let keyword_escape = scanner.escaped_keyword_word(s)
+        value = .OptionalAccess(value, written_word(s))
         s = scanner.scan(s)
+        if keyword_escape and s.escaped_keywords > 0 { s.escaped_keywords -= 1 }
       } else if s.text == "#" and scanner.scan(s).kind == .Word {
         s = fail_token(s, "TS18030", "An optional chain cannot contain private identifiers.")
       } else {
@@ -5623,8 +5637,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         s = if s.kind == .End or s.text in [")", "]", "}", ",", ";"] { fail_token(s, "TS1003", "Identifier expected.") } else { reject(s, false) }
         break
       }
-      value = .PropertyAccess(value, s.text)
+      let keyword_escape = scanner.escaped_keyword_word(s)
+      value = .PropertyAccess(value, written_word(s))
       s = scanner.scan(s)
+      if keyword_escape and s.escaped_keywords > 0 { s.escaped_keywords -= 1 }
       level += 1
       continue
     }
@@ -6369,8 +6385,10 @@ pure jump_statement(state: scanner.Cursor) -> Block {
   let keyword = state.text
   var s = expect(state, keyword)
   var target = ""
+  var written_target = ""
   if s.kind == .Word and !s.newline {
     target = s.text
+    written_target = written_word(s)
     s = name_token(s)
   }
   let unreached = if target != "" { target not in state.labels } else { state.loop_depth == 0 and (keyword == "continue" or state.switch_depth == 0) }
@@ -6385,7 +6403,7 @@ pure jump_statement(state: scanner.Cursor) -> Block {
   }
   if s.text == ";" { s = expect(s, ";") }
   return Block(s, [if keyword == "break" { .Break } else { .Continue }]) when target == ""
-  Block(s, [if keyword == "break" { .BreakTo(target) } else { .ContinueTo(target) }])
+  Block(s, [if keyword == "break" { .BreakTo(written_target) } else { .ContinueTo(written_target) }])
 }
 
 pure labels_loop(state: scanner.Cursor) -> Bool {
@@ -6421,7 +6439,7 @@ pure labeled_statement(state: scanner.Cursor, depth: Int) -> Block {
   var after = body.cursor
   after.labels = state.labels
   after.loop_labels = state.loop_labels
-  Block(after, [.Labeled(name, body.statements)])
+  Block(after, [.Labeled(written_word(state), body.statements)])
 }
 
 type HeadDeclaration = {cursor: scanner.Cursor, target: model.ForEachTarget}

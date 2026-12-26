@@ -756,14 +756,15 @@ pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
     let parts = collect {
       for property in properties {
         if property.rest {
-          var text = "..." + (if property.key == "" { "" } else { property.key + ": " }) + pattern_code(property.target)?
+          let key = if property.written != "" { property.written } else { property.key }
+          var text = "..." + (if key == "" { "" } else { key + ": " }) + pattern_code(property.target)?
           if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
           yield text
           continue
         }
-        var text = property.key
+        var text = if property.written != "" { property.written } else { property.key }
         if let key = property.computed { text = "[" + computed_code(key)? + "]" }
-        if property.renamed or property.target != .NamePattern(text) { text += ": " + pattern_code(property.target)? }
+        if property.renamed or property.target != .NamePattern(property.key) { text += ": " + pattern_code(property.target)? }
         if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
         yield text
       }
