@@ -16946,6 +16946,7 @@ pass	syntax	conformance/ambient/ambientModuleDeclarationWithReservedIdentifierIn
 pass	syntax	conformance/async/es2017/asyncArrowFunction/asyncArrowFunction6_es2017.ts#asyncArrowFunction6_es2017.ts
 pass	syntax	conformance/async/es2017/asyncArrowFunction/asyncArrowFunction7_es2017.ts#asyncArrowFunction7_es2017.ts
 pass	syntax	conformance/async/es2017/asyncArrowFunction/asyncArrowFunction8_es2017.ts#asyncArrowFunction8_es2017.ts
+pass	syntax	conformance/async/es2017/asyncArrowFunction/asyncArrowFunction9_es2017.ts#asyncArrowFunction9_es2017.ts
 pass	syntax	conformance/async/es2017/await_unaryExpression_es2017_3.ts#await_unaryExpression_es2017_3.ts
 pass	syntax	conformance/async/es2017/functionDeclarations/asyncFunctionDeclaration10_es2017.ts#asyncFunctionDeclaration10_es2017.ts
 pass	syntax	conformance/async/es2017/functionDeclarations/asyncFunctionDeclaration6_es2017.ts#asyncFunctionDeclaration6_es2017.ts
@@ -16954,6 +16955,7 @@ pass	syntax	conformance/async/es2017/functionDeclarations/asyncFunctionDeclarati
 pass	syntax	conformance/async/es5/asyncArrowFunction/asyncArrowFunction6_es5.ts#asyncArrowFunction6_es5.ts
 pass	syntax	conformance/async/es5/asyncArrowFunction/asyncArrowFunction7_es5.ts#asyncArrowFunction7_es5.ts
 pass	syntax	conformance/async/es5/asyncArrowFunction/asyncArrowFunction8_es5.ts#asyncArrowFunction8_es5.ts
+pass	syntax	conformance/async/es5/asyncArrowFunction/asyncArrowFunction9_es5.ts#asyncArrowFunction9_es5.ts
 pass	syntax	conformance/async/es5/functionDeclarations/asyncFunctionDeclaration10_es5.ts#asyncFunctionDeclaration10_es5.ts
 pass	syntax	conformance/async/es5/functionDeclarations/asyncFunctionDeclaration6_es5.ts#asyncFunctionDeclaration6_es5.ts
 pass	syntax	conformance/async/es5/functionDeclarations/asyncFunctionDeclaration7_es5.ts#asyncFunctionDeclaration7_es5.ts
@@ -16961,6 +16963,7 @@ pass	syntax	conformance/async/es5/functionDeclarations/asyncFunctionDeclaration9
 pass	syntax	conformance/async/es6/asyncArrowFunction/asyncArrowFunction6_es6.ts#asyncArrowFunction6_es6.ts
 pass	syntax	conformance/async/es6/asyncArrowFunction/asyncArrowFunction7_es6.ts#asyncArrowFunction7_es6.ts
 pass	syntax	conformance/async/es6/asyncArrowFunction/asyncArrowFunction8_es6.ts#asyncArrowFunction8_es6.ts
+pass	syntax	conformance/async/es6/asyncArrowFunction/asyncArrowFunction9_es6.ts#asyncArrowFunction9_es6.ts
 pass	syntax	conformance/async/es6/await_unaryExpression_es6_3.ts#await_unaryExpression_es6_3.ts
 pass	syntax	conformance/async/es6/functionDeclarations/asyncFunctionDeclaration10_es6.ts#asyncFunctionDeclaration10_es6.ts
 pass	syntax	conformance/async/es6/functionDeclarations/asyncFunctionDeclaration6_es6.ts#asyncFunctionDeclaration6_es6.ts
@@ -17088,6 +17091,7 @@ pass	syntax	conformance/esDecorators/classDeclaration/esDecorators-classDeclarat
 pass	syntax	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file14.ts
 pass	syntax	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file15.ts
 pass	syntax	conformance/esDecorators/esDecorators-decoratorExpression.3.ts#esDecorators-decoratorExpression.3.ts
+pass	syntax	conformance/expressions/assignmentOperator/assignmentLHSIsValue.ts#assignmentLHSIsValue.ts
 pass	syntax	conformance/expressions/assignmentOperator/compoundAssignmentLHSIsValue.ts#compoundAssignmentLHSIsValue.ts
 pass	syntax	conformance/expressions/commaOperator/commaOperatorWithoutOperand.ts#commaOperatorWithoutOperand.ts
 pass	syntax	conformance/expressions/literals/literals.ts#literals.ts
@@ -17562,10 +17566,6 @@ unsupported	syntax	compiler/panicForInEmptyDeclarationList.ts#panicForInEmptyDec
 unsupported	syntax	compiler/parseUnmatchedTypeAssertion.ts#parseUnmatchedTypeAssertion.ts
 unsupported	syntax	compiler/parserPrivateIdentifierInArrayAssignment.ts#parserPrivateIdentifierInArrayAssignment.ts
 unsupported	syntax	compiler/reservedWords2.ts#reservedWords2.ts
-unsupported	syntax	conformance/async/es2017/asyncArrowFunction/asyncArrowFunction9_es2017.ts#asyncArrowFunction9_es2017.ts
-unsupported	syntax	conformance/async/es5/asyncArrowFunction/asyncArrowFunction9_es5.ts#asyncArrowFunction9_es5.ts
-unsupported	syntax	conformance/async/es6/asyncArrowFunction/asyncArrowFunction9_es6.ts#asyncArrowFunction9_es6.ts
-unsupported	syntax	conformance/expressions/assignmentOperator/assignmentLHSIsValue.ts#assignmentLHSIsValue.ts
 unsupported	syntax	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList5.ts#parserErrorRecovery_ParameterList5.ts
 unsupported	syntax	conformance/types/thisType/thisTypeInFunctionsNegative.ts#thisTypeInFunctionsNegative.ts
 unsupported	syntax	conformance/types/typeParameters/typeArgumentLists/instantiationExpressionErrors.ts#instantiationExpressionErrors.ts

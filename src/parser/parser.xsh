@@ -4753,11 +4753,19 @@ pure update_operand_rejected(state: scanner.Cursor) -> Bool {
   state.text == "yield" and state.yield_context != yield_none
 }
 
+pure await_arrow_recovery(state: scanner.Cursor) -> Bool {
+  return false when state.diagnostics.is_empty()
+  let first = state.diagnostics[0]
+  if first.category != .Unsupported or first.span.start + 1 >= state.source.text.byte_len() { return false }
+  state.source.text.byte_at(first.span.start) == 61 and state.source.text.byte_at(first.span.start + 1) == 62
+}
+
 pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when depth >= 48 or !state.diagnostics.is_empty()
   var s = state
   var value = model.ReadName(s.text)
   var arrow_done = false
+  var async_recovered = false
   var updated = false
   if s.text in ["!", "typeof"] {
     let bang = s
@@ -5144,15 +5152,24 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   } else if minimum == 0 and async_arrow_follows(s, annotated) {
     s = expect(s, "async")
     if s.text in ["(", "<"] {
+      let opening = s
       let arrow = function_value(s, .ArrowForm, "", depth + 1, asynchronous: true, annotated:)
-      value = .FunctionExpression(arrow.value)
-      s = arrow.cursor
+      if s.text == "(" and await_arrow_recovery(arrow.cursor) {
+        value = .ReadName("async")
+        s = opening
+        s.async_context = await_script
+        async_recovered = true
+      } else {
+        value = .FunctionExpression(arrow.value)
+        s = arrow.cursor
+        arrow_done = true
+      }
     } else {
       let single = parameter_arrow(s, depth, true, annotated)
       value = .FunctionExpression(single.value)
       s = single.cursor
+      arrow_done = true
     }
-    arrow_done = true
   } else if minimum == 0 and ((s.text == "(" and arrow_follows(s, annotated)) or generic_arrow_follows(s, annotated)) {
     let arrow = function_value(s, .ArrowForm, "", depth + 1, annotated:)
     value = .FunctionExpression(arrow.value)
@@ -5658,6 +5675,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .Binary(value, operator, right.value)
     chain = chain_none
   }
+  if async_recovered { s.async_context = state.async_context }
   ParsedValue(s, value)
 }
 
@@ -7230,7 +7248,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       s = result.cursor
       statement = if keyword == "throw" { .ThrowValue(result.value) } else { .ReturnValue(result.value) }
     }
-  } else if s.kind == .Word and scanner.assignment_follows(s) {
+  } else if s.kind == .Word and identifier(s.text) and scanner.assignment_follows(s) {
     let target = s.text
     let written = s
     let right = expression(expect(written_name(name_token(s), .ReadName(target), s.start), "="), depth: depth + 1)
@@ -7254,7 +7272,9 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   if s.text == ";" or (!s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
     let bare = if let .Evaluate(.ReadName(_)) = statement { true } else { false }
     let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len() or spelled(s, "=>")
-    s = if bare and s.kind in [scanner.Integer, scanner.Numeric] {
+    s = if s.text == "=" and s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125 {
+      fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.")
+    } else if bare and s.kind in [scanner.Integer, scanner.Numeric] {
       fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.")
     } else if bare and !ambient_source(state.source.name) and state.text not in statement_modifier_words and (s.kind == .Word or s.text in ["{", ")", "]"]) {
       let suggestion = keyword_suggestion(state.text)
