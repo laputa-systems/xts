@@ -15,10 +15,6 @@ pure emitted(name: Str, text: Str) -> Str {
   printer.emit(parsed(name, text), false)?.code
 }
 
-pure refused(name: Str, text: Str) -> Bool {
-  printer.emit(parsed(name, text), false) is Err(.Unsupported)
-}
-
 for row in [
   ["const a = 2;\n", strict + "\n" + esmodule + "\nconst a = 2;"],
   ["export {};\n", strict + "\n" + esmodule],
@@ -64,11 +60,71 @@ for row in [
   assert got == want, source + "\ngot: " + got + "\nwant: " + want
 }
 
-for source in [
-  "export enum E { A, B }\n",
-] {
-  assert refused("a.cts", source), source
-}
+let enum_basic = emitted("a.cts", "export enum E { A, B }\n").split("\n")
+assert enum_basic.len() == 5 and enum_basic[0] == strict and enum_basic[1] == esmodule
+assert enum_basic[2] == "exports.E = void 0;" and enum_basic[3] == "var E;"
+assert enum_basic[4] == "(function (E) { E[E[\"A\"] = 0] = \"A\"; E[E[\"B\"] = 1] = \"B\"; })(E || (exports.E = E = {}));"
+
+let ns_basic = emitted("a.cts", "export namespace N { export const x = 1; }\nN.x;\n").split("\n")
+assert ns_basic.len() == 6 and ns_basic[2] == "exports.N = void 0;" and ns_basic[3] == "var N;"
+assert ns_basic[4] == "(function (N) { N.x = 1; })(N || (exports.N = N = {}));" and ns_basic[5] == "N.x;"
+
+let ns_nested = emitted("a.cts", "export namespace N { export enum E { A } }\nN.E.A;\n").split("\n")
+assert ns_nested[2] == "exports.N = void 0;" and ns_nested[3] == "var N;"
+assert ns_nested[4] == "(function (N) { let E; (function (E) { E[E[\"A\"] = 0] = \"A\"; })(E = N.E || (N.E = {})); })(N || (exports.N = N = {}));"
+
+let const_enum = emitted("a.cts", "export const enum C { A }\nC.A;\n").split("\n")
+assert const_enum.len() == 3 and const_enum[2] == "0;"
+
+let ambient_global = emitted("a.cts", "declare global {\n  var x: number;\n}\nexport const a = 1;\n").split("\n")
+assert ambient_global.len() == 4 and ambient_global[2] == "exports.a = void 0;" and ambient_global[3] == "exports.a = 1;"
+
+let ambient_module = emitted("a.cts", "declare module \"m\" {\n  const x: number;\n}\nexport {};\n").split("\n")
+assert ambient_module.len() == 2 and ambient_module[1] == esmodule
+
+let two_enums = emitted("a.cts", "export enum E { A }\nexport enum F { B }\n").split("\n")
+assert two_enums.len() == 7 and two_enums[2] == "exports.F = exports.E = void 0;"
+assert two_enums[4] == "(function (E) { E[E[\"A\"] = 0] = \"A\"; })(E || (exports.E = E = {}));"
+assert two_enums[6] == "(function (F) { F[F[\"B\"] = 0] = \"B\"; })(F || (exports.F = F = {}));"
+
+let enum_alias = emitted("a.cts", "export enum E { A }\nexport { E as F };\n").split("\n")
+assert enum_alias.len() == 5 and enum_alias[2] == "exports.F = exports.E = void 0;"
+assert enum_alias[4] == "(function (E) { E[E[\"A\"] = 0] = \"A\"; })(E || (exports.F = exports.E = E = {}));"
+
+let local_alias = emitted("a.cts", "enum E { A }\nexport { E as F };\n").split("\n")
+assert local_alias.len() == 5 and local_alias[2] == "exports.F = void 0;"
+assert local_alias[4] == "(function (E) { E[E[\"A\"] = 0] = \"A\"; })(E || (exports.F = E = {}));"
+
+let local_enum = emitted("a.cts", "enum E { A }\nexport { E };\n").split("\n")
+assert local_enum.len() == 5 and local_enum[2] == "exports.E = void 0;"
+assert local_enum[4] == "(function (E) { E[E[\"A\"] = 0] = \"A\"; })(E || (exports.E = E = {}));"
+
+let merged = emitted("a.cts", "export namespace N { export const x = 1; }\nexport namespace N { export const y = 2; }\n").split("\n")
+assert merged.len() == 6 and merged[2] == "exports.N = void 0;"
+assert merged[4] == "(function (N) { N.x = 1; })(N || (exports.N = N = {}));"
+assert merged[5] == "(function (N) { N.y = 2; })(N || (exports.N = N = {}));"
+
+let unexported_first = emitted("a.cts", "namespace N { export const x = 1; }\nexport namespace N { export const y = 2; }\n").split("\n")
+assert unexported_first.len() == 5 and unexported_first[2] == "var N;"
+assert unexported_first[3] == "(function (N) { N.x = 1; })(N || (N = {}));"
+assert !("exports.N" in emitted("a.cts", "namespace N { export const x = 1; }\nexport namespace N { export const y = 2; }\n"))
+
+let mixed_chain = emitted("a.cts", "export const x = 1;\nexport enum E { A }\n").split("\n")
+assert mixed_chain[2] == "exports.E = exports.x = void 0;" and mixed_chain[3] == "exports.x = 1;"
+
+let hoisted_enum = emitted("a.cts", "export enum E { A }\nexport function f() {}\n").split("\n")
+assert hoisted_enum.len() == 7 and hoisted_enum[2] == "exports.E = void 0;" and hoisted_enum[3] == "exports.f = f;"
+assert hoisted_enum[4] == "var E;" and hoisted_enum[6] == "function f() { }"
+
+let hoisted_ns = emitted("a.cts", "export function f() {}\nexport namespace N { export const x = 1; }\n").split("\n")
+assert hoisted_ns.len() == 7 and hoisted_ns[2] == "exports.N = void 0;" and hoisted_ns[3] == "exports.f = f;"
+assert hoisted_ns[4] == "function f() { }" and hoisted_ns[5] == "var N;"
+
+let default_ns = emitted("a.cts", "export namespace N { export const x = 1; }\nexport default N;\n").split("\n")
+assert default_ns.len() == 6 and default_ns[5] == "exports.default = N;"
+
+let erased_enum = emitted("a.cts", "export const enum E { A = 1 }\nexport { E };\n").split("\n")
+assert erased_enum.len() == 2 and erased_enum[1] == esmodule
 
 let dyn = emitted("a.cts", "export const a = import(\"./a\");\n").split("\n")
 assert dyn.len() == 7 and dyn[3].starts_with("var __importStar = ") and dyn[4] == esmodule
@@ -133,6 +189,62 @@ assert stars[3] == esmodule and stars[4] == "__exportStar(require(\"./m\"), expo
 let alias = emitted("a.cts", "export * as ns from \"./m\";\n").split("\n")
 assert alias.len() == 7 and alias[3].starts_with("var __importStar = ")
 assert alias[4] == esmodule and alias[5] == "exports.ns = void 0;" and alias[6] == "exports.ns = __importStar(require(\"./m\"));"
+
+let re_default = emitted("a.cts", "export { default as x } from \"./m\";\n").split("\n")
+assert re_default.len() == 6 and re_default[0] == strict and re_default[1].starts_with("var __importDefault = ")
+assert re_default[2] == esmodule and re_default[3] == "exports.x = void 0;" and re_default[4] == "var m_1 = require(\"./m\");"
+assert re_default[5] == "Object.defineProperty(exports, \"x\", { enumerable: true, get: function () { return __importDefault(m_1).default; } });"
+
+let re_default_name = emitted("a.cts", "export { a as default } from \"./m\";\n").split("\n")
+assert re_default_name.len() == 5 and re_default_name[1] == esmodule and re_default_name[2] == "exports.default = void 0;"
+assert re_default_name[3] == "var m_1 = require(\"./m\");"
+assert re_default_name[4] == "Object.defineProperty(exports, \"default\", { enumerable: true, get: function () { return m_1.a; } });"
+
+let re_mixed = emitted("a.cts", "export { default as x, a } from \"./m\";\n").split("\n")
+assert re_mixed.len() == 7 and re_mixed[1].starts_with("var __importDefault = ") and re_mixed[3] == "exports.a = exports.x = void 0;"
+assert re_mixed[5] == "Object.defineProperty(exports, \"x\", { enumerable: true, get: function () { return __importDefault(m_1).default; } });"
+assert re_mixed[6] == "Object.defineProperty(exports, \"a\", { enumerable: true, get: function () { return m_1.a; } });"
+
+let named_default = emitted("a.cts", "import { default as d } from \"./m\";\nd();\n").split("\n")
+assert named_default.len() == 5 and named_default[1].starts_with("var __importDefault = ")
+assert named_default[3] == "const m_1 = __importDefault(require(\"./m\"));" and named_default[4] == "(0, m_1.default)();"
+
+let named_default_unused = emitted("a.cts", "import { default as d } from \"./m\";\n").split("\n")
+assert named_default_unused.len() == 2 and named_default_unused[1] == esmodule
+
+let named_default_mixed = emitted("a.cts", "import { default as d, a } from \"./m\";\nd();\na();\n").split("\n")
+assert named_default_mixed.len() == 8 and named_default_mixed[1].starts_with("var __createBinding = ")
+assert named_default_mixed[5] == "const m_1 = __importStar(require(\"./m\"));"
+assert named_default_mixed[6] == "(0, m_1.default)();" and named_default_mixed[7] == "(0, m_1.a)();"
+
+let pat_obj = emitted("a.cts", "export const { a, b } = obj;\nconsole.log(a, b);\n").split("\n")
+assert pat_obj.len() == 5 and pat_obj[2] == "exports.b = exports.a = void 0;"
+assert pat_obj[3] == "({ a: exports.a, b: exports.b } = obj);" and pat_obj[4] == "console.log(exports.a, exports.b);"
+
+let pat_arr = emitted("a.cts", "export var [x, y] = arr;\n").split("\n")
+assert pat_arr.len() == 4 and pat_arr[2] == "exports.y = exports.x = void 0;" and pat_arr[3] == "[exports.x, exports.y] = arr;"
+
+let pat_rename = emitted("a.cts", "export const { a: y = 1 } = obj;\nconsole.log(y);\n").split("\n")
+assert pat_rename[2] == "exports.y = void 0;" and pat_rename[3] == "({ a: exports.y = 1 } = obj);" and pat_rename[4] == "console.log(exports.y);"
+
+let pat_rest = emitted("a.cts", "export let { a, ...rest } = obj;\n").split("\n")
+assert pat_rest[2] == "exports.rest = exports.a = void 0;" and pat_rest[3] == "({ a: exports.a, ...exports.rest } = obj);"
+
+let pat_nested = emitted("a.cts", "export const { a: { b } } = obj;\nexport const { [k]: v } = obj;\n").split("\n")
+assert pat_nested.len() == 5 and pat_nested[2] == "exports.v = exports.b = void 0;"
+assert pat_nested[3] == "({ a: { b: exports.b } } = obj);" and pat_nested[4] == "({ [k]: exports.v } = obj);"
+
+let pat_multi = emitted("a.cts", "export const { a } = obj, b = 2;\n").split("\n")
+assert pat_multi[2] == "exports.b = exports.a = void 0;" and pat_multi[3] == "({ a: exports.a } = obj, exports.b = 2);"
+
+let pat_arr_rest = emitted("a.cts", "export const [a = 1, ...r] = arr;\n").split("\n")
+assert pat_arr_rest[2] == "exports.r = exports.a = void 0;" and pat_arr_rest[3] == "[exports.a = 1, ...exports.r] = arr;"
+
+let uninit = emitted("a.cts", "export let a;\nexport var b;\n").split("\n")
+assert uninit.len() == 3 and uninit[2] == "exports.b = exports.a = void 0;"
+
+let meta = emitted("a.cts", "export const u = import.meta.url;\n").split("\n")
+assert meta.len() == 4 and meta[2] == "exports.u = void 0;" and meta[3] == "exports.u = import.meta.url;"
 
 let checks = parsed("a.cts", "import foo = require(\"./other.cjs\");\nexport = foo;\n").checks
 assert checks.len() == 1 and checks[0].code == "TS1202" and checks[0].span.start == 0
