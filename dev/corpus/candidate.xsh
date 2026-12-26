@@ -1,4 +1,5 @@
 ## Emit every TypeScript unit of a corpus case with the native frontend, one JSON row per case.
+use src.checker.decorators
 use src.core.model
 use src.emit.printer
 use src.parser.parser
@@ -419,6 +420,15 @@ for at in range(first, first + count) {
               start = item.start
               message = item.message
             }
+          }
+        }
+        for item in decorators.member_decorators(file) {
+          let grammar = item.code.byte_len() == 6 and item.code.starts_with("TS1")
+          let chosen = code.byte_len() == 6 and code.starts_with("TS1")
+          if code == "" or item.span.start < start or (grammar and !chosen) {
+            code = item.code
+            start = item.span.start
+            message = item.message
           }
         }
         yield Row(name: unit.name, code:, start:, output: output.code, message:)

@@ -6961,7 +6961,7 @@ pure using_follows(state: scanner.Cursor, heading = false) -> Bool {
   s.kind == .Word and s.text not in ["in", "instanceof", "as", "satisfies"]
 }
 
-type Decorated = {cursor: scanner.Cursor, decorators: List[model.ValueExpression], sites: List[scanner.ClassDecoratorSite]}
+type Decorated = {cursor: scanner.Cursor, decorators: List[model.ValueExpression], sites: List[scanner.ClassDecoratorSite], positions: List[model.DecoratorSite]}
 
 pure decorator_type_fit(value: model.SignatureType?) -> scanner.ParamFit {
   guard let annotation = value else { return .Fine }
@@ -7136,10 +7136,12 @@ pure decorator_expression(value: model.ValueExpression) -> Bool {
 pure decorator_list(state: scanner.Cursor, depth: Int) -> Decorated {
   var s = state
   var sites: List[scanner.ClassDecoratorSite] = []
+  var positions: List[model.DecoratorSite] = []
   let decorators = collect {
     while s.text == "@" and s.diagnostics.is_empty() {
       let site = s
       let at = expect(s, "@")
+      positions += [model.DecoratorSite(at: site.start, start: at.start)]
       let parsed = expression(at, minimum: decorator_precedence, depth: depth + 1)
       var next = if decorator_expression(parsed.value) { parsed.cursor } else { postpone(parsed.cursor, at.start, at.end, "TS1497", "Expression must be enclosed in parentheses to be used as a decorator.") }
       if let .ReadName(name) = parsed.value {
@@ -7152,7 +7154,7 @@ pure decorator_list(state: scanner.Cursor, depth: Int) -> Decorated {
       yield parsed.value
     }
   }
-  Decorated(cursor: s, decorators:, sites:)
+  Decorated(cursor: s, decorators:, sites:, positions:)
 }
 
 type ParsedEnum = {cursor: scanner.Cursor, name: Str, members: List[model.EnumMember]}
@@ -8102,7 +8104,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       var static_at: model.Span? = null
       let decorated_at = s.start
       let decorated = decorator_list(s, depth + 1)
-      let decorators = decorated.decorators
+      let {decorators, positions: decorator_sites, ..} = decorated
       s = decorated.cursor
       let decorated_end = s.previous_end
       let modifiers = s
@@ -8433,13 +8435,13 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           yield model.ClassElement(name: element_name, static: false, kind: .ConstructorBody(function), modifiers: kept)
         } else if role == .Getter {
           s = note_member_decorators(s, decorated)
-          yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value), decorators:, modifiers: printed_modifiers)
+          yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
         } else if role == .Setter {
           s = note_member_decorators(s, decorated)
-          yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value), decorators:, modifiers: printed_modifiers)
+          yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
         } else {
           s = note_member_decorators(s, decorated)
-          yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value), decorators:, modifiers: printed_modifiers)
+          yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
         }
       } else {
         if role != .Plain or generator { s = fail_token(s, "TS1005", "'(' expected.") }
@@ -8533,7 +8535,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           s = postpone(s, at.start, at.end, "TS7008", f"Member '{s.source.text.byte_slice(at.start, at.end - at.start)}' implicitly has an 'any' type.")
         }
         if !erased and abstract_at == null {
-          yield model.ClassElement(name: element_name, static: is_static, kind: if accessor_at == null { .InitializedField(initial) } else { .AccessorField(initial) }, decorators:, modifiers: printed_modifiers)
+          yield model.ClassElement(name: element_name, static: is_static, kind: if accessor_at == null { .InitializedField(initial) } else { .AccessorField(initial) }, decorators:, modifiers: printed_modifiers, decorator_sites:)
         }
       }
     }
@@ -8669,7 +8671,7 @@ pure declared_names(stmt: model.Statement) -> List[Declared] {
   }
   if let .ArrowLet(arrow) = kind { return [Declared(name, .Lexical, arrow.exported)] }
   if let .ClassDeclared(declaration) = kind { return [Declared(name, .Lexical, declaration.exported)] }
-  if let .AmbientVariable(binding, exported) = kind { return [Declared(name, if binding == .Var { .Var } else { .Lexical }, exported)] }
+  if let .AmbientVariable(binding, exported, _) = kind { return [Declared(name, if binding == .Var { .Var } else { .Lexical }, exported)] }
   return [Declared(name, .Var, false)] when kind is .Ambient(_)
   if kind is .Implementation(_) or kind is .ExportFunction(_, _) or kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind is .DefaultFunction(_) or kind == .Identity {
     return [Declared(name, .Function, true)]
@@ -8692,7 +8694,7 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
   var typed: Set[Str] = set.empty()
   for stmt in statements {
     let kind = stmt.kind
-    let watching = kind is .ModuleStatement(_, _) or kind is .AmbientVariable(_, _) or kind is .Ambient(_) or kind == .DefaultImport or kind == .NamespaceImport or kind is .TypeOnly(.NamedImport)
+    let watching = kind is .ModuleStatement(_, _) or kind is .AmbientVariable(_, _, _) or kind is .Ambient(_) or kind == .DefaultImport or kind == .NamespaceImport or kind is .TypeOnly(.NamedImport)
     var introduced: Set[Str] = set.empty()
     for declared in declared_names(stmt) {
       let {name, role, ..} = declared
@@ -10545,7 +10547,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         export_decorators = written.decorators
         default_after_decorators = s.text == "default"
         if !decorated.decorators.is_empty() { s = postpone(s, late.start, after.previous_end, "TS8038", "Decorators may not appear after 'export' or 'export default' if they also appear before 'export'.") }
-        decorated = Decorated(cursor: after, decorators: decorated.decorators + written.decorators, sites: decorated.sites + written.sites)
+        decorated = Decorated(cursor: after, decorators: decorated.decorators + written.decorators, sites: decorated.sites + written.sites, positions: decorated.positions + written.positions)
         if after.text == "default" { s = postpone(s, late.start, after.previous_end, "TS1206", "Decorators are not valid here.") }
         if decorated_default and s.text != "class" and !abstract_class_follows(s) { s = reject(s, false); break }
       }
@@ -10635,7 +10637,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             } else {
               let mark = s.deferred.len()
               let erased = signature_type(expect(s, ":"), 0)
-              kind = .AmbientVariable(binding, exporting)
+              kind = .AmbientVariable(binding, exporting, erased.target)
               let bound = unique_binding(erased.cursor, mark, erased.target, binding, name_start, name_end)
               s = if void_annotation(erased.target) { note_void_name(bound, name) } else { bound }
               s = note_typed_name(s, name, erased.target)
