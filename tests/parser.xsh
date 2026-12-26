@@ -1567,6 +1567,11 @@ assert super_type_arguments.diagnostics[0].code == "TS2754" and super_type_argum
 assert super_type_arguments.diagnostics[0].span == model.Span(start: 21, end: 24)
 let super_compared = parse("class C { m() { super < 1; } }\nexport {};\n")
 assert super_compared.diagnostics[0].code == "TS1034" and super_compared.diagnostics[0].span == model.Span(start: 22, end: 23)
+let decorated_modifier = parse("declare const dec: any;\nclass C { public @dec get accessor() { return 1; } }\nexport {};\n")
+assert decorated_modifier.diagnostics[0].code == "TS1436" and decorated_modifier.diagnostics[0].message == "Decorators must precede the name and all keywords of property declarations."
+assert decorated_modifier.diagnostics[0].span == model.Span(start: 41, end: 45)
+let decorated_property = parse("declare const dec: any;\nclass C { prop @dec }\nexport {};\n")
+assert decorated_property.diagnostics[0].code == "TS1436" and decorated_property.diagnostics[0].span == model.Span(start: 39, end: 40)
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

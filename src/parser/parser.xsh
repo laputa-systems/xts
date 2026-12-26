@@ -6758,7 +6758,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       }
       if s.text == "@" and !seen.is_empty() {
         let late = decorator_list(s, depth + 1)
-        s = postpone(late.cursor, s.start, late.cursor.previous_end, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
+        s = fail_span(late.cursor, s.start, late.cursor.previous_end, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
       }
       if s.text != "[" { s.super_kind = member_kind }
       if s.text == "*" and role != .Plain { s = reject(s, false); break }
@@ -7036,6 +7036,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = fail_token(s, "TS1442", "Expected '=' for property initializer.")
           } else if at.kind == .Word and at.start == member_start and at.text in class_member_keywords {
             s = fail_span(s, at.start, at.end, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
+          } else if s.text == "@" {
+            s = fail_token(s, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
           } else if s.kind == .Word {
             s = fail_span(s, at.start, at.end, "TS1434", "Unexpected keyword or identifier.")
           } else {
