@@ -110,6 +110,12 @@ pure combine_bits(operator: model.BinaryOperator, left: Int, right: Int) -> Int 
   signed_word(total)
 }
 
+pure shift_count(right: Int) -> Int {
+  var count = right % 32
+  if count < 0 { count += 32 }
+  count
+}
+
 pure fold_binary(operator: model.BinaryOperator, left: Int, right: Int) -> model.Folded {
   let small = left < 94906265 and left > -94906265 and right < 94906265 and right > -94906265
   return whole(left + right) when operator == .Add
@@ -118,10 +124,13 @@ pure fold_binary(operator: model.BinaryOperator, left: Int, right: Int) -> model
   return if right > 0 and left >= 0 and left % right == 0 { whole(left / right) } else { beyond } when operator == .Divide
   return if right > 0 and left >= 0 { whole(left % right) } else { beyond } when operator == .Remainder
   if operator in [model.ShiftLeft, model.ShiftRight, model.UnsignedShiftRight] {
-    return beyond unless right >= 0 and right < 32
-    return whole(signed_word(word_bits(left) * power_of_two(right))) when operator == .ShiftLeft and word_bits(left) < 2147483648
-    return beyond when left < 0 or left >= 2147483648 or operator == .ShiftLeft
-    return whole(left / power_of_two(right))
+    let count = shift_count(right)
+    return whole(signed_word(word_bits(word_bits(left) * power_of_two(count)))) when operator == .ShiftLeft
+    return whole(word_bits(left) / power_of_two(count)) when operator == .UnsignedShiftRight
+    let signed = signed_word(left)
+    return whole(signed / power_of_two(count)) when signed >= 0 or count == 0
+    let shifted = word_bits(left) / power_of_two(count)
+    return whole(signed_word(shifted + 4294967296 - power_of_two(32 - count)))
   }
   return whole(combine_bits(operator, left, right)) when operator in [model.BitwiseAnd, model.BitwiseOr, model.BitwiseXor]
   beyond
@@ -137,17 +146,17 @@ pure radix_value(raw: Str, radix: Int) -> Int {
 }
 
 pure folded_number(raw: Str) -> model.Folded {
-  let written = raw.lower()
-  return beyond when "_" in written or written.ends_with("n")
+  let written = raw.lower().replace("_", with: "")
+  return beyond when written.ends_with("n")
   if written.byte_slice(0, 2) in radixes {
     let radix = radixes[written.byte_slice(0, 2)]
     return if written.byte_len() <= 15 { whole(radix_value(written, radix)) } else { beyond }
   }
-  guard let number = raw.parse_int() else {
-    guard let value = raw.parse_float() else { return beyond }
+  guard let number = written.parse_int() else {
+    guard let value = written.parse_float() else { return beyond }
     return float_value(value)
   }
-  return whole(number) when raw == f"{number}"
+  return whole(number) when written == f"{number}"
   beyond
 }
 

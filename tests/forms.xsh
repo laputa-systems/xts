@@ -2099,4 +2099,13 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## Enum member shifts count modulo 32 and wrap to a signed 32-bit word, and numeric separators fold.
+for row in [
+  Form(source: "enum E { A = 1 << 32, B = 1 << -1, C = -1 >> 1, D = -1 >>> 0, E1 = 1_000, F = 0xFF_FF_FF_FF >> 1, G = 0b101 }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 1] = \"A\"; E[E[\"B\"] = -2147483648] = \"B\"; E[E[\"C\"] = -1] = \"C\"; E[E[\"D\"] = 4294967295] = \"D\"; E[E[\"E1\"] = 1000] = \"E1\"; E[E[\"F\"] = -1] = \"F\"; E[E[\"G\"] = 5] = \"G\"; })(E || (E = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"
