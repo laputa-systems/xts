@@ -987,6 +987,28 @@ pure script(file: model.Parsed) -> Bool {
   !file.source.name.ends_with(".mts") and !model.has_module_syntax(file.source.text, file.statements)
 }
 
+pure global_meaning(stmt: model.Statement) -> Meaning {
+  let kind = stmt.kind
+  if type_name(stmt, stmt.name) or inlined_enum(stmt) or (kind is .AmbientNamespace(_) and !model.ambient_value(kind)) {
+    return .Type
+  } else if value_name(stmt, stmt.name) or model.ambient_value(kind) {
+    return .Value
+  }
+  .Absent
+}
+
+pure ambient_member_name(member: model.FunctionStatement) -> Str {
+  if let .EnumDeclaration(name, _, _) = member { return name }
+  if let .LocalInterface(name, _) = member { return name }
+  if let .LocalType(name, _) = member { return name }
+  if let .LocalClass(name, _) = member { return name }
+  if let .LocalFunction(function) = member { return function.name }
+  if let .NamespaceDeclaration(name, _, _) = member { return name }
+  if let .EntityImport(name, _) = member { return name }
+  if let .Erased(names, _) = member { return if names.is_empty() { "" } else { names[0] } }
+  ""
+}
+
 pure global_meanings(project: Project, skipped: Str) -> Map[Meaning] {
   var found: Map[Meaning] = {}
   for name in project.sources.keys() {
@@ -994,15 +1016,23 @@ pure global_meanings(project: Project, skipped: Str) -> Map[Meaning] {
     continue when name == skipped or !script(source)
     for stmt in source.statements {
       continue when stmt.name == ""
-      let kind = stmt.kind
-      var meaning: Meaning = .Absent
-      if type_name(stmt, stmt.name) or inlined_enum(stmt) or (kind is .AmbientNamespace(_) and !model.ambient_value(kind)) {
-        meaning = .Type
-      } else if value_name(stmt, stmt.name) or model.ambient_value(kind) {
-        meaning = .Value
-      }
+      let meaning = global_meaning(stmt)
       continue when meaning == .Absent
       found[stmt.name] = meaning_rank(found.get(stmt.name) ?? .Absent, meaning)
+    }
+  }
+  for name in project.sources.keys() |> sort {
+    for stmt in project.sources[name].statements {
+      if let .ModuleStatement(_, .AmbientGlobal(members)) = stmt.kind {
+        for member in members {
+          let label = ambient_member_name(member)
+          continue when label == ""
+          let wrapped = model.Statement(kind: .ModuleStatement(false, member), span: model.Span(start: 0, end: 0), name: label, annotation: "", value: "", specifier: "")
+          let meaning = global_meaning(wrapped)
+          continue when meaning == .Absent
+          found[label] = meaning_rank(found.get(label) ?? .Absent, meaning)
+        }
+      }
     }
   }
   found
@@ -2183,6 +2213,13 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
     for name in project.sources.keys() {
       continue when name == file.source.name or model.declaration_file(name) or !script(project.sources[name])
       yield @[member for member in lowering.module_scope(project.sources[name].statements) if member.statement is .NamespaceDeclaration(_, _, _) or member.statement is .EnumDeclaration(_, _, true)]
+    }
+    for name in project.sources.keys() |> sort {
+      for stmt in project.sources[name].statements {
+        if let .ModuleStatement(_, .AmbientGlobal(members)) = stmt.kind {
+          yield @[model.NamespaceMember(true, member) for member in members if member is .EnumDeclaration(_, _, true)]
+        }
+      }
     }
   }
   let globals = global_meanings(project, file.source.name)

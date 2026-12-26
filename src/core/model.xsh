@@ -299,7 +299,7 @@ export enum FunctionStatement {
   Break, Continue, BreakTo(Str), ContinueTo(Str), Labeled(Str, List[FunctionStatement]), EmptyStatement,
   Debugger, OverloadSignature(Str), EnumDeclaration(Str, List[EnumMember], Bool),
   NamespaceDeclaration(Str, List[NamespaceMember], List[Str]), EntityImport(Str, List[Str]), Erased(List[Str], Erasure),
-  Exported(FunctionStatement), Prefixed(Str, FunctionStatement),
+  Exported(FunctionStatement), Prefixed(Str, FunctionStatement), AmbientGlobal(List[FunctionStatement]),
   ExportAssignment(ValueExpression), ExportClause(Bool),
   ExportDefaultValue(ValueExpression), ExportDefaultFunction(FunctionValue), AnonymousDefaultClass(ClassImplementation),
   MisplacedImport(BlockImport), MisplacedExport(BlockExport), MisplacedImportEquals(Str, Str),
@@ -312,7 +312,7 @@ export type NamespaceMember = {exported: Bool, statement: FunctionStatement, dot
 export pure instantiated(statement: FunctionStatement) -> Bool {
   if let .Prefixed(_, inner) = statement { return instantiated(inner) }
   if let .NamespaceDeclaration(_, members, _) = statement { return [member for member in members if instantiated(member.statement) or (member.exported and member.statement is .EntityImport(_, _))] != [] }
-  !(statement is .LocalInterface(_, _) or statement is .LocalType(_, _) or statement is .EntityImport(_, _) or statement is .EnumDeclaration(_, _, true) or statement is .Erased([], _) or statement is .ExportClause(false))
+  !(statement is .LocalInterface(_, _) or statement is .LocalType(_, _) or statement is .EntityImport(_, _) or statement is .EnumDeclaration(_, _, true) or statement is .Erased([], _) or statement is .ExportClause(false) or statement is .AmbientGlobal(_))
 }
 
 ## A list written on one line without a trailing comma.

@@ -29,6 +29,7 @@ for row in [
   Printed(source: "declare const x: unique symbol;\nexport {};\n", code: "export {};"),
   Printed(source: "export declare const x: unique symbol;\n", code: "export {};"),
   Printed(source: "declare global { const s: unique symbol; }\nexport {};\n", code: "export {};"),
+  Printed(source: "export {};\ndeclare global { const enum F { A, B } }\n", code: "export {};"),
   Printed(source: "import s from \"./a.css\" with { type: \"css\" };\nexport const x = s;\n", code: "import s from \"./a.css\" with { type: \"css\" };\nexport const x = s;"),
   Printed(source: "import s from \"./a.jsx\";\nexport const x = s;\n", code: "import s from \"./a.jsx\";\nexport const x = s;"),
   Printed(source: "import s from \"./a.TS\";\nexport const x = s;\n", code: "import s from \"./a.TS\";\nexport const x = s;"),

@@ -270,6 +270,15 @@ for row in [
   assert printed == row.code, row.files["main.ts"]
 }
 
+## A const enum declared inside an ambient global block in another file is inlined where it is referenced.
+for row in [
+  Whole({"main.ts": "export {};\nF.A;\n", "pkg.d.ts": "export {};\ndeclare global { const enum F { A, B } }\n"}, "0;\nexport {};"),
+  Whole({"main.ts": "export {};\nF.B;\n", "pkg.d.ts": "export {};\ndeclare global { const enum F { A, B } }\n"}, "1;\nexport {};"),
+] {
+  let printed = whole_emit(row.files)
+  assert printed == row.code, row.files["main.ts"]
+}
+
 ## An import alias that references a type-only import resolves the member it names: a value member prints the alias where it is used or exported, and a type, const enum or bare namespace target is erased.
 for row in [
   Whole({"main.ts": "import type * as a from \"./a.ts\";\nimport A = a.A;", "a.ts": "export class A {}"}, "export {};"),
