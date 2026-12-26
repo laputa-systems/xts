@@ -11038,6 +11038,14 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     earliest.code = earliest.code.split(":")[-1]
     if checking { checks = [earliest] } else { diagnostics = [earliest] }
   }
+  if !diagnostics.is_empty() and !model.declaration_file(source.name) {
+    let released = [item for item in s.deferred if item.code == "TS1477" and item.span.start < diagnostics[0].span.start]
+    if !released.is_empty() {
+      var earliest = released[0]
+      for item in released { if item.span.start < earliest.span.start { earliest = item } }
+      diagnostics = [earliest]
+    }
+  }
   if !diagnostics.is_empty() { statements = [] }
   model.Parsed(source:, statements:, diagnostics:, template_breaks: s.template_breaks, escaped_keywords: s.escaped_keywords > 0, module_await: s.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.import_types)
 }

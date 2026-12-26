@@ -1980,6 +1980,34 @@ let parameter_question = parse("function f(?) {}\n")
 assert parameter_question.diagnostics[0].code == "TS1003" and parameter_question.diagnostics[0].span == model.Span(start: 11, end: 12)
 let arrow_trailing_comma = parse("let g = (,) => 1;\n")
 assert arrow_trailing_comma.diagnostics[0].category == .Unsupported
+let instantiation_trailing_dot = parse("f<number,string>.\n")
+assert instantiation_trailing_dot.statements.is_empty() and instantiation_trailing_dot.diagnostics.len() == 1
+assert instantiation_trailing_dot.diagnostics[0].code == "TS1477" and instantiation_trailing_dot.diagnostics[0].message == "An instantiation expression cannot be followed by a property access."
+assert instantiation_trailing_dot.diagnostics[0].span == model.Span(start: 1, end: 16)
+let instantiation_property = parse("f<number>.g;\n")
+assert instantiation_property.diagnostics[0].code == "TS1477" and instantiation_property.diagnostics[0].span == model.Span(start: 1, end: 9)
+let instantiation_property_chain = parse("f<number>.g<number>;\n")
+assert instantiation_property_chain.diagnostics[0].code == "TS1477" and instantiation_property_chain.diagnostics[0].span == model.Span(start: 1, end: 9)
+let instantiation_optional_property = parse("f<number>?.g;\n")
+assert instantiation_optional_property.diagnostics[0].code == "TS1477" and instantiation_optional_property.diagnostics[0].span == model.Span(start: 1, end: 9)
+let instantiation_new_property = parse("new f<number>.g;\n")
+assert instantiation_new_property.diagnostics[0].code == "TS1477" and instantiation_new_property.diagnostics[0].span == model.Span(start: 5, end: 13)
+let instantiation_newline_property = parse("f<number>\n.g;\n")
+assert instantiation_newline_property.diagnostics[0].code == "TS1477" and instantiation_newline_property.diagnostics[0].span == model.Span(start: 1, end: 9)
+let instantiation_later_error = parse("f<number>.g;\nf<number><number>;\n")
+assert instantiation_later_error.diagnostics[0].code == "TS1477" and instantiation_later_error.diagnostics[0].span == model.Span(start: 1, end: 9)
+let earlier_error_before_instantiation = parse("x = ; f<number>.g;\n")
+assert earlier_error_before_instantiation.diagnostics[0].code == "TS1109" and earlier_error_before_instantiation.diagnostics[0].span == model.Span(start: 4, end: 5)
+let instantiation_call = parse("f<number>();\n")
+assert instantiation_call.diagnostics.is_empty() and instantiation_call.statements.len() == 1
+let instantiation_value = parse("f<number>;\n")
+assert instantiation_value.diagnostics.is_empty() and instantiation_value.statements.len() == 1
+let instantiation_template = parse("f<number>`x`;\n")
+assert instantiation_template.diagnostics.is_empty() and instantiation_template.statements.len() == 1
+let instantiation_element = parse("f<number>[0];\n")
+assert instantiation_element.diagnostics.is_empty() and instantiation_element.statements.len() == 1
+let instantiation_parenthesized = parse("(f<number>).g;\n")
+assert instantiation_parenthesized.diagnostics.is_empty() and instantiation_parenthesized.statements.len() == 1
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
