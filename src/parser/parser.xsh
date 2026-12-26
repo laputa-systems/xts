@@ -8405,7 +8405,7 @@ enum Role { Import, TypeImport, Lexical, Enum, Function, Var }
 type Declared = {name: Str, role: Role, exported: Bool, alias: Bool = false}
 
 pure statement_names(inner: model.FunctionStatement, exported: Bool) -> List[Declared] {
-  return [] when inner is .NamespaceDeclaration(_, _, _) or inner is .Erased(_, .Space)
+  return [] when inner is .NamespaceDeclaration(_, _, _) or inner is .Erased(_, .Space) or inner is .Erased(_, .ConstEnumSpace)
   if let .EnumDeclaration(name, _, _) = inner { return [Declared(name, .Enum, exported)] }
   if let .EntityImport(name, _) = inner { return [Declared(name, .Lexical, exported, alias: true)] }
   if let .Erased(names, .Variables) = inner { return [Declared(name, .Var, exported) for name in names] }
@@ -8843,17 +8843,18 @@ pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
     s = if after.kind == .Word { scanner.scan(after) } else { name_token(after) }
   }
   let body = ambient_members(s, depth, .Inner)
-  Block(body.cursor, [.Erased(if body.values { [name] } else { [] }, .Space)])
+  Block(body.cursor, [.Erased(if body.values { [name] } else { [] }, if body.const_enum_only { .ConstEnumSpace } else { .Space })])
 }
 
 enum Space { Inner, Quoted, Global }
 
-type AmbientMembers = {cursor: scanner.Cursor, values: Bool, statements: List[model.FunctionStatement]}
+type AmbientMembers = {cursor: scanner.Cursor, values: Bool, statements: List[model.FunctionStatement], const_enum_only: Bool}
 
 pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> AmbientMembers {
-  return AmbientMembers(reject(state, false), false, []) when depth >= 48
+  return AmbientMembers(cursor: reject(state, false), values: false, statements: [], const_enum_only: false) when depth >= 48
   var s = expect_token(state, "{")
   var values = false
+  var const_enums = false
   var statements: List[model.FunctionStatement] = []
   var executable = false
   s.async_context = await_none
@@ -8899,7 +8900,11 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
       for statement in parsed.statements {
         if statement is .EntityImport(_, _) and exported { values = true }
         if statement is .EnumDeclaration(_, _, .AmbientEnum) { values = true }
-        if let .Erased(names, _) = statement { values = values or !names.is_empty() }
+        if statement is .EnumDeclaration(_, _, .ConstEnum) { const_enums = true }
+        if let .Erased(names, erasure) = statement {
+          if !names.is_empty() { values = true }
+          if erasure == .ConstEnumSpace { const_enums = true }
+        }
         statements += [statement]
       }
     } else if exported {
@@ -8925,7 +8930,7 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
   }
   s = expect_token(s, "}")
   s.async_context = state.async_context
-  AmbientMembers(s, values, statements)
+  AmbientMembers(cursor: s, values:, statements:, const_enum_only: const_enums and !values)
 }
 
 pure clause_ahead(start: scanner.Cursor, head: scanner.Cursor, exported: Bool) -> Bool {

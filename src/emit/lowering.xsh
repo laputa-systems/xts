@@ -947,11 +947,9 @@ export pure module_scope(statements: List[model.Statement]) -> Members {
   collect {
     for stmt in statements {
       if let .ModuleStatement(exported, inner) = stmt.kind {
-        if let .Erased(names, .Space) = inner {
-          if names.is_empty() and stmt.name != "" {
-            yield model.NamespaceMember(exported:, statement: .LocalInterface(stmt.name, model.InterfaceTemplate(exported:, parameters: [], bases: [], members: [])))
-            continue
-          }
+        if (inner is .Erased([], .Space) or inner is .Erased([], .ConstEnumSpace)) and stmt.name != "" {
+          yield model.NamespaceMember(exported:, statement: .LocalInterface(stmt.name, model.InterfaceTemplate(exported:, parameters: [], bases: [], members: [])))
+          continue
         }
         yield model.NamespaceMember(exported:, statement: inner)
       }
