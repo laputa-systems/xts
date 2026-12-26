@@ -30,6 +30,28 @@ export pure empty_snapshot() -> Snapshot {
   Snapshot(arena: null, parents: {}, decisions: {})
 }
 
+pure keyed_type(target: model.SignatureType) -> Bool {
+  return true when target is .KeyOf(_) or target is .IndexedAccess(_, _)
+  if let .ParenthesizedType(inner) = target { return keyed_type(inner) }
+  if let .ArrayType(inner) = target { return keyed_type(inner) }
+  if let .UnionType(parts) = target {
+    for part in parts { return true when keyed_type(part) }
+    return false
+  }
+  if let .FunctionType(_, arguments, result) = target {
+    for argument in arguments { return true when keyed_type(argument.target) }
+    return keyed_type(result)
+  }
+  false
+}
+
+pure keyed_entry(entry: model.Parsed) -> Bool {
+  for stmt in entry.statements {
+    if let .TypeAlias(alias) = stmt.kind { return true when keyed_type(alias.target) }
+  }
+  false
+}
+
 ## Preserve type slots only when all declaration names and annotation targets stay in place.
 export pure changed_interfaces(entry: model.Parsed, prior: Arena) -> List[model.Statement]? {
   let old = prior.entry
@@ -48,6 +70,7 @@ export pure changed_interfaces(entry: model.Parsed, prior: Arena) -> List[model.
       }
       continue when stmt.kind == before.kind
       if stmt.kind is .Interface(_) and before.kind is .Interface(_) {
+        return null when keyed_entry(entry)
         yield stmt
       } else if let .Constant(call) = stmt.kind {
         if let .Constant(previous) = before.kind {

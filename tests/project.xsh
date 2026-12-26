@@ -555,9 +555,11 @@ assert program.compile(typed_library, .Check).diagnostics.is_empty()
 # An exported type alias the checker cannot model reports the construct at the alias statement.
 type AliasProblem = {source: Str, code: Str, span: model.Span}
 for row in [
-  AliasProblem(source: "export type Handler<T = unknown> = (event: keyof T) => void;\nexport default 42;\n", code: "Unsupported exported type alias: keyed access", span: model.Span(start: 0, end: 60)),
-  AliasProblem(source: "export type W<T extends Record<string, unknown>> = (x: T[keyof T]) => void;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Record'", span: model.Span(start: 0, end: 75)),
-  AliasProblem(source: "export type K<T> = keyof T;\nexport default 42;\n", code: "Unsupported exported type alias: keyed access", span: model.Span(start: 0, end: 27)),
+  AliasProblem(source: "export type K = keyof number;\nexport default 42;\n", code: "Unsupported exported type alias: keyed access", span: model.Span(start: 0, end: 29)),
+  AliasProblem(source: "export type K = keyof { a: number };\nexport default 42;\n", code: "Unsupported exported type alias: keyed access", span: model.Span(start: 0, end: 36)),
+  AliasProblem(source: "export type V = I['foo'];\nexport default 42;\n", code: "Unsupported exported type alias: indexed access", span: model.Span(start: 0, end: 25)),
+  AliasProblem(source: "export interface Keyed { foo: number }\nexport type V = Keyed[Missing];\nexport default 42;\n", code: "Unsupported exported type alias: indexed access", span: model.Span(start: 39, end: 70)),
+  AliasProblem(source: "export type EventType = string | symbol;\nexport type V = EventType[keyof EventType];\nexport default 42;\n", code: "Unsupported exported type alias: indexed access", span: model.Span(start: 41, end: 84)),
   AliasProblem(source: "export type O = { a: number };\nexport default 42;\n", code: "Unsupported exported type alias: object type", span: model.Span(start: 0, end: 30)),
 ] {
   var alias_library: Map[Str] = default_imports
@@ -567,6 +569,66 @@ for row in [
   assert alias_result.diagnostics[0].category == .Unsupported and alias_result.diagnostics[0].message == row.code, row.source
   assert alias_result.diagnostics[0].file == model.FileId(1) and alias_result.diagnostics[0].span == row.span, row.source
 }
+
+# Container type references over modeled arguments check in exported type aliases and interface members: Array<T>, T[], Record<K, V>, Map<K, V> and Set<T>.
+var container_library: Map[Str] = default_imports
+container_library["m.ts"] = "export type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport type EventHandlerList<T = unknown> = Array<Handler<T>>;\nexport type Arr = string[];\nexport type Table = Record<string, unknown>;\nexport type KeyTable = Record<EventType, unknown>;\nexport type Pairs = Map<string, number>;\nexport type Bag = Set<string>;\nexport type Keyed<T extends string> = Record<T, unknown>;\nexport interface BagShape { items: Array<string>; map: Map<string, number> }\nexport interface ArrShape { items: string[] }\nexport interface RecShape { m: Record<string, unknown> }\nexport interface AliasShape { item: EventType }\nexport default 42;\n"
+container_library["main.ts"] = "import value from './m';\nimport { BagShape, AliasShape } from './m';\nconst total: number = value;\n"
+assert program.compile(container_library, .Check).diagnostics.is_empty()
+
+# Container references whose arguments or Record key type are not modeled report the construct at the statement; tsc reports TS2344 when the Record key type does not satisfy string | number | symbol.
+for row in [
+  AliasProblem(source: "export type R = Record<unknown, string>;\nexport default 42;\n", code: "Unsupported exported type alias: Record key type", span: model.Span(start: 0, end: 40)),
+  AliasProblem(source: "export type R = Record<boolean, string>;\nexport default 42;\n", code: "Unsupported exported type alias: Record key type", span: model.Span(start: 0, end: 40)),
+  AliasProblem(source: "export type R<T> = Record<T, string>;\nexport default 42;\n", code: "Unsupported exported type alias: Record key type", span: model.Span(start: 0, end: 37)),
+  AliasProblem(source: "export type A = Array<string, number>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Array'", span: model.Span(start: 0, end: 38)),
+  AliasProblem(source: "export type A = Array<Missing>;\nexport default 42;\n", code: "Unsupported exported type alias: named type reference 'Missing'", span: model.Span(start: 0, end: 31)),
+  AliasProblem(source: "export type B = Box<string>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Box'", span: model.Span(start: 0, end: 28)),
+  AliasProblem(source: "export type V = { a: Array<string> };\nexport default 42;\n", code: "Unsupported exported type alias: object type", span: model.Span(start: 0, end: 37)),
+  AliasProblem(source: "export interface Bag { items: Array<Missing> }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Missing'", span: model.Span(start: 0, end: 46)),
+  AliasProblem(source: "export interface Box<T> { value: Missing }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Missing'", span: model.Span(start: 0, end: 42)),
+  AliasProblem(source: "export interface Box<T> { item: { a: number } }\nexport default 42;\n", code: "Unsupported exported interface: object type", span: model.Span(start: 0, end: 47)),
+  AliasProblem(source: "export interface Box<T> { method(): { a: number } }\nexport default 42;\n", code: "Unsupported exported interface: object type", span: model.Span(start: 0, end: 51)),
+  AliasProblem(source: "export interface Box<T> extends Base { value: T }\nexport default 42;\n", code: "Unsupported exported interface: derived interface", span: model.Span(start: 0, end: 49)),
+  AliasProblem(source: "export interface Box<T> { list<U extends Record<unknown, string>>(x: U): void }\nexport default 42;\n", code: "Unsupported exported interface: Record key type", span: model.Span(start: 0, end: 79)),
+  AliasProblem(source: "export interface Box<T> { value: T }\nexport type Boxed = Box<string, number>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Box'", span: model.Span(start: 37, end: 77)),
+  AliasProblem(source: "export type PickKey<T> = T extends { a: number } ? 1 : 2;\nexport default 42;\n", code: "Unsupported exported type alias: object type", span: model.Span(start: 0, end: 57)),
+] {
+  var container_case: Map[Str] = default_imports
+  container_case["m.ts"] = row.source
+  let container_result = program.compile(container_case, .Check)
+  assert container_result.diagnostics.len() == 1, row.source
+  assert container_result.diagnostics[0].category == .Unsupported and container_result.diagnostics[0].message == row.code, row.source
+  assert container_result.diagnostics[0].file == model.FileId(1) and container_result.diagnostics[0].span == row.span, row.source
+}
+
+
+# keyof and indexed access over type parameters, exported interfaces and key unions check in library aliases: the mitt alias prefix validates.
+var keyed_library: Map[Str] = default_imports
+keyed_library["m.ts"] = "export type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport type WildcardHandler<T = Record<string, unknown>> = (type: keyof T, event: T[keyof T]) => void;\nexport type EventHandlerList<T = unknown> = Array<Handler<T>>;\nexport type WildCardEventHandlerList<T = Record<string, unknown>> = Array<WildcardHandler<T>>;\nexport type EventHandlerMap<Events extends Record<EventType, unknown>> = Map<keyof Events | '*', EventHandlerList<Events[keyof Events]> | WildCardEventHandlerList<Events>>;\nexport interface Keyed { foo: number; bar: string }\nexport type Keys = keyof Keyed;\nexport type Values = Keyed[keyof Keyed];\nexport type One = Keyed['foo'];\nexport default 42;\n"
+keyed_library["main.ts"] = "import value from './m';\nimport { Keys, Values } from './m';\nconst total: number = value;\n"
+assert program.compile(keyed_library, .Check).diagnostics.is_empty()
+
+# keyed constructs the checker cannot resolve over a modeled base report at the alias statement; tsc accepts keyof over primitives through lib members and rejects indexed access into a type without keys.
+for row in [
+  AliasProblem(source: "export type K = keyof number;\nexport default 42;\n", code: "Unsupported exported type alias: keyed access", span: model.Span(start: 0, end: 29)),
+  AliasProblem(source: "export type V = string[number];\nexport default 42;\n", code: "Unsupported exported type alias: indexed access", span: model.Span(start: 0, end: 31)),
+  AliasProblem(source: "export type R = Record<keyof EventType, unknown>;\nexport type EventType = string | symbol;\nexport default 42;\n", code: "Unsupported exported type alias: Record key type", span: model.Span(start: 0, end: 49)),
+] {
+  var keyed_case: Map[Str] = default_imports
+  keyed_case["m.ts"] = row.source
+  let keyed_result = program.compile(keyed_case, .Check)
+  assert keyed_result.diagnostics.len() == 1, row.source
+  assert keyed_result.diagnostics[0].category == .Unsupported and keyed_result.diagnostics[0].message == row.code, row.source
+  assert keyed_result.diagnostics[0].file == model.FileId(1) and keyed_result.diagnostics[0].span == row.span, row.source
+}
+
+# Generic exported interfaces and conditional types validate: constraints, methods, overloads, index members and conditional parameter types are checked structurally, and a modeled generic interface accepts type arguments (the mitt Emitter interface).
+var emitter_library: Map[Str] = default_imports
+emitter_library["m.ts"] = "export type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport type WildcardHandler<T = Record<string, unknown>> = (type: keyof T, event: T[keyof T]) => void;\nexport type EventHandlerList<T = unknown> = Array<Handler<T>>;\nexport type WildCardEventHandlerList<T = Record<string, unknown>> = Array<WildcardHandler<T>>;\nexport type EventHandlerMap<Events extends Record<EventType, unknown>> = Map<keyof Events | '*', EventHandlerList<Events[keyof Events]> | WildCardEventHandlerList<Events>>;\nexport interface Emitter<Events extends Record<EventType, unknown>> {\n  all: EventHandlerMap<Events>;\n  on<Key extends keyof Events>(type: Key, handler: Handler<Events[Key]>): void;\n  on(type: '*', handler: WildcardHandler<Events>): void;\n  off<Key extends keyof Events>(type: Key, handler?: Handler<Events[Key]>): void;\n  off(type: '*', handler: WildcardHandler<Events>): void;\n  emit<Key extends keyof Events>(type: Key, event: Events[Key]): void;\n  emit<Key extends keyof Events>(type: undefined extends Events[Key] ? Key : never): void;\n}\nexport interface Box<T> { value: T; items: T[] }\nexport interface Wrapped<T> { value: T }\nexport interface Pair<A, B> { first: A; second: B }\nexport interface Indexed { foo: string; [key: string]: string | number }\nexport type Boxed = Box<string>;\nexport type HandlerAlias = Handler<string>;\nexport type PickKey<T> = T extends string ? number : never;\nexport default 42;\n"
+emitter_library["main.ts"] = "import value from './m';\nimport { Emitter, Boxed, Wrapped } from './m';\nconst total: number = value;\n"
+assert program.compile(emitter_library, .Check).diagnostics.is_empty()
+
 typed_library["m.ts"] = "export interface Item { value: string }\nexport default 42;\n"
 typed_library["main.ts"] = "import value from './m';\nimport { Item } from './m';\nconst total: number = value;\n"
 assert program.compile(typed_library, .Check).diagnostics.is_empty()
@@ -613,6 +675,42 @@ let declared_literal = checked_project("declare const v: 'a' | 'b';\nconst m: 'a
 assert declared_literal.len() == 1 and declared_literal[0].code == "TS2322" and declared_literal[0].span == model.Span(start: 34, end: 35)
 assert declared_literal[0].message == "Type '\"a\" | \"b\"' is not assignable to type '\"a\"'.\n  Type '\"b\"' is not assignable to type '\"a\"'."
 assert checked_project("declare const v: 'a' | 'b';\nconst m: 'a' | 'b' = v;\n").is_empty()
+
+# keyof over an entry interface is the union of its property name literals and indexed access over it is the union of its property types.
+assert checked_project("interface I { foo: number; bar: string }\ntype K = keyof I;\nconst k: K = 'foo';\n").is_empty()
+assert checked_project("interface I { foo: number; bar: string }\ntype K = keyof I;\nconst k: K = 'bar';\n").is_empty()
+let keyof_error = checked_project("interface I { foo: number; bar: string }\ntype K = keyof I;\nconst k: K = 'baz';\n")
+assert keyof_error.len() == 1 and keyof_error[0].code == "TS2322" and keyof_error[0].span == model.Span(start: 65, end: 66)
+assert keyof_error[0].message == "Type '\"baz\"' is not assignable to type 'keyof I'."
+let keyof_single = checked_project("interface I { foo: number }\ntype K = keyof I;\nconst k: K = 'bar';\n")
+assert keyof_single.len() == 1 and keyof_single[0].code == "TS2322" and keyof_single[0].span == model.Span(start: 52, end: 53)
+assert keyof_single[0].message == "Type '\"bar\"' is not assignable to type '\"foo\"'."
+let keyof_alias = checked_project("interface I { foo: number; bar: string }\ntype K = keyof I;\ntype L = K;\nconst l: L = 'baz';\n")
+assert keyof_alias.len() == 1 and keyof_alias[0].code == "TS2322" and keyof_alias[0].span == model.Span(start: 77, end: 78)
+assert keyof_alias[0].message == "Type '\"baz\"' is not assignable to type 'keyof I'."
+let keyof_union = checked_project("interface I { foo: number; bar: string }\ntype K = keyof I | 'z';\nconst k: K = 'zz';\n")
+assert keyof_union.len() == 1 and keyof_union[0].code == "TS2322" and keyof_union[0].span == model.Span(start: 71, end: 72)
+assert keyof_union[0].message == "Type '\"zz\"' is not assignable to type 'K'."
+let keyof_later = checked_project("type K = keyof I;\ninterface I { foo: number; bar: string }\nconst k: K = 'baz';\n")
+assert keyof_later.len() == 1 and keyof_later[0].code == "TS2322" and keyof_later[0].span == model.Span(start: 65, end: 66)
+assert keyof_later[0].message == "Type '\"baz\"' is not assignable to type 'keyof I'."
+assert checked_project("interface I { foo: number; bar: string }\ntype V = I[keyof I];\nconst v: V = 'x';\n").is_empty()
+assert checked_project("interface I { foo: number; bar: string }\ntype V = I[keyof I];\nconst v: V = 1;\n").is_empty()
+let indexed_value = checked_project("interface I { foo: number; bar: string }\ntype V = I['foo'];\nconst v: V = 'x';\n")
+assert indexed_value.len() == 1 and indexed_value[0].code == "TS2322" and indexed_value[0].span == model.Span(start: 66, end: 67)
+assert indexed_value[0].message == "Type 'string' is not assignable to type 'number'."
+let indexed_empty = checked_project("interface I { foo: number; bar: string }\ntype V = I[keyof I];\nconst v: V = {};\n")
+assert indexed_empty.len() == 1 and indexed_empty[0].code == "TS2322" and indexed_empty[0].span == model.Span(start: 68, end: 69)
+assert indexed_empty[0].message == "Type '{}' is not assignable to type 'V'."
+let indexed_same = checked_project("interface I { foo: number; bar: number }\ntype V = I[keyof I];\nconst v: V = 'x';\n")
+assert indexed_same.len() == 1 and indexed_same[0].code == "TS2322"
+assert indexed_same[0].message == "Type 'string' is not assignable to type 'number'."
+let indexed_union = checked_project("interface I { foo: number; bar: string }\ntype V = I[keyof I];\ndeclare const v: V;\nconst n: number = v;\n")
+assert indexed_union.len() == 1 and indexed_union[0].code == "TS2322" and indexed_union[0].span == model.Span(start: 88, end: 89)
+assert indexed_union[0].message == "Type 'V' is not assignable to type 'number'.\n  Type 'string' is not assignable to type 'number'."
+let keyed_alias_index = checked_project("interface I { foo: number; bar: number }\ntype K = keyof I;\ntype V = I[K];\nconst v: V = 'x';\n")
+assert keyed_alias_index.len() == 1 and keyed_alias_index[0].code == "TS2322" and keyed_alias_index[0].span == model.Span(start: 80, end: 81)
+assert keyed_alias_index[0].message == "Type 'string' is not assignable to type 'number'."
 
 # The qualification check project shape places main.ts at the root and the package module under src/: a parent-relative specifier from main.ts names the project root, so `..` is the root directory import and `../src/index` names the module.
 let check_shape = fs.tempdir_in(p".work/tmp")?
