@@ -197,6 +197,7 @@ let config = p"tests/project/tsconfig.json".read_text()?
 for text in [
   "declare let x: number;\nexport const y = 1;",
   "declare global { var a: number; }\nexport const y = 1;",
+  "declare module \"x\" { export var a: number; }\nexport const y = 1;",
 ] {
   for operation in [program.Check, program.CheckedEmit, program.CheckedBundle] {
     let result = program.compile({"main.ts": text, "tsconfig.json": config, "ambient.d.ts": ""}, operation)
