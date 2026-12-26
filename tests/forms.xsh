@@ -348,6 +348,15 @@ for row in [
   Rejection(source: "class A { accessor m() { } }\nexport {};\n", code: "TS1275", start: 10),
   Rejection(source: "class A { readonly accessor x = 1; }\nexport {};\n", code: "TS1243", start: 19),
   Rejection(source: "class A { accessor static x = 1; }\nexport {};\n", code: "TS1029", start: 19),
+  Rejection(source: "class A { m() { return this.#y; } }\nexport {};\n", code: "TS2339", start: 28),
+  Rejection(source: "class A { #x = 1; m() { return a + #x in o; } }\nexport {};\n", code: "TS1451", start: 35),
+  Rejection(source: "class A { #x = 1; m(o: any) { return (#x) in o; } }\nexport {};\n", code: "TS1451", start: 38),
+  Rejection(source: "class A { accessor readonly x = 1; }\nexport {};\n", code: "TS1243", start: 19),
+  Rejection(source: "abstract class A { declare accessor c: any; }\nexport {};\n", code: "TS1243", start: 27),
+  Rejection(source: "abstract class A { accessor declare n: any; }\nexport {};\n", code: "TS1243", start: 28),
+  Rejection(source: "interface I1 { accessor a: number; }\n", code: "TS1070", start: 15),
+  Rejection(source: "accessor class C3 {}\n", code: "TS1275", start: 0),
+  Rejection(source: "accessor var V1: any;\n", code: "TS1275", start: 0),
   Rejection(source: "class A { static { await f(); } }\nexport {};\n", code: "TS18037", start: 19),
   Rejection(source: "class A { static { return; } }\nexport {};\n", code: "TS18041", start: 19),
   Rejection(source: "class A { public static { } }\nexport {};\n", code: "TS1184", start: 10),
@@ -435,6 +444,8 @@ for row in [
   assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span.start == row.start, row.source
 }
 
+assert parse("class A { #x = 1; m(o: any) { return #x in o; } }\nexport {};\n").diagnostics.is_empty()
+
 ## Forms whose meaning XTS does not follow fail closed instead of printing a guess.
 for source in [
   "(eval) = 1;\nexport {};\n",
@@ -444,9 +455,6 @@ for source in [
   "0o17n;\nexport {};\n",
   "class B { } class A extends B { constructor(private x: number) { if (a) { super(); } } }\nexport {};\n",
   "class A { y = 1; constructor(protected override x: number) { } }\nexport {};\n",
-  "class A { m() { return this.#y; } }\nexport {};\n",
-  "class A { #x = 1; m() { return a + #x in o; } }\nexport {};\n",
-  "class A { accessor readonly x = 1; }\nexport {};\n",
   "[a = { b = 1 }] = o;\nexport {};\n",
   "[eval] = o;\nexport {};\n",
   "let { [a, b]: x } = o;\nexport {};\n",
@@ -1743,6 +1751,8 @@ for row in [
   ModifierForm(source: "export default class { @x m() {} }\n", printed: "export default class default_1 { @x m() { } }", error: ""),
   ModifierForm(source: "@dec export default class {}\nexport {};\n", printed: "@dec export default class { }", error: ""),
   ModifierForm(source: "class { @x m() {} };\nclass { @x m() {} };\nexport {};\n", printed: "class default_1 { @x m() { } }\n;\nclass default_2 { @x m() { } }\n;\nexport {};", error: "TS1211"),
+  ModifierForm(source: "declare var dec: any;\n@dec default class {}\nexport {};\n", printed: "@dec default class default_1 { }\nexport {};", error: "TS1029"),
+  ModifierForm(source: "declare function decorator(constructor: any): any;\n@decorator\ndefault class {}\n", printed: "\"use strict\";\n@decorator default class default_1 { }", error: "TS1029"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty(), row.source

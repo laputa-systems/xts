@@ -810,7 +810,7 @@ pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> Par
   while modifier_ahead(after) { after = scanner.scan(after) }
   let indexed = after.text == "[" and index_ahead(after)
   while modifier_ahead(s) {
-    if s.text in misplaced_modifiers {
+    if s.text in misplaced_modifiers or s.text == "accessor" {
       s = postpone(s, s.start, s.end, if indexed { "TS1071" } else { "TS1070" }, f"'{s.text}' modifier cannot appear on {if indexed { "an index signature" } else { "a type member" }}.")
     } else if s.text == "readonly" and readonly_at < 0 {
       readonly_at = s.start
@@ -2997,7 +2997,7 @@ pure private_use(name: scanner.Cursor) -> scanner.Cursor {
   return name unless name.diagnostics.is_empty()
   var s = scanner.scan(name)
   if s.class_depth == 0 { return unsupported_construct(name, "private name outside a class body, whose diagnostic depends on the type") }
-  s.private_uses += ["#" + name.text]
+  s.private_uses += [scanner.PrivateUse(name: "#" + name.text, span: model.Span(start: name.start - 1, end: name.end))]
   s
 }
 
@@ -4602,7 +4602,13 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .PrivateName("#" + name.text)
     let outside = name.class_depth == 0 and name.diagnostics.is_empty() and scanner.scan(name).text == "in"
     s = if outside { scanner.scan(postpone(name, name.start - 1, name.end, "TS18016", "Private identifiers are not allowed outside class bodies.")) } else { private_use(name) }
-    if s.text != "in" or minimum >= precedence(.InOperator) { s = reject(s, false) }
+    if s.text != "in" or minimum >= precedence(.InOperator) {
+      if name.class_depth > 0 and name.diagnostics.is_empty() and s.diagnostics.is_empty() {
+        s = postpone(s, name.start - 1, name.end, "TS1451", "Private identifiers are only allowed in class bodies and may only be used as part of a class member declaration, property access, or on the left-hand-side of an 'in' expression")
+      } else {
+        s = reject(s, false)
+      }
+    }
   } else if s.text == "import" and s.kind == .Word {
     let keyword = s
     let after = scanner.scan(s)
@@ -5711,7 +5717,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
           postpone(s, head_start, s.previous_end, "TS2487", "The left-hand side of a 'for...of' statement must be a variable or a property access.")
         } else if head_assigned {
           if head_plain_assign { postpone(s, head_start, s.previous_end, "TS2405", "The left-hand side of a 'for...in' statement must be of type 'string' or 'any'.") } else { postpone(s, head_start, s.previous_end, "TS2406", "The left-hand side of a 'for...in' statement must be a variable or a property access.") }
-        } else if assigned_value is .Apply(_, _) or assigned_value is .Construct(_, _) {
+        } else if assigned_value is .Apply(_, _) or assigned_value is .Construct(_, _) or assigned_value is .PrivateName(_) {
           postpone(s, head_start, s.previous_end, "TS2406", "The left-hand side of a 'for...in' statement must be a variable or a property access.")
         } else if assigned_value is .Scalar(_) or assigned_value == .ReadName("this") {
           postpone(s, head_start, s.previous_end, "TS2405", "The left-hand side of a 'for...in' statement must be of type 'string' or 'any'.")
@@ -5913,6 +5919,10 @@ pure overload_follows(state: scanner.Cursor, named: scanner.Cursor, exported: Bo
     }
   }
   postpone(state, named.start, named.end, "TS2391", "Function implementation is missing or not immediately following the declaration.")
+}
+
+pure accessor_declaration_follows(state: scanner.Cursor) -> Bool {
+  state.kind == .Word and state.text in ["class", "interface", "namespace", "module", "enum", "function", "var", "let", "const", "type", "import", "export", "declare", "abstract", "async"]
 }
 
 pure module_element_modifier(state: scanner.Cursor) -> scanner.Cursor? {
@@ -6522,8 +6532,10 @@ pure private_scope(state: scanner.Cursor, members: List[PrivateMember]) -> scann
     }
     paired = paired.add(member.name)
   }
-  let open = [name for name in s.private_uses if name not in declared]
-  if s.class_depth <= 1 and !open.is_empty() { s = unsupported_construct(s, f"undeclared private name '{open[0]}'") }
+  let open = [reading for reading in s.private_uses if reading.name not in declared]
+  if s.class_depth <= 1 {
+    for reading in open { s = postpone(s, reading.span.start, reading.span.end, "TS2339", f"Property '{reading.name}' does not exist.") }
+  }
   s.private_uses = open
   s
 }
@@ -6680,8 +6692,14 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = postpone(s, s.start, s.end, "TS1029", f"'{word}' modifier must precede 'abstract' modifier.")
           } else if word == "accessor" and "readonly" in seen {
             s = postpone(s, s.start, s.end, "TS1243", "'accessor' modifier cannot be used with 'readonly' modifier.")
-          } else if (word in ["readonly", "declare", "async"] and "accessor" in seen) or (word == "accessor" and ("declare" in seen or "async" in seen)) or (word == "declare" and "abstract" in seen) {
-            s = reject(s, false)
+          } else if word == "accessor" and "declare" in seen {
+            s = postpone(s, s.start, s.end, "TS1243", "'declare' modifier cannot be used with 'accessor' modifier.")
+          } else if word == "accessor" and "async" in seen {
+            s = postpone(s, s.start, s.end, "TS1243", "'async' modifier cannot be used with 'accessor' modifier.")
+          } else if word in ["readonly", "declare", "async"] and "accessor" in seen {
+            s = postpone(s, s.start, s.end, "TS1243", f"'{word}' modifier cannot be used with 'accessor' modifier.")
+          } else if word == "declare" and "abstract" in seen {
+            s = postpone(s, s.start, s.end, "TS1029", "'declare' modifier must precede 'abstract' modifier.")
           } else if rank == 1 and access_seen {
             s = postpone(s, s.start, s.end, "TS1028", "Accessibility modifier already seen.")
           } else if word == "static" and word in seen {
@@ -8343,6 +8361,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     var origin = s
     while s.kind != .End and s.diagnostics.is_empty() {
       origin = s
+      if s.kind == .Word and s.text == "accessor" and !scanner.scan(s).newline and accessor_declaration_follows(scanner.scan(s)) {
+        let marker = s
+        s = postpone(scanner.scan(s), marker.start, marker.end, "TS1275", "'accessor' modifier can only appear on a property declaration.")
+        continue
+      }
       if let after = module_element_modifier(s) {
         pending = if s.text == "static" { "static" } else { "" }
         s = after
@@ -8475,6 +8498,13 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         decorated = Decorated(after, decorated.decorators + written.decorators)
         if after.text == "default" { s = postpone(s, late.start, after.previous_end, "TS1206", "Decorators are not valid here.") }
         if decorated_default and s.text != "class" and !abstract_class_follows(s) { s = reject(s, false); break }
+      }
+      if !exporting and s.text == "default" and !decorated.decorators.is_empty() {
+        let after = scanner.scan(s)
+        if after.text == "class" or abstract_class_follows(after) {
+          s = scanner.scan(postpone(s, s.start, s.end, "TS1029", "'export' modifier must precede 'default' modifier."))
+          decorated_default = true
+        }
       }
       if !decorated.decorators.is_empty() {
         let head = if exporting and s.text == "default" { scanner.scan(s) } else { s }
@@ -8772,7 +8802,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         declaration.decorators = leading_decorators
         declaration.export_decorators = export_decorators
         declaration.default_after_decorators = default_after_decorators
-        let named = generated_class_name(parsed.cursor, parsed.name, declaration, default_export)
+        let named = generated_class_name(parsed.cursor, parsed.name, declaration, default_export and exporting)
         name = named.name
         kind = .ClassDeclared(declaration)
         s = named.cursor
