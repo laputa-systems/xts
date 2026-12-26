@@ -1525,6 +1525,13 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
       s = fail_span(s, s.previous_end, s.previous_end, "TS1003", "Identifier expected.")
       break
     }
+    if s.newline and s.kind == .Word {
+      let following = scanner.scan(s)
+      if following.kind == .Word and !following.newline {
+        s = fail_span(s, s.previous_end, s.previous_end, "TS1003", "Identifier expected.")
+        break
+      }
+    }
     if s.kind != .Word { s = fail_token(s, "TS1003", "Identifier expected.") }
     path += [s.text]
     s = module_export_name(s)

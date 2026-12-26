@@ -1437,6 +1437,22 @@ assert annotated_function_parameter_guard.diagnostics.is_empty()
 let nested_paren_brace = parse("var c = (a, (b)) { };\n")
 assert nested_paren_brace.diagnostics[0].code == "TS1005" and nested_paren_brace.diagnostics[0].message == "',' expected."
 assert nested_paren_brace.diagnostics[0].span == model.Span(start: 17, end: 18)
+let unfinished_type_name = parse("var x: TypeModule1.\nnamespace TypeModule2 {\n}\n")
+assert unfinished_type_name.statements.is_empty() and unfinished_type_name.diagnostics.len() == 1
+assert unfinished_type_name.diagnostics[0].code == "TS1003" and unfinished_type_name.diagnostics[0].message == "Identifier expected."
+assert unfinished_type_name.diagnostics[0].span == model.Span(start: 19, end: 19)
+let unfinished_type_name_keyword = parse("var x: A.\nnamespace B {\n}\n")
+assert unfinished_type_name_keyword.diagnostics[0].code == "TS1003" and unfinished_type_name_keyword.diagnostics[0].span == model.Span(start: 9, end: 9)
+let dotted_type_statement = parse("var x: A.\nfoo bar;\n")
+assert dotted_type_statement.diagnostics[0].code == "TS1003" and dotted_type_statement.diagnostics[0].span == model.Span(start: 9, end: 9)
+let qualified_type_newline = parse("var x: A.\nfoo;\n")
+assert qualified_type_newline.diagnostics.is_empty()
+let qualified_type_keyword_name = parse("var x: A.\nnamespace;\n")
+assert qualified_type_keyword_name.diagnostics.is_empty()
+let qualified_type_nested = parse("var x: A.\nB.C;\n")
+assert qualified_type_nested.diagnostics.is_empty()
+let qualified_type_alias = parse("type T = A.\nB;\n")
+assert qualified_type_alias.diagnostics.is_empty()
 let guarded_arrow_equal = parse("var v = => 1;\nexport {};\n")
 assert guarded_arrow_equal.statements.is_empty() and guarded_arrow_equal.diagnostics.len() == 1
 assert guarded_arrow_equal.diagnostics[0].category == .Unsupported
