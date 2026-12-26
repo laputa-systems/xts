@@ -148,6 +148,95 @@ pure literal_target(nodes: List[relations.Node], index: Int, kind: Int, depth: I
   false
 }
 
+pure interface_node(target: model.SignatureType, ids: Map[Int]) -> Int? {
+  if let .ParenthesizedType(inner) = target { return interface_node(inner, ids) }
+  if let .NamedType(path, arguments) = target {
+    return null unless path.len() == 1 and arguments.is_empty()
+    if let Ok(index) = ids.get(path[0]) { return index }
+    return null
+  }
+  null
+}
+
+pure object_properties(nodes: List[relations.Node], index: Int) -> Map[Int] {
+  if index >= 0 and index < nodes.len() {
+    if let .Object(properties) = nodes[index] { return properties }
+  }
+  {}
+}
+
+pure simple_key(value: Str) -> Str? {
+  return null unless value.byte_len() >= 2
+  let quote = value.byte_slice(0, 1)
+  return null unless quote == "'" or quote == "\""
+  return null unless value.byte_slice(value.byte_len() - 1, 1) == quote
+  value.byte_slice(1, value.byte_len() - 2)
+}
+
+pure indexed_keys(index: model.SignatureType, base: Int, ids: Map[Int], nodes: List[relations.Node], depth: Int) -> List[Int]? {
+  return null when depth > 8
+  if let .ParenthesizedType(inner) = index { return indexed_keys(inner, base, ids, nodes, depth + 1) }
+  let properties = object_properties(nodes, base)
+  if let .KeyOf(inner) = index {
+    return null unless interface_node(inner, ids) == base
+    return null when properties.is_empty()
+    var members = []
+    for {key: _, value} in properties {
+      let read = relations.read_type(nodes, value)
+      if read not in members { members += [read] }
+    }
+    return ordered_members(members)
+  }
+  if let .UnionType(parts) = index {
+    var members = []
+    for part in parts {
+      guard let keys = indexed_keys(part, base, ids, nodes, depth + 1) else { return null }
+      for item in keys { if item not in members { members += [item] } }
+    }
+    return null when members.is_empty()
+    return ordered_members(members)
+  }
+  if let .LiteralTypeNode(literal) = index {
+    if let .StringLiteral(raw) = literal {
+      let key = simple_key(raw)
+      return null when key == null
+      guard let value = properties.get(key) else { return null }
+      return [relations.read_type(nodes, value)]
+    }
+    return null
+  }
+  if let .NamedType(path, arguments) = index {
+    return null unless path.len() == 1 and arguments.is_empty()
+    guard let slot = ids.get(path[0]) else { return null }
+    return null when slot < 0 or slot >= nodes.len()
+    if let .Literal(kind, label) = nodes[slot] {
+      return null unless kind == 1
+      let key = simple_key(label)
+      return null when key == null
+      guard let value = properties.get(key) else { return null }
+      return [relations.read_type(nodes, value)]
+    }
+    if let .Union(parts) = nodes[slot] {
+      var keys = []
+      for part in parts {
+        return null when part < 0 or part >= nodes.len()
+        if let .Literal(kind, label) = nodes[part] {
+          return null unless kind == 1
+          let key = simple_key(label)
+          return null when key == null
+          guard let value = properties.get(key) else { return null }
+          let read = relations.read_type(nodes, value)
+          if read not in keys { keys += [read] }
+        } else { return null }
+      }
+      return null when keys.is_empty()
+      return ordered_members(keys)
+    }
+    return null
+  }
+  null
+}
+
 type AliasSlot = {node: Int, nodes: List[relations.Node], labels: List[Str]}
 
 pure ordered_members(members: List[Int]) -> List[Int] {
@@ -184,6 +273,38 @@ pure alias_slot(target: model.SignatureType, ids: Map[Int], nodes0: List[relatio
     nodes += [.Union(ordered_members(members))]
     labels += [name]
     return AliasSlot(node: index, nodes:, labels:)
+  }
+  if let .KeyOf(inner) = target {
+    guard let base = interface_node(inner, ids) else { return missing }
+    let properties = object_properties(nodes0, base)
+    return missing when properties.is_empty()
+    var nodes = nodes0
+    var labels = labels0
+    var members = []
+    for {key, value: _} in properties {
+      let slot = literal_slot(nodes, labels, .StringLiteral("\"" + key + "\""))
+      nodes = slot.nodes
+      labels = slot.labels
+      if slot.node not in members { members += [slot.node] }
+    }
+    return missing when members.is_empty()
+    return AliasSlot(node: members[0], nodes:, labels:) when members.len() == 1
+    let at = nodes.len()
+    nodes += [.Union(ordered_members(members))]
+    labels += ["keyof " + labels0[base]]
+    return AliasSlot(node: at, nodes:, labels:)
+  }
+  if let .IndexedAccess(base, key) = target {
+    guard let base_index = interface_node(base, ids) else { return missing }
+    guard let keys = indexed_keys(key, base_index, ids, nodes0, 0) else { return missing }
+    return missing when keys.is_empty()
+    return AliasSlot(node: keys[0], nodes: nodes0, labels: labels0) when keys.len() == 1
+    var nodes = nodes0
+    var labels = labels0
+    let at = nodes.len()
+    nodes += [.Union(keys)]
+    labels += [name]
+    return AliasSlot(node: at, nodes:, labels:)
   }
   missing
 }
@@ -445,6 +566,24 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
   }
 
   if changed == null {
+    var pending = true
+    var pass = 0
+    while pending and pass <= entry.statements.len() {
+      pending = false
+      pass += 1
+      for stmt in entry.statements {
+        if let .TypeAlias(alias) = stmt.kind {
+          continue when stmt.name in ids
+          let slot = alias_slot(alias.target, ids, nodes, labels, stmt.name, 0)
+          if slot.node >= 0 {
+            nodes = slot.nodes
+            labels = slot.labels
+            ids[stmt.name] = slot.node
+            pending = true
+          }
+        }
+      }
+    }
     for i in range(entry.statements.len()) {
       let stmt = entry.statements[i]
       continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_) or stmt.kind is .AmbientInterface(_)
@@ -507,8 +646,22 @@ enum ExportBinding { IdentityFunction, PrimitiveValue(Int), TypeOnly }
 
 type ModelScope = {
   names: Map[Bool],
+  interfaces: Map[Bool],
   aliases: Map[model.AliasDeclaration],
   parameters: List[model.TypeParameter],
+}
+
+pure key_base_ok(target: model.SignatureType, scope: ModelScope) -> Bool {
+  if let .ParenthesizedType(inner) = target { return key_base_ok(inner, scope) }
+  if let .NamedType(path, arguments) = target {
+    return false unless path.len() == 1 and arguments.is_empty()
+    let name = path[0]
+    return true when is_parameter(scope, name)
+    if let Ok(_) = scope.interfaces.get(name) { return true }
+    if let Ok(alias) = scope.aliases.get(name) { return key_base_ok(alias.target, scope) }
+    return false
+  }
+  false
 }
 
 pure typeref_type(ref: model.TypeRef) -> model.SignatureType {
@@ -540,6 +693,7 @@ pure key_like(target: model.SignatureType, scope: ModelScope, depth: Int) -> Boo
   if let .LiteralTypeNode(literal) = target {
     return ! (literal is .BooleanLiteral(_)) and ! (literal is .NullLiteral)
   }
+  if let .KeyOf(inner) = target { return key_base_ok(inner, scope) }
   if let .UnionType(parts) = target {
     return false when parts.is_empty()
     for part in parts { return false unless key_like(part, scope, depth + 1) }
@@ -621,16 +775,23 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
     return null
   }
   if let .FunctionType(parameters, arguments, result) = target {
-    let inner = ModelScope(names: scope.names, aliases: scope.aliases, parameters: scope.parameters + parameters)
+    let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + parameters)
     if let reason = generic_parameter_problem(parameters, inner, depth) { return reason }
     for argument in arguments {
       if let reason = alias_target_problem(argument.target, inner, depth + 1) { return reason }
     }
     return alias_target_problem(result, inner, depth + 1)
   }
+  if let .KeyOf(inner) = target {
+    return "keyed access" unless key_base_ok(inner, scope)
+    return null
+  }
+  if let .IndexedAccess(base, key) = target {
+    return "indexed access" unless key_base_ok(base, scope)
+    return "indexed access" unless keyed_index_ok(key, scope, depth + 1)
+    return null
+  }
   return "intersection type" when target is .IntersectionType(_)
-  return "keyed access" when target is .KeyOf(_)
-  return "indexed access" when target is .IndexedAccess(_, _)
   return "conditional type" when target is .ConditionalType(_, _, _, _)
   return "object type" when target is .ObjectType(_)
   return "tuple type" when target is .TupleType(_)
@@ -641,8 +802,20 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
   "type expression"
 }
 
-pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool], aliases: Map[model.AliasDeclaration]) -> Str? {
-  let scope = ModelScope(names: modeled, aliases:, parameters: alias.type_parameters)
+pure keyed_index_ok(index: model.SignatureType, scope: ModelScope, depth: Int) -> Bool {
+  return false when depth > 8
+  if let .ParenthesizedType(inner) = index { return keyed_index_ok(inner, scope, depth + 1) }
+  if let .KeyOf(inner) = index { return key_base_ok(inner, scope) }
+  if let .UnionType(parts) = index {
+    return false when parts.is_empty()
+    for part in parts { return false unless keyed_index_ok(part, scope, depth + 1) }
+    return true
+  }
+  key_like(index, scope, depth + 1)
+}
+
+pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool], interfaces: Map[Bool], aliases: Map[model.AliasDeclaration]) -> Str? {
+  let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: alias.type_parameters)
   if let reason = generic_parameter_problem(alias.type_parameters, scope, 0) { return reason }
   alias_target_problem(alias.target, scope, 0)
 }
@@ -810,7 +983,15 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   for {key, value: library} in libraries {
     var names: Map[ExportBinding] = {}
     var modeled: Map[Bool] = {}
+    var interfaces: Map[Bool] = {}
     var aliases: Map[model.AliasDeclaration] = {}
+    for stmt in library.statements {
+      if let .Interface(shape) = stmt.kind {
+        if shape.exported { interfaces[stmt.name] = true }
+      } else if let .TemplateInterface(template) = stmt.kind {
+        if template.exported { interfaces[stmt.name] = true }
+      }
+    }
     let errors = collect {
       for stmt in library.statements {
         return unsupported(library.source.id, stmt.span, "Duplicate export") when stmt.name in names
@@ -820,7 +1001,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         }
         if let .Interface(shape) = stmt.kind {
           return unsupported(library.source.id, stmt.span, "Expected exported interface") unless shape.exported
-          let scope = ModelScope(names: modeled, aliases:, parameters: [])
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [])
           var fields = []
           for field in shape.properties {
             if field.name in fields { return unsupported(library.source.id, stmt.span, "Unsupported exported interface") }
@@ -838,7 +1019,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
           if !template.parameters.is_empty() or !template.bases.is_empty() {
             return unsupported(library.source.id, stmt.span, "Unsupported exported generic type")
           }
-          let scope = ModelScope(names: modeled, aliases:, parameters: [])
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [])
           for member in template.members {
             var failure = null
             if let .RequiredProperty(field) = member {
@@ -860,7 +1041,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         }
         if let .TypeAlias(alias) = stmt.kind {
           return unsupported(library.source.id, stmt.span, "Expected exported type alias") unless alias.exported
-          if let reason = alias_problem(alias, modeled, aliases) {
+          if let reason = alias_problem(alias, modeled, interfaces, aliases) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported type alias: {reason}")
           }
           names[stmt.name] = .TypeOnly
