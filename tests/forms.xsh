@@ -1727,6 +1727,20 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.output, row.source } else { assert false, row.source }
 }
 
+## A second export keyword in front of an export declaration defers TS1193 at the first one.
+type ExportModifierError = {source: Str, code: Str, start: Int}
+for row in [
+  ExportModifierError(source: "export\nexport {};\n", code: "TS1193", start: 0),
+  ExportModifierError(source: "export export {};\n", code: "TS1193", start: 0),
+  ExportModifierError(source: "export\nexport * from \"m\";\n", code: "TS1193", start: 0),
+  ExportModifierError(source: "export\nexport type { A } from \"m\";\n", code: "TS1193", start: 0),
+  ExportModifierError(source: "const local = 1;\nexport { local as alias };\nexport\nexport {};\n", code: "TS1193", start: 44),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
+}
+
 ## A misplaced modifier sequence is reported while the declaration is erased.
 type ModifierError = {source: Str, code: Str, start: Int}
 for row in [

@@ -10512,7 +10512,14 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       }
       if exporting and s.kind == .Word and s.text == "export" and scanner.scan(s).text != "=" {
         extra_exports += 1
-        s = scanner.scan(postpone(s, s.start, s.end, "TS1030", "'export' modifier already seen."))
+        let following = scanner.scan(s)
+        let after = scanner.scan(following)
+        let listed = following.text == "type" and after.text in ["{", "*"]
+        s = scanner.scan(if following.text in ["{", "*"] or listed {
+          postpone(s, start, start + 6, "TS1193", "An export declaration cannot have modifiers.")
+        } else {
+          postpone(s, s.start, s.end, "TS1030", "'export' modifier already seen.")
+        })
       }
       if exporting and s.kind == .Word and s.text in ["public", "private", "protected", "static"] {
         if let after = module_element_modifier(s) {
