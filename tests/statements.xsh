@@ -222,4 +222,93 @@ for source in [
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
 }
 
+## A literal that does not satisfy a primitive or function-like annotation defers TS1360 at the satisfies keyword.
+type SatisfiesCheck = {source: Str, keyword: Str}
+for row in [
+  SatisfiesCheck(source: "const a = 1 satisfies boolean;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = \"x\" satisfies number;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = null satisfies object;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = true satisfies number;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = 1n satisfies number;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = -1 satisfies string;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = `x` satisfies number;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = 1 satisfies never;\n", keyword: "satisfies"),
+  SatisfiesCheck(source: "const a = 1 satisfies number[];\n", keyword: "satisfies"),
+] {
+  let parsed = checked_statements(row.source)
+  let at = row.source.find(row.keyword) ?? -1
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == "TS1360" and parsed.checks[0].span.start == at, row.source
+}
+
+for source in [
+  "const a = 1 satisfies number;\n",
+  "const a = \"x\" satisfies string;\n",
+  "const a = true satisfies boolean;\n",
+  "const a = null satisfies null;\n",
+  "const a = 1 satisfies unknown;\n",
+  "const a = 1 satisfies any;\n",
+  "const a = `x` satisfies string;\n",
+  "const a = 1 satisfies String;\n",
+  "const a = 1 satisfies string | number;\n",
+  "const a = 1 as boolean;\n",
+] {
+  let parsed = checked_statements(source)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
+## Awaiting a value whose declared type is a self-referencing promise alias defers TS1062 at the await keyword.
+type AwaitedCycle = {source: Str}
+for row in [
+  AwaitedCycle("type S = string | Promise<S>;\ndeclare const p: Promise<S>;\nasync function f() { await p; }\n"),
+  AwaitedCycle("type S = Promise<S>;\ndeclare const p: S;\nasync function f() { await p; }\n"),
+  AwaitedCycle("type T1 = 1 | Promise<T1> | T1[];\nasync function f(param: T1) { const x = await param; }\n"),
+  AwaitedCycle("type S = string | Promise<S>;\nconst p: Promise<S> = null as any;\nasync function f() { await (p); }\n"),
+] {
+  let parsed = checked_statements(row.source)
+  let at = row.source.find("await") ?? -1
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == "TS1062" and parsed.checks[0].span.start == at, row.source
+}
+
+for source in [
+  "type S = string | Promise<S>;\ndeclare const p: Promise<S>;\n",
+  "type S = string | number;\ndeclare const p: Promise<S>;\nasync function f() { await p; }\n",
+  "declare const p: Promise<number>;\nasync function f() { await p; }\n",
+  "type S = string | Promise<S>;\ndeclare const p: Promise<S>;\nasync function f(p: number) { await p; }\n",
+  "type S = any | Promise<S>;\ndeclare const p: Promise<S>;\nasync function f() { await p; }\n",
+  "type S = string | Promise<S>;\ndeclare function f(p: S): Promise<void>;\nasync function g() { await f(null as any); }\n",
+] {
+  let parsed = checked_statements(source)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
+## A literal that does not satisfy typeof of a same-file callable defers TS1360 at the satisfies keyword.
+for source in [
+  "const f = () => 42 satisfies typeof f;\n",
+  "const f = () => 42;\nconst x = 1 satisfies typeof f;\n",
+  "function f() {}\nconst x = 1 satisfies typeof f;\n",
+  "class C {}\nconst x = 1 satisfies typeof C;\n",
+  "declare function d(): any;\nconst x = 1 satisfies typeof d;\n",
+  "declare const g: () => void;\nconst x = 1 satisfies typeof g;\n",
+  "const f = () => 42;\nconst x = \"s\" satisfies typeof f;\n",
+] {
+  let parsed = checked_statements(source)
+  let at = source.find("satisfies") ?? -1
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, source
+  assert parsed.checks[0].code == "TS1360" and parsed.checks[0].span.start == at, source
+}
+
+for source in [
+  "const c: any = 1;\nconst x = 1 satisfies typeof c;\n",
+  "const o = {};\nconst x = 1 satisfies typeof o;\n",
+  "const f = () => 42;\nfunction g() { const f = 2; const x = 1 satisfies typeof f; }\n",
+  "const f = () => 42;\nconst x = 1 satisfies number;\n",
+  "const f = () => 42;\nconst x = 1 as typeof f;\n",
+  "namespace N { export const v = 1; }\nconst x = 1 satisfies typeof N.v;\n",
+] {
+  let parsed = checked_statements(source)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
 print "expression statements pass"
