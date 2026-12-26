@@ -9580,6 +9580,7 @@ pass	emit	conformance/classes/members/privateNames/privateNameAndIndexSignature.
 pass	emit	conformance/classes/members/privateNames/privateNameAndObjectRestSpread.ts#privateNameAndObjectRestSpread.ts
 pass	emit	conformance/classes/members/privateNames/privateNameAndPropertySignature.ts#privateNameAndPropertySignature.ts
 pass	emit	conformance/classes/members/privateNames/privateNameAndStaticInitializer.ts#privateNameAndStaticInitializer.ts
+pass	emit	conformance/classes/members/privateNames/privateNameBadDeclaration.ts#privateNameBadDeclaration.ts
 pass	emit	conformance/classes/members/privateNames/privateNameBadSuper.ts#privateNameBadSuper.ts
 pass	emit	conformance/classes/members/privateNames/privateNameBadSuperUseDefineForClassFields.ts#privateNameBadSuperUseDefineForClassFields.ts
 pass	emit	conformance/classes/members/privateNames/privateNameCircularReference.ts#privateNameCircularReference.ts
@@ -9609,6 +9610,9 @@ pass	emit	conformance/classes/members/privateNames/privateNameFieldsESNext.ts#pr
 pass	emit	conformance/classes/members/privateNames/privateNameInInExpression.ts#privateNameInInExpression.ts
 pass	emit	conformance/classes/members/privateNames/privateNameInInExpressionUnused.ts#privateNameInInExpressionUnused.ts
 pass	emit	conformance/classes/members/privateNames/privateNameInLhsReceiverExpression.ts#privateNameInLhsReceiverExpression.ts
+pass	emit	conformance/classes/members/privateNames/privateNameInObjectLiteral-1.ts#privateNameInObjectLiteral-1.ts
+pass	emit	conformance/classes/members/privateNames/privateNameInObjectLiteral-2.ts#privateNameInObjectLiteral-2.ts
+pass	emit	conformance/classes/members/privateNames/privateNameInObjectLiteral-3.ts#privateNameInObjectLiteral-3.ts
 pass	emit	conformance/classes/members/privateNames/privateNameLateSuper.ts#privateNameLateSuper.ts
 pass	emit	conformance/classes/members/privateNames/privateNameLateSuperUseDefineForClassFields.ts#privateNameLateSuperUseDefineForClassFields.ts
 pass	emit	conformance/classes/members/privateNames/privateNameMethod.ts#privateNameMethod.ts
@@ -11645,6 +11649,8 @@ pass	emit	conformance/expressions/nullishCoalescingOperator/nullishCoalescingOpe
 pass	emit	conformance/expressions/nullishCoalescingOperator/nullishCoalescingOperatorInParameterInitializer.ts#nullishCoalescingOperatorInParameterInitializer.ts
 pass	emit	conformance/expressions/nullishCoalescingOperator/nullishCoalescingOperator_es2020.ts#nullishCoalescingOperator_es2020.ts
 pass	emit	conformance/expressions/nullishCoalescingOperator/nullishCoalescingOperator_not_strict.ts#nullishCoalescingOperator_not_strict.ts
+pass	emit	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
+pass	emit	conformance/expressions/objectLiterals/objectLiteralGettersAndSetters.ts#objectLiteralGettersAndSetters.ts
 pass	emit	conformance/expressions/objectLiterals/objectLiteralNormalization.ts#objectLiteralNormalization.ts
 pass	emit	conformance/expressions/optionalChaining/callChain/callChain.2.ts#callChain.2.ts
 pass	emit	conformance/expressions/optionalChaining/callChain/callChain.3.ts#callChain.3.ts
@@ -14063,6 +14069,7 @@ pass	emit	conformance/types/members/objectTypeWithDuplicateNumericProperty.ts#ob
 pass	emit	conformance/types/members/objectTypeWithNumericProperty.ts#objectTypeWithNumericProperty.ts
 pass	emit	conformance/types/members/objectTypeWithStringAndNumberIndexSignatureToAny.ts#objectTypeWithStringAndNumberIndexSignatureToAny.ts
 pass	emit	conformance/types/members/objectTypeWithStringIndexerHidingObjectIndexer.ts#objectTypeWithStringIndexerHidingObjectIndexer.ts
+pass	emit	conformance/types/members/objectTypeWithStringNamedPropertyOfIllegalCharacters.ts#objectTypeWithStringNamedPropertyOfIllegalCharacters.ts
 pass	emit	conformance/types/members/typesWithOptionalProperty.ts#typesWithOptionalProperty.ts
 pass	emit	conformance/types/members/typesWithPrivateConstructor.ts#typesWithPrivateConstructor.ts
 pass	emit	conformance/types/members/typesWithProtectedConstructor.ts#typesWithProtectedConstructor.ts
@@ -15721,6 +15728,7 @@ pass	grammar	conformance/expressions/binaryOperators/logicalOrOperator/logicalOr
 pass	grammar	conformance/expressions/conditonalOperator/conditionalOperatorConditionIsObjectType.ts#conditionalOperatorConditionIsObjectType.ts
 pass	grammar	conformance/expressions/elementAccess/letIdentifierInElementAccess01.ts#letIdentifierInElementAccess01.ts
 pass	grammar	conformance/expressions/functions/arrowFunctionContexts.ts#arrowFunctionContexts.ts
+pass	grammar	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
 pass	grammar	conformance/expressions/optionalChaining/taggedTemplateChain/taggedTemplateChain.ts#taggedTemplateChain.ts
 pass	grammar	conformance/expressions/thisKeyword/thisInInvalidContextsExternalModule.ts#thisInInvalidContextsExternalModule.ts
 pass	grammar	conformance/expressions/typeAssertions/constAssertions.ts#constAssertions.ts
@@ -17462,11 +17470,7 @@ unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEx
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape3.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameAccessorsAccess.ts#privateNameAccessorsAccess.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameBadAssignment.ts#privateNameBadAssignment.ts
-unsupported	emit	conformance/classes/members/privateNames/privateNameBadDeclaration.ts#privateNameBadDeclaration.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameEnum.ts#privateNameEnum.ts
-unsupported	emit	conformance/classes/members/privateNames/privateNameInObjectLiteral-1.ts#privateNameInObjectLiteral-1.ts
-unsupported	emit	conformance/classes/members/privateNames/privateNameInObjectLiteral-2.ts#privateNameInObjectLiteral-2.ts
-unsupported	emit	conformance/classes/members/privateNames/privateNameInObjectLiteral-3.ts#privateNameInObjectLiteral-3.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameMethodAccess.ts#privateNameMethodAccess.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameMethodClassExpression.ts#privateNameMethodClassExpression.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameNotAccessibleOutsideDefiningClass.ts#privateNameNotAccessibleOutsideDefiningClass.ts
@@ -17477,8 +17481,6 @@ unsupported	emit	conformance/classes/members/privateNames/privateNamesInGenericC
 unsupported	emit	conformance/classes/members/privateNames/privateNamesInterfaceExtendingClass.ts#privateNamesInterfaceExtendingClass.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNamesNotAllowedAsDestructuringPatterns.ts#privateNamesNotAllowedAsDestructuringPatterns.ts
 unsupported	emit	conformance/esDecorators/esDecorators-privateFieldAccess.ts#esDecorators-privateFieldAccess.ts
-unsupported	emit	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
-unsupported	emit	conformance/expressions/objectLiterals/objectLiteralGettersAndSetters.ts#objectLiteralGettersAndSetters.ts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/typeOnly/typeOnlyESMImportFromCJS.ts#common.cts
@@ -17523,14 +17525,12 @@ unsupported	emit	conformance/node/nodeModulesResolveJsonModule.ts#index.cts
 unsupported	emit	conformance/node/nodeModulesTypesVersionPackageExports.ts#index.cts
 unsupported	emit	conformance/node/nodePackageSelfName.ts#index.cts
 unsupported	emit	conformance/node/nodePackageSelfNameScoped.ts#index.cts
-unsupported	emit	conformance/types/members/objectTypeWithStringNamedPropertyOfIllegalCharacters.ts#objectTypeWithStringNamedPropertyOfIllegalCharacters.ts
 unsupported	grammar	compiler/erasableSyntaxOnly.ts#commonjs.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit1.ts#i.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit2.ts#i.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit3.ts#i.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit4.ts#i.cts
 unsupported	grammar	conformance/decorators/missingDecoratorType.ts#b.ts
-unsupported	grammar	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
 unsupported	grammar	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
 unsupported	grammar	conformance/node/esmModuleExports1.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports2.ts#importer-cts.cts

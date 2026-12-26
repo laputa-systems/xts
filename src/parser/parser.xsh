@@ -436,7 +436,7 @@ pure object_modifier_ahead(s: scanner.Cursor) -> Bool {
 pure object_accessor_ahead(s: scanner.Cursor) -> Bool {
   return false unless exact_word(s) and s.text in ["get", "set"] and s.diagnostics.is_empty()
   let next = scanner.scan(s)
-  next.text == "[" or property_name_start(next)
+  next.text in ["[", "#"] or property_name_start(next)
 }
 
 pure accessor_grammar(state: scanner.Cursor, name: scanner.Cursor, first: scanner.Cursor, function: model.FunctionValue, getter: Bool) -> scanner.Cursor {
@@ -644,8 +644,9 @@ pure member_name(state: scanner.Cursor) -> MemberName {
   let s = state
   return MemberName(s, "") unless s.diagnostics.is_empty()
   return MemberName(scanner.scan(s), s.text) when exact_word(s)
-  if s.kind == .Quoted and s.end - s.start >= 2 and "\\" not in s.text {
-    return MemberName(scanner.scan(s), s.text.byte_slice(1, s.text.byte_len() - 2))
+  if s.kind == .Quoted and s.end - s.start >= 2 {
+    guard let decoded = constants.decoded_string(s.text) else { return MemberName(reject(s, false), "") }
+    return MemberName(scanner.scan(s), decoded)
   }
   if s.kind in [scanner.Integer, scanner.Numeric] {
     let text = if rx"^[0-9]+\.[0-9]*0*$".matches(s.text) { rx"\.?0*$".replace(s.text, with: "") } else { s.text }
@@ -3255,13 +3256,14 @@ pure numeric_key(token: scanner.Cursor) -> ObjectKeyName {
   return ObjectKeyName("=" + text, false) when exact_number(text)
   let folded = constants.fold(.Scalar(.NumberLiteral(token.text)), {})
   if let number = folded.number { return ObjectKeyName(f"={number}", false) }
+  if let number_value = folded.float { return ObjectKeyName("=" + constants.number_text(number_value), false) }
   if folded.beyond and token.text.byte_len() > 2 and token.text.lower().byte_slice(0, 2) in ["0x", "0o", "0b"] { return ObjectKeyName("=" + token.text, false) }
   ObjectKeyName("", true)
 }
 
 pure text_key(token: scanner.Cursor) -> ObjectKeyName {
-  let folded = constants.fold(.Scalar(.StringLiteral(token.text)), {})
-  if let text = folded.text { ObjectKeyName("=" + text, false) } else if "\\" in token.text { ObjectKeyName("", true) } else { ObjectKeyName("=" + token.text.byte_slice(1, token.text.byte_len() - 2), false) }
+  guard let text = constants.decoded_string(token.text) else { return ObjectKeyName("", true) }
+  ObjectKeyName("=" + text, false)
 }
 
 pure object_key_name(token: scanner.Cursor, computed: Bool) -> ObjectKeyName {
@@ -4829,6 +4831,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         var computed: model.ValueExpression? = null
         var literal = false
         var written_key = ""
+        var private_key = false
         if key == "[" {
           let {super_key_call: outer_call_key, super_key_property: outer_property_key, ..} = s
           var opening = expect(s, "[")
@@ -4846,6 +4849,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = expect_token(s, "]")
           computed = inner.value
           key = ""
+        } else if s.text == "#" {
+          let hash = s
+          let named = private_name(s)
+          if !named.diagnostics.is_empty() { s = reject(hash, false); break }
+          private_key = true
+          key = "#" + named.text
+          s = scanner.scan(named)
+          s = postpone(s, hash.start, named.end, "TS18016", "Private identifiers are not allowed outside class bodies.")
         } else if s.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric] {
           literal = true
           s = scanner.scan(s)
@@ -4859,7 +4870,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = if generator { fail_token(s, "TS1003", "Identifier expected.") } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] { fail_token(s, "TS1136", "Property assignment expected.") } else { name_token(s) }
         }
         break unless s.diagnostics.is_empty()
-        let known = object_key_name(key_token, computed != null)
+        let known = if private_key { ObjectKeyName("=" + key, false) } else { object_key_name(key_token, computed != null) }
         if known.opaque {
           if opaque_key or !used_keys.is_empty() { s = reject(s, false); break }
           opaque_key = true
@@ -4947,7 +4958,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           yield model.ObjectElement(name: key, initializer: nested.value, computed:, written: written_key)
           s = nested.cursor
         } else {
-          if literal or computed != null {
+          if literal or computed != null or private_key {
             s = fail_token(s, "TS1005", "':' expected.")
             break
           }

@@ -1285,7 +1285,7 @@ assert enum_member_bracket.statements.is_empty() and enum_member_bracket.diagnos
 assert enum_member_bracket.diagnostics[0].code == "TS1357" and enum_member_bracket.diagnostics[0].span == model.Span(start: 28, end: 29)
 let private_object_member = parse("var v = { get #foo() { return 1 } }")
 assert private_object_member.statements.is_empty() and private_object_member.diagnostics.len() == 1
-assert private_object_member.diagnostics[0].category == .Unsupported
+assert private_object_member.diagnostics[0].code == "TS18016" and private_object_member.diagnostics[0].span == model.Span(start: 14, end: 18)
 let tsx_jsx = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div>{p.b}</div>;"))
 assert tsx_jsx.diagnostics.is_empty() and tsx_jsx.statements.len() == 1
 assert printer.emit(tsx_jsx, false)?.code == "\"use strict\";\nconst el = <div>{p.b}</div>;"

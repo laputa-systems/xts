@@ -517,7 +517,6 @@ for text in [
 
 ## Forms the grammar accepts but this slice cannot print or decide stay Unsupported.
 for source in [
-  "export interface A { 'a\\n': number }",
   "export interface A { 1e3: number }",
   "export interface A { 9007199254740993: number }",
   "export interface A { 0.0000001: number }",
@@ -525,6 +524,13 @@ for source in [
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source
+}
+
+## A quoted type member key with an escape decodes like tsc and erases with its interface.
+for source in ["export interface A { 'a\\n': number }"] {
+  let parsed = parse(source)
+  assert parsed.diagnostics.is_empty(), source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == "export {};", source } else { assert false, source }
 }
 
 ## A getter with a setter, method overloads and index signatures with different keys are not duplicates.
