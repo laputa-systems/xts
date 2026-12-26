@@ -144,6 +144,7 @@ for row in [
   Grammar(source: "declare var x: unique symbol;\nexport {};\n", code: "TS1332", column: 13),
   Grammar(source: "export declare let x: unique symbol;\n", code: "TS1332", column: 20),
   Grammar(source: "declare global { let s: unique symbol; }\nexport {};\n", code: "TS1332", column: 22),
+  Grammar(source: "declare export const x: number;\n", code: "TS1029", column: 9),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -160,7 +161,6 @@ for source in [
   "import d from \"./a.json\" with { type: \"json\" /* c */ };\nexport const x = d;\n",
   "import d from \"./a.json\" with { type: \"json\" // c\n};\nexport const x = d;\n",
   "import data from \"./a.json\" with { type: };\nexport const x = data;\n",
-  "declare export const x: number;\n",
   "export default declare const x: number;\n",
   "export declare var x: number;\nvar x = 1;\nexport {};\n",
   "declare var x: number;\nexport var x = 1;\n",

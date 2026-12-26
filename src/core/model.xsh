@@ -402,8 +402,14 @@ export type Statement = {kind: Kind, span: Span, name: Str, annotation: Str, val
 ## A bare non-typeof import type node, with the offset of its `import` keyword and the unquoted specifier.
 export type ImportTypeSite = {specifier: Str, start: Int}
 
+## A comment directive ignores errors on the following code line or expects one there.
+export enum DirectiveKind { Ignore, ExpectError }
+
+## A `@ts-ignore` or `@ts-expect-error` comment and the byte range of the line its directive text sits on.
+export type Directive = {kind: DirectiveKind, span: Span}
+
 ## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit. Import types lists bare import type nodes without a qualifier, in source order.
-export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = []}
+export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = [], directives: List[Directive] = []}
 
 ## Program-local symbol slot.
 export nominal type SymbolId = {generation: Int, index: Int}
@@ -435,89 +441,91 @@ export pure bind_node(graph: Graph, binding: Binding) -> Graph {
 
 ## Names a statement binds with let or const, in source order.
 export pure lexical_names(statement: FunctionStatement) -> List[Str] {
-  collect {
-    if let .Exported(inner) = statement { yield @lexical_names(inner) }
-    if let .Prefixed(_, inner) = statement { yield @lexical_names(inner) }
-    if let .LocalClass(name, _) = statement { yield name }
-    if let .EnumDeclaration(name, _, _) = statement { yield name }
-    if let .EntityImport(name, _) = statement { yield name }
-    if let .Erased(names, _) = statement { yield @names }
-    if let .NamespaceDeclaration(name, _, _) = statement { yield name when instantiated(statement) }
-    if let .Declaration(binding, declarators) = statement {
-      if binding != .Var {
-        for declarator in declarators { yield @pattern_names(declarator.target) }
-      }
+  match statement {
+    Exported(inner) | Prefixed(_, inner) => lexical_names(inner)
+    LocalClass(name, _) | EnumDeclaration(name, _, _) | EntityImport(name, _) => [name]
+    Erased(names, _) => names
+    NamespaceDeclaration(name, _, _) => if instantiated(statement) { [name] } else { [] }
+    Declaration(binding, declarators) => if binding != .Var {
+      collect { for declarator in declarators { yield @pattern_names(declarator.target) } }
+    } else {
+      []
     }
+    else => []
   }
 }
 
 ## Whether a statement declares a name that a type of the same name may merge with: an ambient variable, function, class or namespace, or an import alias.
 export pure ambient_declaration(kind: Kind) -> Bool {
-  return true when kind is .AmbientVariable(_, _, _) or kind is .Ambient(_) or kind is .AmbientTyped(_, _, _) or kind is .AmbientLiteral(_, _, _) or kind is .AmbientInitializer(_, _)
-  kind is .AmbientClass(_) or kind is .AmbientNamespace(_) or kind is .Declare(_) or kind is .ImportEquals(_)
+  match kind {
+    AmbientVariable(_, _, _) | .Ambient(_) | .AmbientTyped(_, _, _) | .AmbientLiteral(_, _, _) | .AmbientInitializer(_, _) | .AmbientClass(_) | .AmbientNamespace(_) | .Declare(_) | .ImportEquals(_) => true
+    else => false
+  }
 }
 
 ## Whether an ambient declaration names a value rather than only a type.
 export pure ambient_value(kind: Kind) -> Bool {
-  if let .AmbientNamespace(space) = kind { return [stmt for stmt in space.body if ambient_value(stmt.kind)] != [] }
-  ambient_declaration(kind) and !(kind is .ImportEquals(_))
+  match kind {
+    AmbientNamespace(space) => {
+      for stmt in space.body { return true when ambient_value(stmt.kind) }
+      false
+    }
+    ImportEquals(_) => false
+    else => ambient_declaration(kind)
+  }
 }
 
 ## The name a statement declares as a local function, or none.
 export pure declared_functions(statement: FunctionStatement) -> List[Str] {
-  if let .Exported(inner) = statement { return declared_functions(inner) }
-  if let .Prefixed(_, inner) = statement { return declared_functions(inner) }
-  if let .LocalFunction(function) = statement { return [function.name] }
-  []
+  match statement {
+    Exported(inner) | Prefixed(_, inner) => declared_functions(inner)
+    LocalFunction(function) => [function.name]
+    else => []
+  }
 }
 
 ## Names bound by var declarations in these statements and their nested blocks, excluding nested functions.
 export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
   collect {
     for statement in statements {
-      if let .Exported(inner) = statement {
-        yield @hoisted_vars([inner])
-      } else if let .Prefixed(_, inner) = statement {
-        yield @hoisted_vars([inner])
-      } else if let .Declaration(binding, declarators) = statement {
-        if binding == .Var {
-          for declarator in declarators { yield @pattern_names(declarator.target) }
-        }
-      } else if let .Conditional(_, body) = statement {
-        yield @hoisted_vars(body.statements)
-      } else if let .IfElse(_, consequent, alternative) = statement {
-        yield @hoisted_vars(consequent.statements)
-        yield @hoisted_vars(alternative.statements)
-      } else if let .Switch(_, body) = statement {
-        yield @hoisted_vars(body)
-      } else if let .NestedBlock(body) = statement {
-        yield @hoisted_vars(body.statements)
-      } else if let .Labeled(_, body) = statement {
-        yield @hoisted_vars(body)
-      } else if let .While(_, body) = statement {
-        yield @hoisted_vars(body.statements)
-      } else if let .DoWhile(body, _) = statement {
-        yield @hoisted_vars(body.statements)
-      } else if let .With(_, body) = statement {
-        yield @hoisted_vars(body.statements)
-      } else if let .ForLoop(init, _, _, body) = statement {
-        if let clause = init {
-          if let .InitDeclaration(binding, declarators) = clause {
-            if binding == .Var {
-              for declarator in declarators { yield @pattern_names(declarator.target) }
-            }
+      match statement {
+        Exported(inner) | Prefixed(_, inner) => { yield @hoisted_vars([inner]) }
+        Declaration(binding, declarators) => {
+          if binding == .Var {
+            for declarator in declarators { yield @pattern_names(declarator.target) }
           }
         }
-        yield @hoisted_vars(body.statements)
-      } else if let .ForEach(_, target, _, body) = statement {
-        if let .Declared(binding, declarators) = target {
-          if binding == .Var { for declarator in declarators { yield @pattern_names(declarator.target) } }
+        Conditional(_, body) => { yield @hoisted_vars(body.statements) }
+        IfElse(_, consequent, alternative) => {
+          yield @hoisted_vars(consequent.statements)
+          yield @hoisted_vars(alternative.statements)
         }
-        yield @hoisted_vars(body.statements)
-      } else if let .Try(body, handler, cleanup) = statement {
-        yield @hoisted_vars(body.statements)
-        if let clause = handler { yield @hoisted_vars(clause.body.statements) }
-        if let tail = cleanup { yield @hoisted_vars(tail.statements) }
+        Switch(_, body) => { yield @hoisted_vars(body) }
+        NestedBlock(body) => { yield @hoisted_vars(body.statements) }
+        Labeled(_, body) => { yield @hoisted_vars(body) }
+        While(_, body) | DoWhile(body, _) | With(_, body) => { yield @hoisted_vars(body.statements) }
+        ForLoop(init, _, _, body) => {
+          if let clause = init {
+            if let .InitDeclaration(binding, declarators) = clause {
+              if binding == .Var {
+                for declarator in declarators { yield @pattern_names(declarator.target) }
+              }
+            }
+          }
+          yield @hoisted_vars(body.statements)
+        }
+        ForEach(_, target, _, body) => {
+          if let .Declared(binding, declarators) = target {
+            if binding == .Var { for declarator in declarators { yield @pattern_names(declarator.target) } }
+          }
+          yield @hoisted_vars(body.statements)
+        }
+        Try(body, handler, cleanup) => {
+          yield @hoisted_vars(body.statements)
+          if let clause = handler { yield @hoisted_vars(clause.body.statements) }
+          if let tail = cleanup { yield @hoisted_vars(tail.statements) }
+        }
+        else => {}
       }
     }
   }
@@ -545,22 +553,30 @@ pure keyword_at(text: Str, at: Int, word: List[Int]) -> Bool {
 ## Whether any statement of a source is an import or an export.
 export pure has_module_syntax(text: Str, statements: List[Statement]) -> Bool {
   for stmt in statements {
-    if let .ClassDeclared(declaration) = stmt.kind { return true when declaration.exported }
-    continue when stmt.kind == .NamespaceExport
-    return true when keyword_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116])
-    continue when stmt.kind is .TypeOnly(.NamedImport) and stmt.specifier == "" and keyword_at(text, stmt.span.start + 7, [116, 121, 112, 101])
-    return true when keyword_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116]) and !(stmt.kind is .ModuleStatement(_, _))
+    match stmt.kind {
+      ClassDeclared(declaration) => { return true when declaration.exported }
+      NamespaceExport => { continue }
+      TypeOnly(clause) => {
+        return true when keyword_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116])
+        continue when clause == .NamedImport and stmt.specifier == "" and keyword_at(text, stmt.span.start + 7, [116, 121, 112, 101])
+        return true when keyword_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116])
+      }
+      ModuleStatement(_, _) => { return true when keyword_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116]) }
+      else => {
+        return true when keyword_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116])
+        return true when keyword_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116])
+      }
+    }
   }
   false
 }
 
 ## Names bound by a pattern in source order, including rest targets.
 export pure pattern_names(pattern: Pattern) -> List[Str] {
-  if let .NamePattern(name) = pattern { return [name] }
-  collect {
-    if let .ObjectPattern(properties, _) = pattern {
-      for property in properties { yield @pattern_names(property.target) }
-    } else if let .ArrayPattern(elements, _) = pattern {
+  match pattern {
+    NamePattern(name) => [name]
+    ObjectPattern(properties, _) => collect { for property in properties { yield @pattern_names(property.target) } }
+    ArrayPattern(elements, _) => collect {
       for element in elements {
         if let target = element.target { yield @pattern_names(target) }
       }

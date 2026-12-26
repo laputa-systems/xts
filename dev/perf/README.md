@@ -1,11 +1,13 @@
 # Consumer performance harness
 
 [consumers.xsh](consumers.xsh) is the end-to-end consumer performance harness.
-It runs real XTS and XSH frontend consumers as child processes, verifies their
-deterministic outputs and artifacts against [consumers.baseline.jsonl](consumers.baseline.jsonl),
-and records wall time, CPU time, peak RSS and (for XTS CLI workloads) instrumented
-allocation traffic. Its scratch, artifacts and reports go under `.work/tmp/perf/`;
-the `--json PATH` destination is the caller's choice.
+It runs real XTS and XSH frontend consumers as child processes in three
+execution modes (cold, warm prepared-cache and precompiled/native), verifies
+their deterministic outputs and artifacts against
+[consumers.baseline.jsonl](consumers.baseline.jsonl), and records wall time, CPU
+time, peak RSS, warm prepared-cache receipts and (for cold XTS CLI workloads)
+instrumented allocation traffic. Its scratch, artifacts and reports go under
+`.work/tmp/perf/`; the `--json PATH` destination is the caller's choice.
 
 ## Run
 
@@ -17,7 +19,14 @@ bin=$(dev/acquire)
 export PATH="$bin:$PATH" XSH_MODULE_PATH=. TMPDIR="$PWD/.work/tmp"
 xsh dev/perf/consumers.xsh --list
 xsh dev/perf/consumers.xsh --json .work/tmp/perf/run.json
+xsh dev/perf/consumers.xsh --mode warm --workload xts-emit-mitt
+xsh dev/perf/consumers.xsh --modes cold,warm --json .work/tmp/perf/modes.json
+xsh dev/perf/consumers.xsh --mode all --rounds 3 --json .work/tmp/perf/all.json
+xsh dev/perf/consumers.xsh --mode precompiled
 ```
+
+Linux isolated measurements are authoritative; macOS numbers are local
+development observations only.
 
 The driver expects `.work/tools/xsh` and `.work/tools/xsht` under the current
 directory (in a lane worktree, `.work/tools` is a symlink to the primary
@@ -41,14 +50,92 @@ counts and bytes match across lane worktrees, the primary checkout and hosts.
 | `--workload ID...` | Run only the named workloads. Repeatable or followed by several ids. |
 | `--rounds N` | Override the per-workload measured round count. Default is 7 for short workloads and 5 for long ones. |
 | `--warmup N` | Discarded warmup rounds before measurement. Default 1. |
-| `--no-instrumented` | Skip `xsht runtime-stats` runs and the allocation gate. Refused with `--update-baseline`. |
-| `--update-baseline` | Record this run's gate rows into the baseline file. Reviewed, never automatic. |
-| `--json PATH` | Write the structured report (host state, samples, medians, gates), e.g. under `.work/tmp/perf/`. |
+| `--mode MODE`, `--modes LIST` | Execution modes: `cold` (default), `warm`, `precompiled`, `all`, or a comma-separated list such as `cold,warm,precompiled`. The two flags are synonyms. |
+| `--no-instrumented` | Skip the cold `xsht runtime-stats` runs and the allocation gate. Refused with `--update-baseline`. |
+| `--update-baseline` | Record this run's cold gate rows into the baseline file. Reviewed, never automatic; cold-only. |
+| `--json PATH` | Write the structured report (modes, per-mode host state, samples, medians, receipts, gates), e.g. under `.work/tmp/perf/`. |
 
-Exit status is 0 when all selected gates pass, on `--list`, and on a clean
-`--update-baseline` run; 1 on a gate mismatch, a missing baseline row, or a
-workload whose rounds or instrumented run disagree; 2 on an invocation error,
-missing tools or a missing baseline.
+Exit status is 0 when all selected gates pass, on `--list`, on a clean
+`--update-baseline` run, and on `--mode precompiled` (which records
+availability and never fails); 1 on a gate mismatch, a missing baseline row, or
+a workload whose rounds or instrumented run disagree; 2 on an invocation error,
+missing tools or a missing baseline; 3 if a native/AOT command is advertised but
+the precompiled measurement is not yet wired.
+
+## Modes
+
+The harness keeps three execution measurements distinct and visible. The
+`--json` report records `modes` and one `results[].mode` group per mode (each
+result also carries `mode`):
+
+| Mode | What runs | Gate |
+| --- | --- | --- |
+| cold | Every child runs with `XSH_PREPARED_CACHE=off`: XSH prepares, checks, lowers and verifies the entry script in every process. | Every baseline field, including the `xsht runtime-stats` allocation counters from the separate instrumented run. |
+| warm | `XSH_PREPARED_CACHE` is a per-workload directory under `.work/tmp/perf/prepared-cache/<id>` and `XSH_PREPARED_CACHE_RECEIPT` is `.work/tmp/perf/receipts/<id>.jsonl` (absolute paths under the checkout scratch). | Exit status, stdout/stderr hashes and bytes, artifacts, inputs and commands against the same cold baseline rows. Allocations are not gated and no instrumented run is made (`instrumented: null`). |
+| precompiled | Nothing runs: the pinned tools advertise no native/AOT build or run command. | Never fails. Records `precompiled: {"available": false, "reason": ...}` per workload and prints a summary line. |
+
+With no mode flag only cold runs, so the default invocation is unchanged. With
+more than one mode selected (for example `--modes cold,warm` or `--mode all`)
+the driver also prints a combined summary line per workload: cold median
+wall/CPU/RSS, warm median wall/CPU/RSS, the warm/cold wall ratio (warm wall as
+a percentage of cold and the cold/warm speedup), the last measured warm receipt
+summary (`receipt=<lookup> hit=.. miss=.. other=.. proof=..`) and the
+precompiled status. `--update-baseline` is cold-only and is refused when warm or
+precompiled is selected.
+
+Why they are separate: cold includes preparing `src/xts.xsh` and its `use`
+closure (parsing, checking, lowering and verifying) in the measured child;
+warm excludes preparation and replays a stored program image, so its wall time
+is the cache hit path (decode, structure, proof, full verification) plus
+execution; precompiled would exclude the interpreter's preparation and the
+interpreter itself if a native build existed. Mixing them would hide the
+preparation cost cold measures. Because every mode gates against the same cold
+baseline rows (minus allocations in warm), a warm hit cannot silently change
+what a workload prints or writes.
+
+### Warm prepared cache and receipts
+
+Before a warm workload's warmup the driver removes
+`<abs checkout>/.work/tmp/perf/prepared-cache/<id>` and
+`<abs checkout>/.work/tmp/perf/receipts/<id>.jsonl`; the checkout root comes
+from `fs.cwd()`. The cache directory is not cleared between the warmup and the
+measured rounds or between measured rounds. The warmup run (default 1,
+`--warmup N`) prepares the script once and stores it (`entry.lookup=miss`,
+`entry.store=stored`); the measured rounds hit it (`entry.lookup=hit`). Each
+child gets the fixed environment with `XSH_PREPARED_CACHE=<abs cache dir>` and
+`XSH_PREPARED_CACHE_RECEIPT=<abs receipt file>` in place of
+`XSH_PREPARED_CACHE=off`.
+
+`xsh` appends one JSON line per child to the receipt file when the run
+finishes (XSH SPEC section 3.1). The driver reads the lines a measured round
+appended and records them as that round's receipt summary: `last_lookup`,
+`last_store` and `last_proof` from the last line's `entry` (`lookup` is `hit`,
+`miss`, `rejected`, `disabled` or `unreached`; `store` is `none`, `stored`,
+`store_failed` or `store_declined`; `proof` is `none`, `promoted`, `trusted`,
+`refused` or `promote_failed`), `hits`/`misses`/`rejected`/`other` counts over
+the round's lines, and `phases.decode`, `phases.structure`, `phases.proof` and
+`phases.full` counts and nanoseconds summed over the round's lines. A workload
+whose children wrote no receipt line reports `lookup=none` and `lines=0`.
+`xsht check` (`xsh-frontend`) does not consult the prepared cache: it creates no
+cache directory and writes no receipt, so its warm numbers match cold. On macOS
+arm64 with the pinned b2930301 pair every hit reports `proof=none` and counts
+one `full` phase, because the executable digest does not bind a stored proof
+there; where a proof binds the executable (XSH SPEC `proof=trusted`), a hit
+reports the structural verifier instead.
+
+### Precompiled mode
+
+The pinned pair has no native/AOT execution path: `xsh --help` lists only
+`SCRIPT`, `--startup` and `-V`, and `xsht --help` has no native build command.
+`precompiled_status` probes both help texts once; when neither advertises a
+native/AOT command, `--mode precompiled` prints
+`<id>: precompiled unavailable (pinned xsh b2930301 has no native/AOT execution command)`
+for every workload, records
+`"precompiled": {"available": false, "reason": "pinned xsh b2930301 has no native/AOT execution command"}`
+in the report, prints a summary line, and exits 0 when other selected modes
+pass. A future pin that advertises a native build and run command is wired in
+that one probe and the precompiled branch of the workload loop; nothing else
+assumes it exists.
 
 ## Workloads
 
@@ -58,7 +145,7 @@ cleared before every round.
 
 | Id | Rounds | Instrumented | Inputs | Artifacts |
 | --- | --- | --- | --- | --- |
-| `xsh-frontend` | long | no | `src/xts.xsh` | none (stdout) |
+| `xsh-frontend` | long | no | `src/xts.xsh` | none (stdout; `xsht check`, no prepared cache) |
 | `xts-check-project` | long | yes | `tests/project` | none |
 | `xts-check-multiple` | long | yes | `tests/multiple` | none |
 | `xts-bundle-check-multiple` | long | yes | `tests/multiple` | none (stdout) |
@@ -165,8 +252,10 @@ Normalizations, applied before hashing stdout/stderr and before the gate:
   `buildlib.toml`), so the `bench-tinyspy` baseline row records exit 1 and that
   message; `bench/external.xsh` covers the same files' phase timings.
 
-Instrumented runs are separate from the timing rounds and never enter a median.
-For every XTS CLI workload (`instrumented: yes`), each step is rerun as
+Instrumented runs are separate from the timing rounds, never enter a median,
+and run only in cold mode (`instrumented: yes`); warm and precompiled results
+record `instrumented: null`. For every cold XTS CLI workload, each step is
+rerun as
 
 ```sh
 .work/tools/xsht runtime-stats --json .work/tmp/perf/reports/<id>.json src/xts.xsh -- <same CLI args>
@@ -204,10 +293,12 @@ Input hashes pin the consumer sources and fixtures each workload reads,
 including sibling checkout sources when present; they do not pin the XTS
 compiler sources except `src/xts.xsh`, the script `xsh-frontend` checks.
 
-A default run verifies each selected workload field by field. A mismatch prints
-one `diff: <field>` line per differing field and exits 1; a missing row fails the
-same way. Only `--update-baseline` writes the file, merging selected workloads
-into existing rows in catalog order. A workload whose rounds disagree with each
+A default run verifies each selected workload field by field (cold mode gates
+allocations too; warm mode compares the same rows minus `alloc_count` and
+`alloc_bytes`). A mismatch prints one `diff: <field>` line per differing field
+and exits 1; a missing row fails the same way. Only `--update-baseline` writes
+the file, merging selected cold workloads into existing rows in catalog order
+(other modes are refused with it). A workload whose rounds disagree with each
 other, or whose instrumented run differs in status or stdout from the plain
 run, is not recorded and fails the update (exit 1). Review the baseline diff and
 commit it with the change that caused it. Generate it with a short run such as:
@@ -228,8 +319,13 @@ and is refused together with `--update-baseline`.
 - Medians over 5 or 7 rounds with min/max only; no confidence intervals,
   interleaving, CPU pinning or thermal control. Shared-host load is recorded but
   not controlled. Measurements on a load above 40 are inconclusive.
-- Cold/warm filesystem caches are not controlled beyond `XSH_PREPARED_CACHE=off`;
-  executable and input pages stay warm across rounds.
+- Only XSH's prepared cache is switched by mode. Cold means
+  `XSH_PREPARED_CACHE=off` in every child, not a cold filesystem: OS page cache
+  and executables stay warm across rounds in every mode. Warm uses a
+  per-workload cache directory under `.work/tmp/perf/prepared-cache/<id>`,
+  cleared before the workload's warmup only.
+- Warm timings exclude script preparation by design and therefore move more
+  than cold between hosts; cold remains the end-to-end consumer number.
 - On Linux, `Status.usage()` counts the interpreter's own resident memory against
   the child, so small workloads report a floor near the parent's RSS. Compare
   RSS on the same host and tool pair.

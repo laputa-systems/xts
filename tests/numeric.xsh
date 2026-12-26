@@ -145,6 +145,7 @@ for row in [
   Rejection(source: "return .5n;", code: "TS1353", column: 30),
   Rejection(source: "return 1.n;", code: "TS1353", column: 30),
   Rejection(source: "return 1e3n;", code: "TS1352", column: 30),
+  Rejection(source: "return 0x1g;", code: "TS1005", column: 33),
 ] {
   let failure = first_error(shell(row.source))
   assert failure.code == row.code and failure.category == .Syntax and failure.span.start == row.column - 1, row.source
@@ -153,7 +154,6 @@ for row in [
 ## Valid TypeScript that XTS does not parse yet fails closed at tsc's error position or the construct.
 type Unsupported = {source: Str, start: Int}
 for form in [
-  Unsupported("return 0x1g;", 32),
   Unsupported("return 1 .toString();", 31),
 ] {
   let failure = first_error(shell(form.source))

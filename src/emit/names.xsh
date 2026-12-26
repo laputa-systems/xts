@@ -128,38 +128,41 @@ export pure expression_names(value: model.ValueExpression) -> List[Str] {
 
 ## Free names in the keys and defaults of a binding pattern.
 export pure pattern_references(pattern: model.Pattern) -> List[Str] {
-  collect {
-    if let .ObjectPattern(properties, _) = pattern {
+  match pattern {
+    model.ObjectPattern(properties, _) => collect {
       for property in properties {
         if let key = property.computed { yield @expression_names(key) }
         yield @pattern_references(property.target)
         if let fallback = property.fallback { yield @expression_names(fallback) }
       }
-    } else if let .ArrayPattern(elements, _) = pattern {
+    }
+    model.ArrayPattern(elements, _) => collect {
       for element in elements {
         if let target = element.target { yield @pattern_references(target) }
         if let fallback = element.fallback { yield @expression_names(fallback) }
       }
     }
+    else => []
   }
 }
 
 ## Free names of a function.
 export pure function_names(function: model.FunctionValue) -> List[Str] {
-  let bound = collect {
-    yield function.name when function.form == .ExpressionForm and function.name != ""
-    yield "this" when function.form != .ArrowForm
-    for parameter in function.parameters { yield @model.pattern_names(parameter.target) }
-    if let .ArrowBlock(suite) = function.body { yield @model.hoisted_vars(suite.statements) }
-  }
-  let referenced = collect {
+  var bound = []
+  if function.form == .ExpressionForm and function.name != "" { bound += [function.name] }
+  if function.form != .ArrowForm { bound += ["this"] }
+  for parameter in function.parameters { bound += model.pattern_names(parameter.target) }
+  var referenced = collect {
     for parameter in function.parameters {
       yield @pattern_references(parameter.target)
       if let fallback = parameter.fallback { yield @expression_names(fallback) }
     }
-    yield @match function.body {
-      model.Concise(value) => expression_names(value)
-      model.ArrowBlock(suite) => block_names(suite.statements)
+  }
+  match function.body {
+    model.Concise(value) => { referenced += expression_names(value) }
+    model.ArrowBlock(suite) => {
+      bound += model.hoisted_vars(suite.statements)
+      referenced += block_names(suite.statements)
     }
   }
   [name for name in referenced if name not in bound]
@@ -204,14 +207,6 @@ pure block_declared_inner(statement: model.FunctionStatement) -> List[Str] {
     model.EntityImport(name, _) => [name]
     model.NamespaceDeclaration(name, _, _) => [name]
     else => []
-  }
-}
-
-pure block_declared(item: model.FunctionStatement) -> List[Str] {
-  match item {
-    model.Exported(inner) => if let .Prefixed(_, deeper) = inner { block_declared_inner(deeper) } else { block_declared_inner(inner) }
-    model.Prefixed(_, inner) => block_declared_inner(inner)
-    else => block_declared_inner(item)
   }
 }
 
@@ -307,21 +302,153 @@ pure block_referenced_inner(statement: model.FunctionStatement) -> List[Str] {
   }
 }
 
-pure block_referenced(item: model.FunctionStatement) -> List[Str] {
-  match item {
-    model.Exported(inner) => if let .Prefixed(_, deeper) = inner { block_referenced_inner(deeper) } else { block_referenced_inner(inner) }
-    model.Prefixed(_, inner) => block_referenced_inner(inner)
-    else => block_referenced_inner(item)
-  }
-}
-
 ## Free names of a statement list.
 export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
-  let declared = collect {
-    for item in body { yield @block_declared(item) }
-  }
-  let referenced = collect {
-    for item in body { yield @block_referenced(item) }
+  var declared = []
+  var referenced = []
+  for index in range(body.len()) {
+    match body[index] {
+      model.Exported(inner) => {
+        if let .Prefixed(_, deeper) = inner {
+          declared += block_declared_inner(deeper)
+          referenced += block_referenced_inner(deeper)
+        } else {
+          declared += block_declared_inner(inner)
+          referenced += block_referenced_inner(inner)
+        }
+      }
+      model.Prefixed(_, inner) => {
+        declared += block_declared_inner(inner)
+        referenced += block_referenced_inner(inner)
+      }
+      model.Declaration(_, declarators) => {
+        for declarator in declarators {
+          declared += model.pattern_names(declarator.target)
+          referenced += pattern_references(declarator.target)
+          if let initializer = declarator.initializer { referenced += expression_names(initializer) }
+        }
+      }
+      model.LocalFunction(function) => {
+        declared += [function.name]
+        referenced += function_names(function)
+      }
+      model.LocalClass(name, declaration) => {
+        declared += [name]
+        referenced += class_names(declaration)
+      }
+      model.AnonymousDefaultClass(declaration) => { referenced += class_names(declaration) }
+      model.EnumDeclaration(name, _, _) => { declared += [name] }
+      model.EntityImport(name, path) => {
+        declared += [name]
+        referenced += [path[0]]
+      }
+      model.NamespaceDeclaration(name, members, _) => {
+        declared += [name]
+        referenced += block_names([member.statement for member in members])
+      }
+      model.Reassign(target, right) => {
+        referenced += [target]
+        referenced += expression_names(right)
+      }
+      model.Conditional(condition, nested) => {
+        referenced += expression_names(condition)
+        referenced += block_names(nested.statements)
+      }
+      model.IfElse(condition, consequent, alternative) => {
+        referenced += expression_names(condition)
+        referenced += block_names(consequent.statements)
+        referenced += block_names(alternative.statements)
+      }
+      model.ExportAssignment(value) => { referenced += expression_names(value) }
+      model.ExportDefaultValue(value) => { referenced += expression_names(value) }
+      model.ExportDefaultFunction(function) => { referenced += function_names(function) }
+      model.While(condition, contents) => {
+        referenced += expression_names(condition)
+        referenced += block_names(contents.statements)
+      }
+      model.With(condition, contents) => {
+        referenced += expression_names(condition)
+        referenced += block_names(contents.statements)
+      }
+      model.DoWhile(contents, condition) => {
+        referenced += block_names(contents.statements)
+        referenced += expression_names(condition)
+      }
+      model.ForLoop(init, test, step, contents) => {
+        let scoped = collect {
+          if let clause = init {
+            if let .InitDeclaration(binding, declarators) = clause {
+              for declarator in declarators {
+                yield @model.pattern_names(declarator.target) when binding != .Var
+              }
+            }
+          }
+        }
+        let inner = collect {
+          if let clause = init {
+            match clause {
+              model.InitDeclaration(_, declarators) => {
+                for declarator in declarators {
+                  yield @pattern_references(declarator.target)
+                  if let initializer = declarator.initializer { yield @expression_names(initializer) }
+                }
+              }
+              model.InitExpression(value) => { yield @expression_names(value) }
+            }
+          }
+          if let check = test { yield @expression_names(check) }
+          if let advance = step { yield @expression_names(advance) }
+          yield @block_names(contents.statements)
+        }
+        referenced += [name for name in inner if name not in scoped]
+      }
+      model.ForEach(_, target, source, contents) => {
+        let scoped = collect {
+          if let .Declared(binding, declarators) = target {
+            if binding != .Var {
+              for declarator in declarators { yield @model.pattern_names(declarator.target) }
+            }
+          }
+        }
+        let inner = collect {
+          if let .Declared(_, declarators) = target {
+            for declarator in declarators {
+              yield @pattern_references(declarator.target)
+              if let initializer = declarator.initializer { yield @expression_names(initializer) }
+            }
+          } else if let .Existing(value) = target {
+            yield @expression_names(value)
+          }
+          yield @block_names(contents.statements)
+        }
+        referenced += expression_names(source)
+        referenced += [name for name in inner if name not in scoped]
+      }
+      model.Try(attempt, handler, cleanup) => {
+        referenced += block_names(attempt.statements)
+        if let clause = handler {
+          var bound = []
+          if let binding = clause.binding {
+            bound = model.pattern_names(binding)
+            referenced += pattern_references(binding)
+          }
+          if let fallback = clause.fallback { referenced += expression_names(fallback) }
+          referenced += [name for name in block_names(clause.body.statements) if name not in bound]
+        }
+        if let final = cleanup { referenced += block_names(final.statements) }
+      }
+      model.ReturnValue(value) => { referenced += expression_names(value) }
+      model.ThrowValue(value) => { referenced += expression_names(value) }
+      model.Evaluate(value) => { referenced += expression_names(value) }
+      model.Switch(subject, contents) => {
+        referenced += expression_names(subject)
+        referenced += block_names(contents)
+      }
+      model.Case(test) => { referenced += expression_names(test) }
+      model.NestedBlock(contents) => { referenced += block_names(contents.statements) }
+      model.Labeled(_, labeled) => { referenced += block_names(labeled) }
+      else => {}
+    }
   }
   [name for name in referenced if name not in declared]
 }

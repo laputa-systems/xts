@@ -243,7 +243,8 @@ for form in [
   assert parse(shell(form[0])).diagnostics.is_empty(), form[0]
   assert emitted(shell(form[0])) == "export default function host() { " + form[1] + " }", form[0]
 }
-assert first_error(shell("x = a ++b")).code == "unsupported"
+let spaced_increment = first_error(shell("x = a ++b"))
+assert spaced_increment.code == "TS1005" and spaced_increment.span.start == 41, spaced_increment.message
 
 ## An erased assertion keeps the grouping tsc gave it, and tsc's rejections stay rejections.
 for unary in [
@@ -289,11 +290,11 @@ for form in [
   Unsupported(source: "return a + b as number as any * 2", construct: "", start: 63, end: 64),
 ] {
   let failure = first_error(shell(form.source))
-  assert failure.category == .Unsupported and failure.message == "Unsupported syntax", form.source
+  assert failure.code == "TS1005" and failure.message == "';' expected." and failure.category == .Syntax, form.source
   assert failure.span == model.Span(start: form.start, end: form.end), form.source
 }
 let argument_as = first_error(shell("f(a + b as number * 2)"))
-assert argument_as.code == "TS1005" and argument_as.message == "')' expected."
+assert argument_as.code == "TS1005" and argument_as.message == "',' expected."
 assert argument_as.span == model.Span(start: 51, end: 52)
 
 ## An assertion around a reference is still a reference.

@@ -1,4 +1,5 @@
 enum Normalize { Plain, XshtTiming, TinyspyPhases, ExternalRows }
+enum Mode { Cold, Warm, Precompiled }
 
 type Artifact = {name: Str, sha256: Str, bytes: Int}
 type Step = {argv: List[Str]}
@@ -31,7 +32,31 @@ type CommandResult = {exit_status: Int, stdout: Bytes, stderr: Bytes, wall_ns: I
 type Round = {exit_status: Int, stdout_text: Str, stderr_text: Str, artifacts: List[Artifact], wall_ns: Int, cpu_ns: Int, max_rss_bytes: Int}
 type Normalized = {stdout: Str, stderr: Str}
 type Output = {exit_status: Int, stdout_sha256: Str, stdout_bytes: Int, stderr_sha256: Str, stderr_bytes: Int, artifacts: List[Artifact]}
-type Sample = {wall_ns: Int, cpu_ns: Int, max_rss_bytes: Int}
+type Sample = {wall_ns: Int, cpu_ns: Int, max_rss_bytes: Int, receipt: ReceiptSummary?}
+type SampleRead = {sample: Sample, seen: Int}
+type PhaseCount = {count: Int, ns: Int}
+type ReceiptPhases = {decode: PhaseCount, structure: PhaseCount, proof: PhaseCount, full: PhaseCount}
+type ReceiptEntry = {lookup: Str, store: Str, proof: Str}
+type Receipt = {receipt: Str, version: Int, policy: Str, entry: ReceiptEntry, phases: ReceiptPhases}
+type ReceiptSummary = {
+  lines: Int,
+  hits: Int,
+  misses: Int,
+  rejected: Int,
+  other: Int,
+  last_lookup: Str,
+  last_store: Str,
+  last_proof: Str,
+  decode_count: Int,
+  decode_ns: Int,
+  structure_count: Int,
+  structure_ns: Int,
+  proof_count: Int,
+  proof_ns: Int,
+  full_count: Int,
+  full_ns: Int,
+}
+type PrecompiledStatus = {available: Bool, reason: Str}
 type HostState = {
   hostname: Str,
   sysname: Str,
@@ -79,6 +104,7 @@ type ExternalRow = {
 }
 type WorkloadResult = {
   id: Str,
+  mode: Str,
   skipped: Bool,
   reason: Str,
   rounds: Int,
@@ -95,22 +121,27 @@ type WorkloadResult = {
   cpu_ns_median: Int,
   max_rss_bytes: Int,
   instrumented: InstrumentedStats?,
+  receipt: ReceiptSummary?,
+  precompiled: PrecompiledStatus?,
   gate: Str,
   differences: List[Str],
 }
+type ModeResult = {mode: Str, workloads: List[WorkloadResult]}
 type Report = {
   host_before: HostState,
   host_after: HostState,
   warmup: Int,
-  workloads: List[WorkloadResult],
+  modes: List[Str],
+  results: List[ModeResult],
 }
 
 const perf_root = p".work/tmp/perf"
 const out_root = p".work/tmp/perf/out"
 const reports_root = p".work/tmp/perf/reports"
 const baseline_path = p"dev/perf/consumers.baseline.jsonl"
-const usage_text = "usage: xsh dev/perf/consumers.xsh [--list] [--workload ID...] [--rounds N] [--warmup N] [--no-instrumented] [--update-baseline] [--json PATH]"
-const clean_env = ["/usr/bin/env", "-i", "PATH=.work/tools:/usr/bin:/bin", "TMPDIR=.work/tmp", "XSH_MODULE_PATH=.", "XSH_PREPARED_CACHE=off"]
+const usage_text = "usage: xsh dev/perf/consumers.xsh [--list] [--workload ID...] [--mode cold|warm|precompiled|all] [--modes cold,warm,precompiled] [--rounds N] [--warmup N] [--no-instrumented] [--update-baseline] [--json PATH]"
+const base_env = ["/usr/bin/env", "-i", "PATH=.work/tools:/usr/bin:/bin", "TMPDIR=.work/tmp", "XSH_MODULE_PATH=."]
+const precompiled_unavailable_reason = "pinned xsh b2930301 has no native/AOT execution command"
 
 const tinyspy_src_files = [
   "tests/external/tinyspy/src/constants.ts",
@@ -375,6 +406,179 @@ const workload_list: List[Workload] = [
   ),
 ]
 
+pure mode_name(mode: Mode) -> Str {
+  match mode {
+    Cold => "cold",
+    Warm => "warm",
+    Precompiled => "precompiled",
+  }
+}
+
+pure chosen_modes(cold: Bool, warm: Bool, precompiled: Bool) -> List[Mode] {
+  collect {
+    yield .Cold when cold
+    yield .Warm when warm
+    yield .Precompiled when precompiled
+  }
+}
+
+pure cold_env() -> List[Str] {
+  [@base_env, "XSH_PREPARED_CACHE=off"]
+}
+
+pure warm_env(cache_dir: Path, receipt_path: Path) -> List[Str] {
+  [@base_env, f"XSH_PREPARED_CACHE={cache_dir}", f"XSH_PREPARED_CACHE_RECEIPT={receipt_path}"]
+}
+
+pure empty_receipt() -> ReceiptSummary {
+  ReceiptSummary(
+    lines: 0,
+    hits: 0,
+    misses: 0,
+    rejected: 0,
+    other: 0,
+    last_lookup: "none",
+    last_store: "none",
+    last_proof: "none",
+    decode_count: 0,
+    decode_ns: 0,
+    structure_count: 0,
+    structure_ns: 0,
+    proof_count: 0,
+    proof_ns: 0,
+    full_count: 0,
+    full_ns: 0,
+  )
+}
+
+pure receipt_text(summary: ReceiptSummary) -> Str {
+  let decode_ms = format_ms(summary.decode_ns)
+  let structure_ms = format_ms(summary.structure_ns)
+  let proof_ms = format_ms(summary.proof_ns)
+  let full_ms = format_ms(summary.full_ns)
+  f"  receipt: lookup={summary.last_lookup} store={summary.last_store} proof={summary.last_proof} lines={summary.lines} hit={summary.hits} miss={summary.misses} rejected={summary.rejected} other={summary.other} phases decode={summary.decode_count}/{decode_ms}ms structure={summary.structure_count}/{structure_ms}ms proof={summary.proof_count}/{proof_ms}ms full={summary.full_count}/{full_ms}ms"
+}
+
+pure ratio_text(cold_ns: Int, warm_ns: Int) -> Str {
+  return "n/a" when cold_ns <= 0 or warm_ns <= 0
+  let percent_tenths = warm_ns * 1000 / cold_ns
+  let speedup_tenths = cold_ns * 10 / warm_ns
+  let percent_whole = percent_tenths / 10
+  let percent_fraction = percent_tenths - percent_whole * 10
+  let speedup_whole = speedup_tenths / 10
+  let speedup_fraction = speedup_tenths - speedup_whole * 10
+  f"{percent_whole}.{percent_fraction}% ({speedup_whole}.{speedup_fraction}x)"
+}
+
+pure result_for(results: List[ModeResult], mode: Str, id: Str) -> WorkloadResult? {
+  for item in results {
+    continue when item.mode != mode
+    for row in item.workloads {
+      return row when row.id == id
+    }
+  }
+  null
+}
+
+proc receipt_line_count(path: Path) -> Result[Int, Error] {
+  guard path.exists() else { return Ok(0) }
+  Ok([line for line in path.read_lines()? if line.trim() != ""].len())
+}
+
+proc read_receipt(path: Path, from_line: Int) -> Result[ReceiptSummary, Error] {
+  guard path.exists() else { return Ok(empty_receipt()) }
+  let lines = path.read_lines()?
+  guard from_line < lines.len() else { return Ok(empty_receipt()) }
+  var count = 0
+  var hits = 0
+  var misses = 0
+  var rejected = 0
+  var other = 0
+  var last_lookup = "none"
+  var last_store = "none"
+  var last_proof = "none"
+  var decode_count = 0
+  var decode_ns = 0
+  var structure_count = 0
+  var structure_ns = 0
+  var proof_count = 0
+  var proof_ns = 0
+  var full_count = 0
+  var full_ns = 0
+  for line in lines[from_line..] {
+    continue when line.trim() == ""
+    let row = json.decode(line)?.require(Receipt)?
+    count += 1
+    last_lookup = row.entry.lookup
+    last_store = row.entry.store
+    last_proof = row.entry.proof
+    if row.entry.lookup == "hit" {
+      hits += 1
+    } else if row.entry.lookup == "miss" {
+      misses += 1
+    } else if row.entry.lookup == "rejected" {
+      rejected += 1
+    } else {
+      other += 1
+    }
+    decode_count += row.phases.decode.count
+    decode_ns += row.phases.decode.ns
+    structure_count += row.phases.structure.count
+    structure_ns += row.phases.structure.ns
+    proof_count += row.phases.proof.count
+    proof_ns += row.phases.proof.ns
+    full_count += row.phases.full.count
+    full_ns += row.phases.full.ns
+  }
+  Ok(ReceiptSummary(
+    lines: count,
+    hits:,
+    misses:,
+    rejected:,
+    other:,
+    last_lookup:,
+    last_store:,
+    last_proof:,
+    decode_count:,
+    decode_ns:,
+    structure_count:,
+    structure_ns:,
+    proof_count:,
+    proof_ns:,
+    full_count:,
+    full_ns:,
+  ))
+}
+
+proc sample_after(round: Round, mode: Mode, receipt_path: Path, receipt_seen: Int) -> Result[SampleRead, Error] {
+  var summary: ReceiptSummary? = null
+  var seen = receipt_seen
+  if mode == .Warm {
+    let current = read_receipt(receipt_path, receipt_seen)?
+    summary = current
+    seen = receipt_seen + current.lines
+  }
+  Ok(SampleRead(
+    sample: Sample(wall_ns: round.wall_ns, cpu_ns: round.cpu_ns, max_rss_bytes: round.max_rss_bytes, receipt: summary),
+    seen:,
+  ))
+}
+
+## Native/AOT execution is probed here, in one place. Pinned xsh b2930301
+## offers only SCRIPT, --startup and -V in `xsh --help`, and pinned xsht offers
+## no native build in `xsht --help`, so every workload reports unavailable with
+## the pinned reason. A future pin that adds a native build and run command is
+## detected here and wired into the precompiled branch of the workload loop.
+proc precompiled_status() -> Result[PrecompiledStatus, Error] {
+  let xsh_help = run_command(["xsh", "--help"], cold_env())?
+  let xsht_help = run_command(["xsht", "--help"], cold_env())?
+  let xsh_text = (xsh_help.stdout as Str).lower()
+  let xsht_text = (xsht_help.stdout as Str).lower()
+  let offered = "native" in xsh_text or "aot" in xsh_text or "aot" in xsht_text or "native build" in xsht_text or "build-native" in xsht_text
+  let reason = if offered { "native/AOT command advertised in xsh or xsht help" } else { precompiled_unavailable_reason }
+  Ok(PrecompiledStatus(offered, reason))
+}
+
 pure format_ms(ns: Int) -> Str {
   let tenths = (ns + 50000) / 100000
   let whole = tenths / 10
@@ -529,8 +733,8 @@ proc artifact_list(root: Path) -> Result[List[Artifact], Error] {
   Ok(items)
 }
 
-proc run_command(argv: List[Str]) -> Result[CommandResult, Error] {
-  let command = clean_env + argv
+proc run_command(argv: List[Str], environment: List[Str]) -> Result[CommandResult, Error] {
+  let command = environment + argv
   let started = time.monotonic()?
   let captured = run.capture --bytes --timeout=600s @command
   let elapsed = time.monotonic()? - started
@@ -549,7 +753,7 @@ proc run_command(argv: List[Str]) -> Result[CommandResult, Error] {
   ))
 }
 
-proc measure_round(workload: Workload, prefixes: Map[Str]) -> Result[Round, Error] {
+proc measure_round(workload: Workload, prefixes: Map[Str], environment: List[Str]) -> Result[Round, Error] {
   out_root.remove()
   out_root.mkdir()
   for item in workload.stage {
@@ -565,7 +769,7 @@ proc measure_round(workload: Workload, prefixes: Map[Str]) -> Result[Round, Erro
   var max_rss = 0
   for step in workload.steps {
     let argv = [resolve_arg(arg, prefixes) for arg in step.argv]
-    let result = run_command(argv)?
+    let result = run_command(argv, environment)?
     if exit_status == 0 and result.exit_status != 0 {
       exit_status = result.exit_status
     }
@@ -631,7 +835,7 @@ proc measure_instrumented(workload: Workload, prefixes: Map[Str]) -> Result[Inst
     for arg_index in range(2, step.argv.len()) {
       argv += [resolve_arg(step.argv[arg_index], prefixes)]
     }
-    let result = run_command(argv)?
+    let result = run_command(argv, cold_env())?
     if exit_status == 0 and result.exit_status != 0 {
       exit_status = result.exit_status
     }
@@ -771,6 +975,9 @@ var use_instrumented = true
 var warmup = 1
 var rounds_override = -1
 var json_path = ""
+var want_cold = false
+var want_warm = false
+var want_precompiled = false
 var arg_index = 0
 let selected: List[Str] = collect {
   while arg_index < args.len() {
@@ -783,6 +990,26 @@ let selected: List[Str] = collect {
     arg_index += 1
   } else if arg == "--no-instrumented" {
     use_instrumented = false
+    arg_index += 1
+  } else if arg == "--mode" or arg == "--modes" {
+    arg_index += 1
+    guard arg_index < args.len() else { print $usage_text; exit 2 }
+    for name in args[arg_index].split(",") {
+      if name == "all" {
+        want_cold = true
+        want_warm = true
+        want_precompiled = true
+      } else if name == "cold" {
+        want_cold = true
+      } else if name == "warm" {
+        want_warm = true
+      } else if name == "precompiled" {
+        want_precompiled = true
+      } else {
+        print f"unknown mode: {name}"
+        exit 2
+      }
+    }
     arg_index += 1
   } else if arg == "--rounds" {
     arg_index += 1
@@ -838,6 +1065,14 @@ if list_only {
   exit 0
 }
 
+let no_mode = !want_cold and !want_warm and !want_precompiled
+let selected_modes = chosen_modes(want_cold or no_mode, want_warm, want_precompiled)
+let mode_names = [mode_name(mode) for mode in selected_modes]
+
+guard !(update_baseline and ("warm" in mode_names or "precompiled" in mode_names)) else {
+  print "--update-baseline is cold-only: pass --mode cold or drop --mode"
+  exit 2
+}
 guard !(update_baseline and !use_instrumented) else {
   print "--update-baseline needs instrumented runs; drop --no-instrumented"
   exit 2
@@ -874,171 +1109,289 @@ let before = host_state()?
 print f"host: {before.hostname} {before.sysname} {before.release} {before.machine} uptime={before.uptime_seconds}s"
 print f"load before: {before.load_one} {before.load_five} {before.load_fifteen}"
 
-var results: List[WorkloadResult] = []
 var updated_rows: Map[Gate] = {}
 var gate_failed = false
+var mode_results: List[ModeResult] = []
+var precompiled = PrecompiledStatus(false, precompiled_unavailable_reason)
+if "precompiled" in mode_names {
+  precompiled = precompiled_status()?
+}
 
-for workload in workload_list {
-  guard selected_workload(workload.id, selected) else {
-    continue
-  }
-  var missing = ""
-  for requirement in workload.requires {
-    let resolved_requirement = resolve_arg(requirement, prefixes)
-    guard fp"{resolved_requirement}".exists() else {
-      missing = requirement
-      break
+for mode in selected_modes {
+  let mode_label = mode_name(mode)
+  var results: List[WorkloadResult] = []
+  for workload in workload_list {
+    guard selected_workload(workload.id, selected) else {
+      continue
     }
-  }
-  if missing != "" {
-    print f"{workload.id}: skipped (no checkout: {missing})"
+    var missing = ""
+    for requirement in workload.requires {
+      let resolved_requirement = resolve_arg(requirement, prefixes)
+      guard fp"{resolved_requirement}".exists() else {
+        missing = requirement
+        break
+      }
+    }
+    if missing != "" {
+      print f"{workload.id}: skipped (no checkout: {missing})"
+      results += [WorkloadResult(
+        id: workload.id,
+        mode: mode_label,
+        skipped: true,
+        reason: f"no checkout: {missing}",
+        rounds: 0,
+        exit_status: 0,
+        stdout_sha256: "",
+        stdout_bytes: 0,
+        stderr_sha256: "",
+        stderr_bytes: 0,
+        artifacts: [],
+        samples: [],
+        wall_ns_median: 0,
+        wall_ns_min: 0,
+        wall_ns_max: 0,
+        cpu_ns_median: 0,
+        max_rss_bytes: 0,
+        instrumented: null,
+        receipt: null,
+        precompiled: null,
+        gate: "skipped",
+        differences: [],
+      )]
+      continue
+    }
+    if mode == .Precompiled {
+      guard !precompiled.available else {
+        print f"{workload.id}: precompiled available ({precompiled.reason}); wire the native build and run in precompiled_status"
+        exit 3
+      }
+      print f"{workload.id}: precompiled unavailable ({precompiled.reason})"
+      results += [WorkloadResult(
+        id: workload.id,
+        mode: mode_label,
+        skipped: false,
+        reason: "",
+        rounds: 0,
+        exit_status: 0,
+        stdout_sha256: "",
+        stdout_bytes: 0,
+        stderr_sha256: "",
+        stderr_bytes: 0,
+        artifacts: [],
+        samples: [],
+        wall_ns_median: 0,
+        wall_ns_min: 0,
+        wall_ns_max: 0,
+        cpu_ns_median: 0,
+        max_rss_bytes: 0,
+        instrumented: null,
+        receipt: null,
+        precompiled:,
+        gate: "unavailable",
+        differences: [],
+      )]
+      continue
+    }
+    let rounds = if rounds_override > 0 {
+      rounds_override
+    } else if workload.long {
+      5
+    } else {
+      7
+    }
+    let inputs = input_hashes(workload.inputs, prefixes)?
+    let commands = [step.argv for step in workload.steps]
+    let cache_dir = root / ".work" / "tmp" / "perf" / "prepared-cache" / workload.id
+    let receipt_path = root / ".work" / "tmp" / "perf" / "receipts" / f"{workload.id}.jsonl"
+    var environment = cold_env()
+    if mode == .Warm {
+      let prepared_root = root / ".work" / "tmp" / "perf" / "prepared-cache"
+      let receipts_root = root / ".work" / "tmp" / "perf" / "receipts"
+      prepared_root.mkdir()
+      receipts_root.mkdir()
+      cache_dir.remove()
+      receipt_path.remove()
+      environment = warm_env(cache_dir, receipt_path)
+    }
+    for _ in range(warmup) {
+      let _ = measure_round(workload, prefixes, environment)?
+    }
+    var differences: List[Str] = []
+    var samples: List[Sample] = []
+    var receipt_seen = 0
+    if mode == .Warm {
+      receipt_seen = receipt_line_count(receipt_path)?
+    }
+    let round0 = measure_round(workload, prefixes, environment)?
+    let reference = output_of(workload, round0)?
+    let first = sample_after(round0, mode, receipt_path, receipt_seen)?
+    samples += [first.sample]
+    receipt_seen = first.seen
+    for round_index in range(1, rounds) {
+      let round = measure_round(workload, prefixes, environment)?
+      let output = output_of(workload, round)?
+      if json.encode(output)? != json.encode(reference)? {
+        differences += [f"round {round_index + 1}: output differs from the first round"]
+      }
+      let next = sample_after(round, mode, receipt_path, receipt_seen)?
+      samples += [next.sample]
+      receipt_seen = next.seen
+    }
+    var instrumented_stats: InstrumentedStats? = null
+    if mode == .Cold and workload.instrumented and use_instrumented {
+      let ins = measure_instrumented(workload, prefixes)?
+      let ins_stdout = bytes.from_text(ins.stdout_text).sha256().hex()
+      if ins.exit_status != reference.exit_status or ins_stdout != reference.stdout_sha256 {
+        differences += ["instrumented run: exit status or stdout differs from the plain run"]
+      }
+      instrumented_stats = InstrumentedStats(
+        wall_time_ns: ins.wall_time_ns,
+        cpu_time_ns: ins.cpu_time_ns,
+        alloc_count: ins.alloc_count,
+        alloc_bytes: ins.alloc_bytes,
+      )
+    }
+    var alloc_count: Int? = null
+    var alloc_bytes: Int? = null
+    if instrumented_stats != null {
+      alloc_count = instrumented_stats.alloc_count
+      alloc_bytes = instrumented_stats.alloc_bytes
+    }
+    let actual_gate = Gate(
+      id: workload.id,
+      commands:,
+      inputs:,
+      ...reference,
+      alloc_count:,
+      alloc_bytes:,
+    )
+    let check_alloc = mode == .Cold and use_instrumented
+    var gate_status = "ok"
+    if update_baseline {
+      if differences.is_empty() {
+        updated_rows[workload.id] = actual_gate
+        gate_status = "updated"
+      } else {
+        gate_failed = true
+        gate_status = "failed"
+      }
+    } else if !(workload.id in baseline) {
+      differences += ["no baseline row (run with --update-baseline to record one)"]
+      gate_failed = true
+      gate_status = "failed"
+    } else {
+      let expected = baseline[workload.id]
+      for item in compare_gate(expected, actual_gate, check_alloc) {
+        differences += [item]
+      }
+      if !differences.is_empty() {
+        gate_failed = true
+        gate_status = "failed"
+      }
+    }
+    let walls = [sample.wall_ns for sample in samples] |> sort |> collect()
+    let cpus = [sample.cpu_ns for sample in samples] |> sort |> collect()
+    let median_wall = walls[walls.len() / 2]
+    let min_wall = walls[0]
+    let max_wall = walls[-1]
+    let median_cpu = cpus[cpus.len() / 2]
+    var peak_rss = 0
+    for sample in samples {
+      if sample.max_rss_bytes > peak_rss {
+        peak_rss = sample.max_rss_bytes
+      }
+    }
+    let wall_med_text = format_ms(median_wall)
+    let wall_min_text = format_ms(min_wall)
+    let wall_max_text = format_ms(max_wall)
+    let cpu_med_text = format_ms(median_cpu)
+    let rss_text = format_mb(peak_rss)
+    print f"{workload.id}: mode={mode_label} rounds={rounds} wall_ms={wall_med_text} [{wall_min_text}..{wall_max_text}] cpu_ms={cpu_med_text} rss_mb={rss_text} exit={reference.exit_status} gate={gate_status}"
+    if instrumented_stats != null {
+      let ins_wall = format_ms(instrumented_stats.wall_time_ns)
+      let ins_cpu = format_ms(instrumented_stats.cpu_time_ns)
+      print f"  instrumented: wall_ms={ins_wall} cpu_ms={ins_cpu} alloc_count={instrumented_stats.alloc_count} alloc_bytes={instrumented_stats.alloc_bytes}"
+    } else if mode == .Cold and workload.instrumented and !use_instrumented {
+      print "  instrumented: skipped (--no-instrumented)"
+    }
+    let last_receipt = samples[-1].receipt
+    if last_receipt != null {
+      print receipt_text(last_receipt)
+    }
+    for difference in differences {
+      print f"  diff: {difference}"
+    }
     results += [WorkloadResult(
       id: workload.id,
-      skipped: true,
-      reason: f"no checkout: {missing}",
-      rounds: 0,
-      exit_status: 0,
-      stdout_sha256: "",
-      stdout_bytes: 0,
-      stderr_sha256: "",
-      stderr_bytes: 0,
-      artifacts: [],
-      samples: [],
-      wall_ns_median: 0,
-      wall_ns_min: 0,
-      wall_ns_max: 0,
-      cpu_ns_median: 0,
-      max_rss_bytes: 0,
-      instrumented: null,
-      gate: "skipped",
-      differences: [],
+      mode: mode_label,
+      skipped: false,
+      reason: "",
+      rounds:,
+      ...reference,
+      samples:,
+      wall_ns_median: median_wall,
+      wall_ns_min: min_wall,
+      wall_ns_max: max_wall,
+      cpu_ns_median: median_cpu,
+      max_rss_bytes: peak_rss,
+      instrumented: instrumented_stats,
+      receipt: last_receipt,
+      precompiled: null,
+      gate: gate_status,
+      differences:,
     )]
-    continue
   }
-  let rounds = if rounds_override > 0 {
-    rounds_override
-  } else if workload.long {
-    5
-  } else {
-    7
+  if mode == .Precompiled {
+    let unavailable = [row for row in results if !row.skipped]
+    print f"precompiled: {unavailable.len()} workloads unavailable ({precompiled.reason})"
   }
-  let inputs = input_hashes(workload.inputs, prefixes)?
-  let commands = [step.argv for step in workload.steps]
-  for _ in range(warmup) {
-    let _ = measure_round(workload, prefixes)?
-  }
-  var differences: List[Str] = []
-  var samples: List[Sample] = []
-  let round0 = measure_round(workload, prefixes)?
-  let reference = output_of(workload, round0)?
-  samples += [Sample(wall_ns: round0.wall_ns, cpu_ns: round0.cpu_ns, max_rss_bytes: round0.max_rss_bytes)]
-  for round_index in range(1, rounds) {
-    let round = measure_round(workload, prefixes)?
-    let output = output_of(workload, round)?
-    if json.encode(output)? != json.encode(reference)? {
-      differences += [f"round {round_index + 1}: output differs from the first round"]
-    }
-    samples += [Sample(wall_ns: round.wall_ns, cpu_ns: round.cpu_ns, max_rss_bytes: round.max_rss_bytes)]
-  }
-  var instrumented_stats: InstrumentedStats? = null
-  if workload.instrumented and use_instrumented {
-    let ins = measure_instrumented(workload, prefixes)?
-    let ins_stdout = bytes.from_text(ins.stdout_text).sha256().hex()
-    if ins.exit_status != reference.exit_status or ins_stdout != reference.stdout_sha256 {
-      differences += ["instrumented run: exit status or stdout differs from the plain run"]
-    }
-    instrumented_stats = InstrumentedStats(
-      wall_time_ns: ins.wall_time_ns,
-      cpu_time_ns: ins.cpu_time_ns,
-      alloc_count: ins.alloc_count,
-      alloc_bytes: ins.alloc_bytes,
-    )
-  }
-  var alloc_count: Int? = null
-  var alloc_bytes: Int? = null
-  if instrumented_stats != null {
-    alloc_count = instrumented_stats.alloc_count
-    alloc_bytes = instrumented_stats.alloc_bytes
-  }
-  let actual_gate = Gate(
-    id: workload.id,
-    commands:,
-    inputs:,
-    ...reference,
-    alloc_count:,
-    alloc_bytes:,
-  )
-  var gate_status = "ok"
-  if update_baseline {
-    if differences.is_empty() {
-      updated_rows[workload.id] = actual_gate
-      gate_status = "updated"
-    } else {
-      gate_failed = true
-      gate_status = "failed"
-    }
-  } else if !(workload.id in baseline) {
-    differences += ["no baseline row (run with --update-baseline to record one)"]
-    gate_failed = true
-    gate_status = "failed"
-  } else {
-    let expected = baseline[workload.id]
-    for item in compare_gate(expected, actual_gate, use_instrumented) {
-      differences += [item]
-    }
-    if !differences.is_empty() {
-      gate_failed = true
-      gate_status = "failed"
-    }
-  }
-  let walls = [sample.wall_ns for sample in samples] |> sort |> collect()
-  let cpus = [sample.cpu_ns for sample in samples] |> sort |> collect()
-  let median_wall = walls[walls.len() / 2]
-  let min_wall = walls[0]
-  let max_wall = walls[-1]
-  let median_cpu = cpus[cpus.len() / 2]
-  var peak_rss = 0
-  for sample in samples {
-    if sample.max_rss_bytes > peak_rss {
-      peak_rss = sample.max_rss_bytes
-    }
-  }
-  let wall_med_text = format_ms(median_wall)
-  let wall_min_text = format_ms(min_wall)
-  let wall_max_text = format_ms(max_wall)
-  let cpu_med_text = format_ms(median_cpu)
-  let rss_text = format_mb(peak_rss)
-  print f"{workload.id}: rounds={rounds} wall_ms={wall_med_text} [{wall_min_text}..{wall_max_text}] cpu_ms={cpu_med_text} rss_mb={rss_text} exit={reference.exit_status} gate={gate_status}"
-  if instrumented_stats != null {
-    let ins_wall = format_ms(instrumented_stats.wall_time_ns)
-    let ins_cpu = format_ms(instrumented_stats.cpu_time_ns)
-    print f"  instrumented: wall_ms={ins_wall} cpu_ms={ins_cpu} alloc_count={instrumented_stats.alloc_count} alloc_bytes={instrumented_stats.alloc_bytes}"
-  } else if workload.instrumented and !use_instrumented {
-    print "  instrumented: skipped (--no-instrumented)"
-  }
-  for difference in differences {
-    print f"  diff: {difference}"
-  }
-  results += [WorkloadResult(
-    id: workload.id,
-    skipped: false,
-    reason: "",
-    rounds:,
-    ...reference,
-    samples:,
-    wall_ns_median: median_wall,
-    wall_ns_min: min_wall,
-    wall_ns_max: max_wall,
-    cpu_ns_median: median_cpu,
-    max_rss_bytes: peak_rss,
-    instrumented: instrumented_stats,
-    gate: gate_status,
-    differences:,
-  )]
+  mode_results += [ModeResult(mode_label, results)]
 }
 
 let after = host_state()?
 print f"load after: {after.load_one} {after.load_five} {after.load_fifteen} uptime={after.uptime_seconds}s"
+
+if selected_modes.len() > 1 {
+  print "summary (wall_ms/cpu_ms/rss_mb, receipt from the last measured warm round):"
+  for workload in workload_list {
+    guard selected_workload(workload.id, selected) else {
+      continue
+    }
+    var line = f"{workload.id}:"
+    let cold_row = result_for(mode_results, "cold", workload.id)
+    let warm_row = result_for(mode_results, "warm", workload.id)
+    let pre_row = result_for(mode_results, "precompiled", workload.id)
+    if cold_row != null {
+      if cold_row.skipped {
+        line += " cold=skipped"
+      } else {
+        line += f" cold wall={format_ms(cold_row.wall_ns_median)} cpu={format_ms(cold_row.cpu_ns_median)} rss={format_mb(cold_row.max_rss_bytes)} gate={cold_row.gate}"
+      }
+    }
+    if warm_row != null {
+      if warm_row.skipped {
+        line += " warm=skipped"
+      } else {
+        line += f" warm wall={format_ms(warm_row.wall_ns_median)} cpu={format_ms(warm_row.cpu_ns_median)} rss={format_mb(warm_row.max_rss_bytes)} gate={warm_row.gate}"
+        if warm_row.receipt != null {
+          line += f" receipt={warm_row.receipt.last_lookup} hit={warm_row.receipt.hits} miss={warm_row.receipt.misses} other={warm_row.receipt.other} proof={warm_row.receipt.last_proof}"
+        }
+      }
+    }
+    if cold_row != null and warm_row != null and !cold_row.skipped and !warm_row.skipped {
+      line += f" warm/cold={ratio_text(cold_row.wall_ns_median, warm_row.wall_ns_median)}"
+    }
+    if pre_row != null {
+      if pre_row.skipped {
+        line += " precompiled=skipped"
+      } else if pre_row.precompiled != null {
+        let state = if pre_row.precompiled.available { "available" } else { "unavailable" }
+        line += f" precompiled={state}"
+      }
+    }
+    print $line
+  }
+}
 
 if update_baseline {
   let rows = collect {
@@ -1061,7 +1414,13 @@ if gate_failed {
 }
 
 if json_path != "" {
-  let report = Report(host_before: before, host_after: after, warmup:, workloads: results)
+  let report = Report(
+    host_before: before,
+    host_after: after,
+    warmup:,
+    modes: [mode_name(mode) for mode in selected_modes],
+    results: mode_results,
+  )
   let target = fp"{json_path}"
   target.parent().mkdir()
   target.write(json.encode(report, pretty: true)? + "\n")

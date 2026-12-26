@@ -218,6 +218,7 @@ for row in [
   Rejection(source: "foo(;", code: "TS1005", column: 5),
   Rejection(source: "a = 1 +;", code: "TS1109", column: 8),
   Rejection(source: "return", code: "TS1108", column: 1),
+  Rejection(source: "'use strict' 1", code: "TS1005", column: 14),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -226,7 +227,7 @@ for source in ["const = 1;", "let eval = 1;", "function arguments() {}"] {
   assert !parse(source).diagnostics.is_empty() and parse(source).statements.is_empty(), source
 }
 for source in [
-  "import * as from './x';", "'use strict' 1",
+  "import * as from './x';",
   "import {a}, b from './x';",
 ] {
   let failure = first_error(source)
