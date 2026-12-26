@@ -1249,7 +1249,8 @@ assert guarded_method_semicolon.diagnostics[0].code == "TS1005" and guarded_meth
 assert guarded_method_semicolon.diagnostics[0].span == model.Span(start: 15, end: 16)
 let guarded_decorated_abstract = parse("export default abstract @dec class C15 {}\nexport {};\n")
 assert guarded_decorated_abstract.statements.is_empty() and guarded_decorated_abstract.diagnostics.len() == 1
-assert guarded_decorated_abstract.diagnostics[0].category == .Unsupported
+assert guarded_decorated_abstract.diagnostics[0].code == "TS1005" and guarded_decorated_abstract.diagnostics[0].message == "';' expected."
+assert guarded_decorated_abstract.diagnostics[0].span == model.Span(start: 24, end: 25)
 let guarded_variance = parse("type T20<public T> = T;\nexport {};\n")
 assert guarded_variance.statements.is_empty() and guarded_variance.diagnostics.len() == 1
 assert guarded_variance.diagnostics[0].code == "TS1273" and guarded_variance.diagnostics[0].span == model.Span(start: 9, end: 15)
@@ -1489,7 +1490,8 @@ assert decorator_top_angle.statements.is_empty() and decorator_top_angle.diagnos
 assert decorator_top_angle.diagnostics[0].code == "TS1146" and decorator_top_angle.diagnostics[0].span == model.Span(start: 2, end: 3)
 let guarded_decorator_number = parse("@d 1;\nexport {};\n")
 assert guarded_decorator_number.statements.is_empty() and guarded_decorator_number.diagnostics.len() == 1
-assert guarded_decorator_number.diagnostics[0].category == .Unsupported
+assert guarded_decorator_number.diagnostics[0].code == "TS1146" and guarded_decorator_number.diagnostics[0].message == "Declaration expected."
+assert guarded_decorator_number.diagnostics[0].span == model.Span(start: 2, end: 3)
 let type_param_punctuation = parse("var f: { <- };\nexport {};\n")
 assert type_param_punctuation.statements.is_empty() and type_param_punctuation.diagnostics.len() == 1
 assert type_param_punctuation.diagnostics[0].code == "TS1139" and type_param_punctuation.diagnostics[0].message == "Type parameter declaration expected."

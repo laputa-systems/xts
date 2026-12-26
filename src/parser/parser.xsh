@@ -2549,6 +2549,9 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         spread_at = s.start
         s = ellipsis(s)
       }
+      if s.text == "this" and kind == .RequiredParameter and (!decorators.is_empty() or property) {
+        s = fail_span(s, start, s.previous_end, "TS1433", "Neither decorators nor modifiers may be applied to 'this' parameters.")
+      }
       var target = model.NamePattern("this")
       let name_start = s.start
       if first and s.text == "this" and kind == .RequiredParameter {
@@ -6941,7 +6944,12 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
         let parsed = entity_import(s, exported, in_namespace: true)
         return Block(postpone(parsed.cursor, state.start, state.start + 1, "TS1206", "Decorators are not valid here."), parsed.statements)
       }
-      let skipped = if s.start == s.previous_end { fail_token(s, "TS1146", "Declaration expected.") } else { reject(s, false) }
+      if s.text == "using" {
+        let after = scanner.scan(s)
+        return Block(fail_token(after, "TS1134", "Variable declaration expected."), []) unless after.kind == .Word or after.text in ["{", "[", ";"] or after.kind == .End
+        return function_statement(postpone(s, state.start, state.start + 1, "TS1206", "Decorators are not valid here."), depth + 1, exported:)
+      }
+      let skipped = fail_span(s, decorated.cursor.previous_end, decorated.cursor.previous_end + 1, "TS1146", "Declaration expected.")
       return Block(skipped, []) unless s.text in ["function", "enum", "interface", "var", "let", "const", "type", "namespace", "module", "async"]
       return function_statement(postpone(s, state.start, state.start + 1, "TS1206", "Decorators are not valid here."), depth + 1, exported:)
     }
@@ -9682,6 +9690,13 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       var extra_exports = 0
       var phase = ""
       if exporting { s = expect(s, "export") }
+      if exporting and s.kind == .Word and s.text == "abstract" and scanner.scan(s).text == "@" {
+        s = fail_span(s, start, start + 6, "TS1128", "Declaration or statement expected.")
+      }
+      if exporting and s.kind == .Word and s.text == "default" and scanner.scan(s).text == "abstract" {
+        let at = scanner.scan(scanner.scan(s))
+        if at.text == "@" { s = fail_span(s, at.start, at.end, "TS1005", "';' expected.") }
+      }
       if exporting and s.kind == .Word and s.text == "export" and scanner.scan(s).text != "=" {
         extra_exports += 1
         s = scanner.scan(postpone(s, s.start, s.end, "TS1030", "'export' modifier already seen."))
@@ -9779,8 +9794,24 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       if !decorated.decorators.is_empty() {
         let head = if exporting and s.text == "default" { scanner.scan(s) } else { s }
         if !(head.text == "class" or abstract_class_follows(head)) {
+          if !exporting and !ambient_source(source.name) and head.text == "using" {
+            let after = scanner.scan(s)
+            if after.kind == .Word or after.text in ["{", "[", ";"] or after.kind == .End {
+              s = postpone(s, start, start + 1, "TS1206", "Decorators are not valid here.")
+              let parsed = module_statement(s)
+              s = parsed.cursor
+              break unless s.diagnostics.is_empty()
+              statements += parsed.statements
+              for item in parsed.statements { s = remember_values(s, item) }
+              continue
+            }
+            s = fail_token(after, "TS1134", "Variable declaration expected.")
+            break
+          }
           if ambient_source(source.name) or !(exporting or head.text in ["function", "enum", "interface", "var", "let", "const", "type", "namespace", "module", "import", "export", "async"]) {
-            s = if !exporting and !ambient_source(source.name) and s.start == s.previous_end { fail_token(s, "TS1146", "Declaration expected.") } else { reject(s, false) }
+            s = if !exporting and !ambient_source(source.name) {
+              fail_span(s, decorated.cursor.previous_end, decorated.cursor.previous_end + 1, "TS1146", "Declaration expected.")
+            } else { reject(s, false) }
             break
           }
           s = postpone(s, start, start + 1, "TS1206", "Decorators are not valid here.")
