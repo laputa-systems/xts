@@ -219,11 +219,13 @@ for row in [
 ## Forms this slice cannot decide stay Unsupported.
 for source in [
   "new .a;\nexport {};\n",
-  "x = new a<T>...b;\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source
 }
+let construction_dots = first_error("x = new a<T>...b;\nexport {};\n")
+assert construction_dots.code == "TS1005" and construction_dots.span.start == 12, construction_dots.message
+assert emitted("x = new a<T>...b;\nexport {};\n") == "emit error"
 
 ## Checking, linking and bundling decide none of them: each reports Unsupported for a module that constructs through a member.
 let config = p"tests/project/tsconfig.json".read_text()?

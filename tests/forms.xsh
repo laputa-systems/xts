@@ -527,6 +527,13 @@ for row in [
   Rejection(source: "f(= 1);\nexport {};\n", code: "TS1135", start: 2),
   Rejection(source: "const x = [= 1];\nexport {};\n", code: "TS1137", start: 11),
   Rejection(source: "const [[m], [n]] = [[1][ ,2]];\nexport {};\n", code: "TS1109", start: 25),
+  Rejection(source: "function f() {\n  return n n;\n}\nexport {};\n", code: "TS1005", start: 26),
+  Rejection(source: "let total == 0;\nexport {};\n", code: "TS1005", start: 10),
+  Rejection(source: "for (defer v of arr) {}\nexport {};\n", code: "TS1005", start: 11),
+  Rejection(source: "const [p, q = 2, ...others = [1, 2, 3];\nexport {};\n", code: "TS1005", start: 38),
+  Rejection(source: "const [a\nexport {};\n", code: "TS1005", start: 9),
+  Rejection(source: "const { a\nexport {};\n", code: "TS1005", start: 10),
+  Rejection(source: "if (1) *= 1;\nexport {};\n", code: "TS1109", start: 7),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

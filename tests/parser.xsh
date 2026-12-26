@@ -1069,8 +1069,15 @@ for source_text in [
   let failure = parse(source_text)
   assert failure.statements.is_empty() and !failure.diagnostics.is_empty(), source_text
 }
-for overload in ["export function f(x: any): boolean;", "export function f(x: any): boolean; export function g(x: any) { return x }"] {
-  assert printer.emit(parse(overload), false) is Err(.Unsupported)
+type OverloadDiagnostic = {source: Str, code: Str, start: Int}
+for row in [
+  OverloadDiagnostic(source: "export function f(x: any): boolean;", code: "TS2391", start: 16),
+  OverloadDiagnostic(source: "export function f(x: any): boolean; export function g(x: any) { return x }", code: "TS2389", start: 52),
+] {
+  let outcome = parse(row.source)
+  assert outcome.statements.is_empty() and outcome.diagnostics.len() == 1, row.source
+  assert outcome.diagnostics[0].code == row.code and outcome.diagnostics[0].span.start == row.start, row.source
+  assert printer.emit(outcome, false) is Err(_), row.source
 }
 let mixed_overload_modifiers = parse("declare function bar(): void;\nexport function bar(s: string): void;\nfunction bar(s?: string) { }\nexport {};\n")
 assert mixed_overload_modifiers.diagnostics.is_empty() and mixed_overload_modifiers.checks.is_empty()
@@ -1839,7 +1846,8 @@ assert statement_modifier.diagnostics[0].code == "TS1128" and statement_modifier
 assert statement_modifier.diagnostics[0].span == model.Span(start: 16, end: 22)
 let statement_modifier_decl = parse("class C { m() { static class C {} } }\nexport {};\n")
 assert statement_modifier_decl.statements.is_empty() and statement_modifier_decl.diagnostics.len() == 1
-assert statement_modifier_decl.diagnostics[0].category == .Unsupported
+assert statement_modifier_decl.diagnostics[0].code == "TS1184" and statement_modifier_decl.diagnostics[0].message == "Modifiers cannot appear here."
+assert statement_modifier_decl.diagnostics[0].span == model.Span(start: 16, end: 22)
 let statement_modifier_newline = parse("class C { m() { static\nf = 3; } }\nexport {};\n")
 assert statement_modifier_newline.diagnostics[0].code == "TS1213"
 let private_type_index = parse("let x: C[#bar];\nexport {};\n")
@@ -1988,11 +1996,12 @@ assert keyword_two_word_suggestion.diagnostics[0].code == "TS1435" and keyword_t
 let keyword_brace_junk = parse("foo { }\n")
 assert keyword_brace_junk.diagnostics[0].code == "TS1434" and keyword_brace_junk.diagnostics[0].span == model.Span(start: 0, end: 3)
 let declare_modifier_junk = parse("declare export const x: number;\n")
-assert declare_modifier_junk.diagnostics[0].category == .Unsupported
+assert declare_modifier_junk.diagnostics[0].code == "TS1029" and declare_modifier_junk.diagnostics[0].span == model.Span(start: 8, end: 14)
 let static_modifier_junk = parse("function f() { static class C {} }\nexport {};\n")
-assert static_modifier_junk.diagnostics[0].category == .Unsupported
+assert static_modifier_junk.diagnostics[0].code == "TS1184" and static_modifier_junk.diagnostics[0].span == model.Span(start: 15, end: 21)
 let ambient_word_junk = parser.parse(model.Source(id: model.FileId(0), name: "x.d.ts", text: "content not parsed\n\n"))
-assert ambient_word_junk.diagnostics[0].category == .Unsupported
+assert ambient_word_junk.diagnostics[0].code == "TS1434" and ambient_word_junk.diagnostics[0].message == "Unexpected keyword or identifier."
+assert ambient_word_junk.diagnostics[0].span == model.Span(start: 0, end: 7)
 let private_type_reference = parse("class C {\n    m(): any.#a { return \"\"; }\n}\n")
 assert private_type_reference.statements.is_empty() and private_type_reference.diagnostics.len() == 1
 assert private_type_reference.diagnostics[0].code == "TS1003" and private_type_reference.diagnostics[0].message == "Identifier expected."
