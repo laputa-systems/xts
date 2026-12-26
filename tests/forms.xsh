@@ -714,6 +714,21 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## Decorators written around export and default keep their written place while the checker reports the modifier error.
+for row in [
+  ModifierForm(source: "declare const dec: any;\nexport @dec default class C3 {}\nexport {};\n", printed: "export @dec default class C3 { }", error: "TS1206"),
+  ModifierForm(source: "declare const dec: any;\n@dec export @dec class C6 {}\nexport {};\n", printed: "@dec export @dec class C6 { }", error: "TS8038"),
+  ModifierForm(source: "declare const dec: any;\n@dec export default @dec class C7 {}\nexport {};\n", printed: "@dec export default @dec class C7 { }", error: "TS8038"),
+  ModifierForm(source: "declare const dec: any;\n@dec export default class C2 {}\nexport {};\n", printed: "@dec export default class C2 { }", error: ""),
+  ModifierForm(source: "declare const dec: any;\n@dec export class C1 {}\nexport {};\n", printed: "@dec export class C1 { }", error: ""),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  let code = if parsed.checks.is_empty() { "" } else { parsed.checks[0].code }
+  assert code == row.error and parsed.checks.len() <= 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## The first error of each source is tsc's, at tsc's position.
 type Refusal = {source: Str, code: Str, start: Int}
 for row in [
@@ -1413,6 +1428,19 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## A rest element initializer is reported as TS1186 and still printed in an array pattern, with tsc's slice form under a namespace.
+for row in [
+  ModifierForm(source: "declare var a: number[];\nvar [...x = a] = a;\nexport {};\n", printed: "var [...x = a] = a;\nexport {};", error: "TS1186"),
+  ModifierForm(source: "declare var a: number[];\nnamespace N { export const [...y = a] = a; }\nexport {};\n", printed: "var N;\n(function (N) { var _a; _a = a.slice(), N.y = _a === void 0 ? a : _a; })(N || (N = {}));\nexport {};", error: "TS1186"),
+  ModifierForm(source: "declare var a: number[];\nnamespace N { export const [...y] = a; }\nexport {};\n", printed: "var N;\n(function (N) { N.y = a.slice(); })(N || (N = {}));\nexport {};", error: ""),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  let code = if parsed.checks.is_empty() { "" } else { parsed.checks[0].code }
+  assert code == row.error and parsed.checks.len() <= 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## A repeated modifier is erased with its declaration while the checker reports TS1030.
 type RepeatedModifier = {source: Str, start: Int, output: Str}
 for row in [
@@ -1689,6 +1717,21 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An anonymous class declaration with decorators takes the next generated default name, while a default export carrying only class decorators stays anonymous.
+for row in [
+  ModifierForm(source: "class { @x m() {} };\nexport {};\n", printed: "class default_1 { @x m() { } }\n;\nexport {};", error: "TS1211"),
+  ModifierForm(source: "@dec class {}\nexport {};\n", printed: "@dec class default_1 { }\nexport {};", error: "TS1211"),
+  ModifierForm(source: "export default class { @x m() {} }\n", printed: "export default class default_1 { @x m() { } }", error: ""),
+  ModifierForm(source: "@dec export default class {}\nexport {};\n", printed: "@dec export default class { }", error: ""),
+  ModifierForm(source: "class { @x m() {} };\nclass { @x m() {} };\nexport {};\n", printed: "class default_1 { @x m() { } }\n;\nclass default_2 { @x m() { } }\n;\nexport {};", error: "TS1211"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  let code = if parsed.checks.is_empty() { "" } else { parsed.checks[0].code }
+  assert code == row.error and parsed.checks.len() <= 1, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 ## Assignment expressions whose target is not a reference print as written while the checker reports TS2364 or TS2405.
 type Checked = {source: Str, code: Str, check: Str}
 for row in [
@@ -1698,7 +1741,7 @@ for row in [
   Checked(source: "import.meta = foo;\n", code: "import.meta = foo;\nexport {};", check: "TS2364"),
   Checked(source: "for (a = 1 in b) {\n}\n", code: "\"use strict\";\nfor (a = 1 in b) { }", check: "TS2405"),
   Checked(source: "try {\n}\ncatch (e = 1) {\n}\n", code: "\"use strict\";\ntry { } catch (e = 1) { }", check: "TS1197"),
-  Checked(source: "var [...x = a] = a;\n", code: "\"use strict\";\nvar [...x] = a;", check: "TS1186"),
+  Checked(source: "var [...x = a] = a;\n", code: "\"use strict\";\nvar [...x = a] = a;", check: "TS1186"),
   Checked(source: "declare var b: any;\nvar {...x = a} = b;\n", code: "\"use strict\";\nvar { ...x } = b;", check: "TS1186"),
   Checked(source: "var f = ()\n  => 1;\n", code: "\"use strict\";\nvar f = () => 1;", check: "TS1200"),
   Checked(source: "interface I {\n  [a = 0]\n}\n", code: "\"use strict\";", check: "TS1169"),

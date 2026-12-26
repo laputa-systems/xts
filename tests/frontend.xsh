@@ -177,7 +177,7 @@ if let .Implementation(host) = patterns.statements[0].kind {
     assert declarators[0].target == .ArrayPattern([
       model.PatternElement(target: .NamePattern("type"), fallback: null),
       model.PatternElement(target: .NamePattern("result"), fallback: null),
-    ], null, false)
+    ], null, null, false)
   } else { exit 1 }
   if let .Declaration(binding, declarators) = host.body.statements[1] {
     assert binding == .Let

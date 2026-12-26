@@ -1625,6 +1625,7 @@ pass	emit	compiler/anonClassDeclarationEmitIsAnon.ts#index.ts
 pass	emit	compiler/anonClassDeclarationEmitIsAnon.ts#wrapClass.ts
 pass	emit	compiler/anonterface.ts#anonterface.ts
 pass	emit	compiler/anonymousClassDeclarationDoesntPrintWithReadonly.ts#anonymousClassDeclarationDoesntPrintWithReadonly.ts
+pass	emit	compiler/anonymousClassDecoratorEs2022.ts#anonymousClassDecoratorEs2022.ts
 pass	emit	compiler/anonymousClassExpression1.ts#anonymousClassExpression1.ts
 pass	emit	compiler/anonymousClassExpression2.ts#anonymousClassExpression2.ts
 pass	emit	compiler/anyAndUnknownHaveFalsyComponents.ts#anyAndUnknownHaveFalsyComponents.ts
@@ -10746,6 +10747,7 @@ pass	emit	conformance/es6/destructuring/restElementWithAssignmentPattern4.ts#res
 pass	emit	conformance/es6/destructuring/restElementWithAssignmentPattern5.ts#restElementWithAssignmentPattern5.ts
 pass	emit	conformance/es6/destructuring/restElementWithBindingPattern.ts#restElementWithBindingPattern.ts
 pass	emit	conformance/es6/destructuring/restElementWithBindingPattern2.ts#restElementWithBindingPattern2.ts
+pass	emit	conformance/es6/destructuring/restElementWithInitializer1.ts#restElementWithInitializer1.ts
 pass	emit	conformance/es6/destructuring/restElementWithNullInitializer.ts#restElementWithNullInitializer.ts
 pass	emit	conformance/es6/for-ofStatements/for-of-excess-declarations.ts#for-of-excess-declarations.ts
 pass	emit	conformance/es6/for-ofStatements/for-of1.ts#for-of1.ts
@@ -11341,8 +11343,11 @@ pass	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaratio
 pass	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file11.ts
 pass	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file12.ts
 pass	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file2.ts
+pass	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file3.ts
 pass	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file4.ts
 pass	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file5.ts
+pass	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file6.ts
+pass	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file7.ts
 pass	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file8.ts
 pass	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file9.ts
 pass	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#global.ts
@@ -17184,7 +17189,6 @@ pass	syntax	conformance/types/typeParameters/typeParameterLists/varianceAnnotati
 reference-failure	emit	compiler/requireOfJsonFileWithComputedPropertyName.ts#file1.ts
 reference-failure	emit	compiler/requireOfJsonFileWithErrors.ts#file1.ts
 reference-failure	emit	compiler/requireOfJsonFileWithoutResolveJsonModule.ts#file1.ts
-rejected	emit	compiler/anonymousClassDecoratorEs2022.ts#anonymousClassDecoratorEs2022.ts
 rejected	emit	compiler/classHeritageWithTrailingSeparator.ts#classHeritageWithTrailingSeparator.ts
 rejected	emit	compiler/constEnumNamespaceReferenceCausesNoImport2.ts#index.ts
 rejected	emit	compiler/constEnumNamespaceReferenceCausesNoImport2.ts#reexport.ts
@@ -17196,10 +17200,6 @@ rejected	emit	conformance/classes/members/privateNames/privateNameAndPropertySig
 rejected	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-clause-bad-export.ts
 rejected	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#type-decls-bad-export.ts
 rejected	emit	conformance/es2022/arbitraryModuleNamespaceIdentifiers/arbitraryModuleNamespaceIdentifiers_syntax.ts#values-bad-export.ts
-rejected	emit	conformance/es6/destructuring/restElementWithInitializer1.ts#restElementWithInitializer1.ts
-rejected	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file3.ts
-rejected	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file6.ts
-rejected	emit	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file7.ts
 rejected	emit	conformance/expressions/optionalChaining/taggedTemplateChain/taggedTemplateChain.ts#taggedTemplateChain.ts
 rejected	emit	conformance/externalModules/typeOnly/importsNotUsedAsValues_error.ts#l.ts
 rejected	emit	conformance/parser/ecmascript5/ErrorRecovery/ExtendsOrImplementsClauses/parserErrorRecovery_ExtendsOrImplementsClause1.ts#parserErrorRecovery_ExtendsOrImplementsClause1.ts

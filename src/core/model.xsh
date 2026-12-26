@@ -192,7 +192,7 @@ export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpress
 export type PatternElement = {target: Pattern?, fallback: ValueExpression?}
 
 ## Binding patterns keep names, renames, defaults and rest targets in source order.
-export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?, Bool), ArrayPattern(List[PatternElement], Pattern?, Bool) }
+export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Pattern?, Bool), ArrayPattern(List[PatternElement], Pattern?, ValueExpression?, Bool) }
 
 ## Parameters bind a pattern. The receiver parameter binds the name this and is erased.
 export type ParameterBinding = {target: Pattern, kind: ParameterKind, annotation: SignatureType?, fallback: ValueExpression?, decorators: List[ValueExpression] = []}
@@ -343,7 +343,7 @@ export enum HeritageKind { Extends, Comma }
 ## A later base of an invalid class heritage, which the checker rejects but the printer keeps.
 export type HeritagePart = {kind: HeritageKind, value: ValueExpression}
 
-## A source class declaration. The name is empty only for an anonymous default export. Modifiers lists printable words kept from invalid syntax, such as async.
+## A source class declaration. The name is empty only for an anonymous default export. Modifiers lists printable words kept from invalid syntax, such as async. Decorators were written before export and export_decorators after it, where they print between export and default; default_after_decorators marks export @dec default.
 export type ClassImplementation = {
   exported: Bool,
   default_export: Bool,
@@ -351,7 +351,8 @@ export type ClassImplementation = {
   base: ValueExpression?,
   elements: List[ClassElement],
   decorators: List[ValueExpression] = [],
-  exported_first: Bool = false,
+  export_decorators: List[ValueExpression] = [],
+  default_after_decorators: Bool = false,
   heritage: List[HeritagePart] = [],
   modifiers: List[Str] = [],
 }
@@ -553,7 +554,7 @@ export pure pattern_names(pattern: Pattern) -> List[Str] {
     if let .ObjectPattern(properties, rest, _) = pattern {
       for property in properties { yield @pattern_names(property.target) }
       if let tail = rest { yield @pattern_names(tail) }
-    } else if let .ArrayPattern(elements, rest, _) = pattern {
+    } else if let .ArrayPattern(elements, rest, _, _) = pattern {
       for element in elements {
         if let target = element.target { yield @pattern_names(target) }
       }

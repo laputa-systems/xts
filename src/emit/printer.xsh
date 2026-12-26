@@ -763,7 +763,7 @@ pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
     return Ok("{}") when parts.is_empty()
     return Ok("{ " + parts.join(", ") + (if trailing { "," } else { "" }) + " }")
   }
-  if let .ArrayPattern(elements, rest, trailing) = pattern {
+  if let .ArrayPattern(elements, rest, assigned, trailing) = pattern {
     let parts = collect {
       for element in elements {
         var text = ""
@@ -771,7 +771,11 @@ pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
         if let fallback = element.fallback { text += " = " + expression_code(fallback)? }
         yield text
       }
-      if let tail = rest { yield "..." + pattern_code(tail)? }
+      if let tail = rest {
+        var text = "..." + pattern_code(tail)?
+        if let fallback = assigned { text += " = " + expression_code(fallback)? }
+        yield text
+      }
     }
     return Ok("[" + parts.join(", ") + (if trailing { "," } else { "" }) + "]")
   }
@@ -853,15 +857,21 @@ pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
 }
 
 pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str, Failure] {
-  let decorated = decorator_code(declaration.decorators)?
-  let exported = if declaration.default_export { "export default " } else if declaration.exported { "export " } else { "" }
+  let leading = decorator_code(declaration.decorators)?
+  let posted = decorator_code(declaration.export_decorators)?
+  let head = if declaration.default_after_decorators {
+    leading + "export " + posted + "default "
+  } else if declaration.default_export {
+    leading + "export default " + posted
+  } else if declaration.exported {
+    leading + "export " + posted
+  } else {
+    leading
+  }
   let words = if declaration.modifiers.is_empty() { "" } else { declaration.modifiers.join(" ") + " " }
-  var code = (if declaration.exported_first { exported + decorated } else { decorated + exported }) + words + "class"
-  let members_decorated = ![element for element in declaration.elements if !element.decorators.is_empty()].is_empty()
+  var code = head + words + "class"
   if name != "" {
     code += " " + name
-  } else if declaration.default_export and declaration.decorators.is_empty() and members_decorated {
-    code += " default_1"
   }
   if let base = declaration.base { code += " extends " + expression_code(base)? }
   for part in declaration.heritage {

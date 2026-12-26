@@ -334,7 +334,7 @@ pure pattern(source: model.Pattern, scope: Scope) -> model.Pattern {
     }
     return .ObjectPattern(next, rest, trailing)
   }
-  if let .ArrayPattern(elements, rest, trailing) = source {
+  if let .ArrayPattern(elements, rest, assigned, trailing) = source {
     let next = collect {
       for element in elements {
         var changed = element
@@ -343,7 +343,7 @@ pure pattern(source: model.Pattern, scope: Scope) -> model.Pattern {
         yield changed
       }
     }
-    return .ArrayPattern(next, if let tail = rest { pattern(tail, scope) } else { null }, trailing)
+    return .ArrayPattern(next, if let tail = rest { pattern(tail, scope) } else { null }, optional_value(assigned, scope), trailing)
   }
   source
 }
@@ -715,7 +715,7 @@ pure flattened(flat: Flattened, target: model.Pattern, source: model.ValueExpres
       guard let inner = flattened(chosen.flat, property.target, chosen.value, space, text) else { return null }
       next = inner
     }
-  } else if let .ArrayPattern(elements, rest, _) = target {
+  } else if let .ArrayPattern(elements, rest, assigned, _) = target {
     let count = elements.len() + (if rest == null { 0 } else { 1 })
     if count != 1 or (rest == null and [element for element in elements if element.target != null].is_empty()) {
       let known = reused(next, from, text)
@@ -729,7 +729,13 @@ pure flattened(flat: Flattened, target: model.Pattern, source: model.ValueExpres
       next = inner
     }
     if let last = rest {
-      return flattened(next, last, .Apply(.PropertyAccess(from, "slice"), [.Scalar(.NumberLiteral(f"{elements.len()}"))]), space, text)
+      let sliced: model.ValueExpression = if elements.is_empty() {
+        .Apply(.PropertyAccess(from, "slice"), [])
+      } else {
+        .Apply(.PropertyAccess(from, "slice"), [.Scalar(.NumberLiteral(f"{elements.len()}"))])
+      }
+      let chosen = defaulted(next, sliced, assigned, !(last is .NamePattern(_)), text)
+      return flattened(chosen.flat, last, chosen.value, space, text)
     }
   }
   next
