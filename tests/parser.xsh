@@ -670,6 +670,13 @@ if let .TypeAlias(alias) = tuples.statements[2].kind {
 for malformed in ["[A,,B]", "[...x?: A]", "[. . .B]", "[A", "[foo:]", "[...A?]"] {
   assert reported(f"type X = {malformed}")
 }
+let tuple_markers = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "type Opt = [element: string?];\nexport {};\n"), checking: true)
+assert tuple_markers.diagnostics.is_empty() and tuple_markers.checks.len() == 1
+assert tuple_markers.checks[0].code == "TS5086" and tuple_markers.checks[0].span == model.Span(start: 21, end: 28)
+let tuple_rest_optional = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "type Rest = [...string?];\nexport {};\n"), checking: true)
+assert tuple_rest_optional.diagnostics.is_empty() and tuple_rest_optional.checks.len() == 1
+assert tuple_rest_optional.checks[0].code == "TS17019" and tuple_rest_optional.checks[0].span == model.Span(start: 16, end: 23)
+assert parse("type Named = [first: string, rest: ...string[]];\nexport {};\n").diagnostics.is_empty()
 let combination = declaration_file("type X = | A & B | K & keyof A; type Y = & B")
 assert combination.diagnostics.is_empty()
 if let .TypeAlias(alias) = combination.statements[0].kind {

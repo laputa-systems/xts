@@ -1064,11 +1064,24 @@ pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
           s = expect(s, ":")
         }
       }
+      if label != null and s.text == "." {
+        s = ellipsis(s)
+        marker = .RestElement
+      }
+      let part_start = s.start
       let part = signature_type(s, depth + 1)
       s = part.cursor
       if s.text == "?" and label == null and marker == .FixedElement {
         marker = .OptionalElement
         s = expect(s, "?")
+      } else if s.text == "?" and marker == .RestElement and label == null {
+        let mark = s
+        s = expect(s, "?")
+        s = postpone(s, part_start, mark.end, "TS17019", f"'?' at the end of a type is not valid TypeScript syntax. Did you mean to write 'any'?")
+      } else if s.text == "?" and label != null {
+        let mark = s
+        s = expect(s, "?")
+        s = if marker == .FixedElement { postpone(s, part_start, mark.end, "TS5086", "A labeled tuple element is declared as optional with a question mark after the name and before the colon, rather than after the type.") } else { s }
       }
       let listed = marker == .RestElement and part.target is .ArrayType(_)
       if marker == .FixedElement and optional_seen {
@@ -6236,6 +6249,10 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let abstract = abstract_class_follows(s)
     if abstract { s = scanner.scan(s) }
     if s.text != "class" {
+      if s.text == "import" and import_equals_ahead(s) {
+        let parsed = entity_import(s, exported, in_namespace: true)
+        return Block(postpone(parsed.cursor, state.start, state.start + 1, "TS1206", "Decorators are not valid here."), parsed.statements)
+      }
       let skipped = if s.start == s.previous_end { fail_token(s, "TS1146", "Declaration expected.") } else { reject(s, false) }
       return Block(skipped, []) unless s.text in ["function", "enum", "interface", "var", "let", "const", "type", "namespace", "module", "async"]
       return function_statement(postpone(s, state.start, state.start + 1, "TS1206", "Decorators are not valid here."), depth + 1, exported:)
@@ -6682,7 +6699,6 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
               if barred in seen { s = postpone(s, s.start, s.end, "TS1243", f"'{barred}' modifier cannot be used with 'abstract' modifier.") }
             }
           }
-          if "declare" in seen { s = reject(s, false) }
           abstract_at = model.Span(start: s.start, end: s.end)
           seen += [word]
           s = expect(s, word)

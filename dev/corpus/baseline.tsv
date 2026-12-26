@@ -9752,6 +9752,7 @@ pass	emit	conformance/classes/propertyMemberDeclarations/autoAccessorNoUseDefine
 pass	emit	conformance/classes/propertyMemberDeclarations/constructorParameterShadowsOuterScopes.ts#constructorParameterShadowsOuterScopes.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/constructorParameterShadowsOuterScopes2.ts#constructorParameterShadowsOuterScopes2.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/defineProperty.ts#defineProperty.ts
+pass	emit	conformance/classes/propertyMemberDeclarations/derivedUninitializedPropertyDeclaration.ts#derivedUninitializedPropertyDeclaration.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/initializationOrdering1.ts#initializationOrdering1.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/initializerReferencingConstructorLocals.ts#initializerReferencingConstructorLocals.ts
 pass	emit	conformance/classes/propertyMemberDeclarations/initializerReferencingConstructorParameters.ts#initializerReferencingConstructorParameters.ts
@@ -9974,6 +9975,7 @@ pass	emit	conformance/decorators/decoratorMetadataWithTypeOnlyImport2.ts#index.t
 pass	emit	conformance/decorators/decoratorMetadataWithTypeOnlyImport2.ts#services.ts
 pass	emit	conformance/decorators/invalid/decoratorOnEnum.ts#decoratorOnEnum.ts
 pass	emit	conformance/decorators/invalid/decoratorOnFunctionDeclaration.ts#decoratorOnFunctionDeclaration.ts
+pass	emit	conformance/decorators/invalid/decoratorOnImportEquals1.ts#decoratorOnImportEquals1.ts
 pass	emit	conformance/decorators/invalid/decoratorOnImportEquals2.ts#decoratorOnImportEquals2_0.ts
 pass	emit	conformance/decorators/invalid/decoratorOnImportEquals2.ts#decoratorOnImportEquals2_1.ts
 pass	emit	conformance/decorators/invalid/decoratorOnInterface.ts#decoratorOnInterface.ts
@@ -14319,12 +14321,14 @@ pass	emit	conformance/types/tuple/emptyTuples/emptyTuplesTypeAssertion01.ts#empt
 pass	emit	conformance/types/tuple/emptyTuples/emptyTuplesTypeAssertion02.ts#emptyTuplesTypeAssertion02.ts
 pass	emit	conformance/types/tuple/indexerWithTuple.ts#indexerWithTuple.ts
 pass	emit	conformance/types/tuple/named/namedTupleMembers.ts#namedTupleMembers.ts
+pass	emit	conformance/types/tuple/named/namedTupleMembersErrors.ts#namedTupleMembersErrors.ts
 pass	emit	conformance/types/tuple/named/partiallyNamedTuples.ts#partiallyNamedTuples.ts
 pass	emit	conformance/types/tuple/named/partiallyNamedTuples2.ts#partiallyNamedTuples2.ts
 pass	emit	conformance/types/tuple/named/partiallyNamedTuples3.ts#partiallyNamedTuples3.ts
 pass	emit	conformance/types/tuple/optionalTupleElements1.ts#optionalTupleElements1.ts
 pass	emit	conformance/types/tuple/readonlyArraysAndTuples.ts#readonlyArraysAndTuples.ts
 pass	emit	conformance/types/tuple/readonlyArraysAndTuples2.ts#readonlyArraysAndTuples2.ts
+pass	emit	conformance/types/tuple/restTupleElements1.ts#restTupleElements1.ts
 pass	emit	conformance/types/tuple/strictTupleLength.ts#strictTupleLength.ts
 pass	emit	conformance/types/tuple/tupleElementTypes1.ts#tupleElementTypes1.ts
 pass	emit	conformance/types/tuple/tupleElementTypes2.ts#tupleElementTypes2.ts
@@ -15512,6 +15516,7 @@ pass	grammar	conformance/classes/propertyMemberDeclarations/accessibilityModifie
 pass	grammar	conformance/classes/propertyMemberDeclarations/accessorsOverrideProperty7.ts#accessorsOverrideProperty7.ts
 pass	grammar	conformance/classes/propertyMemberDeclarations/autoAccessor5.ts#autoAccessor5.ts
 pass	grammar	conformance/classes/propertyMemberDeclarations/autoAccessorDisallowedModifiers.ts#autoAccessorDisallowedModifiers.ts
+pass	grammar	conformance/classes/propertyMemberDeclarations/derivedUninitializedPropertyDeclaration.ts#derivedUninitializedPropertyDeclaration.ts
 pass	grammar	conformance/classes/propertyMemberDeclarations/staticPropertyNameConflicts.ts#staticPropertyNameConflicts.ts
 pass	grammar	conformance/classes/propertyMemberDeclarations/twoAccessorsWithSameName.ts#twoAccessorsWithSameName.ts
 pass	grammar	conformance/classes/staticIndexSignature/staticIndexSignature4.ts#staticIndexSignature4.ts
@@ -15536,6 +15541,7 @@ pass	grammar	conformance/decorators/class/property/decoratorOnClassProperty11.ts
 pass	grammar	conformance/decorators/decoratorInAmbientContext.ts#decoratorInAmbientContext.ts
 pass	grammar	conformance/decorators/invalid/decoratorOnEnum.ts#decoratorOnEnum.ts
 pass	grammar	conformance/decorators/invalid/decoratorOnFunctionDeclaration.ts#decoratorOnFunctionDeclaration.ts
+pass	grammar	conformance/decorators/invalid/decoratorOnImportEquals1.ts#decoratorOnImportEquals1.ts
 pass	grammar	conformance/decorators/invalid/decoratorOnImportEquals2.ts#decoratorOnImportEquals2_1.ts
 pass	grammar	conformance/decorators/invalid/decoratorOnInterface.ts#decoratorOnInterface.ts
 pass	grammar	conformance/decorators/invalid/decoratorOnInternalModule.ts#decoratorOnInternalModule.ts
@@ -16196,6 +16202,7 @@ pass	grammar	conformance/types/spread/objectSpreadNegative.ts#objectSpreadNegati
 pass	grammar	conformance/types/stringLiteral/stringLiteralTypesInVariableDeclarations01.ts#stringLiteralTypesInVariableDeclarations01.ts
 pass	grammar	conformance/types/tuple/optionalTupleElements1.ts#optionalTupleElements1.ts
 pass	grammar	conformance/types/tuple/readonlyArraysAndTuples.ts#readonlyArraysAndTuples.ts
+pass	grammar	conformance/types/tuple/restTupleElements1.ts#restTupleElements1.ts
 pass	grammar	conformance/types/tuple/variadicTuples2.ts#variadicTuples2.ts
 pass	grammar	conformance/types/typeParameters/typeArgumentLists/instantiationExpressions.ts#instantiationExpressions.ts
 pass	grammar	conformance/types/typeParameters/typeParameterLists/typeParameterConstModifiers.ts#typeParameterConstModifiers.ts
@@ -17394,9 +17401,7 @@ unsupported	emit	conformance/classes/members/privateNames/privateNamesAndGeneric
 unsupported	emit	conformance/classes/members/privateNames/privateNamesInGenericClasses.ts#privateNamesInGenericClasses.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNamesInterfaceExtendingClass.ts#privateNamesInterfaceExtendingClass.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNamesNotAllowedAsDestructuringPatterns.ts#privateNamesNotAllowedAsDestructuringPatterns.ts
-unsupported	emit	conformance/classes/propertyMemberDeclarations/derivedUninitializedPropertyDeclaration.ts#derivedUninitializedPropertyDeclaration.ts
 unsupported	emit	conformance/decorators/decoratorMetadata-jsdoc.ts#decoratorMetadata-jsdoc.ts
-unsupported	emit	conformance/decorators/invalid/decoratorOnImportEquals1.ts#decoratorOnImportEquals1.ts
 unsupported	emit	conformance/es6/binaryAndOctalIntegerLiteral/binaryIntegerLiteral.ts#binaryIntegerLiteral.ts
 unsupported	emit	conformance/es6/binaryAndOctalIntegerLiteral/binaryIntegerLiteralES6.ts#binaryIntegerLiteralES6.ts
 unsupported	emit	conformance/es6/binaryAndOctalIntegerLiteral/octalIntegerLiteral.ts#octalIntegerLiteral.ts
@@ -17468,8 +17473,6 @@ unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.
 unsupported	emit	conformance/types/conditional/inferTypesWithExtends1.ts#inferTypesWithExtends1.ts
 unsupported	emit	conformance/types/mapped/mappedTypeProperties.ts#mappedTypeProperties.ts
 unsupported	emit	conformance/types/members/objectTypeWithStringNamedPropertyOfIllegalCharacters.ts#objectTypeWithStringNamedPropertyOfIllegalCharacters.ts
-unsupported	emit	conformance/types/tuple/named/namedTupleMembersErrors.ts#namedTupleMembersErrors.ts
-unsupported	emit	conformance/types/tuple/restTupleElements1.ts#restTupleElements1.ts
 unsupported	emit	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	grammar	compiler/erasableSyntaxOnly.ts#commonjs.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit1.ts#i.cts
@@ -17478,9 +17481,7 @@ unsupported	grammar	compiler/impliedNodeFormatEmit3.ts#i.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit4.ts#i.cts
 unsupported	grammar	compiler/privacyImportParseErrors.ts#privacyImportParseErrors.ts
 unsupported	grammar	conformance/classes/classStaticBlock/classStaticBlock22.ts#classStaticBlock22.ts
-unsupported	grammar	conformance/classes/propertyMemberDeclarations/derivedUninitializedPropertyDeclaration.ts#derivedUninitializedPropertyDeclaration.ts
 unsupported	grammar	conformance/decorators/class/method/decoratorOnClassMethodOverload2.ts#decoratorOnClassMethodOverload2.ts
-unsupported	grammar	conformance/decorators/invalid/decoratorOnImportEquals1.ts#decoratorOnImportEquals1.ts
 unsupported	grammar	conformance/decorators/missingDecoratorType.ts#b.ts
 unsupported	grammar	conformance/esDecorators/classDeclaration/accessors/esDecorators-classDeclaration-accessors-nonStaticAbstract.ts#esDecorators-classDeclaration-accessors-nonStaticAbstract.ts
 unsupported	grammar	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
@@ -17500,7 +17501,6 @@ unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmitErrors1
 unsupported	grammar	conformance/parser/ecmascript5/ErrorRecovery/VariableLists/parserErrorRecovery_VariableList1.ts#parserErrorRecovery_VariableList1.ts
 unsupported	grammar	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
 unsupported	grammar	conformance/types/mapped/mappedTypeProperties.ts#mappedTypeProperties.ts
-unsupported	grammar	conformance/types/tuple/restTupleElements1.ts#restTupleElements1.ts
 unsupported	grammar	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	jsx	compiler/conflictMarkerTrivia3.tsx#conflictMarkerTrivia3.tsx
 unsupported	jsx	compiler/jsxIntrinsicElementsTypeArgumentErrors.tsx#jsxIntrinsicElementsTypeArgumentErrors.tsx
