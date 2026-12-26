@@ -1303,6 +1303,8 @@ for row in [
   Refusal(source: "foo { }\n", code: "TS1434", start: 0),
   Refusal(source: "class C {\n    m(): any.#a { return \"\"; }\n}\n", code: "TS1003", start: 25),
   Refusal(source: "type T = A.#b;\n", code: "TS1003", start: 13),
+  Refusal(source: "type F1 = {\n    (n: number) => string;\n}\n", code: "TS1005", start: 28),
+  Refusal(source: "type F = { (): void => number };\n", code: "TS1005", start: 20),
   Refusal(source: "class C { static static p: string; }\n", code: "TS1434", start: 17),
   Refusal(source: "class C { static static [x: string]: string; }\n", code: "TS1434", start: 17),
   Refusal(source: "class C { x [y: string]: string; }\n", code: "TS1434", start: 10),

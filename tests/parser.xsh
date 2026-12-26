@@ -1672,6 +1672,24 @@ let bare_hashed_type = parse("class C {\n    m(): any.# { return \"\"; }\n}\n")
 assert bare_hashed_type.diagnostics[0].code == "TS1127"
 let dotted_type_reference = parse("class C {\n    m(): A.B { return 1; }\n}\n")
 assert dotted_type_reference.diagnostics.is_empty()
+let arrow_in_call_signature = parse("type F1 = {\n    (n: number) => string;\n}\n")
+assert arrow_in_call_signature.statements.is_empty() and arrow_in_call_signature.diagnostics.len() == 1
+assert arrow_in_call_signature.diagnostics[0].code == "TS1005" and arrow_in_call_signature.diagnostics[0].message == "':' expected."
+assert arrow_in_call_signature.diagnostics[0].span == model.Span(start: 28, end: 29)
+let arrow_in_method_signature = parse("interface A { m(n: number) => string }\n")
+assert arrow_in_method_signature.diagnostics[0].code == "TS1005" and arrow_in_method_signature.diagnostics[0].message == "':' expected."
+assert arrow_in_method_signature.diagnostics[0].span == model.Span(start: 27, end: 28)
+let arrow_in_construct_signature = parse("type H = { new (n: number) => string };\n")
+assert arrow_in_construct_signature.diagnostics[0].code == "TS1005" and arrow_in_construct_signature.diagnostics[0].span == model.Span(start: 27, end: 28)
+let arrow_after_call_signature = parse("type F = { (): void => number };\n")
+assert arrow_after_call_signature.diagnostics[0].code == "TS1005" and arrow_after_call_signature.diagnostics[0].message == "';' expected."
+assert arrow_after_call_signature.diagnostics[0].span == model.Span(start: 20, end: 21)
+let signature_initializer_guard = parse("type J = { (n: number) = string };\n")
+assert signature_initializer_guard.diagnostics[0].code == "TS7020"
+let closed_member_signatures = parse("type OK = { (n: number): string; m(): void; new (): X };\n")
+assert closed_member_signatures.diagnostics.is_empty()
+let ambient_arrow_signature = parse("declare function f(n: number) => string;\n")
+assert ambient_arrow_signature.diagnostics[0].code == "TS1005" and ambient_arrow_signature.diagnostics[0].span == model.Span(start: 30, end: 31)
 let negative_octal = parse("x = -01;\n")
 assert negative_octal.statements.is_empty() and negative_octal.diagnostics.len() == 1
 assert negative_octal.diagnostics[0].code == "TS1121" and negative_octal.diagnostics[0].message == "Octal literals are not allowed. Use the syntax '-0o1'."

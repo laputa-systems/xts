@@ -685,7 +685,7 @@ pure member_key(state: scanner.Cursor, type_literal = false, depth = 0) -> Membe
   MemberName(postpone(ending, opening.start, opening.end, code, message), "", [])
 }
 
-pure loose_signature(state: scanner.Cursor, depth: Int) -> LooseSignature {
+pure loose_signature(state: scanner.Cursor, depth: Int, colon_on_arrow = false) -> LooseSignature {
   let generic = parse_type_parameters(state, depth:)
   let inputs = parameter_list(generic.cursor, depth, loose: true)
   var s = inputs.cursor
@@ -697,6 +697,8 @@ pure loose_signature(state: scanner.Cursor, depth: Int) -> LooseSignature {
     result = output.target
     s = check_predicate(output.cursor, result, [parameter.name for parameter in inputs.parameters], at)
     implicit = false
+  } else if colon_on_arrow and s.diagnostics.is_empty() and s.text == "=" and spelled(s, "=>") {
+    s = fail_token(s, "TS1005", "':' expected.")
   }
   LooseSignature(cursor: s, signature: model.Signature(exported: false, type_parameters: generic.parameters, parameters: inputs.parameters, result:), implicit:)
 }
@@ -803,12 +805,12 @@ pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> Par
   if s.text == "#" { s = scanner.scan(postpone(s, s.start, s.end, "TS18016", "Private identifiers are not allowed outside class bodies.")) }
   if ! type_member_start(s) { return ParsedMembers(fail_token(s, "TS1131", "Property or signature expected."), []) }
   if s.text in ["(", "<"] {
-    let call = loose_signature(s, depth + 1)
+    let call = loose_signature(s, depth + 1, colon_on_arrow: true)
     let ended = if call.implicit { postpone(call.cursor, s.start, call.cursor.previous_end, "TS7020", "Call signature, which lacks return-type annotation, implicitly has an 'any' return type.") } else { call.cursor }
     return ParsedMembers(ended, [.CallSignature(call.signature)])
   }
   if s.text == "new" and scanner.scan(s).text in ["(", "<"] {
-    let construct = loose_signature(expect(s, "new"), depth + 1)
+    let construct = loose_signature(expect(s, "new"), depth + 1, colon_on_arrow: true)
     let ended = if construct.implicit { postpone(construct.cursor, s.start, construct.cursor.previous_end, "TS7013", "Construct signature, which lacks return-type annotation, implicitly has an 'any' return type.") } else { construct.cursor }
     return ParsedMembers(ended, [.ConstructSignature(construct.signature)])
   }
@@ -867,7 +869,7 @@ pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> Par
   }
   var member: model.InterfaceMember = .CallSignature(model.Signature(exported: false, type_parameters: [], parameters: [], result: .NamedType(["any"], [])))
   if s.text in ["(", "<"] {
-    let method = loose_signature(s, depth + 1)
+    let method = loose_signature(s, depth + 1, colon_on_arrow: true)
     s = method.cursor
     if method.implicit { s = postpone(s, name_start, name_end, "TS7010", f"'{spelling}', which lacks return-type annotation, implicitly has an 'any' return type.") }
     if ! path.is_empty() {
@@ -997,7 +999,7 @@ pure object_members(state: scanner.Cursor, depth: Int, literal = true) -> Object
         spans += [parsed.named ?? model.Span(start:, end: s.previous_end)]
         yield member
       }
-      if s.text == "=" and s.diagnostics.is_empty() {
+      if s.text == "=" and !spelled(s, "=>") and s.diagnostics.is_empty() {
         let initial = scanner.scan(s)
         let value = expression(initial, depth: depth + 1).cursor
         s = if literal { postpone(value, initial.start, value.previous_end, "TS1247", "A type literal property cannot have an initializer.") } else { postpone(value, initial.start, value.previous_end, "TS1246", "An interface property cannot have an initializer.") }
