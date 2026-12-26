@@ -1378,6 +1378,14 @@ for row in [
   Refusal(source: "import 1 from \"x\";\n", code: "TS1128", start: 0),
   Refusal(source: "import 0x10;\n", code: "TS1128", start: 0),
   Refusal(source: "import 1.5;\n", code: "TS1128", start: 0),
+  Refusal(source: "/// <reference path=\"missingquote.ts />\nclass C {\n}\n", code: "TS1084", start: 0),
+  Refusal(source: "/// <reference foo=\"bar\" />\nclass C {}\n", code: "TS1084", start: 0),
+  Refusal(source: "/// <reference path=a />\nclass C {}\n", code: "TS1084", start: 0),
+  Refusal(source: "/// <reference />\nclass C {}\n", code: "TS1084", start: 0),
+  Refusal(source: "/// <reference no-default-lib=\"false\"/>\nclass C {}\n", code: "TS1084", start: 0),
+  Refusal(source: "/// <reference resolution-mode=\"import\" />\nclass C {}\n", code: "TS1084", start: 0),
+  Refusal(source: "/// <reference preserve=\"true\"/>\nconst a = 1;\n", code: "TS1084", start: 0),
+  Refusal(source: "// plain comment\n/// <reference />\nconst a = 1;\n", code: "TS1084", start: 17),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

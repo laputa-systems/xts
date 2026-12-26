@@ -9580,7 +9580,7 @@ pure quoted_argument(text: Str, pos: Int) -> QuotedArgument? {
 
 type ReferenceMode = {value: Str, start: Int, end: Int}
 
-type ReferenceDirective = {path: ReferencePath?, mode: ReferenceMode?}
+type ReferenceDirective = {path: ReferencePath?, mode: ReferenceMode?, invalid: Bool = false}
 
 pure reference_directive(comment: Str) -> ReferenceDirective {
   let none = ReferenceDirective(path: null, mode: null)
@@ -9607,13 +9607,15 @@ pure reference_directive(comment: Str) -> ReferenceDirective {
     pos = argument.end
   }
   let no_default_lib = (values.get("no-default-lib") ?? "") == "true"
+  let typed = "types" in values
+  let libed = "lib" in values
   var chosen: ReferencePath? = null
-  if !no_default_lib and !("types" in values) and !("lib" in values) { chosen = path }
+  if !no_default_lib and !typed and !libed { chosen = path }
   var invalid: ReferenceMode? = null
   if let found = mode {
-    if !no_default_lib and "types" in values and found.value not in ["import", "require"] { invalid = found }
+    if !no_default_lib and typed and found.value not in ["import", "require"] { invalid = found }
   }
-  ReferenceDirective(path: chosen, mode: invalid)
+  ReferenceDirective(path: chosen, mode: invalid, invalid: !no_default_lib and !typed and !libed and !("path" in values))
 }
 
 pure resolved_reference(base: List[Str], path: Str) -> Str {
@@ -9666,6 +9668,10 @@ pure self_references(state: scanner.Cursor) -> scanner.Cursor {
       while pos < text.byte_len() and (text.byte_at(pos) ?? -1) not in [10, 13] { pos += 1 }
       let comment = text.byte_slice(start, pos - start)
       let directive = reference_directive(comment)
+      if directive.invalid {
+        s = fail_span(s, start, start + comment.byte_len(), "TS1084", "Invalid 'reference' directive syntax.")
+        break
+      }
       if let found = directive.path {
         if !model.declaration_file(source.name) and self_reference(found, base, source.name) {
           s = postpone(s, start + found.start, start + found.end, "TS1006", "A file cannot have a reference to itself.")

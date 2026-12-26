@@ -2160,6 +2160,42 @@ for text in [
   assert quiet.diagnostics.is_empty(), text
 }
 
+## An invalid reference directive reports at its comment.
+let invalid_reference = parse("/// <reference path=\"missingquote.ts />\nclass C {\n}\n")
+assert invalid_reference.statements.is_empty() and invalid_reference.diagnostics.len() == 1
+assert invalid_reference.diagnostics[0].code == "TS1084" and invalid_reference.diagnostics[0].message == "Invalid 'reference' directive syntax."
+assert invalid_reference.diagnostics[0].span == model.Span(start: 0, end: 39)
+let invalid_reference_key = parse("/// <reference foo=\"bar\" />\nclass C {}\n")
+assert invalid_reference_key.diagnostics[0].code == "TS1084" and invalid_reference_key.diagnostics[0].span == model.Span(start: 0, end: 27)
+let invalid_reference_unquoted = parse("/// <reference path=a />\nclass C {}\n")
+assert invalid_reference_unquoted.diagnostics[0].code == "TS1084" and invalid_reference_unquoted.diagnostics[0].span == model.Span(start: 0, end: 24)
+let invalid_reference_empty = parse("/// <reference />\nclass C {}\n")
+assert invalid_reference_empty.diagnostics[0].code == "TS1084" and invalid_reference_empty.diagnostics[0].span == model.Span(start: 0, end: 17)
+let invalid_reference_false = parse("/// <reference no-default-lib=\"false\"/>\nclass C {}\n")
+assert invalid_reference_false.diagnostics[0].code == "TS1084" and invalid_reference_false.diagnostics[0].span == model.Span(start: 0, end: 39)
+let invalid_reference_mode = parse("/// <reference resolution-mode=\"import\" />\nclass C {}\n")
+assert invalid_reference_mode.diagnostics[0].code == "TS1084" and invalid_reference_mode.diagnostics[0].span == model.Span(start: 0, end: 42)
+let invalid_reference_after_comment = parse("// plain comment\n/// <reference />\nconst a = 1;\n")
+assert invalid_reference_after_comment.diagnostics[0].code == "TS1084" and invalid_reference_after_comment.diagnostics[0].span == model.Span(start: 17, end: 34)
+let invalid_reference_preserve = parse("/// <reference preserve=\"true\"/>\nconst a = 1;\n")
+assert invalid_reference_preserve.diagnostics[0].code == "TS1084" and invalid_reference_preserve.diagnostics[0].span == model.Span(start: 0, end: 32)
+let invalid_reference_declaration = declaration_file("/// <reference />\ndeclare const a: number;\n")
+assert invalid_reference_declaration.diagnostics[0].code == "TS1084" and invalid_reference_declaration.diagnostics[0].span == model.Span(start: 0, end: 17)
+for text in [
+  "/// <reference path=\"x\"\nconst a = 1;\n",
+  "/// <reference path=\"a.ts\" preserve=\"true\"/>\nconst a = 1;\n",
+  "/// <reference no-default-lib=\"true\"/>\nconst a = 1;\n",
+  "const a = 1;\n/// <reference />\n",
+  "//// <reference />\nconst a = 1;\n",
+  "/// <reference types=\"a\" types= />\nconst a = 1;\n",
+  "///<reference path=\"a.ts\" foo=bar />\nconst a = 1;\n",
+  "/* block */\n/// <reference path=\"x\"\nconst a = 1;\n",
+  "/// <reference PATH=\"a.ts\" />\nconst a = 1;\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
+
 ## Invalid namespace and module declaration names.
 let reserved_namespace = parse("declare namespace debugger {}\n")
 assert reserved_namespace.statements.is_empty() and reserved_namespace.diagnostics.len() == 1
