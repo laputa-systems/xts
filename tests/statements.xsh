@@ -511,4 +511,90 @@ for source in [
   assert entry_checks(source).is_empty(), source
 }
 
+## A comparison of two non-overlapping literal primitive values reports TS2367 at the left operand start.
+for row in [
+  ImmutableAssignment(source: "const x = 1; const y = 2;\nconst r = x === y;\n", code: "TS2367", start: 36),
+  ImmutableAssignment(source: "const x = 1; const y = 2;\nconst r = x == y;\n", code: "TS2367", start: 36),
+  ImmutableAssignment(source: "const x = 1; const y = 2;\nconst r = (x) === y;\n", code: "TS2367", start: 36),
+  ImmutableAssignment(source: "const x = 1; const y = 2;\nconst r = (x === y);\n", code: "TS2367", start: 37),
+  ImmutableAssignment(source: "const r = 1 === 2;\n", code: "TS2367", start: 10),
+  ImmutableAssignment(source: "const s = \"a\"; const t = \"b\";\nconst r = s === t;\n", code: "TS2367", start: 40),
+  ImmutableAssignment(source: "const x = 1; const s = \"a\";\nconst r = x === s;\n", code: "TS2367", start: 38),
+  ImmutableAssignment(source: "const a = true; const b = false;\nconst r = a === b;\n", code: "TS2367", start: 43),
+  ImmutableAssignment(source: "const x = 1;\nconst r = x === 3;\n", code: "TS2367", start: 23),
+  ImmutableAssignment(source: "const x: 1 = 1; const y: 2 = 2;\nconst r = x === y;\n", code: "TS2367", start: 42),
+  ImmutableAssignment(source: "const x = -1; const y = -2;\nconst r = x === y;\n", code: "TS2367", start: 38),
+  ImmutableAssignment(source: "const x = 1; const y = 2;\nif (x === y) {}\n", code: "TS2367", start: 30),
+  ImmutableAssignment(source: "const x = 1; const y = 2;\nfunction f() { return x === y; }\n", code: "TS2367", start: 48),
+  ImmutableAssignment(source: "const x = 1;\nconst r = x === \"a\" ? 1 : 2;\n", code: "TS2367", start: 23),
+  ImmutableAssignment(source: "const x = `a`; const y = `b`;\nconst r = x === y;\n", code: "TS2367", start: 40),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start, row.source
+}
+let double_compare = entry_checks("const a = 1; const b = 2; const c = 3;\nconst r = a === b || b === c;\n")
+assert double_compare.len() == 2 and double_compare[0].span.start == 49 and double_compare[1].span.start == 60
+for source in [
+  "const a = null; const b = undefined;\nconst r = a === b;\n",
+  "const x = 1;\nconst r = x === undefined;\n",
+  "const x = 1;\nconst r = x === null;\n",
+  "let x = 1; let y = 2;\nconst r = x === y;\n",
+  "const x = 1; let y = 2;\nconst r = x === y;\n",
+  "const x = 1;\nconst r = x === 1;\n",
+  "const x: number = 1; const y = 2;\nconst r = x === y;\n",
+  "const x = 1; const y = 2;\nconst r = x < y;\n",
+  "const x = 1; const y = 2;\nconst r = x + 1 === y;\n",
+  "const x = 1n; const y = 2n;\nconst r = x === y;\n",
+  "enum E { A, B }\nconst r = E.A === E.B;\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## An identifier used as a value or type name with no declaration or global reports TS2304 at its span.
+for row in [
+  ImmutableAssignment(source: "const x = 1;\nconst r = missing;\n", code: "TS2304", start: 23),
+  ImmutableAssignment(source: "const r = missing + 1;\n", code: "TS2304", start: 10),
+  ImmutableAssignment(source: "missing();\n", code: "TS2304", start: 0),
+  ImmutableAssignment(source: "missing.foo;\n", code: "TS2304", start: 0),
+  ImmutableAssignment(source: "const o = { a: missing };\n", code: "TS2304", start: 15),
+  ImmutableAssignment(source: "const r = typeof missing;\n", code: "TS2304", start: 17),
+  ImmutableAssignment(source: "const r = missing as number;\n", code: "TS2304", start: 10),
+  ImmutableAssignment(source: "const s = `\${missing}`;\n", code: "TS2304", start: 13),
+  ImmutableAssignment(source: "function f() { return missing; }\n", code: "TS2304", start: 22),
+  ImmutableAssignment(source: "{ const inner = 1; }\ninner;\n", code: "TS2304", start: 21),
+  ImmutableAssignment(source: "enum E { A = missing }\n", code: "TS2304", start: 13),
+  ImmutableAssignment(source: "type T = Missing;\n", code: "TS2304", start: 9),
+  ImmutableAssignment(source: "interface I { x: Missing }\n", code: "TS2304", start: 17),
+  ImmutableAssignment(source: "const v: Missing = 1;\n", code: "TS2304", start: 9),
+  ImmutableAssignment(source: "function f(x: Missing) {}\n", code: "TS2304", start: 14),
+  ImmutableAssignment(source: "const x = 1;\nfunction g(x: number) { return missing(1) + x; }\n", code: "TS2304", start: 44),
+  ImmutableAssignment(source: "export { local as alias };\n", code: "TS2304", start: 9),
+  ImmutableAssignment(source: "const y = 2;\nconst r = y % xrequire\nexport {};\n", code: "TS2304", start: 27),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start, row.source
+}
+assert entry_checks("const r = missing;\n")[0].message == "Cannot find name 'missing'."
+assert entry_checks("type T = Missing;\n")[0].message == "Cannot find name 'Missing'."
+for source in [
+  "const o = { missing };\n",
+  "const o = { missing: 1 };\n",
+  "function f() { const local = 1; return local; }\n",
+  "function f() { return later; }\nlet later = 1;\n",
+  "const x = 1;\n{ const x = 2; }\nx;\n",
+  "class A { m() { return this.x; } }\n",
+  "const x = Array;\n",
+  "const x = Object.keys({});\n",
+  "const x = JSON.stringify(1);\n",
+  "const x = Math.max(1, 2);\n",
+  "const x = console.log;\n",
+  "const x = window;\n",
+  "label: for (;;) { break label; }\n",
+  "const o = { a: 1 };\no.missing;\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
 print "expression statements pass"

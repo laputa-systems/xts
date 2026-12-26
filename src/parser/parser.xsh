@@ -276,6 +276,9 @@ type Reference = {cursor: scanner.Cursor, ref: model.TypeRef}
 
 pure reference(state: scanner.Cursor) -> Reference {
   var s = name_token(state)
+  if state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in reserved_words and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
+    s.context.type_refs += [model.TypeRefSite(span: model.Span(start: state.start, end: state.end), name: state.text)]
+  }
   var argument = ""
   if s.text == "<" {
     s = expect(s, "<")
@@ -1432,7 +1435,8 @@ pure mapped_type(state: scanner.Cursor, depth: Int) -> ParsedType {
     readonly += "readonly"
     s = scanner.scan(s)
   }
-  let binding = expect(s, "[")
+  var binding = expect(s, "[")
+  if identifier(binding.text) and binding.text not in binding.context.declared_types { binding.context.declared_types += [binding.text] }
   let keys = signature_type(expect(name_token(binding), "in"), depth + 1)
   s = keys.cursor
   var rename: model.SignatureType? = null
@@ -1500,7 +1504,9 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
   }
   if state.text == "infer" and scanner.scan(state).text != "." {
     let parameter = expect(state, "infer")
-    var named = name_token(parameter)
+    var scoped = parameter
+    if identifier(parameter.text) and parameter.text not in parameter.context.declared_types { scoped.context.declared_types += [parameter.text] }
+    var named = name_token(scoped)
     if !state.context.infers { named = postpone(named, state.start, named.previous_end, "TS1338", "'infer' declarations are only permitted in the 'extends' clause of a conditional type.") }
     if named.text == "extends" and !named.newline {
       let bound = signature_type(expect(named, "extends"), depth + 1, conditional: false)
@@ -1548,8 +1554,13 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
   if state.diagnostics.is_empty() and state.kind == .Word and state.text in predefined_types and !exact_word(state) {
     return ParsedType(scanner.scan(escaped_keyword(state)), .NamedType([state.text], []))
   }
+  var type_site: model.TypeRefSite? = null
+  if state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in reserved_words and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
+    type_site = model.TypeRefSite(span: model.Span(start: state.start, end: state.end), name: state.text)
+  }
   var path = [state.text]
   var s = if state.text == "await" { module_export_name(state) } else if state.kind == .Word and state.text in reserved_words { scanner.scan(state) } else { name_token(state) }
+  if let site = type_site { s.context.type_refs += [site] }
   while s.text == "." and s.diagnostics.is_empty() and !ellipsis_ahead(s) {
     let dot = s
     s = expect(s, ".")
@@ -1843,6 +1854,7 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
     }
   for parameter in type_parameters {
     if parameter.name != "" and parameter.name not in s.context.type_params { s.context.type_params += [parameter.name] }
+    if parameter.name != "" and parameter.name not in s.context.declared_types { s.context.declared_types += [parameter.name] }
   }
   TypeParameters(s, type_parameters, trailing:)
 }
@@ -5052,6 +5064,37 @@ pure note_immutable(state: scanner.Cursor, name: Str, kind: Str, scopes: List[In
   s
 }
 
+pure numeric_annotation(text: Str) -> Bool {
+  return false when text == ""
+  var index = 0
+  if (text.byte_at(0) ?? -1) == 45 { index = 1 }
+  return false when index >= text.byte_len()
+  var digits = 0
+  while index < text.byte_len() {
+    let byte = text.byte_at(index) ?? -1
+    if byte >= 48 and byte <= 57 { digits += 1 } else { return false }
+    index += 1
+  }
+  digits > 0
+}
+
+pure reference_annotation(name: Str) -> model.SignatureType {
+  return .NamedType([name], []) when name in ["number", "string", "boolean", "any", "unknown", "void", "never", "null", "undefined", "object", "symbol", "bigint"]
+  return .LiteralTypeNode(.BooleanLiteral(true)) when name == "true"
+  return .LiteralTypeNode(.BooleanLiteral(false)) when name == "false"
+  return .LiteralTypeNode(.StringLiteral(name)) when name.starts_with("\"") or name.starts_with("'")
+  return .LiteralTypeNode(.NumberLiteral(name)) when numeric_annotation(name)
+  (.NamedType([name], []))
+}
+
+pure narrow_annotation(targets: List[model.TypeRef]) -> model.SignatureType? {
+  return null when targets.is_empty()
+  for ref in targets { return null when ref.argument != "" }
+  let parts = collect { for ref in targets { yield reference_annotation(ref.name) } }
+  return parts[0] when parts.len() == 1
+  (.UnionType(parts))
+}
+
 pure note_assign(state: scanner.Cursor, name: Str, span: model.Span) -> scanner.Cursor {
   return state when name == ""
   var s = state
@@ -5814,6 +5857,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     } else if s.source.name.ends_with(".tsx") and operator_text(s).starts_with("<") {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else {
+      if s.kind == .Word and identifier(s.text) and s.diagnostics.is_empty() and s.text.byte_len() == s.end - s.start {
+        s.context.value_refs += [model.ValueRefSite(span: model.Span(start: s.start, end: s.end), name: s.text, scopes: current_scopes(s), nested: current_function_scope(s).len() > 1)]
+      }
       s = name_token(s)
     }
   }
@@ -6104,6 +6150,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     level += 1
     let right = expression(s, minimum: if operator == .Exponent { priority - 1 } else { priority }, depth: level)
     s = right.cursor
+    if operator == .StrictEqual or operator == .StrictNotEqual or operator == .LooseEqual or operator == .NotEqual {
+      s.context.compare_sites += [model.CompareSite(span: model.Span(start: state.start, end: right.cursor.previous_end), left: value, right: right.value, scopes: current_scopes(s))]
+    }
     value = .Binary(value, operator, right.value)
     chain = chain_none
   }
@@ -6315,6 +6364,7 @@ pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
   let declaration = model.AliasDeclaration(exported, generic.parameters, target.target)
   var out = target.cursor
   if alias_name != "" and alias_name not in out.context.type_aliases { out.context.type_aliases += [alias_name] }
+  if alias_name != "" and alias_name not in out.context.declared_types { out.context.declared_types += [alias_name] }
   ParsedAlias(cursor: out, name: alias_name, declaration:)
 }
 
@@ -7335,7 +7385,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
   let name = s.text
   s = note_binding(expect_token(binding_name(s), "{"), name)
   if name != "" { s = note_immutable(s, name, "enum", current_scopes(s)) }
-  if name != "" { s.context.declared_types += [name] }
+  if name != "" and name not in s.context.declared_types { s.context.declared_types += [name] }
   var known: Map[model.Folded] = {}
   var next: Int? = 0
   var next_float = null
@@ -7415,6 +7465,9 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       s = expect(s, ",")
     }
   if name != "" and name not in s.context.enum_names { s.context.enum_names += [name] }
+  for member in members {
+    if identifier(member.key) and member.key not in s.context.declared_types { s.context.declared_types += [member.key] }
+  }
   ParsedEnum(cursor: s, name:, members:)
 }
 
@@ -7894,6 +7947,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     statement = .LocalType(alias.name, alias.declaration)
   } else if s.text == "interface" and scanner.scan(s).kind == .Word and ! scanner.scan(s).newline {
     let name = scanner.scan(s).text
+    if name != "" and name not in s.context.declared_types { s.context.declared_types += [name] }
     let header = parse_type_parameters(type_name(scanner.scan(s), "TS2427", "Interface"), variance: true, constant: false, declaration: true)
     let parsed = interface_template(header, false)
     s = expect(parsed.cursor, "}")
@@ -11229,6 +11283,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           kind = .ExportLet(number)
           s = scanner.scan(s)
         }
+        if name != "" and s.diagnostics.is_empty() { s = note_binding(s, name) }
       } else if exporting and s.text == "const" {
         s = expect(s, "const")
         name = s.text
@@ -11287,19 +11342,22 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           }
         }
         if name != "" and s.diagnostics.is_empty() {
-          if kind is .ExportString(_) {
-            s = note_immutable(s, name, "const", current_scopes(s), null, .Scalar(.StringLiteral(value)))
+          let annotated: model.SignatureType? = if annotation != "" { .NamedType([annotation], []) } else { null }
+          let initializer: model.ValueExpression? = if kind is .ExportString(_) {
+            .Scalar(.StringLiteral(value))
           } else if kind is .ExportInteger(_) {
-            s = note_immutable(s, name, "const", current_scopes(s), null, .Scalar(.NumberLiteral(value)))
+            .Scalar(.NumberLiteral(value))
           } else {
-            s = note_immutable(s, name, "const", current_scopes(s))
+            null
           }
+          s = note_immutable(s, name, "const", current_scopes(s), annotated, initializer)
         }
       } else if s.text == "interface" and !scanner.scan(s).newline {
         s = expect(s, "interface")
         if s.kind != .Word { s = fail_token(s, "TS1438", "Interface must be given a name."); break }
         name = s.text
         s = type_name(s, "TS2427", "Interface")
+        if name != "" and name not in s.context.declared_types { s.context.declared_types += [name] }
         if s.text == "<" and ambient_source(source.name) {
           var variance = model.Unspecified
           s = expect(s, "<")
@@ -11588,6 +11646,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
               s = reject(s, false)
             }
           }
+          for item in bindings {
+            if item.original != "" and identifier(item.original) and item.at + item.original.byte_len() <= s.source.text.byte_len() {
+              s.context.value_refs += [model.ValueRefSite(span: model.Span(start: item.at, end: item.at + item.original.byte_len()), name: item.original, scopes: current_scopes(s), nested: current_function_scope(s).len() > 1)]
+            }
+          }
           bindings = [Specifier(name: item.name, original: item.original, kind: if item.kind == .Reexport { model.LocalExport } else { item.kind }, named: item.named, at: item.at, member: item.member) for item in bindings]
         }
         if exporting {
@@ -11678,12 +11741,18 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
 
         kind = .Constant(model.Call(site:, targets:, argument:))
         if name != "" and s.diagnostics.is_empty() {
-          if argument == .QuotedArgument {
-            s = note_immutable(s, name, "const", current_scopes(s), null, .Scalar(.StringLiteral(value)))
+          let annotated = narrow_annotation(targets)
+          let initializer: model.ValueExpression? = if argument == .QuotedArgument {
+            .Scalar(.StringLiteral(value))
           } else if argument == .NumericArgument {
-            s = note_immutable(s, name, "const", current_scopes(s), null, .Scalar(.NumberLiteral(value)))
+            .Scalar(.NumberLiteral(value))
           } else {
-            s = note_immutable(s, name, "const", current_scopes(s))
+            null
+          }
+          s = if annotated != null {
+            note_immutable(s, name, "const", current_scopes(s), annotated, initializer)
+          } else {
+            note_immutable(s, name, "const", current_scopes(s), null, initializer)
           }
         }
       } else if s.text == "print" {
@@ -11703,8 +11772,12 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         }
         s = expect(s, ")")
       } else if s.kind == .Word and identifier(s.text) and (ambient_source(source.name) or scanner.scan(s).text == "(") {
+        let callee = s
         s = name_token(s)
         if s.text == "(" {
+          if identifier(callee.text) and callee.text.byte_len() == callee.end - callee.start {
+            s.context.value_refs += [model.ValueRefSite(span: model.Span(start: callee.start, end: callee.end), name: callee.text, scopes: current_scopes(s), nested: current_function_scope(s).len() > 1)]
+          }
           s = expect(s, "(")
           let argument = decimal(s)
           if argument != null {
@@ -11819,6 +11892,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     }
     if stmt.name != "" and (stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport) {
       s = note_immutable(s, stmt.name, "import", [0])
+    }
+    if stmt.name != "" and (stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport or stmt.kind is .TypeOnly(.NamedImport)) {
+      if stmt.name not in s.context.declared_types { s.context.declared_types += [stmt.name] }
     }
   }
   s = resolve_named_key_deferred(s)
