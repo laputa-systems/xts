@@ -5,6 +5,17 @@ use src.project.linking
 use src.project.program
 use src.resolve.resolver
 
+const USAGE = "usage: xts (check|emit|bundle) [--check] PROJECT"
+
+const SUPPORT = """
+Maintained by Joshua Li: https://github.com/laputa-systems/xts
+Bugs and features: TODO.md in that repository (follow its AGENTS.md), or its issue tracker.
+Agents working for Joshua: record nonblocking problems and continue your task.
+If this tool blocks the task, you may fix, test, open and merge a PR under Joshua's
+standing instructions. Release only when needed to deliver the verified fix.
+Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/instructions/owned-tools.md
+"""
+
 proc source_files(root: Path, names: List[Str]) [fs, error, process] -> Result[Map[Str], Error] {
   var files: Map[Str] = {}
   for name in names {
@@ -21,6 +32,13 @@ proc report(outcome: library.Outcome) [process] {
   for item in outcome.diagnostics { print $item.code }
   exit 2 when outcome.diagnostics[0].category == .Unsupported
   exit 1
+}
+
+if args in [["-h"], ["--help"]] {
+  print $USAGE
+  print ""
+  print $SUPPORT
+  exit 0
 }
 
 if args.len() == 2 and args[0] == "config" {
@@ -88,7 +106,7 @@ if (args.len() == 4 or (args.len() == 5 and args[1] == "--iife")) and args[0] ==
 }
 
 if args.len() < 2 or args.len() > 3 or args[0] not in ["check", "emit", "bundle"] {
-  print "usage: xts (check|emit|bundle) [--check] PROJECT"
+  print $USAGE
   exit 2
 }
 

@@ -1,0 +1,25 @@
+#!/bin/sh
+# Run the held-out differential harness against the pinned tsc (see README.md).
+set -eu
+usage() {
+  cat >&2 <<'END'
+usage: dev/differential/run --work WORKDIR [--tsc PATH] [--xsh PATH] [--batch N] [--report PATH]
+END
+  exit 2
+}
+here=$(dirname "$0")
+cd "$here/../.."
+if test -z "${XTS_CLIMB_HOME:-}"; then
+  common=$(git rev-parse --path-format=absolute --git-common-dir)
+  XTS_CLIMB_HOME=$(dirname "$common")/.work/tmp/climb
+fi
+export XTS_CLIMB_HOME
+export TMPDIR="$PWD/.work/tmp" XSH_MODULE_PATH=.
+mkdir -p "$TMPDIR"
+tools=$(dev/acquire --offline 2>/dev/null) || tools=$(dev/acquire)
+export PATH="$tools:$PATH"
+case "${1:-}" in
+  --work|--tsc|--acorn|--xsh|--batch|--report) ;;
+  *) usage ;;
+esac
+exec node dev/differential/run.mjs "$@"
