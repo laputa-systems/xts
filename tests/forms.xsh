@@ -1936,4 +1936,14 @@ for row in [
   assert parsed.checks[0].span == model.Span(start: 4, end: 13), row.source
 }
 
+## A quoted module name outside an ambient context reports TS1035 at the quoted name and erases the block.
+for row in [
+  Form(source: "module 'M' {}\n", code: "TS1035"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.code, row.source
+  assert parsed.checks[0].span == model.Span(start: 7, end: 10), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == "\"use strict\";", row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

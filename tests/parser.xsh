@@ -1289,6 +1289,15 @@ assert numeric_module_name.diagnostics[0].span == model.Span(start: 7, end: 8)
 let numeric_namespace_name = parse("namespace 100 {}\nexport {};\n")
 assert numeric_namespace_name.statements.is_empty() and numeric_namespace_name.diagnostics.len() == 1
 assert numeric_namespace_name.diagnostics[0].code == "TS2819" and numeric_namespace_name.diagnostics[0].span == model.Span(start: 10, end: 13)
+let quoted_module = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "module 'M' {}\n"), checking: true)
+assert quoted_module.diagnostics.is_empty() and quoted_module.statements.len() == 1
+assert quoted_module.checks.len() == 1 and quoted_module.checks[0].code == "TS1035" and quoted_module.checks[0].span == model.Span(start: 7, end: 10)
+if let Ok(output) = printer.emit(quoted_module, false) { assert output.code == "\"use strict\";" } else { assert false }
+let ambient_quoted_module = declaration_file("module \"Foo\" {}\n")
+assert ambient_quoted_module.diagnostics.is_empty() and ambient_quoted_module.withheld.is_empty()
+let module_expression = parse("let module = 10;\nmodule in {};\n")
+assert module_expression.diagnostics.is_empty() and module_expression.statements.len() == 2
+if let Ok(output) = printer.emit(module_expression, false) { assert output.code == "\"use strict\";\nlet module = 10;\nmodule in {};" } else { assert false }
 let stray_brace = parse("}\n")
 assert stray_brace.statements.is_empty() and stray_brace.diagnostics.len() == 1
 assert stray_brace.diagnostics[0].code == "TS1128" and stray_brace.diagnostics[0].message == "Declaration or statement expected."

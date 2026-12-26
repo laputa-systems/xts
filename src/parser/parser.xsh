@@ -7097,7 +7097,8 @@ pure import_equals_ahead(state: scanner.Cursor) -> Bool {
 pure namespace_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text in ["namespace", "module"]
   let name = scanner.scan(state)
-  (name.kind == .Word and !name.newline) or (name.text == "{" and !name.newline) or (name.kind in [scanner.Integer, scanner.Numeric] and !name.newline)
+  let named = (name.kind == .Word and !name.newline and (identifier(name.text) or !exact_word(name))) or (name.kind == .Quoted and !name.newline)
+  named or (name.text == "{" and !name.newline) or (name.kind in [scanner.Integer, scanner.Numeric] and !name.newline)
 }
 
 pure entity_import(state: scanner.Cursor, exported: Bool, in_namespace = false) -> Block {
@@ -7132,6 +7133,7 @@ pure space_name(state: scanner.Cursor) -> scanner.Cursor {
   let keyword = if exact_word(state) { state } else { escaped_keyword(state) }
   let next = scanner.scan(keyword)
   return next unless state.text == "module"
+  return next when next.kind == .Quoted
   postpone(next, next.start, next.end, "TS1540", "A 'namespace' declaration should not be declared using the 'module' keyword. Please use the 'namespace' keyword instead.")
 }
 
@@ -7521,6 +7523,14 @@ pure namespace_export_tail(state: scanner.Cursor) -> NamespaceExportTail {
 
 pure namespace_declaration(state: scanner.Cursor, depth: Int) -> Block {
   return Block(reject(state, false), []) when depth >= 48
+  if state.kind == .Quoted {
+    let quoted = state
+    var s = scanner.scan(quoted)
+    if state.ambient_depth == 0 { s = postpone(s, quoted.start, quoted.end, "TS1035", "Only ambient modules can use quoted names.") }
+    return Block(declaration_end(s), [.Erased([], .Named)]) when s.text != "{"
+    let body = ambient_members(s, depth, .Quoted)
+    return Block(body.cursor, [.Erased([], .Named)])
+  }
   return Block(fail_token(state, "TS1437", "Namespace must be given a name."), []) when state.kind != .Word and state.text == "{"
   if state.kind in [scanner.Integer, scanner.Numeric] { return Block(fail_token(state, "TS2819", f"Namespace name cannot be '{state.text}'."), []) }
   let name = state.text
@@ -7694,7 +7704,6 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   return after.text in ["(", "."] or import_equals_ahead(s) when s.text == "import"
   return false when s.text in ["class", "abstract"]
   return false when s.text == "interface" and !after.newline
-  return false when s.text in ["namespace", "module"] and after.kind == .Quoted and !after.newline
   return false when s.text == "type" and after.kind == .Word and !after.newline
   s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--", "/", ";", "<", "#"]
 }
