@@ -2028,6 +2028,26 @@ let valid_for_loop = parse("for (let i = 0; i < 2; i++) {}\n")
 assert valid_for_loop.diagnostics.is_empty() and valid_for_loop.statements.len() == 1
 let for_of_empty = parse("for (let of) {}\n")
 assert for_of_empty.diagnostics[0].code == "TS1005" and for_of_empty.diagnostics[0].message == "';' expected."
+let import_number = parse("import 10;\n")
+assert import_number.statements.is_empty() and import_number.diagnostics.len() == 1
+assert import_number.diagnostics[0].code == "TS1128" and import_number.diagnostics[0].message == "Declaration or statement expected."
+assert import_number.diagnostics[0].span == model.Span(start: 0, end: 6)
+let import_number_default = parse("import 1 from \"x\";\n")
+assert import_number_default.diagnostics[0].code == "TS1128" and import_number_default.diagnostics[0].span == model.Span(start: 0, end: 6)
+let import_hex = parse("import 0x10;\n")
+assert import_hex.diagnostics[0].code == "TS1128" and import_hex.diagnostics[0].span == model.Span(start: 0, end: 6)
+let import_float = parse("import 1.5;\n")
+assert import_float.diagnostics[0].code == "TS1128" and import_float.diagnostics[0].span == model.Span(start: 0, end: 6)
+let import_named_from = parse("import { a } from \"x\";\n")
+assert import_named_from.diagnostics.is_empty() and import_named_from.statements.len() == 1
+let import_star_from = parse("import * as a from \"x\";\n")
+assert import_star_from.diagnostics.is_empty() and import_star_from.statements.len() == 1
+let import_type_only = parse("import type { A } from \"x\";\n")
+assert import_type_only.diagnostics.is_empty() and import_type_only.statements.len() == 1
+let import_require_name = parse("import require from \"x\";\n")
+assert import_require_name.diagnostics.is_empty() and import_require_name.statements.len() == 1
+let import_after_default_number = parse("import a, 10;\n")
+assert import_after_default_number.diagnostics[0].code == "TS1005" and import_after_default_number.diagnostics[0].message == "'{' expected."
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

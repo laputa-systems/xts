@@ -10668,7 +10668,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       } else if exporting or s.text == "import" {
         kind = .Reexport
         if ! exporting {
+          let keyword = s
           s = expect(s, "import")
+          if s.kind in [scanner.Integer, scanner.Numeric] { s = fail_span(s, keyword.start, keyword.end, "TS1128", "Declaration or statement expected.") }
         }
 
         if !exporting and import_phase(s) {

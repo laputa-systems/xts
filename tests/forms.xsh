@@ -1356,6 +1356,10 @@ for row in [
   Refusal(source: "for (let in) {}\n", code: "TS1109", start: 11),
   Refusal(source: "for (const in) {}\n", code: "TS1109", start: 13),
   Refusal(source: "for (var in) {}\n", code: "TS1109", start: 11),
+  Refusal(source: "import 10;\n", code: "TS1128", start: 0),
+  Refusal(source: "import 1 from \"x\";\n", code: "TS1128", start: 0),
+  Refusal(source: "import 0x10;\n", code: "TS1128", start: 0),
+  Refusal(source: "import 1.5;\n", code: "TS1128", start: 0),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
