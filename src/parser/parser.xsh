@@ -657,6 +657,7 @@ pure member_name(state: scanner.Cursor) -> MemberName {
     return MemberName(scanner.scan(s), decoded)
   }
   if s.kind in [scanner.Integer, scanner.Numeric] {
+    if s.kind == .Numeric and s.text.ends_with("n") { return MemberName(scanner.scan(s), s.text) }
     let text = if rx"^[0-9]+\.[0-9]*0*$".matches(s.text) { rx"\.?0*$".replace(s.text, with: "") } else { s.text }
     return MemberName(scanner.scan(s), text) when exact_number(text)
   }
@@ -2347,6 +2348,17 @@ pure fail_token(state: scanner.Cursor, code: Str, message: Str, category = model
   s
 }
 
+pure leading_number_error(statement: scanner.Cursor, token: scanner.Cursor) -> scanner.Cursor {
+  var s = token
+  let bigint = s.text.ends_with("n")
+  guard bigint and !s.diagnostics.is_empty() and s.diagnostics[0].span.start > statement.start else {
+    return fail_span(token, statement.start, statement.end, "TS1434", "Unexpected keyword or identifier.")
+  }
+  let diag = model.Diagnostic(category: .Syntax, code: "TS1434", message: "Unexpected keyword or identifier.", file: s.source.id, span: model.Span(start: statement.start, end: statement.end))
+  s.diagnostics = [diag] + s.diagnostics
+  s
+}
+
 pure fail_span(state: scanner.Cursor, start: Int, end: Int, code: Str, message: Str) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
   var s = state
@@ -3729,7 +3741,10 @@ pure type_arguments_extent(state: scanner.Cursor) -> Bool {
       } else if s.text == "." {
         return false when !atom or was_this
         atom = false
-      } else if s.text in ["?", ":"] {
+      } else if s.text == "?" {
+        return false when operator.byte_len() > 1
+        atom = false
+      } else if s.text == ":" {
         return false when !extends_seen or operator.byte_len() > 1
         atom = false
       } else if s.text == "-" {
@@ -7751,7 +7766,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     } else if s.text == "=" and s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125 and statement_ends_block(statement) {
       fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.")
     } else if bare and s.kind in [scanner.Integer, scanner.Numeric] {
-      fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.")
+      leading_number_error(state, s)
     } else if bare and s.text == "#" and state.text in ["const", "let", "var"] {
       fail_span(s, state.start, state.end, "TS1440", "Variable declaration not allowed at this location.")
     } else if bare and !ambient_source(state.source.name) and state.text not in statement_modifier_words and (s.kind == .Word or s.text in ["{", ")", "]", "#"]) {
@@ -10348,7 +10363,21 @@ pure external_module(source: model.Source, statements: List[model.Statement]) ->
   "import.meta" in source.text or model.has_module_syntax(source.text, statements)
 }
 
+pure binary_diagnostic(source: model.Source) -> model.Diagnostic? {
+  return null when (source.text.find("\u{fffd}") ?? -1) < 0
+  var s = scanner.first(source)
+  while true {
+    for d in s.diagnostics {
+      if d.code == "TS1490" { return model.Diagnostic(category: .Syntax, code: "TS1490", message: "File appears to be binary.", file: source.id, span: model.Span(start: 0, end: 0)) }
+    }
+    break when s.kind == .End or s.text == "/"
+    s = scanner.scan(s)
+  }
+  null
+}
+
 pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[model.Folded] = {}) -> model.Parsed {
+  if let binary = binary_diagnostic(source) { return model.Parsed(source:, statements: [], diagnostics: [binary]) }
   var statements: List[model.Statement] = []
   var s = self_references(scanner.first(source))
   if model.declaration_file(source.name) { s.ambient_depth = 1 }

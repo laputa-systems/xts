@@ -16755,6 +16755,7 @@ pass	jsx	conformance/types/contextualTypes/jsxAttributes/contextuallyTypedString
 pass	jsx	conformance/types/typeRelationships/typeInference/intraExpressionInferencesJsx.tsx#intraExpressionInferencesJsx.tsx
 pass	jsx	conformance/typings/typingsLookup4.ts#node_modules/@types/mquery/mquery/index.tsx
 pass	syntax	compiler/ClassDeclaration26.ts#ClassDeclaration26.ts
+pass	syntax	compiler/TransportStream.ts#TransportStream.ts
 pass	syntax	compiler/aliasErrors.ts#aliasErrors.ts
 pass	syntax	compiler/ambiguousGenericAssertion1.ts#ambiguousGenericAssertion1.ts
 pass	syntax	compiler/anonymousModules.ts#anonymousModules.ts
@@ -16769,6 +16770,7 @@ pass	syntax	compiler/bigintArbirtraryIdentifier.ts#badExport.ts
 pass	syntax	compiler/bigintArbirtraryIdentifier.ts#badExport2.ts
 pass	syntax	compiler/bigintArbirtraryIdentifier.ts#badImport.ts
 pass	syntax	compiler/bigintArbirtraryIdentifier.ts#badImport2.ts
+pass	syntax	compiler/bigintPropertyName.ts#g.ts
 pass	syntax	compiler/callExpressionWithMissingTypeArgument1.ts#callExpressionWithMissingTypeArgument1.ts
 pass	syntax	compiler/cannotInvokeNewOnErrorExpression.ts#cannotInvokeNewOnErrorExpression.ts
 pass	syntax	compiler/castOfYield.ts#castOfYield.ts
@@ -16823,6 +16825,7 @@ pass	syntax	compiler/expressionTypeNodeShouldError.ts#base.d.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#boolean.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#number.ts
 pass	syntax	compiler/expressionTypeNodeShouldError.ts#string.ts
+pass	syntax	compiler/expressionWithJSDocTypeArguments.ts#expressionWithJSDocTypeArguments.ts
 pass	syntax	compiler/externModule.ts#externModule.ts
 pass	syntax	compiler/fatarrowfunctionsErrors.ts#fatarrowfunctionsErrors.ts
 pass	syntax	compiler/fatarrowfunctionsOptionalArgs.ts#fatarrowfunctionsOptionalArgs.ts
@@ -17565,7 +17568,4 @@ unsupported	grammar	conformance/node/esmModuleExports1.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports2.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports3.ts#importer-cts.cts
 unsupported	grammar	conformance/node/nodeModules1.ts#index.cts
-unsupported	syntax	compiler/TransportStream.ts#TransportStream.ts
-unsupported	syntax	compiler/bigintPropertyName.ts#g.ts
-unsupported	syntax	compiler/expressionWithJSDocTypeArguments.ts#expressionWithJSDocTypeArguments.ts
 unsupported	syntax	compiler/extension.ts#extension.ts

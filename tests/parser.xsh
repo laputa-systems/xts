@@ -2266,6 +2266,80 @@ for text in ["const a = b < c;\n", "const a = b < c > d;\n"] {
   let quiet = parse(text)
   assert quiet.diagnostics.is_empty(), text
 }
+## A '?' in type argument position parses as a JSDoc nullable type and reports the missing type or the invalid position.
+let jsdoc_arg_empty = parse("const WhatFoo = foo<?>;\n")
+assert jsdoc_arg_empty.statements.is_empty() and jsdoc_arg_empty.diagnostics.len() == 1
+assert jsdoc_arg_empty.diagnostics[0].code == "TS1110" and jsdoc_arg_empty.diagnostics[0].message == "Type expected."
+assert jsdoc_arg_empty.diagnostics[0].span == model.Span(start: 21, end: 22)
+let jsdoc_arg_empty_call = parse("const WhatFoo = foo<?>();\n")
+assert jsdoc_arg_empty_call.diagnostics[0].code == "TS1110" and jsdoc_arg_empty_call.diagnostics[0].span == model.Span(start: 21, end: 22)
+let jsdoc_arg_second = parse("const x = foo<number, ?>;\n")
+assert jsdoc_arg_second.diagnostics[0].code == "TS1110" and jsdoc_arg_second.diagnostics[0].span == model.Span(start: 23, end: 24)
+let jsdoc_arg_first = parse("const x = foo<?, number>;\n")
+assert jsdoc_arg_first.diagnostics[0].code == "TS1110" and jsdoc_arg_first.diagnostics[0].span == model.Span(start: 15, end: 16)
+let jsdoc_arg_union = parse("const x = foo<A | ?>(1);\n")
+assert jsdoc_arg_union.diagnostics[0].code == "TS1110" and jsdoc_arg_union.diagnostics[0].span == model.Span(start: 19, end: 20)
+let jsdoc_arg_array = parse("type T = Array<?>;\n")
+assert jsdoc_arg_array.diagnostics[0].code == "TS1110" and jsdoc_arg_array.diagnostics[0].span == model.Span(start: 16, end: 17)
+let jsdoc_arg_trailing = parse("const HuhFoo = foo<string?>;\n")
+assert jsdoc_arg_trailing.statements.is_empty() and jsdoc_arg_trailing.diagnostics.len() == 1
+assert jsdoc_arg_trailing.diagnostics[0].code == "TS17019" and jsdoc_arg_trailing.diagnostics[0].span == model.Span(start: 19, end: 26)
+let jsdoc_arg_leading = parse("const NopeFoo = foo<?string>;\n")
+assert jsdoc_arg_leading.diagnostics[0].code == "TS17020" and jsdoc_arg_leading.diagnostics[0].span == model.Span(start: 20, end: 27)
+let jsdoc_arg_start = parse("type T = Array<?number>;\n")
+assert jsdoc_arg_start.diagnostics[0].code == "TS17020" and jsdoc_arg_start.diagnostics[0].span == model.Span(start: 15, end: 22)
+for text in [
+  "const x = a < b ? c : d;\n",
+  "const x = foo<A extends B ? C : D>();\n",
+  "f<number>(1);\n",
+  "const x = foo<-1>(1);\n",
+  "function f() { return <T>x; }\n",
+] {
+  let quiet = parse(text)
+  assert quiet.diagnostics.is_empty(), text
+}
+## A bigint literal is a numeric member name, and a dot access to one reports the statement's TS1434 ahead of the scanner's TS1353.
+let bigint_member_name = parse("interface G {\n    2n: string;\n}\n")
+assert bigint_member_name.diagnostics.is_empty() and bigint_member_name.statements.len() == 1
+let bigint_member_many = parse("interface G { 2n: string; 3n: number }\n")
+assert bigint_member_many.diagnostics.is_empty()
+let bigint_class_member = parse("class K {\n    4n = 0;\n}\n")
+assert bigint_class_member.diagnostics.is_empty() and bigint_class_member.statements.len() == 1
+let bigint_type_union = parse("type Q = 6n | 7n;\n")
+assert bigint_type_union.diagnostics.is_empty()
+let bigint_dot_access = parse("g.2n;\n")
+assert bigint_dot_access.statements.is_empty() and bigint_dot_access.diagnostics.len() == 2
+assert bigint_dot_access.diagnostics[0].code == "TS1434" and bigint_dot_access.diagnostics[0].message == "Unexpected keyword or identifier."
+assert bigint_dot_access.diagnostics[0].span == model.Span(start: 0, end: 1)
+assert bigint_dot_access.diagnostics[1].code == "TS1353" and bigint_dot_access.diagnostics[1].span == model.Span(start: 1, end: 4)
+let bigint_dot_tail = parse("g.2n.x;\n")
+assert bigint_dot_tail.diagnostics[0].code == "TS1434" and bigint_dot_tail.diagnostics[0].span == model.Span(start: 0, end: 1)
+let bigint_dot_spaced = parse("g .2n;\n")
+assert bigint_dot_spaced.diagnostics[0].code == "TS1434" and bigint_dot_spaced.diagnostics[0].span == model.Span(start: 0, end: 1)
+let bigint_object_key = parse("const a = { 2n: 123 };\n")
+assert bigint_object_key.diagnostics[0].code == "TS1539" and bigint_object_key.diagnostics[0].span == model.Span(start: 12, end: 14)
+let numeric_dot_access = parse("const x = 1; x.toString;\n")
+assert numeric_dot_access.diagnostics.is_empty() and numeric_dot_access.statements.len() == 2
+let bigint_jsx_attribute = parser.parse(model.Source(id: model.FileId(0), name: "form.tsx", text: "<test1 32data={32} />;\n"))
+assert bigint_jsx_attribute.statements.is_empty() and bigint_jsx_attribute.diagnostics[0].code == "TS1003"
+assert bigint_jsx_attribute.diagnostics[0].span == model.Span(start: 7, end: 9)
+
+## A replacement character anywhere the scanner reaches reports TS1490 at the start of the file before parsing.
+let binary_pre_scan = parse("G@\u{0004}\u{fffd}\u{0004}\n")
+assert binary_pre_scan.statements.is_empty() and binary_pre_scan.diagnostics.len() == 1
+assert binary_pre_scan.diagnostics[0].code == "TS1490" and binary_pre_scan.diagnostics[0].message == "File appears to be binary."
+assert binary_pre_scan.diagnostics[0].span == model.Span(start: 0, end: 0)
+let binary_after_division = parse("const a = b / c;\n\u{fffd}\n")
+assert binary_after_division.diagnostics.len() == 1 and binary_after_division.diagnostics[0].code == "TS1490"
+assert binary_after_division.diagnostics[0].span == model.Span(start: 0, end: 0)
+let binary_marker = parse("x;\n\u{fffd}\nexport {};\n")
+assert binary_marker.diagnostics.len() == 1 and binary_marker.diagnostics[0].code == "TS1490"
+let binary_regex_character = parse("const r = /[\u{fffd}]/;\n")
+assert binary_regex_character.diagnostics.is_empty() and binary_regex_character.statements.len() == 1
+let binary_string_character = parse("const s = \"a\u{fffd}b\";\n")
+assert binary_string_character.diagnostics.is_empty() and binary_string_character.statements.len() == 1
+let binary_comment_character = parse("// \u{fffd}\nconst x = 1;\n")
+assert binary_comment_character.diagnostics.is_empty() and binary_comment_character.statements.len() == 1
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
