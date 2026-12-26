@@ -534,6 +534,10 @@ for row in [
   Rejection(source: "const [a\nexport {};\n", code: "TS1005", start: 9),
   Rejection(source: "const { a\nexport {};\n", code: "TS1005", start: 10),
   Rejection(source: "if (1) *= 1;\nexport {};\n", code: "TS1109", start: 7),
+  Rejection(source: "class A { get { } }\nexport {};\n", code: "TS1434", start: 10),
+  Rejection(source: "class A { export class B {} }\nexport {};\n", code: "TS1068", start: 10),
+  Rejection(source: "class A { public export {} }\nexport {};\n", code: "TS1434", start: 17),
+  Rejection(source: "class A { get *x() { } }\nexport {};\n", code: "TS1434", start: 10),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -545,7 +549,6 @@ assert parse("class A { #x = 1; m(o: any) { return #x in o; } }\nexport {};\n").
 ## Forms whose meaning XTS does not follow fail closed instead of printing a guess.
 for source in [
   "(eval) = 1;\nexport {};\n",
-  "class A { get *x() { } }\nexport {};\n",
   "a++`x`;\nexport {};\n",
   "0b11n;\nexport {};\n",
   "0o17n;\nexport {};\n",

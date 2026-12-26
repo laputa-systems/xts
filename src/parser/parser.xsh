@@ -7933,7 +7933,10 @@ pure modifies_member(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text in member_modifiers
   let after = scanner.scan(state)
   return false when after.kind == .End or after.text in ["(", "=", ";", ":", "?", "!", "}", "<", ","]
-  return false when after.newline and (state.text not in ["static", "get", "set"] or (state.text in ["get", "set"] and after.text == "*"))
+  if state.text in ["get", "set"] {
+    return after.text == "[" or after.text == "#" or after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric]
+  }
+  return false when after.newline and state.text != "static"
   true
 }
 
@@ -8209,6 +8212,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       var constant = false
       var role: AccessorRole = .Plain
       var access_seen = false
+      var member_modifier_seen = false
       var overriding = false
       var async_at: model.Span? = null
       var printed_modifiers = []
@@ -8226,6 +8230,12 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       let modifiers = s
       while modifies_member(s) and s.diagnostics.is_empty() {
         let word = s.text
+        if word in ["public", "private", "protected", "readonly", "override", "static", "accessor"] { member_modifier_seen = true }
+        if word == "export" and member_modifier_seen {
+          let after = scanner.scan(s)
+          let export_follows = after.text == "@" or after.text == "[" or ellipsis_ahead(after) or after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric]
+          break unless export_follows
+        }
         break when word == "static" and scanner.scan(s).text == "{"
         break when word == "static" and "static" in seen
         if word == "abstract" {
@@ -8340,6 +8350,14 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         s = fail_span(late.cursor, s.start, late.cursor.previous_end, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
       }
       if s.text != "[" { s.context.super_kind = member_kind }
+      if role == .Plain and !member_modifier_seen and decorators.is_empty() and s.kind == .Word and s.text in reserved_words {
+        let after = scanner.scan(s)
+        let member_start_ok = after.newline or after.kind == .End or after.text in [";", "}", "(", "<", "!", ":", "=", "?"]
+        if !member_start_ok {
+          s = fail_span(s, modifiers.start, modifiers.end, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
+          break
+        }
+      }
       if s.text == "*" and role != .Plain { s = reject(s, false); break }
       let star = s
       let generator = s.text == "*"
@@ -8634,7 +8652,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           } else if at.kind == .Word and at.text in ["const", "let", "var"] and element_name is .WrittenName(_) {
             s = fail_span(s, at.start, at.end, "TS1440", "Variable declaration not allowed at this location.")
           } else if at.kind == .Word {
-            let suggestion = keyword_suggestion(at.text)
+            let suggestion = if at.text in reserved_words { "" } else { keyword_suggestion(at.text) }
             s = if suggestion != "" { fail_span(s, at.start, at.end, "TS1435", f"Unknown keyword or identifier. Did you mean '{suggestion}'?") } else { fail_span(s, at.start, at.end, "TS1434", "Unexpected keyword or identifier.") }
           } else {
             s = fail_token(s, "TS1005", "';' expected.")
@@ -9227,6 +9245,50 @@ pure namespace_export_unexpected(head: scanner.Cursor) -> Bool {
   true
 }
 
+pure namespace_declaration_follows(head: scanner.Cursor) -> Bool {
+  var t = head
+  while t.kind == .Word and t.diagnostics.is_empty() {
+    return true when t.text in ["var", "let", "const", "function", "class", "enum"]
+    return using_follows(t) when t.text == "using" or t.text == "await"
+    if t.text in ["interface", "type", "defer", "source"] {
+      let next = scanner.scan(t)
+      return next.kind == .Word and identifier(next.text) and !next.newline
+    }
+    if t.text in ["module", "namespace"] {
+      let next = scanner.scan(t)
+      return !next.newline and (next.kind == .Quoted or (next.kind == .Word and identifier(next.text)))
+    }
+    if t.text in ["abstract", "accessor", "async", "declare", "private", "protected", "public", "readonly"] {
+      let next = scanner.scan(t)
+      return false when next.newline
+      return true when t.text == "declare" and next.text == "type"
+      t = next
+      continue
+    }
+    if t.text == "static" { t = scanner.scan(t); continue }
+    if t.text == "global" {
+      let next = scanner.scan(t)
+      return next.text == "{" or next.text == "export" or (next.kind == .Word and identifier(next.text))
+    }
+    if t.text == "import" {
+      let next = scanner.scan(t)
+      return next.text in ["defer", "source", "*", "{"] or next.kind in [scanner.Word, scanner.Quoted]
+    }
+    if t.text == "export" {
+      let next = scanner.scan(t)
+      return true when next.text in ["=", "*", "{", "default", "as", "@"]
+      if next.text == "type" {
+        let after = scanner.scan(next)
+        return after.text in ["*", "{"] or (after.kind == .Word and identifier(after.text) and !after.newline)
+      }
+      t = next
+      continue
+    }
+    return false
+  }
+  false
+}
+
 pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> AmbientMembers {
   return AmbientMembers(cursor: reject(state, false), values: false, statements: [], const_enum_only: false) when depth >= 48
   var s = expect_token(state, "{")
@@ -9290,7 +9352,11 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
         statements += [member]
       }
     } else if exported {
-      s = if namespace_export_unexpected(head) { fail_span(head, start.start, start.end, "TS1128", "Declaration or statement expected.") } else { reject(head, false) }
+      s = if namespace_export_unexpected(head) {
+        fail_span(head, start.start, start.end, "TS1128", "Declaration or statement expected.")
+      } else if head.kind == .Word and head.text in namespace_export_tolerated and !namespace_declaration_follows(head) {
+        prepend_span(reject(head, false), start.start, start.start + 6, "TS1128", "Declaration or statement expected.")
+      } else { reject(head, false) }
     } else {
       if item.text == "await" { item.context.async_context = top_level_await(state) }
       let mark = item.deferred.len()
@@ -9609,6 +9675,9 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
       let signature = head.text == "declare" and scanner.scan(head).text == "function"
       let parsed = namespace_member(head, depth, exported)
       s = parsed.cursor
+      if exported and head.kind == .Word and head.text in namespace_export_tolerated and !namespace_declaration_follows(head) {
+        s = prepend_span(s, start, start + 6, "TS1128", "Declaration or statement expected.")
+      }
       for statement in parsed.statements {
         if signature {
           let names = model.lexical_names(statement)
@@ -9669,7 +9738,7 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   }
   if s.start != state.start {
     return after.text not in ["class", "abstract", "interface"] when s.text == "default"
-    return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or (s.text == "await" and using_follows(s)) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "=" or (s.text == "export" and scanner.scan(s).text == "=")
+    return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or (s.text == "await" and using_follows(s)) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "=" or (s.text == "export" and scanner.scan(s).text in ["=", "default"])
   }
   return after.text in ["(", ".", "<"] or import_equals_ahead(s) when s.text == "import"
   return false when s.text == "class"
@@ -9702,6 +9771,14 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
   if exporting { s = expect(s, "export") }
   if exporting and s.text == "export" and scanner.scan(s).text == "=" {
     s = scanner.scan(postpone(s, start, start + 6, "TS1120", "An export assignment cannot have modifiers."))
+  }
+  if exporting and s.kind == .Word and s.text == "export" and scanner.scan(s).text == "default" {
+    let default_token = scanner.scan(s)
+    let after = scanner.scan(default_token)
+    let declaration_default = after.text in ["class", "function", "interface", "@"] or (after.text == "abstract" and scanner.scan(after).text == "class" and !scanner.scan(after).newline) or (after.text == "async" and scanner.scan(after).text == "function" and !scanner.scan(after).newline)
+    if !declaration_default {
+      s = scanner.scan(postpone(s, start, start + 6, "TS1120", "An export assignment cannot have modifiers."))
+    }
   }
   let upcoming = scanner.scan(s)
   if !exporting and s.kind == .Word and s.text == "default" {
@@ -10632,8 +10709,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           postpone(s, s.start, s.end, "TS1030", "'export' modifier already seen.")
         })
       }
+      var modifier_on_import = false
       if exporting and s.kind == .Word and s.text in ["public", "private", "protected", "static"] {
         if let after = module_element_modifier(s) {
+          modifier_on_import = true
           s = after
           if import_equals_ahead(s) {
             let parsed = module_statement(s)
@@ -10654,7 +10733,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         }
       }
       if exporting and s.text == "import" and !import_equals_ahead(s) and scanner.scan(s).text not in ["(", "."] {
-        s = postpone(s, start, start + 6, "TS1191", "An import declaration cannot have modifiers.")
+        if !modifier_on_import { s = postpone(s, start, start + 6, "TS1191", "An import declaration cannot have modifiers.") }
         exporting = false
         export_modifier = true
       }

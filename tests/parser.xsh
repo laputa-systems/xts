@@ -2928,7 +2928,31 @@ assert namespace_export_decorator.diagnostics[0].category == .Unsupported and na
 let namespace_export_as_class = parse("declare namespace M {\n    export as class C {}\n}\n")
 assert namespace_export_as_class.diagnostics[0].category == .Unsupported
 let namespace_export_static_junk = parse("namespace M {\n    export static foo;\n}\n")
-assert namespace_export_static_junk.diagnostics.len() == 1 and namespace_export_static_junk.diagnostics[0].code == "TS1128" and namespace_export_static_junk.diagnostics[0].span == model.Span(start: 25, end: 31)
+assert namespace_export_static_junk.diagnostics.len() == 2 and namespace_export_static_junk.diagnostics[0].code == "TS1128" and namespace_export_static_junk.diagnostics[0].span == model.Span(start: 18, end: 24)
+assert namespace_export_static_junk.diagnostics[1].code == "TS1128" and namespace_export_static_junk.diagnostics[1].span == model.Span(start: 25, end: 31)
+let namespace_export_readonly_member = parse("namespace N { export readonly x = 1; }\n")
+assert namespace_export_readonly_member.statements.is_empty() and namespace_export_readonly_member.diagnostics.len() == 2
+assert namespace_export_readonly_member.diagnostics[0].code == "TS1128" and namespace_export_readonly_member.diagnostics[0].span == model.Span(start: 14, end: 20)
+let namespace_export_declare_member = parse("namespace N { export declare x: number; }\n")
+assert namespace_export_declare_member.diagnostics[0].code == "TS1128" and namespace_export_declare_member.diagnostics[0].span == model.Span(start: 14, end: 20)
+let class_accessor_brace = parse("class A { get { } }\nexport {};\n")
+assert class_accessor_brace.statements.is_empty() and class_accessor_brace.diagnostics.len() == 1
+assert class_accessor_brace.diagnostics[0].code == "TS1434" and class_accessor_brace.diagnostics[0].message == "Unexpected keyword or identifier."
+assert class_accessor_brace.diagnostics[0].span == model.Span(start: 10, end: 13)
+let class_member_export_class = parse("class A { export class B {} }\nexport {};\n")
+assert class_member_export_class.statements.is_empty() and class_member_export_class.diagnostics.len() == 1
+assert class_member_export_class.diagnostics[0].code == "TS1068" and class_member_export_class.diagnostics[0].message == "Unexpected token. A constructor, method, accessor, or property was expected."
+assert class_member_export_class.diagnostics[0].span == model.Span(start: 10, end: 16)
+let class_member_public_export = parse("class A { public export {} }\nexport {};\n")
+assert class_member_public_export.statements.is_empty() and class_member_public_export.diagnostics.len() == 1
+assert class_member_public_export.diagnostics[0].code == "TS1434" and class_member_public_export.diagnostics[0].message == "Unexpected keyword or identifier."
+assert class_member_public_export.diagnostics[0].span == model.Span(start: 17, end: 23)
+let export_export_default = parse("export export default 1;\n")
+assert export_export_default.diagnostics.len() == 1 and export_export_default.diagnostics[0].code == "TS1120"
+assert export_export_default.diagnostics[0].span == model.Span(start: 0, end: 6)
+let export_public_import = parse("export public import x from \"m\";\n")
+assert export_public_import.statements.is_empty() and export_public_import.diagnostics.len() == 1
+assert export_public_import.diagnostics[0].code == "TS1044" and export_public_import.diagnostics[0].span == model.Span(start: 7, end: 13)
 let missing_expression_equals = parse("const y = = 2;\nexport {};\n")
 assert missing_expression_equals.statements.is_empty() and missing_expression_equals.diagnostics.len() == 1
 assert missing_expression_equals.diagnostics[0].code == "TS1109" and missing_expression_equals.diagnostics[0].message == "Expression expected."
