@@ -6447,7 +6447,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       let literal = bracketed and scanner.scan(inner).text == "]" and inner.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric]
       let named = if literal { inner } else { at }
       let numeric = named.kind in [scanner.Integer, scanner.Numeric]
-      let member = if named.kind == .Quoted { constants.fold(.Scalar(.StringLiteral(named.text)), {}).text } else if numeric { constants.number_name(named.text) } else if bracketed { f"[{at.start}]" } else { at.text }
+      let member = if named.kind == .Quoted { constants.decoded_string(named.text) } else if numeric { constants.number_name(named.text) } else if bracketed { f"[{at.start}]" } else { at.text }
       guard let key = member else { s = unsupported_construct(s, "escaped enum member name"); break }
       var computed: model.ValueExpression? = null
       if bracketed {
@@ -6505,7 +6505,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
   ParsedEnum(cursor: s, name:, members:)
 }
 
-pure overload_follows(state: scanner.Cursor, named: scanner.Cursor, exported: Bool) -> scanner.Cursor {
+pure overload_follows(state: scanner.Cursor, named: scanner.Cursor) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
   var next = state
   let next_exported = next.text == "export"
@@ -6514,9 +6514,7 @@ pure overload_follows(state: scanner.Cursor, named: scanner.Cursor, exported: Bo
   if next.text == "function" {
     next = scanner.scan(next)
     if next.text == "*" { next = scanner.scan(next) }
-    if next.text == named.text {
-      return if exported == next_exported { state } else { reject(state, false) }
-    }
+    return state when next.text == named.text
     let other = function_value(scanner.scan(next), .DeclarationForm, next.text, 1, bodiless: true)
     if other.cursor.diagnostics.is_empty() and !other.bodiless and next.kind == .Word {
       return postpone(state, next.start, next.end, "TS2389", f"Function implementation name must be '{named.text}'.")
@@ -6879,7 +6877,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     if generator { s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.") }
     if s.text == ";" { s = expect(s, ";") } else if !s.newline and s.text != "}" and s.kind != .End { s = fail_token(s, "TS1144", "'{' or ';' expected.") }
     if function.value.result == null { s = implicit_result(s, named.start, named.end) }
-    return Block(overload_follows(s, named, exported), [.OverloadSignature(name)])
+    return Block(overload_follows(s, named), [.OverloadSignature(name)])
   }
   if s.text == "try" {
     let body = function_block(expect(s, "try"), depth + 1)
@@ -9770,6 +9768,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         }
         s = expect(s, "function")
         name = s.text
+        let name_span = model.Span(start: s.start, end: s.end)
         s = name_token(s)
         let generic_candidate = !default_export and s.text == "<" and name not in ["eval", "arguments"] and !ambient_source(source.name)
         var candidate = LegacyFunction(cursor: s, kind: .Identity, annotation: "", value: "")
@@ -9796,8 +9795,13 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             s = parsed.cursor
           }
           if s.text != "{" {
-            guard let target = result else { s = reject(s, false); break }
-            kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: target, default_export:))
+            if result == null and default_export {
+              s = implicit_result(s, name_span.start, name_span.end)
+              kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: .NamedType(["any"], []), default_export:))
+            } else {
+              guard let target = result else { s = reject(s, false); break }
+              kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: target, default_export:))
+            }
           } else {
             terminator = "}"
             let first = expect(s, "{")

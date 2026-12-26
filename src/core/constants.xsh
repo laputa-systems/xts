@@ -199,7 +199,11 @@ export pure escaped_text(text: Str) -> Str {
   var index = 0
   while index < text.byte_len() {
     let byte = text.byte_at(index) ?? 0
-    if byte < 128 { out += text.byte_slice(index, 1); index += 1; continue }
+    if byte < 128 {
+      if byte == 34 { out += "\\\"" } else if byte == 92 { out += "\\\\" } else if byte == 8 { out += "\\b" } else if byte == 9 { out += "\\t" } else if byte == 10 { out += "\\n" } else if byte == 11 { out += "\\v" } else if byte == 12 { out += "\\f" } else if byte == 13 { out += "\\r" } else if byte < 32 or byte == 127 { out += "\\u00" + upper.byte_slice(byte / 16, 1) + upper.byte_slice(byte % 16, 1) } else { out += text.byte_slice(index, 1) }
+      index += 1
+      continue
+    }
     let width = if byte < 224 { 2 } else if byte < 240 { 3 } else { 4 }
     var point = if width == 2 { byte - 192 } else if width == 3 { byte - 224 } else { byte - 240 }
     for step in range(1, width) {
@@ -322,7 +326,8 @@ pure scalar_text(text: Str, at: Int) -> Str {
   text.byte_slice(at, 4)
 }
 
-pure decoded_string(raw: Str) -> Str? {
+## The cooked contents of a quoted string literal's raw source, or null when an escape is malformed.
+export pure decoded_string(raw: Str) -> Str? {
   let stop = raw.byte_len() - 1
   var index = 1
   var part = 1

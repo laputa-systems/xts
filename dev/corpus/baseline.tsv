@@ -4084,6 +4084,7 @@ pass	emit	compiler/enumWithNonLiteralStringInitializer.ts#bad.ts
 pass	emit	compiler/enumWithNonLiteralStringInitializer.ts#good.ts
 pass	emit	compiler/enumWithNonLiteralStringInitializer.ts#helpers.ts
 pass	emit	compiler/enumWithPrimitiveName.ts#enumWithPrimitiveName.ts
+pass	emit	compiler/enumWithQuotedElementName1.ts#enumWithQuotedElementName1.ts
 pass	emit	compiler/enumWithQuotedElementName2.ts#enumWithQuotedElementName2.ts
 pass	emit	compiler/enumWithUnicodeEscape1.ts#enumWithUnicodeEscape1.ts
 pass	emit	compiler/enumWithoutInitializerAfterComputedMember.ts#enumWithoutInitializerAfterComputedMember.ts
@@ -7102,6 +7103,7 @@ pass	emit	compiler/overloadCrash.ts#overloadCrash.ts
 pass	emit	compiler/overloadEquivalenceWithStatics.ts#overloadEquivalenceWithStatics.ts
 pass	emit	compiler/overloadErrorMatchesImplementationElaboaration.ts#overloadErrorMatchesImplementationElaboaration.ts
 pass	emit	compiler/overloadGenericFunctionWithRestArgs.ts#overloadGenericFunctionWithRestArgs.ts
+pass	emit	compiler/overloadModifiersMustAgree.ts#overloadModifiersMustAgree.ts
 pass	emit	compiler/overloadOnConstAsTypeAnnotation.ts#overloadOnConstAsTypeAnnotation.ts
 pass	emit	compiler/overloadOnConstConstraintChecks1.ts#overloadOnConstConstraintChecks1.ts
 pass	emit	compiler/overloadOnConstConstraintChecks2.ts#overloadOnConstConstraintChecks2.ts
@@ -10882,6 +10884,7 @@ pass	emit	conformance/es6/modules/defaultExportInAwaitExpression01.ts#a.ts
 pass	emit	conformance/es6/modules/defaultExportInAwaitExpression01.ts#b.ts
 pass	emit	conformance/es6/modules/defaultExportInAwaitExpression02.ts#a.ts
 pass	emit	conformance/es6/modules/defaultExportInAwaitExpression02.ts#b.ts
+pass	emit	conformance/es6/modules/defaultExportWithOverloads01.ts#defaultExportWithOverloads01.ts
 pass	emit	conformance/es6/modules/defaultExportsCannotMerge01.ts#m1.ts
 pass	emit	conformance/es6/modules/defaultExportsCannotMerge01.ts#m2.ts
 pass	emit	conformance/es6/modules/defaultExportsCannotMerge02.ts#m1.ts
@@ -12308,6 +12311,7 @@ pass	emit	conformance/functions/functionNameConflicts.ts#functionNameConflicts.t
 pass	emit	conformance/functions/functionOverloadCompatibilityWithVoid01.ts#functionOverloadCompatibilityWithVoid01.ts
 pass	emit	conformance/functions/functionOverloadCompatibilityWithVoid02.ts#functionOverloadCompatibilityWithVoid02.ts
 pass	emit	conformance/functions/functionOverloadCompatibilityWithVoid03.ts#functionOverloadCompatibilityWithVoid03.ts
+pass	emit	conformance/functions/functionOverloadErrors.ts#functionOverloadErrors.ts
 pass	emit	conformance/functions/functionOverloadErrorsSyntax.ts#functionOverloadErrorsSyntax.ts
 pass	emit	conformance/functions/functionParameterObjectRestAndInitializers.ts#functionParameterObjectRestAndInitializers.ts
 pass	emit	conformance/functions/functionWithUseStrictAndSimpleParameterList.ts#functionWithUseStrictAndSimpleParameterList.ts
@@ -17379,7 +17383,6 @@ unsupported	emit	compiler/conflictingDeclarationsImportFromNamespace1.ts#index.t
 unsupported	emit	compiler/conflictingDeclarationsImportFromNamespace2.ts#index.ts
 unsupported	emit	compiler/ctsFileInEsnextHelpers.ts#notmodule.cts
 unsupported	emit	compiler/deeplyNestedConditionalTypes.ts#deeplyNestedConditionalTypes.ts
-unsupported	emit	compiler/enumWithQuotedElementName1.ts#enumWithQuotedElementName1.ts
 unsupported	emit	compiler/erasableSyntaxOnly.ts#commonjs.cts
 unsupported	emit	compiler/es6ImportDefaultBindingFollowedWithNamedImport1InEs5.ts#es6ImportDefaultBindingFollowedWithNamedImport1InEs5_1.ts
 unsupported	emit	compiler/es6ImportDefaultBindingMergeErrors.ts#es6ImportDefaultBindingMergeErrors_1.ts
@@ -17410,7 +17413,6 @@ unsupported	emit	compiler/nodeNextCjsNamespaceImportDefault2.ts#src/a.cts
 unsupported	emit	compiler/nodeNextImportModeImplicitIndexResolution2.ts#index.cts
 unsupported	emit	compiler/nodeNextPackageSelfNameExportsEqualsDeclarationDir.ts#main.cts
 unsupported	emit	compiler/objectCreationOfElementAccessExpression.ts#objectCreationOfElementAccessExpression.ts
-unsupported	emit	compiler/overloadModifiersMustAgree.ts#overloadModifiersMustAgree.ts
 unsupported	emit	compiler/regexInvalidUtf8WithUnicodeFlag.ts#regexInvalidUtf8WithUnicodeFlag.ts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#index.cts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#specifier.cts
@@ -17439,7 +17441,6 @@ unsupported	emit	conformance/classes/members/privateNames/privateNamesAndGeneric
 unsupported	emit	conformance/classes/members/privateNames/privateNamesInGenericClasses.ts#privateNamesInGenericClasses.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNamesInterfaceExtendingClass.ts#privateNamesInterfaceExtendingClass.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNamesNotAllowedAsDestructuringPatterns.ts#privateNamesNotAllowedAsDestructuringPatterns.ts
-unsupported	emit	conformance/es6/modules/defaultExportWithOverloads01.ts#defaultExportWithOverloads01.ts
 unsupported	emit	conformance/esDecorators/esDecorators-privateFieldAccess.ts#esDecorators-privateFieldAccess.ts
 unsupported	emit	conformance/expressions/objectLiterals/objectLiteralErrors.ts#objectLiteralErrors.ts
 unsupported	emit	conformance/expressions/objectLiterals/objectLiteralGettersAndSetters.ts#objectLiteralGettersAndSetters.ts
@@ -17447,7 +17448,6 @@ unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.t
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension7.ts#src/bar.cts
 unsupported	emit	conformance/externalModules/typeOnly/importDefaultNamedType.ts#b.ts
 unsupported	emit	conformance/externalModules/typeOnly/typeOnlyESMImportFromCJS.ts#common.cts
-unsupported	emit	conformance/functions/functionOverloadErrors.ts#functionOverloadErrors.ts
 unsupported	emit	conformance/importSource/importSource13.ts#c.cts
 unsupported	emit	conformance/importSource/importSource14.ts#b.cts
 unsupported	emit	conformance/moduleResolution/bundler/bundlerImportESM.ts#not-actually-cjs.cts
