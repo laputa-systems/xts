@@ -7440,8 +7440,9 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     statement = .Evaluate(call.value)
     if call.value is .ReadName("abstract") and abstract_statement_error(at) { s = fail_span(s, at.start, at.end, "TS1434", "Unexpected keyword or identifier.") }
   }
-  if s.text == ";" or (!s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
-    let bare = if let .Evaluate(.ReadName(_)) = statement { true } else { false }
+  let bare = if let .Evaluate(.ReadName(_)) = statement { true } else { false }
+  let silent_declare = bare and state.text == "declare" and s.text not in [";", "}", "export", "using"] and !(s.text == "await" and using_follows(s)) and s.kind != .End
+  if s.text == ";" or (!silent_declare and !s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
     let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len() or spelled(s, "=>")
     s = if s.text == "=" and s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125 {
       fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.")
@@ -8515,10 +8516,14 @@ pure import_equals_ahead(state: scanner.Cursor) -> Bool {
   after.text == "=" or (name.text == "type" and after.kind == .Word and scanner.scan(after).text == "=")
 }
 
+pure namespace_name(name: scanner.Cursor) -> Bool {
+  (name.kind == .Word and (identifier(name.text) or !exact_word(name) or name.text not in ["in", "instanceof"])) or name.kind in [scanner.Quoted, scanner.TemplateHead, scanner.NoSubstitutionTemplate]
+}
+
 pure namespace_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text in ["namespace", "module"]
   let name = scanner.scan(state)
-  let named = (name.kind == .Word and !name.newline and (identifier(name.text) or !exact_word(name) or name.text not in ["in", "instanceof"])) or (name.kind == .Quoted and !name.newline) or (name.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] and !name.newline)
+  let named = namespace_name(name) and !name.newline
   named or (name.text == "{" and !name.newline) or (name.kind in [scanner.Integer, scanner.Numeric] and !name.newline)
 }
 
@@ -8916,7 +8921,7 @@ pure declaration_ahead(state: scanner.Cursor) -> Bool {
   return true when state.text in ["const", "let", "var"] and (next.kind == .Word or next.text in ["{", "["] or (state.text != "let" and next.text in [";", "#"]))
   return true when state.text in ["function", "class", "enum"] or async_function_follows(state) or abstract_class_follows(state) or abstract_declare_class_follows(state)
   return next.kind == .Word and !next.newline when state.text in ["interface", "type"]
-  return next.kind in [scanner.Word, scanner.Quoted, scanner.TemplateHead, scanner.NoSubstitutionTemplate] and !next.newline when state.text in ["namespace", "module"]
+  return namespace_name(next) and !next.newline when state.text in ["namespace", "module"]
   return next.text == "{" when state.text == "global"
   state.text == "import" and import_equals_ahead(state)
 }

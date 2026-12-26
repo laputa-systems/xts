@@ -2026,6 +2026,28 @@ let dotted_namespace = parser.parse(model.Source(id: model.FileId(0), name: "tes
 assert dotted_namespace.diagnostics.is_empty() and dotted_namespace.checks.len() == 1 and dotted_namespace.checks[0].code == "TS1038" and !dotted_namespace.statements.is_empty()
 let operator_namespace = parse("module in {}\n")
 assert operator_namespace.diagnostics.is_empty() and !operator_namespace.statements.is_empty()
+## An operator word after declare names an expression, not a module, so declare ends as its own statement.
+let declared_module_in = parse("declare module in {}\n")
+assert declared_module_in.diagnostics.is_empty() and declared_module_in.statements.len() == 2
+if let Ok(output) = printer.emit(declared_module_in, false) { assert output.code == "\"use strict\";\ndeclare;\nmodule in {};" } else { assert false }
+let declared_namespace_in = parse("declare namespace in {}\n")
+assert declared_namespace_in.diagnostics.is_empty() and declared_namespace_in.statements.len() == 2
+if let Ok(output) = printer.emit(declared_namespace_in, false) { assert output.code == "\"use strict\";\ndeclare;\nnamespace in {};" } else { assert false }
+let declared_module_instanceof = parse("declare module instanceof {}\n")
+assert declared_module_instanceof.diagnostics.is_empty() and declared_module_instanceof.statements.len() == 2
+if let Ok(output) = printer.emit(declared_module_instanceof, false) { assert output.code == "\"use strict\";\ndeclare;\nmodule instanceof {};" } else { assert false }
+let declared_namespace_instanceof = parse("declare namespace instanceof {}\n")
+assert declared_namespace_instanceof.diagnostics.is_empty() and declared_namespace_instanceof.statements.len() == 2
+if let Ok(output) = printer.emit(declared_namespace_instanceof, false) { assert output.code == "\"use strict\";\ndeclare;\nnamespace instanceof {};" } else { assert false }
+let declared_identifier = parse("declare x;\n")
+assert declared_identifier.diagnostics.is_empty() and declared_identifier.statements.len() == 2
+if let Ok(output) = printer.emit(declared_identifier, false) { assert output.code == "\"use strict\";\ndeclare;\nx;" } else { assert false }
+let declared_module_number = parse("declare module 1 {}\n")
+assert declared_module_number.statements.is_empty() and declared_module_number.diagnostics.len() == 1
+assert declared_module_number.diagnostics[0].code == "TS2819" and declared_module_number.diagnostics[0].span == model.Span(start: 15, end: 16)
+let declared_module_anonymous = parse("declare module { }\n")
+assert declared_module_anonymous.statements.is_empty() and declared_module_anonymous.diagnostics.len() == 1
+assert declared_module_anonymous.diagnostics[0].code == "TS1437" and declared_module_anonymous.diagnostics[0].span == model.Span(start: 15, end: 16)
 let template_module = parse("declare module `M1` {\n}\n")
 assert template_module.statements.is_empty() and template_module.diagnostics.len() == 1
 assert template_module.diagnostics[0].code == "TS1443" and template_module.diagnostics[0].message == "Module declaration names may only use ' or \" quoted strings."
