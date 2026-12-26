@@ -45,6 +45,9 @@ export type AwaitTarget = {span: model.Span, name: Str}
 ## A simple bound name with its written type annotation.
 export type TypedName = {name: Str, target: model.SignatureType}
 
+## A `satisfies typeof X` site whose operand is a primitive literal, with the satisfies keyword span.
+export type TypeofSatisfies = {span: model.Span, name: Str, kind: Str}
+
 ## Saving this value marks the cursor. Restoring it rewinds diagnostics, directives and deferred
 ## diagnostics too. Deferred diagnostics are checker grammar errors that surface only when the
 ## parse finds no syntax error. The function depth counts enclosing non-arrow function bodies and the loop depth the enclosing loops in the current function.
@@ -108,6 +111,8 @@ export type Cursor = {
   class_decorators: List[ClassDecoratorSite] = [],
   await_names: List[AwaitTarget] = [],
   typed_names: List[TypedName] = [],
+  callables: List[Str] = [],
+  typeof_satisfies: List[TypeofSatisfies] = [],
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.

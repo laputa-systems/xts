@@ -4338,6 +4338,9 @@ pure note_typed_name(state: scanner.Cursor, name: Str, target: model.SignatureTy
   return state when name == "" or name == "this"
   var s = state
   s.typed_names += [scanner.TypedName(name:, target:)]
+  if (target is .FunctionType(_, _, _) or target is .ConstructorType(_, _, _, _)) and s.function_depth == 0 and s.block_depth == 0 and s.class_depth == 0 and name not in s.callables {
+    s.callables += [name]
+  }
   s
 }
 
@@ -5014,8 +5017,12 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let literal_kind = if satisfies { satisfies_literal_kind(value) } else { "" }
       value = .AsExpression(value, assertion.target)
       s = assertion.cursor
-      if satisfies and s.diagnostics.is_empty() {
-        if literal_kind != "" and !satisfies_annotation_fit(assertion.target, literal_kind) {
+      if satisfies and s.diagnostics.is_empty() and literal_kind != "" {
+        if let .TypeQuery(path, arguments) = assertion.target {
+          if path.len() == 1 and arguments.is_empty() and s.function_depth == 0 and s.block_depth == 0 and s.class_depth == 0 {
+            s.typeof_satisfies += [scanner.TypeofSatisfies(span: model.Span(start: keyword_at, end: keyword_at + 9), name: path[0], kind: literal_kind)]
+          }
+        } else if !satisfies_annotation_fit(assertion.target, literal_kind) {
           s = postpone(s, keyword_at, keyword_at + 9, "TS1360", f"Type '{literal_kind}' does not satisfy the expected type.")
         }
       }
@@ -5680,9 +5687,17 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
       }
     }
   }
+  let module_scope = state.function_depth == 0 and state.block_depth == 0 and state.class_depth == 0
   for declarator in declarators {
     for value_member in model.pattern_names(declarator.target) {
       if value_member != "" and value_member not in s.value_names { s.value_names += [value_member] }
+    }
+    if module_scope and declarator.target is .NamePattern(_) {
+      if let .NamePattern(bound_name) = declarator.target {
+        if let initializer = declarator.initializer {
+          if (initializer is .FunctionExpression(_) or initializer is .ClassExpression(_, _)) and bound_name not in s.callables { s.callables += [bound_name] }
+        }
+      }
     }
   }
   Block(s, [.Declaration(binding, declarators)])
@@ -6591,9 +6606,11 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let name = s.text
     let named = s
     s = binding_name(s)
+    let module_callable = name != "" and state.function_depth == 0 and state.block_depth == 0 and state.class_depth == 0
     let function = function_value(s, .DeclarationForm, name, depth + 1, bodiless: true, asynchronous:, generator:)
     if !function.bodiless {
       var after = note_binding_function(function.cursor, name, function.value)
+      if module_callable and name not in after.callables { after.callables += [name] }
       if name != "" and function.value.parameters.is_empty() and name not in after.zero_functions { after.zero_functions += [name] }
       if void_annotation(function.value.result) or (function.value.result == null and empty_body(function.value.body)) {
         after = note_void_callable(after, name)
@@ -6601,6 +6618,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       return Block(after, [.LocalFunction(function.value)])
     }
     s = note_binding_function(function.cursor, name, function.value)
+    if module_callable and name not in s.callables { s.callables += [name] }
     if name != "" and function.value.parameters.is_empty() and name not in s.zero_functions { s.zero_functions += [name] }
     if generator { s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.") }
     if s.text == ";" { s = expect(s, ";") } else if !s.newline and s.text != "}" and s.kind != .End { s = fail_token(s, "TS1144", "'{' or ';' expected.") }
@@ -6955,6 +6973,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       s = fail_token(named, "TS1005", "'{' expected.")
     } else {
       s = name_token(s)
+      if !default_export and state.function_depth == 0 and state.block_depth == 0 and state.class_depth == 0 and name not in s.callables { s.callables += [name] }
       if !s.bound.is_empty() { s.bound += [name] }
       if !ambient and name in ["eval", "arguments"] {
         s = postpone(s, named.start, named.end, "TS1210", f"Code contained in a class is evaluated in JavaScript's strict mode which does not allow this use of '{name}'. For more information, see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Strict_mode.")
@@ -8817,6 +8836,16 @@ pure resolve_awaited_cycles(state: scanner.Cursor, statements: List[model.Statem
   s
 }
 
+pure resolve_typeof_satisfies(state: scanner.Cursor) -> scanner.Cursor {
+  return state when state.typeof_satisfies.is_empty() or state.callables.is_empty()
+  var s = state
+  for site in s.typeof_satisfies {
+    continue when site.name not in s.callables
+    s = postpone(s, site.span.start, site.span.end, "TS1360", f"Type '{site.kind}' does not satisfy the expected type 'typeof {site.name}'.")
+  }
+  s
+}
+
 pure resolve_named_key_deferred(state: scanner.Cursor) -> scanner.Cursor {
   return state when state.index_named_spans.is_empty()
   var s = state
@@ -9149,6 +9178,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           s = parsed.cursor
           s.ambient_depth -= 1
           if name != "" { s = note_signature_function(s, name, parsed.signature) }
+          if name != "" and s.function_depth == 0 and s.block_depth == 0 and s.class_depth == 0 and name not in s.callables { s.callables += [name] }
           if name != "" and parsed.signature.parameters.is_empty() and name not in s.zero_functions { s.zero_functions += [name] }
         } else if using_follows(s) {
           let declared = variable_statement(s, 0)
@@ -9767,6 +9797,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   s = resolve_named_key_deferred(s)
   s = resolve_class_decorators(s)
   s = resolve_awaited_cycles(s, statements)
+  s = resolve_typeof_satisfies(s)
   var diagnostics = s.diagnostics
   var checks: List[model.Diagnostic] = []
   let elsewhere = if is_module(source, statements) { in_script } else { in_module }

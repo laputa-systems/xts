@@ -283,4 +283,32 @@ for source in [
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
 }
 
+## A literal that does not satisfy typeof of a same-file callable defers TS1360 at the satisfies keyword.
+for source in [
+  "const f = () => 42 satisfies typeof f;\n",
+  "const f = () => 42;\nconst x = 1 satisfies typeof f;\n",
+  "function f() {}\nconst x = 1 satisfies typeof f;\n",
+  "class C {}\nconst x = 1 satisfies typeof C;\n",
+  "declare function d(): any;\nconst x = 1 satisfies typeof d;\n",
+  "declare const g: () => void;\nconst x = 1 satisfies typeof g;\n",
+  "const f = () => 42;\nconst x = \"s\" satisfies typeof f;\n",
+] {
+  let parsed = checked_statements(source)
+  let at = source.find("satisfies") ?? -1
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, source
+  assert parsed.checks[0].code == "TS1360" and parsed.checks[0].span.start == at, source
+}
+
+for source in [
+  "const c: any = 1;\nconst x = 1 satisfies typeof c;\n",
+  "const o = {};\nconst x = 1 satisfies typeof o;\n",
+  "const f = () => 42;\nfunction g() { const f = 2; const x = 1 satisfies typeof f; }\n",
+  "const f = () => 42;\nconst x = 1 satisfies number;\n",
+  "const f = () => 42;\nconst x = 1 as typeof f;\n",
+  "namespace N { export const v = 1; }\nconst x = 1 satisfies typeof N.v;\n",
+] {
+  let parsed = checked_statements(source)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
 print "expression statements pass"
