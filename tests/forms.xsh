@@ -1977,6 +1977,12 @@ for row in [
   assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span.start == row.start, row.source
 }
 
+## A merge conflict marker in JSX children reports TS1005 at the children start and TS1185 at the marker.
+let conflict_jsx = parse_tsx("const x = <div>\n<<<<<<< HEAD")
+assert conflict_jsx.statements.is_empty() and conflict_jsx.diagnostics.len() == 2
+assert conflict_jsx.diagnostics[0].code == "TS1005" and conflict_jsx.diagnostics[0].span.start == 15
+assert conflict_jsx.diagnostics[1].code == "TS1185" and conflict_jsx.diagnostics[1].span.start == 16
+
 ## Resolution-mode attributes are accepted only with valid values on type-only imports and exports.
 for source in [
   "import type { A } from \"pkg\" with { \"resolution-mode\": \"require\" };\nexport {};\n",

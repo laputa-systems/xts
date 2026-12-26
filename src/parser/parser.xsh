@@ -3845,6 +3845,28 @@ pure jsx_failure(cursor: scanner.Cursor, at: Int) -> scanner.Cursor {
   jsx_refuse(cursor, at)
 }
 
+pure conflict_marker_at(text: Str, pos: Int) -> Bool {
+  let limit = text.byte_len()
+  return false when pos + 7 >= limit
+  let marker = text.byte_at(pos) ?? -1
+  return false unless marker in [60, 61, 62, 124]
+  return false unless (text.byte_at(pos + 1) ?? -1) == marker
+  var line_start = pos == 0
+  if !line_start {
+    let before = text.byte_at(pos - 1) ?? -1
+    if before in [10, 13] {
+      line_start = true
+    } else if (before == 168 or before == 169) and (text.byte_at(pos - 2) ?? -1) == 128 and (text.byte_at(pos - 3) ?? -1) == 226 {
+      line_start = true
+    }
+  }
+  return false unless line_start
+  for step in range(7) {
+    return false unless (text.byte_at(pos + step) ?? -1) == marker
+  }
+  marker == 61 or (text.byte_at(pos + 7) ?? -1) == 32
+}
+
 pure jsx_space_byte(byte: Int) -> Bool {
   byte == 32 or (byte >= 9 and byte <= 13)
 }
@@ -4218,7 +4240,15 @@ pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragme
     var bad = false
     while end < text.byte_len() {
       let c = text.byte_at(end) ?? -1
-      break when c == 60 or c == 123
+      break when c == 123
+      if c == 60 {
+        if conflict_marker_at(text, end) {
+          var added = jsx_add(cursor, end, end + 7, "TS1185", "Merge conflict marker encountered.")
+          added = jsx_add(added, from, from, "TS1005", "'</' expected.")
+          return JsxChildren(cursor: added, children: [], after: from, ok: false)
+        }
+        break
+      }
       if c == 62 or c == 125 {
         bad = true
         break
