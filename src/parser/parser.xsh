@@ -7269,30 +7269,22 @@ pure private_scope(state: scanner.Cursor, members: List[PrivateMember]) -> scann
   s
 }
 
-pure property_index(statements: List[model.FunctionStatement], derived: Bool) -> Int {
-  if !derived {
-    for index in range(statements.len()) {
-      if let .Evaluate(value) = statements[index] {
-        if let .Apply(callee, _) = value { return index + 1 when callee == .ReadName("super") }
-      }
+pure property_index(statements: List[model.FunctionStatement]) -> Int {
+  for index in range(statements.len()) {
+    if let .Evaluate(value) = statements[index] {
+      if let .Apply(callee, _) = value { return index + 1 when callee == .ReadName("super") }
     }
   }
   var index = 0
   for statement in statements {
     if let .Evaluate(value) = statement {
-      if derived {
-        if let .Apply(callee, _) = value { return index + 1 when callee == .ReadName("super") }
-      } else if let .Scalar(literal) = value {
-        return index unless literal is .StringLiteral(_)
-      } else {
-        return index
-      }
-    } else if !derived {
+      return index unless value is .Scalar(.StringLiteral(_))
+    } else {
       return index
     }
     index += 1
   }
-  if derived { -1 } else { index }
+  index
 }
 
 type ParsedClass = {cursor: scanner.Cursor, name: Str, declaration: model.ClassImplementation}
@@ -7705,15 +7697,11 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           if !method.properties.is_empty() {
             properties = method.properties
             if let .ArrowBlock(body) = function.body {
-              let index = property_index(body.statements, heritage.base != null)
-              if index < 0 {
-                s = unsupported_span(s, at.start, at.end, "parameter property without a top-level super call")
-              } else {
-                let assigned = [model.Evaluate(.Assignment(.PropertyAccess(.ReadName("this"), property), .Assign, .ReadName(property))) for property in properties]
-                var filled = body
-                filled.statements = [@body.statements[..index], @assigned, @body.statements[index..]]
-                function.body = .ArrowBlock(filled)
-              }
+              let index = property_index(body.statements)
+              let assigned = [model.Evaluate(.Assignment(.PropertyAccess(.ReadName("this"), property), .Assign, .ReadName(property))) for property in properties]
+              var filled = body
+              filled.statements = [@body.statements[..index], @assigned, @body.statements[index..]]
+              function.body = .ArrowBlock(filled)
             }
           }
           let kept = if "export" in printed_modifiers { [] } else { printed_modifiers }
