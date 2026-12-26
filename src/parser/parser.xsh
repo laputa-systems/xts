@@ -6097,6 +6097,17 @@ pure function_block(state: scanner.Cursor, depth: Int, switching = false, var_sc
       let using_at = s
       let parsed = function_statement(s, depth, list_element: true)
       s = parsed.cursor
+      if s.diagnostics.is_empty() and s.text == "=" and !parsed.statements.is_empty() {
+        let last = parsed.statements[-1]
+        let ends_block = s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125 and block_statement(last)
+        s = if last is .LocalType(_, _) {
+          fail_token(s, "TS1005", "';' expected.")
+        } else if ends_block {
+          fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.")
+        } else {
+          fail_token(s, "TS1128", "Declaration or statement expected.")
+        }
+      }
       if switching and using {
         let word = if using_at.text == "await" { "await using" } else { "using" }
         s = postpone(s, start, s.previous_end, if word == "using" { "TS1547" } else { "TS1548" }, f"'{word}' declarations are not allowed in 'case' or 'default' clauses unless contained within a block.")
@@ -7352,6 +7363,30 @@ pure keyword_suggestion(text: Str) -> Str {
   ""
 }
 
+pure block_value(value: model.ValueExpression) -> Bool {
+  value is .FunctionExpression(_) or value is .ClassExpression(_, _)
+}
+
+pure block_statement(statement: model.FunctionStatement) -> Bool {
+  if let .Exported(inner) = statement { return block_statement(inner) }
+  if let .Prefixed(_, inner) = statement { return block_statement(inner) }
+  if statement is .NestedBlock(_) or statement is .Conditional(_, _) or statement is .IfElse(_, _, _) or statement is .While(_, _) or statement is .ForLoop(_, _, _, _) or statement is .ForEach(_, _, _, _) or statement is .Try(_, _, _) or statement is .With(_, _) or statement is .Labeled(_, _) or statement is .LocalFunction(_) { return true }
+  if let .Evaluate(value) = statement { return block_value(value) }
+  false
+}
+
+pure block_kind(kind: model.Kind) -> Bool {
+  if let .ModuleStatement(_, inner) = kind { return block_statement(inner) }
+  false
+}
+
+pure statement_ends_block(statement: model.FunctionStatement) -> Bool {
+  if let .ReturnValue(value) = statement { return block_value(value) }
+  if let .ThrowValue(value) = statement { return block_value(value) }
+  if let .Reassign(_, value) = statement { return block_value(value) }
+  block_statement(statement)
+}
+
 pure function_statement(state: scanner.Cursor, depth: Int, exported = false, list_element = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   if list_element and statement_compound_error(state) {
@@ -7558,7 +7593,9 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   let silent_declare = bare and state.text == "declare" and s.text not in [";", "}", "export", "using"] and !(s.text == "await" and using_follows(s)) and s.kind != .End
   if s.text == ";" or (!silent_declare and !s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
     let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len() or spelled(s, "=>")
-    s = if s.text == "=" and s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125 {
+    s = if s.text == "=" and statement is .LocalType(_, _) {
+      fail_token(s, "TS1005", "';' expected.")
+    } else if s.text == "=" and s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125 and statement_ends_block(statement) {
       fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.")
     } else if bare and s.kind in [scanner.Integer, scanner.Numeric] {
       fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.")
@@ -10979,8 +11016,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       } else if s.text in ["}", ")", "."] {
         s = fail_token(s, "TS1128", "Declaration or statement expected.")
       } else if s.text == "=" {
-        let after_block = s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125
-        s = if after_block { fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.") } else { fail_token(s, "TS1128", "Declaration or statement expected.") }
+        let ends_block = s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125 and !statements.is_empty() and block_kind(statements[-1].kind)
+        s = if ends_block { fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.") } else { fail_token(s, "TS1128", "Declaration or statement expected.") }
       } else {
         s = reject(s, false)
       }
@@ -10990,7 +11027,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         s = reject(s, false)
       }
       let span = model.Span(start:, end: if implicit { s.previous_end } else { s.end })
-      if ! implicit { s = expect(s, terminator) }
+      if ! implicit {
+        s = if s.text == "=" and kind is .TypeAlias(_) { fail_token(s, "TS1005", "';' expected.") } else { expect(s, terminator) }
+      }
       break unless s.diagnostics.is_empty()
       if bindings.is_empty() {
         let made = prefixed(pending, model.Statement(kind:, span:, name:, annotation:, value:, specifier:, attributes:, single_quoted:, trailing:, phase:, exported: export_modifier, extra_exports:))

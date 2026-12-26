@@ -2255,6 +2255,57 @@ assert block_assignment.diagnostics.len() == 1 and block_assignment.diagnostics[
 let array_assignment = parse("var value: any;\n['', ''] = value;\n")
 assert array_assignment.diagnostics.is_empty() and array_assignment.statements.len() == 2
 
+## '=' after a block, loop, try, with, labeled statement, function declaration or arrow expression is TS2809, while after a class, enum, namespace, interface, switch or do-while it is TS1128 and after a type alias TS1005, at top level and inside functions alike.
+type AssignmentEnd = {source: Str, code: Str, start: Int}
+for row in [
+  AssignmentEnd(source: "if (true) {} = 1;\n", code: "TS2809", start: 13),
+  AssignmentEnd(source: "while (false) {} = 1;\n", code: "TS2809", start: 17),
+  AssignmentEnd(source: "for (;;) {} = 1;\n", code: "TS2809", start: 12),
+  AssignmentEnd(source: "for (const x of []) {} = 1;\n", code: "TS2809", start: 23),
+  AssignmentEnd(source: "try {} catch {} = 1;\n", code: "TS2809", start: 16),
+  AssignmentEnd(source: "try {} finally {} = 1;\n", code: "TS2809", start: 18),
+  AssignmentEnd(source: "with (o) {} = 1;\n", code: "TS2809", start: 12),
+  AssignmentEnd(source: "lbl: {} = 1;\n", code: "TS2809", start: 8),
+  AssignmentEnd(source: "function f() {} = 1;\n", code: "TS2809", start: 16),
+  AssignmentEnd(source: "function* g() {} = 1;\n", code: "TS2809", start: 17),
+  AssignmentEnd(source: "async function f() {} = 1;\n", code: "TS2809", start: 22),
+  AssignmentEnd(source: "() => {} = 1;\n", code: "TS2809", start: 9),
+  AssignmentEnd(source: "async () => {} = 1;\n", code: "TS2809", start: 15),
+  AssignmentEnd(source: "function outer() { if (true) {} = 1; }\n", code: "TS2809", start: 32),
+  AssignmentEnd(source: "function outer() { function f() {} = 1; }\n", code: "TS2809", start: 35),
+  AssignmentEnd(source: "function outer() { lbl: {} = 1; }\n", code: "TS2809", start: 27),
+  AssignmentEnd(source: "function outer() { try {} catch {} = 1; }\n", code: "TS2809", start: 35),
+  AssignmentEnd(source: "function outer() { for (const x of []) {} = 1; }\n", code: "TS2809", start: 42),
+  AssignmentEnd(source: "function outer() { {} = 1; }\n", code: "TS2809", start: 22),
+  AssignmentEnd(source: "function outer() { { a: 0} = value; }\n", code: "TS2809", start: 27),
+  AssignmentEnd(source: "function outer() { () => {} = 1; }\n", code: "TS2809", start: 28),
+  AssignmentEnd(source: "class C {} = 1;\n", code: "TS1128", start: 11),
+  AssignmentEnd(source: "abstract class C {} = 1;\n", code: "TS1128", start: 20),
+  AssignmentEnd(source: "declare class C {} = 1;\n", code: "TS1128", start: 19),
+  AssignmentEnd(source: "enum E {} = 1;\n", code: "TS1128", start: 10),
+  AssignmentEnd(source: "const enum E {} = 1;\n", code: "TS1128", start: 16),
+  AssignmentEnd(source: "namespace N {} = 1;\n", code: "TS1128", start: 15),
+  AssignmentEnd(source: "module N {} = 1;\n", code: "TS1128", start: 12),
+  AssignmentEnd(source: "interface I {} = 1;\n", code: "TS1128", start: 15),
+  AssignmentEnd(source: "interface I extends J {} = 1;\n", code: "TS1128", start: 25),
+  AssignmentEnd(source: "switch (x) {} = 1;\n", code: "TS1128", start: 14),
+  AssignmentEnd(source: "do {} while (false) = 1;\n", code: "TS1128", start: 20),
+  AssignmentEnd(source: "class C {}\n= 1;\n", code: "TS1128", start: 11),
+  AssignmentEnd(source: "{}; = 1;\n", code: "TS1128", start: 4),
+  AssignmentEnd(source: "function outer() { class C {} = 1; }\n", code: "TS1128", start: 30),
+  AssignmentEnd(source: "function outer() { switch (x) {} = 1; }\n", code: "TS1128", start: 33),
+  AssignmentEnd(source: "function outer() { enum E {} = 1; }\n", code: "TS1128", start: 29),
+  AssignmentEnd(source: "function outer() { do {} while (false) = 1; }\n", code: "TS1128", start: 39),
+  AssignmentEnd(source: "type T = {} = 1;\n", code: "TS1005", start: 12),
+  AssignmentEnd(source: "function outer() { type T = {} = 1; }\n", code: "TS1005", start: 31),
+] {
+  let outcome = parse(row.source)
+  assert outcome.statements.is_empty() and outcome.diagnostics.len() == 1, row.source
+  assert outcome.diagnostics[0].code == row.code and outcome.diagnostics[0].span.start == row.start, row.source
+}
+let assignment_type_error = parse("type T = {} = 1;\n")
+assert assignment_type_error.diagnostics[0].message == "';' expected." and assignment_type_error.diagnostics[0].span == model.Span(start: 12, end: 13)
+
 ## An async arrow whose parameter default is an await arrow reports TS1109 at that arrow, and re-reads as a call only in a script variable declaration initializer, where the trailing annotation reports TS1005 at the colon.
 let async_arrow_await_parameter = parse("var foo = async (a = await => await): Promise<void> => {\n}\n")
 assert async_arrow_await_parameter.statements.is_empty() and async_arrow_await_parameter.diagnostics.len() == 1
