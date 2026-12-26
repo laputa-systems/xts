@@ -6822,7 +6822,11 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         continue
       }
       if s.text == "[" and index_ahead(s) {
-        if role != .Plain or pending != "" { s = reject(s, false); break }
+        guard role == .Plain else { s = reject(s, false); break }
+        if pending != "" {
+          s = missing_implementation(s, pending, pending_start, pending_end)
+          pending = ""
+        }
         if !decorators.is_empty() { s = postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.") }
         let misplaced = [modifier for modifier in seen if modifier not in ["static", "readonly"]]
         if !misplaced.is_empty() { s = postpone(s, modifiers.start, modifiers.end, "TS1071", f"'{misplaced[0]}' modifier cannot appear on an index signature.") }

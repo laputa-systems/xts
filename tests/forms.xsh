@@ -1788,6 +1788,7 @@ for row in [
   Checked(source: "type X = { a: 1; [K in T]: void };\nexport {};\n", code: "export {};", check: "TS7061"),
   Checked(source: "class C { [P in T]: any }\nexport {};\n", code: "class C { [P in T]; }\nexport {};", check: "TS7061"),
   Checked(source: "class C { [P in 'a' | 'b']: any }\nexport {};\n", code: "class C { [P in 'a' | 'b']; }\nexport {};", check: "TS1166"),
+  Checked(source: "class C { m(): void\n [x: string]: any }\nexport {};\n", code: "class C { }\nexport {};", check: "TS2391"),
   Checked(source: "@dec\nimport lib = require('./x');\n", code: "export {};", check: "TS1206"),
   Checked(source: "declare function dec(x: any): any;\nnamespace M2 { @dec import X = M1.X; }\nexport {};\n", code: "export {};", check: "TS1206"),
   Checked(source: "(this as any) = 1;\nexport {};\n", code: "this = 1;\nexport {};", check: "TS2364"),
