@@ -298,6 +298,7 @@ pure function_references(statements: List[model.Statement], linked: Bool, jsx: J
     } else if stmt.kind is .Import(_) {
       continue
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
+      continue when statement is .AmbientGlobal(_)
       found = true
       plain = plain or !exported
       for ref in names.block_names([statement]) { references = references.add(ref) }
@@ -935,7 +936,7 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       continue
     }
     let statement = item
-    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_) or statement is .ExportClause(_)
+    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_) or statement is .ExportClause(_) or statement is .AmbientGlobal(_)
     if statement == .Debugger {
       code += "debugger; "
       continue
@@ -1195,12 +1196,6 @@ pure leads_with_strict(statements: List[model.Statement]) -> Result[Bool, Failur
   Ok(false)
 }
 
-pure require_import(source: model.Parsed, stmt: model.Statement) -> Bool {
-  let written = source.source.text.byte_slice(stmt.span.start, stmt.span.end - stmt.span.start)
-  return false when written.starts_with("import type ") or written.starts_with("export import type ")
-  "= require(" in written
-}
-
 pure entity_proven(path: List[Str], bindings: lowering.Bindings, scope: lowering.Members) -> Bool? {
   if let Ok(proven) = bindings.values.get("entity " + path.join(".")) { return proven }
   lowering.entity_value(path, [scope])
@@ -1354,10 +1349,8 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let scope = lowering.module_scope(source.statements)
   let jsx = jsx_factory_config(source.source.text)
   let imports = bindings.values
-  let typed_imports = [stmt.name for stmt in source.statements if stmt.kind is .TypeOnly(.NamedImport) and !require_import(source, stmt)]
   for stmt in source.statements {
     if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
-      return Err(Unsupported) when path[0] in typed_imports
       if let Ok(refused) = bindings.values.get("refused entity " + path.join(".")) {
         return Err(Unsupported) when refused
       }
@@ -1484,7 +1477,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       code = class_code(name, declaration)?
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
       return Err(Unsupported) when linked
-      continue when statement is .OverloadSignature(_) or statement is .Erased(_, _)
+      continue when statement is .OverloadSignature(_) or statement is .Erased(_, _) or statement is .AmbientGlobal(_)
       let prefix = if exported { "export " } else { "" }
       if let .EntityImport(own, path) = statement {
         continue when own in elided

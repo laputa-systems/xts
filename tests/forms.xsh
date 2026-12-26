@@ -1418,7 +1418,7 @@ assert redeclared_catch.diagnostics.is_empty() and redeclared_catch.checks.len()
 
 let typed_alias = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "namespace ns { export class Foo {} }\nimport type Foo = ns.Foo;\n"), checking: true)
 if let Ok(output) = printer.emit(typed_alias, false) {
-  assert output.code == "var ns;\n(function (ns) { class Foo { } ns.Foo = Foo; })(ns || (ns = {}));\nexport {};", output.code
+  assert output.code == "\"use strict\";\nvar ns;\n(function (ns) { class Foo { } ns.Foo = Foo; })(ns || (ns = {}));", output.code
 } else { assert false, "typed alias emit" }
 
 ## An async modifier on a class or enum and a static modifier on a namespace member are reported by the checker and kept in the printed declaration.

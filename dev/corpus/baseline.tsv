@@ -2,7 +2,6 @@ incorrect	emit	compiler/duplicateVarsAcrossFileBoundaries.ts#duplicateVarsAcross
 incorrect	emit	compiler/moduleDetectionIsolatedModulesCjsFileScope.ts#filename.cts
 incorrect	emit	conformance/classes/classDeclarations/classHeritageSpecification/classExtendingOptionalChain.ts#classExtendingOptionalChain.ts
 incorrect	emit	conformance/externalModules/moduleResolutionWithoutExtension8.ts#src/bar.cts
-incorrect	emit	conformance/externalModules/verbatimModuleSyntaxAmbientConstEnum.ts#a.ts
 incorrect	emit	conformance/parser/ecmascript5/ArrowFunctionExpressions/parserArrowFunctionExpression10.ts#fileTs.ts
 incorrect	grammar	compiler/checkOrderAwaitedCycle.ts#a.ts
 incorrect	grammar	compiler/controlFlowAliasedDiscriminants.ts#controlFlowAliasedDiscriminants.ts
@@ -12148,6 +12147,7 @@ pass	emit	conformance/externalModules/typeOnly/generic.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/generic.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/grammarErrors.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/grammarErrors.ts#b.ts
+pass	emit	conformance/externalModules/typeOnly/grammarErrors.ts#c.ts
 pass	emit	conformance/externalModules/typeOnly/implementsClause.ts#index.ts
 pass	emit	conformance/externalModules/typeOnly/implementsClause.ts#ns.ts
 pass	emit	conformance/externalModules/typeOnly/implementsClause.ts#types.ts
@@ -12173,6 +12173,7 @@ pass	emit	conformance/externalModules/typeOnly/importEquals2.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/importEquals2.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/importEquals2.ts#c.ts
 pass	emit	conformance/externalModules/typeOnly/importEquals3.ts#a.ts
+pass	emit	conformance/externalModules/typeOnly/importEquals3.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/importEqualsDeclaration.ts#a.ts
 pass	emit	conformance/externalModules/typeOnly/importEqualsDeclaration.ts#b.ts
 pass	emit	conformance/externalModules/typeOnly/importEqualsDeclaration.ts#c.ts
@@ -12271,6 +12272,7 @@ pass	emit	conformance/externalModules/umd9.ts#a.ts
 pass	emit	conformance/externalModules/valuesMergingAcrossModules.ts#a.ts
 pass	emit	conformance/externalModules/valuesMergingAcrossModules.ts#b.ts
 pass	emit	conformance/externalModules/valuesMergingAcrossModules.ts#c.ts
+pass	emit	conformance/externalModules/verbatimModuleSyntaxAmbientConstEnum.ts#a.ts
 pass	emit	conformance/externalModules/verbatimModuleSyntaxAmbientConstEnum.ts#b.ts
 pass	emit	conformance/externalModules/verbatimModuleSyntaxCompat.ts#verbatimModuleSyntaxCompat.ts
 pass	emit	conformance/externalModules/verbatimModuleSyntaxCompat2.ts#index.ts
@@ -17339,8 +17341,6 @@ reference-failure	emit	compiler/requireOfJsonFileWithoutResolveJsonModule.ts#fil
 rejected	emit	compiler/es6ExportEqualsInterop.ts#main.ts
 rejected	emit	compiler/withStatementCommonJsEmit.ts#withStatementCommonJsEmit.cts
 rejected	emit	conformance/classes/propertyMemberDeclarations/autoAccessorDisallowedModifiers.ts#autoAccessorDisallowedModifiers.ts
-rejected	emit	conformance/externalModules/typeOnly/grammarErrors.ts#c.ts
-rejected	emit	conformance/externalModules/typeOnly/importEquals3.ts#b.ts
 unsupported	declaration	compiler/ambientConstInitializerNonEnumReference.ts#a.d.ts
 unsupported	declaration	compiler/ambientExportDefaultErrors.ts#foo2.d.ts
 unsupported	declaration	compiler/deduplicatePackages.ts#node_modules/b/node_modules/x/index.d.ts

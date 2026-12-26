@@ -7649,12 +7649,13 @@ pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
 
 enum Space { Inner, Quoted, Global }
 
-type AmbientMembers = {cursor: scanner.Cursor, values: Bool}
+type AmbientMembers = {cursor: scanner.Cursor, values: Bool, statements: List[model.FunctionStatement]}
 
 pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> AmbientMembers {
-  return AmbientMembers(reject(state, false), false) when depth >= 48
+  return AmbientMembers(reject(state, false), false, []) when depth >= 48
   var s = expect_token(state, "{")
   var values = false
+  var statements: List[model.FunctionStatement] = []
   var executable = false
   s.async_context = await_none
   while s.diagnostics.is_empty() and s.text != "}" and s.kind != .End {
@@ -7677,13 +7678,16 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
       item = scanner.scan(postpone(item, item.start, item.end, "TS1038", "A 'declare' modifier cannot be used in an already ambient context."))
     }
     if item.text == "global" and declaration_ahead(item) and space == .Quoted {
-      s = ambient_members(scanner.scan(item), depth + 1, .Global).cursor
+      let nested = ambient_members(scanner.scan(item), depth + 1, .Global)
+      s = nested.cursor
+      statements += nested.statements
     } else if declaration_ahead(item) {
       let parsed = ambient_declaration(item, depth + 1)
       s = parsed.cursor
       for statement in parsed.statements {
         if statement is .EntityImport(_, _) and exported { values = true }
         if let .Erased(names, _) = statement { values = values or !names.is_empty() }
+        statements += [statement]
       }
     } else if exported {
       s = reject(head, false)
@@ -7702,12 +7706,13 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
         }
       }
       if !executable { s = postpone_at(s, mark, start.start, s.previous_end, "TS1036", "Statements are not allowed in ambient contexts.") }
+      statements += parsed.statements
       executable = true
     }
   }
   s = expect_token(s, "}")
   s.async_context = state.async_context
-  AmbientMembers(s, values)
+  AmbientMembers(s, values, statements)
 }
 
 pure clause_ahead(start: scanner.Cursor, head: scanner.Cursor, exported: Bool) -> Bool {
@@ -7835,7 +7840,7 @@ pure ambient_statement(state: scanner.Cursor, depth: Int) -> Block {
   return ambient_space(state, depth) when state.text in ["namespace", "module"]
   if state.text == "global" {
     let body = ambient_members(next, depth, .Global)
-    return Block(postpone(body.cursor, state.start, state.end, (if depth == 0 { in_script } else { "" }) + "TS2669", "Augmentations for the global scope can only be directly nested in external modules or ambient module declarations."), [.Erased([], .Named)])
+    return Block(postpone(body.cursor, state.start, state.end, (if depth == 0 { in_script } else { "" }) + "TS2669", "Augmentations for the global scope can only be directly nested in external modules or ambient module declarations."), [.AmbientGlobal(body.statements)])
   }
   return entity_import(state, true) when state.text == "import"
   if state.text == "enum" {
