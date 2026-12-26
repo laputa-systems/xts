@@ -854,6 +854,8 @@ for row in [
   Refusal(source: "type A = { *a(): void };\nexport {};", code: "TS1131", start: 11),
   Refusal(source: "type A = () => ;\nexport {};", code: "TS1110", start: 15),
   Refusal(source: "type A = ;\nexport {};", code: "TS1110", start: 9),
+  Refusal(source: "type T\n", code: "TS1110", start: 6),
+  Refusal(source: "export type test\n", code: "TS1110", start: 16),
   Refusal(source: "type A = Array<string,>;\nexport {};", code: "TS1009", start: 21),
   Refusal(source: "type A = { get(): 1; set(): 1; get: 1 };\nexport {};", code: "TS2300", start: 11),
   Refusal(source: "type A = infer U;\nexport {};", code: "TS1338", start: 9),
