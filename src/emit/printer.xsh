@@ -100,31 +100,33 @@ pure emitted_specifier(spec: Str, attributes: Str, rewrite: Bool, preserve: Bool
 }
 
 pure module_syntax(kind: model.Kind) -> Bool {
-  if kind is .Import(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .SideEffectImport or kind == .ModuleMarker { return true }
-  if kind == .Reexport or kind == .ExportAll or kind == .LocalExport or kind is .ExportDefault(_) or kind is .TypeOnly(_) { return true }
-  if kind is .ExportInteger(_) or kind is .ExportString(_) or kind is .ExportLet(_) or kind is .ExportConstruction(_, _) or kind is .ExportMemberCall(_, _) { return true }
-  if kind is .ExportSetter(_) or kind is .ExportProcedure(_) or kind is .ExportFunction(_, _) or kind is .Implementation(_) or kind is .DefaultFunction(_) or kind == .Identity { return true }
-  if let .ModuleStatement(exported, _) = kind { return exported }
-  if let .AmbientVariable(_, exported, _) = kind { return exported }
-  if let .ArrowLet(arrow) = kind { return arrow.exported }
-  if let .ClassDeclared(declaration) = kind { return declaration.exported }
-  if let .AmbientNamespace(space) = kind { return space.exported }
-  false
+  match kind {
+    model.Import(_) | .DefaultImport | .NamespaceImport | .SideEffectImport | .ModuleMarker => true
+    model.Reexport | .ExportAll | .LocalExport | .ExportDefault(_) | .TypeOnly(_) => true
+    model.ExportInteger(_) | .ExportString(_) | .ExportLet(_) | .ExportConstruction(_, _) | .ExportMemberCall(_, _) => true
+    model.ExportSetter(_) | .ExportProcedure(_) | .ExportFunction(_, _) | .Implementation(_) | .DefaultFunction(_) | .Identity => true
+    model.ModuleStatement(exported, _) => exported
+    model.AmbientVariable(_, exported, _) => exported
+    model.ArrowLet(arrow) => arrow.exported
+    model.ClassDeclared(declaration) => declaration.exported
+    model.AmbientNamespace(space) => space.exported
+    else => false
+  }
 }
 
 pure value_names(statements: List[model.Statement]) -> List[Str] {
   collect {
     for stmt in statements {
-      if let .ModuleStatement(_, statement) = stmt.kind {
-        yield @model.lexical_names(statement)
-        yield @model.declared_functions(statement)
-        yield @model.hoisted_vars([statement])
-      } else if stmt.kind is .Constant(_) or stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportMemberCall(_, _) or stmt.kind is .ExportConstruction(_, _) {
-        yield stmt.name
-      } else if stmt.kind is .ExportLet(_) or stmt.kind is .ArrowLet(_) or stmt.kind is .ClassDeclared(_) or stmt.kind is .Implementation(_) or stmt.kind is .ExportFunction(_, _) {
-        yield stmt.name
-      } else if stmt.kind is .DefaultFunction(_) and stmt.name != "" {
-        yield stmt.name
+      match stmt.kind {
+        model.ModuleStatement(_, statement) => {
+          yield @model.lexical_names(statement)
+          yield @model.declared_functions(statement)
+          yield @model.hoisted_vars([statement])
+        }
+        model.Constant(_) | .ExportInteger(_) | .ExportString(_) | .ExportMemberCall(_, _) | .ExportConstruction(_, _) => yield stmt.name
+        model.ExportLet(_) | .ArrowLet(_) | .ClassDeclared(_) | .Implementation(_) | .ExportFunction(_, _) => yield stmt.name
+        model.DefaultFunction(_) => { yield stmt.name when stmt.name != "" }
+        else => {}
       }
     }
   }
@@ -1188,29 +1190,39 @@ pure entity_proven(path: List[Str], bindings: lowering.Bindings, scope: lowering
 pure type_names(statements: List[model.Statement]) -> List[Str] {
   collect {
     for stmt in statements {
-      let kind = stmt.kind
-      if kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_) or kind == .TypeOnly(.NamedImport) or kind is .ModuleStatement(_, .Erased(_, _)) {
-        yield stmt.name
+      match stmt.kind {
+        model.Interface(_) | .Generic(_) | .TemplateInterface(_) | .GenericInterface(_) | .AmbientInterface(_) | .TypeAlias(_) | .TypeOnly(.NamedImport) | .ModuleStatement(_, .Erased(_, _)) => yield stmt.name
+        else => {}
       }
     }
   }
 }
 
 pure erased_export(stmt: model.Statement, locals: List[Str], types: List[Str], imports: Map[Bool]) -> Bool {
-  return !(imports.get("export " + stmt.name) ?? true) when stmt.kind == .Reexport
-  var local = ""
-  if let .ExportDefault(expression) = stmt.kind {
-    if let .ReadName(name) = expression { local = name }
-  } else if stmt.kind == .LocalExport {
-    local = stmt.value
+  match stmt.kind {
+    model.Reexport => !(imports.get("export " + stmt.name) ?? true)
+    model.ExportDefault(expression) => {
+      if let .ReadName(local) = expression {
+        return false when local == "" or local in locals
+        return local in types or !(imports.get(local) ?? true)
+      }
+      false
+    }
+    model.LocalExport => {
+      let local = stmt.value
+      return false when local == "" or local in locals
+      return false when imports.get("kept specifier " + local) ?? false
+      local in types or !(imports.get(local) ?? true)
+    }
+    else => false
   }
-  return false when local == "" or local in locals
-  return false when stmt.kind == .LocalExport and (imports.get("kept specifier " + local) ?? false)
-  local in types or !(imports.get(local) ?? true)
 }
 
 pure clause_kind(kind: model.Kind) -> Bool {
-  kind is .Import(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .Reexport or kind == .LocalExport or kind == .ExportAll or kind is .TypeOnly(_)
+  match kind {
+    model.Import(_) | .DefaultImport | .NamespaceImport | .Reexport | .LocalExport | .ExportAll | .TypeOnly(_) => true
+    else => false
+  }
 }
 
 pure binding_text(stmt: model.Statement) -> Str {
@@ -1446,137 +1458,173 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   var seen_imports: Set[Str] = set.empty()
   for position in range(file.statements.len()) {
     let stmt = file.statements[position]
-    continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport
-    if stmt.name in seen_imports { duplicate_imports = duplicate_imports.add(position) } else { seen_imports = seen_imports.add(stmt.name) }
+    match stmt.kind {
+      model.Import(_) | .DefaultImport | .NamespaceImport => {
+        if stmt.name in seen_imports { duplicate_imports = duplicate_imports.add(position) } else { seen_imports = seen_imports.add(stmt.name) }
+      }
+      else => {}
+    }
   }
   var consumed = 0
   var overload_default = false
   for position in range(file.statements.len()) {
     continue when position < consumed
     let stmt = file.statements[position]
-    if overload != null {
-      if let .ModuleStatement(_, inner) = stmt.kind {
-        return Err(Unsupported) when stmt.name != overload or !(inner is .LocalFunction(_))
-        overload = null
-      } else {
-        return Err(Unsupported) when stmt.name != overload or !(stmt.kind is .Overload(_) or stmt.kind is .Implementation(_))
-      }
-    }
-    if let .Overload(signature) = stmt.kind {
-      overload = stmt.name
-      overload_default = signature.default_export
-      continue
-    }
-    if let .Implementation(implementation) = stmt.kind {
-      return Err(Unsupported) when overload != null and implementation.default_export != overload_default
-      overload = null
-    }
-    let grouped = if clause_kind(stmt.kind) { file.statements[position..group_end(file.statements, position)] } else { [] }
-    consumed = position + grouped.len()
-    let members = [grouped[index] for index in range(grouped.len()) if position + index not in duplicate_imports]
-    if !clause_kind(stmt.kind) {
-      continue when stmt.kind is .TemplateInterface(_) or erased_export(stmt, locals, types, imports)
-    }
-    continue when stmt.kind is .Declare(_)
-    continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_)
-    continue when stmt.kind is .AmbientInterface(_) and !model.declaration_file(file.source.name)
-    continue when stmt.kind is .Ambient(_) or stmt.kind is .AmbientVariable(_, _, _) or stmt.kind is .AmbientTyped(_, _, _) or (stmt.kind is .AmbientNamespace(_) and !model.declaration_file(file.source.name))
-    continue when stmt.kind is .TypeAlias(_) and !model.declaration_file(file.source.name)
-    continue when stmt.kind == .NamespaceExport
-    return Err(Unsupported) when stmt.kind == .ExportEquals and model.declaration_file(file.source.name)
-    continue when stmt.kind == .ExportEquals
-    let {name, value, specifier: spec, ..} = stmt
-    var code = ""
-    if clause_kind(stmt.kind) {
-      code = clause_code(members, linked, uses, locals, types, imports, hoist, slots, kept)?
-      continue when code == ""
-    } else if stmt.kind == .Identity {
-      var prefix = "export "
-      if linked { prefix = "" }
-      code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
-    } else if let .ArrowLet(arrow) = stmt.kind {
-      code = arrow_code(name, arrow)?
-    } else if let .Implementation(implementation) = stmt.kind {
-      let prefix = if implementation.default_export { "export default " } else { "export " }
-      code = prefix + f"function {name}(" + parameter_code(implementation.parameters) + ") " + block_code(implementation.body)?
-    } else if let .ClassDeclared(declaration) = stmt.kind {
-      code = class_code(name, declaration)?
-    } else if let .ModuleStatement(exported, statement) = stmt.kind {
-      return Err(Unsupported) when linked
-      continue when statement is .OverloadSignature(_) or statement is .Erased(_, _) or statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _)
-      let prefix = if exported { "export " } else { "" }
-      if let .EntityImport(own, path) = statement {
-        continue when own in elided
-        code = prefix + f"var {own} = " + path.join(".") + ";"
-      } else {
-        let body = statements_code([statement])?
-        code = prefix + (if body.ends_with(" ") { body.byte_slice(0, body.byte_len() - 1) } else { body })
-      }
-    } else if let .DefaultFunction(function) = stmt.kind {
-      return Err(Unsupported) when linked
-      code = "export default " + function_code_value(function)?
-    } else if let .ExportDefault(expression) = stmt.kind {
-      return Err(Unsupported) when linked
-      if hoist == .Member {
-        continue when expression is .ReadName(_) and slots.default_name == ""
-        return Err(Unsupported) when slots.default_name == "" or anonymous_definition(expression)
-        code = f"const {slots.default_name} = " + expression_code(expression)? + ";"
-      } else {
-        let printed = expression_code(expression)?
-        code = "export default " + (if printed.starts_with("class ") or printed.starts_with("function ") or printed.starts_with("function(") or printed.starts_with("function*") or printed.starts_with("async function") { "(" + printed + ")" } else { printed }) + ";"
-      }
-    } else if let .ExportFunction(signature, body) = stmt.kind {
-      code = function_code(name, signature, body)?
-    } else if let .ExportLet(number) = stmt.kind {
-      return Err(Unsupported) when linked or name in ["eval", "arguments"]
-      code = f"export let {name} = {number};"
-    } else if let .ExportSetter(setter) = stmt.kind {
-      return Err(Unsupported) when linked
-      code = "export " + setter_code(name, setter)
-    } else if let .Invoke(argument) = stmt.kind {
-      return Err(Unsupported) when linked or model.declaration_file(file.source.name)
-      code = invocation(name, argument)
-    } else if let .ExportProcedure(statements) = stmt.kind {
-      return Err(Unsupported) when linked
-      code = f"export function {name}() " + procedure_body(statements)
-    } else if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) {
-      return Err(Unsupported) when linked
-      code = f"export const {name} = {value};"
-    } else if let .ExportConstruction(path, _) = stmt.kind {
-      return Err(Unsupported) when linked
-      code = f"export let {name} = new " + path.join(".") + "();"
-    } else if let .ExportMemberCall(path, literals) = stmt.kind {
-      return Err(Unsupported) when linked
-      code = f"export const {name} = " + path.join(".") + "(" + literals.join(", ") + ");"
-    } else if stmt.kind == .ModuleMarker {
-      return Err(Unsupported) when linked
-      continue
-    } else if stmt.kind == .SideEffectImport {
-      continue when stmt.phase != ""
-      return Err(Unsupported) when linked
-      if hoist != .Whole and local_specifier(spec) and spec not in slots.outside {
-        return Err(Unsupported) when stmt.attributes != ""
+    match stmt.kind {
+      model.Overload(signature) => {
+        return Err(Unsupported) when overload != null and stmt.name != overload
+        overload = stmt.name
+        overload_default = signature.default_export
         continue
       }
-      return Err(Unsupported) when slots.rewrite and spec not in slots.outside and tsx_specifier(spec)
-      let quote = if stmt.single_quoted { "'" } else { "\"" }
-      let modifier = if stmt.exported { "export " } else { "" }
-      code = (if stmt.prefix == "" { "" } else { stmt.prefix + " " }) + modifier + "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
-    } else if stmt.kind is .Constant(_) {
-      let expression = if spec == "" { value } else { f"{spec}({value})" }
-      code = f"const {name} = {expression};"
-    } else if let .PrintInteger(number) = stmt.kind {
-      code = f"print({number});"
-    } else if stmt.kind == .Print {
-      code = f"print({name});"
+      model.Implementation(implementation) => {
+        return Err(Unsupported) when overload != null and (stmt.name != overload or implementation.default_export != overload_default)
+        overload = null
+      }
+      model.ModuleStatement(_, inner) => {
+        if overload != null {
+          return Err(Unsupported) when stmt.name != overload or !(inner is .LocalFunction(_))
+          overload = null
+        }
+      }
+      else => { return Err(Unsupported) when overload != null }
+    }
+    let clause = clause_kind(stmt.kind)
+    let grouped = if clause { file.statements[position..group_end(file.statements, position)] } else { [] }
+    consumed = position + grouped.len()
+    let members = [grouped[index] for index in range(grouped.len()) if position + index not in duplicate_imports]
+    let {name, value, specifier: spec, ..} = stmt
+    var code = ""
+    var class_decl: model.ClassImplementation? = null
+    if clause {
+      code = clause_code(members, linked, uses, locals, types, imports, hoist, slots, kept)?
+      continue when code == ""
     } else {
-      return Err(Unsupported)
+      match stmt.kind {
+        model.TemplateInterface(_) | .Declare(_) | .Generic(_) | .Interface(_) | .NamespaceExport => { continue }
+        model.AmbientInterface(_) => {
+          continue when !model.declaration_file(file.source.name)
+          return Err(Unsupported)
+        }
+        model.Ambient(_) | .AmbientVariable(_, _, _) | .AmbientTyped(_, _, _) => { continue }
+        model.AmbientNamespace(_) => {
+          continue when !model.declaration_file(file.source.name)
+          return Err(Unsupported)
+        }
+        model.TypeAlias(_) => {
+          continue when !model.declaration_file(file.source.name)
+          return Err(Unsupported)
+        }
+        model.ExportEquals => {
+          return Err(Unsupported) when model.declaration_file(file.source.name)
+          continue
+        }
+        model.Identity => {
+          var prefix = "export "
+          if linked { prefix = "" }
+          code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
+        }
+        model.ArrowLet(arrow) => { code = arrow_code(name, arrow)? }
+        model.Implementation(implementation) => {
+          let prefix = if implementation.default_export { "export default " } else { "export " }
+          code = prefix + f"function {name}(" + parameter_code(implementation.parameters) + ") " + block_code(implementation.body)?
+        }
+        model.ClassDeclared(declaration) => {
+          code = class_code(name, declaration)?
+          class_decl = declaration
+        }
+        model.ModuleStatement(exported, statement) => {
+          return Err(Unsupported) when linked
+          let prefix = if exported { "export " } else { "" }
+          match statement {
+            model.OverloadSignature(_) | .Erased(_, _) | .AmbientGlobal(_) | .AmbientModule(_, _) => { continue }
+            model.EntityImport(own, path) => {
+              continue when own in elided
+              code = prefix + f"var {own} = " + path.join(".") + ";"
+            }
+            else => {
+              let body = statements_code([statement])?
+              code = prefix + (if body.ends_with(" ") { body.byte_slice(0, body.byte_len() - 1) } else { body })
+            }
+          }
+        }
+        model.DefaultFunction(function) => {
+          return Err(Unsupported) when linked
+          code = "export default " + function_code_value(function)?
+        }
+        model.ExportDefault(expression) => {
+          if let .ReadName(local) = expression {
+            continue when local != "" and !(local in locals) and (local in types or !(imports.get(local) ?? true))
+          }
+          return Err(Unsupported) when linked
+          if hoist == .Member {
+            continue when expression is .ReadName(_) and slots.default_name == ""
+            return Err(Unsupported) when slots.default_name == "" or anonymous_definition(expression)
+            code = f"const {slots.default_name} = " + expression_code(expression)? + ";"
+          } else {
+            let printed = expression_code(expression)?
+            code = "export default " + (if printed.starts_with("class ") or printed.starts_with("function ") or printed.starts_with("function(") or printed.starts_with("function*") or printed.starts_with("async function") { "(" + printed + ")" } else { printed }) + ";"
+          }
+        }
+        model.ExportFunction(signature, body) => { code = function_code(name, signature, body)? }
+        model.ExportLet(number) => {
+          return Err(Unsupported) when linked or name in ["eval", "arguments"]
+          code = f"export let {name} = {number};"
+        }
+        model.ExportSetter(setter) => {
+          return Err(Unsupported) when linked
+          code = "export " + setter_code(name, setter)
+        }
+        model.Invoke(argument) => {
+          return Err(Unsupported) when linked or model.declaration_file(file.source.name)
+          code = invocation(name, argument)
+        }
+        model.ExportProcedure(statements) => {
+          return Err(Unsupported) when linked
+          code = f"export function {name}() " + procedure_body(statements)
+        }
+        model.ExportInteger(_) | .ExportString(_) => {
+          return Err(Unsupported) when linked
+          code = f"export const {name} = {value};"
+        }
+        model.ExportConstruction(path, _) => {
+          return Err(Unsupported) when linked
+          code = f"export let {name} = new " + path.join(".") + "();"
+        }
+        model.ExportMemberCall(path, literals) => {
+          return Err(Unsupported) when linked
+          code = f"export const {name} = " + path.join(".") + "(" + literals.join(", ") + ");"
+        }
+        model.ModuleMarker => {
+          return Err(Unsupported) when linked
+          continue
+        }
+        model.SideEffectImport => {
+          continue when stmt.phase != ""
+          return Err(Unsupported) when linked
+          if hoist != .Whole and local_specifier(spec) and spec not in slots.outside {
+            return Err(Unsupported) when stmt.attributes != ""
+            continue
+          }
+          return Err(Unsupported) when slots.rewrite and spec not in slots.outside and tsx_specifier(spec)
+          let quote = if stmt.single_quoted { "'" } else { "\"" }
+          let modifier = if stmt.exported { "export " } else { "" }
+          code = (if stmt.prefix == "" { "" } else { stmt.prefix + " " }) + modifier + "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
+        }
+        model.Constant(_) => {
+          let expression = if spec == "" { value } else { f"{spec}({value})" }
+          code = f"const {name} = {expression};"
+        }
+        model.PrintInteger(number) => { code = f"print({number});" }
+        model.Print => { code = f"print({name});" }
+        else => { return Err(Unsupported) }
+      }
     }
 
-    if let .ClassDeclared(declaration) = stmt.kind {
+    if let declaration = class_decl {
       return Err(Unsupported) when hoist != .Whole and !declaration.decorators.is_empty()
     }
-    if hoist == .Member and !clause_kind(stmt.kind) {
+    if hoist == .Member and !clause {
       if code.starts_with("export default ") {
         return Err(Unsupported) when stmt.name == ""
         code = code.byte_slice(15, code.byte_len() - 15)
@@ -1593,7 +1641,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     if file.source.name.ends_with(".tsx") { code = tsx_breaks(code) }
     lines += [code]
     if code.starts_with("import ") or code.starts_with("export ") { module_seen = true }
-    if let .ClassDeclared(declaration) = stmt.kind {
+    if let declaration = class_decl {
       if declaration.exported { module_seen = true }
     }
     segments += ["AA" + vlq(point.line - mapped_line) + vlq(point.column - mapped_column)]
@@ -1613,7 +1661,6 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       mapped_column = 0
     }
   }
-
   return Err(Unsupported) when overload != null
   if hoist == .Whole and !linked and !model.declaration_file(file.source.name) and !module_seen and has_module_syntax(file) {
     let text = file.source.text
