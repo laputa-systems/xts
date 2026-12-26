@@ -82,6 +82,8 @@ for row in [
   Printed(source: "import data from \"./a.json\" with {};\nexport const x = data;\n", code: "import data from \"./a.json\" with {};\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\" with { type: 'json' };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: 'json' };\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\" with { type: \"json\", type: \"json\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\", type: \"json\" };\nexport const x = data;"),
+  Printed(source: "import data from \"./a.json\" with { type: /* c */ \"json\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\" };\nexport const x = data;"),
+  Printed(source: "import data from \"./a.json\" with { type: /* a */ \"json\", other: /* b */ \"x\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\", other: \"x\" };\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\" with { default: \"json\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { default: \"json\" };\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\"\nwith { type: \"json\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\" };\nexport const x = data;"),
   Printed(source: "import data from \"./a.json\" with\n{ type: \"json\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\" };\nexport const x = data;"),

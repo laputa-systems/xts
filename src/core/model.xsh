@@ -91,7 +91,7 @@ export enum SignatureType {
 }
 
 ## Function declarations retain source order for type parameters and arguments.
-export type Signature = {exported: Bool, type_parameters: List[TypeParameter], parameters: List[Parameter], result: SignatureType}
+export type Signature = {exported: Bool, type_parameters: List[TypeParameter], parameters: List[Parameter], result: SignatureType, default_export: Bool = false}
 
 ## Ambient fields may omit their type. Methods retain their call signature.
 export enum ClassMemberKind { Field(SignatureType?), Method(Signature) }

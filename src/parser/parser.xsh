@@ -7021,21 +7021,43 @@ pure unquoted_attribute(token: scanner.Cursor) -> Str {
   raw
 }
 
+pure comment_free(text: Str, start: Int, end: Int, allowed: List[model.Span]) -> Bool {
+  var at = start
+  while at < end {
+    var covered = false
+    for span in allowed {
+      if at >= span.start and at < span.end {
+        at = span.end
+        covered = true
+        break
+      }
+    }
+    continue when covered
+    let pair = text.byte_slice(at, if at + 2 <= end { 2 } else { 1 })
+    return false when pair == "/*" or pair == "//"
+    at += 1
+  }
+  true
+}
+
 pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
   return ImportAttributes(cursor: state, text: "", start: 0, resolution: no_resolution()) when state.text != "with" and !(state.text == "assert" and !state.newline)
   return ImportAttributes(cursor: fail_token(state, "TS2880", "Import assertions have been replaced by import attributes. Use 'with' instead of 'assert'."), text: "", start: 0, resolution: no_resolution()) when state.text == "assert"
   let head = expect(state, "with")
   var s = expect_token(head, "{")
   var resolution = no_resolution()
+  var value_spans: List[model.Span] = []
   let entries = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
       guard s.kind == .Word or s.kind == .Quoted else { s = fail_token(s, "TS1478", "Identifier or string literal expected."); break }
       let key = s.text
       let key_name = unquoted_attribute(s)
-      s = expect_token(scanner.scan(s), ":")
+      let colon = scanner.scan(s)
+      s = expect_token(colon, ":")
       guard s.diagnostics.is_empty() else { break }
       guard s.kind == .Quoted else { s = reject(s, false); break }
       let value = s
+      value_spans += [model.Span(start: colon.end, end: value.start)]
       if !resolution.present and key_name == "resolution-mode" {
         resolution = ResolutionAttribute(present: true, value: unquoted_attribute(value), span: model.Span(start: value.start, end: value.end))
       }
@@ -7049,7 +7071,7 @@ pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
   let close = s
   s = expect_token(s, "}")
   let inside = close.source.text.byte_slice(head.start, close.end - head.start)
-  if s.diagnostics.is_empty() and ("\n" in inside or "\r" in inside or "/*" in inside or "//" in inside) { s = reject(head, false) }
+  if s.diagnostics.is_empty() and ("\n" in inside or "\r" in inside or !comment_free(close.source.text, head.start, close.end, value_spans)) { s = reject(head, false) }
   let text = if entries.is_empty() { " with {" + "}" } else { " with {" + " " + entries.join(", ") + " " + "}" }
   ImportAttributes(cursor: s, text:, start: state.start, resolution:)
 }
@@ -7661,7 +7683,10 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   return true when s.kind == .Word and s.text == "declare" and !after.newline and declaration_ahead(after)
   return true when abstract_declare_class_follows(s)
   return true when ambient_source(state.source.name) and s.start != state.start and s.kind == .Word and s.text == "default"
-  return declaration_ahead(s) when ambient_source(state.source.name)
+  if ambient_source(state.source.name) {
+    return true when declaration_ahead(s)
+    return s.kind == .Word or s.text in ["{", ";"]
+  }
   if s.start != state.start {
     return after.text not in ["class", "abstract", "interface"] when s.text == "default"
     return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or (s.text == "await" and using_follows(s)) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "=" or (s.text == "export" and scanner.scan(s).text == "=")
@@ -8474,9 +8499,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             s = parsed.cursor
           }
           if s.text != "{" {
-            if default_export { s = reject(s, false); break }
             guard let target = result else { s = reject(s, false); break }
-            kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: target))
+            kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: target, default_export:))
           } else {
             terminator = "}"
             let first = expect(s, "{")
@@ -8820,6 +8844,22 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   }
 
   if s.diagnostics.is_empty() {
+    for index in range(statements.len()) {
+      let stmt = statements[index]
+      if let .Overload(signature) = stmt.kind {
+        continue unless signature.default_export
+        let follows = if index + 1 < statements.len() {
+          let next = statements[index + 1]
+          next.name == stmt.name and (if let .Overload(other) = next.kind { other.default_export } else if let .Implementation(impl) = next.kind { impl.default_export } else { false })
+        } else { false }
+        continue when follows
+        let piece = s.source.text.byte_slice(stmt.span.start, stmt.span.end - stmt.span.start)
+        var offset = (piece.find("function") ?? 0) + 8
+        while offset < piece.byte_len() and (piece.byte_at(offset) ?? -1) in [32, 42] { offset += 1 }
+        let at = stmt.span.start + offset
+        s = postpone(s, at, at + stmt.name.byte_len(), "TS2391", "Function implementation is missing or not immediately following the declaration.")
+      }
+    }
     if !s.defaults.is_empty() { s = settled_defaults(s, statements) }
     if let conflict = scope_conflict(statements) { s = redeclaration_at(s, conflict.span, conflict.name) }
   }
