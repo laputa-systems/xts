@@ -10014,7 +10014,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           }
         }
         let type_mark = s
-        let erased = phase == "" and s.text == "type"
+        let after_type = scanner.scan(s)
+        let erased = phase == "" and s.text == "type" and (exporting or after_type.text != "from" or scanner.scan(after_type).text in ["from", "="])
         var default_binding = false
         if erased { s = expect(s, "type") }
         if !exporting and !erased and s.kind == .Word and s.text in import_reserved_words {
