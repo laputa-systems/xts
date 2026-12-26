@@ -984,6 +984,10 @@ assert printer.emit(parse("export function f(x: any): any; export default functi
 let default_overloads = parse("export default function f(x: number): number; export default function f(x: any) { return x }")
 assert default_overloads.diagnostics.is_empty() and default_overloads.checks.is_empty()
 assert printer.emit(default_overloads, false)?.code == "export default function f(x) { return x; }"
+let default_overloads_implicit = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "export default function f();\nexport default function f(x: string);\nexport default function f(...args: any[]) {\n}\n"), checking: true)
+assert default_overloads_implicit.diagnostics.is_empty() and default_overloads_implicit.checks.len() == 1
+assert default_overloads_implicit.checks[0].code == "TS7010" and default_overloads_implicit.checks[0].span.start == 24 and default_overloads_implicit.checks[0].span.end == 25
+assert printer.emit(default_overloads_implicit, false)?.code == "export default function f(...args) { }"
 let orphan_default = parse("export default function f(x: number): number;\nexport {};\n")
 assert orphan_default.statements.is_empty() and orphan_default.diagnostics.len() == 1
 assert orphan_default.diagnostics[0].code == "TS2391" and orphan_default.diagnostics[0].span.start == 24
@@ -1033,6 +1037,9 @@ for source_text in [
 for overload in ["export function f(x: any): boolean;", "export function f(x: any): boolean; export function g(x: any) { return x }"] {
   assert printer.emit(parse(overload), false) is Err(.Unsupported)
 }
+let mixed_overload_modifiers = parse("declare function bar(): void;\nexport function bar(s: string): void;\nfunction bar(s?: string) { }\nexport {};\n")
+assert mixed_overload_modifiers.diagnostics.is_empty() and mixed_overload_modifiers.checks.is_empty()
+assert printer.emit(mixed_overload_modifiers, false)?.code == "function bar(s) { }\nexport {};"
 let scoped_implementation = parse("""
 import { Kind, token, ErrorCtor, api, Shape, value } from './helpers'
 export function send(value: Shape): asserts value {
@@ -1578,6 +1585,12 @@ assert class_identifier_member.statements.is_empty() and class_identifier_member
 assert class_identifier_member.diagnostics[0].code == "TS1434" and class_identifier_member.diagnostics[0].span == model.Span(start: 10, end: 13)
 let class_modifier_member = parse("class C { static f = 1; any: number; }\nexport {};\n")
 assert class_modifier_member.diagnostics.is_empty() and class_modifier_member.statements.len() == 2
+let modifier_missing_name = parse("class C { public {}; }\nexport {};\n")
+assert modifier_missing_name.statements.is_empty() and modifier_missing_name.diagnostics.len() == 1
+assert modifier_missing_name.diagnostics[0].code == "TS1146" and modifier_missing_name.diagnostics[0].message == "Declaration expected."
+assert modifier_missing_name.diagnostics[0].span == model.Span(start: 16, end: 16)
+let unmodified_junk_member = parse("class C { try { } }\nexport {};\n")
+assert unmodified_junk_member.diagnostics[0].code == "TS1068" and unmodified_junk_member.diagnostics[0].span == model.Span(start: 10, end: 13)
 let function_missing_body = parse("function f() => 4;\nexport {};\n")
 assert function_missing_body.statements.is_empty() and function_missing_body.diagnostics.len() == 1
 assert function_missing_body.diagnostics[0].code == "TS1144" and function_missing_body.diagnostics[0].message == "'{' or ';' expected."
@@ -1620,6 +1633,46 @@ assert identifier_decimal.statements.is_empty() and identifier_decimal.diagnosti
 assert identifier_decimal.diagnostics[0].code == "TS1434" and identifier_decimal.diagnostics[0].span == model.Span(start: 0, end: 3)
 let identifier_word_junk = parse("foo bar;\nexport {};\n")
 assert identifier_word_junk.diagnostics[0].category == .Unsupported
+let negative_octal = parse("x = -01;\n")
+assert negative_octal.statements.is_empty() and negative_octal.diagnostics.len() == 1
+assert negative_octal.diagnostics[0].code == "TS1121" and negative_octal.diagnostics[0].message == "Octal literals are not allowed. Use the syntax '-0o1'."
+assert negative_octal.diagnostics[0].span == model.Span(start: 4, end: 7)
+let positive_octal = parse("x = +01;\n")
+assert positive_octal.diagnostics[0].code == "TS1121" and positive_octal.diagnostics[0].message == "Octal literals are not allowed. Use the syntax '0o1'."
+assert positive_octal.diagnostics[0].span == model.Span(start: 5, end: 7)
+let spaced_octal = parse("x = - 01;\n")
+assert spaced_octal.diagnostics[0].code == "TS1121" and spaced_octal.diagnostics[0].span == model.Span(start: 4, end: 8)
+let import_type_numeric_attribute = parse("type A = import(\"pkg\", { with: {1234, \"resolution-mode\": \"require\"} }).A;\nexport {};\n")
+assert import_type_numeric_attribute.statements.is_empty() and import_type_numeric_attribute.diagnostics.len() == 1
+assert import_type_numeric_attribute.diagnostics[0].code == "TS1478" and import_type_numeric_attribute.diagnostics[0].message == "Identifier or string literal expected."
+assert import_type_numeric_attribute.diagnostics[0].span == model.Span(start: 32, end: 36)
+let import_type_string_attribute = parse("type A = import(\"pkg\", { with: { \"resolution-mode\": \"import\" } }).B;\nexport {};\n")
+assert import_type_string_attribute.diagnostics.is_empty() and !import_type_string_attribute.statements.is_empty()
+let class_conflict_marker = parse("class C {\n<<<<<<< HEAD\n    v = 1;\n=======\n    v = 2;\n>>>>>>> Branch-a\n}\n")
+assert class_conflict_marker.statements.is_empty() and class_conflict_marker.diagnostics.len() == 1
+assert class_conflict_marker.diagnostics[0].code == "TS1185" and class_conflict_marker.diagnostics[0].message == "Merge conflict marker encountered."
+assert class_conflict_marker.diagnostics[0].span == model.Span(start: 10, end: 11)
+let class_member_clean = parse("class C {\n  m() {}\n}\n")
+assert class_member_clean.diagnostics.is_empty() and !class_member_clean.statements.is_empty()
+let variable_member_name = parse("class C { public const var export foo = 10; }\nexport {};\n")
+assert variable_member_name.statements.is_empty() and variable_member_name.diagnostics.len() == 1
+assert variable_member_name.diagnostics[0].code == "TS1440" and variable_member_name.diagnostics[0].message == "Variable declaration not allowed at this location."
+assert variable_member_name.diagnostics[0].span == model.Span(start: 23, end: 26)
+let let_member_name = parse("class C { public let x = 1; }\nexport {};\n")
+assert let_member_name.diagnostics[0].code == "TS1440" and let_member_name.diagnostics[0].span == model.Span(start: 17, end: 20)
+let static_member_named_var = parse("class C { static var foo = 1; }\nexport {};\n")
+assert static_member_named_var.diagnostics[0].code == "TS1440" and static_member_named_var.diagnostics[0].span == model.Span(start: 17, end: 20)
+let yield_unary_operand = parse("function* f() {\n    <number> yield 0;\n}\n")
+assert yield_unary_operand.statements.is_empty() and yield_unary_operand.diagnostics.len() == 1
+assert yield_unary_operand.diagnostics[0].code == "TS1109" and yield_unary_operand.diagnostics[0].message == "Expression expected."
+assert yield_unary_operand.diagnostics[0].span == model.Span(start: 29, end: 34)
+let yield_binary_operand = parse("function* f() { var x = 1 + yield 0; }\nexport {};\n")
+assert yield_binary_operand.statements.is_empty() and yield_binary_operand.diagnostics.len() == 1
+assert yield_binary_operand.diagnostics[0].code == "TS1109" and yield_binary_operand.diagnostics[0].span == model.Span(start: 28, end: 33)
+let yield_parenthesized = parse("function* f() { var x = (yield 0); }\nexport {};\n")
+assert yield_parenthesized.diagnostics.is_empty() and yield_parenthesized.statements.len() == 2
+let yield_conditional = parse("function* f() { var x = 1 ? yield 1 : yield 2; }\nexport {};\n")
+assert yield_conditional.diagnostics.is_empty() and yield_conditional.statements.len() == 2
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

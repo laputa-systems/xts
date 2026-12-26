@@ -298,7 +298,7 @@ pure function_references(statements: List[model.Statement], linked: Bool, jsx: J
     } else if stmt.kind is .Import(_) {
       continue
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
-      continue when statement is .AmbientGlobal(_)
+      continue when statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _)
       found = true
       plain = plain or !exported
       for ref in names.block_names([statement]) { references = references.add(ref) }
@@ -941,7 +941,7 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       continue
     }
     let statement = item
-    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_) or statement is .ExportClause(_) or statement is .AmbientGlobal(_)
+    continue when statement is .Erased(_, _) or statement is .LocalType(_, _) or statement is .LocalInterface(_, _) or statement is .OverloadSignature(_) or statement is .ExportClause(_) or statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _)
     if statement == .Debugger {
       code += "debugger; "
       continue
@@ -1252,7 +1252,7 @@ pure local_specifier(specifier: Str) -> Bool {
   specifier.starts_with("./") or specifier.starts_with("../")
 }
 
-pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, locals: List[Str], types: List[Str], imports: Map[Bool], hoist: Hoist, slots: Slots) -> Result[Str, Failure] {
+pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, locals: List[Str], types: List[Str], imports: Map[Bool], hoist: Hoist, slots: Slots, kept: List[Str] = []) -> Result[Str, Failure] {
   let real = [stmt for stmt in members if !(stmt.kind is .TypeOnly(_))]
   return Ok("") when real.is_empty()
   let head = real[0]
@@ -1287,7 +1287,7 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
     return Err(Unsupported) when [stmt for stmt in real if !(stmt.kind is .Import(_))] != []
     return Ok("")
   }
-  let live = [stmt for stmt in real if (!uses.complete or stmt.name in uses.names) and (imports.get(stmt.name) ?? true) and stmt.name not in locals]
+  let live = [stmt for stmt in real if (!uses.complete or stmt.name in uses.names) and (imports.get(stmt.name) ?? true) and (stmt.name not in locals or stmt.name in kept)]
   let names = [binding_text(stmt) for stmt in live if stmt.kind is .Import(_)]
   let namespaces = [stmt.name for stmt in live if stmt.kind == .NamespaceImport]
   let parts = collect {
@@ -1354,13 +1354,6 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let scope = lowering.module_scope(source.statements)
   let jsx = jsx_factory_config(source.source.text)
   let imports = bindings.values
-  for stmt in source.statements {
-    if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
-      if let Ok(refused) = bindings.values.get("refused entity " + path.join(".")) {
-        return Err(Unsupported) when refused
-      }
-    }
-  }
   guard let lowered = lowering.lower(source.statements, source.source.text, bindings) else { return Err(Unsupported) }
   var file = source
   file.statements = lowered
@@ -1376,9 +1369,19 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       }
     }
   }
+  let imported = [stmt.name for stmt in file.statements if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport]
+  let exported_values = collect {
+    for stmt in file.statements {
+      if let .ModuleStatement(exported, _) = stmt.kind {
+        yield stmt.name when exported and stmt.name != ""
+      } else if stmt.kind is .Constant(_) or stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportMemberCall(_, _) or stmt.kind is .ExportConstruction(_, _) or stmt.kind is .ExportLet(_) or stmt.kind is .ArrowLet(_) or stmt.kind is .ClassDeclared(_) or stmt.kind is .Implementation(_) or stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) or stmt.kind is .ExportSetter(_) or stmt.kind is .DefaultFunction(_) or stmt.kind == .Identity {
+        yield stmt.name when stmt.name != ""
+      }
+    }
+  }
+  let collided = [name for name in exported_values if name in imported]
   let locals = [name for name in value_names(file.statements) if name not in entity_types] + [stmt.name for stmt in file.statements if model.ambient_value(stmt.kind)]
   let shadowed = [stmt.name for stmt in file.statements if model.ambient_declaration(stmt.kind)]
-  let imported = [stmt.name for stmt in file.statements if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport]
   let types = [name for name in type_names(file.statements) if name not in shadowed and name not in imported] + entity_types
   let text_module = has_module_syntax(file)
   var elided: List[Str] = [name for name in entity_types]
@@ -1406,6 +1409,27 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       if stmt.kind == .ExportEquals and stmt.name != "" { uses.names = uses.names.remove(stmt.name.split(".")[0]) }
     }
   }
+  var kept = []
+  if !collided.is_empty() {
+    let candidates = [stmt for stmt in file.statements if stmt.kind != .LocalExport and stmt.kind != .Reexport]
+    if let Ok(references) = function_references(candidates, linked, jsx) {
+      for name in collided {
+        if name in references.names { kept += [name] }
+      }
+    }
+    for stmt in file.statements {
+      if let .ModuleStatement(exported, .Declaration(_, declarators)) = stmt.kind {
+        if exported and stmt.name in collided and stmt.name not in kept {
+          for declarator in declarators {
+            if let initializer = declarator.initializer {
+              if stmt.name in names.expression_names(initializer) { kept += [stmt.name] }
+            }
+          }
+        }
+      }
+    }
+  }
+  for name in kept { uses.names = uses.names.add(name) }
   for name in enum_reads(source.statements) { uses.names = uses.names.add(name) when name in imported and name not in bindings.erased }
   if let Ok(written) = function_references(source.statements, linked, jsx) {
     for name in written.names {
@@ -1467,7 +1491,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     let {name, value, specifier: spec, ..} = stmt
     var code = ""
     if clause_kind(stmt.kind) {
-      code = clause_code(members, linked, uses, locals, types, imports, hoist, slots)?
+      code = clause_code(members, linked, uses, locals, types, imports, hoist, slots, kept)?
       continue when code == ""
     } else if stmt.kind == .Identity {
       var prefix = "export "
@@ -1482,7 +1506,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       code = class_code(name, declaration)?
     } else if let .ModuleStatement(exported, statement) = stmt.kind {
       return Err(Unsupported) when linked
-      continue when statement is .OverloadSignature(_) or statement is .Erased(_, _) or statement is .AmbientGlobal(_)
+      continue when statement is .OverloadSignature(_) or statement is .Erased(_, _) or statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _)
       let prefix = if exported { "export " } else { "" }
       if let .EntityImport(own, path) = statement {
         continue when own in elided

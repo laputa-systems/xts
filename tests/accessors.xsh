@@ -55,6 +55,9 @@ for row in [
   Row(source: "const o = { get async() { return 1; } };\nexport {};\n", code: "const o = { get async() { return 1; } };\nexport {};"),
   Row(source: "class C { \"constructor\"() {} }\nexport {};\n", code: "class C { constructor() { } }\nexport {};"),
   Row(source: "class C { 'constructor'() { this.x = 1; } }\nexport {};\n", code: "class C { constructor() { this.x = 1; } }\nexport {};"),
+  Row(source: "class C { \"\\x63onstructor\"() {} }\nexport {};\n", code: "class C { constructor() { } }\nexport {};"),
+  Row(source: "class C { '\\u0063onstructor'() {} }\nexport {};\n", code: "class C { constructor() { } }\nexport {};"),
+  Row(source: "class C { \"\\x61\"() {} }\nexport {};\n", code: "class C { \"\\x61\"() { } }\nexport {};"),
   Row(source: "const o = { get 1n() { return 1; } };\nexport {};\n", code: "const o = { get 1n() { return 1; } };\nexport {};"),
   Row(source: "const o = { 1n() { return 1; } };\nexport {};\n", code: "const o = { 1n() { return 1; } };\nexport {};"),
   Row(source: "const o = { set 1n(v) {} };\nexport {};\n", code: "const o = { set 1n(v) { } };\nexport {};"),
@@ -97,8 +100,6 @@ for source in [
   "const o = { set a(this: any) {} };\nexport {};\n",
   "class C { get a(this: C) { return 1; } }\nexport {};\n",
   "class C { set a(this: C) {} }\nexport {};\n",
-  "class C { \"\\x63onstructor\"() {} }\nexport {};\n",
-  "class C { '\\u0063onstructor'() {} }\nexport {};\n",
   "class C { static \"constructor\"() {} }\nexport {};\n",
   "class C { static constructor() {} }\nexport {};\n",
 ] {

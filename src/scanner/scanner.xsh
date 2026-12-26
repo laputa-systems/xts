@@ -31,14 +31,41 @@ export type DecoratorArity = {total: Int, required: Int, rest: Bool, void_spare:
 ## How one declared parameter type answers a class decorator argument: fine, never, or callable-only.
 export enum ParamFit { Fine, Never, FunctionObject }
 
-## A named function's decorator-relevant signature facts; result is set when its return annotation is a function type.
-export type DeclaredFunction = {name: Str, arity: DecoratorArity, params: List[ParamFit], result: DecoratorArity?, result_params: List[ParamFit]}
+## A named function's decorator-relevant signature facts; result is set when its return annotation is a function type, and returns keeps the written return annotation.
+export type DeclaredFunction = {name: Str, arity: DecoratorArity, params: List[ParamFit], result: DecoratorArity?, result_params: List[ParamFit], returns: model.SignatureType? = null}
+
+
+## A delegating yield whose operand is a bare identifier, with the operand span.
+export type YieldStarSite = {span: model.Span, name: Str}
+
+## A satisfies expression whose operand is a bare identifier, with the satisfies keyword span and target type.
+export type SatisfiesSite = {span: model.Span, name: Str, target: model.SignatureType}
 
 ## The expression form of a class decorator recorded for the post-parse signature check.
 export enum DecoratorShape { CallableExpr, NameExpr, CallExpr }
 
+## A static method of a decorated class, with its return annotation and whether its body returns the class instance.
+export type StaticMemberShape = {name: Str, result: model.SignatureType?, returns_instance: Bool}
+
 ## A class decorator expression with its `@` and expression starts, and facts known at parse time for callables.
-export type ClassDecoratorSite = {shape: DecoratorShape, at: Int, start: Int, name: Str, arity: DecoratorArity, params: List[ParamFit]}
+export type ClassDecoratorSite = {shape: DecoratorShape, at: Int, start: Int, name: Str, arity: DecoratorArity, params: List[ParamFit], class_name: Str = "", statics: List[StaticMemberShape] = []}
+
+## The member a decorator applies to for the return-type check.
+export enum MemberKind { MethodMember, AccessorMember }
+
+## A member decorator expression with its expression start and resolved name.
+export type MemberDecoratorSite = {shape: DecoratorShape, start: Int, name: Str, kind: MemberKind}
+## An await expression whose operand is a bare identifier, with the span of the await keyword.
+export type AwaitTarget = {span: model.Span, name: Str}
+
+## A simple bound name with its written type annotation.
+export type TypedName = {name: Str, target: model.SignatureType}
+
+## A same-file class method `then` whose receiver parameter is explicitly typed.
+export type ThenReceiver = {owner: Str, type_parameters: List[Str], receiver: model.SignatureType}
+
+## A `satisfies typeof X` site whose operand is a primitive literal, with the satisfies keyword span.
+export type TypeofSatisfies = {span: model.Span, name: Str, kind: Str}
 
 ## Saving this value marks the cursor. Restoring it rewinds diagnostics, directives and deferred
 ## diagnostics too. Deferred diagnostics are checker grammar errors that surface only when the
@@ -101,6 +128,14 @@ export type Cursor = {
   class_names: List[Str] = [],
   declared_functions: List[DeclaredFunction] = [],
   class_decorators: List[ClassDecoratorSite] = [],
+  await_names: List[AwaitTarget] = [],
+  typed_names: List[TypedName] = [],
+  callables: List[Str] = [],
+  typeof_satisfies: List[TypeofSatisfies] = [],
+  yield_star_sites: List[YieldStarSite] = [],
+  satisfies_sites: List[SatisfiesSite] = [],
+  then_receivers: List[ThenReceiver] = [],
+  member_decorators: List[MemberDecoratorSite] = [],
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.
@@ -409,7 +444,7 @@ export pure cook_template(state: Cursor, tagged: Bool) -> TemplateValue {
           if let decoded = decode_point(parsed.point) {
             value += decoded
           } else {
-            s = problem_at(s, start, "unsupported", "Unrepresentable UTF-16 escape", category: .Unsupported)
+            value += text.byte_slice(start, s.end - start)
           }
         }
       } else if rx"^[0-9]$".matches(escape) and (escape != "0" or rx"^[0-9]$".matches(scalar(text, s.end))) {
@@ -560,6 +595,9 @@ pure scan_number(state: Cursor) -> Cursor {
         var first_digit = 1
         while first_digit < raw.byte_len() - 1 and raw.byte_at(first_digit) == 48 { first_digit += 1 }
         let digits = raw.byte_slice(first_digit, raw.byte_len() - first_digit)
+        let previous = s.previous_end
+        let minus = previous > 0 and (text.byte_at(previous - 1) ?? -1) == 45 and (previous < 2 or (text.byte_at(previous - 2) ?? -1) != 45)
+        return problem_at(s, previous - 1, "TS1121", f"Octal literals are not allowed. Use the syntax '-0o{digits}'.") when minus
         return problem(s, "TS1121", f"Octal literals are not allowed. Use the syntax '0o{digits}'.")
       }
       leading_zero = true

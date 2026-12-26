@@ -157,10 +157,6 @@ for source in [
   "import d from \"./a.json\" with { type: \"json\" /* c */ };\nexport const x = d;\n",
   "import d from \"./a.json\" with { type: \"json\" // c\n};\nexport const x = d;\n",
   "import data from \"./a.json\" with { type: };\nexport const x = data;\n",
-  "import data from \"./a.json\" with { type: json };\nexport const x = data;\n",
-  "import data from \"./a.json\" with { type: 1 };\nexport const x = data;\n",
-  "import data from \"./a.json\" with { type: \"json\" + \"\" };\nexport const x = data;\n",
-  "import data from \"./a.json\" with { type: `json` };\nexport const x = data;\n",
   "declare export const x: number;\n",
   "export default declare const x: number;\n",
   "export declare var x: number;\nvar x = 1;\nexport {};\n",
@@ -174,6 +170,18 @@ for source in [
 ## A declare that is followed by a line break is an identifier, so the global block after it reports the augmentation position.
 let split_declare = first_error("declare\nglobal { var a: number; }\nexport {};\n")
 assert split_declare.code == "TS2669" and split_declare.span.start == 8, split_declare.message
+
+## An import attribute value that is not a plain string literal is printed as written and reports TS2858 at its start.
+for row in [
+  Printed(source: "import data from \"./a.json\" with { type: json };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: json };\nexport const x = data;"),
+  Printed(source: "import data from \"./a.json\" with { type: 1 };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: 1 };\nexport const x = data;"),
+  Printed(source: "import data from \"./a.json\" with { type: \"json\" + \"\" };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: \"json\" + \"\" };\nexport const x = data;"),
+  Printed(source: "import data from \"./a.json\" with { type: `json` };\nexport const x = data;\n", code: "import data from \"./a.json\" with { type: `json` };\nexport const x = data;"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "ambient.mts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS2858", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
 
 ## The attribute clause is kept on the statement, spelled as it will be printed.
 let attributed = parse("import data from \"./a.json\" with { 'type': \"json\", };\nexport const x = data;\n")
@@ -221,5 +229,17 @@ for text in [
   }
   assert !linked(text, globals_text, .Emit).artifacts.is_empty(), text
 }
+
+## A readonly property initializer in a declare class without a type annotation is accepted, and one with an annotation reports TS1039.
+let readonly_ambient = parser.parse(model.Source(id: model.FileId(0), name: "ambient.d.ts", text: "declare class C {\n  static readonly r1 = E.A;\n}\n"), checking: true)
+assert readonly_ambient.diagnostics.is_empty() and readonly_ambient.checks.is_empty(), "readonly ambient initializer"
+let readonly_typed = parser.parse(model.Source(id: model.FileId(0), name: "ambient.ts", text: "declare class C { static readonly r: number = 1; }\n"), checking: true)
+assert readonly_typed.diagnostics.is_empty() and readonly_typed.checks.len() == 1 and readonly_typed.checks[0].code == "TS1039", "typed readonly ambient initializer"
+
+## An export assignment in a declaration file takes any expression without a parser diagnostic.
+let export_expr = parser.parse(model.Source(id: model.FileId(0), name: "ambient.d.ts", text: "export = 2 + 2;\nexport as namespace Foo2;\n"), checking: true)
+assert export_expr.diagnostics.is_empty(), "ambient export assignment expression"
+let export_name = parser.parse(model.Source(id: model.FileId(0), name: "ambient.d.ts", text: "export = a.b;\n"), checking: true)
+assert export_name.diagnostics.is_empty() and export_name.statements[0].name == "a.b", "ambient export assignment name"
 
 print "ambient tests passed"

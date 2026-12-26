@@ -229,6 +229,7 @@ for row in [
   Form(source: "enum E { A = 'q', B = 1, C }\nexport {};\n", code: "var E;\n(function (E) { E[\"A\"] = \"q\"; E[E[\"B\"] = 1] = \"B\"; E[E[\"C\"] = 2] = \"C\"; })(E || (E = {}));\nexport {};"),
   Form(source: "export enum E { A = 1 << 2, B, C = A | B, D = E.A, F = E[\"B\"], G = -1, H, I = ~1, J = (3 + 4) * 2, K = 7 % 4, L = 8 / 2, M = 5 >> 1, N = 5 >>> 1, O = 1 << 31, P = 6 & 3, Q = 6 ^ 3 }\nexport {};\n", code: "export var E;\n(function (E) { E[E[\"A\"] = 4] = \"A\"; E[E[\"B\"] = 5] = \"B\"; E[E[\"C\"] = 5] = \"C\"; E[E[\"D\"] = 4] = \"D\"; E[E[\"F\"] = 5] = \"F\"; E[E[\"G\"] = -1] = \"G\"; E[E[\"H\"] = 0] = \"H\"; E[E[\"I\"] = -2] = \"I\"; E[E[\"J\"] = 14] = \"J\"; E[E[\"K\"] = 3] = \"K\"; E[E[\"L\"] = 4] = \"L\"; E[E[\"M\"] = 2] = \"M\"; E[E[\"N\"] = 2] = \"N\"; E[E[\"O\"] = -2147483648] = \"O\"; E[E[\"P\"] = 2] = \"P\"; E[E[\"Q\"] = 5] = \"Q\"; })(E || (E = {}));"),
   Form(source: "enum E { 'a-b' = 1, \"c d\" }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"a-b\"] = 1] = \"a-b\"; E[E[\"c d\"] = 2] = \"c d\"; })(E || (E = {}));\nexport {};"),
+  Form(source: "enum E { 'fo\"o' }\nexport {};\n", code: "var E;\n(function (E) { E[E[\"fo\\\"o\"] = 0] = \"fo\\\"o\"; })(E || (E = {}));\nexport {};"),
   Form(source: "function g1() { enum L { A, B } return L.A; }\nexport {};\n", code: "function g1() { let L; (function (L) { L[L[\"A\"] = 0] = \"A\"; L[L[\"B\"] = 1] = \"B\"; })(L || (L = {})); return L.A; }\nexport {};"),
   Form(source: "{ enum L { A } }\nexport {};\n", code: "{ let L; (function (L) { L[L[\"A\"] = 0] = \"A\"; })(L || (L = {})); }\nexport {};"),
   Form(source: "enum E { A, } f(E.A, E[0]);\nexport {};\n", code: "var E;\n(function (E) { E[E[\"A\"] = 0] = \"A\"; })(E || (E = {}));\nf(E.A, E[0]);\nexport {};"),
@@ -1263,6 +1264,16 @@ for row in [
   Refusal(source: "for await (@d of y) {}\nexport {};\n", code: "TS1109", start: 13),
   Refusal(source: "_0.0e0\n\n", code: "TS1434", start: 0),
   Refusal(source: "foo 1.5;\nexport {};\n", code: "TS1434", start: 0),
+  Refusal(source: "x = -01;\n", code: "TS1121", start: 4),
+  Refusal(source: "x = +01;\n", code: "TS1121", start: 5),
+  Refusal(source: "class C { public {}; }\nexport {};\n", code: "TS1146", start: 16),
+  Refusal(source: "class C { readonly { } }\nexport {};\n", code: "TS1146", start: 18),
+  Refusal(source: "type A = import(\"pkg\", { with: {1234, \"resolution-mode\": \"require\"} }).A;\nexport {};\n", code: "TS1478", start: 32),
+  Refusal(source: "class C {\n<<<<<<< HEAD\n    v = 1;\n=======\n    v = 2;\n>>>>>>> Branch-a\n}\n", code: "TS1185", start: 10),
+  Refusal(source: "class C { public const var export foo = 10; }\nexport {};\n", code: "TS1440", start: 23),
+  Refusal(source: "class C { public let x = 1; }\nexport {};\n", code: "TS1440", start: 17),
+  Refusal(source: "function* f() {\n    <number> yield 0;\n}\n", code: "TS1109", start: 29),
+  Refusal(source: "function* f() { var x = 1 + yield 0; }\nexport {};\n", code: "TS1109", start: 28),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
@@ -1908,6 +1919,9 @@ for row in [
   Rejection(source: "const a = <div> { </div>\n};\n", code: "TS1109", start: 18),
   Rejection(source: "const b = <div x=\"a;\n", code: "TS1002", start: 21),
   Rejection(source: "const o = { a: 1; };", code: "TS1005", start: 16),
+  Rejection(source: "const t = <\\u0061></a>;", code: "TS17021", start: 11),
+  Rejection(source: "const t = <\\u{61}></a>;", code: "TS17021", start: 11),
+  Rejection(source: "const t = <x.\\u0076ideo />;", code: "TS17021", start: 13),
 ] {
   let failure = parse_tsx(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -1968,6 +1982,52 @@ for source in [
   "@((a: any, b: any, ...c: any[]) => {})\nclass C {}\n",
   "declare function dec(): Function;\n@dec()\nclass C {}\n",
   "function dec(a, b) {}\n@dec\nclass C {}\n",
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
+## A class decorator whose declared function parameter is a same-file interface that the decorated class statics do not satisfy defers TS1238 at the decorator expression.
+for row in [
+  DecoratorCheck(source: "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m() {} }\n", code: "TS1238", start: 74),
+  DecoratorCheck(source: "interface I<T> { prototype: T, m: () => T }\nfunction dec(c: I<number>) { }\n@dec\nclass C {}\n", code: "TS1238", start: 76),
+  DecoratorCheck(source: "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { _brand: any; m() {} }\n", code: "TS1238", start: 74),
+  DecoratorCheck(source: "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m(): void {} }\n", code: "TS1238", start: 74),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
+}
+for source in [
+  "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m() { return new C(); } }\n",
+  "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m(): C { return new C(); } }\n",
+  "interface I<T> { prototype: T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C {}\n",
+  "interface I<T> { prototype: T, m: () => T }\nfunction other<T>(c: I<T>) { }\n@dec\nclass C { static m() {} }\n",
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
+## A member decorator whose declared return type is a non-void named type defers TS1270 at the decorator expression.
+for row in [
+  DecoratorCheck(source: "declare function dec(target: any, propertyKey: string, descriptor: PropertyDescriptor): PropertyDescriptor;\nclass C {\n  @dec get accessor() { return 1; }\n}\n", code: "TS1270", start: 121),
+  DecoratorCheck(source: "declare function dec<T>(target: any, propertyKey: string, descriptor: TypedPropertyDescriptor<T>): TypedPropertyDescriptor<T>;\nclass C {\n  @dec method() {}\n}\n", code: "TS1270", start: 140),
+  DecoratorCheck(source: "declare const decorator: MethodDecorator;\nclass C {\n  @decorator method() {}\n}\n", code: "TS1270", start: 55),
+  DecoratorCheck(source: "declare function dec(): <T>(target: any, propertyKey: string, descriptor: TypedPropertyDescriptor<T>) => TypedPropertyDescriptor<T>;\nclass C {\n  @dec() [\"method\"]() {}\n}\n", code: "TS1270", start: 146),
+  DecoratorCheck(source: "function annotation1(): MethodDecorator { return (target: any): void => {}; }\nclass C {\n  @annotation1() foo() {}\n}\n", code: "TS1270", start: 91),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == row.code and parsed.checks[0].span.start == row.start, row.source
+}
+for source in [
+  "declare function deco(...args: [any, any, any]): any;\nclass G {\n  @deco greet() {}\n}\n",
+  "declare function dec(target: any, propertyKey: string): void;\nclass C {\n  @dec method() {}\n}\n",
+  "declare var dec: (target: any, key: PropertyKey, desc: PropertyDescriptor) => void;\nclass C {\n  @dec accessor a: any;\n}\n",
+  "declare const d: ClassDecorator;\nclass C {\n  @d method() {}\n}\n",
+  "declare const d: PropertyDecorator;\nclass C {\n  @d method() {}\n}\n",
+  "declare function dec<T>(target: any, propertyKey: string, descriptor: TypedPropertyDescriptor<T>): TypedPropertyDescriptor<T>;\nclass C {\n  method() {}\n}\n",
+  "declare const d: any;\nclass C {\n  @d method() {}\n}\n",
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
@@ -2418,5 +2478,56 @@ for row in [
   assert parsed.diagnostics.is_empty(), row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
+
+## A lone surrogate escape in a template stays spelled as written, as tsc prints it.
+for row in [
+  Form(source: "var x = `\\u{D800}`;\nexport {};\n", code: "var x = `\\u{D800}`;\nexport {};"),
+  Form(source: "var x = `\\u{DC00}`;\nexport {};\n", code: "var x = `\\u{DC00}`;\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## A trailing comma or an empty type argument list in a JSX tag reports its grammar error and drops the arguments.
+type JsxTypeArgument = {source: Str, printed: Str, error: Str}
+for row in [
+  JsxTypeArgument(source: "const b = <div<number,>></div>;\nexport {};\n", printed: "const b = <div></div>;\nexport {};", error: "TS1009"),
+  JsxTypeArgument(source: "const a = <div<>></div>;\nexport {};\n", printed: "const a = <div></div>;\nexport {};", error: "TS1099"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.tsx", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## A parenthesized arrow with a return type is parsed in a conditional consequent only when the arrow ends at the colon, as tsc resolves the ambiguity.
+for row in [
+  Form(source: "a ? (b) : c => (d) : e => f;\nexport {};\n", code: "a ? (b) => (d) : e => f;\nexport {};"),
+  Form(source: "a ? (b) => (d) : e => f;\nexport {};\n", code: "a ? (b) => (d) : e => f;\nexport {};"),
+  Form(source: "a ? (b) => (c): d => e;\nexport {};\n", code: "a ? (b) => (c) : d => e;\nexport {};"),
+  Form(source: "a ? b ? c : (d) : e => f;\nexport {};\n", code: "a ? b ? c : (d) : e => f;\nexport {};"),
+  Form(source: "x ? y => ({ y }) : z => ({ z });\nexport {};\n", code: "x ? y => ({ y }) : z => ({ z });\nexport {};"),
+  Form(source: "a ? (b) : c;\nexport {};\n", code: "a ? (b) : c;\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## An exported declaration that collides with an import binding keeps the import only when the name is read as a value, as tsc emits it.
+type Collision = {source: Str, code: Str}
+for row in [
+  Collision(source: "import Obj from \"./assignment\";\n\nexport const Obj = void Obj;\n", code: "import Obj from \"./assignment.js\";\nexport const Obj = void Obj;"),
+  Collision(source: "import { x } from \"./m\";\n\nexport const x = 1;\nvoid x;\n", code: "import { x } from \"./m.js\";\nexport const x = 1;\nvoid x;"),
+  Collision(source: "import Obj from \"./assignment\";\n\nexport const Obj = 1;\n", code: "export const Obj = 1;"),
+  Collision(source: "import Obj from \"./assignment\";\n\nexport { Obj };\nconst Obj = 1;\n", code: "export { Obj };\nconst Obj = 1;"),
+  Collision(source: "export const Obj = 1;\nimport Obj from \"./assignment\";\nvoid Obj;\n", code: "export const Obj = 1;\nimport Obj from \"./assignment.js\";\nvoid Obj;"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source))
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+let local_collision = parse("import Obj from \"./assignment\";\nconst Obj = void Obj;\n")
+assert local_collision.statements.is_empty() and local_collision.diagnostics.len() == 1 and local_collision.diagnostics[0].category == .Unsupported
 
 print "form tests passed"
