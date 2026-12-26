@@ -2,8 +2,8 @@
 ## Number of children per assignment page.
 export const fanout = 16
 
-## Optional marks an omissible property and points to its read type including undefined.
-export enum Node { Number, Text, Boolean, Undefined, NullValue, Object(Map[Int]), Union(List[Int]), Optional(Int) }
+## Optional marks an omissible property and points to its read type including undefined. Literal carries a primitive kind (number, string, boolean) and its displayed spelling, so a literal type is assignable to its primitive and never the reverse.
+export enum Node { Number, Text, Boolean, Undefined, NullValue, Object(Map[Int]), Union(List[Int]), Optional(Int), Symbol, Literal(Int, Str) }
 
 ## Compare the value read from a property independently of its presence.
 export pure read_type(nodes: List[Node], slot: Int) -> Int {
@@ -31,6 +31,16 @@ export pure related(nodes: List[Node], source: Int, target: Int, active: List[Pa
       return true when related(nodes, source, choice, active)
     }
     return false
+  }
+  if let Literal(kind, value) = nodes[source] {
+    if let Literal(other_kind, other_value) = nodes[target] {
+      return kind == other_kind and value == other_value
+    }
+    var primitive: Node = .Symbol
+    if kind == 0 { primitive = .Number }
+    if kind == 1 { primitive = .Text }
+    if kind == 2 { primitive = .Boolean }
+    return nodes[target] == primitive
   }
   if let Object(required) = nodes[target] {
     if let Object(properties) = nodes[source] {
