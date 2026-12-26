@@ -2030,6 +2030,12 @@ let conflict_jsx = parse_tsx("const x = <div>\n<<<<<<< HEAD")
 assert conflict_jsx.statements.is_empty() and conflict_jsx.diagnostics.len() == 2
 assert conflict_jsx.diagnostics[0].code == "TS1005" and conflict_jsx.diagnostics[0].span.start == 15
 assert conflict_jsx.diagnostics[1].code == "TS1185" and conflict_jsx.diagnostics[1].span.start == 16
+## Other conflict-marker shaped lines are plain JSX text, as in tsc.
+let conflict_equals_text = parse_tsx("const x = <div>\n======= HEAD\n</div>;")
+assert conflict_equals_text.diagnostics.is_empty()
+if let Ok(output) = printer.emit(conflict_equals_text, false) { assert output.code == "\"use strict\";\nconst x = <div>\n======= HEAD\n</div>;" } else { assert false }
+let conflict_base_text = parse_tsx("const x = <div>\n||||||| base\n</div>;")
+assert conflict_base_text.diagnostics.is_empty()
 
 ## A JSX expression container whose expression is not followed by `}` reports TS1005 at that token and the children keep scanning from it, as tsc recovers.
 let unclosed_container = parse_tsx("x = <any> { test: 1 };\n")

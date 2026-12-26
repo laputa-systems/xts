@@ -3887,9 +3887,7 @@ pure jsx_failure(cursor: scanner.Cursor, at: Int) -> scanner.Cursor {
 pure conflict_marker_at(text: Str, pos: Int) -> Bool {
   let limit = text.byte_len()
   return false when pos + 7 >= limit
-  let marker = text.byte_at(pos) ?? -1
-  return false unless marker in [60, 61, 62, 124]
-  return false unless (text.byte_at(pos + 1) ?? -1) == marker
+  return false unless (text.byte_at(pos) ?? -1) == 60
   var line_start = pos == 0
   if !line_start {
     let before = text.byte_at(pos - 1) ?? -1
@@ -3901,9 +3899,9 @@ pure conflict_marker_at(text: Str, pos: Int) -> Bool {
   }
   return false unless line_start
   for step in range(7) {
-    return false unless (text.byte_at(pos + step) ?? -1) == marker
+    return false unless (text.byte_at(pos + step) ?? -1) == 60
   }
-  marker == 61 or (text.byte_at(pos + 7) ?? -1) == 32
+  (text.byte_at(pos + 7) ?? -1) == 32
 }
 
 pure jsx_space_byte(byte: Int) -> Bool {
