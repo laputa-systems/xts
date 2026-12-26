@@ -2647,4 +2647,9 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## An abstract overload with the same name restarts the overload chain instead of refusing.
+let abstract_overload = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "abstract class A { abstract m(); abstract m(): number; abstract m(); }\nexport {};\n"), checking: true)
+assert abstract_overload.diagnostics.is_empty() and abstract_overload.checks.len() == 1 and abstract_overload.checks[0].code == "TS7010"
+assert printer.emit(abstract_overload, false)?.code == "class A { }\nexport {};"
+
 print "form tests passed"

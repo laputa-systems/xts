@@ -7652,7 +7652,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = postpone_at(s, mark, at.start, at.end, "TS1245", f"Method '{s.source.text.byte_slice(at.start, at.end - at.start)}' cannot have an implementation because it is marked abstract.")
           }
           if method.bodiless {
-            if pending != "" and role == .Plain and written != pending {
+            if pending != "" and role == .Plain and written == pending {
+              pending = ""
+            } else if pending != "" and role == .Plain {
               s = missing_implementation(s, pending, pending_start, pending_end)
               pending = ""
             }
