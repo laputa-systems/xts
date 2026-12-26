@@ -810,7 +810,7 @@ pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> Par
   while modifier_ahead(after) { after = scanner.scan(after) }
   let indexed = after.text == "[" and index_ahead(after)
   while modifier_ahead(s) {
-    if s.text in misplaced_modifiers {
+    if s.text in misplaced_modifiers or s.text == "accessor" {
       s = postpone(s, s.start, s.end, if indexed { "TS1071" } else { "TS1070" }, f"'{s.text}' modifier cannot appear on {if indexed { "an index signature" } else { "a type member" }}.")
     } else if s.text == "readonly" and readonly_at < 0 {
       readonly_at = s.start
@@ -5915,6 +5915,10 @@ pure overload_follows(state: scanner.Cursor, named: scanner.Cursor, exported: Bo
   postpone(state, named.start, named.end, "TS2391", "Function implementation is missing or not immediately following the declaration.")
 }
 
+pure accessor_declaration_follows(state: scanner.Cursor) -> Bool {
+  state.kind == .Word and state.text in ["class", "interface", "namespace", "module", "enum", "function", "var", "let", "const", "type", "import", "export", "declare", "abstract", "async"]
+}
+
 pure module_element_modifier(state: scanner.Cursor) -> scanner.Cursor? {
   return null unless state.kind == .Word and state.text in ["public", "private", "protected", "static"]
   let next = scanner.scan(state)
@@ -6680,8 +6684,14 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = postpone(s, s.start, s.end, "TS1029", f"'{word}' modifier must precede 'abstract' modifier.")
           } else if word == "accessor" and "readonly" in seen {
             s = postpone(s, s.start, s.end, "TS1243", "'accessor' modifier cannot be used with 'readonly' modifier.")
-          } else if (word in ["readonly", "declare", "async"] and "accessor" in seen) or (word == "accessor" and ("declare" in seen or "async" in seen)) or (word == "declare" and "abstract" in seen) {
-            s = reject(s, false)
+          } else if word == "accessor" and "declare" in seen {
+            s = postpone(s, s.start, s.end, "TS1243", "'declare' modifier cannot be used with 'accessor' modifier.")
+          } else if word == "accessor" and "async" in seen {
+            s = postpone(s, s.start, s.end, "TS1243", "'async' modifier cannot be used with 'accessor' modifier.")
+          } else if word in ["readonly", "declare", "async"] and "accessor" in seen {
+            s = postpone(s, s.start, s.end, "TS1243", f"'{word}' modifier cannot be used with 'accessor' modifier.")
+          } else if word == "declare" and "abstract" in seen {
+            s = postpone(s, s.start, s.end, "TS1029", "'declare' modifier must precede 'abstract' modifier.")
           } else if rank == 1 and access_seen {
             s = postpone(s, s.start, s.end, "TS1028", "Accessibility modifier already seen.")
           } else if word == "static" and word in seen {
@@ -8343,6 +8353,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     var origin = s
     while s.kind != .End and s.diagnostics.is_empty() {
       origin = s
+      if s.kind == .Word and s.text == "accessor" and !scanner.scan(s).newline and accessor_declaration_follows(scanner.scan(s)) {
+        let marker = s
+        s = postpone(scanner.scan(s), marker.start, marker.end, "TS1275", "'accessor' modifier can only appear on a property declaration.")
+        continue
+      }
       if let after = module_element_modifier(s) {
         pending = if s.text == "static" { "static" } else { "" }
         s = after
