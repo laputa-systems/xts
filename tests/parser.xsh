@@ -1635,6 +1635,12 @@ assert positive_octal.diagnostics[0].code == "TS1121" and positive_octal.diagnos
 assert positive_octal.diagnostics[0].span == model.Span(start: 5, end: 7)
 let spaced_octal = parse("x = - 01;\n")
 assert spaced_octal.diagnostics[0].code == "TS1121" and spaced_octal.diagnostics[0].span == model.Span(start: 4, end: 8)
+let import_type_numeric_attribute = parse("type A = import(\"pkg\", { with: {1234, \"resolution-mode\": \"require\"} }).A;\nexport {};\n")
+assert import_type_numeric_attribute.statements.is_empty() and import_type_numeric_attribute.diagnostics.len() == 1
+assert import_type_numeric_attribute.diagnostics[0].code == "TS1478" and import_type_numeric_attribute.diagnostics[0].message == "Identifier or string literal expected."
+assert import_type_numeric_attribute.diagnostics[0].span == model.Span(start: 32, end: 36)
+let import_type_string_attribute = parse("type A = import(\"pkg\", { with: { \"resolution-mode\": \"import\" } }).B;\nexport {};\n")
+assert import_type_string_attribute.diagnostics.is_empty() and !import_type_string_attribute.statements.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

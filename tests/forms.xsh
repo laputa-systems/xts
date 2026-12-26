@@ -1267,6 +1267,7 @@ for row in [
   Refusal(source: "x = +01;\n", code: "TS1121", start: 5),
   Refusal(source: "class C { public {}; }\nexport {};\n", code: "TS1146", start: 16),
   Refusal(source: "class C { readonly { } }\nexport {};\n", code: "TS1146", start: 18),
+  Refusal(source: "type A = import(\"pkg\", { with: {1234, \"resolution-mode\": \"require\"} }).A;\nexport {};\n", code: "TS1478", start: 32),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

@@ -1323,6 +1323,10 @@ pure imported_type(state: scanner.Cursor, depth: Int, query = false) -> ParsedTy
     s = expect_token(expect(s, "with"), ":")
     if s.text != "{" { s = reject(s, false) }
     let attributes_open = s
+    let first_attribute = scanner.scan(attributes_open)
+    if first_attribute.diagnostics.is_empty() and first_attribute.kind not in [scanner.Word, scanner.Quoted] and first_attribute.text != "}" {
+      return ParsedType(fail_token(first_attribute, "TS1478", "Identifier or string literal expected."), .ObjectType([]))
+    }
     s = expression(s, depth: depth + 1).cursor
     if s.diagnostics.is_empty() {
       if let found = import_type_resolution_mode(s.source.text, attributes_open.start + 1, s.previous_end - 1) {
