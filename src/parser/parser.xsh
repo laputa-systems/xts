@@ -792,7 +792,7 @@ pure type_member_start(state: scanner.Cursor) -> Bool {
 
 pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> ParsedMembers {
   var s = state
-  if s.text == "#" { return ParsedMembers(fail_token(s, "TS18016", "Private identifiers are not allowed outside class bodies."), []) }
+  if s.text == "#" { s = scanner.scan(postpone(s, s.start, s.end, "TS18016", "Private identifiers are not allowed outside class bodies.")) }
   if ! type_member_start(s) { return ParsedMembers(fail_token(s, "TS1131", "Property or signature expected."), []) }
   if s.text in ["(", "<"] {
     let call = loose_signature(s, depth + 1)
@@ -4869,7 +4869,12 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         value = .OptionalIndex(value, index.value)
         s = expect(index.cursor, "]")
       } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
-        s = fail_token(s, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
+        s = postpone(s, s.start, s.end, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
+        let template = template_value(s, level + 1, tagged: true)
+        value = .TaggedTemplate(value, template.head, template.spans)
+        s = template.cursor
+        chain = chain_open
+        continue
       } else if operator_text(s) == "<" {
         let attempt = type_arguments_expression(s, level)
         if attempt.status == type_arguments_found and attempt.cursor.text == "(" and attempt.cursor.diagnostics.is_empty() {
@@ -4892,7 +4897,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
     if chain == chain_asserted and s.text in [".", "(", "["] { chain = chain_open }
     if chain == chain_open and s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
-      s = fail_token(s, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
+      s = postpone(s, s.start, s.end, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
+      let template = template_value(s, level + 1, tagged: true)
+      value = .TaggedTemplate(value, template.head, template.spans)
+      s = template.cursor
       break
     }
     if (text == "++" or text == "--") and !s.newline and !callee {
@@ -9016,7 +9024,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           local_export = true
           for item in bindings {
             if (item.original.byte_at(0) ?? 0) in [34, 39] {
-              s = fail_span(s, item.at, item.at + item.original.byte_len(), "TS1003", "Identifier expected.")
+              s = postpone(s, item.at, item.at + item.original.byte_len(), "TS1003", "Identifier expected.")
             } else if !identifier(item.original) or item.original in reserved_words {
               s = reject(s, false)
             }

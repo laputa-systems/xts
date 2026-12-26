@@ -131,7 +131,7 @@ for row in [
 ] {
   let failure = first_error(shell(row.source))
   assert failure.code == row.code and failure.span.start == prefix.byte_len() + row.column - 1, row.source
-  let deferred = row.code in ["TS2779", "TS2777", "TS2357", "TS2780", "TS2781"]
+  let deferred = row.code in ["TS2779", "TS2777", "TS2357", "TS2780", "TS2781", "TS1358"]
   assert failure.category == .Semantic or !deferred, row.source
   assert failure.category != .Semantic or deferred, row.source
 }

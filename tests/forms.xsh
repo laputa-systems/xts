@@ -2214,4 +2214,35 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
 }
 
+## A quoted local export name reports TS1003 while the clause prints as written, or is erased when type-only.
+for row in [
+  ModifierForm(source: "export { \"invalid 3\" as baz };\n", printed: "export { \"invalid 3\" as baz };", error: "TS1003"),
+  ModifierForm(source: "export type { \"invalid 3\" as baz };\n", printed: "export {};", error: "TS1003"),
+  ModifierForm(source: "export { type \"invalid 3\" as baz };\n", printed: "export {};", error: "TS1003"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## A tagged template after an optional chain reports TS1358 and prints as a plain tagged template.
+for row in [
+  ModifierForm(source: "declare let a: any;\na?.`b`;\nexport {};\n", printed: "a `b`;\nexport {};", error: "TS1358"),
+  ModifierForm(source: "declare let a: any;\na?.`b\u{24}{1}c`;\nexport {};\n", printed: "a `b\u{24}{1}c`;\nexport {};", error: "TS1358"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
+## A private name in a type member reports TS18016 and the member stays erased.
+for row in [
+  ModifierForm(source: "type A = { #foo: string; };\nexport {};\n", printed: "export {};", error: "TS18016"),
+  ModifierForm(source: "interface B { #bar(): string; }\nexport {};\n", printed: "export {};", error: "TS18016"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"
