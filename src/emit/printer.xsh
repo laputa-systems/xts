@@ -526,18 +526,20 @@ pure binary_level(operator: model.BinaryOperator) -> Int {
 }
 
 pure value_level(value: model.ValueExpression) -> Int {
-  if let .Binary(_, operator, _) = value { return binary_level(operator) }
-  if let .AsExpression(inner, _) = value { return value_level(inner) }
-  if let .NonNull(inner) = value { return value_level(inner) }
-  return 0 when value is .Sequence(_, _)
-  return 1 when value is .Assignment(_, _, _) or value is .YieldValue(_, _)
-  if let .FunctionExpression(function) = value { return if function.form == .ArrowForm { 1 } else { 20 } }
-  return 2 when value is .Ternary(_, _, _)
-  return 15 when value is .Negate(_) or value is .TypeOfValue(_) or value is .AwaitValue(_) or value is .Unary(_, _) or value is .PrefixUpdate(_, _) or value is .DeleteValue(_)
-  return 16 when value is .Update(_, _)
-  if let .Construct(_, arguments) = value { return if arguments == null { 17 } else { 18 } }
-  return 18 when value is .Apply(_, _) or value is .Indexed(_, _) or value is .PropertyAccess(_, _) or value is .OptionalAccess(_, _) or value is .OptionalIndex(_, _) or value is .OptionalCall(_, _) or value is .TaggedTemplate(_, _, _) or value is .ImportCall(_, _)
-  20
+  match value {
+    model.Binary(_, operator, _) => binary_level(operator)
+    model.AsExpression(inner, _) => value_level(inner)
+    model.NonNull(inner) => value_level(inner)
+    model.Sequence(_, _) => 0
+    model.Assignment(_, _, _) | .YieldValue(_, _) => 1
+    model.FunctionExpression(function) => if function.form == .ArrowForm { 1 } else { 20 }
+    model.Ternary(_, _, _) => 2
+    model.Negate(_) | .TypeOfValue(_) | .AwaitValue(_) | .Unary(_, _) | .PrefixUpdate(_, _) | .DeleteValue(_) => 15
+    model.Update(_, _) => 16
+    model.Construct(_, arguments) => if arguments == null { 17 } else { 18 }
+    model.Apply(_, _) | .Indexed(_, _) | .PropertyAccess(_, _) | .OptionalAccess(_, _) | .OptionalIndex(_, _) | .OptionalCall(_, _) | .TaggedTemplate(_, _, _) | .ImportCall(_, _) => 18
+    else => 20
+  }
 }
 
 pure peeled(value: model.ValueExpression) -> model.ValueExpression {
@@ -698,7 +700,12 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
       Ok((if decimal_integer(target) { target + "." } else { target }) + "." + member)
     }
     model.ParenthesizedValue(inner) => {
-      return child_code(value, 0) when assertion_inner(value) != null
+      let core = peeled(inner)
+      if core is .AsExpression(_, _) {
+        let asserted = erased(core)
+        let code = expression_code(asserted)?
+        return Ok(if kept_parentheses(asserted) { "(" + code + ")" } else { code })
+      }
       Ok("(" + expression_code(inner)? + ")")
     }
     model.Binary(left, operator, right) => Ok(operand_code(left, operator, true)? + f" {binary_token(operator)} " + operand_code(right, operator, false)?)
@@ -756,12 +763,15 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
       Ok("{ " + properties.join(", ") + (if layout.trailing { "," } else { "" }) + " }")
     }
     model.Construct(callee, arguments) => {
-      var target = expression_code(callee)?
+      var target = ""
       if let core = assertion_inner(callee) {
         return Err(Unsupported) when core is .Scalar(_)
         target = expression_code(core)?
         if new_needs_parentheses(core) or kept_parentheses(core) or optional_chain(core) or value_level(core) < 18 { target = "(" + target + ")" }
-      } else if new_needs_parentheses(callee) { target = "(" + target + ")" }
+      } else {
+        target = expression_code(callee)?
+        if new_needs_parentheses(callee) { target = "(" + target + ")" }
+      }
       guard let list = arguments else { return Ok("new " + target) }
       Ok("new " + target + "(" + [expression_code(arg)? for arg in list].join(", ") + ")")
     }
@@ -930,15 +940,18 @@ pure block_code(suite: model.Suite) -> Result[Str, Failure] {
 }
 
 pure called_function(value: model.ValueExpression) -> model.ValueExpression {
-  if let .AsExpression(inner, _) = value { return called_function(inner) }
-  if let .NonNull(inner) = value { return called_function(inner) }
-  if let .Apply(.FunctionExpression(function), arguments) = value { return .Apply(.ParenthesizedValue(.FunctionExpression(function)), arguments) }
-  if let .Apply(callee, arguments) = value {
-    if let core = assertion_inner(callee) {
-      if let .FunctionExpression(function) = core { return .Apply(.ParenthesizedValue(.FunctionExpression(function)), arguments) }
+  match value {
+    model.AsExpression(inner, _) => called_function(inner)
+    model.NonNull(inner) => called_function(inner)
+    model.Apply(.FunctionExpression(function), arguments) => .Apply(.ParenthesizedValue(.FunctionExpression(function)), arguments)
+    model.Apply(callee, arguments) => {
+      if let core = assertion_inner(callee) {
+        if let .FunctionExpression(function) = core { return .Apply(.ParenthesizedValue(.FunctionExpression(function)), arguments) }
+      }
+      value
     }
+    else => value
   }
-  value
 }
 
 pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
