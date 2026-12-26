@@ -16498,6 +16498,7 @@ pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#31.tsx
 pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#4.tsx
 pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#5.tsx
 pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#6.tsx
+pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#7.tsx
 pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#8.tsx
 pass	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#9.tsx
 pass	jsx	conformance/jsx/jsxParsingError1.tsx#file.tsx
@@ -16515,6 +16516,7 @@ pass	jsx	conformance/jsx/jsxParsingError3.tsx#Error5.tsx
 pass	jsx	conformance/jsx/jsxParsingError3.tsx#Error6.tsx
 pass	jsx	conformance/jsx/jsxParsingError3.tsx#file.tsx
 pass	jsx	conformance/jsx/jsxParsingError4.tsx#a.tsx
+pass	jsx	conformance/jsx/jsxParsingErrorImmediateSpreadInAttributeValue.tsx#a.tsx
 pass	jsx	conformance/jsx/jsxReactTestSuite.tsx#jsxReactTestSuite.tsx
 pass	jsx	conformance/jsx/jsxSpreadOverwritesAttributeStrict.tsx#file.tsx
 pass	jsx	conformance/jsx/jsxs/jsxJsxsCjsTransformChildren.tsx#jsxJsxsCjsTransformChildren.tsx
@@ -16586,6 +16588,7 @@ pass	jsx	conformance/jsx/tsxEmit1.tsx#file.tsx
 pass	jsx	conformance/jsx/tsxEmit2.tsx#file.tsx
 pass	jsx	conformance/jsx/tsxEmit3.tsx#file.tsx
 pass	jsx	conformance/jsx/tsxEmitSpreadAttribute.ts#test.tsx
+pass	jsx	conformance/jsx/tsxErrorRecovery1.tsx#file.tsx
 pass	jsx	conformance/jsx/tsxErrorRecovery2.tsx#file1.tsx
 pass	jsx	conformance/jsx/tsxErrorRecovery2.tsx#file2.tsx
 pass	jsx	conformance/jsx/tsxErrorRecovery3.tsx#file1.tsx
@@ -16669,6 +16672,7 @@ pass	jsx	conformance/jsx/tsxStatelessFunctionComponentOverload5.tsx#file.tsx
 pass	jsx	conformance/jsx/tsxStatelessFunctionComponentOverload6.tsx#file.tsx
 pass	jsx	conformance/jsx/tsxStatelessFunctionComponentWithDefaultTypeParameter1.tsx#file.tsx
 pass	jsx	conformance/jsx/tsxStatelessFunctionComponentWithDefaultTypeParameter2.tsx#file.tsx
+pass	jsx	conformance/jsx/tsxStatelessFunctionComponents1.tsx#file.tsx
 pass	jsx	conformance/jsx/tsxStatelessFunctionComponents2.tsx#file.tsx
 pass	jsx	conformance/jsx/tsxStatelessFunctionComponents3.tsx#file.tsx
 pass	jsx	conformance/jsx/tsxStatelessFunctionComponentsWithTypeArguments1.tsx#file.tsx
@@ -17515,11 +17519,7 @@ unsupported	jsx	compiler/jsxIntrinsicElementsTypeArgumentErrors.tsx#jsxIntrinsic
 unsupported	jsx	compiler/parseUnaryExpressionNoTypeAssertionInJsx4.ts#index.tsx
 unsupported	jsx	conformance/jsx/jsxAndTypeAssertion.tsx#jsxAndTypeAssertion.tsx
 unsupported	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#28.tsx
-unsupported	jsx	conformance/jsx/jsxInvalidEsprimaTestSuite.tsx#7.tsx
-unsupported	jsx	conformance/jsx/jsxParsingErrorImmediateSpreadInAttributeValue.tsx#a.tsx
 unsupported	jsx	conformance/jsx/jsxUnclosedParserRecovery.ts#jsxParserRecovery.tsx
-unsupported	jsx	conformance/jsx/tsxErrorRecovery1.tsx#file.tsx
-unsupported	jsx	conformance/jsx/tsxStatelessFunctionComponents1.tsx#file.tsx
 unsupported	jsx	conformance/jsx/unicodeEscapesInJsxtags.tsx#file.tsx
 unsupported	syntax	compiler/TransportStream.ts#TransportStream.ts
 unsupported	syntax	compiler/arrowFunctionsMissingTokens.ts#arrowFunctionsMissingTokens.ts
