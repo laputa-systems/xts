@@ -556,7 +556,7 @@ assert program.compile(typed_library, .Check).diagnostics.is_empty()
 type AliasProblem = {source: Str, code: Str, span: model.Span}
 for row in [
   AliasProblem(source: "export type Handler<T = unknown> = (event: keyof T) => void;\nexport default 42;\n", code: "Unsupported exported type alias: keyed access", span: model.Span(start: 0, end: 60)),
-  AliasProblem(source: "export type W<T extends Record<string, unknown>> = (x: T[keyof T]) => void;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Record'", span: model.Span(start: 0, end: 75)),
+  AliasProblem(source: "export type W<T extends Record<string, unknown>> = (x: T[keyof T]) => void;\nexport default 42;\n", code: "Unsupported exported type alias: indexed access", span: model.Span(start: 0, end: 75)),
   AliasProblem(source: "export type K<T> = keyof T;\nexport default 42;\n", code: "Unsupported exported type alias: keyed access", span: model.Span(start: 0, end: 27)),
   AliasProblem(source: "export type O = { a: number };\nexport default 42;\n", code: "Unsupported exported type alias: object type", span: model.Span(start: 0, end: 30)),
 ] {
@@ -567,6 +567,33 @@ for row in [
   assert alias_result.diagnostics[0].category == .Unsupported and alias_result.diagnostics[0].message == row.code, row.source
   assert alias_result.diagnostics[0].file == model.FileId(1) and alias_result.diagnostics[0].span == row.span, row.source
 }
+
+# Container type references over modeled arguments check in exported type aliases and interface members: Array<T>, T[], Record<K, V>, Map<K, V> and Set<T>.
+var container_library: Map[Str] = default_imports
+container_library["m.ts"] = "export type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport type EventHandlerList<T = unknown> = Array<Handler<T>>;\nexport type Arr = string[];\nexport type Table = Record<string, unknown>;\nexport type KeyTable = Record<EventType, unknown>;\nexport type Pairs = Map<string, number>;\nexport type Bag = Set<string>;\nexport type Keyed<T extends string> = Record<T, unknown>;\nexport interface BagShape { items: Array<string>; map: Map<string, number> }\nexport interface ArrShape { items: string[] }\nexport interface RecShape { m: Record<string, unknown> }\nexport interface AliasShape { item: EventType }\nexport default 42;\n"
+container_library["main.ts"] = "import value from './m';\nimport { BagShape, AliasShape } from './m';\nconst total: number = value;\n"
+assert program.compile(container_library, .Check).diagnostics.is_empty()
+
+# Container references whose arguments or Record key type are not modeled report the construct at the statement; tsc reports TS2344 when the Record key type does not satisfy string | number | symbol.
+for row in [
+  AliasProblem(source: "export type R = Record<unknown, string>;\nexport default 42;\n", code: "Unsupported exported type alias: Record key type", span: model.Span(start: 0, end: 40)),
+  AliasProblem(source: "export type R = Record<boolean, string>;\nexport default 42;\n", code: "Unsupported exported type alias: Record key type", span: model.Span(start: 0, end: 40)),
+  AliasProblem(source: "export type R<T> = Record<T, string>;\nexport default 42;\n", code: "Unsupported exported type alias: Record key type", span: model.Span(start: 0, end: 37)),
+  AliasProblem(source: "export type A = Array<string, number>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Array'", span: model.Span(start: 0, end: 38)),
+  AliasProblem(source: "export type A = Array<Missing>;\nexport default 42;\n", code: "Unsupported exported type alias: named type reference 'Missing'", span: model.Span(start: 0, end: 31)),
+  AliasProblem(source: "export type B = Box<string>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Box'", span: model.Span(start: 0, end: 28)),
+  AliasProblem(source: "export type V = { a: Array<string> };\nexport default 42;\n", code: "Unsupported exported type alias: object type", span: model.Span(start: 0, end: 37)),
+  AliasProblem(source: "export interface Bag { items: Array<Missing> }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Missing'", span: model.Span(start: 0, end: 46)),
+  AliasProblem(source: "export interface Box<T> { value: T }\nexport default 42;\n", code: "Unsupported exported generic type", span: model.Span(start: 0, end: 36)),
+] {
+  var container_case: Map[Str] = default_imports
+  container_case["m.ts"] = row.source
+  let container_result = program.compile(container_case, .Check)
+  assert container_result.diagnostics.len() == 1, row.source
+  assert container_result.diagnostics[0].category == .Unsupported and container_result.diagnostics[0].message == row.code, row.source
+  assert container_result.diagnostics[0].file == model.FileId(1) and container_result.diagnostics[0].span == row.span, row.source
+}
+
 typed_library["m.ts"] = "export interface Item { value: string }\nexport default 42;\n"
 typed_library["main.ts"] = "import value from './m';\nimport { Item } from './m';\nconst total: number = value;\n"
 assert program.compile(typed_library, .Check).diagnostics.is_empty()

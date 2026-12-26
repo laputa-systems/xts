@@ -505,45 +505,128 @@ pure output_parameter(kind: model.Kind) -> Str? {
 
 enum ExportBinding { IdentityFunction, PrimitiveValue(Int), TypeOnly }
 
-pure generic_parameter_problem(parameters: List[model.TypeParameter], modeled: Map[Bool], scope: List[Str], depth: Int) -> Str? {
+type ModelScope = {
+  names: Map[Bool],
+  aliases: Map[model.AliasDeclaration],
+  parameters: List[model.TypeParameter],
+}
+
+pure typeref_type(ref: model.TypeRef) -> model.SignatureType {
+  guard ref.argument == "" else {
+    let inner = model.NamedType([ref.argument], [])
+    return .NamedType([ref.name], [inner])
+  }
+  .NamedType([ref.name], [])
+}
+
+pure is_parameter(scope: ModelScope, name: Str) -> Bool {
+  for parameter in scope.parameters { return true when parameter.name == name }
+  false
+}
+
+pure parameter_constraint(scope: ModelScope, name: Str) -> model.SignatureType? {
+  var i = scope.parameters.len()
+  while i > 0 {
+    i -= 1
+    let parameter = scope.parameters[i]
+    return parameter.constraint when parameter.name == name
+  }
+  null
+}
+
+pure key_like(target: model.SignatureType, scope: ModelScope, depth: Int) -> Bool {
+  return false when depth > 8
+  if let .ParenthesizedType(inner) = target { return key_like(inner, scope, depth + 1) }
+  if let .LiteralTypeNode(literal) = target {
+    return ! (literal is .BooleanLiteral(_)) and ! (literal is .NullLiteral)
+  }
+  if let .UnionType(parts) = target {
+    return false when parts.is_empty()
+    for part in parts { return false unless key_like(part, scope, depth + 1) }
+    return true
+  }
+  if let .NamedType(path, arguments) = target {
+    return false unless path.len() == 1 and arguments.is_empty()
+    let name = path[0]
+    return true when name in ["string", "number", "symbol", "any"]
+    if let Ok(alias) = scope.aliases.get(name) { return key_like(alias.target, scope, depth + 1) }
+    return false unless is_parameter(scope, name)
+    guard let constraint = parameter_constraint(scope, name) else { return false }
+    return key_like(constraint, scope, depth + 1)
+  }
+  false
+}
+
+pure generic_parameter_problem(parameters: List[model.TypeParameter], scope: ModelScope, depth: Int) -> Str? {
   for parameter in parameters {
     if let constraint = parameter.constraint {
-      if let reason = alias_target_problem(constraint, modeled, scope, depth + 1) { return reason }
+      if let reason = alias_target_problem(constraint, scope, depth + 1) { return reason }
     }
     if let fallback = parameter.fallback {
-      if let reason = alias_target_problem(fallback, modeled, scope, depth + 1) { return reason }
+      if let reason = alias_target_problem(fallback, scope, depth + 1) { return reason }
     }
   }
   null
 }
 
-pure alias_target_problem(target: model.SignatureType, modeled: Map[Bool], scope: List[Str], depth: Int) -> Str? {
+pure generic_reference_problem(name: Str, arguments: List[model.SignatureType], scope: ModelScope, depth: Int) -> Str? {
+  if let Ok(alias) = scope.aliases.get(name) {
+    return f"generic type reference '{name}'" when arguments.len() > alias.type_parameters.len()
+    for argument in arguments {
+      if let reason = alias_target_problem(argument, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  container_problem(name, arguments, scope, depth)
+}
+
+pure container_problem(name: Str, arguments: List[model.SignatureType], scope: ModelScope, depth: Int) -> Str? {
+  if name in ["Array", "ReadonlyArray", "Set", "ReadonlySet"] {
+    return f"generic type reference '{name}'" unless arguments.len() == 1
+    return alias_target_problem(arguments[0], scope, depth + 1)
+  }
+  if name in ["Map", "ReadonlyMap"] {
+    return f"generic type reference '{name}'" unless arguments.len() == 2
+    for argument in arguments {
+      if let reason = alias_target_problem(argument, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  return f"generic type reference '{name}'" when name != "Record" or arguments.len() != 2
+  return "Record key type" unless key_like(arguments[0], scope, depth + 1)
+  if let reason = alias_target_problem(arguments[0], scope, depth + 1) { return reason }
+  alias_target_problem(arguments[1], scope, depth + 1)
+}
+
+pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth: Int) -> Str? {
   return "recursive type alias" when depth > 8
-  if let .ParenthesizedType(inner) = target { return alias_target_problem(inner, modeled, scope, depth + 1) }
+  if let .ParenthesizedType(inner) = target { return alias_target_problem(inner, scope, depth + 1) }
+  if let .ArrayType(inner) = target { return alias_target_problem(inner, scope, depth + 1) }
   return null when target is .LiteralTypeNode(_) or target is .UniqueSymbol
   if let .NamedType(path, arguments) = target {
     return "qualified type name" when path.len() != 1
-    return f"generic type reference '{path[0]}'" unless arguments.is_empty()
     let name = path[0]
     return null when name in ["number", "string", "boolean", "symbol", "undefined", "null", "void", "never", "any", "unknown", "object", "bigint"]
-    return null when name in scope
-    if let Ok(_) = modeled.get(name) { return null }
-    return f"named type reference '{name}'"
+    return null when is_parameter(scope, name)
+    if arguments.is_empty() {
+      if let Ok(_) = scope.names.get(name) { return null }
+      return f"named type reference '{name}'"
+    }
+    return generic_reference_problem(name, arguments, scope, depth)
   }
   if let .UnionType(parts) = target {
     for part in parts {
-      if let reason = alias_target_problem(part, modeled, scope, depth + 1) { return reason }
+      if let reason = alias_target_problem(part, scope, depth + 1) { return reason }
     }
     return null
   }
   if let .FunctionType(parameters, arguments, result) = target {
-    var inner = scope
-    for parameter in parameters { inner += [parameter.name] }
-    if let reason = generic_parameter_problem(parameters, modeled, inner, depth) { return reason }
+    let inner = ModelScope(names: scope.names, aliases: scope.aliases, parameters: scope.parameters + parameters)
+    if let reason = generic_parameter_problem(parameters, inner, depth) { return reason }
     for argument in arguments {
-      if let reason = alias_target_problem(argument.target, modeled, inner, depth + 1) { return reason }
+      if let reason = alias_target_problem(argument.target, inner, depth + 1) { return reason }
     }
-    return alias_target_problem(result, modeled, inner, depth + 1)
+    return alias_target_problem(result, inner, depth + 1)
   }
   return "intersection type" when target is .IntersectionType(_)
   return "keyed access" when target is .KeyOf(_)
@@ -552,17 +635,16 @@ pure alias_target_problem(target: model.SignatureType, modeled: Map[Bool], scope
   return "object type" when target is .ObjectType(_)
   return "tuple type" when target is .TupleType(_)
   return "mapped type" when target is .MappedType(_)
-  return "array type" when target is .ArrayType(_)
   return "constructor type" when target is .ConstructorType(_, _, _, _)
   return "type query" when target is .TypeQuery(_, _)
   return "template literal type" when target is .TemplateType(_, _)
   "type expression"
 }
 
-pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool]) -> Str? {
-  let scope = [parameter.name for parameter in alias.type_parameters]
-  if let reason = generic_parameter_problem(alias.type_parameters, modeled, scope, 0) { return reason }
-  alias_target_problem(alias.target, modeled, scope, 0)
+pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool], aliases: Map[model.AliasDeclaration]) -> Str? {
+  let scope = ModelScope(names: modeled, aliases:, parameters: alias.type_parameters)
+  if let reason = generic_parameter_problem(alias.type_parameters, scope, 0) { return reason }
+  alias_target_problem(alias.target, scope, 0)
 }
 
 type PrimitiveExport = {site: model.Span, target: Int, error: model.Diagnostic?}
@@ -728,6 +810,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   for {key, value: library} in libraries {
     var names: Map[ExportBinding] = {}
     var modeled: Map[Bool] = {}
+    var aliases: Map[model.AliasDeclaration] = {}
     let errors = collect {
       for stmt in library.statements {
         return unsupported(library.source.id, stmt.span, "Duplicate export") when stmt.name in names
@@ -737,23 +820,52 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         }
         if let .Interface(shape) = stmt.kind {
           return unsupported(library.source.id, stmt.span, "Expected exported interface") unless shape.exported
+          let scope = ModelScope(names: modeled, aliases:, parameters: [])
           var fields = []
           for field in shape.properties {
-            if field.name in fields or field.target.argument != "" or field.target.name not in ["number", "string", "boolean"] {
-              return unsupported(library.source.id, stmt.span, "Unsupported exported interface")
+            if field.name in fields { return unsupported(library.source.id, stmt.span, "Unsupported exported interface") }
+            if let reason = alias_target_problem(typeref_type(field.target), scope, 0) {
+              return unsupported(library.source.id, stmt.span, f"Unsupported exported interface: {reason}")
             }
             fields += [field.name]
           }
           names[stmt.name] = .TypeOnly
+          modeled[stmt.name] = true
+          continue
+        }
+        if let .TemplateInterface(template) = stmt.kind {
+          return unsupported(library.source.id, stmt.span, "Expected exported interface") unless template.exported
+          if !template.parameters.is_empty() or !template.bases.is_empty() {
+            return unsupported(library.source.id, stmt.span, "Unsupported exported generic type")
+          }
+          let scope = ModelScope(names: modeled, aliases:, parameters: [])
+          for member in template.members {
+            var failure = null
+            if let .RequiredProperty(field) = member {
+              failure = alias_target_problem(typeref_type(field.target), scope, 0)
+            } else if let .OptionalProperty(field) = member {
+              failure = alias_target_problem(typeref_type(field.target), scope, 0)
+            } else if let .TypedProperty(_, _, target) = member {
+              failure = alias_target_problem(target, scope, 0)
+            } else {
+              return unsupported(library.source.id, stmt.span, "Unsupported exported interface")
+            }
+            if let reason = failure {
+              return unsupported(library.source.id, stmt.span, f"Unsupported exported interface: {reason}")
+            }
+          }
+          names[stmt.name] = .TypeOnly
+          modeled[stmt.name] = true
           continue
         }
         if let .TypeAlias(alias) = stmt.kind {
           return unsupported(library.source.id, stmt.span, "Expected exported type alias") unless alias.exported
-          if let reason = alias_problem(alias, modeled) {
+          if let reason = alias_problem(alias, modeled, aliases) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported type alias: {reason}")
           }
           names[stmt.name] = .TypeOnly
           modeled[stmt.name] = true
+          aliases[stmt.name] = alias
           continue
         }
         if let .ExportDefault(value) = stmt.kind {
@@ -768,7 +880,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         }
         if stmt.kind is .DefaultFunction(_) { return unsupported(library.source.id, stmt.span, "Unsupported default export") }
         if stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) { return unsupported(library.source.id, stmt.span, "Unsupported exported function") }
-        if stmt.kind is .TemplateInterface(_) or stmt.kind is .GenericInterface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientInterface(_) {
+        if stmt.kind is .GenericInterface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientInterface(_) {
           return unsupported(library.source.id, stmt.span, "Unsupported exported generic type")
         }
         guard let primitive = primitive_export(library.source.id, stmt) else {
