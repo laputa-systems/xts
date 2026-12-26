@@ -2007,6 +2007,11 @@ for source in [
   "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m(): C { return new C(); } }\n",
   "interface I<T> { prototype: T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C {}\n",
   "interface I<T> { prototype: T, m: () => T }\nfunction other<T>(c: I<T>) { }\n@dec\nclass C { static m() {} }\n",
+  "interface I<T> { prototype: T, m?: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C {}\n",
+  "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m(): any { return null; } }\n",
+  "interface I<T> { prototype: T, m: () => T, other: T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static m(): C { return new C(); } static other: C; }\n",
+  "interface I<T> { prototype: T, m: () => T }\nfunction dec<T>(c: I<T>) { }\n@dec\nclass C { static get m(): () => C { return () => new C(); } }\n",
+  "class D {}\ninterface I<T> { prototype: T, m: () => T }\nfunction dec(c: I<D>) { }\n@dec\nclass C { static m(): C { return new C(); } }\n",
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
@@ -2032,6 +2037,9 @@ for source in [
   "declare const d: PropertyDecorator;\nclass C {\n  @d method() {}\n}\n",
   "declare function dec<T>(target: any, propertyKey: string, descriptor: TypedPropertyDescriptor<T>): TypedPropertyDescriptor<T>;\nclass C {\n  method() {}\n}\n",
   "declare const d: any;\nclass C {\n  @d method() {}\n}\n",
+  "type Dec = (target: any, key: string, desc: any) => void;\ndeclare const d: Dec;\nclass C { @d method() {} }\n",
+  "declare const dec: number;\nclass C { @dec method() {} }\n",
+  "class D {}\ndeclare const dec: D;\nclass C { @dec method() {} }\n",
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
