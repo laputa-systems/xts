@@ -1231,7 +1231,8 @@ assert guarded_plain_object_paren.statements.is_empty() and guarded_plain_object
 assert guarded_plain_object_paren.diagnostics[0].category == .Unsupported
 let guarded_import_alias_default = parse("import { foo as default } from './x';\n")
 assert guarded_import_alias_default.statements.is_empty() and guarded_import_alias_default.diagnostics.len() == 1
-assert guarded_import_alias_default.diagnostics[0].category == .Unsupported
+assert guarded_import_alias_default.diagnostics[0].code == "TS1003" and guarded_import_alias_default.diagnostics[0].message == "Identifier expected."
+assert guarded_import_alias_default.diagnostics[0].span == model.Span(start: 16, end: 23)
 let type_assertion_word = parse("let a = (<unknown function foo() {});\nexport {};\n")
 assert type_assertion_word.statements.is_empty() and type_assertion_word.diagnostics.len() == 1
 assert type_assertion_word.diagnostics[0].code == "TS1005" and type_assertion_word.diagnostics[0].message == "'>' expected."
@@ -1249,7 +1250,8 @@ assert guarded_method_semicolon.diagnostics[0].code == "TS1005" and guarded_meth
 assert guarded_method_semicolon.diagnostics[0].span == model.Span(start: 15, end: 16)
 let guarded_decorated_abstract = parse("export default abstract @dec class C15 {}\nexport {};\n")
 assert guarded_decorated_abstract.statements.is_empty() and guarded_decorated_abstract.diagnostics.len() == 1
-assert guarded_decorated_abstract.diagnostics[0].category == .Unsupported
+assert guarded_decorated_abstract.diagnostics[0].code == "TS1005" and guarded_decorated_abstract.diagnostics[0].message == "';' expected."
+assert guarded_decorated_abstract.diagnostics[0].span == model.Span(start: 24, end: 25)
 let guarded_variance = parse("type T20<public T> = T;\nexport {};\n")
 assert guarded_variance.statements.is_empty() and guarded_variance.diagnostics.len() == 1
 assert guarded_variance.diagnostics[0].code == "TS1273" and guarded_variance.diagnostics[0].span == model.Span(start: 9, end: 15)
@@ -1489,7 +1491,8 @@ assert decorator_top_angle.statements.is_empty() and decorator_top_angle.diagnos
 assert decorator_top_angle.diagnostics[0].code == "TS1146" and decorator_top_angle.diagnostics[0].span == model.Span(start: 2, end: 3)
 let guarded_decorator_number = parse("@d 1;\nexport {};\n")
 assert guarded_decorator_number.statements.is_empty() and guarded_decorator_number.diagnostics.len() == 1
-assert guarded_decorator_number.diagnostics[0].category == .Unsupported
+assert guarded_decorator_number.diagnostics[0].code == "TS1146" and guarded_decorator_number.diagnostics[0].message == "Declaration expected."
+assert guarded_decorator_number.diagnostics[0].span == model.Span(start: 2, end: 3)
 let type_param_punctuation = parse("var f: { <- };\nexport {};\n")
 assert type_param_punctuation.statements.is_empty() and type_param_punctuation.diagnostics.len() == 1
 assert type_param_punctuation.diagnostics[0].code == "TS1139" and type_param_punctuation.diagnostics[0].message == "Type parameter declaration expected."
@@ -1771,3 +1774,51 @@ for text in [
 }
 let declaration_self = parser.parse(model.Source(id: model.FileId(0), name: "file.d.ts", text: "///<reference path='file.d.ts'/>\ndeclare const a: number;\n"), checking: true)
 assert declaration_self.checks.is_empty() and declaration_self.diagnostics.is_empty()
+
+## Invalid namespace and module declaration names.
+let reserved_namespace = parse("declare namespace debugger {}\n")
+assert reserved_namespace.statements.is_empty() and reserved_namespace.diagnostics.len() == 1
+assert reserved_namespace.diagnostics[0].code == "TS2819" and reserved_namespace.diagnostics[0].message == "Namespace name cannot be 'debugger'."
+assert reserved_namespace.diagnostics[0].span == model.Span(start: 18, end: 26)
+let dotted_namespace = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "declare namespace chrome.debugger {\n    declare var tabId: number;\n}\n"), checking: true)
+assert dotted_namespace.diagnostics.is_empty() and dotted_namespace.checks.len() == 1 and dotted_namespace.checks[0].code == "TS1038" and !dotted_namespace.statements.is_empty()
+let operator_namespace = parse("module in {}\n")
+assert operator_namespace.diagnostics.is_empty() and !operator_namespace.statements.is_empty()
+let template_module = parse("declare module `M1` {\n}\n")
+assert template_module.statements.is_empty() and template_module.diagnostics.len() == 1
+assert template_module.diagnostics[0].code == "TS1443" and template_module.diagnostics[0].message == "Module declaration names may only use ' or \" quoted strings."
+assert template_module.diagnostics[0].span == model.Span(start: 15, end: 19)
+
+## Decorator placement diagnostics.
+let decorated_this_parameter = parse("class C {\n    method(@dec this: C) {}\n}\n")
+assert decorated_this_parameter.diagnostics.len() == 1
+assert decorated_this_parameter.diagnostics[0].code == "TS1433" and decorated_this_parameter.diagnostics[0].span == model.Span(start: 21, end: 25)
+let decorated_await = parse("@dec\nawait 1\n")
+assert decorated_await.diagnostics.len() == 1 and decorated_await.diagnostics[0].code == "TS1146" and decorated_await.diagnostics[0].span == model.Span(start: 4, end: 5)
+let decorated_using = parse("@dec\nusing 1\n")
+assert decorated_using.diagnostics.len() == 1 and decorated_using.diagnostics[0].code == "TS1134" and decorated_using.diagnostics[0].span == model.Span(start: 11, end: 12)
+let decorated_using_name = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "@dec\nusing x = 1;\n"), checking: true)
+assert decorated_using_name.diagnostics.is_empty() and decorated_using_name.checks.len() == 1 and decorated_using_name.checks[0].code == "TS1206" and !decorated_using_name.statements.is_empty()
+let exported_abstract_decorator = parse("export abstract @dec class C14 {}\n")
+assert exported_abstract_decorator.diagnostics.len() == 1 and exported_abstract_decorator.diagnostics[0].code == "TS1128" and exported_abstract_decorator.diagnostics[0].span == model.Span(start: 0, end: 6)
+let exported_default_abstract_decorator = parse("export default abstract @dec class C15 {}\n")
+assert exported_default_abstract_decorator.diagnostics.len() == 1 and exported_default_abstract_decorator.diagnostics[0].code == "TS1005" and exported_default_abstract_decorator.diagnostics[0].span == model.Span(start: 24, end: 25)
+
+## Invalid assignment and import expression diagnostics.
+let get_set_generator = parse("class A {\n    get\n    *x() {}\n}\n")
+assert get_set_generator.diagnostics.is_empty() and !get_set_generator.statements.is_empty()
+let invalid_binary_assignment = parse("function f() { a + b = 1; }\n")
+assert invalid_binary_assignment.diagnostics.len() == 1
+assert invalid_binary_assignment.diagnostics[0].code == "TS1005" and invalid_binary_assignment.diagnostics[0].message == "';' expected."
+assert invalid_binary_assignment.diagnostics[0].span == model.Span(start: 21, end: 22)
+let constructed_import = parse("new import.source(\"./a.js\");\n")
+assert constructed_import.diagnostics.len() == 1 and constructed_import.diagnostics[0].code == "TS1109" and constructed_import.diagnostics[0].span == model.Span(start: 4, end: 10)
+let import_object_expression = parse("var x = import { foo } from './0';\n")
+assert import_object_expression.diagnostics.len() == 1 and import_object_expression.diagnostics[0].code == "TS1109" and import_object_expression.diagnostics[0].span == model.Span(start: 8, end: 14)
+let exported_unknown_name = parse("export defer * as ns from \"a\";\n")
+assert exported_unknown_name.diagnostics.len() == 1 and exported_unknown_name.diagnostics[0].code == "TS1128" and exported_unknown_name.diagnostics[0].span == model.Span(start: 0, end: 6)
+let reserved_import_alias = parse("import { type import } from \"./mod.js\";\n")
+assert reserved_import_alias.diagnostics.len() == 1 and reserved_import_alias.diagnostics[0].code == "TS1003" and reserved_import_alias.diagnostics[0].span == model.Span(start: 14, end: 20)
+let ambient_modified_export = parser.parse(model.Source(id: model.FileId(0), name: "err3.d.ts", text: "static export as namespace oo1;\npublic export as namespace oo3;\nconst export as namespace oo4;\n"), checking: true)
+assert ambient_modified_export.diagnostics.len() == 1 and ambient_modified_export.diagnostics[0].code == "TS1389"
+assert ambient_modified_export.diagnostics[0].span == model.Span(start: 70, end: 76)
