@@ -8479,6 +8479,15 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           if async_at != null { s = reject(at, false) }
           continue unless method.bodiless
           if !building and role == .Plain and method.value.result == null and "private" not in seen and !s.source.text.byte_slice(at.start, at.end - at.start).starts_with("#") { s = implicit_result(s, at.start, at.end) }
+          if building {
+            yield model.ClassElement(name: element_name, static: false, kind: .ConstructorBody(method.value), modifiers: printed_modifiers)
+          } else if role == .Plain {
+            yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
+          } else if role == .Getter {
+            yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
+          } else {
+            yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
+          }
           s = member_body_end(s, role != .Plain)
           continue
         }
@@ -8602,11 +8611,13 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           pending = ""
         }
         var typed = false
+        var field_type: model.SignatureType? = null
         if s.text == ":" {
           let mark = s.deferred.len()
           let annotation = signature_type(expect(s, ":"), depth + 1)
           s = annotation.cursor
           typed = true
+          field_type = annotation.target
           if is_static and name != "" and written != "" and void_callable_type(annotation.target) {
             s = note_void_callable(s, f"{name}.{written}")
           }
@@ -8673,7 +8684,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           s = postpone(s, at.start, at.end, "TS7008", f"Member '{s.source.text.byte_slice(at.start, at.end - at.start)}' implicitly has an 'any' type.")
         }
         if !erased and abstract_at == null {
-          yield model.ClassElement(name: element_name, static: is_static, kind: if accessor_at == null { .InitializedField(initial) } else { .AccessorField(initial) }, decorators:, modifiers: printed_modifiers, decorator_sites:)
+          yield model.ClassElement(name: element_name, static: is_static, kind: if accessor_at == null { .InitializedField(initial) } else { .AccessorField(initial) }, decorators:, modifiers: printed_modifiers, decorator_sites:, annotation: field_type)
         }
       }
     }
@@ -9148,12 +9159,14 @@ pure ambient_declarators(state: scanner.Cursor, depth: Int) -> Block {
       s = target.cursor
       yield @model.pattern_names(target.pattern)
       var typed = false
+      var declared: model.SignatureType? = null
       if s.text == "!" and !s.newline and target.pattern is .NamePattern(_) { s = scanner.scan(postpone(s, s.start, s.end, "TS1255", "A definite assignment assertion '!' is not permitted in this context.")) }
       if s.text == ":" {
         let mark = s.deferred.len()
         let annotation = signature_type(expect(s, ":"), depth + 1)
         s = unique_binding(annotation.cursor, mark, annotation.target, binding, site.start, target.cursor.previous_end)
         typed = true
+        declared = annotation.target
       }
       if s.text == "=" {
         let initial = scanner.scan(s)
@@ -9167,6 +9180,13 @@ pure ambient_declarators(state: scanner.Cursor, depth: Int) -> Block {
       } else if !typed {
         if let .NamePattern(name) = target.pattern {
           s = postpone(s, site.start, target.cursor.previous_end, "TS7005", f"Variable '{name}' implicitly has an 'any' type.")
+        }
+      }
+      if s.context.ambient_recording and s.diagnostics.is_empty() {
+        if let target_type = declared {
+          if let .NamePattern(name) = target.pattern {
+            s.context.ambient_exports += [model.AmbientExport(name:, kind: .AmbientBinding(binding, target_type), span: model.Span(start: site.start, end: s.previous_end))]
+          }
         }
       }
       break when s.text != ","
@@ -9207,7 +9227,23 @@ pure ambient_function(state: scanner.Cursor, depth: Int, named = true) -> Block 
   if !anonymous and site.text != "" and signature.signature.parameters.is_empty() and site.text not in s.context.zero_functions {
     s.context.zero_functions += [site.text]
   }
+  if !anonymous and site.text != "" and s.context.ambient_recording and s.diagnostics.is_empty() {
+    s.context.ambient_exports += [model.AmbientExport(name: site.text, kind: .AmbientCall(signature.signature), span: model.Span(start: site.start, end: s.previous_end))]
+  }
   Block(s, [.Erased(if anonymous { [] } else { [site.text] }, .Function)])
+}
+
+pure ambient_module_body(state: scanner.Cursor, depth: Int, module_name: Str, start: Int) -> Block {
+  let mark = state.context.ambient_exports.len()
+  var entered = state
+  entered.context.ambient_recording = true
+  let body = ambient_members(entered, depth, .Quoted)
+  var ending = body.cursor
+  ending.context.ambient_recording = state.context.ambient_recording
+  let exports = ending.context.ambient_exports[mark..ending.context.ambient_exports.len()]
+  ending.context.ambient_exports = ending.context.ambient_exports[0..mark]
+  ending.context.ambient_modules += [model.AmbientModuleRecord(name: module_name, exports:, span: model.Span(start:, end: ending.previous_end))]
+  Block(ending, [.AmbientModule(module_name, body.statements)])
 }
 
 pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
@@ -9229,8 +9265,7 @@ pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
       if "readonly" in s.source.text.byte_slice(head.start, s.previous_end - head.start) and !ambient_source(s.source.name) { s = reject(head, false) }
     }
     return Block(declaration_end(s), [.Erased([], .Named)]) when s.text != "{"
-    let body = ambient_members(s, depth, .Quoted)
-    return Block(body.cursor, [.AmbientModule(name.byte_slice(1, name.byte_len() - 2), body.statements)])
+    return ambient_module_body(s, depth, name.byte_slice(1, name.byte_len() - 2), state.start)
   }
   if state.text == "module" { s = postpone(s, s.start, s.end, "TS1540", "A 'namespace' declaration should not be declared using the 'module' keyword. Please use the 'namespace' keyword instead.") }
   if s.kind == .Word and !identifier(s.text) { return Block(fail_token(s, "TS2819", f"Namespace name cannot be '{s.text}'."), []) }
@@ -9239,8 +9274,12 @@ pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
     let after = expect(s, ".")
     s = if after.kind == .Word { scanner.scan(after) } else { name_token(after) }
   }
-  let body = ambient_members(s, depth, .Inner)
-  Block(body.cursor, [.Erased(if body.values { [name] } else { [] }, if body.const_enum_only { .ConstEnumSpace } else { .Space })])
+  var entered = s
+  entered.context.ambient_recording = false
+  let body = ambient_members(entered, depth, .Inner)
+  var ending = body.cursor
+  ending.context.ambient_recording = s.context.ambient_recording
+  Block(ending, [.Erased(if body.values { [name] } else { [] }, if body.const_enum_only { .ConstEnumSpace } else { .Space })])
 }
 
 enum Space { Inner, Quoted, Global }
@@ -9300,6 +9339,18 @@ pure namespace_declaration_follows(head: scanner.Cursor) -> Bool {
   false
 }
 
+pure ambient_member_export(statement: model.FunctionStatement, start: Int, end: Int) -> model.AmbientExport? {
+  let span = model.Span(start:, end:)
+  if let .LocalInterface(name, template) = statement { return model.AmbientExport(name:, kind: .AmbientTemplate(template), span:) }
+  if let .LocalType(name, alias) = statement { return model.AmbientExport(name:, kind: .AmbientAlias(alias), span:) }
+  if let .EnumDeclaration(name, _, _) = statement { return model.AmbientExport(name:, kind: .AmbientUnknown, span:) }
+  if let .Erased(names, _) = statement {
+    let name = if names.is_empty() { "" } else { names[0] }
+    return model.AmbientExport(name:, kind: .AmbientUnknown, span:)
+  }
+  null
+}
+
 pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> AmbientMembers {
   return AmbientMembers(cursor: reject(state, false), values: false, statements: [], const_enum_only: false) when depth >= 48
   var s = expect_token(state, "{")
@@ -9341,10 +9392,14 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
       item = scanner.scan(postpone(item, item.start, item.end, "TS1038", "A 'declare' modifier cannot be used in an already ambient context."))
     }
     if item.text == "global" and declaration_ahead(item) and space == .Quoted {
-      let nested = ambient_members(scanner.scan(item), depth + 1, .Global)
+      var entered = scanner.scan(item)
+      entered.context.ambient_recording = false
+      let nested = ambient_members(entered, depth + 1, .Global)
       s = nested.cursor
+      s.context.ambient_recording = state.context.ambient_recording
       statements += nested.statements
     } else if declaration_ahead(item) {
+      let before = s.context.ambient_exports.len()
       let parsed = ambient_declaration(item, depth + 1)
       s = parsed.cursor
       for statement in parsed.statements {
@@ -9361,6 +9416,13 @@ pure ambient_members(state: scanner.Cursor, depth: Int, space: Space) -> Ambient
           member = .NamespaceDeclaration(owner, [model.NamespaceMember(true, statement)], [owner])
         }
         statements += [member]
+      }
+      if space == .Quoted and exported and s.context.ambient_exports.len() == before {
+        for statement in parsed.statements {
+          if let member = ambient_member_export(statement, start.start, s.previous_end) {
+            s.context.ambient_exports += [member]
+          }
+        }
       }
     } else if exported {
       s = if namespace_export_unexpected(head) {
@@ -9509,6 +9571,51 @@ pure reserved_code(code: Str) -> Bool {
   code.split(":")[-1] in ["TS1212", "TS1213", "TS1214", "TS1262", "TS1359"]
 }
 
+pure class_member_parameters(parameters: List[model.ParameterBinding]) -> List[model.Parameter] {
+  collect {
+    for parameter in parameters {
+      var name = ""
+      if let .NamePattern(written) = parameter.target { name = written }
+      let target = parameter.annotation ?? model.NamedType(["any"], [])
+      yield model.Parameter(name, parameter.kind, target)
+    }
+  }
+}
+
+pure class_shape(declaration: model.ClassImplementation) -> model.ClassDeclaration? {
+  return null when declaration.base != null
+  var members: List[model.ClassMember] = []
+  for element in declaration.elements {
+    var name = ""
+    if let .WrittenName(written) = element.name { name = written } else { return null }
+    if let .InitializedField(_) = element.kind {
+      members += [model.ClassMember(name:, private: false, static: element.static, kind: .Field(element.annotation))]
+      continue
+    }
+    if let .AccessorField(_) = element.kind {
+      members += [model.ClassMember(name:, private: false, static: element.static, kind: .Field(element.annotation))]
+      continue
+    }
+    if let .InstanceMethod(function) = element.kind {
+      let result = function.result ?? model.NamedType(["any"], [])
+      let signature = model.Signature(exported: false, type_parameters: function.type_parameters, parameters: class_member_parameters(function.parameters), result:)
+      members += [model.ClassMember(name:, private: false, static: element.static, kind: .Method(signature))]
+      continue
+    }
+    if let .GetAccessor(function) = element.kind {
+      members += [model.ClassMember(name:, private: false, static: element.static, kind: .Field(function.result))]
+      continue
+    }
+    if let .SetAccessor(_) = element.kind {
+      members += [model.ClassMember(name:, private: false, static: element.static, kind: .Field(null))]
+      continue
+    }
+    if element.kind is .EmptyMember { continue }
+    return null
+  }
+  model.ClassDeclaration(exported: false, type_parameters: declaration.type_parameters, base: null, members:)
+}
+
 pure ambient_statement(state: scanner.Cursor, depth: Int) -> Block {
   let next = scanner.scan(state)
   if state.text in ["interface", "type"] or (state.text == "const" and next.text == "enum") { return function_statement(state, depth + 1) }
@@ -9516,8 +9623,12 @@ pure ambient_statement(state: scanner.Cursor, depth: Int) -> Block {
   return ambient_function(state, depth) when state.text == "function" or async_function_follows(state)
   return ambient_space(state, depth) when state.text in ["namespace", "module"]
   if state.text == "global" {
-    let body = ambient_members(next, depth, .Global)
-    return Block(postpone(body.cursor, state.start, state.end, (if depth == 0 { in_script } else { "" }) + "TS2669", "Augmentations for the global scope can only be directly nested in external modules or ambient module declarations."), [.AmbientGlobal(body.statements)])
+    var entered = next
+    entered.context.ambient_recording = false
+    let body = ambient_members(entered, depth, .Global)
+    var ending = postpone(body.cursor, state.start, state.end, (if depth == 0 { in_script } else { "" }) + "TS2669", "Augmentations for the global scope can only be directly nested in external modules or ambient module declarations.")
+    ending.context.ambient_recording = state.context.ambient_recording
+    return Block(ending, [.AmbientGlobal(body.statements)])
   }
   return entity_import(state, true) when state.text == "import"
   if state.text == "enum" {
@@ -9530,7 +9641,17 @@ pure ambient_statement(state: scanner.Cursor, depth: Int) -> Block {
     class_at = scanner.scan(postpone(next, next.start, next.end, "TS1029", "'declare' modifier must precede 'abstract' modifier."))
   }
   let declared = class_declaration(class_at, state.start, false, false, depth + 1, abstract:, ambient: true)
-  Block(expect_token(declared.cursor, "}"), [.Erased([declared.name], .Named)])
+  var ending = expect_token(declared.cursor, "}")
+  if ending.context.ambient_recording and declared.name != "" and ending.diagnostics.is_empty() {
+    let span = model.Span(start: state.start, end: ending.previous_end)
+    let shape = class_shape(declared.declaration)
+    if shape != null {
+      ending.context.ambient_exports += [model.AmbientExport(name: declared.name, kind: .AmbientShape(shape), span:)]
+    } else {
+      ending.context.ambient_exports += [model.AmbientExport(name: declared.name, kind: .AmbientUnknown, span:)]
+    }
+  }
+  Block(ending, [.Erased([declared.name], .Named)])
 }
 
 type NamespaceExportTail = {cursor: scanner.Cursor, name: Str}
@@ -9568,8 +9689,7 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
     var s = scanner.scan(quoted)
     if state.context.ambient_depth == 0 { s = postpone(s, quoted.start, quoted.end, "TS1035", "Only ambient modules can use quoted names.") }
     return Block(declaration_end(s), [.Erased([], .Named)]) when s.text != "{"
-    let body = ambient_members(s, depth, .Quoted)
-    return Block(body.cursor, [.AmbientModule(state.text.byte_slice(1, state.text.byte_len() - 2), body.statements)])
+    return ambient_module_body(s, depth, state.text.byte_slice(1, state.text.byte_len() - 2), state.start)
   }
   return Block(fail_token(state, "TS1437", "Namespace must be given a name."), []) when state.kind != .Word and state.text == "{"
   if state.kind in [scanner.Integer, scanner.Numeric] { return Block(fail_token(state, "TS2819", f"Namespace name cannot be '{state.text}'."), []) }
@@ -11661,5 +11781,5 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     }
   }
   if !diagnostics.is_empty() { statements = [] }
-  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls)
+  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls, ambient_modules: s.context.ambient_modules)
 }
