@@ -2561,4 +2561,15 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A line break after a postfix update ends the expression, so a following bracket starts the next property.
+for row in [
+  Form(source: "class C {\n    [e] = id++\n    [e2]: number\n}\nexport {};\n", code: "class C { [e] = id++; [e2]; }\nexport {};"),
+  Form(source: "let a = 1;\na++\n(b);\nexport {};\n", code: "let a = 1;\na++;\n(b);\nexport {};"),
+  Form(source: "let a = 1;\na++\n[b];\nexport {};\n", code: "let a = 1;\na++;\n[b];\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

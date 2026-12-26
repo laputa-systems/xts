@@ -5367,7 +5367,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     break when s.text == "[" and minimum == decorator_precedence
     if value is .AsExpression(_, _) and s.text in [".", "(", "["] { s = reject(s, false); break }
     if updated and (s.text in [".", "(", "["] or (s.text == "!" and s.source.text.byte_at(s.end) != 61)) {
-      s = if s.newline { reject(s, false) } else { fail_token(s, "TS1005", "';' expected.") }
+      if !s.newline { s = fail_token(s, "TS1005", "';' expected.") }
       break
     }
     if s.text == "." {
