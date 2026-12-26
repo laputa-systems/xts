@@ -1326,6 +1326,13 @@ for row in [
   Refusal(source: "function f(:, 1) {}\n", code: "TS1138", start: 11),
   Refusal(source: "function f(;) {}\n", code: "TS1138", start: 11),
   Refusal(source: "function f((a)) {}\n", code: "TS1138", start: 11),
+  Refusal(source: "let #x;\n", code: "TS1440", start: 0),
+  Refusal(source: "declare var #x;\n", code: "TS18029", start: 12),
+  Refusal(source: "declare let #x;\n", code: "TS18029", start: 12),
+  Refusal(source: "var {#x} = y;\n", code: "TS1005", start: 7),
+  Refusal(source: "const { #a } = x;\n", code: "TS1005", start: 11),
+  Refusal(source: "using #x = 1;\n", code: "TS1434", start: 0),
+  Refusal(source: "const f = (#x) => 1;\n", code: "TS1005", start: 15),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
