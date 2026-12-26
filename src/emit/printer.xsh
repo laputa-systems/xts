@@ -1536,7 +1536,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       return Err(Unsupported) when slots.rewrite and spec not in slots.outside and tsx_specifier(spec)
       let quote = if stmt.single_quoted { "'" } else { "\"" }
       let modifier = if stmt.exported { "export " } else { "" }
-      code = modifier + "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
+      code = (if stmt.prefix == "" { "" } else { stmt.prefix + " " }) + modifier + "import " + quote + (if spec in slots.outside { slots.outside[spec] } else if slots.rewrite { source_extension_rewritten(spec) } else { spec }) + quote + stmt.attributes + ";"
     } else if stmt.kind is .Constant(_) {
       let expression = if spec == "" { value } else { f"{spec}({value})" }
       code = f"const {name} = {expression};"

@@ -2322,6 +2322,12 @@ for row in [
 for row in [
   ModifierForm(source: "declare const x: unique number;\nexport {};\n", printed: "export {};", error: "TS1005"),
   ModifierForm(source: "let a: unique number;\n", printed: "\"use strict\";\nlet a;", error: "TS1005"),
+  ModifierForm(source: "accessor class C3 {}\nexport {};\n", printed: "accessor class C3 { }\nexport {};", error: "TS1275"),
+  ModifierForm(source: "accessor var V1: any;\nexport {};\n", printed: "accessor var V1;\nexport {};", error: "TS1275"),
+  ModifierForm(source: "accessor enum E1 {}\nexport {};\n", printed: "accessor var E1;\n(function (E1) { })(E1 || (E1 = {}));\nexport {};", error: "TS1275"),
+  ModifierForm(source: "accessor function F1() {}\nexport {};\n", printed: "accessor function F1() { }\nexport {};", error: "TS1275"),
+  ModifierForm(source: "accessor import \"x\";\nexport {};\n", printed: "accessor import \"x\";\nexport {};", error: "TS1275"),
+  ModifierForm(source: "accessor export { V1 };\nexport {};\n", printed: "export { V1 };", error: "TS1275"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
