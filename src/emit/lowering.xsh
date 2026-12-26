@@ -267,40 +267,42 @@ pure value(source: model.ValueExpression, scope: Scope) -> model.ValueExpression
       return folded_value(found) when found != constants.unfolded and !found.beyond
     }
   }
-  if let .AsExpression(inner, target) = source { return .AsExpression(value(inner, scope), target) }
-  if let .Negate(inner) = source { return .Negate(value(inner, scope)) }
-  if let .TypeOfValue(inner) = source { return .TypeOfValue(value(inner, scope)) }
-  if let .AwaitValue(inner) = source { return .AwaitValue(value(inner, scope)) }
-  if let .Binary(left, operator, right) = source { return .Binary(if operator == .Exponent { operand(left, scope) } else { value(left, scope) }, operator, value(right, scope)) }
-  if let .PropertyAccess(receiver, member) = source { return .PropertyAccess(operand(receiver, scope), member) }
-  if let .ParenthesizedValue(inner) = source { return .ParenthesizedValue(value(inner, scope)) }
-  if let .Indexed(receiver, index) = source { return .Indexed(value(receiver, scope), value(index, scope)) }
-  if let .NonNull(inner) = source { return .NonNull(value(inner, scope)) }
-  if let .DeleteValue(inner) = source { return .DeleteValue(value(inner, scope)) }
-  if let .Update(inner, operator) = source { return .Update(value(inner, scope), operator) }
-  if let .PrefixUpdate(operator, inner) = source { return .PrefixUpdate(operator, value(inner, scope)) }
-  if let .Unary(operator, inner) = source { return .Unary(operator, value(inner, scope)) }
-  if let .Sequence(left, right) = source { return .Sequence(value(left, scope), value(right, scope)) }
-  if let .Assignment(target, operator, right) = source { return .Assignment(value(target, scope), operator, value(right, scope)) }
-  if let .Ternary(test, consequent, alternate) = source { return .Ternary(value(test, scope), value(consequent, scope), value(alternate, scope)) }
-  if let .TemplateValue(head, spans) = source { return .TemplateValue(head, template_spans(spans, scope)) }
-  if let .TaggedTemplate(tag, head, spans) = source { return .TaggedTemplate(value(tag, scope), head, template_spans(spans, scope)) }
-  if let .FunctionExpression(function) = source { return .FunctionExpression(function_body(function, scope)) }
-  if let .YieldValue(result, delegating) = source { return .YieldValue(optional_value(result, scope), delegating) }
-  if let .ClassExpression(name, declaration) = source { return .ClassExpression(name, class_body(declaration, hidden(scope, [name]))) }
-  if let .ArrayLiteral(items, layout) = source { return .ArrayLiteral(values(items, scope), layout) }
-  if let .ObjectLiteral(elements, layout) = source { return .ObjectLiteral([object_element(element, scope) for element in elements], layout) }
-  if let .Construct(callee, arguments) = source { return .Construct(value(callee, scope), if let list = arguments { values(list, scope) } else { null }) }
-  if let .Apply(callee, arguments) = source { return .Apply(value(callee, scope), values(arguments, scope)) }
-  if let .OptionalCall(callee, arguments) = source { return .OptionalCall(value(callee, scope), values(arguments, scope)) }
-  if let .OptionalAccess(receiver, member) = source { return .OptionalAccess(value(receiver, scope), member) }
-  if let .OptionalIndex(receiver, index) = source { return .OptionalIndex(value(receiver, scope), value(index, scope)) }
-  if let .SpreadValue(inner) = source { return .SpreadValue(value(inner, scope)) }
-  if let .ImportCall(phase, arguments) = source { return .ImportCall(phase, values(arguments, scope)) }
-  if let .JsxElement(tag, attributes, children) = source { return .JsxElement(jsx_tag(tag, scope), jsx_attributes(attributes, scope), jsx_children(children, scope)) }
-  if let .JsxSelfClosing(tag, attributes) = source { return .JsxSelfClosing(jsx_tag(tag, scope), jsx_attributes(attributes, scope)) }
-  if let .JsxFragment(children) = source { return .JsxFragment(jsx_children(children, scope)) }
-  source
+  match source {
+    model.AsExpression(inner, target) => .AsExpression(value(inner, scope), target)
+    model.Negate(inner) => .Negate(value(inner, scope))
+    model.TypeOfValue(inner) => .TypeOfValue(value(inner, scope))
+    model.AwaitValue(inner) => .AwaitValue(value(inner, scope))
+    model.Binary(left, operator, right) => .Binary(if operator == .Exponent { operand(left, scope) } else { value(left, scope) }, operator, value(right, scope))
+    model.PropertyAccess(receiver, member) => .PropertyAccess(operand(receiver, scope), member)
+    model.ParenthesizedValue(inner) => .ParenthesizedValue(value(inner, scope))
+    model.Indexed(receiver, index) => .Indexed(value(receiver, scope), value(index, scope))
+    model.NonNull(inner) => .NonNull(value(inner, scope))
+    model.DeleteValue(inner) => .DeleteValue(value(inner, scope))
+    model.Update(inner, operator) => .Update(value(inner, scope), operator)
+    model.PrefixUpdate(operator, inner) => .PrefixUpdate(operator, value(inner, scope))
+    model.Unary(operator, inner) => .Unary(operator, value(inner, scope))
+    model.Sequence(left, right) => .Sequence(value(left, scope), value(right, scope))
+    model.Assignment(target, operator, right) => .Assignment(value(target, scope), operator, value(right, scope))
+    model.Ternary(test, consequent, alternate) => .Ternary(value(test, scope), value(consequent, scope), value(alternate, scope))
+    model.TemplateValue(head, spans) => .TemplateValue(head, template_spans(spans, scope))
+    model.TaggedTemplate(tag, head, spans) => .TaggedTemplate(value(tag, scope), head, template_spans(spans, scope))
+    model.FunctionExpression(function) => .FunctionExpression(function_body(function, scope))
+    model.YieldValue(result, delegating) => .YieldValue(optional_value(result, scope), delegating)
+    model.ClassExpression(name, declaration) => .ClassExpression(name, class_body(declaration, hidden(scope, [name])))
+    model.ArrayLiteral(items, layout) => .ArrayLiteral(values(items, scope), layout)
+    model.ObjectLiteral(elements, layout) => .ObjectLiteral([object_element(element, scope) for element in elements], layout)
+    model.Construct(callee, arguments) => .Construct(value(callee, scope), if let list = arguments { values(list, scope) } else { null })
+    model.Apply(callee, arguments) => .Apply(value(callee, scope), values(arguments, scope))
+    model.OptionalCall(callee, arguments) => .OptionalCall(value(callee, scope), values(arguments, scope))
+    model.OptionalAccess(receiver, member) => .OptionalAccess(value(receiver, scope), member)
+    model.OptionalIndex(receiver, index) => .OptionalIndex(value(receiver, scope), value(index, scope))
+    model.SpreadValue(inner) => .SpreadValue(value(inner, scope))
+    model.ImportCall(phase, arguments) => .ImportCall(phase, values(arguments, scope))
+    model.JsxElement(tag, attributes, children) => .JsxElement(jsx_tag(tag, scope), jsx_attributes(attributes, scope), jsx_children(children, scope))
+    model.JsxSelfClosing(tag, attributes) => .JsxSelfClosing(jsx_tag(tag, scope), jsx_attributes(attributes, scope))
+    model.JsxFragment(children) => .JsxFragment(jsx_children(children, scope))
+    else => source
+  }
 }
 
 pure jsx_tag(tag: Str, scope: Scope) -> Str {
@@ -347,30 +349,32 @@ pure jsx_children(children: List[model.JsxChild], scope: Scope) -> List[model.Js
 }
 
 pure pattern(source: model.Pattern, scope: Scope) -> model.Pattern {
-  if let .ObjectPattern(properties, trailing) = source {
-    let next = collect {
-      for property in properties {
-        var changed = property
-        changed.computed = optional_value(property.computed, scope)
-        changed.fallback = optional_value(property.fallback, scope)
-        changed.target = pattern(property.target, scope)
-        yield changed
+  match source {
+    model.ObjectPattern(properties, trailing) => {
+      let next = collect {
+        for property in properties {
+          var changed = property
+          changed.computed = optional_value(property.computed, scope)
+          changed.fallback = optional_value(property.fallback, scope)
+          changed.target = pattern(property.target, scope)
+          yield changed
+        }
       }
+      (.ObjectPattern(next, trailing))
     }
-    return .ObjectPattern(next, trailing)
-  }
-  if let .ArrayPattern(elements, trailing) = source {
-    let next = collect {
-      for element in elements {
-        var changed = element
-        if let target = element.target { changed.target = pattern(target, scope) }
-        changed.fallback = optional_value(element.fallback, scope)
-        yield changed
+    model.ArrayPattern(elements, trailing) => {
+      let next = collect {
+        for element in elements {
+          var changed = element
+          if let target = element.target { changed.target = pattern(target, scope) }
+          changed.fallback = optional_value(element.fallback, scope)
+          yield changed
+        }
       }
+      (.ArrayPattern(next, trailing))
     }
-    return .ArrayPattern(next, trailing)
+    else => source
   }
-  source
 }
 
 pure function_body(function: model.FunctionValue, scope: Scope) -> model.FunctionValue {
@@ -389,10 +393,9 @@ pure function_body(function: model.FunctionValue, scope: Scope) -> model.Functio
       yield changed
     }
   }
-  if let .ArrowBlock(contents) = function.body {
-    next.body = .ArrowBlock(suite(contents, hidden(outer, model.hoisted_vars(contents.statements))))
-  } else if let .Concise(result) = function.body {
-    next.body = .Concise(value(result, outer))
+  match function.body {
+    model.ArrowBlock(contents) => { next.body = .ArrowBlock(suite(contents, hidden(outer, model.hoisted_vars(contents.statements)))) }
+    model.Concise(result) => { next.body = .Concise(value(result, outer)) }
   }
   next
 }
@@ -407,20 +410,15 @@ pure class_body(declaration: model.ClassImplementation, scope: Scope) -> model.C
       var changed = element
       changed.decorators = values(element.decorators, scope)
       if let .ComputedName(key) = element.name { changed.name = .ComputedName(value(key, scope)) }
-      if let .InitializedField(initial) = element.kind {
-        changed.kind = .InitializedField(optional_value(initial, scope))
-      } else if let .AccessorField(initial) = element.kind {
-        changed.kind = .AccessorField(optional_value(initial, scope))
-      } else if let .InstanceMethod(function) = element.kind {
-        changed.kind = .InstanceMethod(function_body(function, scope))
-      } else if let .GetAccessor(function) = element.kind {
-        changed.kind = .GetAccessor(function_body(function, scope))
-      } else if let .SetAccessor(function) = element.kind {
-        changed.kind = .SetAccessor(function_body(function, scope))
-      } else if let .ConstructorBody(function) = element.kind {
-        changed.kind = .ConstructorBody(function_body(function, scope))
-      } else if let .StaticBlock(contents) = element.kind {
-        changed.kind = .StaticBlock(suite(contents, hidden(scope, model.hoisted_vars(contents.statements))))
+      match element.kind {
+        model.InitializedField(initial) => { changed.kind = .InitializedField(optional_value(initial, scope)) }
+        model.AccessorField(initial) => { changed.kind = .AccessorField(optional_value(initial, scope)) }
+        model.InstanceMethod(function) => { changed.kind = .InstanceMethod(function_body(function, scope)) }
+        model.GetAccessor(function) => { changed.kind = .GetAccessor(function_body(function, scope)) }
+        model.SetAccessor(function) => { changed.kind = .SetAccessor(function_body(function, scope)) }
+        model.ConstructorBody(function) => { changed.kind = .ConstructorBody(function_body(function, scope)) }
+        model.StaticBlock(contents) => { changed.kind = .StaticBlock(suite(contents, hidden(scope, model.hoisted_vars(contents.statements)))) }
+        else => {}
       }
       yield changed
     }
@@ -461,36 +459,38 @@ pure block(statements: List[model.FunctionStatement], scope: Scope, binding: mod
     let item = statements[position]
     let initial = if position < before.len() { before[position] } else { inner }
     let later = if item is .EnumDeclaration(_, _, _) { later_enum_paths(statements, position + 1) } else { [] }
-    if let .EnumDeclaration(name, members, form) = item {
-      if form == .AmbientEnum {
-        lowered += [.Erased([], .Named)]
-      } else if form == .ConstEnum and name in inner.inlined {
-        lowered += [.Erased([], .Named)]
-      } else if form == .ConstEnum {
-        lowered += [item]
-      } else if let settled = settled_members(name, members, initial, later) {
+    match item {
+      model.EnumDeclaration(name, members, form) => {
+        if form == .AmbientEnum {
+          lowered += [.Erased([], .Named)]
+        } else if form == .ConstEnum and name in inner.inlined {
+          lowered += [.Erased([], .Named)]
+        } else if form == .ConstEnum {
+          lowered += [item]
+        } else if let settled = settled_members(name, members, initial, later) {
+          if name not in seen {
+            lowered += [binding_of(binding, name)]
+            seen += [name]
+          }
+          lowered += [enum_call(name, settled, "")]
+        } else {
+          lowered += [item]
+        }
+      }
+      model.NamespaceDeclaration(name, members, names) => {
+        guard model.instantiated(item) else {
+          lowered += [.Erased([], .Named)]
+          continue
+        }
         if name not in seen {
           lowered += [binding_of(binding, name)]
           seen += [name]
         }
-        lowered += [enum_call(name, settled, "")]
-      } else {
-        lowered += [item]
+        guard let result = namespace_call(name, members, names, "", inner, [members, members], "", taken, true) else { return statements }
+        taken = result.taken
+        lowered += result.statements
       }
-    } else if let .NamespaceDeclaration(name, members, names) = item {
-      guard model.instantiated(item) else {
-        lowered += [.Erased([], .Named)]
-        continue
-      }
-      if name not in seen {
-        lowered += [binding_of(binding, name)]
-        seen += [name]
-      }
-      guard let result = namespace_call(name, members, names, "", inner, [members, members], "", taken, true) else { return statements }
-      taken = result.taken
-      lowered += result.statements
-    } else {
-      lowered += [statement(item, inner)]
+      else => { lowered += [statement(item, inner)] }
     }
   }
   let unresolved = [name for name in inlined_names(statements, inner) if name in names.block_names([item for item in lowered if !(item is .Erased(_, _))])]
@@ -507,82 +507,83 @@ pure inlined_names(statements: List[model.FunctionStatement], scope: Scope) -> L
 
 pure statement(source: model.FunctionStatement, scope: Scope) -> model.FunctionStatement {
   return source when idle(scope)
-  if let .Reassign(target, right) = source {
-    return if target in scope.spaces { .Evaluate(assign(member_of(scope.spaces[target], target), value(right, scope))) } else { .Reassign(target, value(right, scope)) }
-  }
-  if let .Evaluate(result) = source { return .Evaluate(value(result, scope)) }
-  if let .ReturnValue(result) = source { return .ReturnValue(value(result, scope)) }
-  if let .ThrowValue(result) = source { return .ThrowValue(value(result, scope)) }
-  if let .Case(test) = source { return .Case(value(test, scope)) }
-  if let .Conditional(condition, body) = source { return .Conditional(value(condition, scope), suite(body, scope)) }
-  if let .IfElse(condition, consequent, alternative) = source { return .IfElse(value(condition, scope), suite(consequent, scope), suite(alternative, scope)) }
-  if let .Exported(inner) = source { return .Exported(statement(inner, scope)) }
-  if let .Prefixed(prefix, inner) = source { return .Prefixed(prefix, statement(inner, scope)) }
-  if let .Declaration(binding, items) = source { return .Declaration(binding, declarators(items, scope)) }
-  if let .LocalFunction(function) = source { return .LocalFunction(function_body(function, scope)) }
-  if let .LocalClass(name, declaration) = source { return .LocalClass(name, class_body(declaration, scope)) }
-  if let .ExportAssignment(assigned) = source { return .ExportAssignment(value(assigned, scope)) }
-  if let .ExportDefaultValue(assigned) = source { return .ExportDefaultValue(value(assigned, scope)) }
-  if let .ExportDefaultFunction(function) = source { return .ExportDefaultFunction(function_body(function, scope)) }
-  if let .While(condition, body) = source { return .While(value(condition, scope), suite(body, scope)) }
-  if let .DoWhile(body, condition) = source { return .DoWhile(suite(body, scope), value(condition, scope)) }
-  if let .With(condition, body) = source { return .With(value(condition, scope), suite(body, scope)) }
-  if let .NamespaceDeclaration(name, members, bound) = source {
-    let inner = hidden(scope, bound)
-    return .NamespaceDeclaration(name, [model.NamespaceMember(exported: member.exported, statement: statement(member.statement, inner), dotted: member.dotted) for member in members], bound)
-  }
-  if let .Switch(subject, body) = source { return .Switch(value(subject, scope), block(body, scope)) }
-  if let .NestedBlock(body) = source { return .NestedBlock(suite(body, scope)) }
-  if let .Labeled(name, body) = source {
-    let kind = if scope.toplevel { model.Var } else { model.Let }
-    let lowered = block(body, scope, kind)
-    return .Labeled(name, if lowered.len() > 1 { [.NestedBlock(model.Suite(statements: lowered, bare: false, multiline: true))] } else { lowered })
-  }
-  if let .ForLoop(init, test, step, body) = source {
-    var inner = scope
-    var first = init
-    if let clause = init {
-      if let .InitDeclaration(binding, items) = clause {
-        if binding != .Var { inner = hidden(scope, collect { for item in items { yield @model.pattern_names(item.target) } }) }
-        first = .InitDeclaration(binding, declarators(items, inner))
-      } else if let .InitExpression(result) = clause {
-        first = .InitExpression(value(result, scope))
-      }
+  match source {
+    model.Reassign(target, right) => if target in scope.spaces { .Evaluate(assign(member_of(scope.spaces[target], target), value(right, scope))) } else { .Reassign(target, value(right, scope)) }
+    model.Evaluate(result) => .Evaluate(value(result, scope))
+    model.ReturnValue(result) => .ReturnValue(value(result, scope))
+    model.ThrowValue(result) => .ThrowValue(value(result, scope))
+    model.Case(test) => .Case(value(test, scope))
+    model.Conditional(condition, body) => .Conditional(value(condition, scope), suite(body, scope))
+    model.IfElse(condition, consequent, alternative) => .IfElse(value(condition, scope), suite(consequent, scope), suite(alternative, scope))
+    model.Exported(inner) => .Exported(statement(inner, scope))
+    model.Prefixed(prefix, inner) => .Prefixed(prefix, statement(inner, scope))
+    model.Declaration(binding, items) => .Declaration(binding, declarators(items, scope))
+    model.LocalFunction(function) => .LocalFunction(function_body(function, scope))
+    model.LocalClass(name, declaration) => .LocalClass(name, class_body(declaration, scope))
+    model.ExportAssignment(assigned) => .ExportAssignment(value(assigned, scope))
+    model.ExportDefaultValue(assigned) => .ExportDefaultValue(value(assigned, scope))
+    model.ExportDefaultFunction(function) => .ExportDefaultFunction(function_body(function, scope))
+    model.While(condition, body) => .While(value(condition, scope), suite(body, scope))
+    model.DoWhile(body, condition) => .DoWhile(suite(body, scope), value(condition, scope))
+    model.With(condition, body) => .With(value(condition, scope), suite(body, scope))
+    model.NamespaceDeclaration(name, members, bound) => {
+      let inner = hidden(scope, bound)
+      (.NamespaceDeclaration(name, [model.NamespaceMember(exported: member.exported, statement: statement(member.statement, inner), dotted: member.dotted) for member in members], bound))
     }
-    return .ForLoop(first, optional_value(test, inner), optional_value(step, inner), suite(body, inner))
-  }
-  if let .ForEach(kind, target, items, body) = source {
-    if let .Existing(reference) = target { return .ForEach(kind, .Existing(value(reference, scope)), value(items, scope), suite(body, scope)) }
-    if let .Declared(declared_kind, head_items) = target {
-      let bound = collect { for item in head_items { yield @model.pattern_names(item.target) } }
-      let inner = if declared_kind == .Var { scope } else { hidden(scope, bound) }
-      let mapped = collect {
-        for item in head_items {
-          var changed = item
-          changed.target = pattern(item.target, inner)
-          changed.initializer = optional_value(item.initializer, inner)
-          yield changed
+    model.Switch(subject, body) => .Switch(value(subject, scope), block(body, scope))
+    model.NestedBlock(body) => .NestedBlock(suite(body, scope))
+    model.Labeled(name, body) => {
+      let kind = if scope.toplevel { model.Var } else { model.Let }
+      let lowered = block(body, scope, kind)
+      (.Labeled(name, if lowered.len() > 1 { [.NestedBlock(model.Suite(statements: lowered, bare: false, multiline: true))] } else { lowered }))
+    }
+    model.ForLoop(init, test, step, body) => {
+      var inner = scope
+      var first = init
+      if let clause = init {
+        if let .InitDeclaration(binding, items) = clause {
+          if binding != .Var { inner = hidden(scope, collect { for item in items { yield @model.pattern_names(item.target) } }) }
+          first = .InitDeclaration(binding, declarators(items, inner))
+        } else if let .InitExpression(result) = clause {
+          first = .InitExpression(value(result, scope))
         }
       }
-      return .ForEach(kind, .Declared(declared_kind, mapped), value(items, scope), suite(body, inner))
+      .ForLoop(first, optional_value(test, inner), optional_value(step, inner), suite(body, inner))
     }
-  }
-  if let .Try(attempt, handler, cleanup) = source {
-    var clause = handler
-    if let written = handler {
-      var inner = scope
-      var binding = written.binding
-      if let bound = written.binding {
-        inner = hidden(scope, model.pattern_names(bound))
-        binding = pattern(bound, inner)
+    model.ForEach(kind, target, items, body) => {
+      match target {
+        model.Existing(reference) => .ForEach(kind, .Existing(value(reference, scope)), value(items, scope), suite(body, scope))
+        model.Declared(declared_kind, head_items) => {
+          let bound = collect { for item in head_items { yield @model.pattern_names(item.target) } }
+          let inner = if declared_kind == .Var { scope } else { hidden(scope, bound) }
+          let mapped = collect {
+            for item in head_items {
+              var changed = item
+              changed.target = pattern(item.target, inner)
+              changed.initializer = optional_value(item.initializer, inner)
+              yield changed
+            }
+          }
+          (.ForEach(kind, .Declared(declared_kind, mapped), value(items, scope), suite(body, inner)))
+        }
       }
-      clause = model.CatchClause(binding:, body: suite(written.body, inner), fallback: optional_value(written.fallback, inner))
     }
-    return .Try(suite(attempt, scope), clause, if let final = cleanup { suite(final, scope) } else { null })
+    model.Try(attempt, handler, cleanup) => {
+      var clause = handler
+      if let written = handler {
+        var inner = scope
+        var binding = written.binding
+        if let bound = written.binding {
+          inner = hidden(scope, model.pattern_names(bound))
+          binding = pattern(bound, inner)
+        }
+        clause = model.CatchClause(binding:, body: suite(written.body, inner), fallback: optional_value(written.fallback, inner))
+      }
+      .Try(suite(attempt, scope), clause, if let final = cleanup { suite(final, scope) } else { null })
+    }
+    else => source
   }
-  source
 }
-
 pure called_once(parameter: Str, body: List[model.FunctionStatement]) -> model.FunctionValue {
   let input = model.ParameterBinding(target: .NamePattern(parameter), kind: .RequiredParameter, annotation: null, fallback: null)
   model.FunctionValue(form: .ExpressionForm, asynchronous: false, name: "", type_parameters: [], parameters: [input], result: null, body: .ArrowBlock(model.inline(body)))
@@ -636,30 +637,37 @@ pure preserving(prefix: Str, item: model.FunctionStatement) -> model.FunctionSta
 }
 
 pure alias_names(item: model.FunctionStatement) -> List[Str] {
-  if let .Exported(inner) = item { return alias_names(inner) }
-  if let .Prefixed(_, inner) = item { return alias_names(inner) }
-  let base = local_names(item) + object_names(item)
-  if let .NamespaceDeclaration(name, _, _) = item {
-    return base when name in base
-    return [@base, name]
+  match item {
+    model.Exported(inner) => alias_names(inner)
+    model.Prefixed(_, inner) => alias_names(inner)
+    model.NamespaceDeclaration(name, _, _) => {
+      let base = local_names(item) + object_names(item)
+      if name in base { base } else { [@base, name] }
+    }
+    else => local_names(item) + object_names(item)
   }
-  base
 }
 
 pure object_names(item: model.FunctionStatement) -> List[Str] {
-  if let .Exported(inner) = item { return object_names(inner) }
-  if let .Prefixed(_, inner) = item { return object_names(inner) }
-  if let .Declaration(_, items) = item { return collect { for written in items { yield @model.pattern_names(written.target) } } }
-  if let .Erased(bound, .Variables) = item { return bound }
-  if let .EntityImport(name, _) = item { return [name] }
-  []
+  match item {
+    model.Exported(inner) => object_names(inner)
+    model.Prefixed(_, inner) => object_names(inner)
+    model.Declaration(_, items) => collect { for written in items { yield @model.pattern_names(written.target) } }
+    model.Erased(bound, .Variables) => bound
+    model.EntityImport(name, _) => [name]
+    else => []
+  }
 }
 
 pure local_names(item: model.FunctionStatement) -> List[Str] {
-  if let .Exported(inner) = item { return local_names(inner) }
-  if let .Prefixed(_, inner) = item { return local_names(inner) }
-  return [] when item is .Declaration(_, _) or item is .EntityImport(_, _) or item is .Erased(_, .Variables)
-  model.lexical_names(item) + model.declared_functions(item)
+  match item {
+    model.Exported(inner) => local_names(inner)
+    model.Prefixed(_, inner) => local_names(inner)
+    model.Declaration(_, _) => []
+    model.EntityImport(_, _) => []
+    model.Erased(_, .Variables) => []
+    else => model.lexical_names(item) + model.declared_functions(item)
+  }
 }
 
 pure merged(name: Str, members: Members) -> Members {
@@ -993,37 +1001,68 @@ pure folded_constant(stmt: model.Statement, scope: Scope) -> model.Statement? {
 pure module_statement(stmt: model.Statement, scope: Scope, text: Str) -> model.Statement? {
   return stmt when idle(scope)
   var next = stmt
-  if let .ModuleStatement(exported, inner) = stmt.kind {
-    next.kind = .ModuleStatement(exported, statement(inner, scope))
-  } else if let .ClassDeclared(declaration) = stmt.kind {
-    next.kind = .ClassDeclared(class_body(declaration, scope))
-  } else if let .DefaultFunction(function) = stmt.kind {
-    next.kind = .DefaultFunction(function_body(function, scope))
-  } else if let .ExportDefault(result) = stmt.kind {
-    next.kind = .ExportDefault(value(result, scope))
-  } else if let .ArrowLet(arrow) = stmt.kind {
-    var changed = arrow
-    changed.body = settled_body(arrow.body, [parameter.name for parameter in arrow.parameters], scope)
-    next.kind = .ArrowLet(changed)
-  } else if let .Implementation(implementation) = stmt.kind {
-    var changed = implementation
-    let bound = [parameter.name for parameter in implementation.parameters] + model.hoisted_vars(implementation.body.statements)
-    changed.body = suite(implementation.body, hidden(scope, bound))
-    next.kind = .Implementation(changed)
-  } else if let folded = folded_constant(stmt, scope) {
-    next = folded
-  } else if !(model.ambient_declaration(stmt.kind) or stmt.kind is .TypeAlias(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .TypeOnly(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .GenericInterface(_) or stmt.kind == .NamespaceExport) or stmt.kind is .ImportEquals(_) {
-    let written = text.byte_slice(stmt.span.start, stmt.span.end - stmt.span.start)
-    return null when [path for path in scope.inlined if path + "." in written or path + "[" in written] != []
+  match stmt.kind {
+    model.ModuleStatement(exported, inner) => { next.kind = .ModuleStatement(exported, statement(inner, scope)) }
+    model.ClassDeclared(declaration) => { next.kind = .ClassDeclared(class_body(declaration, scope)) }
+    model.DefaultFunction(function) => { next.kind = .DefaultFunction(function_body(function, scope)) }
+    model.ExportDefault(result) => { next.kind = .ExportDefault(value(result, scope)) }
+    model.ArrowLet(arrow) => {
+      var changed = arrow
+      changed.body = settled_body(arrow.body, [parameter.name for parameter in arrow.parameters], scope)
+      next.kind = .ArrowLet(changed)
+    }
+    model.Implementation(implementation) => {
+      var changed = implementation
+      let bound = [parameter.name for parameter in implementation.parameters] + model.hoisted_vars(implementation.body.statements)
+      changed.body = suite(implementation.body, hidden(scope, bound))
+      next.kind = .Implementation(changed)
+    }
+    else => {
+      if let folded = folded_constant(stmt, scope) {
+        next = folded
+      } else if !(model.ambient_declaration(stmt.kind) or stmt.kind is .TypeAlias(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .TypeOnly(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .GenericInterface(_) or stmt.kind == .NamespaceExport) or stmt.kind is .ImportEquals(_) {
+        let written = text.byte_slice(stmt.span.start, stmt.span.end - stmt.span.start)
+        return null when [path for path in scope.inlined if path + "." in written or path + "[" in written] != []
+      }
+    }
   }
   next
+}
+
+# Whether a byte continues an identifier: a letter, digit, _, $ or non-ASCII byte.
+pure name_byte(byte: Int) -> Bool {
+  (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte == 36 or byte == 95 or byte >= 128
+}
+
+pure space_byte(byte: Int) -> Bool {
+  byte == 32 or byte == 9 or byte == 10 or byte == 13 or byte == 11 or byte == 12
+}
+
+# Whether the text may contain a declaration of one keyword, for example an enum or namespace: the keyword stands alone as a word and what follows it, after spaces, may start a name, a string, a comment or an escape. A keyword used as an identifier, as in `const namespace = ...`, is not a declaration.
+pure may_declare(text: Str, word: Str) -> Bool {
+  return false unless word in text
+  let parts = text.split(word)
+  return false when parts.len() < 2
+  var at = 0
+  for index in range(parts.len() - 1) {
+    at += parts[index].byte_len()
+    let end = at + word.byte_len()
+    if !name_byte(text.byte_at(at - 1) ?? 0) and !name_byte(text.byte_at(end) ?? 0) {
+      var next = end
+      while next < text.byte_len() and space_byte(text.byte_at(next) ?? 0) { next += 1 }
+      let following = text.byte_at(next) ?? 0
+      return true when name_byte(following) or following == 92 or following == 34 or following == 39 or following == 47 or following == 60 or following == 45
+    }
+    at = end
+  }
+  false
 }
 
 ## The statements with namespaces and enums replaced by what runs for them, const enum members by their values, and no variable for a namespace or an enum whose name an earlier declaration binds. Outside holds what other files declare in the same scope. Null when what tsc writes is not decided.
 export pure lower(statements: List[model.Statement], text: Str, bindings: Bindings) -> List[model.Statement]? {
   let imported = bindings.scope ?? Scope()
   let outside = bindings.outside
-  return statements unless "enum" in text or "namespace" in text or "module" in text or !imported.inlined.is_empty() or !outside.is_empty()
+  return statements unless may_declare(text, "enum") or may_declare(text, "namespace") or may_declare(text, "module") or !imported.inlined.is_empty() or !outside.is_empty()
   let local = module_scope(statements)
   let peers = local + outside
   var scope = imported
