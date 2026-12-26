@@ -9299,6 +9299,9 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
   if s.kind == .Word and s.text == "declare" and !upcoming.newline and upcoming.text == "type" and scanner.scan(upcoming).kind == .Word and scanner.scan(upcoming).newline {
     return ModuleParsed(cursor: fail_token(scanner.scan(upcoming), "TS1142", "Line break not permitted here."), statements: [])
   }
+  if s.kind == .Word and s.text == "declare" and !upcoming.newline and upcoming.kind == .Word and upcoming.text in ["module", "namespace"] and !scanner.scan(upcoming).newline and scanner.scan(upcoming).text == "{" {
+    return ModuleParsed(cursor: fail_token(scanner.scan(upcoming), "TS1437", "Namespace must be given a name."), statements: [])
+  }
   let declares = s.kind == .Word and s.text == "declare" and !upcoming.newline and (declaration_ahead(upcoming) or (upcoming.kind == .Word and upcoming.text == "let" and scanner.scan(upcoming).text == "#"))
   if declares or abstract_declare_class_follows(s) or (ambient_source(s.source.name) and declaration_ahead(s)) {
     let head = if declares { upcoming } else { s }

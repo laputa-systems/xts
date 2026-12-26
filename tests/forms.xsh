@@ -1177,6 +1177,8 @@ for row in [
   Refusal(source: "var v = C[];\nexport {};\n", code: "TS1011", start: 10),
   Refusal(source: "module { }\n", code: "TS1437", start: 7),
   Refusal(source: "namespace { }\n", code: "TS1437", start: 10),
+  Refusal(source: "declare module {\n    export class XDate {}\n}\n", code: "TS1437", start: 15),
+  Refusal(source: "declare namespace {}\n", code: "TS1437", start: 18),
   Refusal(source: "interface { }\n", code: "TS1438", start: 10),
   Refusal(source: "}\n", code: "TS1128", start: 0),
   Refusal(source: ")\n", code: "TS1128", start: 0),

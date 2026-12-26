@@ -1310,6 +1310,19 @@ assert anonymous_module.diagnostics[0].span == model.Span(start: 7, end: 8)
 let anonymous_namespace = parse("namespace { }\n")
 assert anonymous_namespace.statements.is_empty() and anonymous_namespace.diagnostics.len() == 1
 assert anonymous_namespace.diagnostics[0].code == "TS1437" and anonymous_namespace.diagnostics[0].span == model.Span(start: 10, end: 11)
+let declared_module_brace = parse("declare module {\n    export class XDate {}\n}\n")
+assert declared_module_brace.statements.is_empty() and declared_module_brace.diagnostics.len() == 1
+assert declared_module_brace.diagnostics[0].code == "TS1437" and declared_module_brace.diagnostics[0].message == "Namespace must be given a name."
+assert declared_module_brace.diagnostics[0].span == model.Span(start: 15, end: 16)
+let declared_namespace_brace = parse("declare namespace {}\n")
+assert declared_namespace_brace.statements.is_empty() and declared_namespace_brace.diagnostics.len() == 1
+assert declared_namespace_brace.diagnostics[0].code == "TS1437" and declared_namespace_brace.diagnostics[0].span == model.Span(start: 18, end: 19)
+let declared_module_named = parse("declare module M {}\n")
+assert declared_module_named.diagnostics[0].code == "TS1540"
+let declared_module_quoted = parse("declare module \"x\" {}\n")
+assert declared_module_quoted.diagnostics.is_empty()
+let declared_namespace_named = parse("declare namespace N {}\n")
+assert declared_namespace_named.diagnostics.is_empty()
 let anonymous_interface = parse("interface { }\n")
 assert anonymous_interface.statements.is_empty() and anonymous_interface.diagnostics.len() == 1
 assert anonymous_interface.diagnostics[0].code == "TS1438" and anonymous_interface.diagnostics[0].message == "Interface must be given a name."
