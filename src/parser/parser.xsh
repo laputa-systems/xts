@@ -1064,11 +1064,24 @@ pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
           s = expect(s, ":")
         }
       }
+      if label != null and s.text == "." {
+        s = ellipsis(s)
+        marker = .RestElement
+      }
+      let part_start = s.start
       let part = signature_type(s, depth + 1)
       s = part.cursor
       if s.text == "?" and label == null and marker == .FixedElement {
         marker = .OptionalElement
         s = expect(s, "?")
+      } else if s.text == "?" and marker == .RestElement and label == null {
+        let mark = s
+        s = expect(s, "?")
+        s = postpone(s, part_start, mark.end, "TS17019", f"'?' at the end of a type is not valid TypeScript syntax. Did you mean to write 'any'?")
+      } else if s.text == "?" and label != null {
+        let mark = s
+        s = expect(s, "?")
+        s = if marker == .FixedElement { postpone(s, part_start, mark.end, "TS5086", "A labeled tuple element is declared as optional with a question mark after the name and before the colon, rather than after the type.") } else { s }
       }
       let listed = marker == .RestElement and part.target is .ArrayType(_)
       if marker == .FixedElement and optional_seen {

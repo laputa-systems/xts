@@ -834,6 +834,8 @@ for row in [
   Refusal(source: "type A = [string?, number];\nexport {};", code: "TS1257", start: 19),
   Refusal(source: "type A = [...string[], ...number[]];\nexport {};", code: "TS1265", start: 23),
   Refusal(source: "type A = [...a?: string[]];\nexport {};", code: "TS5085", start: 10),
+  Refusal(source: "type A = [element: string?];\nexport {};\n", code: "TS5086", start: 19),
+  Refusal(source: "type A = [...string?];\nexport {};\n", code: "TS17019", start: 13),
   Refusal(source: "type A = readonly string;\nexport {};", code: "TS1354", start: 9),
   Refusal(source: "type A = { a; b, c };\nexport {};", code: "TS7008", start: 11),
   Refusal(source: "type A = { a: 1 b: 2 };\nexport {};", code: "TS1005", start: 16),
