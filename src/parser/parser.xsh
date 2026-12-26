@@ -4014,7 +4014,6 @@ pure missing_expression(state: scanner.Cursor) -> Bool {
   return true when state.kind == .End
   let before = if state.start > 0 { text.byte_at(state.start - 1) ?? -1 } else { -1 }
   match state.text {
-    ";" => before != 62
     ")" => !(before == 40 and scanner.scan(state).text in ["{", ":"] and !for_head_paren(state))
     "=" => operator_text(state) != "=>"
     "," => true
