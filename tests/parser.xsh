@@ -984,6 +984,10 @@ assert printer.emit(parse("export function f(x: any): any; export default functi
 let default_overloads = parse("export default function f(x: number): number; export default function f(x: any) { return x }")
 assert default_overloads.diagnostics.is_empty() and default_overloads.checks.is_empty()
 assert printer.emit(default_overloads, false)?.code == "export default function f(x) { return x; }"
+let default_overloads_implicit = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "export default function f();\nexport default function f(x: string);\nexport default function f(...args: any[]) {\n}\n"), checking: true)
+assert default_overloads_implicit.diagnostics.is_empty() and default_overloads_implicit.checks.len() == 1
+assert default_overloads_implicit.checks[0].code == "TS7010" and default_overloads_implicit.checks[0].span.start == 24 and default_overloads_implicit.checks[0].span.end == 25
+assert printer.emit(default_overloads_implicit, false)?.code == "export default function f(...args) { }"
 let orphan_default = parse("export default function f(x: number): number;\nexport {};\n")
 assert orphan_default.statements.is_empty() and orphan_default.diagnostics.len() == 1
 assert orphan_default.diagnostics[0].code == "TS2391" and orphan_default.diagnostics[0].span.start == 24

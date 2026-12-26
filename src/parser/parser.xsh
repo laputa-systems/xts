@@ -9768,6 +9768,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         }
         s = expect(s, "function")
         name = s.text
+        let name_span = model.Span(start: s.start, end: s.end)
         s = name_token(s)
         let generic_candidate = !default_export and s.text == "<" and name not in ["eval", "arguments"] and !ambient_source(source.name)
         var candidate = LegacyFunction(cursor: s, kind: .Identity, annotation: "", value: "")
@@ -9794,8 +9795,13 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             s = parsed.cursor
           }
           if s.text != "{" {
-            guard let target = result else { s = reject(s, false); break }
-            kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: target, default_export:))
+            if result == null and default_export {
+              s = implicit_result(s, name_span.start, name_span.end)
+              kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: .NamedType(["any"], []), default_export:))
+            } else {
+              guard let target = result else { s = reject(s, false); break }
+              kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: target, default_export:))
+            }
           } else {
             terminator = "}"
             let first = expect(s, "{")
