@@ -6505,7 +6505,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
   ParsedEnum(cursor: s, name:, members:)
 }
 
-pure overload_follows(state: scanner.Cursor, named: scanner.Cursor, exported: Bool) -> scanner.Cursor {
+pure overload_follows(state: scanner.Cursor, named: scanner.Cursor) -> scanner.Cursor {
   return state unless state.diagnostics.is_empty()
   var next = state
   let next_exported = next.text == "export"
@@ -6514,9 +6514,7 @@ pure overload_follows(state: scanner.Cursor, named: scanner.Cursor, exported: Bo
   if next.text == "function" {
     next = scanner.scan(next)
     if next.text == "*" { next = scanner.scan(next) }
-    if next.text == named.text {
-      return if exported == next_exported { state } else { reject(state, false) }
-    }
+    return state when next.text == named.text
     let other = function_value(scanner.scan(next), .DeclarationForm, next.text, 1, bodiless: true)
     if other.cursor.diagnostics.is_empty() and !other.bodiless and next.kind == .Word {
       return postpone(state, next.start, next.end, "TS2389", f"Function implementation name must be '{named.text}'.")
@@ -6879,7 +6877,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     if generator { s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.") }
     if s.text == ";" { s = expect(s, ";") } else if !s.newline and s.text != "}" and s.kind != .End { s = fail_token(s, "TS1144", "'{' or ';' expected.") }
     if function.value.result == null { s = implicit_result(s, named.start, named.end) }
-    return Block(overload_follows(s, named, exported), [.OverloadSignature(name)])
+    return Block(overload_follows(s, named), [.OverloadSignature(name)])
   }
   if s.text == "try" {
     let body = function_block(expect(s, "try"), depth + 1)

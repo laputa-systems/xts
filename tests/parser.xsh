@@ -1033,6 +1033,9 @@ for source_text in [
 for overload in ["export function f(x: any): boolean;", "export function f(x: any): boolean; export function g(x: any) { return x }"] {
   assert printer.emit(parse(overload), false) is Err(.Unsupported)
 }
+let mixed_overload_modifiers = parse("declare function bar(): void;\nexport function bar(s: string): void;\nfunction bar(s?: string) { }\nexport {};\n")
+assert mixed_overload_modifiers.diagnostics.is_empty() and mixed_overload_modifiers.checks.is_empty()
+assert printer.emit(mixed_overload_modifiers, false)?.code == "function bar(s) { }\nexport {};"
 let scoped_implementation = parse("""
 import { Kind, token, ErrorCtor, api, Shape, value } from './helpers'
 export function send(value: Shape): asserts value {
