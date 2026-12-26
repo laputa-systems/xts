@@ -1294,6 +1294,10 @@ for row in [
   Refusal(source: "type T = string & new () => void;\n", code: "TS1388", start: 17),
   Refusal(source: "type T = string | abstract new () => void;\n", code: "TS1386", start: 17),
   Refusal(source: "type T = string | <T>(x: T) => T;\n", code: "TS1385", start: 17),
+  Refusal(source: "class C { static static p: string; }\n", code: "TS1434", start: 17),
+  Refusal(source: "class C { static static [x: string]: string; }\n", code: "TS1434", start: 17),
+  Refusal(source: "class C { x [y: string]: string; }\n", code: "TS1434", start: 10),
+  Refusal(source: "class C { x { } }\n", code: "TS1434", start: 10),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

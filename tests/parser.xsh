@@ -1759,6 +1759,23 @@ let parenthesized_union_type = parse("type T = string | (number);\n")
 assert parenthesized_union_type.diagnostics.is_empty()
 let top_function_type = parse("type T = () => void;\n")
 assert top_function_type.diagnostics.is_empty()
+let duplicate_static_field = parse("class C1 {\n    static static\n    [x: string]: string;\n}\n")
+assert duplicate_static_field.diagnostics.is_empty()
+let duplicate_static_method = parse("class C { static static() {} }\n")
+assert duplicate_static_method.diagnostics.is_empty()
+let duplicate_static_junk = parse("class C { static static p: string; }\n")
+assert duplicate_static_junk.statements.is_empty() and duplicate_static_junk.diagnostics.len() == 1
+assert duplicate_static_junk.diagnostics[0].code == "TS1434" and duplicate_static_junk.diagnostics[0].message == "Unexpected keyword or identifier."
+assert duplicate_static_junk.diagnostics[0].span == model.Span(start: 17, end: 23)
+let duplicate_static_index = parse("class C { static static [x: string]: string; }\n")
+assert duplicate_static_index.diagnostics[0].code == "TS1434" and duplicate_static_index.diagnostics[0].span == model.Span(start: 17, end: 23)
+let field_bracket_junk = parse("class C { x [y: string]: string; }\n")
+assert field_bracket_junk.diagnostics[0].code == "TS1434" and field_bracket_junk.diagnostics[0].span == model.Span(start: 10, end: 11)
+let field_brace_junk = parse("class C { x { } }\n")
+assert field_brace_junk.diagnostics[0].code == "TS1434" and field_brace_junk.diagnostics[0].span == model.Span(start: 10, end: 11)
+let quoted_field_junk = parse("class C { \"x\" y }\n")
+assert quoted_field_junk.diagnostics[0].code == "TS1005"
+assert quoted_field_junk.diagnostics[0].span == model.Span(start: 14, end: 15)
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"

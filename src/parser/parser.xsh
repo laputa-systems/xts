@@ -7446,6 +7446,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       while modifies_member(s) and s.diagnostics.is_empty() {
         let word = s.text
         break when word == "static" and scanner.scan(s).text == "{"
+        break when word == "static" and "static" in seen
         if word == "abstract" {
           if "abstract" in seen {
             s = postpone(s, s.start, s.end, "TS1030", "'abstract' modifier already seen.")
@@ -7487,8 +7488,6 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = postpone(s, s.start, s.end, "TS1029", "'declare' modifier must precede 'abstract' modifier.")
           } else if rank == 1 and access_seen {
             s = postpone(s, s.start, s.end, "TS1028", "Accessibility modifier already seen.")
-          } else if word == "static" and word in seen {
-            s = fail_token(s, "TS1434", "Unexpected keyword or identifier.")
           } else if word in seen {
             s = postpone(s, s.start, s.end, "TS1030", f"'{word}' modifier already seen.")
           } else if rank != 0 and rank < highest {
@@ -7854,7 +7853,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = fail_token(s, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
           } else if at.kind == .Word and at.text in ["const", "let", "var"] and element_name is .WrittenName(_) {
             s = fail_span(s, at.start, at.end, "TS1440", "Variable declaration not allowed at this location.")
-          } else if s.kind == .Word {
+          } else if at.kind == .Word {
             s = fail_span(s, at.start, at.end, "TS1434", "Unexpected keyword or identifier.")
           } else {
             s = fail_token(s, "TS1005", "';' expected.")
