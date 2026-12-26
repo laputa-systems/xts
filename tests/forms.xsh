@@ -452,6 +452,19 @@ for row in [
   Rejection(source: "class A { constructor(export a: number) { } }\nexport {};\n", code: "TS1090", start: 22),
   Rejection(source: "class A { constructor(declare p) { } }\nexport {};\n", code: "TS1090", start: 22),
   Rejection(source: "class A { m(override x: number) {} }\nexport {};\n", code: "TS2369", start: 12),
+  Rejection(source: "class C { m() x }\nexport {};\n", code: "TS1144", start: 14),
+  Rejection(source: "class C { m() ) {} }\nexport {};\n", code: "TS1144", start: 14),
+  Rejection(source: "class C { constructor() x }\nexport {};\n", code: "TS1144", start: 24),
+  Rejection(source: "class C { static m() x }\nexport {};\n", code: "TS1144", start: 21),
+  Rejection(source: "class C { get x() y }\nexport {};\n", code: "TS1005", start: 18),
+  Rejection(source: "abstract class C { abstract m() x }\nexport {};\n", code: "TS1144", start: 32),
+  Rejection(source: "abstract class C { abstract get x() y }\nexport {};\n", code: "TS1005", start: 36),
+  Rejection(source: "declare class C { m() x; }\nexport {};\n", code: "TS1144", start: 22),
+  Rejection(source: "declare class C { get x() y; }\nexport {};\n", code: "TS1005", start: 26),
+  Rejection(source: "declare function f(): number x;\nexport {};\n", code: "TS1144", start: 29),
+  Rejection(source: "declare namespace N { function f(a: number): string string; }\nexport {};\n", code: "TS1144", start: 52),
+  Rejection(source: "export default function f(): number x;\nexport {};\n", code: "TS1144", start: 36),
+  Rejection(source: "const a = 1;\nexport default function f(): number return { 1; }\nexport {};\n", code: "TS1144", start: 49),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

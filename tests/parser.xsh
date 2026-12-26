@@ -1824,6 +1824,16 @@ assert function_missing_body.diagnostics[0].code == "TS1144" and function_missin
 assert function_missing_body.diagnostics[0].span == model.Span(start: 13, end: 14)
 let function_overload_comma = parse("function f() {}\nfunction g() => 1;\nexport {};\n")
 assert function_overload_comma.diagnostics[0].code == "TS1144" and function_overload_comma.diagnostics[0].span == model.Span(start: 29, end: 30)
+let method_missing_body = parse("class C { m() x }\nexport {};\n")
+assert method_missing_body.statements.is_empty() and method_missing_body.diagnostics.len() == 1
+assert method_missing_body.diagnostics[0].code == "TS1144" and method_missing_body.diagnostics[0].span == model.Span(start: 14, end: 15)
+let accessor_missing_body = parse("class C { get x() y }\nexport {};\n")
+assert accessor_missing_body.diagnostics[0].code == "TS1005" and accessor_missing_body.diagnostics[0].message == "'{' expected."
+assert accessor_missing_body.diagnostics[0].span == model.Span(start: 18, end: 19)
+let ambient_function_missing_body = parse("declare function f(): number x;\nexport {};\n")
+assert ambient_function_missing_body.diagnostics[0].code == "TS1144" and ambient_function_missing_body.diagnostics[0].span == model.Span(start: 29, end: 30)
+let default_function_missing_body = parse("const a = 1;\nexport default function f(): number return { 1; }\nexport {};\n")
+assert default_function_missing_body.diagnostics[0].code == "TS1144" and default_function_missing_body.diagnostics[0].span == model.Span(start: 49, end: 55)
 let super_type_arguments = parse("class C { m() { super<T>(0); } }\nexport {};\n")
 assert super_type_arguments.statements.is_empty() and super_type_arguments.diagnostics.len() == 1
 assert super_type_arguments.diagnostics[0].code == "TS2754" and super_type_arguments.diagnostics[0].message == "'super' may not use type arguments."
@@ -1918,7 +1928,7 @@ assert signature_initializer_guard.diagnostics[0].code == "TS7020"
 let closed_member_signatures = parse("type OK = { (n: number): string; m(): void; new (): X };\n")
 assert closed_member_signatures.diagnostics.is_empty()
 let ambient_arrow_signature = parse("declare function f(n: number) => string;\n")
-assert ambient_arrow_signature.diagnostics[0].code == "TS1005" and ambient_arrow_signature.diagnostics[0].span == model.Span(start: 30, end: 31)
+assert ambient_arrow_signature.diagnostics[0].code == "TS1144" and ambient_arrow_signature.diagnostics[0].span == model.Span(start: 30, end: 31)
 let negative_octal = parse("x = -01;\n")
 assert negative_octal.statements.is_empty() and negative_octal.diagnostics.len() == 1
 assert negative_octal.diagnostics[0].code == "TS1121" and negative_octal.diagnostics[0].message == "Octal literals are not allowed. Use the syntax '-0o1'."
