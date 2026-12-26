@@ -7903,6 +7903,7 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
   var enums: Set[Str] = set.empty()
   var aliases: Set[Str] = set.empty()
   var entity_aliases: Set[Str] = set.empty()
+  var typed: Set[Str] = set.empty()
   for stmt in statements {
     let kind = stmt.kind
     let watching = kind is .ModuleStatement(_, _) or kind is .AmbientVariable(_, _) or kind is .Ambient(_) or kind == .DefaultImport or kind == .NamespaceImport or kind is .TypeOnly(.NamedImport)
@@ -7917,7 +7918,7 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
       if role == .TypeImport {
         clash = name in imports
       } else if role == .Import {
-        clash = name in imports or (local and namespace)
+        clash = name in typed or (local and namespace)
       } else if role == .Function {
         clash = if merging { name in values and !declared.exported and namespace } else { name in values or name in lexical }
       } else if role == .Lexical {
@@ -7938,6 +7939,7 @@ pure scope_conflict(statements: List[model.Statement], namespace = false) -> Con
       watched = if watching { watched.add(name) } else { watched }
       if role == .TypeImport {
         imports = imports.add(name)
+        typed = typed.add(name)
       } else if role == .Import {
         imports = imports.add(name)
         values = values.add(name)

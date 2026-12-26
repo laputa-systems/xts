@@ -1459,6 +1459,13 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       segments += ["AAAA"]
     }
   }
+  var duplicate_imports: Set[Int] = set.empty()
+  var seen_imports: Set[Str] = set.empty()
+  for position in range(file.statements.len()) {
+    let stmt = file.statements[position]
+    continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport
+    if stmt.name in seen_imports { duplicate_imports = duplicate_imports.add(position) } else { seen_imports = seen_imports.add(stmt.name) }
+  }
   var consumed = 0
   var overload_default = false
   for position in range(file.statements.len()) {
@@ -1481,8 +1488,9 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       return Err(Unsupported) when overload != null and implementation.default_export != overload_default
       overload = null
     }
-    let members = if clause_kind(stmt.kind) { file.statements[position..group_end(file.statements, position)] } else { [] }
-    consumed = position + members.len()
+    let grouped = if clause_kind(stmt.kind) { file.statements[position..group_end(file.statements, position)] } else { [] }
+    consumed = position + grouped.len()
+    let members = [grouped[index] for index in range(grouped.len()) if position + index not in duplicate_imports]
     if !clause_kind(stmt.kind) {
       continue when stmt.kind is .TemplateInterface(_) or erased_export(stmt, locals, types, imports)
     }

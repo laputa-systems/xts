@@ -2540,8 +2540,19 @@ for row in [
   assert parsed.diagnostics.is_empty(), row.source
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
-let duplicate_import = parse("import d from \"./m\";\nimport d from \"./m\";\nvoid d;\n")
-assert duplicate_import.statements.is_empty() and duplicate_import.diagnostics.len() == 1 and duplicate_import.diagnostics[0].category == .Unsupported
+for row in [
+  Collision(source: "import d from \"./m\";\nimport d from \"./m\";\nvoid d;\n", code: "import d from \"./m.js\";\nvoid d;"),
+  Collision(source: "import d from \"./m\";\nimport d from \"./m\";\nimport q from \"./q\";\nvoid q;\n", code: "import q from \"./q.js\";\nvoid q;"),
+  Collision(source: "import { a } from \"./m\";\nimport { a, x } from \"./n\";\nvoid a;\nvoid x;\n", code: "import { a } from \"./m.js\";\nimport { x } from \"./n.js\";\nvoid a;\nvoid x;"),
+  Collision(source: "import * as n from \"./m\";\nimport { x as n } from \"./m\";\nvoid n;\n", code: "import * as n from \"./m.js\";\nvoid n;"),
+  Collision(source: "import d from \"./m\";\nimport d from \"./m\";\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source))
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+let mixed_type_import = parse("import type { a } from \"./m\";\nimport a from \"./n\";\n")
+assert mixed_type_import.statements.is_empty() and mixed_type_import.diagnostics.len() == 1 and mixed_type_import.diagnostics[0].category == .Unsupported
 
 ## `type` before a module specifier names the default binding rather than the type-only modifier.
 for row in [
