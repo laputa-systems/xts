@@ -1,4 +1,3 @@
-incorrect	emit	compiler/duplicateVarsAcrossFileBoundaries.ts#duplicateVarsAcrossFileBoundaries_4.ts
 incorrect	emit	compiler/moduleDetectionIsolatedModulesCjsFileScope.ts#filename.cts
 incorrect	emit	conformance/externalModules/moduleResolutionWithoutExtension8.ts#src/bar.cts
 incorrect	grammar	compiler/decoratorMetadataConditionalType.ts#decoratorMetadataConditionalType.ts
@@ -3904,6 +3903,7 @@ pass	emit	compiler/duplicateVarsAcrossFileBoundaries.ts#duplicateVarsAcrossFileB
 pass	emit	compiler/duplicateVarsAcrossFileBoundaries.ts#duplicateVarsAcrossFileBoundaries_1.ts
 pass	emit	compiler/duplicateVarsAcrossFileBoundaries.ts#duplicateVarsAcrossFileBoundaries_2.ts
 pass	emit	compiler/duplicateVarsAcrossFileBoundaries.ts#duplicateVarsAcrossFileBoundaries_3.ts
+pass	emit	compiler/duplicateVarsAcrossFileBoundaries.ts#duplicateVarsAcrossFileBoundaries_4.ts
 pass	emit	compiler/duplicateVarsAcrossFileBoundaries.ts#duplicateVarsAcrossFileBoundaries_5.ts
 pass	emit	compiler/dynamicDeclarationDefault.ts#main.mts
 pass	emit	compiler/dynamicImportEvaluateSpecifier.ts#dynamicImportEvaluateSpecifier.ts
