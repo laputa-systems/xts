@@ -1895,6 +1895,8 @@ pass	emit	compiler/blockScopedSameNameFunctionDeclarationStrictES6.ts#blockScope
 pass	emit	compiler/blockScopedVariablesUseBeforeDef.ts#blockScopedVariablesUseBeforeDef.ts
 pass	emit	compiler/blockedScopeVariableNotUnused1.ts#blockedScopeVariableNotUnused1.ts
 pass	emit	compiler/bluebirdStaticThis.ts#bluebirdStaticThis.ts
+pass	emit	compiler/bom-utf16be.ts#bom-utf16be.ts
+pass	emit	compiler/bom-utf16le.ts#bom-utf16le.ts
 pass	emit	compiler/bom-utf8.ts#bom-utf8.ts
 pass	emit	compiler/booleanAssignment.ts#booleanAssignment.ts
 pass	emit	compiler/booleanFilterAnyArray.ts#booleanFilterAnyArray.ts
@@ -7638,6 +7640,7 @@ pass	emit	compiler/referenceSatisfiesExpression.ts#referenceSatisfiesExpression.
 pass	emit	compiler/referenceTypesPreferedToPathIfPossible.ts#usage.ts
 pass	emit	compiler/regExpWithOpenBracketInCharClass.ts#regExpWithOpenBracketInCharClass.ts
 pass	emit	compiler/regExpWithSlashInCharClass.ts#regExpWithSlashInCharClass.ts
+pass	emit	compiler/regexInvalidUtf8WithUnicodeFlag.ts#regexInvalidUtf8WithUnicodeFlag.ts
 pass	emit	compiler/regexMatchAll-esnext.ts#regexMatchAll-esnext.ts
 pass	emit	compiler/regexMatchAll.ts#regexMatchAll.ts
 pass	emit	compiler/regexNamedGroupDuplicateNestedInGroup.ts#regexNamedGroupDuplicateNestedInGroup.ts
@@ -17481,8 +17484,6 @@ unsupported	declaration	compiler/deduplicatePackages.ts#node_modules/b/node_modu
 unsupported	declaration	compiler/duplicatePackage.ts#node_modules/b/node_modules/x/index.d.ts
 unsupported	declaration	compiler/duplicatePackage_withErrors.ts#node_modules/b/node_modules/x/index.d.ts
 unsupported	emit	compiler/binderBinaryExpressionStress.ts#binderBinaryExpressionStress.ts
-unsupported	emit	compiler/bom-utf16be.ts#bom-utf16be.ts
-unsupported	emit	compiler/bom-utf16le.ts#bom-utf16le.ts
 unsupported	emit	compiler/conditionalExportsRequireTypesFallback.ts#index.cts
 unsupported	emit	compiler/ctsFileInEsnextHelpers.ts#notmodule.cts
 unsupported	emit	compiler/deeplyNestedConditionalTypes.ts#deeplyNestedConditionalTypes.ts
@@ -17504,7 +17505,6 @@ unsupported	emit	compiler/nodeNextCjsNamespaceImportDefault1.ts#src/a.cts
 unsupported	emit	compiler/nodeNextCjsNamespaceImportDefault2.ts#src/a.cts
 unsupported	emit	compiler/nodeNextImportModeImplicitIndexResolution2.ts#index.cts
 unsupported	emit	compiler/nodeNextPackageSelfNameExportsEqualsDeclarationDir.ts#main.cts
-unsupported	emit	compiler/regexInvalidUtf8WithUnicodeFlag.ts#regexInvalidUtf8WithUnicodeFlag.ts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#index.cts
 unsupported	emit	compiler/rewriteRelativeImportExtensionsDynamicImportCjs.ts#specifier.cts
 unsupported	emit	conformance/externalModules/moduleResolutionWithoutExtension6.ts#src/bar.cts
