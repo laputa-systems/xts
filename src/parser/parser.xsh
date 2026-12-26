@@ -1,4 +1,5 @@
 ##! Parse the supported identity program subset.
+use src.checker.entry
 use src.checker.suggest
 use src.core.constants
 use src.core.model
@@ -5044,6 +5045,20 @@ pure note_var_binding(state: scanner.Cursor, name: Str) -> scanner.Cursor {
   s
 }
 
+pure note_immutable(state: scanner.Cursor, name: Str, kind: Str, scopes: List[Int], annotation: model.SignatureType? = null, initializer: model.ValueExpression? = null) -> scanner.Cursor {
+  return state when name == ""
+  var s = state
+  s.context.immutable_decls += [model.ImmutableDeclaration(name:, kind:, scopes:, annotation:, initializer:)]
+  s
+}
+
+pure note_assign(state: scanner.Cursor, name: Str, span: model.Span) -> scanner.Cursor {
+  return state when name == ""
+  var s = state
+  s.context.assign_sites += [model.AssignSite(span:, name:, scopes: current_scopes(s))]
+  s
+}
+
 pure note_var_typed_name(state: scanner.Cursor, name: Str, target: model.SignatureType) -> scanner.Cursor {
   return state when name == "" or name == "this"
   var s = state
@@ -5171,6 +5186,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let operand = expression(after, minimum: unary_precedence, depth: depth + 1)
     value = .PrefixUpdate(operator, operand.value)
     s = written_name(operand.cursor, operand.value, after.start)
+    if let .ReadName(name) = operand.value { s = note_assign(s, name, model.Span(start: after.start, end: after.start + name.byte_len())) }
     if operand.value is .Update(_, _) {
       var postfix = s
       postfix.start = s.previous_end - 2
@@ -5856,8 +5872,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           break unless s.diagnostics.is_empty()
         } else if optional_reference(value) {
           s = postpone(s, state.start, s.previous_end, "TS2779", "The left-hand side of an assignment expression may not be an optional property access.")
-        } else if value is .ReadName(_) {
+        } else if let .ReadName(name) = value {
           s = written_name(s, value, state.start)
+          s = note_assign(s, name, model.Span(start: state.start, end: state.start + name.byte_len()))
         } else if value is .Update(_, _) or value is .AwaitValue(_) {
           s = fail_token(s, "TS1005", "';' expected.")
           break
@@ -5952,6 +5969,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         s = postpone(s, state.start, s.previous_end, "TS2357", "The operand of an increment or decrement operator must be a variable or a property access.")
       }
       s = skip(written_name(s, value, state.start), 2)
+      if let .ReadName(name) = value { s = note_assign(s, name, model.Span(start: state.start, end: state.start + name.byte_len())) }
       value = .Update(value, operator)
       updated = true
       continue
@@ -6741,6 +6759,15 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
       if value_member != "" and value_member not in s.context.value_names and value_member not in declared_values { declared_values += [value_member] }
       s = if binding == .Var { note_var_binding(s, value_member) } else { note_binding(s, value_member) }
     }
+    if binding == .Const {
+      if let .NamePattern(bound_name) = declarator.target {
+        s = note_immutable(s, bound_name, "const", current_scopes(s), declarator.annotation, declarator.initializer)
+      } else {
+        for value_member in model.pattern_names(declarator.target) {
+          s = note_immutable(s, value_member, "const", current_scopes(s))
+        }
+      }
+    }
     if let .ObjectPattern(_, _) = declarator.target {
       var destructured_source = ""
       if let initializer = declarator.initializer { if let .ReadName(given) = initializer { destructured_source = given } }
@@ -6911,7 +6938,12 @@ pure head_declaration(state: scanner.Cursor, kind: Str, depth: Int) -> HeadDecla
     s = next.cursor
     pattern = next.pattern
   }
-  for declarator in declarators { for bound_name in model.pattern_names(declarator.target) { s = if declared.binding == .Var { note_var_binding(s, bound_name) } else { note_binding(s, bound_name) } } }
+  for declarator in declarators {
+    for bound_name in model.pattern_names(declarator.target) {
+      s = if declared.binding == .Var { note_var_binding(s, bound_name) } else { note_binding(s, bound_name) }
+      if declared.binding == .Const { s = note_immutable(s, bound_name, "const", current_scopes(s)) }
+    }
+  }
   let head = f"for...{kind}"
   let iterates = kind == "of"
   if let extra = second {
@@ -7010,6 +7042,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
         }
       }
       s = assigned_cursor
+      if let .ReadName(name) = assigned_value { s = note_assign(s, name, model.Span(start: head_start, end: head_start + name.byte_len())) }
       if assigned_value is .ArrayLiteral(_, _) or assigned_value is .ObjectLiteral(_, _) {
         s = if kind == "of" { assignment_pattern(s, head_start, assigned_value) } else { postpone(s, head_start, s.previous_end, "TS2491", "The left-hand side of a 'for...in' statement cannot be a destructuring pattern.") }
       } else if optional_reference(assigned_value) {
@@ -7301,6 +7334,8 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
   s = expect(s, "enum")
   let name = s.text
   s = note_binding(expect_token(binding_name(s), "{"), name)
+  if name != "" { s = note_immutable(s, name, "enum", current_scopes(s)) }
+  if name != "" { s.context.declared_types += [name] }
   var known: Map[model.Folded] = {}
   var next: Int? = 0
   var next_float = null
@@ -7789,6 +7824,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let name = s.text
     let named = s
     s = note_binding(binding_name(s), name)
+    if name != "" { s = note_immutable(s, name, "function", current_scopes(s)) }
     let function = function_value(s, .DeclarationForm, name, depth + 1, bodiless: true, asynchronous:, generator:)
     if !function.bodiless {
       var after = note_binding_function(function.cursor, name, function.value)
@@ -7883,6 +7919,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   } else if s.kind == .Word and identifier(s.text) and scanner.assignment_follows(s) {
     let target = s.text
     let written = s
+    s = note_assign(s, target, model.Span(start: written.start, end: written.end))
     let right = expression(expect(written_name(name_token(s), .ReadName(target), s.start), "="), depth: depth + 1, expected: true)
     s = right.cursor
     statement = .Reassign(target, right.value)
@@ -8191,6 +8228,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       s = fail_token(named, "TS1005", "'{' expected.")
     } else {
       s = note_binding(name_token(s), name)
+      if name != "" { s = note_immutable(s, name, "class", current_scopes(s)) }
+      if name != "" { s.context.declared_types += [name] }
       if name != "" { s.context.callables += [scanner.ScopedBinding(name:, scopes: current_scopes(s))] }
       if !s.context.bound.is_empty() { s.context.bound += [name] }
       if !ambient and name in ["eval", "arguments"] {
@@ -9211,6 +9250,7 @@ pure ambient_declarators(state: scanner.Cursor, depth: Int) -> Block {
     }
   }
   if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline { s = fail_token(s, "TS1005", "',' expected.") }
+  if constant { for group in names { for name in group { s = note_immutable(s, name, "const", current_scopes(s)) } } }
   Block(declaration_end(s), [.Erased(names, .Variables)])
 }
 
@@ -9228,9 +9268,11 @@ pure ambient_function(state: scanner.Cursor, depth: Int, named = true) -> Block 
   let site = s
   let anonymous = !named and s.text in ["(", "<"]
   if !anonymous { s = binding_name(s) }
+  let ambient_scope = current_scopes(site)
   let signature = loose_signature(s, depth + 1)
   s = signature.cursor
   if !anonymous and site.text != "" { s = note_signature_function(s, site.text, signature.signature) }
+  if !anonymous and site.text != "" { s = note_immutable(s, site.text, "function", ambient_scope) }
   if s.text == "{" {
     let opening = s
     let body = function_block(s, depth + 1)
@@ -9286,6 +9328,8 @@ pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
   }
   if state.text == "module" { s = postpone(s, s.start, s.end, "TS1540", "A 'namespace' declaration should not be declared using the 'module' keyword. Please use the 'namespace' keyword instead.") }
   if s.kind == .Word and !identifier(s.text) { return Block(fail_token(s, "TS2819", f"Namespace name cannot be '{s.text}'."), []) }
+  if name != "" and name not in s.context.declared_types { s.context.declared_types += [name] }
+  if name != "" { s = note_immutable(s, name, "namespace", current_scopes(s)) }
   s = name_token(s)
   while s.text == "." and s.diagnostics.is_empty() {
     let after = expect(s, ".")
@@ -9714,6 +9758,8 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
   if !dotted and state.kind == .Word and !identifier(state.text) { return Block(fail_token(state, "TS2819", f"Namespace name cannot be '{state.text}'."), []) }
   let name = state.text
   var s = if dotted and state.kind == .Word and !identifier(state.text) { note_binding(scanner.scan(state), name) } else { note_binding(name_token(state), name) }
+  if name != "" { s = note_immutable(s, name, "namespace", current_scopes(s)) }
+  if name != "" and name not in s.context.declared_types { s.context.declared_types += [name] }
   if s.text == "." {
     let inner = namespace_declaration(expect(s, "."), depth + 1, true)
     if let .NamespaceDeclaration(nested, _, bound) = inner.statements.get(0) ?? model.EmptyStatement {
@@ -10704,13 +10750,25 @@ pure prefixed(prefix: Str, stmt: model.Statement) -> model.Statement {
   next
 }
 
+## A parsed file with the entry checker diagnostics decided for its statements.
+export type ParseOutcome = {parsed: model.Parsed, entry: List[model.Diagnostic]}
+
+pure parse_outcome(source: model.Source, checking: Bool, known: Map[model.Folded], entry_checks: Bool) -> ParseOutcome {
+  let assumed = parse_as(source, false, checking, known, entry_checks)
+  return assumed when "await" not in source.text or (assumed.parsed.diagnostics.is_empty() and assumed.parsed.checks.is_empty() and !assumed.parsed.module_await) or is_module(source, assumed.parsed.statements)
+  let script = parse_as(source, true, checking, known, entry_checks)
+  let both_failed = (!script.parsed.diagnostics.is_empty() or !script.parsed.checks.is_empty()) and (!assumed.parsed.diagnostics.is_empty() or !assumed.parsed.checks.is_empty())
+  if is_module(source, script.parsed.statements) or (both_failed and module_text(source)) { assumed } else { script }
+}
+
 ## Parse complete statements atomically. Imports share their statement span. Whether await is a keyword at the top level depends on the file being a module, so a file that turns out to be a script is parsed again as one.
 export pure parse(source: model.Source, checking = false, known: Map[model.Folded] = {}) -> model.Parsed {
-  let assumed = parse_as(source, false, checking, known)
-  return assumed when "await" not in source.text or (assumed.diagnostics.is_empty() and assumed.checks.is_empty() and !assumed.module_await) or is_module(source, assumed.statements)
-  let script = parse_as(source, true, checking, known)
-  let both_failed = (!script.diagnostics.is_empty() or !script.checks.is_empty()) and (!assumed.diagnostics.is_empty() or !assumed.checks.is_empty())
-  if is_module(source, script.statements) or (both_failed and module_text(source)) { assumed } else { script }
+  parse_outcome(source, checking, known, false).parsed
+}
+
+## Parse an entry module and return the semantic diagnostics decided by the entry checker alongside it.
+export pure parse_checked(source: model.Source, known: Map[model.Folded] = {}) -> ParseOutcome {
+  parse_outcome(source, true, known, true)
 }
 
 pure module_text(source: model.Source) -> Bool {
@@ -10759,8 +10817,8 @@ pure function_declaration_name(stmt: model.Statement, source: model.Source) -> m
   model.Span(start: at, end: at + stmt.name.byte_len())
 }
 
-pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[model.Folded] = {}) -> model.Parsed {
-  if let binary = binary_diagnostic(source) { return model.Parsed(source:, statements: [], diagnostics: [binary]) }
+pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[model.Folded] = {}, entry_checks = false) -> ParseOutcome {
+  if let binary = binary_diagnostic(source) { return ParseOutcome(parsed: model.Parsed(source:, statements: [], diagnostics: [binary]), entry: []) }
   var statements: List[model.Statement] = []
   var s = self_references(scanner.first(source))
   if model.declaration_file(source.name) { s.context.ambient_depth = 1 }
@@ -11048,12 +11106,15 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
               s = note_typed_name(s, name, target.target)
             }
           }
+          if name != "" and binding == .Const { s = note_immutable(s, name, "const", current_scopes(s)) }
         } else if s.text == "namespace" and ambient_source(source.name) {
           s = expect(s, "namespace")
           name = s.text
           let block = namespace_block(name_token(s))
           kind = .AmbientNamespace(model.Namespace(exported: exporting, body: block.body))
           s = block.cursor
+          if name != "" { s = note_immutable(s, name, "namespace", current_scopes(s)) }
+          if name != "" and name not in s.context.declared_types { s.context.declared_types += [name] }
           terminator = "}"
         } else if s.text == "class" and ambient_source(source.name) {
           s = expect(s, "class")
@@ -11062,16 +11123,20 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           let body = class_body(generic.cursor)
           kind = .AmbientClass(model.ClassDeclaration(exported: exporting, type_parameters: generic.parameters, base: body.base, members: body.members))
           s = body.cursor
+          if name != "" { s = note_immutable(s, name, "class", current_scopes(s)) }
+          if name != "" and name not in s.context.declared_types { s.context.declared_types += [name] }
           terminator = "}"
         } else if s.text == "function" {
           s = expect(s, "function")
           name = s.text
           var function_cursor = s
           function_cursor.context.ambient_depth += 1
+          let ambient_scope = current_scopes(s)
           let parsed = function_signature(name_token(function_cursor), exporting)
           kind = .Declare(parsed.signature)
           s = parsed.cursor
           s.context.ambient_depth -= 1
+          if name != "" { s = note_immutable(s, name, "function", ambient_scope) }
           if name != "" { s = note_signature_function(s, name, parsed.signature) }
           if name != "" { s.context.callables += [scanner.ScopedBinding(name:, scopes: current_scopes(s))] }
           if name != "" and parsed.signature.parameters.is_empty() and name not in s.context.zero_functions { s.context.zero_functions += [name] }
@@ -11219,6 +11284,15 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             s = reject(s, false)
           } else if s.diagnostics.is_empty() {
             s = scanner.scan(s)
+          }
+        }
+        if name != "" and s.diagnostics.is_empty() {
+          if kind is .ExportString(_) {
+            s = note_immutable(s, name, "const", current_scopes(s), null, .Scalar(.StringLiteral(value)))
+          } else if kind is .ExportInteger(_) {
+            s = note_immutable(s, name, "const", current_scopes(s), null, .Scalar(.NumberLiteral(value)))
+          } else {
+            s = note_immutable(s, name, "const", current_scopes(s))
           }
         }
       } else if s.text == "interface" and !scanner.scan(s).newline {
@@ -11603,6 +11677,15 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         if s.text == "," { s = reject(s, false) }
 
         kind = .Constant(model.Call(site:, targets:, argument:))
+        if name != "" and s.diagnostics.is_empty() {
+          if argument == .QuotedArgument {
+            s = note_immutable(s, name, "const", current_scopes(s), null, .Scalar(.StringLiteral(value)))
+          } else if argument == .NumericArgument {
+            s = note_immutable(s, name, "const", current_scopes(s), null, .Scalar(.NumberLiteral(value)))
+          } else {
+            s = note_immutable(s, name, "const", current_scopes(s))
+          }
+        }
       } else if s.text == "print" {
         s = expect(expect(s, "print"), "(")
         if s.kind == .Integer and s.diagnostics.is_empty() {
@@ -11734,6 +11817,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     if stmt.name != "" and (stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport or stmt.kind is .TypeOnly(.NamedImport)) {
       s.context.bindings += [scanner.ScopedBinding(name: stmt.name, scopes: [0])]
     }
+    if stmt.name != "" and (stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport) {
+      s = note_immutable(s, stmt.name, "import", [0])
+    }
   }
   s = resolve_named_key_deferred(s)
   s = resolve_class_decorators(s)
@@ -11799,5 +11885,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     }
   }
   if !diagnostics.is_empty() { statements = [] }
-  model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls, ambient_modules: s.context.ambient_modules)
+  let parsed = model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls, ambient_modules: s.context.ambient_modules)
+  var entry_diags: List[model.Diagnostic] = []
+  if entry_checks and checking and diagnostics.is_empty() and !model.declaration_file(source.name) {
+    entry_diags = entry.checks(source, s.context)
+  }
+  ParseOutcome(parsed:, entry: entry_diags)
 }

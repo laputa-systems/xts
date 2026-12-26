@@ -472,4 +472,43 @@ for source in [
   assert decorators.member_decorators(parsed).is_empty(), source
 }
 
+pure entry_checks(text: Str) -> List[model.Diagnostic] {
+  parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text:)).entry
+}
+
+## Assigning to a const, function, class, enum, namespace or import binding targets that identifier and reports its kind.
+type ImmutableAssignment = {source: Str, code: Str, start: Int}
+for row in [
+  ImmutableAssignment(source: "const x = 1;\nx = 2;\nexport {};\n", code: "TS2588", start: 13),
+  ImmutableAssignment(source: "const x = 1;\nx += 1;\nexport {};\n", code: "TS2588", start: 13),
+  ImmutableAssignment(source: "const x = 1;\nx++;\nexport {};\n", code: "TS2588", start: 13),
+  ImmutableAssignment(source: "const x = 1;\n++x;\nexport {};\n", code: "TS2588", start: 15),
+  ImmutableAssignment(source: "const o = { a: 1 };\no = {};\nexport {};\n", code: "TS2588", start: 20),
+  ImmutableAssignment(source: "const x = 1;\nfunction g() { x = 2; }\nexport {};\n", code: "TS2588", start: 28),
+  ImmutableAssignment(source: "function f() {}\nf = 1;\nexport {};\n", code: "TS2630", start: 16),
+  ImmutableAssignment(source: "class C {}\nC = 1;\nexport {};\n", code: "TS2629", start: 11),
+  ImmutableAssignment(source: "enum E { A }\nE = 1;\nexport {};\n", code: "TS2628", start: 13),
+  ImmutableAssignment(source: "namespace N { export const x = 1; }\nN = 1;\nexport {};\n", code: "TS2631", start: 36),
+  ImmutableAssignment(source: "declare const d: number;\nd = 1;\nexport {};\n", code: "TS2588", start: 25),
+  ImmutableAssignment(source: "import x from \"./m\";\nx = 1;\n", code: "TS2632", start: 21),
+  ImmutableAssignment(source: "const x = 1;\nfor (const x of [1]) { x = 2; }\nexport {};\n", code: "TS2588", start: 36),
+  ImmutableAssignment(source: "const [a] = [1];\na = 2;\nexport {};\n", code: "TS2588", start: 17),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start, row.source
+  assert found[0].category == .Semantic, row.source
+}
+for source in [
+  "let x = 1;\nx = 2;\nexport {};\n",
+  "var x = 1;\nx = 2;\nexport {};\n",
+  "const x = 1;\n{ let x = 2; x = 3; }\nexport {};\n",
+  "const x = 1;\nfunction g(x: number) { x = 2; }\nexport {};\n",
+  "const o = { a: 1 };\no.a = 2;\nexport {};\n",
+  "function f() {}\nconst r = f;\nexport {};\n",
+  "const x = 1;\nfunction g(x: number) { return x; }\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
 print "expression statements pass"
