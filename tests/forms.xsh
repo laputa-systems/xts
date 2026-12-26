@@ -2025,6 +2025,17 @@ assert unclosed_container.diagnostics[0].code == "TS17008" and unclosed_containe
 assert unclosed_container.diagnostics[1].code == "TS1005" and unclosed_container.diagnostics[1].span.start == 16
 assert unclosed_container.diagnostics[2].code == "TS1381" and unclosed_container.diagnostics[2].span.start == 20
 
+## A `<` where a JSX element or attribute name belongs reports TS1003 at that token and recovers as a self-closing missing name, as tsc recovers.
+let unclosed_angle = parse_tsx("var donkey = <div>\n    <\n</div>;\n")
+assert unclosed_angle.statements.is_empty() and unclosed_angle.diagnostics.len() == 1
+assert unclosed_angle.diagnostics[0].code == "TS1003" and unclosed_angle.diagnostics[0].span.start == 25
+let unclosed_tag_attrs = parse_tsx("var donkey = <div>\n    <diddy\n</div>;\n")
+assert unclosed_tag_attrs.statements.is_empty() and unclosed_tag_attrs.diagnostics.len() == 1
+assert unclosed_tag_attrs.diagnostics[0].code == "TS1003" and unclosed_tag_attrs.diagnostics[0].span.start == 30
+let unclosed_nested_angle = parse_tsx("var donkey = <div>\n    <\n    <diddy/>\n</div>;\n")
+assert unclosed_nested_angle.statements.is_empty() and unclosed_nested_angle.diagnostics.len() == 1
+assert unclosed_nested_angle.diagnostics[0].code == "TS1003" and unclosed_nested_angle.diagnostics[0].span.start == 29
+
 ## Resolution-mode attributes are accepted only with valid values on type-only imports and exports.
 for source in [
   "import type { A } from \"pkg\" with { \"resolution-mode\": \"require\" };\nexport {};\n",

@@ -3953,6 +3953,10 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
     return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
   }
   guard let first = jsx_ident_at(text, token) else {
+    if token.kind == .Punctuation and token.text == "<" {
+      let stop = if (text.byte_at(token.end) ?? -1) == 47 { token.end + 1 } else { token.end }
+      return JsxName(start: token.start, cursor: jsx_add(state, token.start, stop, "TS1003", "Identifier expected."), at: token.start, name: "", namespaced: false, ok: true)
+    }
     if token.kind == .Punctuation and token.text in ["#", "}"] {
       return JsxName(start: token.start, cursor: jsx_add(state, token.start, token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: false)
     }
@@ -4147,7 +4151,7 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     }
     return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
   }
-  if next.kind == .Punctuation and next.text == "<" {
+  if next.kind == .Punctuation and next.text == "<" and (state.source.text.byte_at(next.end) ?? -1) != 47 {
     let args = type_arguments_list(next, depth)
     if args.cursor.diagnostics.len() > next.diagnostics.len() {
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
@@ -4202,6 +4206,9 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     if token.kind == .Punctuation and token.text == "<" {
+      if (state.source.text.byte_at(token.end) ?? -1) == 47 {
+        return JsxOpening(cursor: jsx_add(cursor, token.start, token.end + 1, "TS1003", "Identifier expected."), name: named.name, attributes:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
+      }
       return JsxOpening(cursor: jsx_add(cursor, at, at + 1, "TS2657", "JSX expressions must have one parent element."), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     if token.kind != .Word and jsx_has_error_at(cursor, token.start) {
