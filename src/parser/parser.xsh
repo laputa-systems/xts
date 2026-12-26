@@ -7239,8 +7239,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           }
         }
         var initial: model.ValueExpression? = null
-        if ambient and s.text == "=" and "readonly" in seen and !typed { s = reject(s, false) }
-        if (erased or ambient) and s.text == "=" {
+        if (erased or ambient) and s.text == "=" and !(ambient and "readonly" in seen and !typed) {
           let value = scanner.scan(s)
           s = postpone(s, value.start, value.end, "TS1039", "Initializers are not allowed in ambient contexts.")
         }
