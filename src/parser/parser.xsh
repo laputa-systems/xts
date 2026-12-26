@@ -1633,7 +1633,7 @@ pure operator_type(state: scanner.Cursor, depth: Int, conditional = true, dotted
       if inside.kind == .Punctuation and inside.text == "#" { return ParsedType(fail_token(inside, "TS1005", "']' expected."), parsed.target) }
       if !type_start(inside) { return ParsedType(fail_token(inside, "TS1005", "']' expected."), parsed.target) }
       let index = signature_type(inside, level)
-      parsed = ParsedType(expect(index.cursor, "]"), .IndexedAccess(parsed.target, index.target))
+      parsed = ParsedType(expect_token(index.cursor, "]"), .IndexedAccess(parsed.target, index.target))
     }
   }
   parsed
