@@ -242,6 +242,18 @@ for row in [
   if let Ok(output) = printer.emit(file, false, exports.proven_bindings(project, file)) { assert output.code == row.code, row.unit } else { assert false, row.unit }
 }
 
+## An enum member initializer folds members of a same-named enum and constants declared by another script in the program, as tsc does across scripts.
+type CrossEnum = {files: Map[Str], unit: Str, code: Str}
+for row in [
+  CrossEnum(files: {"a.ts": "enum E { A, B }\n", "b.ts": "enum E { C = E.A }\n"}, unit: "b.ts", code: "\"use strict\";\nvar E;\n(function (E) { E[E[\"C\"] = 0] = \"C\"; })(E || (E = {}));"),
+  CrossEnum(files: {"a.ts": "enum E { A, B }\n", "b.ts": "enum E { C = E.A }\n"}, unit: "a.ts", code: "\"use strict\";\nvar E;\n(function (E) { E[E[\"A\"] = 0] = \"A\"; E[E[\"B\"] = 1] = \"B\"; })(E || (E = {}));"),
+  CrossEnum(files: {"c.ts": "const d = 'd';\n", "d.ts": "enum F { D = d }\n"}, unit: "d.ts", code: "\"use strict\";\nvar F;\n(function (F) { F[\"D\"] = \"d\"; })(F || (F = {}));"),
+] {
+  let project = whole_project(row.files)
+  guard let file = project.sources.get(row.unit) else { assert false, row.unit; continue }
+  if let Ok(output) = printer.emit(file, false, exports.proven_bindings(project, file)) { assert output.code == row.code, row.unit } else { assert false, row.unit }
+}
+
 ## An export specifier naming a require import alias stays printed even though the alias declaration is erased.
 for row in [
   Whole({"main.ts": "import x = require(\"something\");\nexport { x };\n"}, "export { x };"),

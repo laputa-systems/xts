@@ -2414,7 +2414,7 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
   let outside = collect {
     for name in project.sources.keys() {
       continue when name == file.source.name or model.declaration_file(name) or !script(project.sources[name])
-      yield @[member for member in lowering.module_scope(project.sources[name].statements) if member.statement is .NamespaceDeclaration(_, _, _) or member.statement is .EnumDeclaration(_, _, true)]
+      yield @[member for member in lowering.module_scope(project.sources[name].statements) if member.statement is .NamespaceDeclaration(_, _, _) or member.statement is .EnumDeclaration(_, _, _) or member.statement is .Declaration(.Const, _)]
     }
     for name in project.sources.keys() |> sort {
       for stmt in project.sources[name].statements {

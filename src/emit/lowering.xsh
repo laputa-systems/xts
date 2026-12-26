@@ -1109,5 +1109,5 @@ export pure lower(statements: List[model.Statement], text: Str, bindings: Bindin
 }
 
 pure shadowed_by(item: model.FunctionStatement, bound: List[Str]) -> Bool {
-  [name for name in object_names(item) + local_names(item) if name in bound and !(item is .NamespaceDeclaration(_, _, _))] != []
+  [name for name in object_names(item) + local_names(item) if name in bound and !(item is .NamespaceDeclaration(_, _, _)) and !(item is .EnumDeclaration(_, _, _))] != []
 }
