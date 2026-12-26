@@ -5472,6 +5472,7 @@ pass	emit	compiler/indexedAccessWithVariableElement.ts#indexedAccessWithVariable
 pass	emit	compiler/indexedAnyPredicateInForLoop.ts#indexedAnyPredicateInForLoop.ts
 pass	emit	compiler/indexer.ts#indexer.ts
 pass	emit	compiler/indexer2.ts#indexer2.ts
+pass	emit	compiler/indexer2A.ts#indexer2A.ts
 pass	emit	compiler/indexer3.ts#indexer3.ts
 pass	emit	compiler/indexerA.ts#indexerA.ts
 pass	emit	compiler/indexerAsOptional.ts#indexerAsOptional.ts
@@ -13900,6 +13901,7 @@ pass	emit	conformance/types/conditional/conditionalTypesExcessProperties.ts#cond
 pass	emit	conformance/types/conditional/inferTypes1.ts#inferTypes1.ts
 pass	emit	conformance/types/conditional/inferTypes2.ts#inferTypes2.ts
 pass	emit	conformance/types/conditional/inferTypesInvalidExtendsDeclaration.ts#inferTypesInvalidExtendsDeclaration.ts
+pass	emit	conformance/types/conditional/inferTypesWithExtends1.ts#inferTypesWithExtends1.ts
 pass	emit	conformance/types/conditional/inferTypesWithExtends2.ts#inferTypesWithExtends2.ts
 pass	emit	conformance/types/conditional/inferTypesWithExtendsDependingOnTypeVariables.ts#inferTypesWithExtendsDependingOnTypeVariables.ts
 pass	emit	conformance/types/conditional/variance.ts#variance.ts
@@ -14029,6 +14031,7 @@ pass	emit	conformance/types/mapped/mappedTypeIndexSignatureModifiers.ts#mappedTy
 pass	emit	conformance/types/mapped/mappedTypeInferenceErrors.ts#mappedTypeInferenceErrors.ts
 pass	emit	conformance/types/mapped/mappedTypeModifiers.ts#mappedTypeModifiers.ts
 pass	emit	conformance/types/mapped/mappedTypeOverlappingStringEnumKeys.ts#mappedTypeOverlappingStringEnumKeys.ts
+pass	emit	conformance/types/mapped/mappedTypeProperties.ts#mappedTypeProperties.ts
 pass	emit	conformance/types/mapped/mappedTypeRelationships.ts#mappedTypeRelationships.ts
 pass	emit	conformance/types/mapped/mappedTypeWithAny.ts#mappedTypeWithAny.ts
 pass	emit	conformance/types/mapped/mappedTypes1.ts#mappedTypes1.ts
@@ -16194,6 +16197,7 @@ pass	grammar	conformance/types/import/importTypeNestedNoRef.ts#chainer.ts
 pass	grammar	conformance/types/import/importTypeNonString.ts#importTypeNonString.ts
 pass	grammar	conformance/types/import/importWithTypeArguments.ts#importWithTypeArguments.ts
 pass	grammar	conformance/types/literal/templateLiteralTypes1.ts#templateLiteralTypes1.ts
+pass	grammar	conformance/types/mapped/mappedTypeProperties.ts#mappedTypeProperties.ts
 pass	grammar	conformance/types/members/duplicatePropertyNames.ts#duplicatePropertyNames.ts
 pass	grammar	conformance/types/members/indexSignatures1.ts#indexSignatures1.ts
 pass	grammar	conformance/types/members/objectTypeWithDuplicateNumericProperty.ts#objectTypeWithDuplicateNumericProperty.ts
@@ -17371,7 +17375,6 @@ unsupported	emit	compiler/impliedNodeFormatEmit4.ts#i.cts
 unsupported	emit	compiler/importAssertionNonstring.ts#mod.mts
 unsupported	emit	compiler/importAttributeValueCheckOrder.ts#importAttributeValueCheckOrder.ts
 unsupported	emit	compiler/importHelpersVerbatimModuleSyntax.ts#main.cts
-unsupported	emit	compiler/indexer2A.ts#indexer2A.ts
 unsupported	emit	compiler/instantiateContextualTypes.ts#instantiateContextualTypes.ts
 unsupported	emit	compiler/isolatedModulesGlobalNamespacesAndEnums.ts#enum2.ts
 unsupported	emit	compiler/isolatedModulesSketchyAliasLocalMerge.ts#bad.ts
@@ -17481,8 +17484,6 @@ unsupported	emit	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/par
 unsupported	emit	conformance/parser/ecmascript6/ComputedPropertyNames/parserComputedPropertyName29.ts#parserComputedPropertyName29.ts
 unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#a.ts
 unsupported	emit	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
-unsupported	emit	conformance/types/conditional/inferTypesWithExtends1.ts#inferTypesWithExtends1.ts
-unsupported	emit	conformance/types/mapped/mappedTypeProperties.ts#mappedTypeProperties.ts
 unsupported	emit	conformance/types/members/objectTypeWithStringNamedPropertyOfIllegalCharacters.ts#objectTypeWithStringNamedPropertyOfIllegalCharacters.ts
 unsupported	emit	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	grammar	compiler/erasableSyntaxOnly.ts#commonjs.cts
@@ -17507,7 +17508,6 @@ unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmit1.ts#in
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmit2.ts#index.ts
 unsupported	grammar	conformance/node/nodeModulesImportModeDeclarationEmitErrors1.ts#index.ts
 unsupported	grammar	conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#e.ts
-unsupported	grammar	conformance/types/mapped/mappedTypeProperties.ts#mappedTypeProperties.ts
 unsupported	grammar	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	jsx	compiler/conflictMarkerTrivia3.tsx#conflictMarkerTrivia3.tsx
 unsupported	jsx	compiler/jsxIntrinsicElementsTypeArgumentErrors.tsx#jsxIntrinsicElementsTypeArgumentErrors.tsx

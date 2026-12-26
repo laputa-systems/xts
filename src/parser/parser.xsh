@@ -671,7 +671,7 @@ pure member_key(state: scanner.Cursor, type_literal = false, depth = 0) -> Membe
   let parsed = expression(scanner.scan(opening), depth:)
   let ending = expect(parsed.cursor, "]")
   return MemberName(ending, "", []) unless ending.diagnostics.is_empty()
-  if computed_key_literal(parsed.value) or computed_key_entity(parsed.value) { return MemberName(ending, "", []) }
+  if computed_key_literal(parsed.value) or computed_key_entity(parsed.value) or mapped_type_property(parsed.value) { return MemberName(ending, "", []) }
   let code = if type_literal { "TS1170" } else { "TS1169" }
   let message = if type_literal { "A computed property name in a type literal must refer to an expression whose type is a literal type or a 'unique symbol' type." } else { "A computed property name in an interface must refer to an expression whose type is a literal type or a 'unique symbol' type." }
   MemberName(postpone(ending, opening.start, opening.end, code, message), "", [])
@@ -972,10 +972,17 @@ pure duplicate_members(state: scanner.Cursor, elements: List[model.InterfaceMemb
 pure object_members(state: scanner.Cursor, depth: Int, literal = true) -> ObjectMembers {
   var s = expect_token(state, "{")
   var spans: List[model.Span] = []
+  var first_member = -1
+  var mapped_reported = false
   let elements: List[model.InterfaceMember] = collect {
     while s.diagnostics.is_empty() and s.text != "}" {
       if s.kind == .End { s = fail_token(s, "TS1005", "'}' expected."); break }
       let start = s.start
+      if first_member < 0 { first_member = start }
+      if !mapped_reported and s.text == "[" and mapped_member(s) {
+        s = postpone(s, first_member, first_member + 1, "TS7061", "A mapped type may not declare properties or methods.")
+        mapped_reported = true
+      }
       let parsed = type_member(s, depth, literal)
       s = parsed.cursor
       for member in parsed.members {
@@ -1354,6 +1361,12 @@ pure imported_type(state: scanner.Cursor, depth: Int, query = false) -> ParsedTy
   ParsedType(s, .ImportedType(spec.text, path, arguments))
 }
 
+pure mapped_member(state: scanner.Cursor) -> Bool {
+  return false unless state.text == "[" and state.kind == .Punctuation
+  let name = scanner.scan(state)
+  name.kind == .Word and scanner.scan(name).text == "in"
+}
+
 pure mapping_ahead(first: scanner.Cursor) -> Bool {
   let signed = first.text in ["+", "-"] and first.kind == .Punctuation
   let marker = if signed { scanner.scan(first) } else { first }
@@ -1399,12 +1412,20 @@ pure mapped_type(state: scanner.Cursor, depth: Int) -> ParsedType {
     s = value.cursor
   }
   if s.text == ";" { s = expect(s, ";") } else if s.text != "}" and !s.newline { s = fail_token(s, "TS1005", "';' expected.") }
+  if s.text != "}" {
+    s = postpone(s, s.start, s.end, "TS7061", "A mapped type may not declare properties or methods.")
+    while s.diagnostics.is_empty() and s.text != "}" {
+      let parsed = type_member(s, depth, true)
+      s = parsed.cursor
+      if s.text in [";", ","] and s.diagnostics.is_empty() { s = scanner.scan(s) } else if s.text != "}" and !s.newline { s = fail_token(s, "TS1005", "';' expected.") }
+    }
+  }
   s = if s.text == "}" { expect(s, "}") } else { reject(s, false) }
   if target == null { s = postpone(s, state.start, s.previous_end, "TS7039", "Mapped object type implicitly has an 'any' template type.") }
   ParsedType(s, .MappedType(model.Mapping(name: binding.text, keys: keys.target, target:, rename:, readonly:, optional:)))
 }
 
-pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> ParsedType {
   return tuple_type(state, depth) when state.text == "["
   if state.text == "(" {
     let nested = signature_type(expect(state, "("), depth + 1)
@@ -1436,6 +1457,13 @@ pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
     if !state.infers { named = postpone(named, state.start, named.previous_end, "TS1338", "'infer' declarations are only permitted in the 'extends' clause of a conditional type.") }
     if named.text == "extends" and !named.newline {
       let bound = signature_type(expect(named, "extends"), depth + 1, conditional: false)
+      if conditional and bound.cursor.text == "?" {
+        let yes = signature_type(expect(bound.cursor, "?"), depth + 1)
+        let no = signature_type(expect(yes.cursor, ":"), depth + 1)
+        var cursor = no.cursor
+        cursor.infers = state.infers
+        return ParsedType(cursor, .ConditionalType(.InferType(parameter.text, null), bound.target, yes.target, no.target))
+      }
       return ParsedType(bound.cursor, .InferType(parameter.text, bound.target))
     }
     return ParsedType(named, .InferType(parameter.text, null))
@@ -1498,19 +1526,19 @@ pure primary_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   ParsedType(s, .NamedType(path, arguments))
 }
 
-pure operator_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+pure operator_type(state: scanner.Cursor, depth: Int, conditional = true) -> ParsedType {
   if depth >= 48 or ! state.diagnostics.is_empty() {
     return ParsedType(reject(state, false), .ObjectType([]))
   }
   if state.text in ["keyof", "readonly"] and scanner.scan(state).text != "." {
-    let operand = operator_type(expect(state, state.text), depth + 1)
+    let operand = operator_type(expect(state, state.text), depth + 1, conditional:)
     if state.text == "readonly" {
       let listed = operand.target is .ArrayType(_) or operand.target is .TupleType(_)
       return ParsedType(if listed { operand.cursor } else { postpone(operand.cursor, state.start, operand.cursor.previous_end, "TS1354", "'readonly' type modifier is only permitted on array and tuple literal types.") }, .ReadonlyType(operand.target))
     }
     return ParsedType(operand.cursor, .KeyOf(operand.target))
   }
-  var parsed = primary_type(state, depth)
+  var parsed = primary_type(state, depth, conditional:)
   var level = depth
   let postfix = parsed.cursor
   if postfix.kind == .Punctuation and !postfix.newline and postfix.text in ["?", "!"] and postfix.diagnostics.is_empty() {
@@ -1534,13 +1562,13 @@ pure operator_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   parsed
 }
 
-pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = false) -> ParsedType {
+pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = false, conditional = true) -> ParsedType {
   let operator = if intersection { "&" } else { "|" }
   let leading = state.text == operator
   var s = if leading { expect(state, operator) } else { state }
   let types = collect {
     while s.diagnostics.is_empty() {
-      let part = if intersection { operator_type(s, depth) } else { union_or_intersection(s, depth, intersection: true) }
+      let part = if intersection { operator_type(s, depth, conditional:) } else { union_or_intersection(s, depth, intersection: true, conditional:) }
       s = part.cursor
       yield part.target
       break when s.text != operator
@@ -1609,7 +1637,7 @@ pure signature_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pa
     }
     return ParsedType(output.cursor, .FunctionType(generic.parameters, inputs.parameters, output.target))
   }
-  let check = union_or_intersection(state, depth)
+  let check = union_or_intersection(state, depth, conditional:)
   let s = check.cursor
   return check when !conditional or s.text != "extends" or s.newline or ! s.diagnostics.is_empty()
   var clause = expect(s, "extends")
@@ -6808,7 +6836,11 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         continue
       }
       if s.text == "[" and index_ahead(s) {
-        if role != .Plain or pending != "" { s = reject(s, false); break }
+        guard role == .Plain else { s = reject(s, false); break }
+        if pending != "" {
+          s = missing_implementation(s, pending, pending_start, pending_end)
+          pending = ""
+        }
         if !decorators.is_empty() { s = postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.") }
         let misplaced = [modifier for modifier in seen if modifier not in ["static", "readonly"]]
         if !misplaced.is_empty() { s = postpone(s, modifiers.start, modifiers.end, "TS1071", f"'{misplaced[0]}' modifier cannot appear on an index signature.") }
@@ -7024,7 +7056,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       } else {
         if role != .Plain or generator { s = fail_token(s, "TS1005", "'(' expected.") }
         if let .ComputedName(computed_name) = element_name {
-          if !mapped_type_property(computed_name) and !computed_key_literal(computed_name) and !computed_key_entity(computed_name) {
+          if mapped_type_property(computed_name) {
+            s = postpone(s, element_span.start, element_span.end, "TS7061", "A mapped type may not declare properties or methods.")
+          } else if !computed_key_literal(computed_name) and !computed_key_entity(computed_name) {
             s = postpone(s, element_span.start, element_span.end, "TS1166", "A computed property name in a class property declaration must have a simple literal type or a 'unique symbol' type.")
           }
         }

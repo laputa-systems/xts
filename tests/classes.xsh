@@ -217,10 +217,12 @@ for source in [
   "class C { [Symbol()]() {} }",
   "class C { [f()]() {} }",
   "class C { get [f()]() { return 1; } }",
-  "class C { [P in 'a']: any }",
 ] {
   assert parse(source).diagnostics.is_empty(), source
 }
+let mapped_member_check = parser.parse(model.Source(id: model.FileId(0), name: "classes.ts", text: "class C { [P in 'a']: any }"), checking: true)
+assert mapped_member_check.diagnostics.is_empty() and mapped_member_check.checks.len() == 1
+assert mapped_member_check.checks[0].code == "TS7061" and mapped_member_check.checks[0].span.start == 10
 
 ## An accessor without a body is a checker error at the last character of the accessor, so a later syntax error hides it.
 for row in [
