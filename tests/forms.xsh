@@ -1288,6 +1288,12 @@ for row in [
   Refusal(source: "for (const #a of x) {}\n", code: "TS18029", start: 11),
   Refusal(source: "function f(#a) {}\n", code: "TS18009", start: 11),
   Refusal(source: "class A { setFoo(#foo: string) {} }\n", code: "TS18009", start: 17),
+  Refusal(source: "type T = string | (x: number) => void;\n", code: "TS1385", start: 17),
+  Refusal(source: "type T = string & (x: number) => void;\n", code: "TS1387", start: 17),
+  Refusal(source: "type T = string | new () => void;\n", code: "TS1386", start: 17),
+  Refusal(source: "type T = string & new () => void;\n", code: "TS1388", start: 17),
+  Refusal(source: "type T = string | abstract new () => void;\n", code: "TS1386", start: 17),
+  Refusal(source: "type T = string | <T>(x: T) => T;\n", code: "TS1385", start: 17),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

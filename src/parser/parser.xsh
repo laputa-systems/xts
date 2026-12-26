@@ -1582,7 +1582,17 @@ pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = fal
   var s = if leading { expect(state, operator) } else { state }
   let types = collect {
     while s.diagnostics.is_empty() {
-      let part = if intersection { operator_type(s, depth, conditional:) } else { union_or_intersection(s, depth, intersection: true, conditional:) }
+      let part = if depth < 48 and function_type_ahead(s) {
+        let parsed = function_or_constructor_type(s, depth)
+        let construct = parsed.target is .ConstructorType(_, _, _, _)
+        let code = if construct { if intersection { "TS1388" } else { "TS1386" } } else { if intersection { "TS1387" } else { "TS1385" } }
+        let message = if construct { if intersection { "Constructor type notation must be parenthesized when used in an intersection type." } else { "Constructor type notation must be parenthesized when used in a union type." } } else { if intersection { "Function type notation must be parenthesized when used in an intersection type." } else { "Function type notation must be parenthesized when used in a union type." } }
+        ParsedType(postpone(parsed.cursor, s.previous_end, parsed.cursor.previous_end, code, message), parsed.target)
+      } else if intersection {
+        operator_type(s, depth, conditional:)
+      } else {
+        union_or_intersection(s, depth, intersection: true, conditional:)
+      }
       s = part.cursor
       yield part.target
       break when s.text != operator
@@ -1629,27 +1639,37 @@ pure starts_function_type(state: scanner.Cursor) -> Bool {
   after.text == ")" and scanner.scan(after).text == "=" and scanner.scan(scanner.scan(after)).text == ">"
 }
 
+pure function_type_ahead(state: scanner.Cursor) -> Bool {
+  return true when state.text == "new"
+  return true when state.text == "abstract" and scanner.scan(state).text == "new"
+  state.kind == .Punctuation and state.text in ["(", "<"] and starts_function_type(state)
+}
+
+pure function_or_constructor_type(state: scanner.Cursor, depth: Int) -> ParsedType {
+  let abstract = state.text == "abstract"
+  let construct = abstract or state.text == "new"
+  let start = if abstract { scanner.scan(scanner.scan(state)) } else if construct { expect(state, "new") } else { state }
+  let generic = parse_type_parameters(start, depth: depth + 1)
+  let inputs = parameter_list(generic.cursor, depth + 1, loose: true)
+  let arrow = expect_syntax(inputs.cursor, "=", message: "'=>' expected.")
+  if arrow.start != arrow.previous_end {
+    return ParsedType(reject(arrow, false), .ObjectType([]))
+  }
+  let entry = expect(arrow, ">")
+  var output = return_type(entry, depth + 1)
+  output.cursor = check_predicate(output.cursor, output.target, [parameter.name for parameter in inputs.parameters], entry)
+  if construct and (output.target is .TypePredicate(_, _) or output.target is .Assertion(_, _)) {
+    output.cursor = postpone(output.cursor, entry.start, output.cursor.previous_end, "TS1228", "A type predicate is only allowed in return type position for functions and methods.")
+  }
+  if construct {
+    return ParsedType(output.cursor, .ConstructorType(generic.parameters, inputs.parameters, output.target, abstract))
+  }
+  ParsedType(output.cursor, .FunctionType(generic.parameters, inputs.parameters, output.target))
+}
+
 pure signature_type(state: scanner.Cursor, depth: Int, conditional = true) -> ParsedType {
-  let abstract = state.text == "abstract" and scanner.scan(state).text == "new"
-  if (state.text == "new" or abstract or (state.text in ["(", "<"] and state.kind == .Punctuation and starts_function_type(state))) and state.diagnostics.is_empty() and depth < 48 {
-    let construct = abstract or state.text == "new"
-    let start = if abstract { scanner.scan(scanner.scan(state)) } else if construct { expect(state, "new") } else { state }
-    let generic = parse_type_parameters(start, depth: depth + 1)
-    let inputs = parameter_list(generic.cursor, depth + 1, loose: true)
-    let arrow = expect_syntax(inputs.cursor, "=", message: "'=>' expected.")
-    if arrow.start != arrow.previous_end {
-      return ParsedType(reject(arrow, false), .ObjectType([]))
-    }
-    let entry = expect(arrow, ">")
-    var output = return_type(entry, depth + 1)
-    output.cursor = check_predicate(output.cursor, output.target, [parameter.name for parameter in inputs.parameters], entry)
-    if construct and (output.target is .TypePredicate(_, _) or output.target is .Assertion(_, _)) {
-      output.cursor = postpone(output.cursor, entry.start, output.cursor.previous_end, "TS1228", "A type predicate is only allowed in return type position for functions and methods.")
-    }
-    if construct {
-      return ParsedType(output.cursor, .ConstructorType(generic.parameters, inputs.parameters, output.target, abstract))
-    }
-    return ParsedType(output.cursor, .FunctionType(generic.parameters, inputs.parameters, output.target))
+  if function_type_ahead(state) and state.diagnostics.is_empty() and depth < 48 {
+    return function_or_constructor_type(state, depth)
   }
   let check = union_or_intersection(state, depth, conditional:)
   let s = check.cursor

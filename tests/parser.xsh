@@ -1738,6 +1738,27 @@ let private_arrow_parameter = parse("let g = (#a) => 1;\n")
 assert private_arrow_parameter.diagnostics[0].category == .Unsupported
 let private_pattern = parse("const { #a } = x;\n")
 assert private_pattern.diagnostics[0].category == .Unsupported
+let union_function_type = parse("type T = string | (x: number) => void;\n")
+assert union_function_type.statements.is_empty() and union_function_type.diagnostics.len() == 1
+assert union_function_type.diagnostics[0].code == "TS1385" and union_function_type.diagnostics[0].message == "Function type notation must be parenthesized when used in a union type."
+assert union_function_type.diagnostics[0].span == model.Span(start: 17, end: 37)
+let intersection_function_type = parse("type T = string & (x: number) => void;\n")
+assert intersection_function_type.diagnostics[0].code == "TS1387" and intersection_function_type.diagnostics[0].message == "Function type notation must be parenthesized when used in an intersection type."
+let union_constructor_type = parse("type T = string | new () => void;\n")
+assert union_constructor_type.diagnostics[0].code == "TS1386" and union_constructor_type.diagnostics[0].message == "Constructor type notation must be parenthesized when used in a union type."
+assert union_constructor_type.diagnostics[0].span == model.Span(start: 17, end: 32)
+let intersection_constructor_type = parse("type T = string & new () => void;\n")
+assert intersection_constructor_type.diagnostics[0].code == "TS1388" and intersection_constructor_type.diagnostics[0].message == "Constructor type notation must be parenthesized when used in an intersection type."
+let union_abstract_constructor_type = parse("type T = string | abstract new () => void;\n")
+assert union_abstract_constructor_type.diagnostics[0].code == "TS1386" and union_abstract_constructor_type.diagnostics[0].span == model.Span(start: 17, end: 41)
+let union_generic_function_type = parse("type T = string | <T>(x: T) => T;\n")
+assert union_generic_function_type.diagnostics[0].code == "TS1385" and union_generic_function_type.diagnostics[0].span.start == 17
+let parenthesized_union_function_type = parse("type T = string | (() => void);\n")
+assert parenthesized_union_function_type.diagnostics.is_empty()
+let parenthesized_union_type = parse("type T = string | (number);\n")
+assert parenthesized_union_type.diagnostics.is_empty()
+let top_function_type = parse("type T = () => void;\n")
+assert top_function_type.diagnostics.is_empty()
 print "parser tests passed"
 let checked = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum E { A = \"a\", B }\nexport {};\n"), checking: true)
 assert checked.diagnostics.is_empty() and checked.checks.len() == 1 and checked.checks[0].code == "TS1061"
