@@ -7578,14 +7578,25 @@ pure import_attributes(state: scanner.Cursor) -> ImportAttributes {
       let colon = scanner.scan(s)
       s = expect_token(colon, ":")
       guard s.diagnostics.is_empty() else { break }
-      guard s.kind == .Quoted else { s = reject(s, false); break }
       let value = s
       value_spans += [model.Span(start: colon.end, end: value.start)]
-      if !resolution.present and key_name == "resolution-mode" {
-        resolution = ResolutionAttribute(present: true, value: unquoted_attribute(value), span: model.Span(start: value.start, end: value.end))
+      let literal = value.kind == .Quoted and {
+        let after = scanner.scan(value)
+        after.kind == .Punctuation and after.text in [",", "}"]
       }
-      yield key + ": " + value.text
-      s = scanner.scan(s)
+      if literal {
+        if !resolution.present and key_name == "resolution-mode" {
+          resolution = ResolutionAttribute(present: true, value: unquoted_attribute(value), span: model.Span(start: value.start, end: value.end))
+        }
+        yield key + ": " + value.text
+        s = scanner.scan(s)
+      } else {
+        let parsed = expression(s, depth: 1)
+        if !parsed.cursor.diagnostics.is_empty() { s = reject(s, false); break }
+        let written = s.source.text.byte_slice(value.start, parsed.cursor.previous_end - value.start)
+        yield key + ": " + written
+        s = postpone(parsed.cursor, value.start, parsed.cursor.previous_end, "TS2858", "Import attribute values must be string literal expressions.")
+      }
       guard s.kind != .Punctuation or s.text in [",", "}"] else { s = reject(s, false); break }
       break when s.text != ","
       s = expect(s, ",")
