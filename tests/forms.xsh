@@ -1333,6 +1333,9 @@ for row in [
   Refusal(source: "const { #a } = x;\n", code: "TS1005", start: 11),
   Refusal(source: "using #x = 1;\n", code: "TS1434", start: 0),
   Refusal(source: "const f = (#x) => 1;\n", code: "TS1005", start: 15),
+  Refusal(source: "const f = (a, , b) => 1;\n", code: "TS1138", start: 14),
+  Refusal(source: "const f = (a, : b) => 1;\n", code: "TS1138", start: 14),
+  Refusal(source: "const f = (a, = b) => 1;\n", code: "TS1138", start: 14),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source

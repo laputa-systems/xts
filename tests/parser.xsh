@@ -1899,7 +1899,18 @@ assert private_using_statement.diagnostics[0].code == "TS1434" and private_using
 assert private_using_statement.diagnostics[0].span == model.Span(start: 0, end: 5)
 let private_statement_junk = parse("foo #x;\n")
 assert private_statement_junk.diagnostics[0].code == "TS1434" and private_statement_junk.diagnostics[0].span == model.Span(start: 0, end: 3)
-
+let arrow_comma_operand = parse("const f = (a, , b) => 1;\n")
+assert arrow_comma_operand.statements.is_empty() and arrow_comma_operand.diagnostics.len() == 1
+assert arrow_comma_operand.diagnostics[0].code == "TS1138" and arrow_comma_operand.diagnostics[0].message == "Parameter declaration expected."
+assert arrow_comma_operand.diagnostics[0].span == model.Span(start: 14, end: 15)
+let arrow_colon_operand = parse("const f = (a, : b) => 1;\n")
+assert arrow_colon_operand.diagnostics[0].code == "TS1138" and arrow_colon_operand.diagnostics[0].span == model.Span(start: 14, end: 15)
+let arrow_equals_operand = parse("const f = (a, = b) => 1;\n")
+assert arrow_equals_operand.diagnostics[0].code == "TS1138" and arrow_equals_operand.diagnostics[0].span == model.Span(start: 14, end: 15)
+let arrow_parameters_valid = parse("const f = (a, b) => 1;\n")
+assert arrow_parameters_valid.diagnostics.is_empty() and arrow_parameters_valid.statements.len() == 1
+let arrow_patterns_valid = parse("const f = ({a}, [b]) => 1;\n")
+assert arrow_patterns_valid.diagnostics.is_empty() and arrow_patterns_valid.statements.len() == 1
 let union_function_type = parse("type T = string | (x: number) => void;\n")
 assert union_function_type.statements.is_empty() and union_function_type.diagnostics.len() == 1
 assert union_function_type.diagnostics[0].code == "TS1385" and union_function_type.diagnostics[0].message == "Function type notation must be parenthesized when used in a union type."
