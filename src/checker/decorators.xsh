@@ -167,7 +167,7 @@ pure resolve_type(t: model.SignatureType, scope: Scope, depth: Int) -> Callable?
   return null when depth > 8
   if let .ParenthesizedType(inner) = t { return resolve_type(inner, scope, depth + 1) }
   if let .FunctionType(_, parameters, result) = t {
-    return Callable(parameters: declared_parameters(parameters), result: result)
+    return Callable(parameters: declared_parameters(parameters), result:)
   }
   if let .NamedType(path, _) = t {
     if path.len() == 1 {
@@ -207,7 +207,7 @@ pure resolve_expression(expression: model.ValueExpression, scope: Scope, depth: 
 
 pure accepts_void(annotation: model.SignatureType?) -> Bool {
   guard let t = annotation else { return false }
-  return accepts_void_type(t, 0)
+  accepts_void_type(t, 0)
 }
 
 pure accepts_void_type(t: model.SignatureType, depth: Int) -> Bool {
@@ -230,7 +230,7 @@ pure rest_element_type(annotation: model.SignatureType) -> model.SignatureType? 
   }
   if let .ArrayType(inner) = annotation { return inner }
   if let .NamedType(path, arguments) = annotation {
-    if path.len() == 1 and path[0] == "Array" and arguments.len() == 1 { return arguments[0] }
+    return arguments[0] when path.len() == 1 and path[0] == "Array" and arguments.len() == 1
   }
   null
 }
@@ -239,7 +239,7 @@ pure optional_undefined(t: model.SignatureType) -> model.SignatureType {
   if let .UnionType(parts) = t {
     for part in parts {
       if let .NamedType(path, arguments) = part {
-        if path.len() == 1 and arguments.is_empty() and path[0] == "undefined" { return t }
+        return t when path.len() == 1 and arguments.is_empty() and path[0] == "undefined"
       }
     }
   }
@@ -261,14 +261,13 @@ pure parameter_at(parameters: List[DecoratorParameter], index: Int) -> model.Sig
     return null
   }
   let fixed = count - 1
-  if index < fixed { return parameter_type(parameters[index]) }
+  return parameter_type(parameters[index]) when index < fixed
   let offset = index - fixed
   guard let annotation = last.annotation else { return null }
   if let .TupleType(elements) = annotation {
-    if offset < elements.len() {
-      if elements[offset].marker == .OptionalElement { return optional_undefined(elements[offset].target) }
-      return elements[offset].target
-    }
+    guard offset < elements.len() else { return rest_element_type(annotation) }
+    return optional_undefined(elements[offset].target) when elements[offset].marker == .OptionalElement
+    return elements[offset].target
   }
   rest_element_type(annotation)
 }
@@ -310,11 +309,11 @@ pure arity_conflict(parameters: List[DecoratorParameter]) -> Bool {
     }
   }
   let arg_count = if param_count < 1 { 1 } else if param_count > 2 { 2 } else { param_count }
-  if !effective_rest and arg_count > param_count { return true }
-  if arg_count >= minimum { return false }
+  return true when !effective_rest and arg_count > param_count
+  return false when arg_count >= minimum
   var index = arg_count
   while index < minimum {
-    if !accepts_void(parameter_at(parameters, index)) { return true }
+    guard accepts_void(parameter_at(parameters, index)) else { return true }
     index += 1
   }
   false
@@ -322,7 +321,7 @@ pure arity_conflict(parameters: List[DecoratorParameter]) -> Bool {
 
 pure fits(annotation: model.SignatureType?, argument: Argument, aliases: Map[model.SignatureType], depth: Int) -> Fit {
   guard let t = annotation else { return .Compatible }
-  return fits_type(t, argument, aliases, depth)
+  fits_type(t, argument, aliases, depth)
 }
 
 pure fits_type(t: model.SignatureType, argument: Argument, aliases: Map[model.SignatureType], depth: Int) -> Fit {
@@ -352,9 +351,9 @@ pure fits_type(t: model.SignatureType, argument: Argument, aliases: Map[model.Si
     return fits_named(path, argument, aliases, depth) when path.len() == 1
     return .Unknown
   }
-  if t is .LiteralTypeNode(_) { return .Conflicting }
+  return .Conflicting when t is .LiteralTypeNode(_)
   if let .ObjectType(members) = t {
-    if argument == .UndefinedValue { return .Conflicting }
+    return .Conflicting when argument == .UndefinedValue
     return .Compatible when members.is_empty()
     return .Unknown
   }
@@ -362,16 +361,16 @@ pure fits_type(t: model.SignatureType, argument: Argument, aliases: Map[model.Si
     return .Unknown when argument == .FunctionValue
     return .Conflicting
   }
-  return .Unknown
+  .Unknown
 }
 
 pure fits_named(path: List[Str], argument: Argument, aliases: Map[model.SignatureType], depth: Int) -> Fit {
   let name = path[0]
   if let Ok(alias) = aliases.get(name) { return fits_type(alias, argument, aliases, depth + 1) }
-  if name == "any" or name == "unknown" { return .Compatible }
-  if name == "never" or name == "null" { return .Conflicting }
+  return .Compatible when name == "any" or name == "unknown"
+  return .Conflicting when name == "never" or name == "null"
   if name == "undefined" or name == "void" { return .Compatible when argument == .UndefinedValue; return .Conflicting }
-  if name in ["string", "number", "boolean", "symbol", "bigint"] { return .Conflicting }
+  return .Conflicting when name in ["string", "number", "boolean", "symbol", "bigint"]
   if name == "object" or name == "Object" { return .Conflicting when argument == .UndefinedValue; return .Compatible }
   if name == "Function" { return .Compatible when argument == .FunctionValue; return .Conflicting }
   if name == "DecoratorContext" {
@@ -383,15 +382,15 @@ pure fits_named(path: List[Str], argument: Argument, aliases: Map[model.Signatur
   if name == "ClassSetterDecoratorContext" { return .Compatible when argument == .SetterContext; return .Conflicting }
   if name == "ClassFieldDecoratorContext" { return .Compatible when argument == .FieldContext; return .Conflicting }
   if name == "ClassAccessorDecoratorContext" { return .Compatible when argument == .AccessorContext; return .Conflicting }
-  return .Unknown
+  .Unknown
 }
 
 pure member_arguments(kind: model.ElementKind) -> List[Argument]? {
-  if kind is .InstanceMethod(_) { return [FunctionValue, MethodContext] }
-  if kind is .GetAccessor(_) { return [FunctionValue, GetterContext] }
-  if kind is .SetAccessor(_) { return [FunctionValue, SetterContext] }
-  if kind is .InitializedField(_) { return [UndefinedValue, FieldContext] }
-  if kind is .AccessorField(_) { return [AccessorTarget, AccessorContext] }
+  return [FunctionValue, MethodContext] when kind is .InstanceMethod(_)
+  return [FunctionValue, GetterContext] when kind is .GetAccessor(_)
+  return [FunctionValue, SetterContext] when kind is .SetAccessor(_)
+  return [UndefinedValue, FieldContext] when kind is .InitializedField(_)
+  return [AccessorTarget, AccessorContext] when kind is .AccessorField(_)
   null
 }
 
@@ -434,7 +433,7 @@ pure not_callable_expression(expression: model.ValueExpression, scope: Scope, de
 pure argument_conflict(parameters: List[DecoratorParameter], arguments: List[Argument], scope: Scope) -> Bool {
   for index in range(arguments.len()) {
     let annotation = parameter_at(parameters, index)
-    if fits(annotation, arguments[index], scope.aliases, 0) == .Conflicting { return true }
+    return true when fits(annotation, arguments[index], scope.aliases, 0) == .Conflicting
   }
   false
 }

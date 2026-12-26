@@ -8104,8 +8104,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       var static_at: model.Span? = null
       let decorated_at = s.start
       let decorated = decorator_list(s, depth + 1)
-      let decorators = decorated.decorators
-      let decorator_sites = decorated.positions
+      let {decorators, positions: decorator_sites, ..} = decorated
       s = decorated.cursor
       let decorated_end = s.previous_end
       let modifiers = s

@@ -2325,7 +2325,7 @@ pure cjs_erased_kind(kind: model.Kind) -> Bool {
   kind is .Interface(_) or kind is .Generic(_) or kind is .AmbientInterface(_) or kind is .TypeAlias(_)
   or kind is .TemplateInterface(_) or kind is .GenericInterface(_) or kind is .AmbientClass(_)
   or kind is .AmbientNamespace(_) or kind is .Ambient(_) or kind is .AmbientTyped(_, _, _)
-  or kind is .AmbientLiteral(_, _, _) or kind is .AmbientInitializer(_, _) or kind is .AmbientVariable(_, _)
+  or kind is .AmbientLiteral(_, _, _) or kind is .AmbientInitializer(_, _) or kind is .AmbientVariable(_, _, _)
   or kind is .Declare(_) or kind is .Overload(_)
 }
 
