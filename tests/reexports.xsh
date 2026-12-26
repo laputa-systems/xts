@@ -227,6 +227,21 @@ for row in [
   assert printed == row.code, row.files["main.ts"]
 }
 
+## An entity import alias of a script that names no value is printed as a var only when a later script in the program declares the same name as a value, as tsc emits it.
+type ScriptAlias = {files: Map[Str], unit: Str, code: Str}
+for row in [
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar q;\n", "b.ts": "var p;\n"}, unit: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar q;\n", "b.ts": "var p;\n"}, unit: "b.ts", code: "\"use strict\";\nvar p;"),
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar q;\n", "b.ts": "function p() {}\n"}, unit: "a.ts", code: "\"use strict\";\nvar p = P;\nvar q;"),
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar q;\n", "b.ts": "interface p {}\n"}, unit: "a.ts", code: "\"use strict\";\nvar q;"),
+  ScriptAlias(files: {"a.ts": "var p;\n", "b.ts": "namespace P { }\nimport p = P;\nvar q;\n"}, unit: "b.ts", code: "\"use strict\";\nvar q;"),
+  ScriptAlias(files: {"a.ts": "namespace P { }\nimport p = P;\nvar p;\n"}, unit: "a.ts", code: "\"use strict\";\nvar p;"),
+] {
+  let project = whole_project(row.files)
+  guard let file = project.sources.get(row.unit) else { assert false, row.unit; continue }
+  if let Ok(output) = printer.emit(file, false, exports.proven_bindings(project, file)) { assert output.code == row.code, row.unit } else { assert false, row.unit }
+}
+
 ## An export specifier naming a require import alias stays printed even though the alias declaration is erased.
 for row in [
   Whole({"main.ts": "import x = require(\"something\");\nexport { x };\n"}, "export { x };"),
