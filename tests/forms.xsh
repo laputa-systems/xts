@@ -1220,6 +1220,12 @@ for row in [
   Refusal(source: "import { type as as \"invalid 4\" } from \"./m\";\n", code: "TS1003", start: 20),
   Refusal(source: "namespace 100 {}\nexport {};\n", code: "TS2819", start: 10),
   Refusal(source: "module 1.5 {}\nexport {};\n", code: "TS2819", start: 7),
+  Refusal(source: "class C { m() { static f = 3; } }\nexport {};\n", code: "TS1128", start: 16),
+  Refusal(source: "namespace N { private y = 1; }\nexport {};\n", code: "TS1128", start: 14),
+  Refusal(source: "class C { constructor() { public p1 = 0; } }\nexport {};\n", code: "TS1128", start: 26),
+  Refusal(source: "let x: C[#bar];\nexport {};\n", code: "TS1005", start: 9),
+  Refusal(source: "{ a: 0 } *= value;\nexport {};\n", code: "TS1128", start: 9),
+  Refusal(source: "function f() { { a: 0 } += 1; }\nexport {};\n", code: "TS1128", start: 24),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
