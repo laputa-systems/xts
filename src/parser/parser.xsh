@@ -1054,7 +1054,7 @@ pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   var optional_seen = false
   var rest_seen = false
   let elements = collect {
-    while s.diagnostics.is_empty() and s.text != "]" {
+    while s.diagnostics.is_empty() and s.text != "]" and s.kind != .End {
       let start = s.start
       var marker = model.FixedElement
       if s.text == "." {
@@ -1109,6 +1109,7 @@ pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
       s = expect(s, ",")
     }
   }
+  if s.diagnostics.is_empty() and s.kind == .End { s = fail_token(s, "TS1005", "']' expected.") }
   ParsedType(expect(s, "]"), .TupleType(elements))
 }
 
@@ -1522,7 +1523,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
       let open = s
       s = expect(s, "<")
       if s.text == ">" { s = postpone(s, open.start, s.end, "TS1099", "Type argument list cannot be empty.") }
-      while s.diagnostics.is_empty() and s.text != ">" {
+      while s.diagnostics.is_empty() and s.text != ">" and s.kind != .End {
         let nested = signature_type(s, depth + 1)
         yield nested.target
         s = nested.cursor
@@ -1531,6 +1532,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
         s = expect(s, ",")
         if s.text == ">" { s = fail_token(comma, "TS1009", "Trailing comma not allowed.") }
       }
+      if s.diagnostics.is_empty() and s.kind == .End { s = fail_token(s, "TS1005", "'>' expected.") }
       s = expect(s, ">")
     }
   }
@@ -2562,6 +2564,8 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
             target = .NamePattern(s.text)
             s = if kind == .RequiredParameter and s.text in parameter_keywords { fail_token(s, "TS1390", f"'{s.text}' is not allowed as a parameter name.") } else { fail_token(s, "TS1359", f"Identifier expected. '{s.text}' is a reserved word that cannot be used here.") }
           }
+        } else if s.kind == .Punctuation and s.text == "#" and scanner.scan(s).kind == .Word {
+          s = if arrow { reject(s, false) } else { fail_token(s, "TS18009", "Private identifiers cannot be used as parameters.") }
         } else {
           let bound = binding_pattern(s, depth)
           target = bound.pattern
@@ -5935,6 +5939,8 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
       let start = s.start
       let target = if !s.newline and s.kind == .Word and s.text in reserved_words and s.text != "in" and binding in [model.Var, model.Const] {
         ParsedPattern(fail_token(s, "TS1389", f"'{s.text}' is not allowed as a variable declaration name."), .NamePattern(""))
+      } else if s.kind == .Punctuation and s.text == "#" and scanner.scan(s).kind == .Word {
+        ParsedPattern(fail_token(s, "TS18029", "Private identifiers are not allowed in variable declarations."), .NamePattern(""))
       } else {
         binding_pattern(s, depth + 1)
       }
@@ -6129,6 +6135,8 @@ pure head_declaration(state: scanner.Cursor, kind: Str, depth: Int) -> HeadDecla
   var declarators: List[model.Declarator] = []
   let initial = if !s.newline and s.kind == .Word and s.text in reserved_words and s.text != "in" and declared.binding in [model.Var, model.Const] {
     ParsedPattern(fail_token(s, "TS1389", f"'{s.text}' is not allowed as a variable declaration name."), .NamePattern(""))
+  } else if s.kind == .Punctuation and s.text == "#" and scanner.scan(s).kind == .Word {
+    ParsedPattern(fail_token(s, "TS18029", "Private identifiers are not allowed in variable declarations."), .NamePattern(""))
   } else {
     binding_pattern(s, depth + 1)
   }

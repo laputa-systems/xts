@@ -56,6 +56,10 @@ assert scanner.scan(scanner.re_scan_greater_than_token(mark)) == word
 assert scanner.scan(scan("a/*\u{2029}*/b")).newline
 assert ! scanner.scan(scan("a/* */b")).newline
 assert scan("/*").diagnostics[0].code == "TS1010"
+let unterminated_comment = scan("/*")
+assert unterminated_comment.diagnostics[0].span == model.Span(start: 2, end: 2)
+let unterminated_multiline_comment = scan("/*\nstill")
+assert unterminated_multiline_comment.diagnostics[0].code == "TS1010" and unterminated_multiline_comment.diagnostics[0].span == model.Span(start: 8, end: 8)
 assert scan("'bad\r").diagnostics[0].code == "TS1002"
 let unterminated_quote = scan("\"abc\n")
 assert unterminated_quote.diagnostics[0].code == "TS1002" and unterminated_quote.diagnostics[0].span == model.Span(start: 4, end: 4)
@@ -310,6 +314,6 @@ let transcript_lines = collect {
 }
 assert transcript_lines.len() == 2776
 let digest = bytes.from_text(transcript_lines.join("\n") + "\n").sha256().hex()
-assert digest == "f61ffb4d3ddfb2e5072385b6f31c827f8ccbbacdd3f23bdf9f1e6a972f74d000"
+assert digest == "9592ef32ee091e6832da63699343e2b730c50afd334870a8d6e310824658dbc5"
 
 print "scanner tests passed"

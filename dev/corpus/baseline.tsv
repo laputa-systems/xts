@@ -33,9 +33,6 @@ incorrect	syntax	compiler/invalidReferenceSyntax1.ts#invalidReferenceSyntax1.ts
 incorrect	syntax	compiler/privateNameInTypeQuery.ts#privateNameInTypeQuery.ts
 incorrect	syntax	compiler/staticAsIdentifier.ts#staticAsIdentifier.ts
 incorrect	syntax	compiler/unparenthesizedFunctionTypeInUnionOrIntersection.ts#unparenthesizedFunctionTypeInUnionOrIntersection.ts
-incorrect	syntax	conformance/classes/members/privateNames/privateNameNotAllowedOutsideClass.ts#privateNameNotAllowedOutsideClass.ts
-incorrect	syntax	conformance/classes/members/privateNames/privateNamesNotAllowedAsParameters.ts#privateNamesNotAllowedAsParameters.ts
-incorrect	syntax	conformance/classes/members/privateNames/privateNamesNotAllowedInVariableDeclarations.ts#privateNamesNotAllowedInVariableDeclarations.ts
 incorrect	syntax	conformance/decorators/invalid/decoratorOnFunctionParameter.ts#decoratorOnFunctionParameter.ts
 incorrect	syntax	conformance/es6/functionDeclarations/FunctionDeclaration10_es6.ts#FunctionDeclaration10_es6.ts
 incorrect	syntax	conformance/es6/templates/taggedTemplatesWithTypeArguments2.ts#taggedTemplatesWithTypeArguments2.ts
@@ -43,11 +40,7 @@ incorrect	syntax	conformance/es7/trailingCommasInGetter.ts#trailingCommasInGette
 incorrect	syntax	conformance/jsdoc/jsdocDisallowedInTypescript.ts#jsdocDisallowedInTypescript.ts
 incorrect	syntax	conformance/node/nodeModulesTripleSlashReferenceModeOverrideModeError.ts#index.ts
 incorrect	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnfinishedTypeNameBeforeKeyword1.ts#parserUnfinishedTypeNameBeforeKeyword1.ts
-incorrect	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnterminatedGeneric1.ts#parserUnterminatedGeneric1.ts
 incorrect	syntax	conformance/parser/ecmascript5/RegressionTests/parser512325.ts#parser512325.ts
-incorrect	syntax	conformance/parser/ecmascript5/TupleTypes/TupleType4.ts#TupleType4.ts
-incorrect	syntax	conformance/parser/ecmascript5/parserKeywordsAsIdentifierName2.ts#parserKeywordsAsIdentifierName2.ts
-incorrect	syntax	conformance/scanner/ecmascript5/scannerS7.4_A2_T2.ts#scannerS7.4_A2_T2.ts
 pass	declaration	compiler/aliasDoesNotDuplicateSignatures.ts#demo.d.ts
 pass	declaration	compiler/allowJsCrossMonorepoPackage.ts#node_modules/pkg/index.d.ts
 pass	declaration	compiler/allowSyntheticDefaultImports1.ts#b.d.ts
@@ -16962,7 +16955,10 @@ pass	syntax	conformance/classes/constructorDeclarations/superCalls/derivedClassS
 pass	syntax	conformance/classes/indexMemberDeclarations/privateIndexer2.ts#privateIndexer2.ts
 pass	syntax	conformance/classes/members/accessibility/privateInstanceMemberAccessibility.ts#privateInstanceMemberAccessibility.ts
 pass	syntax	conformance/classes/members/privateNames/privateNameHashCharName.ts#privateNameHashCharName.ts
+pass	syntax	conformance/classes/members/privateNames/privateNameNotAllowedOutsideClass.ts#privateNameNotAllowedOutsideClass.ts
 pass	syntax	conformance/classes/members/privateNames/privateNamesAndIndexedAccess.ts#privateNamesAndIndexedAccess.ts
+pass	syntax	conformance/classes/members/privateNames/privateNamesNotAllowedAsParameters.ts#privateNamesNotAllowedAsParameters.ts
+pass	syntax	conformance/classes/members/privateNames/privateNamesNotAllowedInVariableDeclarations.ts#privateNamesNotAllowedInVariableDeclarations.ts
 pass	syntax	conformance/classes/nestedClassDeclaration.ts#nestedClassDeclaration.ts
 pass	syntax	conformance/controlFlow/dependentDestructuredVariablesNoCrash2.ts#dependentDestructuredVariablesNoCrash2.ts
 pass	syntax	conformance/controlFlow/dependentDestructuredVariablesNoCrash3.ts#dependentDestructuredVariablesNoCrash3.ts
@@ -17276,6 +17272,7 @@ pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserErrantEqualsGreat
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserFuzz1.ts#parserFuzz1.ts
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserMissingLambdaOpenBrace1.ts#parserMissingLambdaOpenBrace1.ts
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserPublicBreak1.ts#parserPublicBreak1.ts
+pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnterminatedGeneric1.ts#parserUnterminatedGeneric1.ts
 pass	syntax	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment3.ts#parserExportAssignment3.ts
 pass	syntax	conformance/parser/ecmascript5/ExportAssignments/parserExportAssignment4.ts#parserExportAssignment4.ts
 pass	syntax	conformance/parser/ecmascript5/Expressions/parseIncompleteBinaryExpression1.ts#parseIncompleteBinaryExpression1.ts
@@ -17342,9 +17339,11 @@ pass	syntax	conformance/parser/ecmascript5/SkippedTokens/parserSkippedTokens8.ts
 pass	syntax	conformance/parser/ecmascript5/SkippedTokens/parserSkippedTokens9.ts#parserSkippedTokens9.ts
 pass	syntax	conformance/parser/ecmascript5/StrictMode/octalLiteralInStrictModeES3.ts#octalLiteralInStrictModeES3.ts
 pass	syntax	conformance/parser/ecmascript5/SuperExpressions/parserSuperExpression2.ts#parserSuperExpression2.ts
+pass	syntax	conformance/parser/ecmascript5/TupleTypes/TupleType4.ts#TupleType4.ts
 pass	syntax	conformance/parser/ecmascript5/TupleTypes/TupleType6.ts#TupleType6.ts
 pass	syntax	conformance/parser/ecmascript5/Types/parserTypeQuery3.ts#parserTypeQuery3.ts
 pass	syntax	conformance/parser/ecmascript5/Types/parserTypeQuery4.ts#parserTypeQuery4.ts
+pass	syntax	conformance/parser/ecmascript5/parserKeywordsAsIdentifierName2.ts#parserKeywordsAsIdentifierName2.ts
 pass	syntax	conformance/parser/ecmascript5/parserObjectCreationArrayLiteral1.ts#parserObjectCreationArrayLiteral1.ts
 pass	syntax	conformance/parser/ecmascript5/parserObjectCreationArrayLiteral3.ts#parserObjectCreationArrayLiteral3.ts
 pass	syntax	conformance/parser/ecmascript5/parserRealSource10.ts#parserRealSource10.ts
@@ -17373,6 +17372,7 @@ pass	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral4.ts#scannerNum
 pass	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral6.ts#scannerNumericLiteral6.ts
 pass	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral8.ts#scannerNumericLiteral8.ts
 pass	syntax	conformance/scanner/ecmascript5/scannerNumericLiteral9.ts#scannerNumericLiteral9.ts
+pass	syntax	conformance/scanner/ecmascript5/scannerS7.4_A2_T2.ts#scannerS7.4_A2_T2.ts
 pass	syntax	conformance/scanner/ecmascript5/scannerS7.8.3_A6.1_T1.ts#scannerS7.8.3_A6.1_T1.ts
 pass	syntax	conformance/scanner/ecmascript5/scannerS7.8.4_A7.1_T4.ts#scannerS7.8.4_A7.1_T4.ts
 pass	syntax	conformance/scanner/ecmascript5/scannerStringLiterals.ts#scannerStringLiterals.ts
