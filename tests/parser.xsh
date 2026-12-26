@@ -2057,6 +2057,15 @@ assert template_module.diagnostics[0].span == model.Span(start: 15, end: 19)
 let decorated_this_parameter = parse("class C {\n    method(@dec this: C) {}\n}\n")
 assert decorated_this_parameter.diagnostics.len() == 1
 assert decorated_this_parameter.diagnostics[0].code == "TS1433" and decorated_this_parameter.diagnostics[0].span == model.Span(start: 21, end: 25)
+let decorated_later_this = parse("function f(this: any, @dec this: any) {}\n")
+assert decorated_later_this.diagnostics.len() == 1
+assert decorated_later_this.diagnostics[0].code == "TS1433" and decorated_later_this.diagnostics[0].span == model.Span(start: 21, end: 26)
+let decorated_spaced_this = parse("function f(  @dec this: any) {}\n")
+assert decorated_spaced_this.diagnostics.len() == 1
+assert decorated_spaced_this.diagnostics[0].code == "TS1433" and decorated_spaced_this.diagnostics[0].span == model.Span(start: 11, end: 17)
+let modified_later_this = parse("class C { constructor(this: any, private this: any) {} }\n")
+assert modified_later_this.diagnostics.len() == 1
+assert modified_later_this.diagnostics[0].code == "TS1433" and modified_later_this.diagnostics[0].span.start == 32
 let decorated_await = parse("@dec\nawait 1\n")
 assert decorated_await.diagnostics.len() == 1 and decorated_await.diagnostics[0].code == "TS1146" and decorated_await.diagnostics[0].span == model.Span(start: 4, end: 5)
 let decorated_using = parse("@dec\nusing 1\n")

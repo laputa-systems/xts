@@ -2585,7 +2585,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
   var modifier_led = false
   let parameters = collect {
     while s.diagnostics.is_empty() and s.text != ")" {
-      let start = s.start
+      let {start, previous_end: lead, ..} = s
       var spread_at = -1
       var kind = model.RequiredParameter
       var decorators: List[model.ValueExpression] = []
@@ -2612,7 +2612,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         s = ellipsis(s)
       }
       if s.text == "this" and kind == .RequiredParameter and (!decorators.is_empty() or property) {
-        s = fail_span(s, start, s.previous_end, "TS1433", "Neither decorators nor modifiers may be applied to 'this' parameters.")
+        s = fail_span(s, lead, s.previous_end, "TS1433", "Neither decorators nor modifiers may be applied to 'this' parameters.")
       }
       var target = model.NamePattern("this")
       let name_start = s.start

@@ -1251,6 +1251,8 @@ for row in [
   Refusal(source: "module 1.5 {}\nexport {};\n", code: "TS2819", start: 7),
   Refusal(source: "declare module 1 {}\nexport {};\n", code: "TS2819", start: 15),
   Refusal(source: "declare module { }\nexport {};\n", code: "TS1437", start: 15),
+  Refusal(source: "function f(this: any, @dec this: any) {}\nexport {};\n", code: "TS1433", start: 21),
+  Refusal(source: "function f(this: any,   @dec this: any) {}\nexport {};\n", code: "TS1433", start: 21),
   Refusal(source: "class C { m() { static f = 3; } }\nexport {};\n", code: "TS1128", start: 16),
   Refusal(source: "namespace N { private y = 1; }\nexport {};\n", code: "TS1128", start: 14),
   Refusal(source: "class C { constructor() { public p1 = 0; } }\nexport {};\n", code: "TS1128", start: 26),
