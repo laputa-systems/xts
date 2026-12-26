@@ -1990,3 +1990,21 @@ assert reserved_import_alias.diagnostics.len() == 1 and reserved_import_alias.di
 let ambient_modified_export = parser.parse(model.Source(id: model.FileId(0), name: "err3.d.ts", text: "static export as namespace oo1;\npublic export as namespace oo3;\nconst export as namespace oo4;\n"), checking: true)
 assert ambient_modified_export.diagnostics.len() == 1 and ambient_modified_export.diagnostics[0].code == "TS1389"
 assert ambient_modified_export.diagnostics[0].span == model.Span(start: 70, end: 76)
+
+## Assignment LHS statements follow tsc: reserved words parse as expressions, super needs a call or member access, and an own-line arrow or block followed by '=' is TS2809.
+let this_assignment = parse("var value: any;\nthis = value;\n")
+assert this_assignment.diagnostics.is_empty() and this_assignment.statements.len() == 2
+let null_assignment = parse("var value: any;\nnull = value;\n")
+assert null_assignment.diagnostics.len() == 1 and null_assignment.diagnostics[0].code == "TS2364" and null_assignment.diagnostics[0].span == model.Span(start: 16, end: 20)
+let super_assignment = parse("var value: any;\nclass D extends C {\n    constructor() { super(); super = value; }\n}\n")
+assert super_assignment.diagnostics.len() == 1 and super_assignment.diagnostics[0].code == "TS1034" and super_assignment.diagnostics[0].span == model.Span(start: 71, end: 72)
+let arrow_assignment = parse("var value: any;\n() => { } = value;\n")
+assert arrow_assignment.diagnostics.len() == 1 and arrow_assignment.diagnostics[0].code == "TS2809" and arrow_assignment.diagnostics[0].span == model.Span(start: 26, end: 27)
+let function_assignment = parse("var value: any;\nfunction bar() { } = value;\n")
+assert function_assignment.diagnostics.len() == 1 and function_assignment.diagnostics[0].code == "TS2809" and function_assignment.diagnostics[0].span == model.Span(start: 35, end: 36)
+let block_assignment = parse("var value: any;\n{ a: 0} = value;\n")
+assert block_assignment.diagnostics.len() == 1 and block_assignment.diagnostics[0].code == "TS2809" and block_assignment.diagnostics[0].span == model.Span(start: 24, end: 25)
+let array_assignment = parse("var value: any;\n['', ''] = value;\n")
+assert array_assignment.diagnostics.is_empty() and array_assignment.statements.len() == 2
+let call_assignment = parse("var value: any;\nfoo() = value;\n")
+assert call_assignment.diagnostics.len() == 1 and call_assignment.diagnostics[0].code == "TS2364" and call_assignment.diagnostics[0].span == model.Span(start: 16, end: 21)
