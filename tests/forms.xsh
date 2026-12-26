@@ -1400,6 +1400,24 @@ for row in [
   Refusal(source: "class C { static static [x: string]: string; }\n", code: "TS1434", start: 17),
   Refusal(source: "class C { x [y: string]: string; }\n", code: "TS1434", start: 10),
   Refusal(source: "class C { x { } }\n", code: "TS1434", start: 10),
+  Refusal(source: "class C { fooo bar; }\n", code: "TS1434", start: 10),
+  Refusal(source: "class C { gget x(): number { return 1; } }\n", code: "TS1435", start: 10),
+  Refusal(source: "class C { asyn q }\n", code: "TS1435", start: 10),
+  Refusal(source: "class C { asyncfoo q }\n", code: "TS1435", start: 10),
+  Refusal(source: "class C { ASYNC q }\n", code: "TS1435", start: 10),
+  Refusal(source: "class Base { masync): number { return 1; } }\n", code: "TS1435", start: 13),
+  Refusal(source: "class Config { readonly idfrom number = 1; }\n", code: "TS1435", start: 24),
+  Refusal(source: "let x: number[)];\n", code: "TS1005", start: 14),
+  Refusal(source: "let x: number[}];\n", code: "TS1005", start: 14),
+  Refusal(source: "let x: number[;];\n", code: "TS1005", start: 14),
+  Refusal(source: "let x: number[?];\n", code: "TS1110", start: 15),
+  Refusal(source: "function f() { .x; }\n", code: "TS1128", start: 15),
+  Refusal(source: "const f = () => { .x; };\n", code: "TS1128", start: 18),
+  Refusal(source: "switch (x) { case 1: .x; }\n", code: "TS1129", start: 21),
+  Refusal(source: "if (a) .x;\n", code: "TS1109", start: 7),
+  Refusal(source: "for (let\nexport {};\n", code: "TS1005", start: 9),
+  Refusal(source: "var\nclass = 1;\n", code: "TS1005", start: 10),
+  Refusal(source: "const\nclass = 1;\n", code: "TS1005", start: 12),
   Refusal(source: "class X { get x(,) { return 0; } }\n", code: "TS1138", start: 16),
   Refusal(source: "function f(:, 1) {}\n", code: "TS1138", start: 11),
   Refusal(source: "function f(;) {}\n", code: "TS1138", start: 11),
@@ -1938,6 +1956,8 @@ for row in [
 for row in [
   Form(source: "var;\nexport {};\n", code: "var ;\nexport {};"),
   Form(source: "const;\nexport {};\n", code: "const ;\nexport {};"),
+  Form(source: "var\n1;\nexport {};\n", code: "var ;\n1;\nexport {};"),
+  Form(source: "const\nexport {};\n", code: "const ;\nexport {};"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1123", row.source

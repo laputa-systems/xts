@@ -1821,6 +1821,34 @@ assert unmodified_junk_member.diagnostics[0].code == "TS1068" and unmodified_jun
 let exported_block_member = parse("class Esc {\nexport {};\n")
 assert exported_block_member.statements.is_empty() and exported_block_member.diagnostics.len() == 1
 assert exported_block_member.diagnostics[0].code == "TS1068" and exported_block_member.diagnostics[0].span == model.Span(start: 12, end: 18)
+let suggested_member_name = parse("class C { masync q }\n")
+assert suggested_member_name.diagnostics.len() == 1 and suggested_member_name.diagnostics[0].code == "TS1435"
+assert suggested_member_name.diagnostics[0].message == "Unknown keyword or identifier. Did you mean 'async'?" and suggested_member_name.diagnostics[0].span == model.Span(start: 10, end: 16)
+let spaced_member_suggestion = parse("class C { asyncfoo q }\n")
+assert spaced_member_suggestion.diagnostics[0].code == "TS1435" and spaced_member_suggestion.diagnostics[0].message == "Unknown keyword or identifier. Did you mean 'async foo'?"
+let unsuggested_member_name = parse("class C { fooo bar; }\n")
+assert unsuggested_member_name.diagnostics[0].code == "TS1434" and unsuggested_member_name.diagnostics[0].message == "Unexpected keyword or identifier."
+let bracketed_missing_close = parse("let x: number[)];\n")
+assert bracketed_missing_close.diagnostics.len() == 1 and bracketed_missing_close.diagnostics[0].code == "TS1005"
+assert bracketed_missing_close.diagnostics[0].message == "']' expected." and bracketed_missing_close.diagnostics[0].span == model.Span(start: 14, end: 15)
+let bracketed_expected_type = parse("let x: number[?];\n")
+assert bracketed_expected_type.diagnostics[0].code == "TS1110" and bracketed_expected_type.diagnostics[0].span == model.Span(start: 15, end: 16)
+let switch_dot_statement = parse("switch (x) { case 1: .x; }\n")
+assert switch_dot_statement.diagnostics[0].code == "TS1129" and switch_dot_statement.diagnostics[0].message == "Statement expected."
+assert switch_dot_statement.diagnostics[0].span == model.Span(start: 21, end: 22)
+let block_dot_statement = parse("function f() { .x; }\n")
+assert block_dot_statement.diagnostics[0].code == "TS1128" and block_dot_statement.diagnostics[0].span == model.Span(start: 15, end: 16)
+let single_dot_statement = parse("if (a) .x;\n")
+assert single_dot_statement.diagnostics[0].code == "TS1109" and single_dot_statement.diagnostics[0].span == model.Span(start: 7, end: 8)
+let newline_empty_var = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "var\n1;\nexport {};\n"), checking: true)
+assert newline_empty_var.diagnostics.is_empty() and newline_empty_var.checks.len() == 1
+assert newline_empty_var.checks[0].code == "TS1123" and newline_empty_var.checks[0].span.start == 3
+let newline_empty_const = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "const\nexport {};\n"), checking: true)
+assert newline_empty_const.diagnostics.is_empty() and newline_empty_const.checks.len() == 1
+assert newline_empty_const.checks[0].code == "TS1123" and newline_empty_const.checks[0].span.start == 5
+let newline_for_let = parse("for (let\nexport {};\n")
+assert newline_for_let.diagnostics[0].code == "TS1005" and newline_for_let.diagnostics[0].message == "';' expected."
+assert newline_for_let.diagnostics[0].span == model.Span(start: 9, end: 15)
 let function_missing_body = parse("function f() => 4;\nexport {};\n")
 assert function_missing_body.statements.is_empty() and function_missing_body.diagnostics.len() == 1
 assert function_missing_body.diagnostics[0].code == "TS1144" and function_missing_body.diagnostics[0].message == "'{' or ';' expected."
