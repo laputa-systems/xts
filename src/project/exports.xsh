@@ -1819,7 +1819,7 @@ pure taint_module_origin(project: Project, files: Map[Str], unit: Str, name: Str
 ## A value use of a symbol that resolves to a type-only import or export alias.
 export type TypeOnlyDiagnostic = {unit: Str, code: Str, start: Int, message: Str}
 
-## Value uses of type-only import and export aliases, in source order.
+## Value uses of type-only import and export aliases, and import aliases referencing a declaration imported using 'import type', in source order.
 export pure type_only_diagnostics(project: Project) -> List[TypeOnlyDiagnostic] {
   var files: Map[Str] = {}
   if !project.manifests.is_empty() {
@@ -1861,6 +1861,9 @@ export pure type_only_diagnostics(project: Project) -> List[TypeOnlyDiagnostic] 
           yield TypeOnlyDiagnostic(unit:, code:, start: site.start, message:)
         }
       }
+    }
+    for item in import_equals_diagnostics(project) {
+      yield TypeOnlyDiagnostic(...item)
     }
   }
 }
@@ -2237,9 +2240,7 @@ export pure proven_bindings(project: Project, file: model.Parsed) -> lowering.Bi
     if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
       let key = "entity " + path.join(".")
       let resolution = resolve_entity(project, file, path, path.len() == 1, 0)
-      if resolution.target == .Forbidden {
-        values["refused entity " + path.join(".")] = true
-      } else if resolution.target == .Runtime {
+      if resolution.target == .Runtime or resolution.target == .Forbidden {
         values[key] = true
       } else if resolution.target == .OnlyType {
         values[key] = false

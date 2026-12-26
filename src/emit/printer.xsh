@@ -1354,13 +1354,6 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   let scope = lowering.module_scope(source.statements)
   let jsx = jsx_factory_config(source.source.text)
   let imports = bindings.values
-  for stmt in source.statements {
-    if let .ModuleStatement(_, .EntityImport(_, path)) = stmt.kind {
-      if let Ok(refused) = bindings.values.get("refused entity " + path.join(".")) {
-        return Err(Unsupported) when refused
-      }
-    }
-  }
   guard let lowered = lowering.lower(source.statements, source.source.text, bindings) else { return Err(Unsupported) }
   var file = source
   file.statements = lowered
