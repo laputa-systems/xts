@@ -16,7 +16,7 @@ standing instructions. Release only when needed to deliver the verified fix.
 Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/instructions/owned-tools.md
 """
 
-proc source_files(root: Path, names: List[Str]) [fs, error, process] -> Result[Map[Str], Error] {
+proc source_files(root: Path, names: List[Str]) -> Result[Map[Str], Error] {
   var files: Map[Str] = {}
   for name in names {
     exit 2 unless library.contained(name)
@@ -27,7 +27,7 @@ proc source_files(root: Path, names: List[Str]) [fs, error, process] -> Result[M
   Ok(files)
 }
 
-proc report(outcome: library.Outcome) [process] {
+proc report(outcome: library.Outcome) {
   return when outcome.diagnostics.is_empty()
   for item in outcome.diagnostics { print $item.code }
   exit 2 when outcome.diagnostics[0].category == .Unsupported

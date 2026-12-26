@@ -249,88 +249,121 @@ pure function_references(statements: List[model.Statement], linked: Bool, jsx: J
   var plain = false
   var inert = false
   for stmt in statements {
-    if let .ExportFunction(signature, body) = stmt.kind {
-      found = true
-      var locals = [p.name for p in signature.parameters if p.kind != .ThisParameter]
-      for action in body.actions {
-        if let name = action.binding { locals += [name] }
+    match stmt.kind {
+      model.ExportFunction(signature, body) => {
+        found = true
+        var locals = [p.name for p in signature.parameters if p.kind != .ThisParameter]
+        for action in body.actions {
+          if let name = action.binding { locals += [name] }
+        }
+        for action in body.actions {
+          for ref in names.expression_names(action.call) {
+            if ref not in locals { references = references.add(ref) }
+          }
+        }
+        if body.returned not in locals { references = references.add(body.returned) }
       }
-      for action in body.actions {
-        for ref in names.expression_names(action.call) {
+      model.Implementation(implementation) => {
+        found = true
+        let locals = [p.name for p in implementation.parameters if p.kind != .ThisParameter] + model.hoisted_vars(implementation.body.statements)
+        for ref in names.block_names(implementation.body.statements) {
           if ref not in locals { references = references.add(ref) }
         }
       }
-      if body.returned not in locals { references = references.add(body.returned) }
-    } else if let .Implementation(implementation) = stmt.kind {
-      found = true
-      let locals = [p.name for p in implementation.parameters if p.kind != .ThisParameter] + model.hoisted_vars(implementation.body.statements)
-      for ref in names.block_names(implementation.body.statements) {
-        if ref not in locals { references = references.add(ref) }
+      model.ClassDeclared(declaration) => {
+        found = true
+        for ref in names.class_names(declaration) { references = references.add(ref) }
       }
-    } else if let .ClassDeclared(declaration) = stmt.kind {
-      found = true
-      for ref in names.class_names(declaration) { references = references.add(ref) }
-    } else if let .ArrowLet(arrow) = stmt.kind {
-      found = true
-      let locals = [p.name for p in arrow.parameters]
-      let names = match arrow.body {
-        model.Concise(value) => names.expression_names(value)
-        model.ArrowBlock(suite) => names.block_names(suite.statements)
-      }
-      let hoisted = match arrow.body {
-        model.Concise(_) => []
-        model.ArrowBlock(suite) => model.hoisted_vars(suite.statements)
-      }
-      for ref in names {
-        if ref not in locals and ref not in hoisted { references = references.add(ref) }
-      }
-    } else if let .ExportProcedure(procedure) = stmt.kind {
-      found = true
-      for ref in procedure_names(procedure, []) { references = references.add(ref) }
-    } else if stmt.kind == .ExportEquals {
-      found = true
-      if stmt.name != "" { references = references.add(stmt.name.split(".")[0]) }
-    } else if let .ExportConstruction(path, _) = stmt.kind {
-      guard let root = path.get(0) else { return Err(Unsupported) }
-      references = references.add(root)
-    } else if stmt.kind is .TypeAlias(_) or stmt.kind is .TypeOnly(_) or stmt.kind is .TemplateInterface(_) {
-      inert = true
-    } else if stmt.kind is .Import(_) {
-      continue
-    } else if let .ModuleStatement(exported, statement) = stmt.kind {
-      continue when statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _)
-      found = true
-      plain = plain or !exported
-      for ref in names.collision_references(statement) { references = references.add(ref) }
-    } else if let .ExportDefault(value) = stmt.kind {
-      found = true
-      for ref in names.expression_names(value) { references = references.add(ref) }
-    } else if let .DefaultFunction(function) = stmt.kind {
-      found = true
-      for ref in names.function_names(function) { references = references.add(ref) unless ref == stmt.name }
-    } else if stmt.kind == .LocalExport {
-      found = true
-      references = references.add(stmt.value)
-    } else if let .Constant(call) = stmt.kind {
-      if stmt.specifier != "" { references = references.add(stmt.specifier) }
-      if let .Access(root, _) = call.argument { references = references.add(root) }
-    } else if let .ExportMemberCall(path, _) = stmt.kind {
-      guard let root = path.get(0) else { return Err(Unsupported) }
-      references = references.add(root)
-    } else if stmt.kind == .Print or stmt.kind is .Invoke(_) or stmt.kind == .IdentifierExpression {
-      references = references.add(stmt.name)
-    } else if stmt.kind is .AmbientInterface(_) or stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind == .NamespaceExport or (model.ambient_declaration(stmt.kind) and !(stmt.kind is .ImportEquals(_))) {
-      inert = true
-    } else if ! (stmt.kind is .TypeAlias(_) or stmt.kind is .Overload(_) or stmt.kind is .TemplateInterface(_) or stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport) {
-      if !(stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind is .PrintInteger(_) or stmt.kind is .Declare(_) or stmt.kind is .Ambient(_)) {
-        if stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport {
-          found = true
-        } else if !(stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .ModuleMarker) {
-          mixed = true
+      model.ArrowLet(arrow) => {
+        found = true
+        let locals = [p.name for p in arrow.parameters]
+        match arrow.body {
+          model.Concise(value) => {
+            for ref in names.expression_names(value) {
+              if ref not in locals { references = references.add(ref) }
+            }
+          }
+          model.ArrowBlock(suite) => {
+            let hoisted = model.hoisted_vars(suite.statements)
+            for ref in names.block_names(suite.statements) {
+              if ref not in locals and ref not in hoisted { references = references.add(ref) }
+            }
+          }
         }
-      } else if !(stmt.kind is .ExportSetter(_)) {
-        inert = true
       }
+      model.ExportProcedure(procedure) => {
+        found = true
+        for ref in procedure_names(procedure, []) { references = references.add(ref) }
+      }
+      model.ExportEquals => {
+        found = true
+        if stmt.name != "" { references = references.add(stmt.name.split(".")[0]) }
+      }
+      model.ExportConstruction(path, _) => {
+        guard let root = path.get(0) else { return Err(Unsupported) }
+        references = references.add(root)
+      }
+      model.TypeAlias(_) => inert = true
+      model.TypeOnly(_) => inert = true
+      model.TemplateInterface(_) => inert = true
+      model.Import(_) => {}
+      model.ModuleStatement(exported, statement) => {
+        if !(statement is .AmbientGlobal(_) or statement is .AmbientModule(_, _)) {
+          found = true
+          plain = plain or !exported
+          for ref in names.collision_references(statement) { references = references.add(ref) }
+        }
+      }
+      model.ExportDefault(value) => {
+        found = true
+        for ref in names.expression_names(value) { references = references.add(ref) }
+      }
+      model.DefaultFunction(function) => {
+        found = true
+        for ref in names.function_names(function) { references = references.add(ref) unless ref == stmt.name }
+      }
+      model.LocalExport => {
+        found = true
+        references = references.add(stmt.value)
+      }
+      model.Constant(call) => {
+        if stmt.specifier != "" { references = references.add(stmt.specifier) }
+        if let .Access(root, _) = call.argument { references = references.add(root) }
+      }
+      model.ExportMemberCall(path, _) => {
+        guard let root = path.get(0) else { return Err(Unsupported) }
+        references = references.add(root)
+      }
+      model.Print => references = references.add(stmt.name)
+      model.Invoke(_) => references = references.add(stmt.name)
+      model.IdentifierExpression => references = references.add(stmt.name)
+      model.AmbientInterface(_) => inert = true
+      model.Interface(_) => inert = true
+      model.Generic(_) => inert = true
+      model.NamespaceExport => inert = true
+      model.AmbientVariable(_, _, _) => inert = true
+      model.Ambient(_) => inert = true
+      model.AmbientTyped(_, _, _) => inert = true
+      model.AmbientLiteral(_, _, _) => inert = true
+      model.AmbientInitializer(_, _) => inert = true
+      model.AmbientClass(_) => inert = true
+      model.AmbientNamespace(_) => inert = true
+      model.Declare(_) => inert = true
+      model.ExportInteger(_) => inert = true
+      model.ExportString(_) => inert = true
+      model.ExportLet(_) => inert = true
+      model.PrintInteger(_) => inert = true
+      model.DefaultImport => found = true
+      model.NamespaceImport => found = true
+      model.ImportEquals(_) => mixed = true
+      model.GenericInterface(_) => mixed = true
+      model.Identity => mixed = true
+      model.ExportSetter(_) => {}
+      model.Overload(_) => {}
+      model.SideEffectImport => {}
+      model.Reexport => {}
+      model.ExportAll => {}
+      model.ModuleMarker => {}
     }
   }
   var expanded: Set[Str] = set.empty()
@@ -534,7 +567,7 @@ pure kept_parentheses(core: model.ValueExpression) -> Bool {
   false
 }
 
-pure child_code(value: model.ValueExpression, need: Int, chain: Bool = false) -> Result[Str, Failure] {
+pure child_code(value: model.ValueExpression, need: Int, chain = false) -> Result[Str, Failure] {
   if let .NonNull(inner) = value { return child_code(inner, need, chain) }
   if let core = assertion_inner(value) {
     let code = expression_code(core)?
@@ -1305,7 +1338,7 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
 }
 
 ## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax.
-export pure emit(file: model.Parsed, linked: Bool, bindings: lowering.Bindings = lowering.Bindings(), rewrite: Bool = false) -> Result[Output, Failure] {
+export pure emit(file: model.Parsed, linked: Bool, bindings: lowering.Bindings = lowering.Bindings(), rewrite = false) -> Result[Output, Failure] {
   let emitted = emit_lines(file, linked, bindings, .Whole, Slots("", {}, rewrite))?
   Ok(Output(code: emitted.lines.join("\n"), mappings: emitted.segments.join(";")))
 }

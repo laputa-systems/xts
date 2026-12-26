@@ -30,7 +30,7 @@ export pure contained(name: Str) -> Bool {
 }
 
 ## Each name is a project-relative .ts path that is a module, or with scripts a classic script (no import or export), emitted file by file as tsc does. Declaration files, the other kind of file and other extensions are Unsupported. rewrite mirrors tsc's rewriteRelativeImportExtensions: a relative specifier that names a TypeScript source is written as its emit (.ts as .js, .mts as .mjs, .cts as .cjs, declaration files untouched), and a .tsx specifier is Unsupported, since its emit depends on the jsx option. Without it a specifier that has an extension is kept as written; an extensionless ./x is written ./x.js either way (XTS-21). forced mirrors moduleDetection force, under which a script is a module, so a script is then Unsupported.
-export pure transpile(files: Map[Str], names: List[Str], scripts: Bool = false, rewrite: Bool = false, forced: Bool = false) -> Outcome {
+export pure transpile(files: Map[Str], names: List[Str], scripts = false, rewrite = false, forced = false) -> Outcome {
   var named: Map[model.Parsed] = {}
   for index in range(names.len()) {
     let name = names[index]
@@ -60,7 +60,7 @@ pure emitted(project: exports.Project, names: List[Str], rewrite: Bool) -> Outco
 }
 
 ## base is the path from the directory the bundle is written to up to the project root, such as ./ or ../../, and is empty where the bundle is not written below the root: an import of a file outside the sources is written as base and the file's path from the root. A library entry that imports only packages is emitted alone as a module, with its package imports kept. One that imports or re-exports local modules, or any entry bundled as an iife, is linked with them into one bundle (see linking.link), and anything the linker cannot follow is Unsupported.
-export pure bundle(project: exports.Project, entry: Str, format: linking.Format, base: Str = "./") -> Outcome {
+export pure bundle(project: exports.Project, entry: Str, format: linking.Format, base = "./") -> Outcome {
   return unsupported(model.FileId(0), "Expected a TypeScript source inside the project") when !contained(entry) or !entry.ends_with(".ts") or entry.ends_with(".d.ts") or entry not in project.sources
   let parsed = project.sources[entry]
   if format == .Esm and [stmt for stmt in parsed.statements if linking.relative(stmt.specifier)].is_empty() {
@@ -117,7 +117,7 @@ export proc write_bundle(target: Path, outcome: Outcome) [fs, error] -> Result[I
   Ok(1)
 }
 
-proc matched(directory: Path, pattern: Str) [fs, error] -> Result[List[Str], Error] {
+proc matched(directory: Path, pattern: Str) -> Result[List[Str], Error] {
   let found = directory.glob(resolver.expanded_pattern(pattern))?
   let names: List[Str] = collect {
     for item in found {

@@ -413,7 +413,7 @@ pure returned_targets(made: Made, name: Str) -> List[Target] {
 }
 
 ## Each module the entry reaches through imports that survive emit is emitted without its import and export syntax, in dependency order, so the bundle runs the modules in the order the imports did. The entry keeps its own exports, and what it re-exports becomes one export clause naming the bindings. Cycles, an anonymous default export, a default import under a name other than its module's, renamed and namespace bindings, two top-level names that collide, and a name that one module reads and another declares without an import are Unsupported.
-export pure link(project: exports.Project, entry: Str, format: Format, base: Str = "./") -> Linked {
+export pure link(project: exports.Project, entry: Str, format: Format, base = "./") -> Linked {
   let sources = project.sources
   return stopped(f"{entry} is not a source of the project") when entry not in sources
   let walk = visit(project, entry, Walk(order: [], done: set.empty(), active: [], frees: {}, problem: "", syntax: ""), if format == .Iife { entry } else { "" })

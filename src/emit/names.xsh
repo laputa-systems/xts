@@ -20,12 +20,10 @@ pure jsx_attribute_value_names(value: model.JsxAttributeValue) -> List[Str] {
 }
 
 pure jsx_attribute_names(attribute: model.JsxAttribute) -> List[Str] {
-  if let .JsxSpread(expression) = attribute { return expression_names(expression) }
-  if let .JsxNamed(_, value) = attribute {
-    guard value != null else { return [] }
-    return jsx_attribute_value_names(value)
+  match attribute {
+    model.JsxSpread(expression) => expression_names(expression)
+    model.JsxNamed(_, value) => if let inner = value { jsx_attribute_value_names(inner) } else { [] }
   }
-  []
 }
 
 pure jsx_child_names(child: model.JsxChild) -> List[Str] {
@@ -45,68 +43,86 @@ pure jsx_names(tag: Str, attributes: List[model.JsxAttribute], children: List[mo
 
 ## Free names an expression reads or writes, with import.meta and import() as names of their own.
 export pure expression_names(value: model.ValueExpression) -> List[Str] {
-  if let .JsxElement(tag, attributes, children) = value { return jsx_names(tag, attributes, children, false) }
-  if let .JsxSelfClosing(tag, attributes) = value { return jsx_names(tag, attributes, [], false) }
-  if let .JsxFragment(children) = value { return jsx_names("", [], children, true) }
-  if let .ReadName(name) = value { return [name] }
-  if let .AsExpression(inner, _) = value { return expression_names(inner) }
-  if let .Negate(input) = value { return expression_names(input) }
-  if let .TypeOfValue(input) = value { return expression_names(input) }
-  if let .AwaitValue(input) = value { return expression_names(input) }
-  if let .Binary(left, _, right) = value { return expression_names(left) + expression_names(right) }
-  if let .PropertyAccess(receiver, _) = value { return expression_names(receiver) }
-  if let .ParenthesizedValue(inner) = value { return expression_names(inner) }
-  if let .Indexed(receiver, index) = value { return expression_names(receiver) + expression_names(index) }
-  if let .NonNull(inner) = value { return expression_names(inner) }
-  if let .DeleteValue(inner) = value { return expression_names(inner) }
-  if let .Update(inner, _) = value { return expression_names(inner) }
-  if let .PrefixUpdate(_, inner) = value { return expression_names(inner) }
-  if let .Unary(_, inner) = value { return expression_names(inner) }
-  if let .Sequence(left, right) = value { return expression_names(left) + expression_names(right) }
-  if let .Assignment(target, _, right) = value { return expression_names(target) + expression_names(right) }
-  if let .Ternary(test, consequent, alternate) = value {
-    return [@expression_names(test), @expression_names(consequent), @expression_names(alternate)]
-  }
-  if let .TemplateValue(_, spans) = value { return collect { for span in spans { yield @expression_names(span.value) } } }
-  if let .FunctionExpression(function) = value { return function_names(function) }
-  return ["import.meta"] when value == .ImportMeta
-  if let .InvalidImportMeta(name) = value { return ["import." + name] }
-  return [] when value is .PrivateName(_)
-  if let .YieldValue(operand, _) = value { return if operand == null { [] } else { expression_names(operand) } }
-  if let .ClassExpression(name, declaration) = value { return [used for used in class_names(declaration) if used != name] }
-  collect {
-    if let .ArrayLiteral(items, _) = value {
-      for item in items { yield @expression_names(item) }
-    } else if let .ObjectLiteral(elements, _) = value {
+  match value {
+    model.JsxElement(tag, attributes, children) => jsx_names(tag, attributes, children, false)
+    model.JsxSelfClosing(tag, attributes) => jsx_names(tag, attributes, [], false)
+    model.JsxFragment(children) => jsx_names("", [], children, true)
+    model.ReadName(name) => [name]
+    model.AsExpression(inner, _) => expression_names(inner)
+    model.Negate(input) => expression_names(input)
+    model.TypeOfValue(input) => expression_names(input)
+    model.AwaitValue(input) => expression_names(input)
+    model.Binary(left, _, right) => collect {
+      yield @expression_names(left)
+      yield @expression_names(right)
+    }
+    model.PropertyAccess(receiver, _) => expression_names(receiver)
+    model.ParenthesizedValue(inner) => expression_names(inner)
+    model.Indexed(receiver, index) => collect {
+      yield @expression_names(receiver)
+      yield @expression_names(index)
+    }
+    model.NonNull(inner) => expression_names(inner)
+    model.DeleteValue(inner) => expression_names(inner)
+    model.Update(inner, _) => expression_names(inner)
+    model.PrefixUpdate(_, inner) => expression_names(inner)
+    model.Unary(_, inner) => expression_names(inner)
+    model.Sequence(left, right) => collect {
+      yield @expression_names(left)
+      yield @expression_names(right)
+    }
+    model.Assignment(target, _, right) => collect {
+      yield @expression_names(target)
+      yield @expression_names(right)
+    }
+    model.Ternary(test, consequent, alternate) => collect {
+      yield @expression_names(test)
+      yield @expression_names(consequent)
+      yield @expression_names(alternate)
+    }
+    model.TemplateValue(_, spans) => collect { for span in spans { yield @expression_names(span.value) } }
+    model.FunctionExpression(function) => function_names(function)
+    model.ImportMeta => ["import.meta"]
+    model.InvalidImportMeta(name) => ["import." + name]
+    model.PrivateName(_) => []
+    model.YieldValue(operand, _) => if operand == null { [] } else { expression_names(operand) }
+    model.ClassExpression(name, declaration) => [used for used in class_names(declaration) if used != name]
+    model.ArrayLiteral(items, _) => collect { for item in items { yield @expression_names(item) } }
+    model.ObjectLiteral(elements, _) => collect {
       for element in elements {
         let nested = element.initializer
         if let key = element.computed { yield @expression_names(key) }
         if nested == null { yield element.name } else { yield @expression_names(nested) }
         if let fallback = element.fallback { yield @expression_names(fallback) }
       }
-    } else if let .Construct(callee, arguments) = value {
+    }
+    model.Construct(callee, arguments) => collect {
       yield @expression_names(callee)
       for arg in arguments ?? [] { yield @expression_names(arg) }
-    } else if let .Apply(callee, arguments) = value {
+    }
+    model.Apply(callee, arguments) => collect {
       yield @expression_names(callee)
       for arg in arguments { yield @expression_names(arg) }
-    } else if let .OptionalCall(callee, arguments) = value {
+    }
+    model.OptionalCall(callee, arguments) => collect {
       yield @expression_names(callee)
       for arg in arguments { yield @expression_names(arg) }
-    } else if let .OptionalAccess(receiver, _) = value {
-      yield @expression_names(receiver)
-    } else if let .OptionalIndex(receiver, index) = value {
+    }
+    model.OptionalAccess(receiver, _) => expression_names(receiver)
+    model.OptionalIndex(receiver, index) => collect {
       yield @expression_names(receiver)
       yield @expression_names(index)
-    } else if let .SpreadValue(inner) = value {
-      yield @expression_names(inner)
-    } else if let .TaggedTemplate(tag, _, spans) = value {
+    }
+    model.SpreadValue(inner) => expression_names(inner)
+    model.TaggedTemplate(tag, _, spans) => collect {
       yield @expression_names(tag)
       for span in spans { yield @expression_names(span.value) }
-    } else if let .ImportCall(_, arguments) = value {
+    }
+    model.ImportCall(_, arguments) => collect {
       yield "import()"
       for arg in arguments { yield @expression_names(arg) }
     }
+    else => []
   }
 }
 
@@ -158,182 +174,165 @@ export pure class_names(declaration: model.ClassImplementation) -> List[Str] {
     for element in declaration.elements {
       for decorator in element.decorators { yield @expression_names(decorator) }
       if let .ComputedName(key) = element.name { yield @expression_names(key) }
-      if let .InitializedField(initial) = element.kind {
-        if let value = initial { yield @[name for name in expression_names(value) if name != "this"] }
-      } else if let .AccessorField(initial) = element.kind {
-        if let value = initial { yield @[name for name in expression_names(value) if name != "this"] }
-      } else if let .StaticBlock(suite) = element.kind {
-        let hoisted = model.hoisted_vars(suite.statements)
-        yield @[name for name in block_names(suite.statements) if name != "this" and name not in hoisted]
-      } else if let .InstanceMethod(function) = element.kind {
-        yield @function_names(function)
-      } else if let .GetAccessor(function) = element.kind {
-        yield @function_names(function)
-      } else if let .SetAccessor(function) = element.kind {
-        yield @function_names(function)
-      } else if let .ConstructorBody(function) = element.kind {
-        yield @function_names(function)
+      match element.kind {
+        model.InitializedField(initial) => {
+          if let value = initial { yield @[name for name in expression_names(value) if name != "this"] }
+        }
+        model.AccessorField(initial) => {
+          if let value = initial { yield @[name for name in expression_names(value) if name != "this"] }
+        }
+        model.StaticBlock(suite) => {
+          let hoisted = model.hoisted_vars(suite.statements)
+          yield @[name for name in block_names(suite.statements) if name != "this" and name not in hoisted]
+        }
+        model.InstanceMethod(function) => yield @function_names(function)
+        model.GetAccessor(function) => yield @function_names(function)
+        model.SetAccessor(function) => yield @function_names(function)
+        model.ConstructorBody(function) => yield @function_names(function)
+        else => {}
       }
     }
+  }
+}
+
+pure block_declared_inner(statement: model.FunctionStatement) -> List[Str] {
+  match statement {
+    model.Declaration(_, declarators) => collect { for declarator in declarators { yield @model.pattern_names(declarator.target) } }
+    model.LocalFunction(function) => [function.name]
+    model.LocalClass(name, _) => [name]
+    model.EnumDeclaration(name, _, _) => [name]
+    model.EntityImport(name, _) => [name]
+    model.NamespaceDeclaration(name, _, _) => [name]
+    else => []
+  }
+}
+
+pure block_declared(item: model.FunctionStatement) -> List[Str] {
+  match item {
+    model.Exported(inner) => if let .Prefixed(_, deeper) = inner { block_declared_inner(deeper) } else { block_declared_inner(inner) }
+    model.Prefixed(_, inner) => block_declared_inner(inner)
+    else => block_declared_inner(item)
+  }
+}
+
+pure block_referenced_inner(statement: model.FunctionStatement) -> List[Str] {
+  match statement {
+    model.Reassign(target, right) => [target, @expression_names(right)]
+    model.NamespaceDeclaration(_, members, _) => block_names([member.statement for member in members])
+    model.EntityImport(_, path) => [path[0]]
+    model.Conditional(condition, nested) => [@expression_names(condition), @block_names(nested.statements)]
+    model.IfElse(condition, consequent, alternative) => [@expression_names(condition), @block_names(consequent.statements), @block_names(alternative.statements)]
+    model.Declaration(_, declarators) => collect {
+      for declarator in declarators {
+        yield @pattern_references(declarator.target)
+        if let initializer = declarator.initializer { yield @expression_names(initializer) }
+      }
+    }
+    model.LocalFunction(function) => function_names(function)
+    model.LocalClass(_, declaration) => class_names(declaration)
+    model.AnonymousDefaultClass(declaration) => class_names(declaration)
+    model.ExportAssignment(value) => expression_names(value)
+    model.ExportDefaultValue(value) => expression_names(value)
+    model.ExportDefaultFunction(function) => function_names(function)
+    model.While(condition, contents) => [@expression_names(condition), @block_names(contents.statements)]
+    model.With(condition, contents) => [@expression_names(condition), @block_names(contents.statements)]
+    model.DoWhile(contents, condition) => [@block_names(contents.statements), @expression_names(condition)]
+    model.ForLoop(init, test, step, contents) => {
+      let scoped = collect {
+        if let clause = init {
+          if let .InitDeclaration(binding, declarators) = clause {
+            for declarator in declarators { yield @model.pattern_names(declarator.target) when binding != .Var }
+          }
+        }
+      }
+      let inner = collect {
+        if let clause = init {
+          if let .InitDeclaration(_, declarators) = clause {
+            for declarator in declarators {
+              yield @pattern_references(declarator.target)
+              if let initializer = declarator.initializer { yield @expression_names(initializer) }
+            }
+          } else if let .InitExpression(value) = clause {
+            yield @expression_names(value)
+          }
+        }
+        if let check = test { yield @expression_names(check) }
+        if let advance = step { yield @expression_names(advance) }
+        yield @block_names(contents.statements)
+      }
+      [name for name in inner if name not in scoped]
+    }
+    model.ForEach(_, target, source, contents) => {
+      let scoped = collect {
+        if let .Declared(binding, declarators) = target {
+          if binding != .Var {
+            for declarator in declarators { yield @model.pattern_names(declarator.target) }
+          }
+        }
+      }
+      let inner = collect {
+        if let .Declared(_, declarators) = target {
+          for declarator in declarators {
+            yield @pattern_references(declarator.target)
+            if let initializer = declarator.initializer { yield @expression_names(initializer) }
+          }
+        } else if let .Existing(value) = target {
+          yield @expression_names(value)
+        }
+        yield @block_names(contents.statements)
+      }
+      [@expression_names(source), @[name for name in inner if name not in scoped]]
+    }
+    model.Try(attempt, handler, cleanup) => collect {
+      yield @block_names(attempt.statements)
+      if let clause = handler {
+        var bound = []
+        if let binding = clause.binding {
+          bound = model.pattern_names(binding)
+          yield @pattern_references(binding)
+        }
+        if let fallback = clause.fallback { yield @expression_names(fallback) }
+        yield @[name for name in block_names(clause.body.statements) if name not in bound]
+      }
+      if let final = cleanup { yield @block_names(final.statements) }
+    }
+    model.ReturnValue(value) => expression_names(value)
+    model.ThrowValue(value) => expression_names(value)
+    model.Evaluate(value) => expression_names(value)
+    model.Switch(subject, contents) => [@expression_names(subject), @block_names(contents)]
+    model.Case(test) => expression_names(test)
+    model.NestedBlock(contents) => block_names(contents.statements)
+    model.Labeled(_, labeled) => block_names(labeled)
+    else => []
+  }
+}
+
+pure block_referenced(item: model.FunctionStatement) -> List[Str] {
+  match item {
+    model.Exported(inner) => if let .Prefixed(_, deeper) = inner { block_referenced_inner(deeper) } else { block_referenced_inner(inner) }
+    model.Prefixed(_, inner) => block_referenced_inner(inner)
+    else => block_referenced_inner(item)
   }
 }
 
 ## Free names of a statement list.
 export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
   let declared = collect {
-    for item in body {
-      var statement = item
-      if let .Exported(inner) = item { statement = inner }
-      if let .Prefixed(_, inner) = statement { statement = inner }
-      if let .Declaration(_, declarators) = statement {
-        for declarator in declarators { yield @model.pattern_names(declarator.target) }
-      } else if let .LocalFunction(function) = statement {
-        yield function.name
-      } else if let .LocalClass(name, _) = statement {
-        yield name
-      } else if let .EnumDeclaration(name, _, _) = statement {
-        yield name
-      } else if let .EntityImport(name, _) = statement {
-        yield name
-      } else if let .NamespaceDeclaration(name, _, _) = statement {
-        yield name
-      }
-    }
+    for item in body { yield @block_declared(item) }
   }
   let referenced = collect {
-    for item in body {
-      var statement = item
-      if let .Exported(inner) = item { statement = inner }
-      if let .Prefixed(_, inner) = statement { statement = inner }
-      if let .Reassign(target, right) = statement {
-        yield target
-        yield @expression_names(right)
-        continue
-      }
-      if let .NamespaceDeclaration(_, members, _) = statement {
-        yield @block_names([member.statement for member in members])
-        continue
-      }
-      if let .EntityImport(_, path) = statement {
-        yield path[0]
-        continue
-      }
-      if let .Conditional(condition, nested) = statement {
-        yield @expression_names(condition)
-        yield @block_names(nested.statements)
-      } else if let .IfElse(condition, consequent, alternative) = statement {
-        yield @expression_names(condition)
-        yield @block_names(consequent.statements)
-        yield @block_names(alternative.statements)
-      } else if let .Declaration(_, declarators) = statement {
-        for declarator in declarators {
-          yield @pattern_references(declarator.target)
-          if let initializer = declarator.initializer { yield @expression_names(initializer) }
-        }
-      } else if let .LocalFunction(function) = statement {
-        yield @function_names(function)
-      } else if let .LocalClass(_, declaration) = statement {
-        yield @class_names(declaration)
-      } else if let .AnonymousDefaultClass(declaration) = statement {
-        yield @class_names(declaration)
-      } else if let .ExportAssignment(value) = statement {
-        yield @expression_names(value)
-      } else if let .ExportDefaultValue(value) = statement {
-        yield @expression_names(value)
-      } else if let .ExportDefaultFunction(function) = statement {
-        yield @function_names(function)
-      } else if let .While(condition, contents) = statement {
-        yield @expression_names(condition)
-        yield @block_names(contents.statements)
-      } else if let .With(condition, contents) = statement {
-        yield @expression_names(condition)
-        yield @block_names(contents.statements)
-      } else if let .DoWhile(contents, condition) = statement {
-        yield @block_names(contents.statements)
-        yield @expression_names(condition)
-      } else if let .ForLoop(init, test, step, contents) = statement {
-        let scoped = collect {
-          if let clause = init {
-            if let .InitDeclaration(binding, declarators) = clause {
-              for declarator in declarators { yield @model.pattern_names(declarator.target) when binding != .Var }
-            }
-          }
-        }
-        let inner = collect {
-          if let clause = init {
-            if let .InitDeclaration(_, declarators) = clause {
-              for declarator in declarators {
-                yield @pattern_references(declarator.target)
-                if let initializer = declarator.initializer { yield @expression_names(initializer) }
-              }
-            } else if let .InitExpression(value) = clause {
-              yield @expression_names(value)
-            }
-          }
-          if let check = test { yield @expression_names(check) }
-          if let advance = step { yield @expression_names(advance) }
-          yield @block_names(contents.statements)
-        }
-        yield @[name for name in inner if name not in scoped]
-      } else if let .ForEach(_, target, source, contents) = statement {
-        let scoped = collect {
-          if let .Declared(binding, declarators) = target {
-            if binding != .Var {
-              for declarator in declarators { yield @model.pattern_names(declarator.target) }
-            }
-          }
-        }
-        let inner = collect {
-          if let .Declared(_, declarators) = target {
-            for declarator in declarators {
-              yield @pattern_references(declarator.target)
-              if let initializer = declarator.initializer { yield @expression_names(initializer) }
-            }
-          } else if let .Existing(value) = target {
-            yield @expression_names(value)
-          }
-          yield @block_names(contents.statements)
-        }
-        yield @expression_names(source)
-        yield @[name for name in inner if name not in scoped]
-      } else if let .Try(attempt, handler, cleanup) = statement {
-        yield @block_names(attempt.statements)
-        if let clause = handler {
-          var bound = []
-          if let binding = clause.binding {
-            bound = model.pattern_names(binding)
-            yield @pattern_references(binding)
-          }
-          if let fallback = clause.fallback { yield @expression_names(fallback) }
-          yield @[name for name in block_names(clause.body.statements) if name not in bound]
-        }
-        if let final = cleanup { yield @block_names(final.statements) }
-      } else if let .ReturnValue(value) = statement {
-        yield @expression_names(value)
-      } else if let .ThrowValue(value) = statement {
-        yield @expression_names(value)
-      } else if let .Evaluate(value) = statement {
-        yield @expression_names(value)
-      } else if let .Switch(subject, contents) = statement {
-        yield @expression_names(subject)
-        yield @block_names(contents)
-      } else if let .Case(test) = statement {
-        yield @expression_names(test)
-      } else if let .NestedBlock(contents) = statement {
-        yield @block_names(contents.statements)
-      } else if let .Labeled(_, labeled) = statement {
-        yield @block_names(labeled)
-      }
-    }
+    for item in body { yield @block_referenced(item) }
   }
   [name for name in referenced if name not in declared]
 }
 
 ## Names that keep a module import alive when a top-level statement declares the same name: a function's own name reads from its defaults or body count, and a namespace's own name counts when its members read it.
 export pure collision_references(statement: model.FunctionStatement) -> List[Str] {
-  if let .Exported(inner) = statement { return collision_references(inner) }
-  if let .Prefixed(_, inner) = statement { return collision_references(inner) }
-  if let .LocalFunction(function) = statement { return function_names(function) }
-  if let .NamespaceDeclaration(_, members, _) = statement { return block_names([member.statement for member in members]) }
-  block_names([statement])
+  match statement {
+    model.Exported(inner) => collision_references(inner)
+    model.Prefixed(_, inner) => collision_references(inner)
+    model.LocalFunction(function) => function_names(function)
+    model.NamespaceDeclaration(_, members, _) => block_names([member.statement for member in members])
+    else => block_names([statement])
+  }
 }
