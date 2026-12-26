@@ -540,6 +540,16 @@ export pure escaped_keyword_word(state: Cursor) -> Bool {
   state.kind == .Word and state.end - state.start != state.text.byte_len() and state.text in keywords
 }
 
+## Keywords tsc offers as "did you mean" candidates: every keyword spelled with more than two bytes, plus the `source` contextual keyword.
+export pure keyword_suggestions() -> List[Str] {
+  collect {
+    for word in keywords {
+      yield "source" when word == "static"
+      yield word when word.byte_len() > 2
+    }
+  }
+}
+
 pure digit(b: Int, base: Int) -> Bool {
   return true when base == 16 and ((b >= 65 and b <= 70) or (b >= 97 and b <= 102))
   b >= 48 and b <= 57 and b - 48 < base

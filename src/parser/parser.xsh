@@ -1,4 +1,5 @@
 ##! Parse the supported identity program subset.
+use src.checker.suggest
 use src.core.constants
 use src.core.model
 use src.parser.regexp
@@ -133,6 +134,8 @@ const parameter_keywords = ["break", "case", "catch", "class", "continue", "debu
 
 const import_reserved_words = ["break", "case", "catch", "const", "continue", "debugger", "default", "do", "else", "export", "extends", "finally", "for", "if", "import", "in", "instanceof", "return", "switch", "throw", "try", "var", "while", "with", "enum"]
 const statement_modifiers = ["accessor", "public", "private", "protected", "static", "readonly"]
+
+const statement_modifier_words = ["accessor", "abstract", "async", "declare", "override", "private", "protected", "public", "readonly", "static"]
 
 const declaration_starters = ["var", "let", "const", "function", "class", "enum", "using", "await", "interface", "type", "defer", "source", "module", "namespace", "abstract", "accessor", "async", "declare", "private", "protected", "public", "readonly", "static", "global", "import", "export"]
 const class_member_keywords = ["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "implements", "interface", "let", "package", "private", "protected", "public", "static", "yield", "abstract", "accessor", "as", "asserts", "assert", "any", "async", "await", "boolean", "constructor", "declare", "infer", "intrinsic", "is", "keyof", "module", "namespace", "never", "out", "readonly", "require", "number", "object", "satisfies", "string", "symbol", "type", "undefined", "unique", "unknown", "using", "from", "global", "bigint", "override", "of", "defer", "source"]
@@ -682,7 +685,7 @@ pure member_key(state: scanner.Cursor, type_literal = false, depth = 0) -> Membe
   MemberName(postpone(ending, opening.start, opening.end, code, message), "", [])
 }
 
-pure loose_signature(state: scanner.Cursor, depth: Int) -> LooseSignature {
+pure loose_signature(state: scanner.Cursor, depth: Int, colon_on_arrow = false) -> LooseSignature {
   let generic = parse_type_parameters(state, depth:)
   let inputs = parameter_list(generic.cursor, depth, loose: true)
   var s = inputs.cursor
@@ -694,6 +697,8 @@ pure loose_signature(state: scanner.Cursor, depth: Int) -> LooseSignature {
     result = output.target
     s = check_predicate(output.cursor, result, [parameter.name for parameter in inputs.parameters], at)
     implicit = false
+  } else if colon_on_arrow and s.diagnostics.is_empty() and s.text == "=" and spelled(s, "=>") {
+    s = fail_token(s, "TS1005", "':' expected.")
   }
   LooseSignature(cursor: s, signature: model.Signature(exported: false, type_parameters: generic.parameters, parameters: inputs.parameters, result:), implicit:)
 }
@@ -800,12 +805,12 @@ pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> Par
   if s.text == "#" { s = scanner.scan(postpone(s, s.start, s.end, "TS18016", "Private identifiers are not allowed outside class bodies.")) }
   if ! type_member_start(s) { return ParsedMembers(fail_token(s, "TS1131", "Property or signature expected."), []) }
   if s.text in ["(", "<"] {
-    let call = loose_signature(s, depth + 1)
+    let call = loose_signature(s, depth + 1, colon_on_arrow: true)
     let ended = if call.implicit { postpone(call.cursor, s.start, call.cursor.previous_end, "TS7020", "Call signature, which lacks return-type annotation, implicitly has an 'any' return type.") } else { call.cursor }
     return ParsedMembers(ended, [.CallSignature(call.signature)])
   }
   if s.text == "new" and scanner.scan(s).text in ["(", "<"] {
-    let construct = loose_signature(expect(s, "new"), depth + 1)
+    let construct = loose_signature(expect(s, "new"), depth + 1, colon_on_arrow: true)
     let ended = if construct.implicit { postpone(construct.cursor, s.start, construct.cursor.previous_end, "TS7013", "Construct signature, which lacks return-type annotation, implicitly has an 'any' return type.") } else { construct.cursor }
     return ParsedMembers(ended, [.ConstructSignature(construct.signature)])
   }
@@ -864,7 +869,7 @@ pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> Par
   }
   var member: model.InterfaceMember = .CallSignature(model.Signature(exported: false, type_parameters: [], parameters: [], result: .NamedType(["any"], [])))
   if s.text in ["(", "<"] {
-    let method = loose_signature(s, depth + 1)
+    let method = loose_signature(s, depth + 1, colon_on_arrow: true)
     s = method.cursor
     if method.implicit { s = postpone(s, name_start, name_end, "TS7010", f"'{spelling}', which lacks return-type annotation, implicitly has an 'any' return type.") }
     if ! path.is_empty() {
@@ -994,7 +999,7 @@ pure object_members(state: scanner.Cursor, depth: Int, literal = true) -> Object
         spans += [parsed.named ?? model.Span(start:, end: s.previous_end)]
         yield member
       }
-      if s.text == "=" and s.diagnostics.is_empty() {
+      if s.text == "=" and !spelled(s, "=>") and s.diagnostics.is_empty() {
         let initial = scanner.scan(s)
         let value = expression(initial, depth: depth + 1).cursor
         s = if literal { postpone(value, initial.start, value.previous_end, "TS1247", "A type literal property cannot have an initializer.") } else { postpone(value, initial.start, value.previous_end, "TS1246", "An interface property cannot have an initializer.") }
@@ -1515,6 +1520,11 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true) -> Pars
   var s = if state.text == "await" { module_export_name(state) } else if state.kind == .Word and state.text in reserved_words { scanner.scan(state) } else { name_token(state) }
   while s.text == "." and s.diagnostics.is_empty() {
     s = expect(s, ".")
+    if s.kind == .Punctuation and s.text == "#" and scanner.scan(s).kind == .Word {
+      s = scanner.scan(scanner.scan(s))
+      s = fail_span(s, s.previous_end, s.previous_end, "TS1003", "Identifier expected.")
+      break
+    }
     if s.kind != .Word { s = fail_token(s, "TS1003", "Identifier expected.") }
     path += [s.text]
     s = module_export_name(s)
@@ -7005,6 +7015,17 @@ pure statement_compound_error(state: scanner.Cursor) -> Bool {
   operator_text(state) in ["*=", "**=", "%=", "+=", "-=", "&=", "|=", "^=", "<<=", "&&=", "||=", "??="]
 }
 
+pure keyword_suggestion(text: Str) -> Str {
+  let keywords = scanner.keyword_suggestions()
+  if let found = suggest.closest(text, keywords) { return found }
+  for keyword in keywords {
+    if text.byte_len() > keyword.byte_len() + 2 and text.starts_with(keyword) {
+      return keyword + " " + text.byte_slice(keyword.byte_len(), text.byte_len() - keyword.byte_len())
+    }
+  }
+  ""
+}
+
 pure function_statement(state: scanner.Cursor, depth: Int, exported = false, list_element = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   if list_element and statement_compound_error(state) {
@@ -7208,7 +7229,16 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   if s.text == ";" or (!s.newline and s.text != "}" and !(s.kind == .End and s.function_depth == 0)) {
     let bare = if let .Evaluate(.ReadName(_)) = statement { true } else { false }
     let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len()
-    s = if bare and s.kind in [scanner.Integer, scanner.Numeric] { fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.") } else if !s.source.name.ends_with(".tsx") and !bare and (punctuation or s.text == "{") { expect_syntax(s, ";") } else { expect(s, ";") }
+    s = if bare and s.kind in [scanner.Integer, scanner.Numeric] {
+      fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.")
+    } else if bare and !ambient_source(state.source.name) and state.text not in statement_modifier_words and (s.kind == .Word or s.text in ["{", ")", "]"]) {
+      let suggestion = keyword_suggestion(state.text)
+      if suggestion != "" { fail_span(s, state.start, state.end, "TS1435", f"Unknown keyword or identifier. Did you mean '{suggestion}'?") } else { fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.") }
+    } else if !s.source.name.ends_with(".tsx") and !bare and (punctuation or s.text == "{") {
+      expect_syntax(s, ";")
+    } else {
+      expect(s, ";")
+    }
   }
   Block(s, [statement])
 }

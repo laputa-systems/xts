@@ -1637,7 +1637,59 @@ let identifier_decimal = parse("foo 1.5;\nexport {};\n")
 assert identifier_decimal.statements.is_empty() and identifier_decimal.diagnostics.len() == 1
 assert identifier_decimal.diagnostics[0].code == "TS1434" and identifier_decimal.diagnostics[0].span == model.Span(start: 0, end: 3)
 let identifier_word_junk = parse("foo bar;\nexport {};\n")
-assert identifier_word_junk.diagnostics[0].category == .Unsupported
+assert identifier_word_junk.statements.is_empty() and identifier_word_junk.diagnostics.len() == 1
+assert identifier_word_junk.diagnostics[0].code == "TS1434" and identifier_word_junk.diagnostics[0].message == "Unexpected keyword or identifier."
+assert identifier_word_junk.diagnostics[0].span == model.Span(start: 0, end: 3)
+let keyword_misspelling = parse("asynd function f() {}\nexport {};\n")
+assert keyword_misspelling.statements.is_empty() and keyword_misspelling.diagnostics.len() == 1
+assert keyword_misspelling.diagnostics[0].code == "TS1435" and keyword_misspelling.diagnostics[0].message == "Unknown keyword or identifier. Did you mean 'async'?"
+assert keyword_misspelling.diagnostics[0].span == model.Span(start: 0, end: 5)
+let keyword_space_suggestion = parse("interfaceICompiled {\n}\nexport {};\n")
+assert keyword_space_suggestion.diagnostics[0].code == "TS1435" and keyword_space_suggestion.diagnostics[0].message == "Unknown keyword or identifier. Did you mean 'interface ICompiled'?"
+assert keyword_space_suggestion.diagnostics[0].span == model.Span(start: 0, end: 18)
+let keyword_unicode_suggestion = parse("classAé {}\nexport {};\n")
+assert keyword_unicode_suggestion.diagnostics[0].code == "TS1435" and keyword_unicode_suggestion.diagnostics[0].message == "Unknown keyword or identifier. Did you mean 'class'?"
+assert keyword_unicode_suggestion.diagnostics[0].span == model.Span(start: 0, end: 8)
+let keyword_two_word_suggestion = parse("declareconst x;\n")
+assert keyword_two_word_suggestion.diagnostics[0].code == "TS1435" and keyword_two_word_suggestion.diagnostics[0].message == "Unknown keyword or identifier. Did you mean 'declare const'?"
+let keyword_brace_junk = parse("foo { }\n")
+assert keyword_brace_junk.diagnostics[0].code == "TS1434" and keyword_brace_junk.diagnostics[0].span == model.Span(start: 0, end: 3)
+let declare_modifier_junk = parse("declare export const x: number;\n")
+assert declare_modifier_junk.diagnostics[0].category == .Unsupported
+let static_modifier_junk = parse("function f() { static class C {} }\nexport {};\n")
+assert static_modifier_junk.diagnostics[0].category == .Unsupported
+let ambient_word_junk = parser.parse(model.Source(id: model.FileId(0), name: "x.d.ts", text: "content not parsed\n\n"))
+assert ambient_word_junk.diagnostics[0].category == .Unsupported
+let private_type_reference = parse("class C {\n    m(): any.#a { return \"\"; }\n}\n")
+assert private_type_reference.statements.is_empty() and private_type_reference.diagnostics.len() == 1
+assert private_type_reference.diagnostics[0].code == "TS1003" and private_type_reference.diagnostics[0].message == "Identifier expected."
+assert private_type_reference.diagnostics[0].span == model.Span(start: 25, end: 25)
+let private_type_reference_dotted = parse("class C {\n    m(): any.#a.b { return \"\"; }\n}\n")
+assert private_type_reference_dotted.diagnostics[0].code == "TS1003" and private_type_reference_dotted.diagnostics[0].span == model.Span(start: 25, end: 25)
+let private_type_reference_type_alias = parse("type T = A.#b;\n")
+assert private_type_reference_type_alias.diagnostics[0].code == "TS1003" and private_type_reference_type_alias.diagnostics[0].span == model.Span(start: 13, end: 13)
+let bare_hashed_type = parse("class C {\n    m(): any.# { return \"\"; }\n}\n")
+assert bare_hashed_type.diagnostics[0].code == "TS1127"
+let dotted_type_reference = parse("class C {\n    m(): A.B { return 1; }\n}\n")
+assert dotted_type_reference.diagnostics.is_empty()
+let arrow_in_call_signature = parse("type F1 = {\n    (n: number) => string;\n}\n")
+assert arrow_in_call_signature.statements.is_empty() and arrow_in_call_signature.diagnostics.len() == 1
+assert arrow_in_call_signature.diagnostics[0].code == "TS1005" and arrow_in_call_signature.diagnostics[0].message == "':' expected."
+assert arrow_in_call_signature.diagnostics[0].span == model.Span(start: 28, end: 29)
+let arrow_in_method_signature = parse("interface A { m(n: number) => string }\n")
+assert arrow_in_method_signature.diagnostics[0].code == "TS1005" and arrow_in_method_signature.diagnostics[0].message == "':' expected."
+assert arrow_in_method_signature.diagnostics[0].span == model.Span(start: 27, end: 28)
+let arrow_in_construct_signature = parse("type H = { new (n: number) => string };\n")
+assert arrow_in_construct_signature.diagnostics[0].code == "TS1005" and arrow_in_construct_signature.diagnostics[0].span == model.Span(start: 27, end: 28)
+let arrow_after_call_signature = parse("type F = { (): void => number };\n")
+assert arrow_after_call_signature.diagnostics[0].code == "TS1005" and arrow_after_call_signature.diagnostics[0].message == "';' expected."
+assert arrow_after_call_signature.diagnostics[0].span == model.Span(start: 20, end: 21)
+let signature_initializer_guard = parse("type J = { (n: number) = string };\n")
+assert signature_initializer_guard.diagnostics[0].code == "TS7020"
+let closed_member_signatures = parse("type OK = { (n: number): string; m(): void; new (): X };\n")
+assert closed_member_signatures.diagnostics.is_empty()
+let ambient_arrow_signature = parse("declare function f(n: number) => string;\n")
+assert ambient_arrow_signature.diagnostics[0].code == "TS1005" and ambient_arrow_signature.diagnostics[0].span == model.Span(start: 30, end: 31)
 let negative_octal = parse("x = -01;\n")
 assert negative_octal.statements.is_empty() and negative_octal.diagnostics.len() == 1
 assert negative_octal.diagnostics[0].code == "TS1121" and negative_octal.diagnostics[0].message == "Octal literals are not allowed. Use the syntax '-0o1'."
