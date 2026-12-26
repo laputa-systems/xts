@@ -4232,6 +4232,85 @@ pure yielded_thenable(value: model.ValueExpression) -> Bool {
   false
 }
 
+pure returned_value(function: model.FunctionValue) -> model.ValueExpression? {
+  var found: model.ValueExpression? = null
+  if let .ArrowBlock(block) = function.body {
+    for stmt in block.statements {
+      if let .ReturnValue(value) = stmt { found = value }
+    }
+  } else if let .Concise(value) = function.body { found = value }
+  guard let initial = found else { return null }
+  var value = initial
+  while true {
+    if let .ParenthesizedValue(inner) = value { value = inner; continue }
+    break
+  }
+  value
+}
+
+pure next_returns_thenable(function: model.FunctionValue) -> Bool {
+  guard let returned = returned_value(function) else { return false }
+  if let .ObjectLiteral(elements, _) = returned {
+    for element in elements {
+      var named = element.name == "next" or element.name == "\"next\"" or element.name == "'next'"
+      if let computed = element.computed {
+        if let .Scalar(.StringLiteral(text)) = computed { named = text == "next" or text == "\"next\"" or text == "'next'" }
+      }
+      continue unless named
+      guard let initializer = element.initializer else { continue }
+      if let .FunctionExpression(method) = initializer {
+        if let value = returned_value(method) { return yielded_thenable(value) }
+      }
+    }
+  }
+  false
+}
+
+pure thenable_async_iterable(value: model.ValueExpression) -> Bool {
+  if let .ObjectLiteral(elements, _) = value {
+    for element in elements {
+      guard let computed = element.computed else { continue }
+      guard let initializer = element.initializer else { continue }
+      var symbol = false
+      if let .PropertyAccess(receiver, member) = computed {
+        symbol = receiver == .ReadName("Symbol") and member == "asyncIterator"
+      }
+      continue unless symbol
+      if let .FunctionExpression(method) = initializer { return next_returns_thenable(method) }
+    }
+  }
+  false
+}
+
+pure yield_star_thenable_names(statements: List[model.Statement]) -> List[Str] {
+  collect {
+    for stmt in statements {
+      if let .ModuleStatement(_, .Declaration(_, declarators)) = stmt.kind {
+        for declarator in declarators {
+          if let .NamePattern(name) = declarator.target {
+            if let initializer = declarator.initializer {
+              yield name when thenable_async_iterable(initializer)
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+pure resolve_yield_star_thenables(state: scanner.Cursor, statements: List[model.Statement]) -> scanner.Cursor {
+  return state when state.yield_star_sites.is_empty()
+  let thenable_names = yield_star_thenable_names(statements)
+  return state when thenable_names.is_empty()
+  var s = state
+  for site in s.yield_star_sites {
+    if site.name in thenable_names {
+      s = postpone(s, site.span.start, site.span.end, "TS1320", "Type of 'await' operand must either be a valid promise or must not contain a callable 'then' member.")
+    }
+  }
+  s
+}
+
 pure const_assertion_entity(value: model.ValueExpression, parens: Bool) -> List[Str]? {
   if let .ParenthesizedValue(inner) = value {
     return const_assertion_entity(inner, parens) when parens
@@ -4782,9 +4861,15 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let after = scanner.scan(keyword)
     s = after
     if !after.newline and after.text == "*" {
-      let operand = expression(expect(after, "*"), depth: depth + 1)
+      let handed = expect(after, "*")
+      let operand = expression(handed, depth: depth + 1)
       value = .YieldValue(operand.value, true)
       s = operand.cursor
+      if after.async_context == await_body and after.yield_context == yield_body {
+        if let .ReadName(name) = operand.value {
+          if s.diagnostics.is_empty() { s.yield_star_sites += [scanner.YieldStarSite(span: model.Span(start: handed.start, end: handed.end), name:)] }
+        }
+      }
     } else if !after.newline and expression_start(after) {
       let operand = expression(after, depth: depth + 1)
       value = .YieldValue(operand.value, false)
@@ -9798,6 +9883,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   s = resolve_class_decorators(s)
   s = resolve_awaited_cycles(s, statements)
   s = resolve_typeof_satisfies(s)
+  s = resolve_yield_star_thenables(s, statements)
   var diagnostics = s.diagnostics
   var checks: List[model.Diagnostic] = []
   let elsewhere = if is_module(source, statements) { in_script } else { in_module }

@@ -311,4 +311,29 @@ for source in [
   assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
 }
 
+## Delegating yield in an async generator reaches an async iterator whose next returns a callable thenable, deferring TS1320 at the operand.
+type ThenableIterable = {source: Str, marker: Str}
+for row in [
+  ThenableIterable(source: "var obj = { [Symbol.asyncIterator]() { return { next() { return { then() {} }; } }; } };\nasync function* g() { yield* obj; }\n", marker: "obj;"),
+  ThenableIterable(source: "const iter = { [Symbol.asyncIterator]: () => ({ next: () => ({ then: () => {} }) }) };\nasync function* g() { yield* iter; }\n", marker: "iter;"),
+] {
+  let parsed = checked_statements(row.source)
+  let at = row.source.find(row.marker) ?? -1
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
+  assert parsed.checks[0].code == "TS1320" and parsed.checks[0].span.start == at, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code != "", row.source } else { assert false, row.source }
+}
+
+for source in [
+  "var obj = { [Symbol.asyncIterator]() { return { next() { return { then() {} }; } }; } };\nfunction* g() { yield* obj; }\n",
+  "var obj = { [Symbol.asyncIterator]() { return { next() { return { then: 1 }; } }; } };\nasync function* g() { yield* obj; }\n",
+  "var obj = { [Symbol.asyncIterator]() { return { next() { return { value: 1, done: false }; } }; } };\nasync function* g() { yield* obj; }\n",
+  "var plain = { next() { return { then() {} }; } };\nasync function* g() { yield* plain; }\n",
+  "async function* g(other) { yield* other; }\n",
+  "var obj = { [Symbol.asyncIterator]() { return { next() { return { then() {} }; } }; } };\nasync function* g() { yield* (obj); }\n",
+] {
+  let parsed = checked_statements(source)
+  assert parsed.diagnostics.is_empty() and parsed.checks.is_empty(), source
+}
+
 print "expression statements pass"

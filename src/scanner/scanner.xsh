@@ -34,6 +34,9 @@ export enum ParamFit { Fine, Never, FunctionObject }
 ## A named function's decorator-relevant signature facts; result is set when its return annotation is a function type.
 export type DeclaredFunction = {name: Str, arity: DecoratorArity, params: List[ParamFit], result: DecoratorArity?, result_params: List[ParamFit]}
 
+## A delegating yield whose operand is a bare identifier, with the operand span.
+export type YieldStarSite = {span: model.Span, name: Str}
+
 ## The expression form of a class decorator recorded for the post-parse signature check.
 export enum DecoratorShape { CallableExpr, NameExpr, CallExpr }
 
@@ -113,6 +116,7 @@ export type Cursor = {
   typed_names: List[TypedName] = [],
   callables: List[Str] = [],
   typeof_satisfies: List[TypeofSatisfies] = [],
+  yield_star_sites: List[YieldStarSite] = [],
 }
 
 ## The UTF-8 scalar that starts at a byte offset, or the empty string past the end.
