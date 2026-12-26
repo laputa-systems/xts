@@ -5722,7 +5722,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
   var awaiting = false
   if s.text == "await" {
     awaiting = true
-    if s.async_context == await_static { s = reject(s, false) }
+    if s.async_context == await_static { s = postpone(s, s.start, s.end, "TS18038", "'for await' loops cannot be used inside a class static block.") }
     if s.async_context == await_none {
       s = postpone(s, s.start, s.end, "TS1103", "'for await' loops are only allowed within async functions and at the top levels of modules.")
     }
