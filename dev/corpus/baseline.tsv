@@ -31,11 +31,8 @@ incorrect	syntax	compiler/fatarrowfunctionsOptionalArgsErrors2.ts#fatarrowfuncti
 incorrect	syntax	compiler/genericCallWithoutArgs.ts#genericCallWithoutArgs.ts
 incorrect	syntax	compiler/invalidReferenceSyntax1.ts#invalidReferenceSyntax1.ts
 incorrect	syntax	compiler/privateNameInTypeQuery.ts#privateNameInTypeQuery.ts
-incorrect	syntax	compiler/staticAsIdentifier.ts#staticAsIdentifier.ts
-incorrect	syntax	compiler/unparenthesizedFunctionTypeInUnionOrIntersection.ts#unparenthesizedFunctionTypeInUnionOrIntersection.ts
 incorrect	syntax	conformance/es6/functionDeclarations/FunctionDeclaration10_es6.ts#FunctionDeclaration10_es6.ts
 incorrect	syntax	conformance/es6/templates/taggedTemplatesWithTypeArguments2.ts#taggedTemplatesWithTypeArguments2.ts
-incorrect	syntax	conformance/es7/trailingCommasInGetter.ts#trailingCommasInGetter.ts
 incorrect	syntax	conformance/jsdoc/jsdocDisallowedInTypescript.ts#jsdocDisallowedInTypescript.ts
 incorrect	syntax	conformance/node/nodeModulesTripleSlashReferenceModeOverrideModeError.ts#index.ts
 incorrect	syntax	conformance/parser/ecmascript5/ErrorRecovery/parserUnfinishedTypeNameBeforeKeyword1.ts#parserUnfinishedTypeNameBeforeKeyword1.ts
@@ -16886,6 +16883,7 @@ pass	syntax	compiler/shebang.ts#shebang.ts
 pass	syntax	compiler/shebangError.ts#shebangError.ts
 pass	syntax	compiler/slashBeforeVariableDeclaration1.ts#slashBeforeVariableDeclaration1.ts
 pass	syntax	compiler/sourceMapUnclosedBlock.ts#sourceMapUnclosedBlock.ts
+pass	syntax	compiler/staticAsIdentifier.ts#staticAsIdentifier.ts
 pass	syntax	compiler/staticClassProps.ts#staticClassProps.ts
 pass	syntax	compiler/staticModifierAlreadySeen.ts#staticModifierAlreadySeen.ts
 pass	syntax	compiler/staticsInAFunction.ts#staticsInAFunction.ts
@@ -16921,6 +16919,8 @@ pass	syntax	compiler/unclosedExportClause02.ts#t5.ts
 pass	syntax	compiler/unexpectedStatementBlockTerminator.ts#unexpectedStatementBlockTerminator.ts
 pass	syntax	compiler/unicodeEscapesInNames02.ts#astralAsSurrogatePair.ts
 pass	syntax	compiler/unicodeIdentifierName2.ts#unicodeIdentifierName2.ts
+pass	syntax	compiler/unparenthesizedConstructorTypeInUnionOrIntersection.ts#unparenthesizedConstructorTypeInUnionOrIntersection.ts
+pass	syntax	compiler/unparenthesizedFunctionTypeInUnionOrIntersection.ts#unparenthesizedFunctionTypeInUnionOrIntersection.ts
 pass	syntax	compiler/unterminatedRegexAtEndOfSource1.ts#unterminatedRegexAtEndOfSource1.ts
 pass	syntax	compiler/unterminatedStringLiteralWithBackslash1.ts#unterminatedStringLiteralWithBackslash1.ts
 pass	syntax	compiler/unusedLocalsAndParameters.ts#unusedLocalsAndParameters.ts
@@ -17068,6 +17068,7 @@ pass	syntax	conformance/es7/exponentiationOperator/exponentiationOperatorInTempl
 pass	syntax	conformance/es7/exponentiationOperator/exponentiationOperatorInTemplateStringWithSyntaxError3.ts#exponentiationOperatorInTemplateStringWithSyntaxError3.ts
 pass	syntax	conformance/es7/exponentiationOperator/exponentiationOperatorSyntaxError1.ts#exponentiationOperatorSyntaxError1.ts
 pass	syntax	conformance/es7/exponentiationOperator/exponentiationOperatorSyntaxError2.ts#exponentiationOperatorSyntaxError2.ts
+pass	syntax	conformance/es7/trailingCommasInGetter.ts#trailingCommasInGetter.ts
 pass	syntax	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file13.ts
 pass	syntax	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file14.ts
 pass	syntax	conformance/esDecorators/classDeclaration/esDecorators-classDeclaration-exportModifier.2.ts#file15.ts
@@ -17559,7 +17560,6 @@ unsupported	syntax	compiler/parseUnmatchedTypeAssertion.ts#parseUnmatchedTypeAss
 unsupported	syntax	compiler/parserPrivateIdentifierInArrayAssignment.ts#parserPrivateIdentifierInArrayAssignment.ts
 unsupported	syntax	compiler/reservedWords2.ts#reservedWords2.ts
 unsupported	syntax	compiler/unicodeSpellingSuggestions.ts#unicodeSpellingSuggestions.ts
-unsupported	syntax	compiler/unparenthesizedConstructorTypeInUnionOrIntersection.ts#unparenthesizedConstructorTypeInUnionOrIntersection.ts
 unsupported	syntax	conformance/async/es2017/asyncArrowFunction/asyncArrowFunction9_es2017.ts#asyncArrowFunction9_es2017.ts
 unsupported	syntax	conformance/async/es5/asyncArrowFunction/asyncArrowFunction9_es5.ts#asyncArrowFunction9_es5.ts
 unsupported	syntax	conformance/async/es6/asyncArrowFunction/asyncArrowFunction9_es6.ts#asyncArrowFunction9_es6.ts
