@@ -456,7 +456,6 @@ for source in [
   "a++`x`;\nexport {};\n",
   "0b11n;\nexport {};\n",
   "0o17n;\nexport {};\n",
-  "class B { } class A extends B { constructor(private x: number) { if (a) { super(); } } }\nexport {};\n",
   "class A { y = 1; constructor(protected override x: number) { } }\nexport {};\n",
   "[a = { b = 1 }] = o;\nexport {};\n",
   "[eval] = o;\nexport {};\n",
@@ -2656,5 +2655,15 @@ assert printer.emit(abstract_overload, false)?.code == "class A { }\nexport {};"
 let merged_namespace = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: "namespace T { var x = 2; namespace x { export class Bar { test: number; } } }\nexport {};\n"), checking: true)
 assert merged_namespace.diagnostics.is_empty() and merged_namespace.checks.len() == 1 and merged_namespace.checks[0].code == "TS2300"
 assert printer.emit(merged_namespace, false)?.code == "var T;\n(function (T) { var x = 2; (function (x) { class Bar { test; } x.Bar = Bar; })(x || (x = {})); })(T || (T = {}));\nexport {};"
+
+## A parameter property is assigned at the top of a derived constructor body when super is nested in a block or conditional.
+for row in [
+  Form(source: "class D extends Object { constructor(private p = 2) { { super(); } } }\n", code: "\"use strict\";\nclass D extends Object { p; constructor(p = 2) { this.p = p; { super(); } } }"),
+  Form(source: "class D extends Object { constructor(private p = 2) { if (a) { super(1); } else { super(0); } } }\n", code: "\"use strict\";\nclass D extends Object { p; constructor(p = 2) { this.p = p; if (a) { super(1); } else { super(0); } } }"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
 
 print "form tests passed"

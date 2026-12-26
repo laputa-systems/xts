@@ -9453,6 +9453,7 @@ pass	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassCon
 pass	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassParameterProperties.ts#derivedClassParameterProperties.ts
 pass	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperCallsWithThisArg.ts#derivedClassSuperCallsWithThisArg.ts
 pass	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperProperties.ts#derivedClassSuperProperties.ts
+pass	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperStatementPosition.ts#derivedClassSuperStatementPosition.ts
 pass	emit	conformance/classes/constructorDeclarations/superCalls/emitStatementsBeforeSuperCall.ts#emitStatementsBeforeSuperCall.ts
 pass	emit	conformance/classes/constructorDeclarations/superCalls/emitStatementsBeforeSuperCallWithDefineFields.ts#emitStatementsBeforeSuperCallWithDefineFields.ts
 pass	emit	conformance/classes/constructorDeclarations/superCalls/superCallInConstructorWithNoBaseType.ts#superCallInConstructorWithNoBaseType.ts
@@ -14412,6 +14413,7 @@ pass	emit	conformance/types/typeParameters/typeParameterLists/typeParametersAvai
 pass	emit	conformance/types/typeParameters/typeParameterLists/typeParametersAvailableInNestedScope2.ts#typeParametersAvailableInNestedScope2.ts
 pass	emit	conformance/types/typeParameters/typeParameterLists/typeParametersAvailableInNestedScope3.ts#typeParametersAvailableInNestedScope3.ts
 pass	emit	conformance/types/typeParameters/typeParameterLists/typesWithDuplicateTypeParameters.ts#typesWithDuplicateTypeParameters.ts
+pass	emit	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 pass	emit	conformance/types/typeRelationships/apparentType/apparentTypeSubtyping.ts#apparentTypeSubtyping.ts
 pass	emit	conformance/types/typeRelationships/apparentType/apparentTypeSupertype.ts#apparentTypeSupertype.ts
 pass	emit	conformance/types/typeRelationships/assignmentCompatibility/anyAssignabilityInInheritance.ts#anyAssignabilityInInheritance.ts
@@ -16260,6 +16262,7 @@ pass	grammar	conformance/types/tuple/restTupleElements1.ts#restTupleElements1.ts
 pass	grammar	conformance/types/tuple/variadicTuples2.ts#variadicTuples2.ts
 pass	grammar	conformance/types/typeParameters/typeArgumentLists/instantiationExpressions.ts#instantiationExpressions.ts
 pass	grammar	conformance/types/typeParameters/typeParameterLists/typeParameterConstModifiers.ts#typeParameterConstModifiers.ts
+pass	grammar	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 pass	grammar	conformance/types/uniqueSymbol/uniqueSymbolsErrors.ts#uniqueSymbolsErrors.ts
 pass	grammar	conformance/types/uniqueSymbol/uniqueSymbolsPropertyNames.ts#uniqueSymbolsPropertyNames.ts
 pass	grammar	conformance/typings/typingsLookup3.ts#a.ts
@@ -17439,7 +17442,6 @@ unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithEs
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape1.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape2.ts
 unsupported	emit	compiler/unicodeEscapesInNames01.ts#PrivateIdentifierNameWithExtendedEscape3.ts
-unsupported	emit	conformance/classes/constructorDeclarations/superCalls/derivedClassSuperStatementPosition.ts#derivedClassSuperStatementPosition.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameAccessorsAccess.ts#privateNameAccessorsAccess.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameBadAssignment.ts#privateNameBadAssignment.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNameBadDeclaration.ts#privateNameBadDeclaration.ts
@@ -17504,7 +17506,6 @@ unsupported	emit	conformance/node/nodeModulesTypesVersionPackageExports.ts#index
 unsupported	emit	conformance/node/nodePackageSelfName.ts#index.cts
 unsupported	emit	conformance/node/nodePackageSelfNameScoped.ts#index.cts
 unsupported	emit	conformance/types/members/objectTypeWithStringNamedPropertyOfIllegalCharacters.ts#objectTypeWithStringNamedPropertyOfIllegalCharacters.ts
-unsupported	emit	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	grammar	compiler/erasableSyntaxOnly.ts#commonjs.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit1.ts#i.cts
 unsupported	grammar	compiler/impliedNodeFormatEmit2.ts#i.cts
@@ -17517,7 +17518,6 @@ unsupported	grammar	conformance/node/esmModuleExports1.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports2.ts#importer-cts.cts
 unsupported	grammar	conformance/node/esmModuleExports3.ts#importer-cts.cts
 unsupported	grammar	conformance/node/nodeModules1.ts#index.cts
-unsupported	grammar	conformance/types/typeParameters/typeParameterLists/varianceAnnotations.ts#varianceAnnotations.ts
 unsupported	jsx	compiler/conflictMarkerTrivia3.tsx#conflictMarkerTrivia3.tsx
 unsupported	jsx	compiler/parseUnaryExpressionNoTypeAssertionInJsx4.ts#index.tsx
 unsupported	jsx	conformance/jsx/jsxAndTypeAssertion.tsx#jsxAndTypeAssertion.tsx

@@ -1674,11 +1674,15 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
       if s.text == ">" and !declaration { s = postpone(s, opening.start, s.end, "TS1098", "Type parameter list cannot be empty.") }
       while s.diagnostics.is_empty() and s.text != ">" {
         var modifiers = []
-        while s.kind == .Word and s.text in ["in", "out", "const"] and scanner.scan(s).kind == .Word and ! scanner.scan(s).newline and s.diagnostics.is_empty() {
-          if s.text in modifiers { s = reject(s, false); break }
-          if s.text == "in" and "out" in modifiers { s = postpone(s, s.start, s.end, "TS1029", "'in' modifier must precede 'out' modifier.") }
-          if s.text == "const" and !constant { s = postpone(s, s.start, s.end, "TS1277", "'const' modifier can only appear on a type parameter of a function, method or class.") }
-          if s.text != "const" and !variance { s = postpone(s, s.start, s.end, "TS1274", f"'{s.text}' modifier can only appear on a type parameter of a class, interface or type alias.") }
+        while s.kind == .Word and s.text in type_modifiers and scanner.scan(s).kind == .Word and ! scanner.scan(s).newline and s.diagnostics.is_empty() {
+          if s.text in ["in", "out", "const"] {
+            if s.text in ["in", "out"] and s.text in modifiers { s = postpone(s, s.start, s.end, "TS1030", f"'{s.text}' modifier already seen.") }
+            if s.text != "const" and !variance { s = postpone(s, s.start, s.end, "TS1274", f"'{s.text}' modifier can only appear on a type parameter of a class, interface or type alias.") }
+            if s.text == "const" and !constant { s = postpone(s, s.start, s.end, "TS1277", "'const' modifier can only appear on a type parameter of a function, method or class.") }
+            if s.text == "in" and "out" in modifiers { s = postpone(s, s.start, s.end, "TS1029", "'in' modifier must precede 'out' modifier.") }
+          } else {
+            s = postpone(s, s.start, s.end, "TS1273", f"'{s.text}' modifier cannot appear on a type parameter")
+          }
           modifiers += [s.text]
           s = scanner.scan(s)
         }
@@ -7265,30 +7269,22 @@ pure private_scope(state: scanner.Cursor, members: List[PrivateMember]) -> scann
   s
 }
 
-pure property_index(statements: List[model.FunctionStatement], derived: Bool) -> Int {
-  if !derived {
-    for index in range(statements.len()) {
-      if let .Evaluate(value) = statements[index] {
-        if let .Apply(callee, _) = value { return index + 1 when callee == .ReadName("super") }
-      }
+pure property_index(statements: List[model.FunctionStatement]) -> Int {
+  for index in range(statements.len()) {
+    if let .Evaluate(value) = statements[index] {
+      if let .Apply(callee, _) = value { return index + 1 when callee == .ReadName("super") }
     }
   }
   var index = 0
   for statement in statements {
     if let .Evaluate(value) = statement {
-      if derived {
-        if let .Apply(callee, _) = value { return index + 1 when callee == .ReadName("super") }
-      } else if let .Scalar(literal) = value {
-        return index unless literal is .StringLiteral(_)
-      } else {
-        return index
-      }
-    } else if !derived {
+      return index unless value is .Scalar(.StringLiteral(_))
+    } else {
       return index
     }
     index += 1
   }
-  if derived { -1 } else { index }
+  index
 }
 
 type ParsedClass = {cursor: scanner.Cursor, name: Str, declaration: model.ClassImplementation}
@@ -7701,15 +7697,11 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           if !method.properties.is_empty() {
             properties = method.properties
             if let .ArrowBlock(body) = function.body {
-              let index = property_index(body.statements, heritage.base != null)
-              if index < 0 {
-                s = unsupported_span(s, at.start, at.end, "parameter property without a top-level super call")
-              } else {
-                let assigned = [model.Evaluate(.Assignment(.PropertyAccess(.ReadName("this"), property), .Assign, .ReadName(property))) for property in properties]
-                var filled = body
-                filled.statements = [@body.statements[..index], @assigned, @body.statements[index..]]
-                function.body = .ArrowBlock(filled)
-              }
+              let index = property_index(body.statements)
+              let assigned = [model.Evaluate(.Assignment(.PropertyAccess(.ReadName("this"), property), .Assign, .ReadName(property))) for property in properties]
+              var filled = body
+              filled.statements = [@body.statements[..index], @assigned, @body.statements[index..]]
+              function.body = .ArrowBlock(filled)
             }
           }
           let kept = if "export" in printed_modifiers { [] } else { printed_modifiers }
