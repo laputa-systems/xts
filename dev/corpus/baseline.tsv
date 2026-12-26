@@ -2689,6 +2689,7 @@ pass	emit	compiler/constEnumPreserveEmitReexport.ts#ReExport.ts
 pass	emit	compiler/constEnumSyntheticNodesComments.ts#constEnumSyntheticNodesComments.ts
 pass	emit	compiler/constEnumToStringNoComments.ts#constEnumToStringNoComments.ts
 pass	emit	compiler/constEnumToStringWithComments.ts#constEnumToStringWithComments.ts
+pass	emit	compiler/constEnums.ts#constEnums.ts
 pass	emit	compiler/constInClassExpression.ts#constInClassExpression.ts
 pass	emit	compiler/constIndexedAccess.ts#constIndexedAccess.ts
 pass	emit	compiler/constWithNonNull.ts#constWithNonNull.ts
@@ -4064,6 +4065,7 @@ pass	emit	compiler/enumComputedPropertyDeclarationEmit.ts#enumComputedPropertyDe
 pass	emit	compiler/enumDecl1.ts#enumDecl1.ts
 pass	emit	compiler/enumDeclarationEmitInitializerHasImport.ts#consumer.ts
 pass	emit	compiler/enumDeclarationEmitInitializerHasImport.ts#provider.ts
+pass	emit	compiler/enumExponentiationInt64Boundary.ts#enumExponentiationInt64Boundary.ts
 pass	emit	compiler/enumFromExternalModule.ts#enumFromExternalModule_0.ts
 pass	emit	compiler/enumFromExternalModule.ts#enumFromExternalModule_1.ts
 pass	emit	compiler/enumGenericTypeClash.ts#enumGenericTypeClash.ts
@@ -10452,6 +10454,10 @@ pass	emit	conformance/es6/arrowFunction/emitArrowFunctionWhenUsingArguments19.ts
 pass	emit	conformance/es6/arrowFunction/emitArrowFunctionWhenUsingArguments19_ES6.ts#emitArrowFunctionWhenUsingArguments19_ES6.ts
 pass	emit	conformance/es6/arrowFunction/emitArrowFunctionsAsIs.ts#emitArrowFunctionsAsIs.ts
 pass	emit	conformance/es6/arrowFunction/emitArrowFunctionsAsIsES6.ts#emitArrowFunctionsAsIsES6.ts
+pass	emit	conformance/es6/binaryAndOctalIntegerLiteral/binaryIntegerLiteral.ts#binaryIntegerLiteral.ts
+pass	emit	conformance/es6/binaryAndOctalIntegerLiteral/binaryIntegerLiteralES6.ts#binaryIntegerLiteralES6.ts
+pass	emit	conformance/es6/binaryAndOctalIntegerLiteral/octalIntegerLiteral.ts#octalIntegerLiteral.ts
+pass	emit	conformance/es6/binaryAndOctalIntegerLiteral/octalIntegerLiteralES6.ts#octalIntegerLiteralES6.ts
 pass	emit	conformance/es6/classDeclaration/classWithSemicolonClassElementES61.ts#classWithSemicolonClassElementES61.ts
 pass	emit	conformance/es6/classDeclaration/classWithSemicolonClassElementES62.ts#classWithSemicolonClassElementES62.ts
 pass	emit	conformance/es6/classDeclaration/emitClassDeclarationOverloadInES6.ts#emitClassDeclarationOverloadInES6.ts
@@ -17328,11 +17334,9 @@ unsupported	emit	compiler/classStaticPropertyAccess.ts#classStaticPropertyAccess
 unsupported	emit	compiler/conditionalExportsRequireTypesFallback.ts#index.cts
 unsupported	emit	compiler/conflictingDeclarationsImportFromNamespace1.ts#index.ts
 unsupported	emit	compiler/conflictingDeclarationsImportFromNamespace2.ts#index.ts
-unsupported	emit	compiler/constEnums.ts#constEnums.ts
 unsupported	emit	compiler/ctsFileInEsnextHelpers.ts#notmodule.cts
 unsupported	emit	compiler/declarationEmitHigherOrderRetainedGenerics.ts#declarationEmitHigherOrderRetainedGenerics.ts
 unsupported	emit	compiler/deeplyNestedConditionalTypes.ts#deeplyNestedConditionalTypes.ts
-unsupported	emit	compiler/enumExponentiationInt64Boundary.ts#enumExponentiationInt64Boundary.ts
 unsupported	emit	compiler/enumWithQuotedElementName1.ts#enumWithQuotedElementName1.ts
 unsupported	emit	compiler/erasableSyntaxOnly.ts#commonjs.cts
 unsupported	emit	compiler/es6ImportDefaultBindingFollowedWithNamedImport1InEs5.ts#es6ImportDefaultBindingFollowedWithNamedImport1InEs5_1.ts
@@ -17402,10 +17406,6 @@ unsupported	emit	conformance/classes/members/privateNames/privateNamesInGenericC
 unsupported	emit	conformance/classes/members/privateNames/privateNamesInterfaceExtendingClass.ts#privateNamesInterfaceExtendingClass.ts
 unsupported	emit	conformance/classes/members/privateNames/privateNamesNotAllowedAsDestructuringPatterns.ts#privateNamesNotAllowedAsDestructuringPatterns.ts
 unsupported	emit	conformance/decorators/decoratorMetadata-jsdoc.ts#decoratorMetadata-jsdoc.ts
-unsupported	emit	conformance/es6/binaryAndOctalIntegerLiteral/binaryIntegerLiteral.ts#binaryIntegerLiteral.ts
-unsupported	emit	conformance/es6/binaryAndOctalIntegerLiteral/binaryIntegerLiteralES6.ts#binaryIntegerLiteralES6.ts
-unsupported	emit	conformance/es6/binaryAndOctalIntegerLiteral/octalIntegerLiteral.ts#octalIntegerLiteral.ts
-unsupported	emit	conformance/es6/binaryAndOctalIntegerLiteral/octalIntegerLiteralES6.ts#octalIntegerLiteralES6.ts
 unsupported	emit	conformance/es6/modules/defaultExportWithOverloads01.ts#defaultExportWithOverloads01.ts
 unsupported	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates10.ts#unicodeExtendedEscapesInTemplates10.ts
 unsupported	emit	conformance/es6/unicodeExtendedEscapes/unicodeExtendedEscapesInTemplates11.ts#unicodeExtendedEscapesInTemplates11.ts
