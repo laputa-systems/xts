@@ -586,7 +586,13 @@ for row in [
   AliasProblem(source: "export type B = Box<string>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Box'", span: model.Span(start: 0, end: 28)),
   AliasProblem(source: "export type V = { a: Array<string> };\nexport default 42;\n", code: "Unsupported exported type alias: object type", span: model.Span(start: 0, end: 37)),
   AliasProblem(source: "export interface Bag { items: Array<Missing> }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Missing'", span: model.Span(start: 0, end: 46)),
-  AliasProblem(source: "export interface Box<T> { value: T }\nexport default 42;\n", code: "Unsupported exported generic type", span: model.Span(start: 0, end: 36)),
+  AliasProblem(source: "export interface Box<T> { value: Missing }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Missing'", span: model.Span(start: 0, end: 42)),
+  AliasProblem(source: "export interface Box<T> { item: { a: number } }\nexport default 42;\n", code: "Unsupported exported interface: object type", span: model.Span(start: 0, end: 47)),
+  AliasProblem(source: "export interface Box<T> { method(): { a: number } }\nexport default 42;\n", code: "Unsupported exported interface: object type", span: model.Span(start: 0, end: 51)),
+  AliasProblem(source: "export interface Box<T> extends Base { value: T }\nexport default 42;\n", code: "Unsupported exported interface: derived interface", span: model.Span(start: 0, end: 49)),
+  AliasProblem(source: "export interface Box<T> { list<U extends Record<unknown, string>>(x: U): void }\nexport default 42;\n", code: "Unsupported exported interface: Record key type", span: model.Span(start: 0, end: 79)),
+  AliasProblem(source: "export interface Box<T> { value: T }\nexport type Boxed = Box<string, number>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Box'", span: model.Span(start: 37, end: 77)),
+  AliasProblem(source: "export type PickKey<T> = T extends { a: number } ? 1 : 2;\nexport default 42;\n", code: "Unsupported exported type alias: object type", span: model.Span(start: 0, end: 57)),
 ] {
   var container_case: Map[Str] = default_imports
   container_case["m.ts"] = row.source
@@ -616,6 +622,12 @@ for row in [
   assert keyed_result.diagnostics[0].category == .Unsupported and keyed_result.diagnostics[0].message == row.code, row.source
   assert keyed_result.diagnostics[0].file == model.FileId(1) and keyed_result.diagnostics[0].span == row.span, row.source
 }
+
+# Generic exported interfaces and conditional types validate: constraints, methods, overloads, index members and conditional parameter types are checked structurally, and a modeled generic interface accepts type arguments (the mitt Emitter interface).
+var emitter_library: Map[Str] = default_imports
+emitter_library["m.ts"] = "export type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport type WildcardHandler<T = Record<string, unknown>> = (type: keyof T, event: T[keyof T]) => void;\nexport type EventHandlerList<T = unknown> = Array<Handler<T>>;\nexport type WildCardEventHandlerList<T = Record<string, unknown>> = Array<WildcardHandler<T>>;\nexport type EventHandlerMap<Events extends Record<EventType, unknown>> = Map<keyof Events | '*', EventHandlerList<Events[keyof Events]> | WildCardEventHandlerList<Events>>;\nexport interface Emitter<Events extends Record<EventType, unknown>> {\n  all: EventHandlerMap<Events>;\n  on<Key extends keyof Events>(type: Key, handler: Handler<Events[Key]>): void;\n  on(type: '*', handler: WildcardHandler<Events>): void;\n  off<Key extends keyof Events>(type: Key, handler?: Handler<Events[Key]>): void;\n  off(type: '*', handler: WildcardHandler<Events>): void;\n  emit<Key extends keyof Events>(type: Key, event: Events[Key]): void;\n  emit<Key extends keyof Events>(type: undefined extends Events[Key] ? Key : never): void;\n}\nexport interface Box<T> { value: T; items: T[] }\nexport interface Wrapped<T> { value: T }\nexport interface Pair<A, B> { first: A; second: B }\nexport interface Indexed { foo: string; [key: string]: string | number }\nexport type Boxed = Box<string>;\nexport type HandlerAlias = Handler<string>;\nexport type PickKey<T> = T extends string ? number : never;\nexport default 42;\n"
+emitter_library["main.ts"] = "import value from './m';\nimport { Emitter, Boxed, Wrapped } from './m';\nconst total: number = value;\n"
+assert program.compile(emitter_library, .Check).diagnostics.is_empty()
 
 typed_library["m.ts"] = "export interface Item { value: string }\nexport default 42;\n"
 typed_library["main.ts"] = "import value from './m';\nimport { Item } from './m';\nconst total: number = value;\n"

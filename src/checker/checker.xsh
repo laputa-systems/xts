@@ -646,7 +646,7 @@ enum ExportBinding { IdentityFunction, PrimitiveValue(Int), TypeOnly }
 
 type ModelScope = {
   names: Map[Bool],
-  interfaces: Map[Bool],
+  interfaces: Map[Int],
   aliases: Map[model.AliasDeclaration],
   parameters: List[model.TypeParameter],
 }
@@ -731,6 +731,13 @@ pure generic_reference_problem(name: Str, arguments: List[model.SignatureType], 
     }
     return null
   }
+  if let Ok(arity) = scope.interfaces.get(name) {
+    return f"generic type reference '{name}'" when arguments.len() > arity
+    for argument in arguments {
+      if let reason = alias_target_problem(argument, scope, depth + 1) { return reason }
+    }
+    return null
+  }
   container_problem(name, arguments, scope, depth)
 }
 
@@ -791,8 +798,13 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
     return "indexed access" unless keyed_index_ok(key, scope, depth + 1)
     return null
   }
+  if let .ConditionalType(scrutinee, restricted, when_true, when_false) = target {
+    if let reason = alias_target_problem(scrutinee, scope, depth + 1) { return reason }
+    if let reason = alias_target_problem(restricted, scope, depth + 1) { return reason }
+    if let reason = alias_target_problem(when_true, scope, depth + 1) { return reason }
+    return alias_target_problem(when_false, scope, depth + 1)
+  }
   return "intersection type" when target is .IntersectionType(_)
-  return "conditional type" when target is .ConditionalType(_, _, _, _)
   return "object type" when target is .ObjectType(_)
   return "tuple type" when target is .TupleType(_)
   return "mapped type" when target is .MappedType(_)
@@ -814,10 +826,44 @@ pure keyed_index_ok(index: model.SignatureType, scope: ModelScope, depth: Int) -
   key_like(index, scope, depth + 1)
 }
 
-pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool], interfaces: Map[Bool], aliases: Map[model.AliasDeclaration]) -> Str? {
+pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool], interfaces: Map[Int], aliases: Map[model.AliasDeclaration]) -> Str? {
   let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: alias.type_parameters)
   if let reason = generic_parameter_problem(alias.type_parameters, scope, 0) { return reason }
   alias_target_problem(alias.target, scope, 0)
+}
+
+pure signature_problem(signature: model.Signature, scope: ModelScope, depth: Int) -> Str? {
+  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + signature.type_parameters)
+  if let reason = generic_parameter_problem(signature.type_parameters, inner, depth) { return reason }
+  for parameter in signature.parameters {
+    if let reason = alias_target_problem(parameter.target, inner, depth + 1) { return reason }
+  }
+  alias_target_problem(signature.result, inner, depth + 1)
+}
+
+pure member_problem(member: model.InterfaceMember, scope: ModelScope, depth: Int) -> Str? {
+  return "nested interface member" when depth > 8
+  if let .RequiredProperty(field) = member { return alias_target_problem(typeref_type(field.target), scope, depth + 1) }
+  if let .OptionalProperty(field) = member { return alias_target_problem(typeref_type(field.target), scope, depth + 1) }
+  if let .TypedProperty(_, _, target) = member { return alias_target_problem(target, scope, depth + 1) }
+  if let .MethodSignature(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
+  if let .OptionalMethod(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
+  if let .Accessor(_, _, signature) = member { return signature_problem(signature, scope, depth + 1) }
+  if let .CallSignature(signature) = member { return signature_problem(signature, scope, depth + 1) }
+  if let .ConstructSignature(signature) = member { return signature_problem(signature, scope, depth + 1) }
+  if let .TypedIndex(_, key, value) = member {
+    if let reason = alias_target_problem(key, scope, depth + 1) { return reason }
+    return alias_target_problem(value, scope, depth + 1)
+  }
+  if let .IndexMember(signature) = member {
+    if let reason = alias_target_problem(typeref_type(signature.key), scope, depth + 1) { return reason }
+    for target in signature.targets {
+      if let reason = alias_target_problem(typeref_type(target), scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  if let .ReadonlyMember(inner) = member { return member_problem(inner, scope, depth + 1) }
+  "interface member"
 }
 
 type PrimitiveExport = {site: model.Span, target: Int, error: model.Diagnostic?}
@@ -983,13 +1029,15 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
   for {key, value: library} in libraries {
     var names: Map[ExportBinding] = {}
     var modeled: Map[Bool] = {}
-    var interfaces: Map[Bool] = {}
+    var interfaces: Map[Int] = {}
     var aliases: Map[model.AliasDeclaration] = {}
     for stmt in library.statements {
       if let .Interface(shape) = stmt.kind {
-        if shape.exported { interfaces[stmt.name] = true }
+        if shape.exported { interfaces[stmt.name] = 0 }
       } else if let .TemplateInterface(template) = stmt.kind {
-        if template.exported { interfaces[stmt.name] = true }
+        if template.exported { interfaces[stmt.name] = template.parameters.len() }
+      } else if let .Generic(shape) = stmt.kind {
+        if shape.exported { interfaces[stmt.name] = 1 }
       }
     }
     let errors = collect {
@@ -1014,24 +1062,28 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
           modeled[stmt.name] = true
           continue
         }
+        if let .Generic(shape) = stmt.kind {
+          return unsupported(library.source.id, stmt.span, "Expected exported interface") unless shape.exported
+          let parameter = model.TypeParameter(name: stmt.annotation, constraint: null, fallback: null, modifiers: [])
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [parameter])
+          for field in shape.properties {
+            if let reason = alias_target_problem(typeref_type(field.target), scope, 0) {
+              return unsupported(library.source.id, stmt.span, f"Unsupported exported interface: {reason}")
+            }
+          }
+          names[stmt.name] = .TypeOnly
+          modeled[stmt.name] = true
+          continue
+        }
         if let .TemplateInterface(template) = stmt.kind {
           return unsupported(library.source.id, stmt.span, "Expected exported interface") unless template.exported
-          if !template.parameters.is_empty() or !template.bases.is_empty() {
-            return unsupported(library.source.id, stmt.span, "Unsupported exported generic type")
+          return unsupported(library.source.id, stmt.span, "Unsupported exported interface: derived interface") unless template.bases.is_empty()
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: template.parameters)
+          if let reason = generic_parameter_problem(template.parameters, scope, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported exported interface: {reason}")
           }
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [])
           for member in template.members {
-            var failure = null
-            if let .RequiredProperty(field) = member {
-              failure = alias_target_problem(typeref_type(field.target), scope, 0)
-            } else if let .OptionalProperty(field) = member {
-              failure = alias_target_problem(typeref_type(field.target), scope, 0)
-            } else if let .TypedProperty(_, _, target) = member {
-              failure = alias_target_problem(target, scope, 0)
-            } else {
-              return unsupported(library.source.id, stmt.span, "Unsupported exported interface")
-            }
-            if let reason = failure {
+            if let reason = member_problem(member, scope, 0) {
               return unsupported(library.source.id, stmt.span, f"Unsupported exported interface: {reason}")
             }
           }
@@ -1061,7 +1113,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambient: model.
         }
         if stmt.kind is .DefaultFunction(_) { return unsupported(library.source.id, stmt.span, "Unsupported default export") }
         if stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) { return unsupported(library.source.id, stmt.span, "Unsupported exported function") }
-        if stmt.kind is .GenericInterface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientInterface(_) {
+        if stmt.kind is .GenericInterface(_) or stmt.kind is .AmbientInterface(_) {
           return unsupported(library.source.id, stmt.span, "Unsupported exported generic type")
         }
         guard let primitive = primitive_export(library.source.id, stmt) else {
