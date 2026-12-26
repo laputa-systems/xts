@@ -269,29 +269,29 @@ assert scanner_oracle.trace(model.Source(id: model.FileId(99), name: "nested.ts"
 let shifts = transcripts[0].observations
 assert shifts[0].cursor == shifts[6].cursor and shifts[2].cursor == shifts[8].cursor
 assert shifts[3].cursor.diagnostics.len() == 2 and shifts[4].cursor.diagnostics == []
-assert shifts[3].cursor.function_depth == 1 and shifts[3].cursor.loop_labels == ["outer"]
-assert shifts[3].cursor.block_depth == 1 and shifts[3].cursor.known == shifts[0].cursor.known
-assert shifts[3].cursor.known["answer"].number == 42 and shifts[3].cursor.known["message"].text == "β"
+assert shifts[3].cursor.context.function_depth == 1 and shifts[3].cursor.context.loop_labels == ["outer"]
+assert shifts[3].cursor.context.block_depth == 1 and shifts[3].cursor.context.known == shifts[0].cursor.context.known
+assert shifts[3].cursor.context.known["answer"].number == 42 and shifts[3].cursor.context.known["message"].text == "β"
 ## Non-default values survive all scanner transitions including drain and rewind.
 for observation in shifts {
   let c = observation.cursor
-  assert c.ambient_depth == 2 and c.namespace_body and c.default_classes == ["Example", "Other"]
-  assert c.import_types == [model.ImportTypeSite("first", 1), model.ImportTypeSite("second", 3)]
-  assert c.arrow_parameters and c.void_names == ["voidValue"] and c.void_callables == ["voidCall"]
-  assert c.type_params == ["T"] and c.type_aliases == ["Alias"] and c.enum_names == ["Choice"]
-  assert c.value_names == ["value"] and c.zero_functions == ["zero"]
-  assert c.index_named_spans == [model.Span(start: 0, end: 1)] and c.index_named_names == ["key"]
-  assert c.function_scope == [0, 7]
+  assert c.context.ambient_depth == 2 and c.context.namespace_body and c.context.default_classes == ["Example", "Other"]
+  assert c.context.import_types == [model.ImportTypeSite("first", 1), model.ImportTypeSite("second", 3)]
+  assert c.context.arrow_parameters and c.context.void_names == ["voidValue"] and c.context.void_callables == ["voidCall"]
+  assert c.context.type_params == ["T"] and c.context.type_aliases == ["Alias"] and c.context.enum_names == ["Choice"]
+  assert c.context.value_names == ["value"] and c.context.zero_functions == ["zero"]
+  assert c.context.index_named_spans == [model.Span(start: 0, end: 1)] and c.context.index_named_names == ["key"]
+  assert c.context.function_scope == [0, 7]
 }
 for transcript in transcripts[1..] {
   for observation in transcript.observations {
     let c = observation.cursor
-    assert c.ambient_depth == 0 and !c.namespace_body and c.default_classes == [] and c.import_types == []
-    assert !c.arrow_parameters and c.void_names == [] and c.void_callables == []
-    assert c.type_params == [] and c.type_aliases == [] and c.enum_names == []
-    assert c.value_names == [] and c.zero_functions == []
-    assert c.index_named_spans == [] and c.index_named_names == []
-    assert c.function_scope == [0]
+    assert c.context.ambient_depth == 0 and !c.context.namespace_body and c.context.default_classes == [] and c.context.import_types == []
+    assert !c.context.arrow_parameters and c.context.void_names == [] and c.context.void_callables == []
+    assert c.context.type_params == [] and c.context.type_aliases == [] and c.context.enum_names == []
+    assert c.context.value_names == [] and c.context.zero_functions == []
+    assert c.context.index_named_spans == [] and c.context.index_named_names == []
+    assert c.context.function_scope == [0]
   }
 }
 let slashes = transcripts[1].observations
