@@ -690,9 +690,11 @@ for invalid in ["A |", "{ [K in ]: T }", "{ [K in A]: }", "A[K", "A extends B ? 
   let failed = declaration_file(f"type Ok = A; type Invalid = {invalid}")
   assert failed.statements.is_empty() and (failed.diagnostics[0].category == .Unsupported or failed.diagnostics[0].code in ["TS1110", "TS1005"]), invalid
 }
-for invalid in ["type\nX = A", "type X<K extends> = K", "type X<K => = K"] {
+for invalid in ["type X<K extends> = K", "type X<K => = K"] {
   assert reported(invalid)
 }
+let declaration_type_line_break = declaration_file("type\nX = A")
+assert declaration_type_line_break.diagnostics.is_empty() and declaration_type_line_break.statements.len() == 2
 let variance_file = declaration_file("""
 export interface B<out T> { f: (x: T) => void }
 export interface D<T> extends B<T> { d: number }
@@ -972,7 +974,7 @@ assert orphan_default.diagnostics[0].code == "TS2391" and orphan_default.diagnos
 for invalid in [
   "function f<T>(x: T): T;",
   "function f<T extends>(x: T) {}", "function f() {} export default function g() {}",
-  "function f() { type\nAlias = T }", "function f() { type X = }", "function f() { type T = X return x }",
+  "function f() { type X = }", "function f() { type T = X return x }",
   "function f() { type X = A | ; }", "function f() { x = }", "function f() { x = y = }",
   "function f() { eval = x }", "function f() { arguments = x }", "function f() { x = = y }",
   "function f() { x = y return x }",
@@ -1235,6 +1237,13 @@ let type_alias_line_break = parse("declare type\nT1 = null;\nexport {};\n")
 assert type_alias_line_break.statements.is_empty() and type_alias_line_break.diagnostics.len() == 1
 assert type_alias_line_break.diagnostics[0].code == "TS1142" and type_alias_line_break.diagnostics[0].message == "Line break not permitted here."
 assert type_alias_line_break.diagnostics[0].span == model.Span(start: 13, end: 15)
+let type_line_break_expression = parse("type\nFoo = string;\nexport {};\n")
+assert type_line_break_expression.diagnostics.is_empty() and type_line_break_expression.statements.len() == 3
+if let Ok(output) = printer.emit(type_line_break_expression, false) { assert output.code == "type;\nFoo = string;\nexport {};" } else { assert false }
+let interface_line_break = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "var interface: number;\ninterface\nI\n{ }\n"), checking: true)
+assert interface_line_break.diagnostics.is_empty() and interface_line_break.statements.len() == 4
+assert interface_line_break.checks.len() == 1 and interface_line_break.checks[0].code == "TS1212" and interface_line_break.checks[0].span == model.Span(start: 4, end: 13)
+if let Ok(output) = printer.emit(interface_line_break, false) { assert output.code == "\"use strict\";\nvar interface;\ninterface;\nI;\n{ }" } else { assert false }
 let enum_member_continuation = parse("enum E { A = 1 B = 2 }\nexport {};\n")
 assert enum_member_continuation.statements.is_empty() and enum_member_continuation.diagnostics.len() == 1
 assert enum_member_continuation.diagnostics[0].code == "TS1357" and enum_member_continuation.diagnostics[0].message == "An enum member name must be followed by a ',', '=', or '}'."

@@ -6092,7 +6092,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     if handler == null and cleanup == null { s = fail_token(s, "TS1472", "'catch' or 'finally' expected.") }
     return Block(s, [.Try(suite(body), handler, cleanup)])
   }
-  if s.text == "type" and scanner.scan(s).kind == .Word {
+  if s.text == "type" and scanner.scan(s).kind == .Word and !scanner.scan(s).newline {
     let alias = type_alias(s, false)
     s = alias.cursor
     statement = .LocalType(alias.name, alias.declaration)
@@ -7692,9 +7692,10 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
     return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or (s.text == "await" and using_follows(s)) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "=" or (s.text == "export" and scanner.scan(s).text == "=")
   }
   return after.text in ["(", "."] or import_equals_ahead(s) when s.text == "import"
-  return false when s.text in ["class", "interface", "abstract"]
+  return false when s.text in ["class", "abstract"]
+  return false when s.text == "interface" and !after.newline
   return false when s.text in ["namespace", "module"] and after.kind == .Quoted and !after.newline
-  return false when s.text == "type" and after.kind == .Word
+  return false when s.text == "type" and after.kind == .Word and !after.newline
   s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--", "/", ";", "<", "#"]
 }
 
@@ -8301,7 +8302,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           s = name_token(s)
         }
         kind = .ImportEquals(model.ImportAlias(exported: exporting, path:))
-      } else if s.text == "type" and scanner.scan(s).kind == .Word {
+      } else if s.text == "type" and scanner.scan(s).kind == .Word and !scanner.scan(s).newline {
         let alias = type_alias(s, exporting)
         name = alias.name
         kind = .TypeAlias(alias.declaration)
@@ -8398,9 +8399,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             s = scanner.scan(s)
           }
         }
-      } else if s.text == "interface" {
+      } else if s.text == "interface" and !scanner.scan(s).newline {
         s = expect(s, "interface")
-        if s.newline { s = reject(s, false); break }
         if s.kind != .Word { s = fail_token(s, "TS1438", "Interface must be given a name."); break }
         name = s.text
         s = type_name(s, "TS2427", "Interface")

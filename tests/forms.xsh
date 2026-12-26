@@ -1916,4 +1916,24 @@ for row in [
   assert parsed.checks.len() == 1 and parsed.checks[0].code == row.code and parsed.checks[0].span.start == 7, row.source
 }
 
+## A line break after `type` or `interface` keeps the word as an identifier, not a declaration.
+for row in [
+  Form(source: "var type;\nvar Foo;\ntype\nFoo = type;\nexport {};\n", code: "var type;\nvar Foo;\ntype;\nFoo = type;\nexport {};"),
+  Form(source: "var interface: number;\ninterface\nI\n{ }\nexport {};\n", code: "var interface;\ninterface;\nI;\n{ }\nexport {};"),
+  Form(source: "var interface: number = 123;\ninterface\nI\n{ }\nexport {};\n", code: "var interface = 123;\ninterface;\nI;\n{ }\nexport {};"),
+  Form(source: "function f() { type\nAlias = T }\nexport {};\n", code: "function f() { type; Alias = T; }\nexport {};"),
+  Form(source: "namespace container { type\nFoo = container; }\nexport {};\n", code: "var container;\n(function (container) { type; Foo = container; })(container || (container = {}));\nexport {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+for row in [
+  Form(source: "var interface: number;\ninterface\nI\n{ }\n", code: "TS1212"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.code, row.source
+  assert parsed.checks[0].span == model.Span(start: 4, end: 13), row.source
+}
+
 print "form tests passed"
