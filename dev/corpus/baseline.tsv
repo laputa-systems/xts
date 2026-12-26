@@ -26,7 +26,6 @@ incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty6.ts#decoratorOnClassProperty6.ts
 incorrect	grammar	conformance/decorators/class/property/decoratorOnClassProperty7.ts#decoratorOnClassProperty7.ts
 incorrect	grammar	conformance/es6/decorators/class/property/decoratorOnClassProperty1.es6.ts#decoratorOnClassProperty1.es6.ts
-incorrect	syntax	compiler/invalidReferenceSyntax1.ts#invalidReferenceSyntax1.ts
 incorrect	syntax	conformance/es6/functionDeclarations/FunctionDeclaration10_es6.ts#FunctionDeclaration10_es6.ts
 incorrect	syntax	conformance/es6/templates/taggedTemplatesWithTypeArguments2.ts#taggedTemplatesWithTypeArguments2.ts
 incorrect	syntax	conformance/jsdoc/jsdocDisallowedInTypescript.ts#jsdocDisallowedInTypescript.ts
@@ -16796,6 +16795,7 @@ pass	syntax	compiler/decoratorMissingClassExpression.ts#destructuring.ts
 pass	syntax	compiler/decoratorMissingClassExpression.ts#forAwait.ts
 pass	syntax	compiler/defaultKeywordWithoutExport2.ts#defaultKeywordWithoutExport2.ts
 pass	syntax	compiler/destructionAssignmentError.ts#destructionAssignmentError.ts
+pass	syntax	compiler/destructuringControlFlowNoCrash.ts#destructuringControlFlowNoCrash.ts
 pass	syntax	compiler/destructuringEmptyBinding.ts#a.ts
 pass	syntax	compiler/disallowUnerasableAssertion.ts#disallowUnerasableAssertion.ts
 pass	syntax	compiler/disallowedBlockScopedInPresenceOfParseErrors1.ts#disallowedBlockScopedInPresenceOfParseErrors1.ts
@@ -16850,6 +16850,7 @@ pass	syntax	compiler/interfaceNaming1.ts#interfaceNaming1.ts
 pass	syntax	compiler/invalidLetInForOfAndForIn_ES5.ts#invalidLetInForOfAndForIn_ES5.ts
 pass	syntax	compiler/invalidLetInForOfAndForIn_ES6.ts#invalidLetInForOfAndForIn_ES6.ts
 pass	syntax	compiler/invalidOptionalChainFromNewExpression.ts#invalidOptionalChainFromNewExpression.ts
+pass	syntax	compiler/invalidReferenceSyntax1.ts#invalidReferenceSyntax1.ts
 pass	syntax	compiler/invalidUnicodeEscapeSequance.ts#invalidUnicodeEscapeSequance.ts
 pass	syntax	compiler/invalidUnicodeEscapeSequance2.ts#invalidUnicodeEscapeSequance2.ts
 pass	syntax	compiler/invalidUnicodeEscapeSequance3.ts#invalidUnicodeEscapeSequance3.ts
@@ -16900,6 +16901,7 @@ pass	syntax	compiler/parseErrorInHeritageClause1.ts#parseErrorInHeritageClause1.
 pass	syntax	compiler/parseErrorIncorrectReturnToken.ts#parseErrorIncorrectReturnToken.ts
 pass	syntax	compiler/parseImportAttributesError.ts#index.ts
 pass	syntax	compiler/parseInvalidNames.ts#parseInvalidNames.ts
+pass	syntax	compiler/parseUnmatchedTypeAssertion.ts#parseUnmatchedTypeAssertion.ts
 pass	syntax	compiler/parserPrivateIdentifierInArrayAssignment.ts#parserPrivateIdentifierInArrayAssignment.ts
 pass	syntax	compiler/parserUnparsedTokenCrash2.ts#parserUnparsedTokenCrash2.ts
 pass	syntax	compiler/prettyContextNotDebugAssertion.ts#index.ts
@@ -17320,6 +17322,7 @@ pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/ObjectLiterals/parserEr
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList1.ts#parserErrorRecovery_ParameterList1.ts
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList2.ts#parserErrorRecovery_ParameterList2.ts
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList4.ts#parserErrorRecovery_ParameterList4.ts
+pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList5.ts#parserErrorRecovery_ParameterList5.ts
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/SourceUnits/parserErrorRecovery_SourceUnit1.ts#parserErrorRecovery_SourceUnit1.ts
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/SwitchStatements/parserErrorRecovery_SwitchStatement1.ts#parserErrorRecovery_SwitchStatement1.ts
 pass	syntax	conformance/parser/ecmascript5/ErrorRecovery/SwitchStatements/parserErrorRecovery_SwitchStatement2.ts#parserErrorRecovery_SwitchStatement2.ts
@@ -17562,10 +17565,7 @@ unsupported	grammar	conformance/node/nodeModules1.ts#index.cts
 unsupported	syntax	compiler/TransportStream.ts#TransportStream.ts
 unsupported	syntax	compiler/bigintPropertyName.ts#g.ts
 unsupported	syntax	compiler/conflictMarkerTrivia4.ts#conflictMarkerTrivia4.ts
-unsupported	syntax	compiler/destructuringControlFlowNoCrash.ts#destructuringControlFlowNoCrash.ts
 unsupported	syntax	compiler/expressionWithJSDocTypeArguments.ts#expressionWithJSDocTypeArguments.ts
 unsupported	syntax	compiler/extension.ts#extension.ts
 unsupported	syntax	compiler/nestedUnaryExpressionHang.ts#nestedUnaryExpressionHang.ts
-unsupported	syntax	compiler/parseUnmatchedTypeAssertion.ts#parseUnmatchedTypeAssertion.ts
 unsupported	syntax	compiler/reservedWords2.ts#reservedWords2.ts
-unsupported	syntax	conformance/parser/ecmascript5/ErrorRecovery/ParameterLists/parserErrorRecovery_ParameterList5.ts#parserErrorRecovery_ParameterList5.ts

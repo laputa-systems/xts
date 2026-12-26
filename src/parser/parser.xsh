@@ -2700,7 +2700,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         if let .NamePattern(bound_name) = target { s = note_parameter_name(s, bound_name, input.target) }
       }
       var fallback: model.ValueExpression? = null
-      if s.text == "=" and kind != .ThisParameter {
+      if s.text == "=" and kind != .ThisParameter and !spelled(s, "=>") {
         if kind == .RestParameter { s = postpone(s, name_start, name_end, "TS1048", "A rest parameter cannot have an initializer.") }
         if kind == .OptionalParameter { s = postpone(s, name_start, name_end, "TS1015", "Parameter cannot have question mark and initializer.") }
         let initial = expression(expect(s, "="), depth: depth + 1)
@@ -2731,7 +2731,7 @@ type ParsedArrowBody = {cursor: scanner.Cursor, body: model.ArrowBody}
 
 pure arrow_body(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedArrowBody {
   var s = state
-  if s.text == "{" { return ParsedArrowBody(fail_token(s, "TS1005", "'=>' expected."), .Concise(.ReadName(""))) }
+  if !spelled(s, "=>") { return ParsedArrowBody(fail_token(s, "TS1005", "'=>' expected."), .Concise(.ReadName(""))) }
   let {start: arrow_start, newline: arrow_newline, ..} = s
   s = expect(s, "=")
   if s.start != s.previous_end { s = reject(s, false) }
@@ -3027,9 +3027,13 @@ pure parameter_start(s: scanner.Cursor) -> Bool {
   next in [41, 44, 58, 61, 63, 36, 92, 95] or (next >= 65 and next <= 90) or (next >= 97 and next <= 122) or next >= 128
 }
 
-pure arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
+pure arrow_follows(state: scanner.Cursor, annotated: Bool, generic = false) -> Bool {
   var s = scanner.scan(state)
   return false unless parameter_start(s)
+  let first_param = s
+  let after_first = scanner.scan(first_param)
+  let typed_first = !generic and (first_param.kind == .Word and (identifier(first_param.text) or first_param.text == "this")) and (after_first.text == ":" or (after_first.text == "?" and scanner.scan(after_first).text in [":", ",", "=", ")"]))
+  return true when typed_first
   var nesting = 1
   var angle = 0
   var at_start = false
@@ -3058,9 +3062,10 @@ pure arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
   return true when spelled(s, "=>")
   if s.text == ":" and annotated {
     let result = return_type(expect(s, ":"))
+    return true when typed_first
     return result.cursor.diagnostics.is_empty() and (spelled(result.cursor, "=>") or result.cursor.text == "{")
   }
-  s.text == "{"
+  typed_first or s.text == "{"
 }
 
 type ParsedValue = {cursor: scanner.Cursor, value: model.ValueExpression}
@@ -3544,7 +3549,7 @@ pure generic_arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
   let first = scanner.scan(state)
   return false unless first.kind == .Word and (identifier(first.text) or first.text == "const")
   let generic = parse_type_parameters(state)
-  return false unless generic.cursor.diagnostics.is_empty() and generic.cursor.text == "(" and arrow_follows(generic.cursor, annotated)
+  return false unless generic.cursor.diagnostics.is_empty() and generic.cursor.text == "(" and arrow_follows(generic.cursor, annotated, generic: true)
   return true unless state.source.name.ends_with(".tsx")
   generic.parameters.len() != 1 or generic.trailing or [parameter for parameter in generic.parameters if parameter.constraint != null or parameter.fallback != null] != []
 }
@@ -5431,7 +5436,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = fail_token(keyword, "TS1109", "Expression expected.")
     }
   } else if operator_text(s) == "<" and !callee {
-    if s.source.name.ends_with(".tsx") {
+    if minimum == decorator_precedence and !s.source.name.ends_with(".tsx") {
+      s = fail_span(s, s.start, s.end, "TS1109", "Expression expected.")
+      value = .ReadName("")
+    } else if s.source.name.ends_with(".tsx") {
       let following = scanner.scan(s)
       if following.diagnostics.is_empty() and following.kind == .Punctuation and following.text in [".", "/", ":"] {
         s = fail_span(s, s.start, s.end, "TS1109", "Expression expected.")
@@ -9580,7 +9588,7 @@ pure quoted_argument(text: Str, pos: Int) -> QuotedArgument? {
 
 type ReferenceMode = {value: Str, start: Int, end: Int}
 
-type ReferenceDirective = {path: ReferencePath?, mode: ReferenceMode?}
+type ReferenceDirective = {path: ReferencePath?, mode: ReferenceMode?, invalid: Bool = false}
 
 pure reference_directive(comment: Str) -> ReferenceDirective {
   let none = ReferenceDirective(path: null, mode: null)
@@ -9607,13 +9615,15 @@ pure reference_directive(comment: Str) -> ReferenceDirective {
     pos = argument.end
   }
   let no_default_lib = (values.get("no-default-lib") ?? "") == "true"
+  let typed = "types" in values
+  let libed = "lib" in values
   var chosen: ReferencePath? = null
-  if !no_default_lib and !("types" in values) and !("lib" in values) { chosen = path }
+  if !no_default_lib and !typed and !libed { chosen = path }
   var invalid: ReferenceMode? = null
   if let found = mode {
-    if !no_default_lib and "types" in values and found.value not in ["import", "require"] { invalid = found }
+    if !no_default_lib and typed and found.value not in ["import", "require"] { invalid = found }
   }
-  ReferenceDirective(path: chosen, mode: invalid)
+  ReferenceDirective(path: chosen, mode: invalid, invalid: !no_default_lib and !typed and !libed and !("path" in values))
 }
 
 pure resolved_reference(base: List[Str], path: Str) -> Str {
@@ -9666,6 +9676,10 @@ pure self_references(state: scanner.Cursor) -> scanner.Cursor {
       while pos < text.byte_len() and (text.byte_at(pos) ?? -1) not in [10, 13] { pos += 1 }
       let comment = text.byte_slice(start, pos - start)
       let directive = reference_directive(comment)
+      if directive.invalid {
+        s = fail_span(s, start, start + comment.byte_len(), "TS1084", "Invalid 'reference' directive syntax.")
+        break
+      }
       if let found = directive.path {
         if !model.declaration_file(source.name) and self_reference(found, base, source.name) {
           s = postpone(s, start + found.start, start + found.end, "TS1006", "A file cannot have a reference to itself.")
