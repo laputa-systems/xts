@@ -2161,4 +2161,21 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## A malformed heritage clause reports its diagnostic and still prints the parsed extends bases, with `extends` alone when no base was read.
+for row in [
+  ModifierForm(source: "class C extends { }\nexport {};\n", printed: "class C extends  { }\nexport {};", error: "TS1097"),
+  ModifierForm(source: "class C extends A, { }\nexport {};\n", printed: "class C extends A { }\nexport {};", error: "TS1009"),
+  ModifierForm(source: "class C extends implements A { }\nexport {};\n", printed: "class C extends  { }\nexport {};", error: "TS1097"),
+  ModifierForm(source: "class C extends A implements { }\nexport {};\n", printed: "class C extends A { }\nexport {};", error: "TS1097"),
+  ModifierForm(source: "class C extends A, implements B, { }\nexport {};\n", printed: "class C extends A { }\nexport {};", error: "TS1009"),
+  ModifierForm(source: "class C implements { }\nexport {};\n", printed: "class C { }\nexport {};", error: "TS1097"),
+  ModifierForm(source: "class C implements A, { }\nexport {};\n", printed: "class C { }\nexport {};", error: "TS1009"),
+  ModifierForm(source: "class C extends A implements B, { }\nexport {};\n", printed: "class C extends A { }\nexport {};", error: "TS1009"),
+  ModifierForm(source: "class C { foo: number }\nclass D extends C, {\n}\nexport {};\n", printed: "class C { foo; }\nclass D extends C { }\nexport {};", error: "TS1009"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == row.error, row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.printed, row.source } else { assert false, row.source }
+}
+
 print "form tests passed"

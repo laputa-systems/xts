@@ -539,6 +539,7 @@ for invalid_class in ["C { p: }", "C { x y }", "C { private\np }", "C { construc
   let rejected = parser.parse(model.Source(id: model.FileId(6), name: "index.d.ts", text: class_text + " declare class " + invalid_class))
   if invalid_class in ["C { private\np }", "C { static }"] { assert rejected.withheld[0].code == "TS7008"; continue }
   if invalid_class == "C { f(): T {} }" { assert rejected.withheld[0].code == "TS1183"; continue }
+  if invalid_class == "C extends {}" { assert rejected.withheld[0].code == "TS1097"; continue }
   assert rejected.statements.is_empty() and (rejected.diagnostics[0].category == .Unsupported or rejected.diagnostics[0].code in ["TS1110", "TS1005", "TS1434", "TS1097"]), invalid_class
 }
 let legacy = declaration_file("declare namespace legacy { const legacyValue: number; interface LegacyOptions { on: boolean } }\nexport = legacy;")
