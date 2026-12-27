@@ -7784,6 +7784,50 @@ pure misplaced_export_clause(state: scanner.Cursor, next: scanner.Cursor, depth:
   Misplaced(postpone(s, state.start, s.previous_end, "TS1233", reported), [.MisplacedExport(model.BlockExport(names:, specifier:, attributes:, single_quoted:, trailing:, star:, star_name:))])
 }
 
+pure export_declaration_follows(start: scanner.Cursor) -> Bool {
+  return true when start.text == "@"
+  var s = start
+  while s.kind == .Word and s.diagnostics.is_empty() {
+    return true when s.text in ["var", "let", "const", "function", "class", "enum"]
+    return using_follows(s) when s.text == "using" or s.text == "await"
+    if s.text in ["interface", "type", "defer", "source"] {
+      let next = scanner.scan(s)
+      return next.kind == .Word and !scanner.is_keyword(next.text) and !next.newline
+    }
+    if s.text in ["module", "namespace"] {
+      let next = scanner.scan(s)
+      return !next.newline and (next.kind == .Quoted or (next.kind == .Word and !scanner.is_keyword(next.text)))
+    }
+    if s.text in ["abstract", "accessor", "async", "declare", "private", "protected", "public", "readonly", "static"] {
+      let next = scanner.scan(s)
+      return false when next.newline
+      return true when s.text == "declare" and next.text == "type"
+      s = next
+      continue
+    }
+    if s.text == "global" {
+      let next = scanner.scan(s)
+      return next.text == "{" or next.text == "export" or (next.kind == .Word and !scanner.is_keyword(next.text))
+    }
+    if s.text == "import" {
+      let next = scanner.scan(s)
+      return next.text in ["defer", "source", "*", "{"] or next.kind in [scanner.Quoted, scanner.Word]
+    }
+    if s.text == "export" {
+      let next = scanner.scan(s)
+      return true when next.text in ["=", "*", "{", "default", "as", "@"]
+      if next.text == "type" {
+        let after = scanner.scan(next)
+        return after.text in ["*", "{"] or (after.kind == .Word and !scanner.is_keyword(after.text) and !after.newline)
+      }
+      s = next
+      continue
+    }
+    return false
+  }
+  false
+}
+
 pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> Misplaced? {
   return null unless state.text in ["declare", "export", "import", "namespace", "module"]
   let next = scanner.scan(state)
@@ -7798,6 +7842,9 @@ pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> Misplaced? {
   }
   if state.text == "export" and clause_ahead(state, next, true) {
     return misplaced_export_clause(state, next, depth)
+  }
+  if state.text == "export" and !export_declaration_follows(next) {
+    return Misplaced(fail_span(state, state.start, state.end, "TS1128", "Declaration or statement expected."), [])
   }
   let ambient = state.text == "declare"
   return null when ambient and (next.newline or !declaration_ahead(next))

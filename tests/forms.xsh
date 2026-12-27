@@ -625,6 +625,11 @@ for row in [
   Rejection(source: "function mdec(t: any, c: any): void {}\nclass C {\n  @mdec\nexport {};\n", code: "TS1434", start: 57),
   Rejection(source: "function mdec(t: any, c: any): void {}\nclass C {\n  @mdec\n;\n}\n", code: "TS1146", start: 56),
   Rejection(source: "function mdec(t: any, c: any): void {}\nclass C {\n  @mdec\nexport class D {}\n}\n", code: "TS1434", start: 64),
+  Rejection(source: "{ export local as alias };\nexport {};\n", code: "TS1128", start: 2),
+  Rejection(source: "{ export x; }\nexport {};\n", code: "TS1128", start: 2),
+  Rejection(source: "function f() { export local as alias; }\nexport {};\n", code: "TS1128", start: 15),
+  Rejection(source: "{ export with { a: 1 }; }\nexport {};\n", code: "TS1128", start: 2),
+  Rejection(source: "{ export local as namespace N; }\nexport {};\n", code: "TS1128", start: 2),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

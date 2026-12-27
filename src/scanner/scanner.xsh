@@ -668,6 +668,11 @@ pure scan_word(state: Cursor, from: Int, to: Int) -> Cursor {
   s
 }
 
+## Whether word is a keyword the scanner knows, the same set as tsc's keyword table.
+export pure is_keyword(word: Str) -> Bool {
+  word in keywords
+}
+
 ## Whether a scanned word carries an identifier escape and decodes to a keyword.
 export pure escaped_keyword_word(state: Cursor) -> Bool {
   state.kind == .Word and state.end - state.start != state.text.byte_len() and state.text in keywords

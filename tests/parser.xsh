@@ -3361,3 +3361,29 @@ assert decorated_member_stray.diagnostics[0].code == "TS1146" and decorated_memb
 let bare_member_export_block = parse("class Esc {\nexport {};\n")
 assert bare_member_export_block.diagnostics[0].code == "TS1068" and bare_member_export_block.diagnostics[0].span == model.Span(start: 12, end: 18)
 assert parse("function mdec(t: any, c: any): void {}\nclass C {\n  @mdec x = 1;\n}\n").diagnostics.is_empty()
+
+## An export keyword opening a block statement that no declaration follows reports TS1128 at the keyword, as tsc reports it.
+type ExportBlockError = {source: Str, code: Str, start: Int}
+for row in [
+  ExportBlockError(source: "{ export local as alias };\nexport {};\n", code: "TS1128", start: 2),
+  ExportBlockError(source: "{ export x; }\nexport {};\n", code: "TS1128", start: 2),
+  ExportBlockError(source: "{ export local = 1; }\nexport {};\n", code: "TS1128", start: 2),
+  ExportBlockError(source: "function f() { export local as alias; }\nexport {};\n", code: "TS1128", start: 15),
+  ExportBlockError(source: "{ export with { a: 1 }; }\nexport {};\n", code: "TS1128", start: 2),
+  ExportBlockError(source: "{ export local as namespace N; }\nexport {};\n", code: "TS1128", start: 2),
+] {
+  let export_block_parse = parse(row.source)
+  assert export_block_parse.statements.is_empty() and export_block_parse.diagnostics.len() == 1, row.source
+  assert export_block_parse.diagnostics[0].code == row.code and export_block_parse.diagnostics[0].message == "Declaration or statement expected.", row.source
+  assert export_block_parse.diagnostics[0].span.start == row.start, row.source
+}
+assert parse("{ export const v = 1; }\nexport {};\n").diagnostics[0].code == "TS1184"
+assert parse("{ export class A {} }\nexport {};\n").diagnostics[0].code == "TS1184"
+assert parse("{ export default 1; }\nexport {};\n").diagnostics[0].code == "TS1258"
+assert parse("{ export { a }; }\nexport {};\n").diagnostics[0].code == "TS1233"
+assert parse("{ export = 1; }\nexport {};\n").diagnostics[0].code == "TS1231"
+assert parse("{ export namespace N { } }\nexport {};\n").diagnostics[0].code == "TS1235"
+assert parse("{ export type T = number; }\nexport {};\n").diagnostics[0].code == "TS1184"
+assert parse("{ export interface I {} }\nexport {};\n").diagnostics[0].code == "TS1184"
+assert parse("{ export using u = x; }\nexport {};\n").diagnostics[0].code == "TS1184"
+assert parse("{ export @dec class A {} }\nexport {};\n").diagnostics[0].code == "TS1184"
