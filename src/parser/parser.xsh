@@ -1508,7 +1508,12 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
     let parameter = expect(state, "infer")
     var scoped = parameter
     if identifier(parameter.text) and parameter.text not in parameter.context.declared_types { scoped.context.declared_types[parameter.text] = true }
-    var named = name_token(scoped)
+    let valid_name = parameter.kind == .Word and identifier(parameter.text)
+    var named = if valid_name { name_token(scoped) } else if parameter.kind == .Word and parameter.text in reserved_words {
+      fail_token(parameter, "TS1359", f"Identifier expected. '{parameter.text}' is a reserved word that cannot be used here.")
+    } else {
+      fail_token(parameter, "TS1003", "Identifier expected.")
+    }
     if !state.context.infers { named = postpone(named, state.start, named.previous_end, "TS1338", "'infer' declarations are only permitted in the 'extends' clause of a conditional type.") }
     if named.text == "extends" and !named.newline {
       let bound = signature_type(expect(named, "extends"), depth + 1, conditional: false)
@@ -10132,9 +10137,9 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
       let generator = s.text == "*"
       if generator { s = expect(s, "*") }
       var name = ""
-      if s.text not in ["(", "<"] {
+      if s.kind == .Word and identifier(s.text) {
         name = s.text
-        s = if s.kind == .Word and s.text in reserved_words { reject(s, false) } else { binding_name(s) }
+        s = binding_name(s)
       }
       let named = if name == "" { model.Span(start:, end: s.previous_end) } else { model.Span(start: s.previous_end - name.byte_len(), end: s.previous_end) }
       let declaration_file = model.declaration_file(s.source.name)

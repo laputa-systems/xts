@@ -3116,6 +3116,29 @@ if let .AmbientAlias(alias) = ambient_typed.ambient_modules[0].exports[1].kind {
 assert ambient_typed.ambient_modules[0].exports[2].kind is .AmbientUnknown
 assert ambient_typed.ambient_modules[0].exports[3].kind is .AmbientUnknown
 
+## A missing or reserved identifier after infer reports TS1003 or TS1359 at that token, as tsc reports it.
+let infer_missing_name = parse("function num<T, U = infer>(a: number): void {}\nexport {};\n")
+assert infer_missing_name.statements.is_empty() and infer_missing_name.diagnostics.len() == 1
+assert infer_missing_name.diagnostics[0].code == "TS1003" and infer_missing_name.diagnostics[0].message == "Identifier expected."
+assert infer_missing_name.diagnostics[0].span == model.Span(start: 25, end: 26)
+let infer_missing_default = parse("function f<T = infer>() {}\nexport {};\n")
+assert infer_missing_default.diagnostics[0].code == "TS1003" and infer_missing_default.diagnostics[0].span == model.Span(start: 20, end: 21)
+let infer_reserved_name = parse("type T = infer extends number ? 1 : 2;\nexport {};\n")
+assert infer_reserved_name.statements.is_empty() and infer_reserved_name.diagnostics.len() == 1
+assert infer_reserved_name.diagnostics[0].code == "TS1359"
+assert infer_reserved_name.diagnostics[0].message == "Identifier expected. 'extends' is a reserved word that cannot be used here."
+assert infer_reserved_name.diagnostics[0].span == model.Span(start: 15, end: 22)
+
+## An export default function whose name is not an identifier stays anonymous and reports TS1005 at that token.
+let default_function_no_paren = parse("export default function\nexport {};\n")
+assert default_function_no_paren.statements.is_empty() and default_function_no_paren.diagnostics.len() == 1
+assert default_function_no_paren.diagnostics[0].code == "TS1005" and default_function_no_paren.diagnostics[0].message == "'(' expected."
+assert default_function_no_paren.diagnostics[0].span == model.Span(start: 24, end: 30)
+let default_function_reserved = parse("export default function class() {}\nexport {};\n")
+assert default_function_reserved.statements.is_empty() and default_function_reserved.diagnostics.len() == 1
+assert default_function_reserved.diagnostics[0].code == "TS1005" and default_function_reserved.diagnostics[0].message == "'(' expected."
+assert default_function_reserved.diagnostics[0].span == model.Span(start: 24, end: 29)
+
 ## A repeated readonly modifier in a type member defers TS1030 at the second modifier, as tsc reports it.
 type ReadonlyRepeat = {source: Str, start: Int}
 for row in [
