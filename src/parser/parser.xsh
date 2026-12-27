@@ -6981,6 +6981,17 @@ pure while_statement(state: scanner.Cursor, depth: Int) -> Block {
 
 pure do_statement(state: scanner.Cursor, depth: Int) -> Block {
   let body = loop_body(expect(state, "do"), depth)
+  let after_body = body.cursor
+  if after_body.text != "while" and after_body.kind == .End {
+    var s = after_body
+    let last = if s.diagnostics.is_empty() { -1 } else { s.diagnostics[-1].span.start }
+    if s.previous_end != s.start and s.previous_end != last {
+      s = prepend_span(s, s.previous_end, s.previous_end, "TS1109", "Expression expected.")
+    } else if s.start != last {
+      s = fail_token(s, "TS1005", "'while' expected.")
+    }
+    return Block(s, [.DoWhile(suite(body), .ReadName(""))])
+  }
   let opened = expect_token(expect(body.cursor, "while"), "(")
   let condition = sequence(opened, depth + 1)
   let condition_end = condition.cursor.previous_end

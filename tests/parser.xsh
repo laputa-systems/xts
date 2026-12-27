@@ -3450,3 +3450,12 @@ assert nullable_union.diagnostics[0].code == "TS1005" and nullable_union.diagnos
 let optional_tuple = parser.parse(model.Source(id: model.FileId(0), name: "t.ts", text: "type A = [string?, number];\nexport {};\n"), checking: true)
 assert optional_tuple.diagnostics.is_empty() and optional_tuple.checks.len() == 1 and optional_tuple.checks[0].code == "TS1257"
 assert parse("type A = [string?];\nexport {};\n").diagnostics.is_empty()
+
+## A do statement whose body ends the file without a while clause reports expression expected at the trivia start, as tsc reports it, or the missing keyword when no trivia follows.
+let do_trivia = parse("do {}\n")
+assert do_trivia.statements.is_empty() and do_trivia.diagnostics[0].code == "TS1109" and do_trivia.diagnostics[0].span == model.Span(start: 5, end: 5)
+let do_unclosed = parse("do {\nexport {};\n")
+assert do_unclosed.statements.is_empty() and do_unclosed.diagnostics[0].code == "TS1109" and do_unclosed.diagnostics[0].span == model.Span(start: 15, end: 15)
+assert do_unclosed.diagnostics.len() == 2 and do_unclosed.diagnostics[1].code == "TS1005" and do_unclosed.diagnostics[1].span == model.Span(start: 16, end: 16)
+let do_eof = parse("do {}")
+assert do_eof.diagnostics[0].code == "TS1005" and do_eof.diagnostics[0].message == "'while' expected." and do_eof.diagnostics[0].span == model.Span(start: 5, end: 5)

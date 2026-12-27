@@ -632,6 +632,7 @@ for row in [
   Rejection(source: "{ export local as namespace N; }\nexport {};\n", code: "TS1128", start: 2),
   Rejection(source: "declare global export {};\n", code: "TS1005", start: 15),
   Rejection(source: "declare global x;\nexport {};\n", code: "TS1005", start: 15),
+  Rejection(source: "do {}\n", code: "TS1109", start: 5),
   Rejection(source: "interface Opt { a?: readonly b?: number } }\nexport {};\n", code: "TS1005", start: 31),
   Rejection(source: "type A = string? | number;\nexport {};\n", code: "TS1005", start: 15),
   Rejection(source: "type A = string?, B = number;\nexport {};\n", code: "TS1005", start: 16),
