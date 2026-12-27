@@ -656,6 +656,7 @@ for row in [
   Rejection(source: "const { ...typeof } = o;\nexport {};\n", code: "TS1005", start: 18),
   Rejection(source: "const { ...typeof = 1 } = o;\nexport {};\n", code: "TS1005", start: 18),
   Rejection(source: "const { ...in } = o;\nexport {};\n", code: "TS1005", start: 14),
+  Rejection(source: "export var {...{ }} = x;\n", code: "TS1003", start: 15),
   Rejection(source: "const x = a[0;\nexport {};\n", code: "TS1005", start: 13),
   Rejection(source: "const x = a?.[0;\nexport {};\n", code: "TS1005", start: 15),
   Rejection(source: "function f() { return this.items[0; }\nexport {};\n", code: "TS1005", start: 34),
