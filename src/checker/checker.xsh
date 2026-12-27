@@ -717,6 +717,7 @@ pure type_text(target: model.SignatureType) -> Str {
   if let .IntersectionType(parts) = target { return [type_text(part) for part in parts].join(" & ") }
   if let .ParenthesizedType(inner) = target { return "(" + type_text(inner) + ")" }
   if let .ArrayType(inner) = target { return type_text(inner) + "[]" }
+  if let .TupleType(elements) = target { return "[" + [type_text(element.target) for element in elements].join(", ") + "]" }
   if let .LiteralTypeNode(literal) = target {
     if let .StringLiteral(raw) = literal { return raw }
     if let .NumberLiteral(raw) = literal { return raw }
@@ -2051,7 +2052,12 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
     return null
   }
   return "object type" when target is .ObjectType(_)
-  return "tuple type" when target is .TupleType(_)
+  if let .TupleType(elements) = target {
+    for element in elements {
+      if let reason = alias_target_problem(element.target, scope, depth + 1) { return reason }
+    }
+    return null
+  }
   return "mapped type" when target is .MappedType(_)
   return "constructor type" when target is .ConstructorType(_, _, _, _)
   return "type query" when target is .TypeQuery(_, _)

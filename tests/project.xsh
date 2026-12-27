@@ -1343,4 +1343,17 @@ let intersection_object = exported_function_diags("export interface B { b: numbe
 assert intersection_object.len() == 1 and intersection_object[0].message == "Unsupported exported type alias: object type"
 assert intersection_object[0].span == model.Span(start: 33, end: 67)
 
+
+# Tuple types validate every element type in results, aliases, parameters, constraints and labelled or rest tuples.
+assert exported_function_diags("export function f(): [number, string] { return [1, 'a'] }\n").is_empty()
+assert exported_function_diags("export type Pair = [number, string];\n").is_empty()
+assert exported_function_diags("export function f(x: [number, string]): void {}\n").is_empty()
+assert exported_function_diags("export function f<T extends [number, string]>(x: T): void {}\n").is_empty()
+assert exported_function_diags("export function f(): any { const g = (): [string, 'a' | 'b'] => ['x', 'a']; return g() }\n").is_empty()
+assert exported_function_diags("export type Named = [count: number, label: string];\n").is_empty()
+assert exported_function_diags("export type Rest = [first: string, ...rest: number[]];\n").is_empty()
+let tuple_missing = exported_function_diags("export function f(): [number, Missing] { return null as any }\n")
+assert tuple_missing.len() == 1 and tuple_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert tuple_missing[0].span == model.Span(start: 0, end: 61)
+
 print "project passed"
