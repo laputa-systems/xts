@@ -6435,6 +6435,9 @@ pure sequence(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedValu
 
 pure expression_statement(state: scanner.Cursor) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when state.text == "{"
+  if state.kind == .Word and state.text in reserved_words and !reserved_expression_start(state) {
+    return ParsedValue(fail_token(state, "TS1128", "Declaration or statement expected."), .ReadName(""))
+  }
   if merge_marker(state) {
     return ParsedValue(skip_merge_marker(fail_token(state, "TS1185", "Merge conflict marker encountered.")), .ReadName("<"))
   }

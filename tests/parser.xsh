@@ -3422,3 +3422,8 @@ for keyword_member in [
 ] {
   assert parse(keyword_member).diagnostics.is_empty(), keyword_member
 }
+
+## A reserved word that cannot start an expression is not a statement start: TS1128 at the word, while binary operators keep TS1109.
+assert parse("else x;\nexport {};\n").diagnostics[0].code == "TS1128"
+assert parse("in x;\nexport {};\n").diagnostics[0].code == "TS1109"
+assert parse("function f() { extends x; }\nexport {};\n").diagnostics[0].code == "TS1128"
