@@ -9846,6 +9846,16 @@ pure ambient_clause(state: scanner.Cursor, depth: Int, space: Space) -> scanner.
       let value = expression(head, depth: depth + 1)
       s = declaration_end(value.cursor)
       if !(value.value is .ReadName(_)) and constants.dotted(value.value) == "" { s = postpone(s, head.start, value.cursor.previous_end, "TS2714", "The expression of an export assignment must be an identifier or qualified name in an ambient context.") }
+      if quoted and s.diagnostics.is_empty() {
+        if let .ReadName(referred) = value.value {
+          for item in s.context.ambient_exports {
+            if item.name == referred {
+              s.context.ambient_exports += [model.AmbientExport(name: "default", kind: item.kind, span: model.Span(start: state.start, end: s.previous_end))]
+              break
+            }
+          }
+        }
+      }
     }
     return if quoted { s } else { postpone(s, state.start, s.previous_end, "TS1319", "A default export can only be used in an ECMAScript-style module.") }
   }

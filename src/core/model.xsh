@@ -644,3 +644,13 @@ export type FieldSite = {span: Span, name: Str}
 
 ## A named class member with its kind and containing class start.
 export type MemberSite = {span: Span, name: Str, kind: Str, static: Bool, owner: Int}
+
+## An ambient module name pattern holds at most one `*`: a specifier matches when it starts with the text before it and ends with the text after it. A pattern without `*` matches its exact name.
+export pure ambient_module_match(pattern: Str, specifier: Str) -> Bool {
+  guard let star = pattern.find("*") else { return pattern == specifier }
+  let prefix = pattern.byte_slice(0, star)
+  let suffix = pattern.byte_slice(star + 1, pattern.byte_len() - star - 1)
+  return false when "*" in suffix
+  return false unless specifier.starts_with(prefix) and specifier.ends_with(suffix)
+  specifier.byte_len() >= prefix.byte_len() + suffix.byte_len()
+}

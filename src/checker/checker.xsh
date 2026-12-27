@@ -5395,6 +5395,30 @@ pure linked_target(links: Map[Str], specifier: Str) -> Str {
   specifier
 }
 
+# The key of the module a written specifier names: the linked module when the project resolved one, an exact ambient module, or the matching ambient module wildcard with the longest prefix.
+pure module_key(exports: Map[Map[ExportBinding]], links: Map[Str], specifier: Str) -> Str {
+  let linked = linked_target(links, specifier)
+  return linked when linked in exports
+  return specifier when specifier in exports
+  var best = ""
+  var best_prefix = -1
+  for {key: name, value: _} in exports {
+    continue unless "*" in name and model.ambient_module_match(name, specifier)
+    let prefix = name.find("*") ?? 0
+    if prefix > best_prefix {
+      best_prefix = prefix
+      best = name
+    }
+  }
+  best
+}
+
+pure module_members(exports: Map[Map[ExportBinding]], links: Map[Str], specifier: Str) -> Map[ExportBinding] {
+  let key = module_key(exports, links, specifier)
+  if let Ok(members) = exports.get(key) { return members }
+  {}
+}
+
 # The interface template a declaration-file interface declares: its bases and member list carry into the shared type model unchanged.
 pure ambient_template(declaration: model.InterfaceDeclaration) -> model.InterfaceTemplate {
   model.InterfaceTemplate(exported: declaration.exported, parameters: [], bases: [typeref_type(base) for base in declaration.bases], members: declaration.members)
@@ -6894,7 +6918,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       var exported = stmt.name
       if stmt.kind == .DefaultImport { exported = "default" }
       if stmt.kind is .Import(_) and stmt.value != "" { exported = stmt.value }
-      let resolved_module = linked_target(entry_links, stmt.specifier)
+      let resolved_module = module_key(exports, entry_links, stmt.specifier)
       let members = exports.get(resolved_module) ?? {}
       if let Ok(binding) = members.get(exported) {
         if binding == .TypeOnly {
@@ -6969,7 +6993,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         local_at = stmt.name_span ?? span
         member_at = local_at
       }
-      let members = exports.get(linked_target(entry_links, stmt.specifier)) ?? {}
+      let members = module_members(exports, entry_links, stmt.specifier)
       if exported not in members {
         unresolved += [name]
         if stmt.kind == .DefaultImport {
@@ -7026,7 +7050,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         imports += [name]
       }
     } else if let .TypeOnly(.NamedImport) = stmt.kind {
-      let members = exports.get(linked_target(entry_links, stmt.specifier)) ?? {}
+      let members = module_members(exports, entry_links, stmt.specifier)
       var exported = name
       if stmt.value != "" { exported = stmt.value }
       if exported not in members {

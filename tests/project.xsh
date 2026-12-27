@@ -2003,6 +2003,8 @@ assert declaration_missing.len() == 1 and declaration_missing[0].code == "TS2305
 assert declaration_missing[0].message == "Module '\"./lib/m.js\"' has no exported member 'missing'."
 assert declaration_missing[0].span == model.Span(start: 9, end: 16)
 assert reexport_check({"main.ts": "import type { Shape } from './lib/m.js';\nconst n: number = 1;\n", "lib/m.d.ts": "export interface Shape { a: number }\n"}).is_empty()
+# An ambient module wildcard `declare module '*.wasm'` matches a relative specifier by its prefix and suffix and binds its default export.
+assert reexport_check({"main.ts": "import wasm from './asset.wasm';\n", "ambient.d.ts": "declare module '*.wasm' {\n  const module: number;\n  export default module;\n}\n"}).is_empty()
 
 
 # Intersection types validate every part in constraints, aliases and annotations; unmodeled parts still report.

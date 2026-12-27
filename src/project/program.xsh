@@ -78,6 +78,15 @@ pure ambient_file_names(files: Map[Str], settings: resolver.ProjectSettings?) ->
   }
 }
 
+# Whether a written specifier names a declared ambient module, exactly or through a wildcard pattern.
+pure ambient_matches(names: Set[Str], specifier: Str) -> Bool {
+  return true when specifier in names
+  for name in names {
+    return true when model.ambient_module_match(name, specifier)
+  }
+  false
+}
+
 # The ambient module names the project's declaration files declare, read before a bare specifier resolves.
 pure ambient_module_names(files: Map[Str], settings: resolver.ProjectSettings?) -> Set[Str] {
   var names: Set[Str] = set.empty()
@@ -331,11 +340,12 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       let specifier = if operation == .Check { check_specifier(file.source.name, stmt.specifier) } else { stmt.specifier }
       let resolution = resolver.resolve_configured(settings, files, file.source.name, specifier, mode: resolution_mode(operation))
       let name = resolution.name
+      let usable = resolution.status == .Found and name.ends_with(".ts") and (! name.ends_with(".d.ts") or checks(operation))
+      continue when ! usable and ambient_matches(graph.ambient, stmt.specifier)
       if resolution.status == .Missing {
-        continue when stmt.specifier in graph.ambient
         return Err(problem(file.source.id, stmt.span, "TS2307", f"Cannot find module '{stmt.specifier}' or its corresponding type declarations."))
       }
-      if resolution.status != .Found or ! name.ends_with(".ts") or (name.ends_with(".d.ts") and ! checks(operation)) {
+      if ! usable {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Unsupported module resolution"))
       }
       graph.edges[key] = name
@@ -399,7 +409,7 @@ pure entry_import_links(graph: Graph) -> Result[Map[Str], ResultSet] {
       if let Ok(name) = graph.edges.get(key) { links[stmt.specifier] = name }
       continue
     }
-    continue when stmt.specifier in graph.ambient
+    continue when ambient_matches(graph.ambient, stmt.specifier)
     return Err(problem(entry.source.id, stmt.span, "unsupported", "Unresolved import"))
   }
   Ok(links)
