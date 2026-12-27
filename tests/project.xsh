@@ -1561,6 +1561,23 @@ let overload_any_missing = library_diags("import { test } from 'vitest';\nimport
 assert overload_any_missing.len() == 1 and overload_any_missing[0].code == "TS2339"
 assert overload_any_missing[0].message == "Property 'missing' does not exist on type 'SpyResult<unknown[], unknown>'."
 assert overload_any_missing[0].span == model.Span(start: 156, end: 163)
+# An `as` assertion keeps the asserted type when the expression's type and the asserted type are comparable in either direction, and reports an unsupported expression otherwise; inside an object literal accessor or method, `this` is the members built so far. Expected diagnostics and positions match Microsoft tsc 7.1.2.
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const a = 1 as number;\n  const b: number = a;\n});\n").is_empty()
+let assertion_type = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const value = { num: 3 } as { num: number };\n  const x: string = value.num;\n});\n")
+assert assertion_type.len() == 1 and assertion_type[0].code == "TS2322" and assertion_type[0].message == "Type 'number' is not assignable to type 'string'."
+assert assertion_type[0].span == model.Span(start: 107, end: 108)
+let assertion_literal = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const b = 1 as string;\n});\n")
+assert assertion_literal.len() == 1 and assertion_literal[0].category == .Unsupported and assertion_literal[0].message == "entry expression"
+assert assertion_literal[0].span == model.Span(start: 60, end: 80)
+let assertion_objects = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const value = { num: 3 } as { num: string };\n});\n")
+assert assertion_objects.len() == 1 and assertion_objects[0].category == .Unsupported and assertion_objects[0].message == "entry expression"
+assert assertion_objects[0].span == model.Span(start: 60, end: 102)
+let this_getter = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = { num: 3, get count() { return this.num + 1 } };\n  const x: string = obj.count;\n});\n")
+assert this_getter.len() == 1 and this_getter[0].code == "TS2322" and this_getter[0].message == "Type 'number' is not assignable to type 'string'."
+assert this_getter[0].span == model.Span(start: 123, end: 124)
+let this_method = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = { num: 3, method() { return this.num } };\n  const x: string = obj.method();\n});\n")
+assert this_method.len() == 1 and this_method[0].code == "TS2322" and this_method[0].message == "Type 'number' is not assignable to type 'string'."
+assert this_method[0].span == model.Span(start: 116, end: 117)
 let ambient_printed = ambient_check("import { expect } from 'vitest';\nprint(expect);\n")
 assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported print of imported value"
 assert ambient_printed[0].span == model.Span(start: 33, end: 47)

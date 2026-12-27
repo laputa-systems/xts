@@ -3444,7 +3444,7 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
         if let .FunctionExpression(function) = initializer {
           return ExprOutcome(reason: "entry object literal", at: span, diagnostics: []) unless function.type_parameters.is_empty()
           if function.form == .GetterForm or function.form == .SetterForm or function.form == .MethodForm {
-            let walked = entry_function_result(view, function, span, depth + 1)
+            let walked = entry_function_result(view, function, span, depth + 1, .ObjectType(members))
             diagnostics = [@diagnostics, @walked.diagnostics]
             if walked.reason != "" {
               var at = span
@@ -3588,6 +3588,9 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
   if let .Construct(callee, arguments) = expression {
     return entry_construct(view, callee, arguments, span, depth + 1)
   }
+  if let .AsExpression(inner, asserted) = expression {
+    return entry_assertion(view, inner, asserted, span, depth + 1)
+  }
   if let .PrefixUpdate(_, inner) = expression { return numeric_update(view, inner, span, depth + 1) }
   if let .Update(inner, _) = expression { return numeric_update(view, inner, span, depth + 1) }
   if let .Binary(left, operator, right) = expression {
@@ -3605,6 +3608,47 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     return entry_assignment(view, left, operator, right, span, depth + 1)
   }
   ExprOutcome(reason: "entry expression", at: span, diagnostics: [])
+}
+
+# An `as` assertion keeps the asserted type when the expression's type and the asserted type are comparable in either direction.
+# Object type literals parse simple members as required, optional or literal properties; normalized types carry them as typed properties.
+pure normalize_member_type(member: model.InterfaceMember) -> model.InterfaceMember {
+  if let .ReadonlyMember(inner) = member { return normalize_member_type(inner) }
+  if let .TypedProperty(name, optional, field) = member { return .TypedProperty(name, optional, normalize_object_type(field)) }
+  if let .RequiredProperty(property) = member { return .TypedProperty(property.name, false, normalize_object_type(typeref_type(property.target))) }
+  if let .OptionalProperty(property) = member { return .TypedProperty(property.name, true, normalize_object_type(typeref_type(property.target))) }
+  if let .LiteralProperty(name, optional, literal) = member { return .TypedProperty(name, optional, .LiteralTypeNode(literal)) }
+  member
+}
+
+pure normalize_object_type(target: model.SignatureType) -> model.SignatureType {
+  if let .ObjectType(members) = target { return .ObjectType([normalize_member_type(member) for member in members]) }
+  if let .UnionType(parts) = target { return make_union([normalize_object_type(part) for part in parts]) }
+  if let .ArrayType(inner) = target { return .ArrayType(normalize_object_type(inner)) }
+  target
+}
+
+pure entry_assertion(view: EntryEnv, inner: model.ValueExpression, written: model.SignatureType, span: model.Span, depth: Int) -> ExprOutcome {
+  let outcome = entry_expression(view, inner, span, depth + 1)
+  return outcome when outcome.reason != ""
+  let asserted = normalize_object_type(written)
+  let scope = ModelScope(names: {}, interfaces: {}, aliases: {}, parameters: [], env: view.env)
+  if annotation_problem(written, scope, 0) != null {
+    return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics)
+  }
+  let known = outcome.type ?? .NamedType(["any"], [])
+  guard let to_asserted = is_assignable(known, asserted, view.shapes, 0) else {
+    return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics)
+  }
+  if ! to_asserted {
+    guard let from_asserted = is_assignable(asserted, known, view.shapes, 0) else {
+      return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics)
+    }
+    if ! from_asserted {
+      return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics)
+    }
+  }
+  ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: asserted)
 }
 
 # A prefix or postfix increment or decrement has numeric type after its operand checks.
@@ -4022,9 +4066,12 @@ pure entry_suite_returns(view: EntryEnv, suite: model.Suite, span: model.Span, d
 }
 
 # Walk a function's body and give its result type: an annotation wins, otherwise the union of the returned expression types (void when nothing returns).
-pure entry_function_result(view: EntryEnv, function: model.FunctionValue, span: model.Span, depth: Int) -> ReturnOutcome {
+pure entry_function_result(view: EntryEnv, function: model.FunctionValue, span: model.Span, depth: Int, receiver: model.SignatureType? = null) -> ReturnOutcome {
   return ReturnOutcome(reason: "nested function body", at: span, diagnostics: [], types: [], env: view) when depth > 24
   var locals = view.locals
+  if let known = receiver {
+    if "this" not in locals { locals["this"] = LocalBinding(known) }
+  }
   for parameter in function.parameters {
     var target: model.SignatureType = .NamedType(["any"], [])
     if let annotation = parameter.annotation { target = annotation }
