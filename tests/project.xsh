@@ -13,6 +13,7 @@ const map_library = "export default function g(all?: Map<string, number>): numbe
 const primitive_constraint_library = "export default function h<T extends string>(x: T): T { return x; }\n"
 const handler_project_library = "export default function f(x: number): number { return x; }\n"
 const mitt_entry = "import mitt from './m';\ninterface SomeEventData { name: string }\nconst emitter = mitt<{ foo: string; someEvent: SomeEventData; bar?: number }>();\nconst barHandler = (x?: number) => {};\nconst fooHandler = (x: string) => {};\nconst wildcardHandler = (_type: 'foo' | 'bar' | 'someEvent', _event: string | SomeEventData | number | undefined) => {};\n"
+const overload_library = "type Procedure = (...args: any[]) => any\ntype Methods<T> = { [K in keyof T]: T[K] extends Procedure ? K : never }[keyof T]\ntype Getters<T> = { [K in keyof T]: T[K] extends Procedure ? never : K }[keyof T]\ninterface SpyBase { called: boolean }\nexport interface SpyResult<A extends any[] = any[], R = any> extends SpyBase { }\nexport function spyOn<T, S extends Getters<Required<T>>>(obj: T, methodName: { setter: S }, mock?: (arg: T[S]) => void): SpyResult<[T[S]], void>\nexport function spyOn<T, G extends Getters<Required<T>>>(obj: T, methodName: { getter: G }, mock?: () => T[G]): SpyResult<[], T[G]>\nexport function spyOn<T, M extends Methods<Required<T>>>(obj: T, methodName: M, mock?: T[M]): Required<T>[M] extends (...args: infer A) => infer R ? SpyResult<A, R> : never\nexport function spyOn<T>(obj: T, methodName: any, mock?: any): any { return null as any }\n"
 
 let globals_text = p"tests/globals.d.ts".read_text()?
 var explicit: Map[Str] = {
@@ -1102,6 +1103,54 @@ assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  co
 let ambient_body_declare = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const value: number = 'x';\n});\n")
 assert ambient_body_declare.len() == 1 and ambient_body_declare[0].code == "TS2322" and ambient_body_declare[0].message == "Type 'string' is not assignable to type 'number'."
 assert ambient_body_declare[0].span == model.Span(start: 60, end: 65)
+# Entry calls to overloaded library functions resolve the overload set: type arguments are inferred from the argument types, constraints over mapped and utility aliases (`Methods<Required<T>>`, `Getters<Required<T>>`) are evaluated, the conditional `infer` result type is substituted, and an inapplicable call reports tsc's arity or overload diagnostic. Expected diagnostics and positions match Microsoft tsc 7.1.2.
+pure overload_diags(body: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": "import { test } from 'vitest';\nimport { spyOn } from './m';\ntest('a', () => {\n" + body + "\n});\n", "m.ts": overload_library, "tsconfig.json": union_tsconfig, "ambient.d.ts": "", "stubs.d.ts": ambient_stubs}, .Check).diagnostics
+}
+assert overload_diags("  const target = { method() {} };\n  const fn = spyOn(target, 'method');\n  fn.called;").is_empty()
+let entry_overload_missing = overload_diags("  const target = { method() {} };\n  const fn = spyOn(target, 'method');\n  fn.missing;")
+assert entry_overload_missing.len() == 1 and entry_overload_missing[0].code == "TS2339"
+assert entry_overload_missing[0].message == "Property 'missing' does not exist on type 'SpyResult<[], void>'."
+assert entry_overload_missing[0].span == model.Span(start: 155, end: 162)
+let overload_arity_one = overload_diags("  spyOn(0);")
+assert overload_arity_one.len() == 1 and overload_arity_one[0].code == "TS2554" and overload_arity_one[0].message == "Expected 2-3 arguments, but got 1."
+assert overload_arity_one[0].span == model.Span(start: 80, end: 85)
+let overload_arity_zero = overload_diags("  spyOn();")
+assert overload_arity_zero.len() == 1 and overload_arity_zero[0].code == "TS2554" and overload_arity_zero[0].message == "Expected 2-3 arguments, but got 0."
+assert overload_arity_zero[0].span == model.Span(start: 80, end: 85)
+let overload_none = overload_diags("  spyOn({}, 'test');")
+assert overload_none.len() == 1 and overload_none[0].code == "TS2769" and overload_none[0].message == "No overload matches this call."
+assert overload_none[0].span == model.Span(start: 90, end: 96)
+let overload_getter = overload_diags("  const o = { count: 1 };\n  const g = spyOn(o, { getter: 'count' });\n  g.missing;")
+assert overload_getter.len() == 1 and overload_getter[0].code == "TS2339" and overload_getter[0].message == "Property 'missing' does not exist on type 'SpyResult<[], number>'."
+assert overload_getter[0].span == model.Span(start: 151, end: 158)
+let overload_setter = overload_diags("  const o = { count: 1 };\n  const s = spyOn(o, { setter: 'count' });\n  s.missing;")
+assert overload_setter.len() == 1 and overload_setter[0].code == "TS2339" and overload_setter[0].message == "Property 'missing' does not exist on type 'SpyResult<[number], void>'."
+assert overload_setter[0].span == model.Span(start: 151, end: 158)
+let overload_method_member = overload_diags("  const target = { method() {} };\n  target.method.missing;")
+assert overload_method_member.len() == 1 and overload_method_member[0].code == "TS2339" and overload_method_member[0].message == "Property 'missing' does not exist on type '() => void'."
+assert overload_method_member[0].span == model.Span(start: 128, end: 135)
+let overload_method_arg = overload_diags("  const o = { method(arg: string) {} };\n  o.method('a');\n  o.method(1);")
+assert overload_method_arg.len() == 1 and overload_method_arg[0].code == "TS2345" and overload_method_arg[0].message == "Argument of type 'number' is not assignable to parameter of type 'string'."
+assert overload_method_arg[0].span == model.Span(start: 146, end: 147)
+# A named argument in a single-signature library call checks its type against the parameter, and an overload set resolves through a star re-export with the module's type models.
+var overload_reexported: Map[Str] = {"main.ts": "import { test } from 'vitest';\nimport { spyOn } from './b';\ntest('a', () => {\n  const target = { method() {} };\n  const fn = spyOn(target, 'method');\n  fn.called;\n});\n", "b.ts": "export * from './a';\n", "a.ts": overload_library, "tsconfig.json": union_tsconfig, "ambient.d.ts": "", "stubs.d.ts": ambient_stubs}
+assert program.compile(overload_reexported, .Check).diagnostics.is_empty()
+# A top-level arrow handler is callable inside a test body: its argument type checks against the handler's parameter, while a returned handler from an arrow factory accepts its argument and flows through expect.
+let handler_call_ok = ambient_check("import { test, expect } from 'vitest';\nconst factory = (type: string) => (result: any) => [type, result];\nconst ok = factory('ok');\ntest('name', () => {\n  expect(ok('a!')).toEqual(['ok', 'a!']);\n});\n")
+assert handler_call_ok.is_empty()
+let handler_call_bad = ambient_check("import { test } from 'vitest';\nconst double = (x: number) => x;\ntest('name', () => {\n  double('x');\n});\n")
+assert handler_call_bad.len() == 1 and handler_call_bad[0].code == "TS2345" and handler_call_bad[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
+assert handler_call_bad[0].span == model.Span(start: 94, end: 97)
+# A constructed standard error object carries its string `name`, `message` and `stack` members; its message argument checks as an optional string, and constructing another global class stays unsupported.
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let err = new Error('test');\n  const message: string = err.message;\n});\n").is_empty()
+let error_member = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let err = new Error('test');\n  err.missing;\n});\n")
+assert error_member.len() == 1 and error_member[0].code == "TS2339"
+assert error_member[0].message == "Property 'missing' does not exist on type '{ name: string; message: string; stack: string; }'."
+assert error_member[0].span == model.Span(start: 89, end: 96)
+let error_constructor_unsupported = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let err = new Promise(1);\n});\n")
+assert error_constructor_unsupported.len() == 1 and error_constructor_unsupported[0].category == .Unsupported and error_constructor_unsupported[0].message == "Unsupported constructor"
+assert error_constructor_unsupported[0].span == model.Span(start: 58, end: 83)
 let ambient_printed = ambient_check("import { expect } from 'vitest';\nprint(expect);\n")
 assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported print of imported value"
 assert ambient_printed[0].span == model.Span(start: 33, end: 47)
