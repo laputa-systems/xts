@@ -122,6 +122,7 @@ export type CursorContext = {
   infers: Bool = false,
   bound: List[Str],
   type_params: List[Str] = [],
+  active_type_params: List[Str] = [],
   type_aliases: List[Str] = [],
   enum_names: List[Str] = [],
   value_names: List[Str] = [],

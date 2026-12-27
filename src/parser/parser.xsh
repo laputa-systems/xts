@@ -278,7 +278,7 @@ type Reference = {cursor: scanner.Cursor, ref: model.TypeRef}
 pure reference(state: scanner.Cursor) -> Reference {
   var s = name_token(state)
   if state.context.record_sites and s.text != "." and state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in reserved_words and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
-    s.context.type_refs = s.context.type_refs.push(model.TypeRefSite(span: model.Span(start: state.start, end: state.end), name: state.text))
+    s.context.type_refs = s.context.type_refs.push(model.TypeRefSite(span: model.Span(start: state.start, end: state.end), name: state.text, param: state.text in state.context.active_type_params))
   }
   var argument = ""
   if s.text == "<" {
@@ -725,7 +725,7 @@ pure loose_signature(state: scanner.Cursor, depth: Int, colon_on_arrow = false) 
   } else if colon_on_arrow and s.diagnostics.is_empty() and s.text == "=" and spelled(s, "=>") {
     s = fail_token(s, "TS1005", "':' expected.")
   }
-  LooseSignature(cursor: s, signature: model.Signature(exported: false, type_parameters: generic.parameters, parameters: inputs.parameters, result:), implicit:)
+  LooseSignature(cursor: pop_type_params(s, generic), signature: model.Signature(exported: false, type_parameters: generic.parameters, parameters: inputs.parameters, result:), implicit:)
 }
 
 pure index_targets(target: model.SignatureType) -> List[model.TypeRef]? {
@@ -1564,7 +1564,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
   }
   var type_site: model.TypeRefSite? = null
   if state.context.record_sites and state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
-    type_site = model.TypeRefSite(span: model.Span(start: state.start, end: state.end), name: state.text)
+    type_site = model.TypeRefSite(span: model.Span(start: state.start, end: state.end), name: state.text, param: state.text in state.context.active_type_params)
   }
   var path = [state.text]
   var s = if state.text == "await" { module_export_name(state) } else if state.kind == .Word and state.text in reserved_words { scanner.scan(state) } else { name_token(state) }
@@ -1752,10 +1752,11 @@ pure function_or_constructor_type(state: scanner.Cursor, depth: Int) -> ParsedTy
   if construct and (output.target is .TypePredicate(_, _) or output.target is .Assertion(_, _)) {
     output.cursor = postpone(output.cursor, entry.start, output.cursor.previous_end, "TS1228", "A type predicate is only allowed in return type position for functions and methods.")
   }
+  let popped = pop_type_params(output.cursor, generic)
   if construct {
-    return ParsedType(output.cursor, .ConstructorType(generic.parameters, inputs.parameters, output.target, abstract))
+    return ParsedType(popped, .ConstructorType(generic.parameters, inputs.parameters, output.target, abstract))
   }
-  ParsedType(output.cursor, .FunctionType(generic.parameters, inputs.parameters, output.target))
+  ParsedType(popped, .FunctionType(generic.parameters, inputs.parameters, output.target))
 }
 
 pure signature_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true, optional_tail = false) -> ParsedType {
@@ -1804,7 +1805,14 @@ pure signature_type(state: scanner.Cursor, depth: Int, conditional = true, dotte
   ParsedType(s, result)
 }
 
-type TypeParameters = {cursor: scanner.Cursor, parameters: List[model.TypeParameter], trailing: Bool = false}
+type TypeParameters = {cursor: scanner.Cursor, parameters: List[model.TypeParameter], trailing: Bool = false, added: List[Str] = []}
+
+pure pop_type_params(state: scanner.Cursor, header: TypeParameters) -> scanner.Cursor {
+  return state when header.added.is_empty()
+  var s = state
+  s.context.active_type_params = [name for name in s.context.active_type_params if name not in header.added]
+  s
+}
 
 pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, constant = true, declaration = false) -> TypeParameters {
   var s = state
@@ -1861,11 +1869,15 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
       }
       s = if s.text in ["extends", "implements", "(", "{"] { expect_syntax(s, ">") } else { expect(s, ">") }
     }
+  var added = []
   for parameter in type_parameters {
     if parameter.name != "" and parameter.name not in s.context.type_params { s.context.type_params += [parameter.name] }
-    if parameter.name != "" and parameter.name not in s.context.declared_types { s.context.declared_types[parameter.name] = true }
+    if parameter.name != "" and parameter.name not in s.context.active_type_params {
+      s.context.active_type_params += [parameter.name]
+      added += [parameter.name]
+    }
   }
-  TypeParameters(s, type_parameters, trailing:)
+  TypeParameters(s, type_parameters, trailing:, added:)
 }
 
 type ClassBody = {cursor: scanner.Cursor, base: model.TypeRef?, members: List[model.ClassMember]}
@@ -2025,7 +2037,7 @@ pure function_signature(state: scanner.Cursor, exported: Bool, depth = 0) -> Par
   let inputs = parameter_list(generic.cursor, depth)
   let at = expect(inputs.cursor, ":")
   let output = return_type(at, depth)
-  let cursor = check_predicate(output.cursor, output.target, [parameter.name for parameter in inputs.parameters], at)
+  let cursor = pop_type_params(check_predicate(output.cursor, output.target, [parameter.name for parameter in inputs.parameters], at), generic)
   ParsedSignature(cursor:, signature: model.Signature(exported:, type_parameters: generic.parameters, parameters: inputs.parameters, result: output.target))
 }
 
@@ -3205,6 +3217,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
       super_calls: if form != .ArrowForm { state.context.super_calls } else { s.context.super_calls },
       scopes: outer_scopes, function_scope: state.context.function_scope, narrowed: state.context.narrowed,
       return_annotation: state.context.return_annotation, return_generator: state.context.return_generator, return_owner: state.context.return_owner,
+      active_type_params: state.context.active_type_params,
     },
   }
   ParsedFunctionValue(cursor: restored, value: model.FunctionValue(form:, asynchronous:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:, generator:), bodiless: absent, body_start:, calls_super: calls, properties: [property.name for property in inputs.properties])
@@ -5966,7 +5979,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = fail_token(s, "TS1109", "Expression expected.")
     } else {
       if s.context.record_sites and s.kind == .Word and identifier(s.text) and s.diagnostics.is_empty() {
-        s.context.value_refs = s.context.value_refs.push(model.ValueRefSite(span: model.Span(start: s.start, end: s.end), name: s.text, scopes: current_scopes(s), nested: current_function_scope(s).len() > 1))
+        s.context.value_refs = s.context.value_refs.push(model.ValueRefSite(span: model.Span(start: s.start, end: s.end), name: s.text, scopes: current_scopes(s), nested: current_function_scope(s).len() > 1, param: s.text in s.context.active_type_params))
       }
       s = name_token(s)
     }
@@ -6484,7 +6497,7 @@ pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
   if alias_name != "" and alias_name not in out.context.type_aliases { out.context.type_aliases += [alias_name] }
   if alias_name != "" and alias_name not in out.context.declared_types { out.context.declared_types[alias_name] = true }
   out = note_type_decl(out, alias_name, alias_span, "type")
-  ParsedAlias(cursor: out, name: alias_name, declaration:)
+  ParsedAlias(cursor: pop_type_params(out, generic), name: alias_name, declaration:)
 }
 
 type Block = {cursor: scanner.Cursor, statements: List[model.FunctionStatement], bare: Bool = false, multiline: Bool = false}
@@ -8158,7 +8171,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
     let header = parse_type_parameters(type_name(scanner.scan(s), "TS2427", "Interface"), variance: true, constant: false, declaration: true)
     let parsed = interface_template(header, false)
-    s = expect(parsed.cursor, "}")
+    s = pop_type_params(expect(parsed.cursor, "}"), header)
     s = note_type_decl(s, name, model.Span(start: named_interface.start, end: named_interface.end), "interface")
     if let .TemplateInterface(template) = parsed.kind { statement = .LocalInterface(name, template) }
     return Block(s, [statement])
@@ -9082,7 +9095,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       }
     }
   }
-  ParsedClass(cursor: s, name:, declaration: model.ClassImplementation(exported:, default_export:, type_parameters: generic.parameters, base: heritage.base, elements:, heritage: heritage.rest))
+  ParsedClass(cursor: pop_type_params(s, generic), name:, declaration: model.ClassImplementation(exported:, default_export:, type_parameters: generic.parameters, base: heritage.base, elements:, heritage: heritage.rest))
 }
 
 pure defaulting(state: scanner.Cursor, form: scanner.DefaultForm, start: Int, span: model.Span) -> scanner.Cursor {
@@ -11465,7 +11478,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           let ambient_class_span = model.Span(start: s.start, end: s.end)
           let body = class_body(generic.cursor)
           kind = .AmbientClass(model.ClassDeclaration(exported: exporting, type_parameters: generic.parameters, base: body.base, members: body.members))
-          s = body.cursor
+          s = pop_type_params(body.cursor, generic)
           if name != "" { s = note_immutable(s, name, "class", current_scopes(s)) }
           if name != "" { s = note_declared_site(s, name, ambient_class_span, "class", current_scopes(s)) }
           if name != "" { s = note_type_decl(s, name, ambient_class_span, "class") }
@@ -11683,7 +11696,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             interface_template(header, exporting)
           }
           kind = parsed.kind
-          s = parsed.cursor
+          s = pop_type_params(parsed.cursor, header)
         } else if ambient_source(source.name) {
           let parsed = with_fallback(ambient_interface(s, exporting), TypeParameters(cursor: s, parameters: []), exporting)
           kind = parsed.kind
@@ -11823,6 +11836,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
               }
             }
           }
+          s = pop_type_params(s, generic)
           s.context.scopes = outer_scopes
           s.context.function_scope = outer_function_scope
           s.context.return_annotation = outer_return_annotation
@@ -11973,7 +11987,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           if s.context.record_sites {
             for item in bindings {
               if item.original != "" and identifier(item.original) and item.at + item.original.byte_len() <= s.source.text.byte_len() {
-                s.context.value_refs = s.context.value_refs.push(model.ValueRefSite(span: model.Span(start: item.at, end: item.at + item.original.byte_len()), name: item.original, scopes: current_scopes(s), nested: current_function_scope(s).len() > 1))
+                s.context.value_refs = s.context.value_refs.push(model.ValueRefSite(span: model.Span(start: item.at, end: item.at + item.original.byte_len()), name: item.original, scopes: current_scopes(s), nested: current_function_scope(s).len() > 1, param: item.original in s.context.active_type_params))
               }
             }
           }
@@ -12103,7 +12117,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         s = name_token(s)
         if s.text == "(" {
           if s.context.record_sites and identifier(callee.text) and callee.text.byte_len() == callee.end - callee.start {
-            s.context.value_refs = s.context.value_refs.push(model.ValueRefSite(span: model.Span(start: callee.start, end: callee.end), name: callee.text, scopes: current_scopes(s), nested: current_function_scope(s).len() > 1))
+            s.context.value_refs = s.context.value_refs.push(model.ValueRefSite(span: model.Span(start: callee.start, end: callee.end), name: callee.text, scopes: current_scopes(s), nested: current_function_scope(s).len() > 1, param: callee.text in s.context.active_type_params))
           }
           s = expect(s, "(")
           let argument = decimal(s)

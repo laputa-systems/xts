@@ -619,10 +619,10 @@ export type AssignSite = {span: Span, name: Str, scopes: List[Int], nested: Bool
 export type CompareSite = {span: Span, left: ValueExpression, right: ValueExpression, scopes: List[Int]}
 
 ## An identifier read in a value position with its scope chain and whether it sits inside a function.
-export type ValueRefSite = {span: Span, name: Str, scopes: List[Int], nested: Bool}
+export type ValueRefSite = {span: Span, name: Str, scopes: List[Int], nested: Bool, param: Bool = false}
 
 ## A type name reference with its span.
-export type TypeRefSite = {span: Span, name: Str}
+export type TypeRefSite = {span: Span, name: Str, param: Bool = false}
 
 ## A comma expression's left operand with its span and scope chain.
 export type CommaSite = {span: Span, left: ValueExpression, scopes: List[Int]}

@@ -621,6 +621,31 @@ for source in [
   assert entry_checks(source).is_empty(), source
 }
 
+## A type parameter is in scope only inside its generic declaration; elsewhere it reports TS2304, and using it as a value inside the declaration reports TS2693.
+type TypeParamRow = {source: Str, code: Str, start: Int}
+for row in [
+  TypeParamRow(source: "interface Source<out T> { get(): T; }\ninterface Sink { put(v: T): void; }\nexport {};\n", code: "TS2304", start: 62),
+  TypeParamRow(source: "type Box<T> = { value: T };\nlet x: T;\nexport {};\n", code: "TS2304", start: 35),
+  TypeParamRow(source: "function f<T>(x: T): T { return x; }\nlet y: T;\nexport {};\n", code: "TS2304", start: 44),
+  TypeParamRow(source: "class C<T> {}\nlet z: T;\nexport {};\n", code: "TS2304", start: 21),
+  TypeParamRow(source: "type F = <U>(x: U) => U;\nlet q: U;\nexport {};\n", code: "TS2304", start: 32),
+  TypeParamRow(source: "function f<T>(x: T) { const r = T; }\nexport {};\n", code: "TS2693", start: 32),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start, row.source
+}
+assert entry_checks("interface Source<out T> { get(): T; }\ninterface Sink { put(v: T): void; }\nexport {};\n")[0].message == "Cannot find name 'T'."
+assert entry_checks("function f<T>(x: T) { const r = T; }\nexport {};\n")[0].message == "'T' only refers to a type, but is being used as a value here."
+for source in [
+  "interface Source<out T> { get(): T; }\ninterface Sink<U> { put(v: U): void; }\nexport {};\n",
+  "type F<T> = <U>(x: T) => U;\ninterface A<T> { m<U>(x: T, y: U): U }\nexport {};\n",
+  "class B<T> { m<U>(x: T, y: U): U { return y; } }\nconst g = <U,>(u: U): U => u;\nexport {};\n",
+  "function f<T>(x: T): T { return x; }\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
 ## A comparison of two non-overlapping literal primitive values reports TS2367 at the left operand start.
 for row in [
   ImmutableAssignment(source: "const x = 1; const y = 2;\nconst r = x === y;\n", code: "TS2367", start: 36),

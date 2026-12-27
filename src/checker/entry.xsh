@@ -99,11 +99,12 @@ pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIn
   false
 }
 
-pure known_type_name(name: Str, index: EntryIndex, global_env: environment.Environment) -> Bool {
-  return true when environment.type_known(global_env, name)
-  return true when name in index.types
-  if let Ok(_) = index.bindings.get(name) { return true }
-  if let Ok(_) = index.immutables.get(name) { return true }
+pure known_type_name(site: model.TypeRefSite, index: EntryIndex, global_env: environment.Environment) -> Bool {
+  return true when site.param
+  return true when environment.type_known(global_env, site.name)
+  return true when site.name in index.types
+  if let Ok(_) = index.bindings.get(site.name) { return true }
+  if let Ok(_) = index.immutables.get(site.name) { return true }
   false
 }
 
@@ -380,7 +381,8 @@ pure delete_required(site: model.DeleteSite, index: EntryIndex) -> Bool {
   false
 }
 
-pure type_only_name(name: Str, index: EntryIndex, global_env: environment.Environment) -> Bool {
+pure type_only_name(name: Str, param: Bool, index: EntryIndex, global_env: environment.Environment) -> Bool {
+  return true when param
   return true when name in ["any", "unknown", "never", "number", "string", "boolean"]
   return true when environment.type_known(global_env, name)
   name in index.types
@@ -544,7 +546,7 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
       for ref in context.value_refs { if ref.span.start == site.span.start { covered = true } }
       continue when covered
       continue when known_value_name(site.name, site.scopes, site.nested, index, global_env)
-      if type_only_name(site.name, index, global_env) {
+      if type_only_name(site.name, false, index, global_env) {
         yield type_only_diagnostic(source.id, site.span, written_name_text(source.text, site.span, site.name))
         continue
       }
@@ -558,14 +560,14 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
     }
     for site in context.value_refs {
       continue when known_value_name(site.name, site.scopes, site.nested, index, global_env)
-      if type_only_name(site.name, index, global_env) {
+      if type_only_name(site.name, site.param, index, global_env) {
         yield type_only_diagnostic(source.id, site.span, written_name_text(source.text, site.span, site.name))
         continue
       }
       yield unknown_name(source.id, site.span, site.name, values, written_name_text(source.text, site.span, site.name))
     }
     for site in context.type_refs {
-      continue when known_type_name(site.name, index, global_env)
+      continue when known_type_name(site, index, global_env)
       yield unknown_name(source.id, site.span, site.name, types)
     }
     for site in context.comma_sites {
