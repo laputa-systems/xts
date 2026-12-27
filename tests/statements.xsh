@@ -562,6 +562,31 @@ for source in [
   assert entry_checks(source).is_empty(), source
 }
 
+## A name that only exists as a type reports TS2693 when used as a value.
+type TypeOnlyValue = {source: Str, start: Int, message: Str}
+for row in [
+  TypeOnlyValue(source: "let v = never;\n", start: 8, message: "'never' only refers to a type, but is being used as a value here."),
+  TypeOnlyValue(source: "let v = any;\n", start: 8, message: "'any' only refers to a type, but is being used as a value here."),
+  TypeOnlyValue(source: "let v = unknown;\n", start: 8, message: "'unknown' only refers to a type, but is being used as a value here."),
+  TypeOnlyValue(source: "const r = typeof never;\n", start: 17, message: "'never' only refers to a type, but is being used as a value here."),
+  TypeOnlyValue(source: "interface Foo {}\nconst r = Foo;\n", start: 27, message: "'Foo' only refers to a type, but is being used as a value here."),
+  TypeOnlyValue(source: "type Alias = number;\nconst r = Alias;\n", start: 31, message: "'Alias' only refers to a type, but is being used as a value here."),
+  TypeOnlyValue(source: "interface b {}\nb = 2;\n", start: 15, message: "'b' only refers to a type, but is being used as a value here."),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2693" and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "const never = 1;\nconst r = never;\n",
+  "class C {}\nconst r = C;\n",
+  "enum E { A }\nconst r = E;\n",
+  "interface I {}\nlet x: I;\n",
+  "function f<T>(x: T): T { return x; }\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
 ## A comparison of two non-overlapping literal primitive values reports TS2367 at the left operand start.
 for row in [
   ImmutableAssignment(source: "const x = 1; const y = 2;\nconst r = x === y;\n", code: "TS2367", start: 36),

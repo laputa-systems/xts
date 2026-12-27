@@ -92,7 +92,6 @@ pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIn
   return true when environment.value_known(global_env, name)
   return true when name == "undefined"
   return true when name == "arguments" and nested
-  return true when name in index.types
   let bindings = index.bindings.get(name) ?? []
   for binding in bindings { return true when chain_visible(binding.scopes, scopes) }
   let declarations = index.immutables.get(name) ?? []
@@ -343,6 +342,16 @@ pure delete_required(site: model.DeleteSite, index: EntryIndex) -> Bool {
   false
 }
 
+pure type_only_name(name: Str, index: EntryIndex, global_env: environment.Environment) -> Bool {
+  return true when name in ["any", "unknown", "never", "number", "string", "boolean"]
+  return true when environment.type_known(global_env, name)
+  name in index.types
+}
+
+pure type_only_diagnostic(file: model.FileId, span: model.Span, shown: Str) -> model.Diagnostic {
+  model.Diagnostic(category: .Semantic, code: "TS2693", message: f"'{shown}' only refers to a type, but is being used as a value here.", file:, span:)
+}
+
 pure written_name_text(text: Str, span: model.Span, name: Str) -> Str {
   let raw = text.byte_slice(span.start, span.end - span.start)
   return raw when raw != "" and raw != name
@@ -501,6 +510,10 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
       for ref in context.value_refs { if ref.span.start == site.span.start { covered = true } }
       continue when covered
       continue when known_value_name(site.name, site.scopes, site.nested, index, global_env)
+      if type_only_name(site.name, index, global_env) {
+        yield type_only_diagnostic(source.id, site.span, written_name_text(source.text, site.span, site.name))
+        continue
+      }
       yield unknown_name(source.id, site.span, site.name, values, written_name_text(source.text, site.span, site.name))
     }
     for site in context.compare_sites {
@@ -511,6 +524,10 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
     }
     for site in context.value_refs {
       continue when known_value_name(site.name, site.scopes, site.nested, index, global_env)
+      if type_only_name(site.name, index, global_env) {
+        yield type_only_diagnostic(source.id, site.span, written_name_text(source.text, site.span, site.name))
+        continue
+      }
       yield unknown_name(source.id, site.span, site.name, values, written_name_text(source.text, site.span, site.name))
     }
     for site in context.type_refs {
