@@ -1231,4 +1231,34 @@ let class_import = program.compile({"main.ts": "import { Counter } from './m';\n
 assert class_import.len() == 1 and class_import[0].code == "TS2305" and class_import[0].span == model.Span(start: 9, end: 16)
 assert program.compile({"main.ts": "import C from './m';\n", "m.ts": "export default class Counter { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
 
+
+# Callable and constructable object type literals in parameter annotations: `{ (...args): R }` and `{ new (...args): R }` validate in exported function, arrow-let and class-member parameters, including inside unions; plain object types stay unsupported there.
+assert exported_function_diags("export function f(cb: { (...args: number[]): string }): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb: { new (a: number, b: string): number }): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb: { new <T extends string>(...args: T[]): T }): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb: { new (...args: any[]): number; prop: number }): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb: { new (...args: any[]): number } | string): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb?: ((...args: any[]) => number) | { new (...args: any[]): number }): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb?: number): void {}\n").is_empty()
+assert exported_function_diags("export const g = (cb: { new (...args: any[]): number }) => {};\n").is_empty()
+assert exported_class_diags("export class C { m(cb: { new (...args: number[]): string }): void {} }\n").is_empty()
+let object_param_missing = exported_function_diags("export function f(cb: { new (x: Missing): number }): void {}\n")
+assert object_param_missing.len() == 1 and object_param_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert object_param_missing[0].span == model.Span(start: 0, end: 60)
+let object_param_constraint = exported_function_diags("export function f(cb: { new <T extends Missing>(...args: T[]): T }): void {}\n")
+assert object_param_constraint.len() == 1 and object_param_constraint[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert object_param_constraint[0].span == model.Span(start: 0, end: 76)
+let plain_object_param = exported_function_diags("export function f(cb: { a: number }): void {}\n")
+assert plain_object_param.len() == 1 and plain_object_param[0].message == "Unsupported exported function: object type"
+assert plain_object_param[0].span == model.Span(start: 0, end: 45)
+let object_result_type = exported_function_diags("export function f(cb: { new (...args: any[]): { a: number } }): void {}\n")
+assert object_result_type.len() == 1 and object_result_type[0].message == "Unsupported exported function: object type"
+assert object_result_type[0].span == model.Span(start: 0, end: 71)
+let object_alias_boundary = exported_function_diags("export type X = { new (...args: any[]): number };\n")
+assert object_alias_boundary.len() == 1 and object_alias_boundary[0].message == "Unsupported exported type alias: object type"
+let object_property_boundary = exported_function_diags("export interface I { x: { new (...args: any[]): number } }\n")
+assert object_property_boundary.len() == 1 and object_property_boundary[0].message == "Unsupported exported interface: object type"
+let object_missing_return = program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": "export function f(cb: { new (...args: any[]): }): void {}\nexport const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert object_missing_return.len() == 1 and object_missing_return[0].code == "TS1110" and object_missing_return[0].span == model.Span(start: 46, end: 47)
+
 print "project passed"

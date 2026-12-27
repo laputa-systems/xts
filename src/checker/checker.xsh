@@ -2063,11 +2063,38 @@ pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool], interfaces
   alias_target_problem(alias.target, scope, 0)
 }
 
+pure callable_object_members(members: List[model.InterfaceMember]) -> Bool {
+  for member in members {
+    return true when member is .CallSignature(_) or member is .ConstructSignature(_)
+  }
+  false
+}
+
+# Parameter annotations accept callable or constructable object type literals: an object type whose members all validate and which has at least one call or construct signature.
+pure annotation_problem(target: model.SignatureType, scope: ModelScope, depth: Int) -> Str? {
+  return "nested annotation" when depth > 12
+  if let .ParenthesizedType(inner) = target { return annotation_problem(inner, scope, depth + 1) }
+  if let .UnionType(parts) = target {
+    for part in parts {
+      if let reason = annotation_problem(part, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  if let .ObjectType(members) = target {
+    return "object type" unless callable_object_members(members)
+    for member in members {
+      if let reason = member_problem(member, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  alias_target_problem(target, scope, depth)
+}
+
 pure signature_problem(signature: model.Signature, scope: ModelScope, depth: Int) -> Str? {
   let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + signature.type_parameters)
   if let reason = generic_parameter_problem(signature.type_parameters, inner, depth) { return reason }
   for parameter in signature.parameters {
-    if let reason = alias_target_problem(parameter.target, inner, depth + 1) { return reason }
+    if let reason = annotation_problem(parameter.target, inner, depth + 1) { return reason }
   }
   alias_target_problem(signature.result, inner, depth + 1)
 }
@@ -2637,7 +2664,7 @@ pure function_value_problem(function: model.FunctionValue, values: List[Str], sc
   var locals = values
   for parameter in function.parameters {
     if let annotation = parameter.annotation {
-      if let reason = alias_target_problem(annotation, inner, 0) { return reason }
+      if let reason = annotation_problem(annotation, inner, 0) { return reason }
     }
     if let fallback = parameter.fallback {
       if let reason = value_problem(fallback, locals, inner, depth + 1) { return reason }
@@ -2654,6 +2681,64 @@ pure function_value_problem(function: model.FunctionValue, values: List[Str], sc
   if let .ArrowBlock(body) = function.body { return suite_problem(body, locals, inner, depth + 1) }
   if let .Concise(expression) = function.body { return value_problem(expression, locals, inner, depth + 1) }
   null
+}
+
+# The names a binding pattern binds, in source order.
+pure pattern_values(pattern: model.Pattern) -> List[Str] {
+  if let .NamePattern(name) = pattern { return [name] }
+  if let .ArrayPattern(elements, _) = pattern {
+    return collect {
+      for element in elements {
+        if let target = element.target {
+          for name in pattern_values(target) { yield name }
+        }
+      }
+    }
+  }
+  if let .ObjectPattern(properties, _) = pattern {
+    return collect {
+      for property in properties {
+        for name in pattern_values(property.target) { yield name }
+      }
+    }
+  }
+  []
+}
+
+# Defaults and computed keys of a binding pattern must be modeled values.
+pure pattern_problem(pattern: model.Pattern, values: List[Str], scope: ModelScope, depth: Int) -> Str? {
+  return "nested binding pattern" when depth > 8
+  if let .ArrayPattern(elements, _) = pattern {
+    for element in elements {
+      if let fallback = element.fallback {
+        if let reason = value_problem(fallback, values, scope, depth + 1) { return reason }
+      }
+      if let target = element.target {
+        if let reason = pattern_problem(target, values, scope, depth + 1) { return reason }
+      }
+    }
+    return null
+  }
+  if let .ObjectPattern(properties, _) = pattern {
+    for property in properties {
+      if let computed = property.computed {
+        if let reason = value_problem(computed, values, scope, depth + 1) { return reason }
+      }
+      if let fallback = property.fallback {
+        if let reason = value_problem(fallback, values, scope, depth + 1) { return reason }
+      }
+      if let reason = pattern_problem(property.target, values, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  null
+}
+
+# A variable is in scope in its own function-expression initializer, as in `let fn = function () { return fn }`.
+pure function_initializer(expression: model.ValueExpression) -> Bool {
+  if let .ParenthesizedValue(inner) = expression { return function_initializer(inner) }
+  if let .AsExpression(inner, _) = expression { return function_initializer(inner) }
+  expression is .FunctionExpression(_)
 }
 
 pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, depth: Int) -> Str? {
@@ -2685,12 +2770,14 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
           if let reason = alias_target_problem(annotation, scope, 0) { return reason }
         }
         if let initializer = declarator.initializer {
+          if let .NamePattern(name) = declarator.target {
+            if function_initializer(initializer) and name not in values { values += [name] }
+          }
           if let reason = value_problem(initializer, values, scope, depth + 1) { return reason }
         }
-        if let .NamePattern(name) = declarator.target {
+        if let reason = pattern_problem(declarator.target, values, scope, depth + 1) { return reason }
+        for name in pattern_values(declarator.target) {
           if name not in values { values += [name] }
-        } else {
-          return "binding pattern declaration"
         }
       }
       continue
@@ -3118,7 +3205,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
             return unsupported(library.source.id, stmt.span, f"{prefix}: {reason}")
           }
           for parameter in implementation.parameters {
-            if let reason = alias_target_problem(parameter.target, scope, 0) {
+            if let reason = annotation_problem(parameter.target, scope, 0) {
               return unsupported(library.source.id, stmt.span, f"{prefix}: {reason}")
             }
           }
@@ -3178,7 +3265,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           }
           for parameter in arrow.parameters {
             if let target = parameter.target {
-              if let reason = alias_target_problem(target, scope, 0) {
+              if let reason = annotation_problem(target, scope, 0) {
                 return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
               }
             }
@@ -3265,6 +3352,14 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
             return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
           }
           names[stmt.name] = .DefaultFunction(DefaultSignature(type_parameters: [], parameters: [], result: null))
+          continue
+        }
+        if let .ModuleStatement(_, .LocalFunction(function)) = stmt.kind {
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [])
+          if let reason = function_value_problem(function, module_values, scope, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
+          }
+          names[stmt.name] = .DefaultFunction(DefaultSignature(type_parameters: function.type_parameters, parameters: binding_parameters(function.parameters), result: function.result))
           continue
         }
         if stmt.kind is .GenericInterface(_) or stmt.kind is .AmbientInterface(_) {
