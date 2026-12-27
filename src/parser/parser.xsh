@@ -276,7 +276,7 @@ type Reference = {cursor: scanner.Cursor, ref: model.TypeRef}
 
 pure reference(state: scanner.Cursor) -> Reference {
   var s = name_token(state)
-  if state.context.record_sites and state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in reserved_words and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
+  if state.context.record_sites and s.text != "." and state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in reserved_words and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
     s.context.type_refs = s.context.type_refs.push(model.TypeRefSite(span: model.Span(start: state.start, end: state.end), name: state.text))
   }
   var argument = ""
@@ -1560,7 +1560,6 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
   }
   var path = [state.text]
   var s = if state.text == "await" { module_export_name(state) } else if state.kind == .Word and state.text in reserved_words { scanner.scan(state) } else { name_token(state) }
-  if let site = type_site { s.context.type_refs = s.context.type_refs.push(site) }
   while s.text == "." and s.diagnostics.is_empty() and !ellipsis_ahead(s) {
     let dot = s
     s = expect(s, ".")
@@ -1583,6 +1582,9 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
     if s.kind != .Word { s = fail_token(s, "TS1003", "Identifier expected.") }
     path += [s.text]
     s = module_export_name(s)
+  }
+  if let site = type_site {
+    if path.len() == 1 { s.context.type_refs = s.context.type_refs.push(site) }
   }
   let arguments = collect {
     if s.text == "<" and !s.newline and !(path.len() == 1 and path[0] in predefined_types) {
@@ -2284,19 +2286,24 @@ pure function_body(state: scanner.Cursor, signature: model.Signature) -> ParsedF
 type ParsedArrow = {cursor: scanner.Cursor, declaration: model.ArrowDeclaration}
 
 pure arrow_initializer(state: scanner.Cursor, exported: Bool, target: model.SignatureType?) -> ParsedArrow {
-  var s = expect(state, "(")
+  let outer_scopes = current_scopes(state)
+  let outer_function_scope = state.context.function_scope
+  let opening = expect(state, "(")
+  let scope_chain = [@outer_scopes, opening.context.next_scope]
+  var s = {...opening, context: {...opening.context, scopes: scope_chain, next_scope: opening.context.next_scope + 1, function_scope: scope_chain}}
   var names = []
   var parameters: List[model.ArrowParameter] = []
     while s.diagnostics.is_empty() and s.text != ")" {
       let name = s.text
       if name in ["eval", "arguments"] or name in names { s = reject(s, false); break }
       names += [name]
-      s = name_token(s)
+      s = note_binding(name_token(s), name)
       var annotation: model.SignatureType? = null
       if s.text == ":" {
         let input = signature_type(expect(s, ":"), 0)
         annotation = input.target
         s = input.cursor
+        s = note_parameter_name(s, name, input.target)
       }
       parameters += [model.ArrowParameter(name, annotation)]
       break when s.text != ","
@@ -2324,6 +2331,8 @@ pure arrow_initializer(state: scanner.Cursor, exported: Bool, target: model.Sign
     body = .Concise(concise.value)
     s = concise.cursor
   }
+  s.context.scopes = outer_scopes
+  s.context.function_scope = outer_function_scope
   ParsedArrow(cursor: s, declaration: model.ArrowDeclaration(exported:, target:, parameters:, result:, body:))
 }
 
@@ -11471,7 +11480,14 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         if default_export or s.text == "(" or generic_failed {
           if name in ["eval", "arguments"] or ambient_source(source.name) { s = reject(s, false); break }
           let generic = parse_type_parameters(s)
-          let inputs = parameter_list(generic.cursor, 0)
+          let outer_scopes = current_scopes(generic.cursor)
+          let outer_function_scope = generic.cursor.context.function_scope
+          let scope_chain = [@outer_scopes, generic.cursor.context.next_scope]
+          let scoped = {...generic.cursor, context: {...generic.cursor.context, scopes: scope_chain, next_scope: generic.cursor.context.next_scope + 1, function_scope: scope_chain}}
+          var inputs = parameter_list(scoped, 0)
+          for input in inputs.parameters {
+            if input.kind != .ThisParameter { inputs.cursor = note_binding(inputs.cursor, input.name) }
+          }
           var seen = []
           for input in inputs.parameters {
             if input.name in ["eval", "arguments"] or input.name in seen or (!default_export and !generic_failed and input.kind != .RequiredParameter) {
@@ -11532,6 +11548,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
               s.context.function_depth -= 1
             }
           }
+          s.context.scopes = outer_scopes
+          s.context.function_scope = outer_function_scope
         } else {
           guard generic_candidate else { s = reject(s, false); break }
           terminator = "}"

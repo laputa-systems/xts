@@ -217,7 +217,13 @@ let erased = program.compile(constructors, .Emit)
 assert erased.diagnostics.is_empty() and erased.artifacts.len() == 1
 assert erased.artifacts[0].output.code == "export let spies = new Set();\nexport let cache = new Map();"
 assert erased.artifacts[0].output.mappings == "AAAA;AACA"
-for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+for operation in [program.Check, program.CheckedEmit] {
+  let rejected = program.compile(constructors, operation)
+  assert rejected.artifacts.is_empty() and rejected.bundle == ""
+  assert [item.code for item in rejected.diagnostics] == ["TS2304", "TS2304"]
+  assert [item.span for item in rejected.diagnostics] == [model.Span(start: 27, end: 34), model.Span(start: 73, end: 80)]
+}
+for operation in [program.Bundle, program.CheckedBundle] {
   let rejected = program.compile(constructors, operation)
   assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
 }
@@ -466,7 +472,9 @@ if let Ok(printed) = printer.emit(template_file, false) { assert printed.code ==
 var template_project = project
 template_project["main.ts"] = template_source
 let template_check = program.compile(template_project, .CheckedEmit)
-assert template_check.artifacts.is_empty() and template_check.diagnostics[0].category == .Unsupported
+assert template_check.artifacts.is_empty()
+assert [item.code for item in template_check.diagnostics] == ["TS2304", "TS2304", "TS2304"]
+assert [item.span for item in template_check.diagnostics] == [model.Span(start: 32, end: 35), model.Span(start: 48, end: 53), model.Span(start: 74, end: 78)]
 for bad_header in ["<T, U> extends {}", "<T, U> extends Map<T,,U> { x: U }", "<T extends > { x: T }", "<T, U> extends X | Y { x: T }"] {
   assert ! parse("interface Broken" + bad_header).diagnostics.is_empty()
 }

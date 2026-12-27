@@ -962,8 +962,44 @@ assert directive_own_line.len() == 1 and directive_own_line[0].code == "TS2322" 
 let directive_double = checked_project("// @ts-expect-error\n// @ts-expect-error\nconst x: number = 'a';\n")
 assert directive_double.len() == 1 and directive_double[0].code == "TS2578" and directive_double[0].span == model.Span(start: 0, end: 19)
 assert checked_project("// @ts-expect-error\nconst x: number = 1; const x: number = 2;\n").is_empty()
-let directive_unmodeled = checked_project("// @ts-expect-error\nfoo();\n")
-assert directive_unmodeled.len() == 1 and directive_unmodeled[0].category == .Unsupported and directive_unmodeled[0].span == model.Span(start: 20, end: 26)
+let directive_unmodeled = checked_project("// @ts-expect-error\nconst x = 1; x();\n")
+assert directive_unmodeled.len() == 1 and directive_unmodeled[0].category == .Unsupported and directive_unmodeled[0].span == model.Span(start: 33, end: 37)
+
+# Entry-module semantic diagnostics decided by the entry checker surface through the product check and recheck paths: assigning to a const reports TS2588, an unresolved callee TS2304, redeclaring a block-scoped binding TS2451, and an unused comma operand TS2695. Directives suppress them like other semantic diagnostics.
+pure entry_diag(source: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+let entry_assign = entry_diag("const x = 1;\nx = 2;\n")
+assert entry_assign.len() == 1 and entry_assign[0].code == "TS2588" and entry_assign[0].span == model.Span(start: 13, end: 14)
+assert entry_assign[0].message == "Cannot assign to 'x' because it is a constant." and entry_assign[0].category == .Semantic
+let entry_missing = entry_diag("missing();\n")
+assert entry_missing.len() == 1 and entry_missing[0].code == "TS2304" and entry_missing[0].span == model.Span(start: 0, end: 7)
+assert entry_missing[0].message == "Cannot find name 'missing'."
+let entry_dup = entry_diag("let x = 1;\nlet x = 2;\n")
+assert [item.code for item in entry_dup] == ["TS2451", "TS2451"] and [item.span.start for item in entry_dup] == [4, 15]
+let entry_comma = entry_diag("const r = (1, 2);\n")
+assert entry_comma.len() == 1 and entry_comma[0].code == "TS2695" and entry_comma[0].span == model.Span(start: 11, end: 12)
+assert entry_diag("const x = 1;\n// @ts-expect-error\nx = 2;\n").is_empty()
+assert entry_diag("// @ts-expect-error\nlet x = 1; let x = 2;\n").is_empty()
+let entry_disk = fs.tempdir_in(p".work/tmp")?
+entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
+entry_disk.write(p"tsconfig.json", union_tsconfig)
+entry_disk.write(p"ambient.d.ts", "")
+let entry_dir = entry_disk.host_path()?
+let entry_directory = program.directory(entry_dir, .Check)?
+assert entry_directory.diagnostics.len() == 1 and entry_directory.diagnostics[0].code == "TS2588"
+entry_disk.close()
+let entry_clean = program.recheck({"main.ts": "const x = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, program.empty_snapshot())?
+assert entry_clean.diagnostics.is_empty()
+let entry_broken = program.recheck({"main.ts": "const x = 1;\nmissing();\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, entry_clean.snapshot)?
+assert [item.code for item in entry_broken.diagnostics] == ["TS2304"] and entry_broken.diagnostics[0].span == model.Span(start: 13, end: 20)
+assert entry_broken.diagnostics == entry_diag("const x = 1;\nmissing();\n")
+let entry_fixed = program.recheck({"main.ts": "const x = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, entry_broken.snapshot)?
+assert entry_fixed.diagnostics.is_empty()
+let entry_repeat = program.recheck({"main.ts": "const x = 1;\nx = 2;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, program.empty_snapshot())?
+assert [item.code for item in entry_repeat.diagnostics] == ["TS2588"]
+let entry_reused = program.recheck({"main.ts": "const x = 1;\nx = 2;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, entry_repeat.snapshot)?
+assert entry_reused.diagnostics == entry_repeat.diagnostics
 
 # The qualification check project shape places main.ts at the root and the package module under src/: a parent-relative specifier from main.ts names the project root, so `..` is the root directory import and `../src/index` names the module.
 let check_shape = fs.tempdir_in(p".work/tmp")?
