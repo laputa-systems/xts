@@ -3459,3 +3459,10 @@ assert do_unclosed.statements.is_empty() and do_unclosed.diagnostics[0].code == 
 assert do_unclosed.diagnostics.len() == 2 and do_unclosed.diagnostics[1].code == "TS1005" and do_unclosed.diagnostics[1].span == model.Span(start: 16, end: 16)
 let do_eof = parse("do {}")
 assert do_eof.diagnostics[0].code == "TS1005" and do_eof.diagnostics[0].message == "'while' expected." and do_eof.diagnostics[0].span == model.Span(start: 5, end: 5)
+
+## A bodiless function without a following implementation reports TS2391 before the implicit any return type, as tsc reports them.
+let overload_missing = parser.parse(model.Source(id: model.FileId(0), name: "ov.ts", text: "function fn(v: number)\nexport {};\n"), checking: true)
+assert overload_missing.checks.len() == 1 and overload_missing.checks[0].code == "TS2391"
+assert overload_missing.checks[0].span == model.Span(start: 9, end: 11)
+let overload_pair = parser.parse(model.Source(id: model.FileId(0), name: "ov.ts", text: "function f(a: number);\nfunction f(a: number) {}\nexport {};\n"), checking: true)
+assert overload_pair.checks.len() == 1 and overload_pair.checks[0].code == "TS7010"
