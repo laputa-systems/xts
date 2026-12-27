@@ -6051,7 +6051,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         if s.text == "]" { s = fail_token(s, "TS1011", "An element access expression should take an argument."); break }
         let index = expression(s, depth: level)
         value = .OptionalIndex(value, index.value)
-        s = expect(index.cursor, "]")
+        s = expect_token(index.cursor, "]")
       } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
         s = postpone(s, s.start, s.end, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
         let template = template_value(s, level + 1, tagged: true)
@@ -6180,7 +6180,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         }
         let index = sequence(bracket, depth: level)
         value = .Indexed(value, index.value)
-        s = expect(index.cursor, "]")
+        s = expect_token(index.cursor, "]")
       }
       continue
     }
