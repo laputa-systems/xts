@@ -1555,7 +1555,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
     return ParsedType(scanner.scan(escaped_keyword(state)), .NamedType([state.text], []))
   }
   var type_site: model.TypeRefSite? = null
-  if state.context.record_sites and state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in reserved_words and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
+  if state.context.record_sites and state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
     type_site = model.TypeRefSite(span: model.Span(start: state.start, end: state.end), name: state.text)
   }
   var path = [state.text]

@@ -665,4 +665,33 @@ for source in [
   assert entry_checks(source).is_empty(), source
 }
 
+## An unresolved name within tsc's spelling distance of a visible or global name reports TS2552 with the suggestion; otherwise TS2304.
+type SuggestionRow = {source: Str, code: Str, start: Int, message: Str}
+for row in [
+  SuggestionRow(source: "const count = 1;\nconst x = cuont;\n", code: "TS2552", start: 27, message: "Cannot find name 'cuont'. Did you mean 'count'?"),
+  SuggestionRow(source: "const value = 1;\nconst x = vallue;\n", code: "TS2552", start: 27, message: "Cannot find name 'vallue'. Did you mean 'value'?"),
+  SuggestionRow(source: "const value = 1;\nconst x = val;\n", code: "TS2552", start: 27, message: "Cannot find name 'val'. Did you mean 'eval'?"),
+  SuggestionRow(source: "const result = 1;\nconst x = resu;\n", code: "TS2304", start: 28, message: "Cannot find name 'resu'."),
+  SuggestionRow(source: "let x: Strng;\n", code: "TS2552", start: 7, message: "Cannot find name 'Strng'. Did you mean 'String'?"),
+  SuggestionRow(source: "let x: numbr;\n", code: "TS2552", start: 7, message: "Cannot find name 'numbr'. Did you mean 'number'?"),
+  SuggestionRow(source: "type Count = number;\nlet x: Cuont;\n", code: "TS2552", start: 28, message: "Cannot find name 'Cuont'. Did you mean 'Count'?"),
+  SuggestionRow(source: "function helper() {}\nhelperr;\n", code: "TS2552", start: 21, message: "Cannot find name 'helperr'. Did you mean 'helper'?"),
+  SuggestionRow(source: "let x: function;\n", code: "TS2552", start: 7, message: "Cannot find name 'function'. Did you mean 'Function'?"),
+  SuggestionRow(source: "let x: export;\n", code: "TS2552", start: 7, message: "Cannot find name 'export'. Did you mean 'Report'?"),
+  SuggestionRow(source: "declare const g: numberof;\n", code: "TS2552", start: 17, message: "Cannot find name 'numberof'. Did you mean 'number'?"),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "const count = 1;\nfunction f() { return count; }\n",
+  "function f(param: number) { return param; }\n",
+  "class Box {}\nconst b: Box = new Box();\n",
+  "import { thing } from './m';\nconst x = thing;\n",
+  "let ok: number = 1;\nlet s: string = 'a';\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
 print "expression statements pass"

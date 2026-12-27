@@ -1,4 +1,5 @@
 ##! Entry-module semantic diagnostics decided after the parser builds statements.
+use src.checker.suggest
 use src.core.constants
 use src.core.model
 use src.scanner.scanner
@@ -50,7 +51,7 @@ const global_types = [
   "Lowercase", "Map", "Math", "MethodDecorator", "NewableFunction", "NonNullable", "Number", "Object",
   "Omit", "OmitThisParameter", "Parameters", "Partial", "Pick", "Promise", "PromiseLike", "PropertyDecorator",
   "PropertyKey", "Readonly", "ReadonlyArray", "ReadonlyMap", "ReadonlySet", "Record", "ReferenceError", "RegExp",
-  "Required", "ReturnType", "Set", "SharedArrayBuffer", "String", "Symbol", "SyntaxError", "TemplateStringsArray",
+  "Report", "Required", "ReturnType", "Set", "SharedArrayBuffer", "String", "Symbol", "SyntaxError", "TemplateStringsArray",
   "ThisParameterType", "ThisType", "TypeError", "URIError", "Uint16Array", "Uint32Array", "Uint8Array",
   "Uint8ClampedArray", "Uncapitalize", "Uppercase", "WeakMap", "WeakRef", "WeakSet",
   "AbortController", "AbortSignal", "Blob", "CSSStyleDeclaration", "CustomEvent", "DOMException", "DOMRect",
@@ -329,6 +330,31 @@ pure duplicate_message(code: Str, name: Str) -> Str {
   f"Cannot redeclare block-scoped variable '{name}'."
 }
 
+pure value_candidates(index: EntryIndex) -> List[Str] {
+  [
+    @global_values,
+    @[name for {key: name, value: _} in index.bindings],
+    @[name for {key: name, value: _} in index.immutables],
+    @[name for {key: name, value: _} in index.decls],
+  ]
+}
+
+pure type_candidates(index: EntryIndex) -> List[Str] {
+  [
+    "any", "unknown", "never", "void", "null", "undefined", "number", "string", "boolean", "symbol", "bigint", "object",
+    @global_types,
+    @[name for {key: name, value: _} in index.types],
+    @[name for {key: name, value: _} in index.bindings],
+  ]
+}
+
+pure unknown_name(file: model.FileId, span: model.Span, name: Str, candidates: List[Str]) -> model.Diagnostic {
+  if let suggestion = suggest.closest(name, candidates) {
+    return model.Diagnostic(category: .Semantic, code: "TS2552", message: f"Cannot find name '{name}'. Did you mean '{suggestion}'?", file:, span:)
+  }
+  model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{name}'.", file:, span:)
+}
+
 pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
   var sorted: List[model.Diagnostic] = []
   for item in items {
@@ -349,6 +375,8 @@ pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
 ## Semantic diagnostics for one entry module decided after its statements are built.
 export pure checks(source: model.Source, context: scanner.CursorContext) -> List[model.Diagnostic] {
   let index = index_context(context)
+  let values = value_candidates(index)
+  let types = type_candidates(index)
   let found = collect {
     for site in context.assign_sites {
       guard let resolved = resolved_immutable(site.name, site.scopes, index) else { continue }
@@ -364,11 +392,11 @@ export pure checks(source: model.Source, context: scanner.CursorContext) -> List
     }
     for site in context.value_refs {
       continue when known_value_name(site.name, site.scopes, site.nested, index)
-      yield model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{site.name}'.", file: source.id, span: site.span)
+      yield unknown_name(source.id, site.span, site.name, values)
     }
     for site in context.type_refs {
       continue when known_type_name(site.name, index)
-      yield model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{site.name}'.", file: source.id, span: site.span)
+      yield unknown_name(source.id, site.span, site.name, types)
     }
     for site in context.comma_sites {
       continue unless pure_expression(site.left)
