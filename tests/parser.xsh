@@ -3499,3 +3499,16 @@ let class_async_chain = parse("class C { async\nexport {}; }\n")
 assert class_async_chain.diagnostics[0].code == "TS1068" and class_async_chain.diagnostics[0].span == model.Span(start: 10, end: 15)
 let class_readonly_chain = parse("class C { readonly\nexport {}; }\n")
 assert class_readonly_chain.diagnostics[0].code == "TS1068" and class_readonly_chain.diagnostics[0].span == model.Span(start: 19, end: 25)
+
+## Modifier words before a parameter parse as parameter modifiers with tsc's grammar diagnostics, and a malformed accessor-led parameter list reports TS1005 at the unexpected token.
+let accessor_param = parse("const f = (accessor a: number) => a;\nexport {};\n")
+assert accessor_param.statements.is_empty() and accessor_param.diagnostics.len() == 1
+assert accessor_param.diagnostics[0].code == "TS1275" and accessor_param.diagnostics[0].span == model.Span(start: 11, end: 19)
+let abstract_param = parse("type F = (abstract a: number) => void;\nexport {};\n")
+assert abstract_param.diagnostics[0].code == "TS1242" and abstract_param.diagnostics[0].span == model.Span(start: 10, end: 18)
+let in_param = parse("const f = (in a: number) => a;\nexport {};\n")
+assert in_param.diagnostics[0].code == "TS1274" and in_param.diagnostics[0].span == model.Span(start: 11, end: 13)
+let accessor_list = parse("let u = 0; let v = 0; (accessor a: u, b: v } = { a: 1, b: 2 });\nexport {};\n")
+assert accessor_list.statements.is_empty() and accessor_list.diagnostics.len() == 1
+assert accessor_list.diagnostics[0].code == "TS1005" and accessor_list.diagnostics[0].message == "',' expected."
+assert accessor_list.diagnostics[0].span == model.Span(start: 43, end: 44)

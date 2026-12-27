@@ -1723,7 +1723,7 @@ pure pattern_end(state: scanner.Cursor) -> scanner.Cursor {
 pure starts_function_type(state: scanner.Cursor) -> Bool {
   return true when state.text == "<"
   var next = scanner.scan(state)
-  while property_modifier_ahead(next) { next = scanner.scan(next) }
+  while property_modifier_ahead(next) or misplaced_parameter_modifier(next) or stray_parameter_modifier_ahead(next) or this_modifier_ahead(next) { next = scanner.scan(next) }
   return true when next.text in [")", "."]
   let bound = next.text in ["{", "["] and next.kind == .Punctuation
   return false unless next.kind == .Word or bound
@@ -1950,9 +1950,16 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
       let property_mark = s.deferred.len()
       if property { s = property_modifier_sequence(s, true) }
       var modified = false
-      while s.diagnostics.is_empty() and this_modifier_ahead(s) {
-        modified = true
-        s = scanner.scan(s)
+      while s.diagnostics.is_empty() {
+        if this_modifier_ahead(s) {
+          modified = true
+          s = scanner.scan(s)
+        } else if misplaced_parameter_modifier(s) {
+          s = scanner.scan(postpone(s, s.start, s.end, "TS1090", f"'{s.text}' modifier cannot appear on a parameter."))
+        } else if stray_parameter_modifier_ahead(s) {
+          let problem = parameter_modifier_problem(s.text)
+          s = scanner.scan(postpone(s, s.start, s.end, problem.code, problem.message))
+        } else { break }
       }
       var kind = model.RequiredParameter
       if s.text == "." {
@@ -2732,6 +2739,21 @@ pure misplaced_parameter_modifier(s: scanner.Cursor) -> Bool {
   after.kind == .Word or after.text in ["{", "[", "."]
 }
 
+type ModifierProblem = {code: Str, message: Str}
+
+pure parameter_modifier_problem(word: Str) -> ModifierProblem {
+  if word == "accessor" { return ModifierProblem(code: "TS1275", message: "'accessor' modifier can only appear on a property declaration.") }
+  if word == "abstract" { return ModifierProblem(code: "TS1242", message: "'abstract' modifier can only appear on a class, method, or property declaration.") }
+  ModifierProblem(code: "TS1274", message: f"'{word}' modifier can only appear on a type parameter of a class, interface or type alias.")
+}
+
+pure stray_parameter_modifier_ahead(s: scanner.Cursor) -> Bool {
+  return false unless s.kind == .Word and s.text in ["accessor", "abstract", "in", "out"]
+  let after = scanner.scan(s)
+  return false when after.newline
+  after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] or after.text in ["{", "[", "*", "#"] or ellipsis_ahead(after)
+}
+
 pure this_modifier_word(text: Str) -> Bool {
   text in property_modifiers or text in ["static", "export", "declare", "async", "abstract", "accessor"]
 }
@@ -2804,6 +2826,9 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
           s = scanner.scan(s)
         } else if misplaced_parameter_modifier(s) {
           s = scanner.scan(postpone(s, s.start, s.end, "TS1090", f"'{s.text}' modifier cannot appear on a parameter."))
+        } else if stray_parameter_modifier_ahead(s) {
+          let problem = parameter_modifier_problem(s.text)
+          s = scanner.scan(postpone(s, s.start, s.end, problem.code, problem.message))
         } else { break }
       }
       if property and arrow and s.text in ["{", "["] { s = reject(s, false) }
@@ -3238,6 +3263,9 @@ pure arrow_follows(state: scanner.Cursor, annotated: Bool, generic = false) -> B
   return false unless parameter_start(s)
   let first_param = s
   let after_first = scanner.scan(first_param)
+  if !generic and first_param.kind == .Word and first_param.text in modifier_kind_words and first_param.text != "async" and after_first.kind == .Word and identifier(after_first.text) and after_first.text != "as" {
+    return true
+  }
   let typed_first = !generic and (first_param.kind == .Word and (identifier(first_param.text) or first_param.text == "this")) and (after_first.text == ":" or (after_first.text == "?" and scanner.scan(after_first).text in [":", ",", "=", ")"]))
   if !generic and first_param.kind == .Word and (identifier(first_param.text) or first_param.text == "this") {
     let modifier_first = first_param.text in ["abstract", "accessor", "const", "declare", "default", "export", "in", "out", "override", "private", "protected", "public", "readonly", "static"]
