@@ -68,8 +68,6 @@ const global_types = [
 ]
 
 type EntryIndex = {
-  globals: Set[Str],
-  type_globals: Set[Str],
   types: Map[Bool],
   bindings: Map[List[scanner.ScopedBinding]],
   immutables: Map[List[model.ImmutableDeclaration]],
@@ -77,10 +75,6 @@ type EntryIndex = {
 }
 
 pure index_context(context: scanner.CursorContext) -> EntryIndex {
-  var globals: Set[Str] = set.empty()
-  for name in global_values { globals = globals.add(name) }
-  var type_globals: Set[Str] = set.empty()
-  for name in global_types { type_globals = type_globals.add(name) }
   var bindings: Map[List[scanner.ScopedBinding]] = {}
   for binding in context.bindings {
     if let Ok(existing) = bindings.get(binding.name) {
@@ -105,7 +99,7 @@ pure index_context(context: scanner.CursorContext) -> EntryIndex {
       decls[site.name] = [site]
     }
   }
-  EntryIndex(globals:, type_globals:, types: context.declared_types, bindings:, immutables:, decls:)
+  EntryIndex(types: context.declared_types, bindings:, immutables:, decls:)
 }
 
 pure chain_visible(declared: List[Int], site: List[Int]) -> Bool {
@@ -155,7 +149,7 @@ pure immutable_message(name: Str, kind: Str) -> Str {
 }
 
 pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIndex) -> Bool {
-  return true when name in index.globals
+  return true when name in global_values
   return true when name == "arguments" and nested
   return true when name in index.types
   let bindings = index.bindings.get(name) ?? []
@@ -166,7 +160,7 @@ pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIn
 }
 
 pure known_type_name(name: Str, index: EntryIndex) -> Bool {
-  return true when name in index.type_globals
+  return true when name in global_types
   return true when name in index.types
   if let Ok(_) = index.bindings.get(name) { return true }
   if let Ok(_) = index.immutables.get(name) { return true }
