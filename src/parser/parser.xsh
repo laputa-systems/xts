@@ -1555,7 +1555,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
     return ParsedType(scanner.scan(escaped_keyword(state)), .NamedType([state.text], []))
   }
   var type_site: model.TypeRefSite? = null
-  if state.context.record_sites and state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in reserved_words and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
+  if state.context.record_sites and state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
     type_site = model.TypeRefSite(span: model.Span(start: state.start, end: state.end), name: state.text)
   }
   var path = [state.text]
@@ -3070,6 +3070,11 @@ pure promise_type(target: model.SignatureType) -> Bool {
   false
 }
 
+pure throws_first(statements: List[model.FunctionStatement]) -> Bool {
+  for statement in statements { return true when statement is .ThrowValue(_) }
+  false
+}
+
 pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, depth: Int, super_kind = super_outside, bodiless = false, asynchronous = false, generator = false, annotated = true) -> ParsedFunctionValue {
   let constructing = super_kind in [super_base_constructor, super_derived_constructor, super_null_constructor]
   var head = state
@@ -3097,6 +3102,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
       narrowed: if form != .ArrowForm { [] } else { generic.cursor.context.narrowed },
       super_kind: super_inside, super_calls: if form != .ArrowForm { 0 } else { generic.cursor.context.super_calls },
       super_key_call: false, super_key_property: form == .ArrowForm and state.context.super_key_property,
+      return_annotation: null, return_generator: generator,
     },
   }
   let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm, constructing:, based: super_kind == super_derived_constructor)
@@ -3111,10 +3117,12 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   var result: model.SignatureType? = null
   var annotation_at: scanner.Cursor? = null
   var annotation_end = 0
+  var annotation_start = 0
   if s.text == ":" {
     var annotation = expect(s, ":")
     if constructing { annotation = postpone(annotation, annotation.start, annotation.end, "TS1093", "Type annotation cannot appear on a constructor declaration.") }
     annotation_at = annotation
+    annotation_start = annotation.start
     let parsed = return_type(annotation)
     result = parsed.target
     annotation_end = parsed.cursor.previous_end
@@ -3137,9 +3145,12 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
       }
     }
   }
+  s.context.return_annotation = result
+  s.context.return_generator = generator
   var body = model.ArrowBlock(model.inline([]))
   var absent = false
   let {start: body_start, ..} = s
+  s.context.return_owner = body_start
   if form == .ArrowForm {
     let arrow = arrow_body(s, depth, annotated:)
     body = arrow.body
@@ -3162,6 +3173,13 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
     }
   }
   let calls = s.context.super_calls > 0
+  if s.context.record_sites and !generator and !absent and annotation_at != null {
+    if let target = result {
+      if let .ArrowBlock(contents) = body {
+        if !throws_first(contents.statements) { s.context.function_sites = s.context.function_sites.push(model.FunctionSite(span: model.Span(start: annotation_start, end: annotation_end), body_start:, result: target)) }
+      }
+    }
+  }
   let restored = {...s,
     context: {...s.context,
       function_depth: state.context.function_depth, async_context: state.context.async_context, yield_context: state.context.yield_context,
@@ -3170,6 +3188,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
       super_kind: state.context.super_kind, super_key_call: state.context.super_key_call, super_key_property: state.context.super_key_property,
       super_calls: if form != .ArrowForm { state.context.super_calls } else { s.context.super_calls },
       scopes: outer_scopes, function_scope: state.context.function_scope, narrowed: state.context.narrowed,
+      return_annotation: state.context.return_annotation, return_generator: state.context.return_generator, return_owner: state.context.return_owner,
     },
   }
   ParsedFunctionValue(cursor: restored, value: model.FunctionValue(form:, asynchronous:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:, generator:), bodiless: absent, body_start:, calls_super: calls, properties: [property.name for property in inputs.properties])
@@ -5269,10 +5288,21 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .Unary(operator, operand.value)
     s = operand.cursor
   } else if s.text == "delete" {
-    let operand = expression(expect(s, "delete"), minimum: unary_precedence, depth: depth + 1)
+    let after = expect(s, "delete")
+    let operand = expression(after, minimum: unary_precedence, depth: depth + 1)
     value = .DeleteValue(operand.value)
     let target = expect(s, "delete")
     s = operand.cursor
+    if s.context.record_sites and s.diagnostics.is_empty() {
+      let span = model.Span(start: after.start, end: operand.cursor.previous_end)
+      if let .PropertyAccess(base, name) = operand.value {
+        s.context.delete_sites = s.context.delete_sites.push(model.DeleteSite(span:, base:, property: name, scopes: current_scopes(s)))
+      } else if let .Indexed(base, key) = operand.value {
+        if let .Scalar(.StringLiteral(raw)) = key {
+          s.context.delete_sites = s.context.delete_sites.push(model.DeleteSite(span:, base:, property: constants.decoded_string(raw) ?? raw, scopes: current_scopes(s)))
+        }
+      }
+    }
     if deletes_private(operand.value) {
       s = postpone(s, target.start, s.previous_end, "TS18011", "The operand of a 'delete' operator cannot be a private identifier.")
     } else if operand.value is .ReadName(_) {
@@ -5649,6 +5679,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       }
     } else {
       value = .YieldValue(null, false)
+      if keyword.context.record_sites {
+        s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword.start, end: keyword.end), owner: keyword.context.return_owner, annotation: keyword.context.return_annotation, generator: keyword.context.return_generator, kind: "yield"))
+      }
     }
     if keyword.context.yield_context == yield_none { s = postpone(s, keyword.start, keyword.end, "TS1163", "A 'yield' expression is only allowed in a generator body.") }
     if keyword.context.yield_context == yield_parameters { s = postpone(s, keyword.start, s.previous_end, "TS2523", "'yield' expressions cannot be used in a parameter initializer.") }
@@ -7986,6 +8019,9 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     s = expect(s, keyword)
     if keyword == "return" and (s.newline or s.kind == .End or s.text in [";", "}"]) {
       statement = .ReturnVoid
+      if s.context.record_sites {
+        s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword_token.start, end: keyword_token.end), owner: keyword_token.context.return_owner, annotation: keyword_token.context.return_annotation, generator: keyword_token.context.return_generator, kind: "return"))
+      }
     } else if keyword == "throw" and s.newline {
       statement = .ThrowValue(.ReadName(""))
       s = postpone(s, keyword_token.end, keyword_token.end, "TS1142", "Line break not permitted here.")
@@ -7994,6 +8030,9 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       let result = sequence(s, depth + 1)
       s = result.cursor
       statement = if keyword == "throw" { .ThrowValue(result.value) } else { .ReturnValue(result.value) }
+      if keyword == "return" and s.context.record_sites {
+        s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword_token.start, end: keyword_token.end), owner: keyword_token.context.return_owner, annotation: keyword_token.context.return_annotation, generator: keyword_token.context.return_generator, kind: "value"))
+      }
     }
   } else if s.kind == .Word and identifier(s.text) and scanner.assignment_follows(s) {
     let target = s.text
@@ -8715,15 +8754,25 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           }
           let kept = if "export" in printed_modifiers { [] } else { printed_modifiers }
           yield model.ClassElement(name: element_name, static: false, kind: .ConstructorBody(function), modifiers: kept)
-        } else if role == .Getter {
-          s = note_member_decorators(s, decorated)
-          yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
-        } else if role == .Setter {
-          s = note_member_decorators(s, decorated)
-          yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
         } else {
-          s = note_member_decorators(s, decorated)
-          yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
+          if s.context.record_sites and !ambient and s.diagnostics.is_empty() {
+            if let .WrittenName(label) = element_name {
+              if label != "" and !label.starts_with("#") {
+                let kind = if role == .Getter { "get" } else if role == .Setter { "set" } else { "method" }
+                s.context.member_sites = s.context.member_sites.push(model.MemberSite(span: model.Span(start: at.start, end: at.end), name: label, kind:, static: is_static, owner: start))
+              }
+            }
+          }
+          if role == .Getter {
+            s = note_member_decorators(s, decorated)
+            yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
+          } else if role == .Setter {
+            s = note_member_decorators(s, decorated)
+            yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
+          } else {
+            s = note_member_decorators(s, decorated)
+            yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
+          }
         }
       } else {
         if role != .Plain or generator { s = fail_token(s, "TS1005", "'(' expected.") }
@@ -8818,6 +8867,20 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         }
         if !typed and initial == null and (ambient or abstract_at != null) and "private" not in seen and !s.source.text.byte_slice(at.start, at.end - at.start).starts_with("#") {
           s = postpone(s, at.start, at.end, "TS7008", f"Member '{s.source.text.byte_slice(at.start, at.end - at.start)}' implicitly has an 'any' type.")
+        }
+        if s.context.record_sites and !typed and initial == null and definite == null and !ambient and abstract_at == null and s.diagnostics.is_empty() {
+          if let .WrittenName(label) = element_name {
+            if label != "" {
+              s.context.field_sites = s.context.field_sites.push(model.FieldSite(span: model.Span(start: at.start, end: at.end), name: label))
+            }
+          }
+        }
+        if s.context.record_sites and !erased and !ambient and s.diagnostics.is_empty() {
+          if let .WrittenName(label) = element_name {
+            if label != "" and !label.starts_with("#") {
+              s.context.member_sites = s.context.member_sites.push(model.MemberSite(span: model.Span(start: at.start, end: at.end), name: label, kind: "field", static: is_static, owner: start))
+            }
+          }
         }
         if !erased and abstract_at == null {
           yield model.ClassElement(name: element_name, static: is_static, kind: if accessor_at == null { .InitializedField(initial) } else { .AccessorField(initial) }, decorators:, modifiers: printed_modifiers, decorator_sites:, annotation: if ambient { field_type } else { null })
@@ -11151,17 +11214,20 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           name = s.text
           let {start: name_start, end: name_end, ..} = s
           s = name_token(s)
+          var ambient_type: model.SignatureType? = null
           if s.text == "=" and binding == .Const and ambient_source(source.name) {
             s = expect(s, "=")
             let initializer = literal_type(s)
             if initializer == null or initializer == .NullLiteral { s = reject(s, false); break }
             kind = .AmbientInitializer(exporting, initializer)
+            ambient_type = .LiteralTypeNode(initializer)
             s = scanner.scan(s)
           } else if !ambient_source(source.name) {
             guard s.text == ":" else { s = reject(s, false); break }
             let modeled = annotation_list(expect(s, ":"))
             if binding == .Const and !exporting and modeled.cursor.diagnostics.is_empty() and (modeled.cursor.text == ";" or modeled.cursor.newline or modeled.cursor.kind == .End) {
               kind = .Ambient(model.Variable(binding:, exported: false, targets: modeled.targets))
+              ambient_type = narrow_annotation(modeled.targets)
               s = modeled.cursor
               if modeled.targets.len() == 1 and modeled.targets[0].name == "void" and modeled.targets[0].argument == "" { s = note_void_name(s, name) }
               s = note_typed_refs(s, name, modeled.targets)
@@ -11169,6 +11235,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
               let mark = s.deferred.len()
               let erased = signature_type(expect(s, ":"), 0)
               kind = .AmbientVariable(binding, exporting, erased.target)
+              ambient_type = erased.target
               let bound = unique_binding(erased.cursor, mark, erased.target, binding, name_start, name_end)
               s = if void_annotation(erased.target) { note_void_name(bound, name) } else { bound }
               s = note_typed_name(s, name, erased.target)
@@ -11178,16 +11245,18 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             let literal = literal_type(s)
             if literal != null {
               kind = .AmbientLiteral(binding, exporting, literal)
+              ambient_type = .LiteralTypeNode(literal)
               s = scanner.scan(s)
             } else {
               let mark = s.deferred.len()
               let target = signature_type(s, 0)
               kind = ambient_binding(binding, exporting, target.target)
+              ambient_type = target.target
               s = unique_binding(target.cursor, mark, target.target, binding, name_start, name_end)
               s = note_typed_name(s, name, target.target)
             }
           }
-          if name != "" and binding == .Const { s = note_immutable(s, name, "const", current_scopes(s)) }
+          if name != "" and binding == .Const { s = note_immutable(s, name, "const", current_scopes(s), ambient_type) }
           if name != "" and binding in [model.Const, model.Let] {
             s = note_declared_site(s, name, model.Span(start: name_start, end: name_end), if binding == .Const { "const" } else { "let" }, current_scopes(s))
           }
@@ -11499,11 +11568,19 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           break unless s.diagnostics.is_empty()
           s = inputs.cursor
           var result: model.SignatureType? = null
+          var annotation_start = 0
+          var annotation_end = 0
           if s.text == ":" {
-            let parsed = return_type(expect(s, ":"))
+            let colon = expect(s, ":")
+            annotation_start = colon.start
+            let parsed = return_type(colon)
             result = parsed.target
+            annotation_end = parsed.cursor.previous_end
             s = parsed.cursor
           }
+          let {context: {return_annotation: outer_return_annotation, return_generator: outer_return_generator, return_owner: outer_return_owner, ..}, ..} = s
+          s.context.return_annotation = result
+          s.context.return_generator = false
           if s.text != "{" {
             if result == null and default_export {
               s = implicit_result(s, name_span.start, name_span.end)
@@ -11539,17 +11616,26 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
               s = procedure.cursor
             } else {
               var inside = s
+              let narrow_body_start = s.start
               inside.context.function_depth += 1
+              inside.context.return_owner = narrow_body_start
               let body = function_block(inside, 0)
               kind = .Implementation(model.FunctionImplementation(
                 default_export:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body: suite(body),
               ))
               s = body.cursor
               s.context.function_depth -= 1
+              if s.context.record_sites and result != null and annotation_start > 0 {
+                let target = result
+                if !throws_first(body.statements) { s.context.function_sites = s.context.function_sites.push(model.FunctionSite(span: model.Span(start: annotation_start, end: annotation_end), body_start: narrow_body_start, result: target)) }
+              }
             }
           }
           s.context.scopes = outer_scopes
           s.context.function_scope = outer_function_scope
+          s.context.return_annotation = outer_return_annotation
+          s.context.return_generator = outer_return_generator
+          s.context.return_owner = outer_return_owner
         } else {
           guard generic_candidate else { s = reject(s, false); break }
           terminator = "}"

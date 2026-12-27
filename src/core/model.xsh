@@ -626,3 +626,18 @@ export type CommaSite = {span: Span, left: ValueExpression, scopes: List[Int]}
 
 ## A block-scoped value declaration name with its span, scope chain and kind: let, const or class.
 export type ValueDeclSite = {span: Span, name: Str, scopes: List[Int], kind: Str}
+
+## A delete expression over a named property with its operand span and scope chain.
+export type DeleteSite = {span: Span, base: ValueExpression, property: Str, scopes: List[Int]}
+
+## A return or yield statement in a function with a declared return annotation.
+export type ReturnSite = {span: Span, owner: Int, annotation: SignatureType?, generator: Bool, kind: Str}
+
+## A function with a declared return annotation and its body start.
+export type FunctionSite = {span: Span, body_start: Int, result: SignatureType}
+
+## A class field without a type annotation or initializer.
+export type FieldSite = {span: Span, name: Str}
+
+## A named class member with its kind and containing class start.
+export type MemberSite = {span: Span, name: Str, kind: Str, static: Bool, owner: Int}

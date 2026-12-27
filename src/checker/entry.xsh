@@ -1,4 +1,5 @@
 ##! Entry-module semantic diagnostics decided after the parser builds statements.
+use src.checker.suggest
 use src.core.constants
 use src.core.model
 use src.scanner.scanner
@@ -50,7 +51,7 @@ const global_types = [
   "Lowercase", "Map", "Math", "MethodDecorator", "NewableFunction", "NonNullable", "Number", "Object",
   "Omit", "OmitThisParameter", "Parameters", "Partial", "Pick", "Promise", "PromiseLike", "PropertyDecorator",
   "PropertyKey", "Readonly", "ReadonlyArray", "ReadonlyMap", "ReadonlySet", "Record", "ReferenceError", "RegExp",
-  "Required", "ReturnType", "Set", "SharedArrayBuffer", "String", "Symbol", "SyntaxError", "TemplateStringsArray",
+  "Report", "Required", "ReturnType", "Set", "SharedArrayBuffer", "String", "Symbol", "SyntaxError", "TemplateStringsArray",
   "ThisParameterType", "ThisType", "TypeError", "URIError", "Uint16Array", "Uint32Array", "Uint8Array",
   "Uint8ClampedArray", "Uncapitalize", "Uppercase", "WeakMap", "WeakRef", "WeakSet",
   "AbortController", "AbortSignal", "Blob", "CSSStyleDeclaration", "CustomEvent", "DOMException", "DOMRect",
@@ -329,6 +330,183 @@ pure duplicate_message(code: Str, name: Str) -> Str {
   f"Cannot redeclare block-scoped variable '{name}'."
 }
 
+pure value_candidates(index: EntryIndex) -> List[Str] {
+  [
+    @global_values,
+    @[name for {key: name, value: _} in index.bindings],
+    @[name for {key: name, value: _} in index.immutables],
+    @[name for {key: name, value: _} in index.decls],
+  ]
+}
+
+pure type_candidates(index: EntryIndex) -> List[Str] {
+  [
+    "any", "unknown", "never", "void", "null", "undefined", "number", "string", "boolean", "symbol", "bigint", "object",
+    @global_types,
+    @[name for {key: name, value: _} in index.types],
+    @[name for {key: name, value: _} in index.bindings],
+  ]
+}
+
+pure unwrap_parenthesized(value: model.ValueExpression) -> model.ValueExpression {
+  if let .ParenthesizedValue(inner) = value { return unwrap_parenthesized(inner) }
+  value
+}
+
+pure object_property_optional(annotation: model.SignatureType, property: Str) -> Bool? {
+  if let .ParenthesizedType(inner) = annotation { return object_property_optional(inner, property) }
+  if let .ObjectType(members) = annotation {
+    for member in members {
+      if let .RequiredProperty(prop) = member { return false when prop.name == property }
+      if let .OptionalProperty(prop) = member { return true when prop.name == property }
+      if let .TypedProperty(name, optional, _) = member { return optional when name == property }
+    }
+  }
+  null
+}
+
+pure literal_has_property(value: model.ValueExpression, property: Str) -> Bool {
+  if let .ObjectLiteral(elements, _) = unwrap_parenthesized(value) {
+    for element in elements {
+      continue when element.computed != null
+      let quoted = element.name.starts_with("\"") or element.name.starts_with("'")
+      let decoded = if quoted { constants.decoded_string(element.name) ?? element.name } else { element.name }
+      return true when element.name == property or decoded == property or element.written == property
+    }
+  }
+  false
+}
+
+pure delete_required(site: model.DeleteSite, index: EntryIndex) -> Bool {
+  let base = unwrap_parenthesized(site.base)
+  if let .ReadName(name) = base {
+    guard let declaration = resolved_immutable(name, site.scopes, index) else { return false }
+    if let annotation = declaration.annotation {
+      if let optional = object_property_optional(annotation, site.property) { return !optional }
+      return false
+    }
+    if let initializer = declaration.initializer { return literal_has_property(initializer, site.property) }
+  }
+  false
+}
+
+pure unknown_name(file: model.FileId, span: model.Span, name: Str, candidates: List[Str]) -> model.Diagnostic {
+  if let suggestion = suggest.closest(name, candidates) {
+    return model.Diagnostic(category: .Semantic, code: "TS2552", message: f"Cannot find name '{name}'. Did you mean '{suggestion}'?", file:, span:)
+  }
+  model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{name}'.", file:, span:)
+}
+
+pure unwrap_type(target: model.SignatureType) -> model.SignatureType {
+  if let .ParenthesizedType(inner) = target { return unwrap_type(inner) }
+  target
+}
+
+pure allows_undefined(target: model.SignatureType) -> Bool {
+  let inner = unwrap_type(target)
+  if let .NamedType(path, args) = inner {
+    return path.len() == 1 and args.is_empty() and path[0] in ["any", "unknown", "void", "undefined"]
+  }
+  if let .UnionType(parts) = inner {
+    for part in parts { return true when allows_undefined(part) }
+    return false
+  }
+  false
+}
+
+pure displayable_type(name: Str) -> Bool {
+  name in ["number", "string", "boolean", "null", "never"]
+}
+
+pure type_rank(name: Str) -> Int {
+  return 0 when name == "string"
+  return 1 when name == "number"
+  return 2 when name == "boolean"
+  3
+}
+
+pure format_type(target: model.SignatureType) -> Str? {
+  let inner = unwrap_type(target)
+  if let .NamedType(path, args) = inner {
+    return path[0] when path.len() == 1 and args.is_empty() and displayable_type(path[0])
+    return null
+  }
+  if let .LiteralTypeNode(literal) = inner {
+    return "null" when literal is .NullLiteral
+    return null
+  }
+  if let .UnionType(parts) = inner {
+    var names = []
+    for part in parts {
+      let item = unwrap_type(part)
+      if let .NamedType(path, args) = item {
+        continue unless path.len() == 1 and args.is_empty() and path[0] in ["number", "string", "boolean"]
+        if path[0] not in names { names += [path[0]] }
+        continue
+      }
+      if let .LiteralTypeNode(literal) = item {
+        continue unless literal is .NullLiteral
+        if "null" not in names { names += ["null"] }
+        continue
+      }
+      return null
+    }
+    return null when names.is_empty()
+    let ordered = collect {
+      for rank in range(4) {
+        for name in names { yield name when type_rank(name) == rank }
+      }
+    }
+    return ordered.join(" | ")
+  }
+  null
+}
+
+pure yield_target(annotation: model.SignatureType) -> model.SignatureType? {
+  if let .NamedType(path, args) = unwrap_type(annotation) {
+    if path.len() == 1 and path[0] in ["Generator", "AsyncGenerator"] and !args.is_empty() { return args[0] }
+  }
+  null
+}
+
+pure function_needs_return(target: model.SignatureType) -> Bool {
+  let inner = unwrap_type(target)
+  return false when inner is .Assertion(_, _)
+  if let .NamedType(path, args) = inner {
+    if path.len() == 1 and args.is_empty() {
+      return false when path[0] in ["void", "any", "undefined", "never"]
+      return true
+    }
+    return true
+  }
+  if let .UnionType(parts) = inner {
+    for part in parts {
+      let item = unwrap_type(part)
+      if let .NamedType(path, args) = item {
+        return false when path.len() == 1 and args.is_empty() and path[0] in ["void", "any"]
+      }
+    }
+    return true
+  }
+  true
+}
+
+pure member_duplicate_code(matches: List[model.MemberSite]) -> Str {
+  if matches.len() == 2 {
+    var getters = 0
+    var setters = 0
+    for member in matches {
+      if member.kind == "get" { getters += 1 }
+      if member.kind == "set" { setters += 1 }
+    }
+    return "" when getters == 1 and setters == 1
+  }
+  var methods = 0
+  for member in matches { if member.kind == "method" { methods += 1 } }
+  return "TS2393" when methods == matches.len()
+  "TS2300"
+}
+
 pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
   var sorted: List[model.Diagnostic] = []
   for item in items {
@@ -349,6 +527,8 @@ pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
 ## Semantic diagnostics for one entry module decided after its statements are built.
 export pure checks(source: model.Source, context: scanner.CursorContext) -> List[model.Diagnostic] {
   let index = index_context(context)
+  let values = value_candidates(index)
+  let types = type_candidates(index)
   let found = collect {
     for site in context.assign_sites {
       guard let resolved = resolved_immutable(site.name, site.scopes, index) else { continue }
@@ -364,15 +544,46 @@ export pure checks(source: model.Source, context: scanner.CursorContext) -> List
     }
     for site in context.value_refs {
       continue when known_value_name(site.name, site.scopes, site.nested, index)
-      yield model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{site.name}'.", file: source.id, span: site.span)
+      yield unknown_name(source.id, site.span, site.name, values)
     }
     for site in context.type_refs {
       continue when known_type_name(site.name, index)
-      yield model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{site.name}'.", file: source.id, span: site.span)
+      yield unknown_name(source.id, site.span, site.name, types)
     }
     for site in context.comma_sites {
       continue unless pure_expression(site.left)
       yield model.Diagnostic(category: .Semantic, code: "TS2695", message: "Left side of comma operator is unused and has no side effects.", file: source.id, span: site.span)
+    }
+    for site in context.delete_sites {
+      continue unless delete_required(site, index)
+      yield model.Diagnostic(category: .Semantic, code: "TS2790", message: "The operand of a 'delete' operator must be optional.", file: source.id, span: site.span)
+    }
+    for site in context.field_sites {
+      yield model.Diagnostic(category: .Semantic, code: "TS7008", message: f"Member '{site.name}' implicitly has an 'any' type.", file: source.id, span: site.span)
+    }
+    for site in context.member_sites {
+      let matches = [other for other in context.member_sites if other.name == site.name and other.static == site.static and other.owner == site.owner]
+      continue when matches.len() < 2
+      let code = member_duplicate_code(matches)
+      continue when code == ""
+      let message = if code == "TS2393" { "Duplicate function implementation." } else { f"Duplicate identifier '{site.name}'." }
+      yield model.Diagnostic(category: .Semantic, code:, message:, file: source.id, span: site.span)
+    }
+    for site in context.return_sites {
+      guard let annotation = site.annotation else { continue }
+      guard let target = if site.kind == "yield" { yield_target(annotation) } else if site.kind == "return" and !site.generator { annotation } else { null } else { continue }
+      continue when allows_undefined(target)
+      guard let display = format_type(target) else { continue }
+      yield model.Diagnostic(category: .Semantic, code: "TS2322", message: f"Type 'undefined' is not assignable to type '{display}'.", file: source.id, span: site.span)
+    }
+    for site in context.function_sites {
+      continue unless function_needs_return(site.result)
+      var returned = false
+      for ret in context.return_sites {
+        if ret.kind in ["return", "value"] and ret.owner == site.body_start { returned = true }
+      }
+      continue when returned
+      yield model.Diagnostic(category: .Semantic, code: "TS2355", message: "A function whose declared type is neither 'undefined', 'void', nor 'any' must return a value.", file: source.id, span: site.span)
     }
     for site in context.value_decls {
       let code = duplicate_code(site, index.decls.get(site.name) ?? [])
