@@ -1214,6 +1214,64 @@ pure entry_default_call(
   EntryCall(handled: true, diagnostics:, reason: "", instance: binding.instance, target: binding.target)
 }
 
+# A call to a locally declared function with an arrow initializer: the arity and argument types check against the handler's parameters.
+pure entry_handler_call(
+  file: model.FileId,
+  entry: model.Parsed,
+  stmt: model.Statement,
+  callee: Str,
+  arguments: List[model.ValueExpression],
+  handler: EntryFunction,
+  entry_types: LibraryTypes,
+) -> EntryCall {
+  let text = entry.source.text
+  var callee_span = stmt.span
+  if let found = name_token(text, stmt.span, stmt.name, callee, true) { callee_span = found }
+  var argument_spans: List[model.Span] = []
+  if let site = entry_call_site(entry, stmt, callee_span) { argument_spans = site.arguments }
+  var diagnostics: List[model.Diagnostic] = []
+  let parameters = handler.parameters
+  var minimum = 0
+  var has_rest = false
+  for parameter in parameters {
+    if parameter.rest { has_rest = true }
+    if ! parameter.optional { minimum += 1 }
+  }
+  var maximum = parameters.len()
+  if has_rest { maximum = -1 }
+  let got = arguments.len()
+  if got < minimum {
+    var message = f"Expected {minimum}-{maximum} arguments, but got {got}."
+    if has_rest { message = f"Expected at least {minimum} arguments, but got {got}." }
+    if !has_rest and minimum == maximum { message = f"Expected {minimum} arguments, but got {got}." }
+    diagnostics += [problem(file, callee_span, "TS2554", message)]
+    return EntryCall(handled: true, diagnostics:, reason: "")
+  }
+  if maximum >= 0 and got > maximum {
+    var span = callee_span
+    if maximum < argument_spans.len() { span = argument_spans[maximum] }
+    var message = f"Expected {minimum}-{maximum} arguments, but got {got}."
+    if minimum == maximum { message = f"Expected {minimum} arguments, but got {got}." }
+    diagnostics += [problem(file, span, "TS2554", message)]
+    return EntryCall(handled: true, diagnostics:, reason: "")
+  }
+  let argument_types = LibraryTypes(interfaces: {}, aliases: {})
+  for i in range(got) {
+    break when parameters.is_empty()
+    var index = i
+    if index >= parameters.len() { index = parameters.len() - 1 }
+    let parameter = parameters[index]
+    let verdict = argument_check(arguments[i], parameter.target, parameter.optional, argument_types, entry_types)
+    return EntryCall(handled: true, diagnostics:, reason: "Unsupported handler call argument") when verdict is .ArgumentUnmodeled
+    if let .ArgumentMismatch(message) = verdict {
+      var span = stmt.span
+      if i < argument_spans.len() { span = argument_spans[i] }
+      diagnostics += [problem(file, span, "TS2345", message)]
+    }
+  }
+  EntryCall(handled: true, diagnostics:, reason: "")
+}
+
 type Shapes = Map[model.Shape]
 
 type MethodOutcome = {diagnostics: List[model.Diagnostic], reason: Str}
@@ -3722,6 +3780,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
   var ambient_imports = []
   var interface_values: Map[InterfaceInstance] = {}
   var handlers: Map[EntryFunction] = {}
+  var returned_handlers: Map[EntryFunction] = {}
   var locals: Map[Int] = {}
   let prior = previous?.arena
   var retained = edits.empty_snapshot()
@@ -4058,6 +4117,19 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
                       return unsupported(file, span, f"Unsupported function declaration: {reason}")
                     }
                     handlers[stmt.name] = EntryFunction(parameters: binding_parameters(function.parameters), result: function.result)
+                    if let .Concise(returned_expression) = function.body {
+                      if let .FunctionExpression(inner) = returned_expression {
+                        returned_handlers[stmt.name] = EntryFunction(parameters: binding_parameters(inner.parameters), result: inner.result)
+                      }
+                    }
+                    continue
+                  }
+                } else if let .Apply(.ReadName(callee), call_arguments) = initializer {
+                  if let Ok(handler) = handlers.get(callee) {
+                    let call = entry_handler_call(file, entry, stmt, callee, call_arguments, handler, entry_types)
+                    return unsupported(file, span, call.reason) when call.reason != ""
+                    diagnostics += call.diagnostics
+                    if let Ok(returned) = returned_handlers.get(callee) { handlers[stmt.name] = returned }
                     continue
                   }
                 }

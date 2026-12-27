@@ -1447,4 +1447,23 @@ assert exported_function_diags("export type Unwrap<T> = T extends Promise<infer 
 let infer_unbound = exported_function_diags("export function f<T>(x: Missing): void {}\n")
 assert infer_unbound.len() == 1 and infer_unbound[0].message == "Unsupported exported function: named type reference 'Missing'" and infer_unbound[0].span == model.Span(start: 0, end: 41)
 
+
+# A const initialized by a call to a locally declared arrow handler checks the call's arity and argument types, and its result binds a returned arrow as a handler.
+assert checked_project("const factory = (type: string) => (result: any) => [type, result];\nconst ok = factory('ok');\nconst error = factory('error');\n").is_empty()
+let handler_argument = checked_project("const factory = (type: string) => (result: any) => [type, result];\nconst ok = factory(1);\n")
+assert handler_argument.len() == 1 and handler_argument[0].code == "TS2345" and handler_argument[0].span == model.Span(start: 86, end: 87)
+assert handler_argument[0].message == "Argument of type 'number' is not assignable to parameter of type 'string'."
+let handler_missing = checked_project("const factory = (type: string) => (result: any) => [type, result];\nconst ok = factory();\n")
+assert handler_missing.len() == 1 and handler_missing[0].code == "TS2554" and handler_missing[0].span == model.Span(start: 78, end: 85)
+assert handler_missing[0].message == "Expected 1 arguments, but got 0."
+let handler_extra = checked_project("const factory = (type: string) => (result: any) => [type, result];\nconst ok = factory('a', 'b');\n")
+assert handler_extra.len() == 1 and handler_extra[0].code == "TS2554" and handler_extra[0].span == model.Span(start: 91, end: 94)
+assert handler_extra[0].message == "Expected 1 arguments, but got 2."
+assert checked_project("const greet = (name: string, flag?: boolean) => name;\nconst g = greet('a');\n").is_empty()
+let handler_optional = checked_project("const greet = (name: string, flag?: boolean) => name;\nconst g = greet('a', true, 1);\n")
+assert handler_optional.len() == 1 and handler_optional[0].code == "TS2554" and handler_optional[0].span == model.Span(start: 81, end: 82)
+assert handler_optional[0].message == "Expected 1-2 arguments, but got 3."
+let handler_unknown_callee = checked_project("const x = missing('a');\n")
+assert handler_unknown_callee.len() == 1 and handler_unknown_callee[0].code == "TS2304" and handler_unknown_callee[0].message == "Cannot find name 'missing'."
+
 print "project passed"
