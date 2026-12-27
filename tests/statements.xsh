@@ -674,6 +674,33 @@ for row in [
 }
 assert entry_checks("const x = 1;\nconst x = 2;\nexport {};\n")[0].message == "Cannot redeclare block-scoped variable 'x'."
 assert entry_checks("class A {}\nclass A {}\nexport {};\n")[1].message == "Duplicate identifier 'A'."
+## Duplicate function implementations report TS2393 at each name; overload signatures merge, and a function mixed with a block-scoped declaration reports TS2300.
+for row in [
+  DuplicateRow(source: "function f() {}\nfunction f() {}\nexport {};\n", code: "TS2393", starts: [9, 25]),
+  DuplicateRow(source: "async function f() {}\nasync function f() {}\nexport {};\n", code: "TS2393", starts: [15, 37]),
+  DuplicateRow(source: "function* f() {}\nfunction* f() {}\nexport {};\n", code: "TS2393", starts: [10, 27]),
+  DuplicateRow(source: "function f() {}\nconst f = 1;\nexport {};\n", code: "TS2300", starts: [9, 22]),
+  DuplicateRow(source: "let f = 1;\nfunction f() {}\nexport {};\n", code: "TS2300", starts: [4, 20]),
+  DuplicateRow(source: "{ function f() {}\nfunction f() {} }\nexport {};\n", code: "TS2393", starts: [11, 27]),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == row.starts.len(), row.source
+  for index in range(found.len()) {
+    assert found[index].code == row.code and found[index].span.start == row.starts[index], row.source
+  }
+}
+assert entry_checks("function f() {}\nfunction f() {}\nexport {};\n")[0].message == "Duplicate function implementation."
+for source in [
+  "function f(a: number): void;\nfunction f(a: any) {}\nexport {};\n",
+  "function f(a: number): void;\nfunction f(a: string): void;\nfunction f(a: any) {}\nexport {};\n",
+  "function f() {}\nconst g = 1;\nexport {};\n",
+  "function f() {}\nnamespace f {}\nexport {};\n",
+  "function f() {}\ninterface f {}\nexport {};\n",
+  "function f() {}\ntype f = number;\nexport {};\n",
+  "function f() {}\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
 for source in [
   "let x = 1;\n{ const x = 2; }\nexport {};\n",
   "{ let x = 1; }\n{ let x = 2; }\nexport {};\n",

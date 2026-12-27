@@ -252,20 +252,33 @@ pure pure_expression(value: model.ValueExpression) -> Bool {
 }
 
 pure duplicate_code(site: model.ValueDeclSite, sites: List[model.ValueDeclSite]) -> Str {
-  var total = 0
+  var block = 0
   var classes = 0
+  var functions = 0
   for other in sites {
-    continue unless other.name == site.name and other.kind in ["let", "const", "class"]
+    continue unless other.name == site.name and other.kind in ["let", "const", "class", "function"]
     continue unless same_scopes(other.scopes, site.scopes)
-    total += 1
-    if other.kind == "class" { classes += 1 }
+    if other.kind == "function" {
+      functions += 1
+    } else {
+      block += 1
+      if other.kind == "class" { classes += 1 }
+    }
   }
-  return "" when total < 2
-  return "TS2300" when classes == total
+  if site.kind == "function" {
+    return "" when functions < 2 and block == 0
+    return "TS2393" when block == 0
+    return "TS2300" when classes == 0
+    return ""
+  }
+  return "" when block < 2 and functions == 0
+  return "" when classes > 0 and functions > 0
+  return "TS2300" when functions > 0 or classes == block
   "TS2451"
 }
 
 pure duplicate_message(code: Str, name: Str) -> Str {
+  return "Duplicate function implementation." when code == "TS2393"
   return f"Duplicate identifier '{name}'." when code == "TS2300"
   f"Cannot redeclare block-scoped variable '{name}'."
 }

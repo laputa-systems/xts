@@ -8069,6 +8069,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let function = function_value(s, .DeclarationForm, name, depth + 1, bodiless: true, asynchronous:, generator:)
     if !function.bodiless {
       var after = note_binding_function(function.cursor, name, function.value)
+      if name != "" { after = note_declared_site(after, name, model.Span(start: named.start, end: named.end), "function", current_scopes(after)) }
       if name != "" { after.context.callables += [scanner.ScopedBinding(name:, scopes: current_scopes(after))] }
       if name != "" and function.value.parameters.is_empty() and name not in after.context.zero_functions { after.context.zero_functions += [name] }
       if void_annotation(function.value.result) or (function.value.result == null and empty_body(function.value.body)) {
