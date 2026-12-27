@@ -520,6 +520,9 @@ export pure checks(source: model.Source, context: scanner.CursorContext) -> List
       continue unless delete_required(site, index)
       yield model.Diagnostic(category: .Semantic, code: "TS2790", message: "The operand of a 'delete' operator must be optional.", file: source.id, span: site.span)
     }
+    for site in context.field_sites {
+      yield model.Diagnostic(category: .Semantic, code: "TS7008", message: f"Member '{site.name}' implicitly has an 'any' type.", file: source.id, span: site.span)
+    }
     for site in context.return_sites {
       guard let target = if site.kind == "yield" { yield_target(site.annotation) } else if site.generator { null } else { site.annotation } else { continue }
       continue when allows_undefined(target)

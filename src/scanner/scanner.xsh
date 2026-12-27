@@ -160,6 +160,7 @@ export type CursorContext = {
   comma_sites: List[model.CommaSite] = [],
   value_decls: List[model.ValueDeclSite] = [],
   delete_sites: List[model.DeleteSite] = [],
+  field_sites: List[model.FieldSite] = [],
   return_annotation: model.SignatureType? = null,
   return_generator: Bool = false,
   return_sites: List[model.ReturnSite] = [],

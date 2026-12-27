@@ -752,4 +752,35 @@ for source in [
   assert entry_checks(source).is_empty(), source
 }
 
+## A class field with neither type nor initializer reports TS7008 at its name.
+type FieldRow = {source: Str, start: Int, name: Str}
+for row in [
+  FieldRow(source: "class C { x; }\n", start: 10, name: "x"),
+  FieldRow(source: "class C { private x; }\n", start: 18, name: "x"),
+  FieldRow(source: "class C { static x; }\n", start: 17, name: "x"),
+  FieldRow(source: "class C { readonly x; }\n", start: 19, name: "x"),
+  FieldRow(source: "class C { accessor x; }\n", start: 19, name: "x"),
+  FieldRow(source: "class C { #x; }\n", start: 10, name: "#x"),
+  FieldRow(source: "class C { x?; }\n", start: 10, name: "x"),
+  FieldRow(source: "class C {\n  private\n  secret = \"s\";\n}\n", start: 12, name: "private"),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS7008" and found[0].span.start == row.start, row.source
+  assert found[0].message == f"Member '{row.name}' implicitly has an 'any' type.", row.source
+}
+for source in [
+  "class C { x = 1; }\n",
+  "class C { x = undefined; }\n",
+  "class C { x = null; }\n",
+  "class C { x: number; }\n",
+  "class C { x!: number; }\n",
+  "class C { name?: string; }\n",
+  "class C { get x() { return 1; } }\n",
+  "class C { static { } }\n",
+  "class C { constructor(public x: number) {} }\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
 print "expression statements pass"

@@ -632,3 +632,6 @@ export type DeleteSite = {span: Span, base: ValueExpression, property: Str, scop
 
 ## A bare return or yield in a function with a declared return annotation.
 export type ReturnSite = {span: Span, annotation: SignatureType, generator: Bool, kind: Str}
+
+## A class field without a type annotation or initializer.
+export type FieldSite = {span: Span, name: Str}

@@ -8844,6 +8844,13 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         if !typed and initial == null and (ambient or abstract_at != null) and "private" not in seen and !s.source.text.byte_slice(at.start, at.end - at.start).starts_with("#") {
           s = postpone(s, at.start, at.end, "TS7008", f"Member '{s.source.text.byte_slice(at.start, at.end - at.start)}' implicitly has an 'any' type.")
         }
+        if s.context.record_sites and !typed and initial == null and definite == null and !ambient and abstract_at == null and s.diagnostics.is_empty() {
+          if let .WrittenName(label) = element_name {
+            if label != "" {
+              s.context.field_sites = s.context.field_sites.push(model.FieldSite(span: model.Span(start: at.start, end: at.end), name: label))
+            }
+          }
+        }
         if !erased and abstract_at == null {
           yield model.ClassElement(name: element_name, static: is_static, kind: if accessor_at == null { .InitializedField(initial) } else { .AccessorField(initial) }, decorators:, modifiers: printed_modifiers, decorator_sites:, annotation: if ambient { field_type } else { null })
         }
