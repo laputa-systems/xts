@@ -5259,6 +5259,7 @@ pure member_problem(member: model.InterfaceMember, scope: ModelScope, depth: Int
   if let .RequiredProperty(field) = member { return alias_target_problem(typeref_type(field.target), scope, depth + 1) }
   if let .OptionalProperty(field) = member { return alias_target_problem(typeref_type(field.target), scope, depth + 1) }
   if let .TypedProperty(_, _, target) = member { return alias_target_problem(target, scope, depth + 1) }
+  if let .LiteralProperty(_, _, _) = member { return null }
   if let .MethodSignature(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
   if let .OptionalMethod(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
   if let .Accessor(_, _, signature) = member { return signature_problem(signature, scope, depth + 1) }

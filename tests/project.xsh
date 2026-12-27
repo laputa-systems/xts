@@ -1016,6 +1016,12 @@ assert exported_function_diags("export function f(xs: { a: number }[]): void {}\
 let local_object_missing = exported_function_diags("export function f(): void { const o: { a: Missing } = { a: 1 } }\n")
 assert local_object_missing.len() == 1 and local_object_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
 assert local_object_missing[0].span == model.Span(start: 0, end: 64)
+# Object type annotations accept literal property members alongside optional ones.
+assert exported_function_diags("export function f(x: { kind: 'a' }): void {}\n").is_empty()
+assert exported_function_diags("export function f(x: { kind: 'a'; n?: number } = { kind: 'a' }): void {}\n").is_empty()
+let literal_member_missing = exported_function_diags("export function f(x: { kind: 'a'; n?: Missing }): void {}\n")
+assert literal_member_missing.len() == 1 and literal_member_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert literal_member_missing[0].span == model.Span(start: 0, end: 57)
 let loop_iterable = exported_function_diags("export function f(): void { for (const x of missing) {} }\n")
 assert loop_iterable.len() == 1 and loop_iterable[0].message == "Unsupported exported function: unknown value 'missing'"
 assert loop_iterable[0].span == model.Span(start: 0, end: 57)
