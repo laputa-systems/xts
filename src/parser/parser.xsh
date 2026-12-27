@@ -1919,6 +1919,10 @@ type ParsedSignature = {cursor: scanner.Cursor, signature: model.Signature}
 
 type ParameterList = {cursor: scanner.Cursor, parameters: List[model.Parameter]}
 
+pure initializer_equals(state: scanner.Cursor) -> Bool {
+  state.text == "=" and operator_text(state) != "=>"
+}
+
 pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> ParameterList {
   var s = expect_token(state, "(")
   var first = true
@@ -1989,10 +1993,10 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
       } else if loose and s.text != ":" and kind == .RestParameter {
         s = postpone(s, name_start - 3, name_end, "TS7019", f"Rest parameter '{name}' implicitly has an 'any[]' type.")
         parameters += [model.Parameter(name, kind, .NamedType(["any"], []))]
-      } else if loose and s.text != ":" and s.text != "=" and name in predefined_types {
+      } else if loose and s.text != ":" and !initializer_equals(s) and name in predefined_types {
         s = postpone(s, name_start, name_end, "TS7051", f"Parameter has a name but no type. Did you mean 'arg{position}: {name}'?")
         parameters += [model.Parameter(name, kind, .NamedType(["any"], []))]
-      } else if loose and s.text == "=" {
+      } else if loose and initializer_equals(s) {
         parameters += [model.Parameter(name, kind, .NamedType(["any"], []))]
       } else if loose and s.text != ":" {
         s = postpone(s, name_start, name_end, "TS7006", f"Parameter '{name}' implicitly has an 'any' type.")
@@ -2002,7 +2006,7 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
         parameters += [model.Parameter(name, kind, input.target)]
         s = input.cursor
       }
-      if s.text == "=" {
+      if initializer_equals(s) {
         guard loose else { s = reject(s, false); break }
         s = expression(expect(s, "="), depth: depth + 1).cursor
         s = postpone(s, name_start, s.previous_end, "TS2371", "A parameter initializer is only allowed in a function or constructor implementation.")

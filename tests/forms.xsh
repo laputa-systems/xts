@@ -632,6 +632,8 @@ for row in [
   Rejection(source: "{ export local as namespace N; }\nexport {};\n", code: "TS1128", start: 2),
   Rejection(source: "declare global export {};\n", code: "TS1005", start: 15),
   Rejection(source: "declare global x;\nexport {};\n", code: "TS1005", start: 15),
+  Rejection(source: "type T = new (a: numberoverride => object;\nexport {};\n", code: "TS1005", start: 32),
+  Rejection(source: "type T = (a: number => void);\nexport {};\n", code: "TS1005", start: 20),
   Rejection(source: "const { ...typeof } = o;\nexport {};\n", code: "TS1005", start: 18),
   Rejection(source: "const { ...typeof = 1 } = o;\nexport {};\n", code: "TS1005", start: 18),
   Rejection(source: "const { ...in } = o;\nexport {};\n", code: "TS1005", start: 14),
