@@ -1994,7 +1994,7 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
   return "recursive type alias" when depth > 8
   if let .ParenthesizedType(inner) = target { return alias_target_problem(inner, scope, depth + 1) }
   if let .ArrayType(inner) = target { return alias_target_problem(inner, scope, depth + 1) }
-  return null when target is .LiteralTypeNode(_) or target is .UniqueSymbol
+  return null when target is .LiteralTypeNode(_) or target is .UniqueSymbol or target is .ThisType
   if let .NamedType(path, arguments) = target {
     return "qualified type name" when path.len() != 1
     let name = path[0]
@@ -2094,14 +2094,18 @@ pure member_problem(member: model.InterfaceMember, scope: ModelScope, depth: Int
     return null
   }
   if let .ReadonlyMember(inner) = member { return member_problem(inner, scope, depth + 1) }
+  if let .ComputedProperty(_, _, target) = member { return alias_target_problem(target, scope, depth + 1) }
+  if let .ComputedMethod(_, _, signature) = member { return signature_problem(signature, scope, depth + 1) }
   "interface member"
 }
 
 pure template_problem(template: model.InterfaceTemplate, scope: ModelScope, depth: Int) -> Str? {
   return "nested interface" when depth > 8
-  return "derived interface" unless template.bases.is_empty()
   let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + template.parameters)
   if let reason = generic_parameter_problem(template.parameters, inner, 0) { return reason }
+  for base in template.bases {
+    if let reason = alias_target_problem(base, inner, depth + 1) { return reason }
+  }
   for member in template.members {
     if let reason = member_problem(member, inner, 0) { return reason }
   }
@@ -2407,6 +2411,44 @@ pure export_inference(expression: model.ValueExpression, scope: ModelScope, valu
   }
   if let reason = value_problem(expression, values, scope, depth + 1) { return ExportInference(null, reason) }
   ExportInference(null, "unmodeled initializer")
+}
+
+# A function body of call actions and a final returned binding: each call and the returned name must be modeled names.
+pure function_body_problem(body: model.FunctionBody, values0: List[Str], scope: ModelScope, depth: Int) -> Str? {
+  return "nested function body" when depth > 8
+  var values = values0
+  for action in body.actions {
+    if let reason = value_problem(action.call, values, scope, depth + 1) { return reason }
+    if let binding = action.binding {
+      if binding not in values { values += [binding] }
+    }
+  }
+  return f"unknown value '{body.returned}'" unless value_known(body.returned, values)
+  if let assertion = body.assertion {
+    if let reason = alias_target_problem(assertion, scope, 0) { return reason }
+  }
+  null
+}
+
+# A procedure body of method calls and for-of loops: each called receiver and iterated name must be modeled names.
+pure procedure_problem(statements: List[model.BodyStatement], values0: List[Str], depth: Int) -> Str? {
+  return "nested procedure body" when depth > 8
+  var values = values0
+  for statement in statements {
+    if let .MethodCall(receiver, _) = statement {
+      return f"unknown value '{receiver}'" unless value_known(receiver, values)
+      continue
+    }
+    if let .ForOf(iteration, inner) = statement {
+      return f"unknown value '{iteration.iterable}'" unless value_known(iteration.iterable, values)
+      var inner_values = values
+      if iteration.name not in inner_values { inner_values += [iteration.name] }
+      if let reason = procedure_problem(inner, inner_values, depth + 1) { return reason }
+      continue
+    }
+    return "procedure statement"
+  }
+  null
 }
 
 pure value_known(name: Str, values: List[Str]) -> Bool {
@@ -2931,6 +2973,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
     }
     let module_values = library_value_names(library)
     reexports[key] = module_reexports(module, library.source.id)
+    var overloads: Map[List[DefaultSignature]] = {}
     let errors = collect {
       for stmt in library.statements {
         continue when library_local_statement(stmt.kind)
@@ -2943,9 +2986,23 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         if let .ArrowLet(arrow) = stmt.kind { continue unless arrow.exported }
         if let .ClassDeclared(declaration) = stmt.kind { continue unless declaration.exported }
         if let .ModuleStatement(exported, _) = stmt.kind { continue unless exported }
-        return unsupported(library.source.id, stmt.span, "Duplicate export") when stmt.name in names
+        let overloading = stmt.kind is .Overload(_) or (stmt.kind is .Implementation(_) and stmt.name in overloads)
+        return unsupported(library.source.id, stmt.span, "Duplicate export") when stmt.name in names and !overloading
         if stmt.kind == .Identity {
           names[stmt.name] = .IdentityFunction
+          continue
+        }
+        if let .Overload(signature) = stmt.kind {
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [])
+          if let reason = signature_problem(signature, scope, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
+          }
+          let overloaded = DefaultSignature(type_parameters: signature.type_parameters, parameters: signature_parameters(signature.parameters), result: signature.result)
+          var list: List[DefaultSignature] = []
+          if let Ok(found) = overloads.get(stmt.name) { list = found }
+          list += [overloaded]
+          overloads[stmt.name] = list
+          names[stmt.name] = .AmbientCallable(list)
           continue
         }
         if let .Interface(shape) = stmt.kind {
@@ -3002,26 +3059,33 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           continue
         }
         if let .Implementation(implementation) = stmt.kind {
-          return unsupported(library.source.id, stmt.span, "Unsupported exported function") unless implementation.default_export
+          let prefix = if implementation.default_export { "Unsupported default export" } else { "Unsupported exported function" }
           let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: implementation.type_parameters)
           if let reason = generic_parameter_problem(implementation.type_parameters, scope, 0) {
-            return unsupported(library.source.id, stmt.span, f"Unsupported default export: {reason}")
+            return unsupported(library.source.id, stmt.span, f"{prefix}: {reason}")
           }
           for parameter in implementation.parameters {
             if let reason = alias_target_problem(parameter.target, scope, 0) {
-              return unsupported(library.source.id, stmt.span, f"Unsupported default export: {reason}")
+              return unsupported(library.source.id, stmt.span, f"{prefix}: {reason}")
             }
           }
           if let result = implementation.result {
             if let reason = alias_target_problem(result, scope, 0) {
-              return unsupported(library.source.id, stmt.span, f"Unsupported default export: {reason}")
+              return unsupported(library.source.id, stmt.span, f"{prefix}: {reason}")
             }
           }
           let values = [parameter.name for parameter in implementation.parameters] + module_values
           if let reason = suite_problem(implementation.body, values, scope, 0) {
-            return unsupported(library.source.id, stmt.span, f"Unsupported default export: {reason}")
+            return unsupported(library.source.id, stmt.span, f"{prefix}: {reason}")
           }
-          names["default"] = .DefaultFunction(DefaultSignature(type_parameters: implementation.type_parameters, parameters: signature_parameters(implementation.parameters), result: implementation.result))
+          let signature = DefaultSignature(type_parameters: implementation.type_parameters, parameters: signature_parameters(implementation.parameters), result: implementation.result)
+          if implementation.default_export {
+            names["default"] = .DefaultFunction(signature)
+          } else if stmt.name in overloads {
+            names[stmt.name] = .AmbientCallable(overloads[stmt.name])
+          } else {
+            names[stmt.name] = .DefaultFunction(signature)
+          }
           continue
         }
         if let .DefaultFunction(function) = stmt.kind {
@@ -3121,7 +3185,25 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           }
           continue
         }
-        if stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) { return unsupported(library.source.id, stmt.span, "Unsupported exported function") }
+        if let .ExportFunction(signature, body) = stmt.kind {
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [])
+          if let reason = signature_problem(signature, scope, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
+          }
+          let values = [parameter.name for parameter in signature.parameters] + module_values
+          if let reason = function_body_problem(body, values, scope, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
+          }
+          names[stmt.name] = .DefaultFunction(DefaultSignature(type_parameters: signature.type_parameters, parameters: signature_parameters(signature.parameters), result: signature.result))
+          continue
+        }
+        if let .ExportProcedure(statements) = stmt.kind {
+          if let reason = procedure_problem(statements, module_values, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
+          }
+          names[stmt.name] = .DefaultFunction(DefaultSignature(type_parameters: [], parameters: [], result: null))
+          continue
+        }
         if stmt.kind is .GenericInterface(_) or stmt.kind is .AmbientInterface(_) {
           return unsupported(library.source.id, stmt.span, "Unsupported exported generic type")
         }
@@ -3219,6 +3301,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
   var unresolved = []
   var imports = []
   var default_functions: Map[Str] = {}
+  var function_exports: Map[Str] = {}
   var ambient_imports = []
   var interface_values: Map[InterfaceInstance] = {}
   var handlers: Map[EntryFunction] = {}
@@ -3368,6 +3451,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         locals[name] = index
       } else if let .DefaultFunction(_) = members[exported] {
         default_functions[name] = stmt.specifier
+        function_exports[name] = exported
       } else if let .AmbientCallable(_) = members[exported] {
         ambient_imports += [name]
       } else if let .AmbientClass(_) = members[exported] {
@@ -3518,7 +3602,8 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
                   if let Ok(specifier) = default_functions.get(callee) {
                     let linked_name = linked_target(entry_links, specifier)
                     let members = exports.get(linked_name) ?? {}
-                    if let Ok(binding) = members.get("default") {
+                    let export_name = function_exports.get(callee) ?? "default"
+                    if let Ok(binding) = members.get(export_name) {
                       if let .DefaultFunction(signature) = binding {
                         var types = LibraryTypes(interfaces: {}, aliases: {})
                         if let Ok(found) = type_models.get(linked_name) { types = found }
