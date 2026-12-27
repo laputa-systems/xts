@@ -4488,7 +4488,13 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
         return JsxOpening(cursor: jsx_add(dots, dots.start, dots.end, "TS1005", "'...' expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       let spread = spread_operand(dots, depth, "TS1109", "Expression expected.")
-      if spread.cursor.diagnostics.len() > dots.diagnostics.len() or spread.cursor.kind != .Punctuation or spread.cursor.text != "}" {
+      if jsx_new_unsupported(dots.diagnostics, spread.cursor.diagnostics) {
+        return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
+      }
+      if spread.cursor.diagnostics.len() > dots.diagnostics.len() {
+        return JsxOpening(cursor: spread.cursor, name: "", attributes: [], after: at, self_closing: false, ok: false)
+      }
+      if spread.cursor.kind != .Punctuation or spread.cursor.text != "}" {
         return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       if let .SpreadValue(inner) = spread.value {

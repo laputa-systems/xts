@@ -2479,6 +2479,18 @@ let jsx_double_equals = parse_tsx("const x = <div id==x />;\nexport {};\n")
 assert jsx_double_equals.statements.is_empty() and jsx_double_equals.diagnostics.len() == 1
 assert jsx_double_equals.diagnostics[0].code == "TS1003" and jsx_double_equals.diagnostics[0].span == model.Span(start: 17, end: 18)
 
+## A JSX spread attribute whose object literal expression has a syntax error keeps that error at its token, as tsc reports it.
+let spread_missing_comma = parse_tsx("const x = <div {...{ id \"spread\" }} />;\nexport {};\n")
+assert spread_missing_comma.statements.is_empty() and spread_missing_comma.diagnostics.len() == 1
+assert spread_missing_comma.diagnostics[0].code == "TS1005" and spread_missing_comma.diagnostics[0].message == "',' expected."
+assert spread_missing_comma.diagnostics[0].span == model.Span(start: 24, end: 32)
+let spread_missing_colon = parse_tsx("const x = <div {...{ \"s\" }} />;\nexport {};\n")
+assert spread_missing_colon.statements.is_empty() and spread_missing_colon.diagnostics.len() == 1
+assert spread_missing_colon.diagnostics[0].code == "TS1005" and spread_missing_colon.diagnostics[0].message == "':' expected."
+assert spread_missing_colon.diagnostics[0].span.start == 25
+let spread_valid = parse_tsx("const x = <div {...{ id: 1 }} a=\"b\" />;\nexport {};\n")
+assert spread_valid.diagnostics.is_empty() and spread_valid.statements.len() == 2
+
 ## A JSX tag whose nested tag ends without `>` or starts with a non-identifier token reports that error at the token, and the enclosing element's missing closing tag reports TS17008 first, as tsc reports them.
 let slash_tag_text = parse_tsx("const x = <div id=\"inner\" className=\"nested\"><span title=\"t\"><text/span></div>;\n")
 assert slash_tag_text.statements.is_empty() and slash_tag_text.diagnostics.len() == 3
