@@ -718,6 +718,11 @@ pure type_text(target: model.SignatureType) -> Str {
   if let .ParenthesizedType(inner) = target { return "(" + type_text(inner) + ")" }
   if let .ArrayType(inner) = target { return type_text(inner) + "[]" }
   if let .TupleType(elements) = target { return "[" + [type_text(element.target) for element in elements].join(", ") + "]" }
+  if let .TypePredicate(name, narrowed) = target { return name + " is " + type_text(narrowed) }
+  if let .Assertion(name, asserted) = target {
+    if let inner = asserted { return "asserts " + name + " is " + type_text(inner) }
+    return "asserts " + name
+  }
   if let .LiteralTypeNode(literal) = target {
     if let .StringLiteral(raw) = literal { return raw }
     if let .NumberLiteral(raw) = literal { return raw }
@@ -2056,6 +2061,11 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
     for element in elements {
       if let reason = alias_target_problem(element.target, scope, depth + 1) { return reason }
     }
+    return null
+  }
+  if let .TypePredicate(_, narrowed) = target { return alias_target_problem(narrowed, scope, depth + 1) }
+  if let .Assertion(_, asserted) = target {
+    if let inner = asserted { return alias_target_problem(inner, scope, depth + 1) }
     return null
   }
   return "mapped type" when target is .MappedType(_)

@@ -1356,4 +1356,17 @@ let tuple_missing = exported_function_diags("export function f(): [number, Missi
 assert tuple_missing.len() == 1 and tuple_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
 assert tuple_missing[0].span == model.Span(start: 0, end: 61)
 
+
+# Type predicate and assertion return types validate their narrowed type.
+assert exported_function_diags("export function isStr(x: any): x is string { return typeof x === 'string' }\n").is_empty()
+assert exported_function_diags("export function assertOk(x: any): asserts x { if (!x) throw new Error('no') }\n").is_empty()
+assert exported_function_diags("export function assertStr(x: any): asserts x is string {}\n").is_empty()
+assert exported_function_diags("export interface Box { has(x: any): x is number }\n").is_empty()
+let predicate_missing = exported_function_diags("export function f(x: any): x is Missing { return false }\n")
+assert predicate_missing.len() == 1 and predicate_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert predicate_missing[0].span == model.Span(start: 0, end: 56)
+let assertion_missing = exported_function_diags("export function g(x: any): asserts x is Missing {}\n")
+assert assertion_missing.len() == 1 and assertion_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert assertion_missing[0].span == model.Span(start: 0, end: 50)
+
 print "project passed"
