@@ -655,7 +655,7 @@ type DefaultFunctionProblem = {source: Str, code: Str}
 for row in [
   DefaultFunctionProblem(source: "export default function f(x: Missing): number { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { return y; }\n", code: "Unsupported default export: unknown value 'y'"),
-  DefaultFunctionProblem(source: "export default function f(): void { try {} catch {} }\n", code: "Unsupported default export: try statement"),
+  DefaultFunctionProblem(source: "export default function f(): void { while (true) {} }\n", code: "Unsupported default export: while loop"),
   DefaultFunctionProblem(source: "export default function f() { return Object.assign({}, {}); }\n", code: "Unsupported default export: unknown value 'Object'"),
   DefaultFunctionProblem(source: "export default function f<T extends Missing>(x: T): T { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { class C {} ; return x; }\n", code: "Unsupported default export: class declaration"),
@@ -663,7 +663,7 @@ for row in [
   DefaultFunctionProblem(source: "export default function f(x: number): number { switch (x) { case 1: return 1; default: return 2; } }\n", code: "Unsupported default export: switch statement"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { throw new Error('x'); }\n", code: "Unsupported default export: unknown value 'Error'"),
   DefaultFunctionProblem(source: "export default function (x: Missing): number { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
-  DefaultFunctionProblem(source: "export default function (): void { try {} catch {} }\n", code: "Unsupported default export: try statement"),
+  DefaultFunctionProblem(source: "export default function (): void { while (true) {} }\n", code: "Unsupported default export: while loop"),
   DefaultFunctionProblem(source: "export default function (): number { return y; }\n", code: "Unsupported default export: unknown value 'y'"),
 ] {
   var default_problem: Map[Str] = default_imports
@@ -673,6 +673,7 @@ for row in [
   assert default_result.diagnostics[0].category == .Unsupported and default_result.diagnostics[0].message == row.code, row.source
   assert default_result.diagnostics[0].file == model.FileId(1) and default_result.diagnostics[0].span == model.Span(start: 0, end: row.source.byte_len() - 1), row.source
 }
+assert program.compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(): void { try {} catch {} }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
 
 # A call to a default-exported library function whose result cannot be inferred reports at the call statement instead of assuming an identity call.
 var default_call: Map[Str] = default_imports
@@ -764,7 +765,7 @@ type HandlerProblem = {source: Str, code: Str, span: model.Span}
 for row in [
   HandlerProblem(source: "import f from './m';\nconst h = (x: Missing) => {};\n", code: "Unsupported function declaration: named type reference 'Missing'", span: model.Span(start: 21, end: 50)),
   HandlerProblem(source: "import f from './m';\nconst h = (x: number) => y;\n", code: "Unsupported function declaration: unknown value 'y'", span: model.Span(start: 21, end: 48)),
-  HandlerProblem(source: "import f from './m';\nconst h = (x: number) => { try {} catch {} };\n", code: "Unsupported function declaration: try statement", span: model.Span(start: 21, end: 66)),
+  HandlerProblem(source: "import f from './m';\nconst h = (x: number) => { while (true) {} };\n", code: "Unsupported function declaration: while loop", span: model.Span(start: 21, end: 66)),
   HandlerProblem(source: "import f from './m';\nconst h = (x: number) => { switch (x) { default: break; } };\n", code: "Unsupported function declaration: switch statement", span: model.Span(start: 21, end: 81)),
   HandlerProblem(source: "import f from './m';\nconst h = (x: number): Missing => { return x; };\n", code: "Unsupported function declaration: named type reference 'Missing'", span: model.Span(start: 21, end: 69)),
 ] {
@@ -970,10 +971,10 @@ check_shape.write(p"main.ts", "import value from '../src/index';\nconst total: n
 assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
 check_shape.write(p"src/index.ts", "export interface Item { value: string }\nexport type EventType = string | symbol;\nexport default 42;\n")
 assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
-check_shape.write(p"src/index.ts", "export default 42;\nexport type EventType = string | symbol;\nexport function f() { try {} catch {} }\n")
+check_shape.write(p"src/index.ts", "export default 42;\nexport type EventType = string | symbol;\nexport function f() { while (true) {} }\n")
 let blocked_shape = program.directory(check_shape_path, .Check)?
 assert blocked_shape.diagnostics.len() == 1
-assert blocked_shape.diagnostics[0].category == .Unsupported and blocked_shape.diagnostics[0].message == "Unsupported exported function: try statement"
+assert blocked_shape.diagnostics[0].category == .Unsupported and blocked_shape.diagnostics[0].message == "Unsupported exported function: while loop"
 assert blocked_shape.diagnostics[0].file == model.FileId(1)
 assert blocked_shape.diagnostics[0].span == model.Span(start: 60, end: 99)
 check_shape.close()
@@ -1166,8 +1167,8 @@ assert function_missing.len() == 1 and function_missing[0].category == .Unsuppor
 assert function_missing[0].message == "Unsupported exported function: named type reference 'Missing'" and function_missing[0].span == model.Span(start: 0, end: 51)
 let exported_function_unknown = exported_function_diags("export function f(x: number): number { return y; }\n")
 assert exported_function_unknown.len() == 1 and exported_function_unknown[0].message == "Unsupported exported function: unknown value 'y'" and exported_function_unknown[0].span == model.Span(start: 0, end: 50)
-let function_try = exported_function_diags("export function f(x: number): void { try {} catch {} }\n")
-assert function_try.len() == 1 and function_try[0].message == "Unsupported exported function: try statement" and function_try[0].span == model.Span(start: 0, end: 54)
+let function_while = exported_function_diags("export function f(x: number): void { while (true) {} }\n")
+assert function_while.len() == 1 and function_while[0].message == "Unsupported exported function: while loop" and function_while[0].span == model.Span(start: 0, end: 54)
 let function_constraint = exported_function_diags("export function first<T extends Missing>(xs: T[]): T { return xs[0]; }\n")
 assert function_constraint.len() == 1 and function_constraint[0].message == "Unsupported exported function: named type reference 'Missing'" and function_constraint[0].span == model.Span(start: 0, end: 70)
 assert exported_function_diags("const items = 1;\nexport function clearAll() { for (const item of items) { item.dispose() } items.clear() }\n").is_empty()
@@ -1260,5 +1261,25 @@ let object_property_boundary = exported_function_diags("export interface I { x: 
 assert object_property_boundary.len() == 1 and object_property_boundary[0].message == "Unsupported exported interface: object type"
 let object_missing_return = program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": "export function f(cb: { new (...args: any[]): }): void {}\nexport const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 assert object_missing_return.len() == 1 and object_missing_return[0].code == "TS1110" and object_missing_return[0].span == model.Span(start: 46, end: 47)
+
+
+# Try, catch and finally statements and `new.target` in exported function bodies: every branch validates and scopes its own bindings.
+assert exported_function_diags("export function f(x: number): number { try { return x } catch (err) { return 1 } }\n").is_empty()
+assert exported_function_diags("export function f(): number { try { return 1 } catch (err) { return err } }\n").is_empty()
+assert exported_function_diags("export function f(x: number): number { try { return x } catch { return 0 } finally { x } }\n").is_empty()
+assert exported_function_diags("export function f(x: number): number { try { return x } finally { x } }\n").is_empty()
+assert exported_function_diags("export function f(): any { try { return 1 } catch ({ message }) { return message } }\n").is_empty()
+let try_throw = exported_function_diags("export function f(): void { try { throw missing } catch { } }\n")
+assert try_throw.len() == 1 and try_throw[0].category == .Unsupported and try_throw[0].message == "Unsupported exported function: unknown value 'missing'"
+assert try_throw[0].span == model.Span(start: 0, end: 61)
+let try_body = exported_function_diags("export function f(): number { try { return y } catch { return 1 } }\n")
+assert try_body.len() == 1 and try_body[0].message == "Unsupported exported function: unknown value 'y'" and try_body[0].span == model.Span(start: 0, end: 67)
+let catch_body = exported_function_diags("export function f(): number { try { return 1 } catch (err) { return z } }\n")
+assert catch_body.len() == 1 and catch_body[0].message == "Unsupported exported function: unknown value 'z'" and catch_body[0].span == model.Span(start: 0, end: 73)
+let finally_body = exported_function_diags("export function f(): number { try { return 1 } finally { return q } }\n")
+assert finally_body.len() == 1 and finally_body[0].message == "Unsupported exported function: unknown value 'q'" and finally_body[0].span == model.Span(start: 0, end: 69)
+assert exported_function_diags("export function f(): any { const g = function () { return new.target }; return g() }\n").is_empty()
+let new_target_value = exported_function_diags("export function f(): any { const g = function () { return new.target + y }; return g() }\n")
+assert new_target_value.len() == 1 and new_target_value[0].message == "Unsupported exported function: unknown value 'y'" and new_target_value[0].span == model.Span(start: 0, end: 88)
 
 print "project passed"

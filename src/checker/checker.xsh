@@ -2582,7 +2582,7 @@ pure value_problem(expression: model.ValueExpression, values: List[Str], scope: 
     return null when value_known(name, values)
     return f"unknown value '{name}'"
   }
-  return null when expression is .Scalar(_) or expression is .RegularExpression(_)
+  return null when expression is .Scalar(_) or expression is .RegularExpression(_) or expression is .NewTarget
   if let .ParenthesizedValue(inner) = expression { return value_problem(inner, values, scope, depth + 1) }
   if let .NonNull(inner) = expression { return value_problem(inner, values, scope, depth + 1) }
   if let .Negate(inner) = expression { return value_problem(inner, values, scope, depth + 1) }
@@ -2804,6 +2804,26 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
       if let reason = value_problem(condition, values, scope, depth + 1) { return reason }
       if let reason = suite_problem(then_suite, values, scope, depth + 1) { return reason }
       if let reason = suite_problem(else_suite, values, scope, depth + 1) { return reason }
+      continue
+    }
+    if let .Try(body, handler, finalizer) = statement {
+      if let reason = suite_problem(body, values, scope, depth + 1) { return reason }
+      if let catch_clause = handler {
+        var catch_values = values
+        if let binding = catch_clause.binding {
+          if let reason = pattern_problem(binding, values, scope, depth + 1) { return reason }
+          for name in pattern_values(binding) {
+            if name not in catch_values { catch_values += [name] }
+          }
+        }
+        if let fallback = catch_clause.fallback {
+          if let reason = value_problem(fallback, values, scope, depth + 1) { return reason }
+        }
+        if let reason = suite_problem(catch_clause.body, catch_values, scope, depth + 1) { return reason }
+      }
+      if let finally_block = finalizer {
+        if let reason = suite_problem(finally_block, values, scope, depth + 1) { return reason }
+      }
       continue
     }
     if let .Conditional(condition, body) = statement {
