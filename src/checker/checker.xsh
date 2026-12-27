@@ -2333,6 +2333,59 @@ pure module_reexports(module: LibraryModule, file: model.FileId) -> List[Reexpor
   }
 }
 
+# A class declaration of a library module: generic parameters, base and heritage expressions, and every member's annotation and body must be modeled.
+pure class_export_problem(declaration: model.ClassImplementation, scope: ModelScope, values: List[Str], depth: Int) -> Str? {
+  return "nested class" when depth > 8
+  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + declaration.type_parameters)
+  if let reason = generic_parameter_problem(declaration.type_parameters, inner, 0) { return reason }
+  if let base = declaration.base {
+    if let reason = value_problem(base, values, inner, depth + 1) { return reason }
+  }
+  for part in declaration.heritage {
+    if let reason = value_problem(part.value, values, inner, depth + 1) { return reason }
+  }
+  for element in declaration.elements {
+    if let annotation = element.annotation {
+      if let reason = alias_target_problem(annotation, inner, 0) { return reason }
+    }
+    if let .InitializedField(field_initializer) = element.kind {
+      if let value = field_initializer {
+        if let reason = value_problem(value, values, inner, depth + 1) { return reason }
+      }
+      continue
+    }
+    if let .AccessorField(accessor_initializer) = element.kind {
+      if let value = accessor_initializer {
+        if let reason = value_problem(value, values, inner, depth + 1) { return reason }
+      }
+      continue
+    }
+    if let .InstanceMethod(function) = element.kind {
+      if let reason = function_value_problem(function, values, inner, depth + 1) { return reason }
+      continue
+    }
+    if let .GetAccessor(function) = element.kind {
+      if let reason = function_value_problem(function, values, inner, depth + 1) { return reason }
+      continue
+    }
+    if let .SetAccessor(function) = element.kind {
+      if let reason = function_value_problem(function, values, inner, depth + 1) { return reason }
+      continue
+    }
+    if let .ConstructorBody(function) = element.kind {
+      if let reason = function_value_problem(function, values, inner, depth + 1) { return reason }
+      continue
+    }
+    if let .StaticBlock(suite) = element.kind {
+      if let reason = suite_problem(suite, values, inner, depth + 1) { return reason }
+      continue
+    }
+    continue when element.kind == .EmptyMember
+    return "class member"
+  }
+  null
+}
+
 # Names bound at the top level of a library module: imports and value declarations, which function bodies and initializers in the module can reference.
 pure library_value_names(library: model.Parsed) -> List[Str] {
   collect {
@@ -3183,6 +3236,16 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
             }
             names[exported_name] = binding
           }
+          continue
+        }
+        if let .ClassDeclared(declaration) = stmt.kind {
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [])
+          let values = [@module_values, stmt.name]
+          if let reason = class_export_problem(declaration, scope, values, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported exported class: {reason}")
+          }
+          if declaration.default_export { names["default"] = .AmbientValue }
+          if stmt.name != "" { names[stmt.name] = .AmbientValue }
           continue
         }
         if let .ExportFunction(signature, body) = stmt.kind {

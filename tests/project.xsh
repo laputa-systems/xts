@@ -1200,4 +1200,35 @@ let derived_missing = exported_function_diags("export interface Child extends Mi
 assert derived_missing.len() == 1 and derived_missing[0].message == "Unsupported exported interface: named type reference 'Missing'" and derived_missing[0].span == model.Span(start: 0, end: 56)
 assert exported_function_diags("export interface Chain { next(): this }\n").is_empty()
 
+
+# Exported classes in linked library modules: generic parameters, heritage, field initializers, accessors, methods, constructors and static blocks validate; unmodeled members and bases report at the class.
+pure exported_class_diags(library: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+assert exported_class_diags("export class Counter { count: number = 0; constructor(start: number) { this.count = start } increment(by: number): number { return this.count + by } }\n").is_empty()
+assert exported_class_diags("export class Box { value: number = 1; get<T>(x: T): T { return x } }\n").is_empty()
+assert exported_class_diags("export class C { get v(): number { return 1 } set v(x: number) {} }\n").is_empty()
+assert exported_class_diags("export class Base { value: number = 1 }\nexport class Child extends Base { read(): number { return this.value } }\n").is_empty()
+assert exported_class_diags("export default class C { x: number = 1 }\n").is_empty()
+assert exported_class_diags("export default class { m() {} }\n").is_empty()
+assert exported_class_diags("export interface I { a: number }\nexport class C implements I { a: number = 1 }\n").is_empty()
+let class_base = exported_class_diags("export class Child extends Missing { read(): number { return 1 } }\n")
+assert class_base.len() == 1 and class_base[0].category == .Unsupported and class_base[0].file == model.FileId(1)
+assert class_base[0].message == "Unsupported exported class: unknown value 'Missing'" and class_base[0].span == model.Span(start: 0, end: 66)
+let class_method_value = exported_class_diags("export class C { read(): number { return y } }\n")
+assert class_method_value.len() == 1 and class_method_value[0].message == "Unsupported exported class: unknown value 'y'" and class_method_value[0].span == model.Span(start: 0, end: 46)
+let class_method_type = exported_class_diags("export class C { read(x: Missing): number { return 1 } }\n")
+assert class_method_type.len() == 1 and class_method_type[0].message == "Unsupported exported class: named type reference 'Missing'" and class_method_type[0].span == model.Span(start: 0, end: 56)
+let class_field = exported_class_diags("export class C { value = missing }\n")
+assert class_field.len() == 1 and class_field[0].message == "Unsupported exported class: unknown value 'missing'" and class_field[0].span == model.Span(start: 0, end: 34)
+let class_static = exported_class_diags("export class C { static { y } }\n")
+assert class_static.len() == 1 and class_static[0].message == "Unsupported exported class: unknown value 'y'" and class_static[0].span == model.Span(start: 0, end: 31)
+let class_constraint = exported_class_diags("export class C<T extends Missing> { value: T = null as any }\n")
+assert class_constraint.len() == 1 and class_constraint[0].message == "Unsupported exported class: named type reference 'Missing'" and class_constraint[0].span == model.Span(start: 0, end: 60)
+let class_constructor = exported_class_diags("export class C { constructor() { y() } }\n")
+assert class_constructor.len() == 1 and class_constructor[0].message == "Unsupported exported class: unknown value 'y'" and class_constructor[0].span == model.Span(start: 0, end: 40)
+let class_import = program.compile({"main.ts": "import { Counter } from './m';\n", "m.ts": "export class Other { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert class_import.len() == 1 and class_import[0].code == "TS2305" and class_import[0].span == model.Span(start: 9, end: 16)
+assert program.compile({"main.ts": "import C from './m';\n", "m.ts": "export default class Counter { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+
 print "project passed"
