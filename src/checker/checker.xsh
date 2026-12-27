@@ -3798,6 +3798,15 @@ pure error_instance_type() -> model.SignatureType {
 # A constructed standard error object carries its usual string `name`, `message` and `stack` members; the optional message argument checks as a string.
 pure entry_construct(view: EntryEnv, callee: model.ValueExpression, arguments: List[model.ValueExpression]?, span: model.Span, depth: Int) -> ExprOutcome {
   if let .ReadName(name) = callee {
+    if let Ok(local) = view.locals.get(name) {
+      if let .ConstructorType(type_parameters, parameters, result, _) = local.type {
+        return ExprOutcome(reason: "entry expression", at: span, diagnostics: []) unless type_parameters.is_empty()
+        let items = arguments ?? []
+        let at = name_token(view.text, span, "", name, false) ?? span
+        let spans = call_argument_spans(view, span, at)
+        return entry_parameter_call(view, parameters, result, at, items, spans, span, depth + 1)
+      }
+    }
     if error_constructor(name) and environment.value_known(view.env, name) {
       let items = arguments ?? []
       var diagnostics: List[model.Diagnostic] = []
@@ -3967,6 +3976,7 @@ pure body_spans(text: Str, start: Int, limit: Int, statements: List[model.Functi
 pure entry_function_body(view: EntryEnv, function: model.FunctionValue, span: model.Span, depth: Int) -> BodyOutcome {
   return BodyOutcome(reason: "nested function body", at: span, diagnostics: [], env: view) when depth > 24
   var locals = view.locals
+  if "this" not in locals { locals["this"] = LocalBinding(.NamedType(["any"], [])) }
   for parameter in function.parameters {
     var target = model.NamedType(["any"], [])
     if let annotation = parameter.annotation { target = annotation }
@@ -4070,7 +4080,7 @@ pure entry_function_result(view: EntryEnv, function: model.FunctionValue, span: 
   return ReturnOutcome(reason: "nested function body", at: span, diagnostics: [], types: [], env: view) when depth > 24
   var locals = view.locals
   if let known = receiver {
-    if "this" not in locals { locals["this"] = LocalBinding(known) }
+    locals["this"] = LocalBinding(known)
   }
   for parameter in function.parameters {
     var target: model.SignatureType = .NamedType(["any"], [])
@@ -4203,8 +4213,125 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
     return BodyOutcome(reason: no.reason, at: no.at, diagnostics: [@checked.diagnostics, @yes.diagnostics, @no.diagnostics], env: no.env)
   }
   if let .NestedBlock(suite) = statement { return entry_suite(view, suite, span, depth + 1) }
+  if let .LocalClass(name, implementation) = statement { return entry_local_class(view, name, implementation, span, depth + 1) }
   if statement is .EmptyStatement or statement is .ReturnVoid { return BodyOutcome(reason: "", diagnostics: [], env: view) }
   BodyOutcome(reason: "Unsupported statement in entry module", at: span, diagnostics: [], env: view)
+}
+
+# A local class declaration: its instance fields, methods and accessors build an object type whose members resolve, and the class name binds a construct signature whose result is that instance type.
+pure entry_local_class(view: EntryEnv, name: Str, implementation: model.ClassImplementation, span: model.Span, depth: Int) -> BodyOutcome {
+  return BodyOutcome(reason: "local class", at: span, diagnostics: [], env: view) when !implementation.type_parameters.is_empty() or implementation.base != null
+  var members: List[model.InterfaceMember] = []
+  var diagnostics: List[model.Diagnostic] = []
+  var methods: List[model.ClassElement] = []
+  var constructor: model.FunctionValue? = null
+  for element in implementation.elements {
+    continue when element.static
+    if let .InitializedField(initial) = element.kind {
+      if let .WrittenName(label) = element.name {
+        continue when label == "" or label.starts_with("#")
+        var value: model.SignatureType = .NamedType(["any"], [])
+        if let annotation = element.field_type {
+          value = annotation
+        } else if let expression = initial {
+          let outcome = entry_expression(view, expression, span, depth + 1)
+          diagnostics = [@diagnostics, @outcome.diagnostics]
+          if outcome.reason != "" {
+            var at = span
+            if let given = outcome.at { at = given }
+            return BodyOutcome(reason: outcome.reason, at:, diagnostics:, env: view)
+          }
+          if let known = outcome.type { value = widened_type(known) }
+        }
+        members += [.TypedProperty(label, false, value)]
+      }
+      continue
+    }
+    if element.kind is .InstanceMethod(_) or element.kind is .GetAccessor(_) or element.kind is .SetAccessor(_) {
+      methods += [element]
+      continue
+    }
+    if let .ConstructorBody(function) = element.kind {
+      if constructor == null { constructor = function }
+      continue
+    }
+    continue when element.kind is .EmptyMember
+    return BodyOutcome(reason: "local class member", at: span, diagnostics:, env: view)
+  }
+  for element in methods {
+    return BodyOutcome(reason: "local class member", at: span, diagnostics:, env: view) unless element.name is .WrittenName(_)
+    let label = if let .WrittenName(written) = element.name { written } else { "" }
+    continue when label == "" or label.starts_with("#")
+    var previous = -1
+    for i in range(members.len()) {
+      if let .TypedProperty(field, _, _) = members[i] {
+        if field == label { previous = i }
+      }
+    }
+    if let .GetAccessor(function) = element.kind {
+      let walked = entry_function_result(view, function, span, depth + 1, .ObjectType(members))
+      diagnostics = [@diagnostics, @walked.diagnostics]
+      if walked.reason != "" {
+        var at = span
+        if let given = walked.at { at = given }
+        return BodyOutcome(reason: walked.reason, at:, diagnostics:, env: view)
+      }
+      var value: model.SignatureType = .NamedType(["void"], [])
+      if ! walked.types.is_empty() { value = make_union(walked.types) }
+      if previous < 0 { members += [.TypedProperty(label, false, value)] } else { members[previous] = .TypedProperty(label, false, value) }
+      continue
+    }
+    if let .SetAccessor(function) = element.kind {
+      let walked = entry_function_result(view, function, span, depth + 1, .ObjectType(members))
+      diagnostics = [@diagnostics, @walked.diagnostics]
+      if walked.reason != "" {
+        var at = span
+        if let given = walked.at { at = given }
+        return BodyOutcome(reason: walked.reason, at:, diagnostics:, env: view)
+      }
+      continue when previous >= 0
+      var value: model.SignatureType = .NamedType(["any"], [])
+      if ! function.parameters.is_empty() {
+        if let annotation = function.parameters[0].annotation { value = annotation }
+      }
+      members += [.TypedProperty(label, false, value)]
+      continue
+    }
+    if let .InstanceMethod(function) = element.kind {
+      let walked = entry_function_result(view, function, span, depth + 1, .ObjectType(members))
+      diagnostics = [@diagnostics, @walked.diagnostics]
+      if walked.reason != "" {
+        var at = span
+        if let given = walked.at { at = given }
+        return BodyOutcome(reason: walked.reason, at:, diagnostics:, env: view)
+      }
+      var result: model.SignatureType = .NamedType(["void"], [])
+      if let annotation = function.result { result = annotation } else if ! walked.types.is_empty() { result = make_union(walked.types) }
+      if function.asynchronous { result = .NamedType(["Promise"], [result]) }
+      let method_type = handler_type(EntryFunction(parameters: binding_parameters(function.parameters), result:))
+      if previous < 0 { members += [.TypedProperty(label, false, method_type)] } else { members[previous] = .TypedProperty(label, false, method_type) }
+      continue
+    }
+  }
+  let instance: model.SignatureType = .ObjectType(members)
+  var parameters: List[model.Parameter] = []
+  if let function = constructor {
+    parameters = [model.Parameter(parameter.name, handler_parameter_kind(parameter), parameter.target) for parameter in binding_parameters(function.parameters)]
+  }
+  var locals = view.locals
+  locals[name] = LocalBinding(.ConstructorType([], parameters, instance, false))
+  if let function = constructor {
+    var inner = locals
+    inner["this"] = LocalBinding(instance)
+    let walked = entry_function_body(with_locals(view, inner), function, span, depth + 1)
+    diagnostics = [@diagnostics, @walked.diagnostics]
+    if walked.reason != "" {
+      var at = span
+      if let given = walked.at { at = given }
+      return BodyOutcome(reason: walked.reason, at:, diagnostics:, env: view)
+    }
+  }
+  BodyOutcome(reason: "", diagnostics:, env: with_locals(view, locals))
 }
 
 type AmbientModuleDecl = {record: model.AmbientModuleRecord, file: model.FileId}

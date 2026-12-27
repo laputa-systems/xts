@@ -1578,6 +1578,29 @@ assert this_getter[0].span == model.Span(start: 123, end: 124)
 let this_method = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = { num: 3, method() { return this.num } };\n  const x: string = obj.method();\n});\n")
 assert this_method.len() == 1 and this_method[0].code == "TS2322" and this_method[0].message == "Type 'number' is not assignable to type 'string'."
 assert this_method[0].span == model.Span(start: 116, end: 117)
+# A local class declaration in an entry body models its fields (widened initializers or written annotations), its methods and accessors with `this` bound to the instance, and its constructor's parameters; `new` on the class name checks arguments against the constructor and yields the instance type. Expected diagnostics and positions match Microsoft tsc 7.1.2.
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  class Test {\n    props = 0\n    method() {\n      return this.props\n    }\n  }\n  const t = new Test();\n  const n: number = t.method();\n  t.props = 2;\n  t.method();\n});\n").is_empty()
+let class_method = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  class Test {\n    props = 0\n    method() {\n      return this.props\n    }\n  }\n  const t = new Test();\n  const x: string = t.method();\n});\n")
+assert class_method.len() == 1 and class_method[0].code == "TS2322" and class_method[0].message == "Type 'number' is not assignable to type 'string'."
+assert class_method[0].span == model.Span(start: 162, end: 163)
+let class_field_missing = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  class Test {\n    props = 0\n  }\n  const t = new Test();\n  t.props.missing;\n});\n")
+assert class_field_missing.len() == 1 and class_field_missing[0].code == "TS2339" and class_field_missing[0].message == "Property 'missing' does not exist on type 'number'."
+assert class_field_missing[0].span == model.Span(start: 119, end: 126)
+let class_ctor_arity = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  class Test {\n    props = 0\n  }\n  const t = new Test(1);\n});\n")
+assert class_ctor_arity.len() == 1 and class_ctor_arity[0].code == "TS2554" and class_ctor_arity[0].message == "Expected 0 arguments, but got 1."
+assert class_ctor_arity[0].span == model.Span(start: 106, end: 107)
+let class_ctor_arg = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  class A {\n    x: number\n    constructor(x: number) {\n      this.x = x\n    }\n  }\n  const a = new A('s');\n});\n")
+assert class_ctor_arg.len() == 1 and class_ctor_arg[0].code == "TS2345" and class_ctor_arg[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
+assert class_ctor_arg[0].span == model.Span(start: 152, end: 155)
+let class_ctor_field = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  class A {\n    x: number\n    constructor(x: number) {\n      this.x = x\n    }\n  }\n  const a = new A(1);\n  const y: string = a.x;\n});\n")
+assert class_ctor_field.len() == 1 and class_ctor_field[0].code == "TS2322" and class_ctor_field[0].message == "Type 'number' is not assignable to type 'string'."
+assert class_ctor_field[0].span == model.Span(start: 164, end: 165)
+let class_getter_this = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  class Box {\n    value = 1\n    get doubled() {\n      return this.value * 2\n    }\n  }\n  const b = new Box();\n  const s: string = b.doubled;\n});\n")
+assert class_getter_this.len() == 1 and class_getter_this[0].code == "TS2322" and class_getter_this[0].message == "Type 'number' is not assignable to type 'string'."
+assert class_getter_this[0].span == model.Span(start: 169, end: 170)
+let class_annotated_field = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  class A {\n    name: string = 'a'\n    count = 0\n  }\n  const a = new A();\n  const s: number = a.name;\n});\n")
+assert class_annotated_field.len() == 1 and class_annotated_field[0].code == "TS2322" and class_annotated_field[0].message == "Type 'string' is not assignable to type 'number'."
+assert class_annotated_field[0].span == model.Span(start: 134, end: 135)
 let ambient_printed = ambient_check("import { expect } from 'vitest';\nprint(expect);\n")
 assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported print of imported value"
 assert ambient_printed[0].span == model.Span(start: 33, end: 47)

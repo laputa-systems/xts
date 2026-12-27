@@ -5369,19 +5369,26 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let target = expression(s, minimum: unary_precedence, depth: depth + 1, callee: true)
     let target_end = target.cursor.previous_end
     s = target.cursor
+    var construct_type_arguments: List[model.CallTypeArgument] = []
     if operator_text(s) == "<" {
       let attempt = type_arguments_expression(s, depth + 1)
       if attempt.status != type_arguments_none { s = attempt.cursor }
-      if attempt.status == type_arguments_found and s.text == "." and !ellipsis_ahead(s) {
-        s = postpone(s, attempt.open, attempt.close, "TS1477", "An instantiation expression cannot be followed by a property access.")
+      if attempt.status == type_arguments_found {
+        construct_type_arguments = attempt.arguments
+        if s.text == "." and !ellipsis_ahead(s) {
+          s = postpone(s, attempt.open, attempt.close, "TS1477", "An instantiation expression cannot be followed by a property access.")
+        }
       }
     }
     if operator_text(s) == "?." { s = fail_span(s, s.start, s.start + 2, "TS1209", f"Invalid optional chain from new expression. Did you mean to call '{s.source.text.byte_slice(head.start, target_end - head.start)}()'?") }
     var items: List[model.ValueExpression]? = null
     if s.text == "(" {
+      let open = s.start
       let inputs = argument_list(s, depth + 1)
       items = inputs.items
       s = inputs.cursor
+      let site = model.CallSite(start: open, end: s.previous_end, arguments: inputs.spans, type_arguments: construct_type_arguments)
+      if s.context.function_depth == 0 { s.context.calls += [site] } else { s.context.body_calls += [site] }
     }
     value = .Construct(target.value, items)
   } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
@@ -8986,7 +8993,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           }
         }
         if !erased and abstract_at == null {
-          yield model.ClassElement(name: element_name, static: is_static, kind: if accessor_at == null { .InitializedField(initial) } else { .AccessorField(initial) }, decorators:, modifiers: printed_modifiers, decorator_sites:, annotation: if ambient { field_type } else { null })
+          yield model.ClassElement(name: element_name, static: is_static, kind: if accessor_at == null { .InitializedField(initial) } else { .AccessorField(initial) }, decorators:, modifiers: printed_modifiers, decorator_sites:, annotation: if ambient { field_type } else { null }, field_type:)
         }
       }
     }
