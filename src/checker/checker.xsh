@@ -5045,14 +5045,14 @@ pure generic_reference_problem(name: Str, arguments: List[model.SignatureType], 
   if let Ok(alias) = scope.aliases.get(name) {
     return f"generic type reference '{name}'" when arguments.len() > alias.type_parameters.len()
     for argument in arguments {
-      if let reason = alias_target_problem(argument, scope, depth + 1) { return reason }
+      if let reason = annotation_problem(argument, scope, depth + 1) { return reason }
     }
     return null
   }
   if let Ok(arity) = scope.interfaces.get(name) {
     return f"generic type reference '{name}'" when arguments.len() > arity
     for argument in arguments {
-      if let reason = alias_target_problem(argument, scope, depth + 1) { return reason }
+      if let reason = annotation_problem(argument, scope, depth + 1) { return reason }
     }
     return null
   }
@@ -5062,40 +5062,40 @@ pure generic_reference_problem(name: Str, arguments: List[model.SignatureType], 
 pure container_problem(name: Str, arguments: List[model.SignatureType], scope: ModelScope, depth: Int) -> Str? {
   if name in value_utility_types {
     return f"generic type reference '{name}'" unless arguments.len() == 1
-    return alias_target_problem(arguments[0], scope, depth + 1)
+    return annotation_problem(arguments[0], scope, depth + 1)
   }
   if name in pair_utility_types {
     return f"generic type reference '{name}'" unless arguments.len() == 2
     return "utility key type" when name in ["Pick", "Omit"] and !key_like(arguments[1], scope, depth + 1)
     for argument in arguments {
-      if let reason = alias_target_problem(argument, scope, depth + 1) { return reason }
+      if let reason = annotation_problem(argument, scope, depth + 1) { return reason }
     }
     return null
   }
   if name in ["Array", "ReadonlyArray", "Set", "ReadonlySet"] {
     return f"generic type reference '{name}'" unless arguments.len() == 1
-    return alias_target_problem(arguments[0], scope, depth + 1)
+    return annotation_problem(arguments[0], scope, depth + 1)
   }
   if name == "Promise" {
     return f"generic type reference '{name}'" unless arguments.len() == 1
-    return alias_target_problem(arguments[0], scope, depth + 1)
+    return annotation_problem(arguments[0], scope, depth + 1)
   }
   if name in ["Map", "ReadonlyMap"] {
     return f"generic type reference '{name}'" unless arguments.len() == 2
     for argument in arguments {
-      if let reason = alias_target_problem(argument, scope, depth + 1) { return reason }
+      if let reason = annotation_problem(argument, scope, depth + 1) { return reason }
     }
     return null
   }
   if name == "Record" {
     return f"generic type reference '{name}'" unless arguments.len() == 2
     return "Record key type" unless key_like(arguments[0], scope, depth + 1)
-    if let reason = alias_target_problem(arguments[0], scope, depth + 1) { return reason }
-    return alias_target_problem(arguments[1], scope, depth + 1)
+    if let reason = annotation_problem(arguments[0], scope, depth + 1) { return reason }
+    return annotation_problem(arguments[1], scope, depth + 1)
   }
   guard environment.type_known(scope.env, name) else { return f"generic type reference '{name}'" }
   for argument in arguments {
-    if let reason = alias_target_problem(argument, scope, depth + 1) { return reason }
+    if let reason = annotation_problem(argument, scope, depth + 1) { return reason }
   }
   null
 }

@@ -1022,6 +1022,12 @@ assert exported_function_diags("export function f(x: { kind: 'a'; n?: number } =
 let literal_member_missing = exported_function_diags("export function f(x: { kind: 'a'; n?: Missing }): void {}\n")
 assert literal_member_missing.len() == 1 and literal_member_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
 assert literal_member_missing[0].span == model.Span(start: 0, end: 57)
+# Generic type arguments of library containers and modeled interfaces accept object type literals, validated member by member, in parameters and results alike.
+assert exported_function_diags("export async function f(): Promise<{ key: string; message: string }> { return { key: 'a', message: 'b' } }\n").is_empty()
+assert exported_function_diags("export function f(x: Promise<{ a: number }>): void {}\n").is_empty()
+let promise_object_missing = exported_function_diags("export function f(): Promise<{ a: Missing }> { return null as any }\n")
+assert promise_object_missing.len() == 1 and promise_object_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert promise_object_missing[0].span == model.Span(start: 0, end: 67)
 let loop_iterable = exported_function_diags("export function f(): void { for (const x of missing) {} }\n")
 assert loop_iterable.len() == 1 and loop_iterable[0].message == "Unsupported exported function: unknown value 'missing'"
 assert loop_iterable[0].span == model.Span(start: 0, end: 57)
