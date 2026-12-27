@@ -2508,6 +2508,14 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
     s = expect(s, "{")
     var properties: List[model.PatternProperty] = []
       while s.diagnostics.is_empty() and s.kind != .End and s.text != "}" {
+        if s.text == "." and !ellipsis_ahead(s) {
+          s = fail_token(s, "TS1180", "Property destructuring pattern expected.")
+          break
+        }
+        if s.kind != .Word and s.text != "[" and s.text != "#" and s.text != "." and s.kind not in [scanner.Quoted, scanner.Integer, scanner.Numeric] {
+          s = fail_token(s, "TS1180", "Property destructuring pattern expected.")
+          break
+        }
         if s.text == "." {
           s = ellipsis(s)
           let {start: target_start, text: property, ..} = s

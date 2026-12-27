@@ -2147,6 +2147,21 @@ assert unterminated_tuple_optional.diagnostics[0].span == model.Span(start: 11, 
 let unclosed_computed_member = parse("type T = { [key key: string]: unknown };\n")
 assert unclosed_computed_member.diagnostics[0].code == "TS1005" and unclosed_computed_member.diagnostics[0].message == "']' expected."
 assert unclosed_computed_member.diagnostics[0].span == model.Span(start: 16, end: 19)
+## An object binding pattern element that cannot start a property reports TS1180 at that token, as tsc reports it.
+type BindingPatternCase = {source: Str, start: Int, end: Int}
+for row in [
+  BindingPatternCase(source: "const { a, :b } = o;\n", start: 11, end: 12),
+  BindingPatternCase(source: "const { : a } = o;\n", start: 8, end: 9),
+  BindingPatternCase(source: "const { .a } = o;\n", start: 8, end: 9),
+  BindingPatternCase(source: "const { a, , b } = o;\n", start: 11, end: 12),
+  BindingPatternCase(source: "function f({ : a }) {}\n", start: 13, end: 14),
+  BindingPatternCase(source: "const { a: { :b } } = o;\n", start: 13, end: 14),
+] {
+  let bad_binding = parse(row.source)
+  assert bad_binding.statements.is_empty() and bad_binding.diagnostics.len() == 1, row.source
+  assert bad_binding.diagnostics[0].code == "TS1180" and bad_binding.diagnostics[0].message == "Property destructuring pattern expected.", row.source
+  assert bad_binding.diagnostics[0].span == model.Span(start: row.start, end: row.end), row.source
+}
 let unclosed_parenthesized_type = parse("type T = (A B);\n")
 assert unclosed_parenthesized_type.diagnostics[0].code == "TS1005" and unclosed_parenthesized_type.diagnostics[0].message == "')' expected."
 assert unclosed_parenthesized_type.diagnostics[0].span == model.Span(start: 12, end: 13)
