@@ -597,6 +597,11 @@ for row in [
   Rejection(source: "class A { export class B {} }\nexport {};\n", code: "TS1068", start: 10),
   Rejection(source: "class A { public export {} }\nexport {};\n", code: "TS1434", start: 17),
   Rejection(source: "class A { get *x() { } }\nexport {};\n", code: "TS1434", start: 10),
+  Rejection(source: "do { total += 1; } while (falseget;\nexport {};\n", code: "TS1005", start: 34),
+  Rejection(source: "do { total += 1; } while (false;)\nexport {};\n", code: "TS1005", start: 31),
+  Rejection(source: "do {} while x)\nexport {};\n", code: "TS1005", start: 12),
+  Rejection(source: "while (x;\nexport {};\n", code: "TS1005", start: 8),
+  Rejection(source: "while x) {}\nexport {};\n", code: "TS1005", start: 6),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

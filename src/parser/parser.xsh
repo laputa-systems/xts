@@ -6921,10 +6921,10 @@ pure with_statement(state: scanner.Cursor, depth: Int) -> Block {
 }
 
 pure while_statement(state: scanner.Cursor, depth: Int) -> Block {
-  let opened = expect(expect(state, "while"), "(")
+  let opened = expect_token(expect(state, "while"), "(")
   let condition = sequence(opened, depth + 1)
   let condition_end = condition.cursor.previous_end
-  var entry = expect(condition.cursor, ")")
+  var entry = expect_token(condition.cursor, ")")
   if truthy_void(condition.value, entry) {
     entry = postpone(entry, opened.start, condition_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
   }
@@ -6934,10 +6934,10 @@ pure while_statement(state: scanner.Cursor, depth: Int) -> Block {
 
 pure do_statement(state: scanner.Cursor, depth: Int) -> Block {
   let body = loop_body(expect(state, "do"), depth)
-  let opened = expect(expect(body.cursor, "while"), "(")
+  let opened = expect_token(expect(body.cursor, "while"), "(")
   let condition = sequence(opened, depth + 1)
   let condition_end = condition.cursor.previous_end
-  var s = expect(condition.cursor, ")")
+  var s = expect_token(condition.cursor, ")")
   if truthy_void(condition.value, s) {
     s = postpone(s, opened.start, condition_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
   }

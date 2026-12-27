@@ -3251,3 +3251,20 @@ assert ambient_plain.ambient_modules.is_empty()
 let ambient_global = parser.parse(model.Source(id: model.FileId(0), name: "aug.d.ts", text: "declare module 'aug' {\n  global { interface Window { value: number } }\n  export function run(): void\n}\n"))
 assert ambient_global.diagnostics.is_empty() and ambient_global.ambient_modules.len() == 1
 assert [item.name for item in ambient_global.ambient_modules[0].exports] == ["run"]
+
+## A while or do-while header missing a parenthesis reports TS1005 at the offending token, as tsc reports it.
+type LoopHeaderError = {source: Str, code: Str, start: Int, message: Str}
+for row in [
+  LoopHeaderError(source: "do { total += 1; } while (falseget;\n", code: "TS1005", start: 34, message: "')' expected."),
+  LoopHeaderError(source: "do { total += 1; } while (false;)\n", code: "TS1005", start: 31, message: "')' expected."),
+  LoopHeaderError(source: "do {} while x)\n", code: "TS1005", start: 12, message: "'(' expected."),
+  LoopHeaderError(source: "while (x;\n", code: "TS1005", start: 8, message: "')' expected."),
+  LoopHeaderError(source: "while x) {}\n", code: "TS1005", start: 6, message: "'(' expected."),
+  LoopHeaderError(source: "while ;\n", code: "TS1005", start: 6, message: "'(' expected."),
+  LoopHeaderError(source: "do {} while (x", code: "TS1005", start: 14, message: "')' expected."),
+] {
+  let header_parse = parse(row.source)
+  assert header_parse.statements.is_empty() and header_parse.diagnostics.len() == 1, row.source
+  assert header_parse.diagnostics[0].code == row.code and header_parse.diagnostics[0].message == row.message, row.source
+  assert header_parse.diagnostics[0].span.start == row.start, row.source
+}
