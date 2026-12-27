@@ -227,16 +227,24 @@ let construction_dots = first_error("x = new a<T>...b;\nexport {};\n")
 assert construction_dots.code == "TS1005" and construction_dots.span.start == 12, construction_dots.message
 assert emitted("x = new a<T>...b;\nexport {};\n") == "emit error"
 
-## Checking, linking and bundling decide none of them: each reports Unsupported for a module that constructs through a member.
+## Checking and checked emit report the unresolved name the entry checker finds; linking and bundling still refuse the unlinked entry.
 let config = p"tests/project/tsconfig.json".read_text()?
-for text in [
-  "export const made = new ns.Thing(1);",
-  "export const table = { run: () => { made(); } };",
-] {
-  for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
-    let result = program.compile({"main.ts": text, "tsconfig.json": config, "ambient.d.ts": ""}, operation)
-    assert result.artifacts.is_empty() and result.bundle == "", text
-    assert result.diagnostics[0].category == .Unsupported, text
+type UnresolvedConstruction = {source: Str, start: Int, end: Int}
+let unresolved_construction = [
+  UnresolvedConstruction(source: "export const made = new ns.Thing(1);", start: 24, end: 26),
+  UnresolvedConstruction(source: "export const table = { run: () => { made(); } };", start: 36, end: 40),
+]
+for row in unresolved_construction {
+  for operation in [program.Check, program.CheckedEmit] {
+    let result = program.compile({"main.ts": row.source, "tsconfig.json": config, "ambient.d.ts": ""}, operation)
+    assert result.artifacts.is_empty() and result.bundle == "", row.source
+    assert result.diagnostics.len() == 1 and result.diagnostics[0].code == "TS2304", row.source
+    assert result.diagnostics[0].span == model.Span(start: row.start, end: row.end), row.source
+  }
+  for operation in [program.Bundle, program.CheckedBundle] {
+    let result = program.compile({"main.ts": row.source, "tsconfig.json": config, "ambient.d.ts": ""}, operation)
+    assert result.artifacts.is_empty() and result.bundle == "", row.source
+    assert result.diagnostics[0].category == .Unsupported, row.source
   }
 }
 

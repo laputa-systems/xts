@@ -110,11 +110,12 @@ pure as_main(items: List[Expected]) -> List[Expected] {
   [Expected(path: if item.path == "test/index.test.ts" { "main.ts" } else { item.path }, line: item.line, column: item.column, code: item.code) for item in items]
 }
 
-pure render_diagnostics(diagnostics: List[model.Diagnostic], main_text: Str, src_text: Str) -> List[XtsDiag] {
+pure render_diagnostics(diagnostics: List[model.Diagnostic], texts: Map[Str], names: List[Str]) -> List[XtsDiag] {
   collect {
     for item in diagnostics {
-      let file = if item.file.index == 0 { "main.ts" } else if item.file.index == 1 { "src/index.ts" } else { f"file{item.file.index}.ts" }
-      let text = if item.file.index == 0 { main_text } else { src_text }
+      let file = if item.file.index < names.len() { names[item.file.index] } else { f"file{item.file.index}.ts" }
+      var text = ""
+      if let Ok(found) = texts.get(file) { text = found }
       let at = locations.locate(text, item.span) ?? locations.origin
       yield XtsDiag(file:, line: at.line + 1, column: at.column + 1, code: item.code, message: item.message.replace("\n", with: " "), unsupported: item.category == .Unsupported)
     }
@@ -394,18 +395,23 @@ for spec in cases {
   let directory = fp"{root}/check-{spec.label}"
   fp"{directory}/src".mkdir()
   fp"{directory}/main.ts".write(spec.text)
+  var texts: Map[Str] = {"main.ts": spec.text}
   for name in source_names {
-    fp"{directory}/{name}".write(fp"{pkg}/{name}".read_text()?)
+    let source = fp"{pkg}/{name}".read_text()?
+    fp"{directory}/{name}".write(source)
+    texts[name] = source
   }
   fp"{directory}/tsconfig.json".write(check_tsconfig)
   fp"{directory}/ambient.d.ts".write(print_ambient)
+  fp"{directory}/stubs.d.ts".write(stubs_text)
   let cli = run.capture --text xsh src/xts.xsh check $directory
   let cli_exit = if cli.status.ok { 0 } else if cli.status.exited_with(1) { 1 } else if cli.status.exited_with(2) { 2 } else if cli.status.exited_with(3) { 3 } else { -1 }
   let cli_codes = [code for code in cli.stdout.split("\n") if code != ""]
-  let src_text = fp"{pkg}/src/index.ts".read_text()?
   var diags: List[XtsDiag] = []
   if let Ok(result) = program.directory(directory, .Check) {
-    diags = render_diagnostics(result.diagnostics, spec.text, src_text)
+    var names = result.sources
+    if names.is_empty() { names = ["main.ts", "src/index.ts"] }
+    diags = render_diagnostics(result.diagnostics, texts, names)
   } else {
     workspace.close()
     let code = finish(receipt, f"unexpected: XTS project directory failed for {spec.label}", 3)

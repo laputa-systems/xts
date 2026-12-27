@@ -5,6 +5,7 @@ use src.parser.parser
 use src.project.program
 
 const alias_source = "export type Makers<T> = { [K in keyof T]: T[K] extends new (...args: any[]) => any ? K : never }[keyof T]"
+const stub_text = "declare module 'vitest' {\n  export const test: {\n    (name: string, fn: () => void | Promise<void>): void\n    todo(name: string, fn: () => void | Promise<void>): void\n  }\n  export function describe(name: string, fn: () => void): void\n  export const expect: {\n    (actual: unknown): any\n    fail(message: string): never\n  }\n}\ndeclare module 'happy-dom' {\n  export class Window {\n    document: any\n  }\n}\n"
 const default_source = "export default function collect<T>(all?: Map<string, T>) { type Value = T; all = all || new Map(); return { all } }"
 
 const nested = "export function sweep() { for (const x of rows) { for (var item of x) { item.default(); } x.done(); } }"
@@ -216,7 +217,13 @@ let erased = program.compile(constructors, .Emit)
 assert erased.diagnostics.is_empty() and erased.artifacts.len() == 1
 assert erased.artifacts[0].output.code == "export let spies = new Set();\nexport let cache = new Map();"
 assert erased.artifacts[0].output.mappings == "AAAA;AACA"
-for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+for operation in [program.Check, program.CheckedEmit] {
+  let rejected = program.compile(constructors, operation)
+  assert rejected.artifacts.is_empty() and rejected.bundle == ""
+  assert [item.code for item in rejected.diagnostics] == ["TS2304", "TS2304"]
+  assert [item.span for item in rejected.diagnostics] == [model.Span(start: 27, end: 34), model.Span(start: 73, end: 80)]
+}
+for operation in [program.Bundle, program.CheckedBundle] {
   let rejected = program.compile(constructors, operation)
   assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
 }
@@ -465,7 +472,9 @@ if let Ok(printed) = printer.emit(template_file, false) { assert printed.code ==
 var template_project = project
 template_project["main.ts"] = template_source
 let template_check = program.compile(template_project, .CheckedEmit)
-assert template_check.artifacts.is_empty() and template_check.diagnostics[0].category == .Unsupported
+assert template_check.artifacts.is_empty()
+assert [item.code for item in template_check.diagnostics] == ["TS2304", "TS2304", "TS2304"]
+assert [item.span for item in template_check.diagnostics] == [model.Span(start: 32, end: 35), model.Span(start: 48, end: 53), model.Span(start: 74, end: 78)]
 for bad_header in ["<T, U> extends {}", "<T, U> extends Map<T,,U> { x: U }", "<T extends > { x: T }", "<T, U> extends X | Y { x: T }"] {
   assert ! parse("interface Broken" + bad_header).diagnostics.is_empty()
 }
@@ -1399,6 +1408,20 @@ assert tsx_jsx_malformed.diagnostics[0].category == .Syntax and tsx_jsx_malforme
 let tsx_jsx_mismatch = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div></span>;"))
 assert tsx_jsx_mismatch.statements.is_empty() and tsx_jsx_mismatch.diagnostics.len() == 1
 assert tsx_jsx_mismatch.diagnostics[0].code == "TS17002" and tsx_jsx_mismatch.diagnostics[0].span.start == 18
+## A JSX tag whose name starts with a non-identifier token reports TS1003 at that token and resumes as a self-closing tag, and a `/` not followed by `>` reports TS1005 there; the parent's missing closing tag leads when the enclosing element is never closed, as tsc reports them.
+type JsxMalformedTag = {source: Str, codes: List[Str], starts: List[Int]}
+for row in [
+  JsxMalformedTag(source: "const x = <div><span><a/b></div>;\n", codes: ["TS17008", "TS1005", "TS1382"], starts: [16, 24, 25]),
+  JsxMalformedTag(source: "const x = <div><span>t<*s></div>;\n", codes: ["TS17008", "TS1003", "TS1382"], starts: [16, 23, 25]),
+  JsxMalformedTag(source: "const x = <div><*span></div>;\n", codes: ["TS1003", "TS1382"], starts: [16, 21]),
+  JsxMalformedTag(source: "const x = <div><span>t<+s></span></div>;\n", codes: ["TS1003", "TS1382"], starts: [23, 25]),
+] {
+  let parsed_jsx = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: row.source))
+  assert parsed_jsx.statements.is_empty() and parsed_jsx.diagnostics.len() == row.codes.len(), row.source
+  for index in range(row.codes.len()) {
+    assert parsed_jsx.diagnostics[index].code == row.codes[index] and parsed_jsx.diagnostics[index].span.start == row.starts[index], row.source
+  }
+}
 let tsx_local_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "type T = number;"))
 assert tsx_local_alias.diagnostics.is_empty() and tsx_local_alias.statements.len() == 1
 let tsx_export_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "export type U = string;"))
@@ -2123,6 +2146,78 @@ let closed_tuple = parse("var v: [number];\n")
 assert closed_tuple.diagnostics.is_empty()
 let closed_type_arguments = parse("type T = Array<number>;\n")
 assert closed_type_arguments.diagnostics.is_empty()
+## A missing separator or closing token in type syntax reports TS1005 at that token, as tsc reports it.
+let unclosed_type_argument_separator = parse("type T = A<B C>;\n")
+assert unclosed_type_argument_separator.statements.is_empty() and unclosed_type_argument_separator.diagnostics.len() == 1
+assert unclosed_type_argument_separator.diagnostics[0].code == "TS1005" and unclosed_type_argument_separator.diagnostics[0].message == "'>' expected."
+assert unclosed_type_argument_separator.diagnostics[0].span == model.Span(start: 13, end: 14)
+let unclosed_type_argument_query = parse("type T = typeof A<B C>;\n")
+assert unclosed_type_argument_query.diagnostics[0].code == "TS1005" and unclosed_type_argument_query.diagnostics[0].message == "'>' expected."
+assert unclosed_type_argument_query.diagnostics[0].span == model.Span(start: 20, end: 21)
+let unclosed_conditional_question = parse("type T = A extends B C ? D : E;\n")
+assert unclosed_conditional_question.diagnostics[0].code == "TS1005" and unclosed_conditional_question.diagnostics[0].message == "'?' expected."
+assert unclosed_conditional_question.diagnostics[0].span == model.Span(start: 21, end: 22)
+let unclosed_conditional_colon = parse("type T = A extends B ? C D : E;\n")
+assert unclosed_conditional_colon.diagnostics[0].code == "TS1005" and unclosed_conditional_colon.diagnostics[0].message == "':' expected."
+assert unclosed_conditional_colon.diagnostics[0].span == model.Span(start: 25, end: 26)
+let unterminated_tuple_separator = parse("type T = [a b];\n")
+assert unterminated_tuple_separator.diagnostics[0].code == "TS1005" and unterminated_tuple_separator.diagnostics[0].message == "',' expected."
+assert unterminated_tuple_separator.diagnostics[0].span == model.Span(start: 12, end: 13)
+let unterminated_tuple_optional = parse("type T = [a? b];\n")
+assert unterminated_tuple_optional.diagnostics[0].code == "TS1005" and unterminated_tuple_optional.diagnostics[0].message == "',' expected."
+assert unterminated_tuple_optional.diagnostics[0].span == model.Span(start: 11, end: 12)
+let unclosed_computed_member = parse("type T = { [key key: string]: unknown };\n")
+assert unclosed_computed_member.diagnostics[0].code == "TS1005" and unclosed_computed_member.diagnostics[0].message == "']' expected."
+assert unclosed_computed_member.diagnostics[0].span == model.Span(start: 16, end: 19)
+## A for statement head expects '(' , ';' and ')' as TS1005 at the unexpected token, as tsc reports them.
+type ForHeadCase = {source: Str, message: Str, start: Int, end: Int}
+for row in [
+  ForHeadCase(source: "for for (x) {}\n", message: "'(' expected.", start: 4, end: 7),
+  ForHeadCase(source: "for x) {}\n", message: "'(' expected.", start: 4, end: 5),
+  ForHeadCase(source: "for (let i = 0; i < 3; i++ {}\n", message: "')' expected.", start: 27, end: 28),
+  ForHeadCase(source: "for (let i = 0; i < 3 i++) {}\n", message: "';' expected.", start: 22, end: 23),
+  ForHeadCase(source: "for (let i = 0; i < 3; i\n++) {}\n", message: "')' expected.", start: 25, end: 26),
+  ForHeadCase(source: "for (let i of x {}\n", message: "')' expected.", start: 16, end: 17),
+] {
+  let bad_for = parse(row.source)
+  assert bad_for.statements.is_empty() and bad_for.diagnostics.len() == 1, row.source
+  assert bad_for.diagnostics[0].code == "TS1005" and bad_for.diagnostics[0].message == row.message, row.source
+  assert bad_for.diagnostics[0].span == model.Span(start: row.start, end: row.end), row.source
+}
+
+## An object binding pattern element that cannot start a property reports TS1180 at that token, as tsc reports it.
+type BindingPatternCase = {source: Str, start: Int, end: Int}
+for row in [
+  BindingPatternCase(source: "const { a, :b } = o;\n", start: 11, end: 12),
+  BindingPatternCase(source: "const { : a } = o;\n", start: 8, end: 9),
+  BindingPatternCase(source: "const { .a } = o;\n", start: 8, end: 9),
+  BindingPatternCase(source: "const { a, , b } = o;\n", start: 11, end: 12),
+  BindingPatternCase(source: "function f({ : a }) {}\n", start: 13, end: 14),
+  BindingPatternCase(source: "const { a: { :b } } = o;\n", start: 13, end: 14),
+] {
+  let bad_binding = parse(row.source)
+  assert bad_binding.statements.is_empty() and bad_binding.diagnostics.len() == 1, row.source
+  assert bad_binding.diagnostics[0].code == "TS1180" and bad_binding.diagnostics[0].message == "Property destructuring pattern expected.", row.source
+  assert bad_binding.diagnostics[0].span == model.Span(start: row.start, end: row.end), row.source
+}
+let unclosed_parenthesized_type = parse("type T = (A B);\n")
+assert unclosed_parenthesized_type.diagnostics[0].code == "TS1005" and unclosed_parenthesized_type.diagnostics[0].message == "')' expected."
+assert unclosed_parenthesized_type.diagnostics[0].span == model.Span(start: 12, end: 13)
+## A property access dot not followed by an identifier name reports TS1003 at that token, as tsc reports it.
+type DotCase = {source: Str, start: Int, end: Int}
+for row in [
+  DotCase(source: "const x = a.(b);\n", start: 12, end: 13),
+  DotCase(source: "const x = a.[0];\n", start: 12, end: 13),
+  DotCase(source: "const x = a. .b;\n", start: 13, end: 14),
+  DotCase(source: "const x = a.+b;\n", start: 12, end: 13),
+  DotCase(source: "const x = a..b;\n", start: 12, end: 13),
+  DotCase(source: "const x = a.\n.b;\n", start: 13, end: 14),
+] {
+  let bad_dot = parse(row.source)
+  assert bad_dot.statements.is_empty() and bad_dot.diagnostics.len() == 1, row.source
+  assert bad_dot.diagnostics[0].code == "TS1003" and bad_dot.diagnostics[0].message == "Identifier expected.", row.source
+  assert bad_dot.diagnostics[0].span == model.Span(start: row.start, end: row.end), row.source
+}
 let private_variable = parse("const #foo = 3;\n")
 assert private_variable.statements.is_empty() and private_variable.diagnostics.len() == 1
 assert private_variable.diagnostics[0].code == "TS18029" and private_variable.diagnostics[0].message == "Private identifiers are not allowed in variable declarations."
@@ -2957,6 +3052,14 @@ let missing_expression_equals = parse("const y = = 2;\nexport {};\n")
 assert missing_expression_equals.statements.is_empty() and missing_expression_equals.diagnostics.len() == 1
 assert missing_expression_equals.diagnostics[0].code == "TS1109" and missing_expression_equals.diagnostics[0].message == "Expression expected."
 assert missing_expression_equals.diagnostics[0].span == model.Span(start: 10, end: 11)
+let missing_expression_after_greater = parse("const y = a > ;\nexport {};\n")
+assert missing_expression_after_greater.statements.is_empty() and missing_expression_after_greater.diagnostics.len() == 1
+assert missing_expression_after_greater.diagnostics[0].code == "TS1109" and missing_expression_after_greater.diagnostics[0].message == "Expression expected."
+assert missing_expression_after_greater.diagnostics[0].span == model.Span(start: 14, end: 15)
+let assertion_without_operand = parse("const angle = <number>;1\nexport {};\n")
+assert assertion_without_operand.statements.is_empty() and assertion_without_operand.diagnostics.len() == 1
+assert assertion_without_operand.diagnostics[0].code == "TS1109" and assertion_without_operand.diagnostics[0].message == "Expression expected."
+assert assertion_without_operand.diagnostics[0].span == model.Span(start: 22, end: 23)
 let object_member_colon = parse("const o = { :a 1 };\nexport {};\n")
 assert object_member_colon.statements.is_empty() and object_member_colon.diagnostics.len() == 1
 assert object_member_colon.diagnostics[0].code == "TS1136" and object_member_colon.diagnostics[0].message == "Property assignment expected."
@@ -2967,3 +3070,67 @@ assert argument_equals_start.diagnostics[0].code == "TS1135" and argument_equals
 let array_equals_start = parse("const x = [= 1];\nexport {};\n")
 assert array_equals_start.statements.is_empty() and array_equals_start.diagnostics.len() == 1
 assert array_equals_start.diagnostics[0].code == "TS1137" and array_equals_start.diagnostics[0].span == model.Span(start: 11, end: 12)
+
+## An ambient module declaration keeps the declared shapes of its exported members for checking: functions, typed variables, classes, interfaces and type aliases, with other exported declarations opaque.
+let ambient_stubs = parser.parse(model.Source(id: model.FileId(0), name: "stubs.d.ts", text: stub_text))
+assert ambient_stubs.diagnostics.is_empty() and ambient_stubs.ambient_modules.len() == 2
+let vitest_record = ambient_stubs.ambient_modules[0]
+assert vitest_record.name == "vitest" and [item.name for item in vitest_record.exports] == ["test", "describe", "expect"]
+if let .AmbientBinding(binding, target) = vitest_record.exports[0].kind {
+  assert binding == .Const
+  if let .ObjectType(members) = target {
+    assert members.len() == 2
+    if let .CallSignature(signature) = members[0] {
+      assert [parameter.name for parameter in signature.parameters] == ["name", "fn"]
+      assert signature.result == .NamedType(["void"], [])
+    } else { assert false, "expected call signature" }
+    if let .MethodSignature(name, signature) = members[1] {
+      assert name == "todo" and signature.parameters.len() == 2
+    } else { assert false, "expected method signature" }
+  } else { assert false, "expected object type" }
+} else { assert false, "expected binding" }
+if let .AmbientCall(signature) = vitest_record.exports[1].kind {
+  assert signature.parameters.len() == 2 and signature.result == .NamedType(["void"], [])
+  if let .FunctionType(_, parameters, result) = signature.parameters[1].target {
+    assert parameters.is_empty() and result == .NamedType(["void"], [])
+  } else { assert false, "expected function type" }
+} else { assert false, "expected call" }
+if let .AmbientBinding(_, _) = vitest_record.exports[2].kind {} else { assert false, "expected binding" }
+let dom_record = ambient_stubs.ambient_modules[1]
+assert dom_record.name == "happy-dom" and [item.name for item in dom_record.exports] == ["Window"]
+if let .AmbientShape(shape) = dom_record.exports[0].kind {
+  assert shape.members.len() == 1 and shape.members[0].name == "document"
+  if let .Field(target) = shape.members[0].kind { assert target == .NamedType(["any"], []) } else { assert false, "expected field" }
+} else { assert false, "expected class shape" }
+
+## Interfaces, type aliases and unmodeled exports: the first two keep their templates, enums and namespaces stay opaque, and unexported members are not recorded.
+let ambient_typed = parser.parse(model.Source(id: model.FileId(0), name: "mods.d.ts", text: "declare module 'typed' {\n  export interface Item { value: string }\n  export type Pair<T = unknown> = (a: T) => void\n  interface Hidden { value: number }\n  export enum Kind { A }\n  export namespace Space { function inner(): void }\n}\n"))
+assert ambient_typed.diagnostics.is_empty() and ambient_typed.ambient_modules.len() == 1
+assert [item.name for item in ambient_typed.ambient_modules[0].exports] == ["Item", "Pair", "Kind", "Space"]
+if let .AmbientTemplate(template) = ambient_typed.ambient_modules[0].exports[0].kind {
+  assert template.parameters.is_empty() and template.members.len() == 1
+} else { assert false, "expected template" }
+if let .AmbientAlias(alias) = ambient_typed.ambient_modules[0].exports[1].kind {
+  assert alias.type_parameters.len() == 1 and alias.type_parameters[0].name == "T"
+} else { assert false, "expected alias" }
+assert ambient_typed.ambient_modules[0].exports[2].kind is .AmbientUnknown
+assert ambient_typed.ambient_modules[0].exports[3].kind is .AmbientUnknown
+
+## A class with a method keeps its method signature, and a class with a constructor or an extends clause stays opaque.
+let ambient_classes = parser.parse(model.Source(id: model.FileId(0), name: "classes.d.ts", text: "declare module 'cls' {\n  export class Box {\n    value: number\n    read(flag: boolean): string\n  }\n  export class Made { constructor(x: number) }\n  export class Sub extends Box { }\n}\n"))
+assert ambient_classes.diagnostics.is_empty() and ambient_classes.ambient_modules[0].exports.len() == 3
+if let .AmbientShape(shape) = ambient_classes.ambient_modules[0].exports[0].kind {
+  assert [member.name for member in shape.members] == ["value", "read"]
+  if let .Method(signature) = shape.members[1].kind {
+    assert signature.parameters.len() == 1 and signature.result == .NamedType(["string"], [])
+  } else { assert false, "expected method" }
+} else { assert false, "expected class shape" }
+assert ambient_classes.ambient_modules[0].exports[1].kind is .AmbientUnknown
+assert ambient_classes.ambient_modules[0].exports[2].kind is .AmbientUnknown
+
+## A plain source records no ambient modules, and a module augmentation's members stay out of an outer declaration.
+let ambient_plain = parse("const value = 1; export {};\n")
+assert ambient_plain.ambient_modules.is_empty()
+let ambient_global = parser.parse(model.Source(id: model.FileId(0), name: "aug.d.ts", text: "declare module 'aug' {\n  global { interface Window { value: number } }\n  export function run(): void\n}\n"))
+assert ambient_global.diagnostics.is_empty() and ambient_global.ambient_modules.len() == 1
+assert [item.name for item in ambient_global.ambient_modules[0].exports] == ["run"]

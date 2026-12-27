@@ -340,16 +340,21 @@ for at in range(first, first + count) {
     }
   }
   var parsed: Map[model.Parsed] = {}
+  var entry_checks: Map[List[model.Diagnostic]] = {}
   for index in range(entry.units.len()) {
     let unit = entry.units[index]
     continue unless unit.name in texts
-    parsed[unit.name] = parser.parse(model.Source(id: model.FileId(index), name: unit.name, text: texts[unit.name]), checking: true)
+    let outcome = parser.parse_checked(model.Source(id: model.FileId(index), name: unit.name, text: texts[unit.name]))
+    parsed[unit.name] = outcome.parsed
+    entry_checks[unit.name] = outcome.entry
   }
   let dropped = loader_drops(entry.units, parsed, texts, fields)
   for unit in entry.units {
     if let Ok(winner) = dropped.get(unit.name) {
       let file = parsed[unit.name]
-      parsed[unit.name] = parser.parse(model.Source(id: file.source.id, name: unit.name, text: texts.get(winner) ?? ""), checking: true)
+      let outcome = parser.parse_checked(model.Source(id: file.source.id, name: unit.name, text: texts.get(winner) ?? ""))
+      parsed[unit.name] = outcome.parsed
+      entry_checks[unit.name] = outcome.entry
     }
   }
   let project = exports.Project(parsed, whole: true, esm_packages:, manifests:)
@@ -420,6 +425,14 @@ for at in range(first, first + count) {
               start = item.start
               message = item.message
             }
+          }
+        }
+        for item in entry_checks.get(unit.name) ?? [] {
+          let chosen = code.byte_len() == 6 and code.starts_with("TS1")
+          if code == "" or (item.span.start < start and !chosen) {
+            code = item.code
+            start = item.span.start
+            message = item.message
           }
         }
         for item in decorators.member_decorators(file) {

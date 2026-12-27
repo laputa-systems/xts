@@ -4,6 +4,15 @@ use tests.diagnostic_output
 
 const fixture = p"tests/oracles/relations.ts"
 const roots = """{"compilerOptions":{"noLib":true},"files":["globals.d.ts","main.ts"]}"""
+const union_tsconfig = """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}"""
+const ambient_stubs = "declare module 'vitest' {\n  export const test: {\n    (name: string, fn: () => void | Promise<void>): void\n    todo(name: string, fn: () => void | Promise<void>): void\n  }\n  export function describe(name: string, fn: () => void): void\n  export const expect: {\n    (actual: unknown): any\n    fail(message: string): never\n  }\n}\ndeclare module 'happy-dom' {\n  export class Window {\n    document: any\n  }\n}\n"
+const ambient_typed_stubs = "declare module 'typed' {\n  export interface Item { value: string }\n  export type Handler = (code: number) => void\n}\n"
+const ambient_box_stubs = "declare module 'cls' {\n  export class Box {\n    value: number\n    read(flag: boolean): string\n  }\n}\n"
+const aliased_argument_library = "export type Table<T> = Map<string, T>;\nexport default function f(all?: Table<number>): number { return 1; }\n"
+const map_library = "export default function g(all?: Map<string, number>): number { return 1; }\n"
+const primitive_constraint_library = "export default function h<T extends string>(x: T): T { return x; }\n"
+const handler_project_library = "export default function f(x: number): number { return x; }\n"
+const mitt_entry = "import mitt from './m';\ninterface SomeEventData { name: string }\nconst emitter = mitt<{ foo: string; someEvent: SomeEventData; bar?: number }>();\nconst barHandler = (x?: number) => {};\nconst fooHandler = (x: string) => {};\nconst wildcardHandler = (_type: 'foo' | 'bar' | 'someEvent', _event: string | SomeEventData | number | undefined) => {};\n"
 
 let globals_text = p"tests/globals.d.ts".read_text()?
 var explicit: Map[Str] = {
@@ -262,7 +271,10 @@ var stars: Map[Str] = {
   for name in ["main.ts", "barrel.ts", "left.ts", "right.ts", "origin.ts", "tsconfig.json"]
 }
 assert program.compile(stars, .Bundle) == diamond
-assert program.compile(stars, .Check).diagnostics[0].category == .Unsupported
+var checked_stars: Map[Str] = stars
+checked_stars["ambient.d.ts"] = ""
+let stars_cycle = program.compile(checked_stars, .Check).diagnostics
+assert stars_cycle.len() == 1 and stars_cycle[0].category == .Unsupported and stars_cycle[0].message == "Re-export cycle"
 stars["right.ts"] = "export const answer = 42;"
 let ambiguous = program.compile(stars, .Bundle)
 assert ambiguous.diagnostics[0].category == .Unsupported and ambiguous.bundle == ""
@@ -589,7 +601,7 @@ for row in [
   AliasProblem(source: "export interface Box<T> { value: Missing }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Missing'", span: model.Span(start: 0, end: 42)),
   AliasProblem(source: "export interface Box<T> { item: { a: number } }\nexport default 42;\n", code: "Unsupported exported interface: object type", span: model.Span(start: 0, end: 47)),
   AliasProblem(source: "export interface Box<T> { method(): { a: number } }\nexport default 42;\n", code: "Unsupported exported interface: object type", span: model.Span(start: 0, end: 51)),
-  AliasProblem(source: "export interface Box<T> extends Base { value: T }\nexport default 42;\n", code: "Unsupported exported interface: derived interface", span: model.Span(start: 0, end: 49)),
+  AliasProblem(source: "export interface Box<T> extends Base { value: T }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Base'", span: model.Span(start: 0, end: 49)),
   AliasProblem(source: "export interface Box<T> { list<U extends Record<unknown, string>>(x: U): void }\nexport default 42;\n", code: "Unsupported exported interface: Record key type", span: model.Span(start: 0, end: 79)),
   AliasProblem(source: "export interface Box<T> { value: T }\nexport type Boxed = Box<string, number>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Box'", span: model.Span(start: 37, end: 77)),
   AliasProblem(source: "export type PickKey<T> = T extends { a: number } ? 1 : 2;\nexport default 42;\n", code: "Unsupported exported type alias: object type", span: model.Span(start: 0, end: 57)),
@@ -643,15 +655,15 @@ type DefaultFunctionProblem = {source: Str, code: Str}
 for row in [
   DefaultFunctionProblem(source: "export default function f(x: Missing): number { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { return y; }\n", code: "Unsupported default export: unknown value 'y'"),
-  DefaultFunctionProblem(source: "export default function f(): void { try {} catch {} }\n", code: "Unsupported default export: try statement"),
-  DefaultFunctionProblem(source: "export default function f() { return Object.assign({}, {}); }\n", code: "Unsupported default export: unknown value 'Object'"),
+  DefaultFunctionProblem(source: "export default function f(): void { while (true) {} }\n", code: "Unsupported default export: while loop"),
+  DefaultFunctionProblem(source: "export default function f(x: number): number { for (;;) { break } return x; }\n", code: "Unsupported default export: for loop"),
   DefaultFunctionProblem(source: "export default function f<T extends Missing>(x: T): T { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { class C {} ; return x; }\n", code: "Unsupported default export: class declaration"),
   DefaultFunctionProblem(source: "export default function f(xs: number[]): number { for (const x of xs) {} return 1; }\n", code: "Unsupported default export: for-in or for-of loop"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { switch (x) { case 1: return 1; default: return 2; } }\n", code: "Unsupported default export: switch statement"),
-  DefaultFunctionProblem(source: "export default function f(x: number): number { throw new Error('x'); }\n", code: "Unsupported default export: unknown value 'Error'"),
+  DefaultFunctionProblem(source: "export default function f(x: number): number { do { } while (x); return x; }\n", code: "Unsupported default export: do-while loop"),
   DefaultFunctionProblem(source: "export default function (x: Missing): number { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
-  DefaultFunctionProblem(source: "export default function (): void { try {} catch {} }\n", code: "Unsupported default export: try statement"),
+  DefaultFunctionProblem(source: "export default function (): void { while (true) {} }\n", code: "Unsupported default export: while loop"),
   DefaultFunctionProblem(source: "export default function (): number { return y; }\n", code: "Unsupported default export: unknown value 'y'"),
 ] {
   var default_problem: Map[Str] = default_imports
@@ -661,6 +673,14 @@ for row in [
   assert default_result.diagnostics[0].category == .Unsupported and default_result.diagnostics[0].message == row.code, row.source
   assert default_result.diagnostics[0].file == model.FileId(1) and default_result.diagnostics[0].span == model.Span(start: 0, end: row.source.byte_len() - 1), row.source
 }
+assert program.compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(): void { try {} catch {} }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+# Standard ECMAScript globals are known values in function bodies.
+assert program.compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(x: number): number { const o = Object.assign({}, {}); try { throw new Error('x') } catch (err) { return Reflect.construct(Array, [x]).length } }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+assert exported_function_diags("export function f(): any { return Reflect.construct(Array, []) }\n").is_empty()
+assert exported_function_diags("export function f(): void { throw new Error('x') }\n").is_empty()
+assert exported_function_diags("export function f(x: number): number { return new Promise(x) }\n").is_empty()
+let global_typo = exported_function_diags("export function f(): any { return Reflectt.construct(Array, []) }\n")
+assert global_typo.len() == 1 and global_typo[0].message == "Unsupported exported function: unknown value 'Reflectt'"
 
 # A call to a default-exported library function whose result cannot be inferred reports at the call statement instead of assuming an identity call.
 var default_call: Map[Str] = default_imports
@@ -671,12 +691,173 @@ assert default_call_result.diagnostics.len() == 1 and default_call_result.diagno
 assert default_call_result.diagnostics[0].message == "Unsupported call to imported function"
 assert default_call_result.diagnostics[0].span == model.Span(start: 21, end: 48)
 
+# An entry generic call against a library default-exported function checks type arguments against the type parameters' constraints, checks the argument count and argument types against the parameters, and binds the declared name to the substituted return type. Expected diagnostics match Microsoft tsc 7.1.2.
+pure default_call_diags(source: Str, library: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": source, "m.ts": library, "tsconfig.json": """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}""", "ambient.d.ts": ""}, .Check).diagnostics
+}
+let mitt_generic = default_function["m.ts"]?
+assert default_call_diags("import mitt from './m';\nconst e = mitt<{ foo: string }>();\n", mitt_generic).is_empty()
+assert default_call_diags("import mitt from './m';\nconst e = mitt<{}>();\n", mitt_generic).is_empty()
+assert default_call_diags("import mitt from './m';\nconst e = mitt<any>();\n", mitt_generic).is_empty()
+assert default_call_diags("import mitt from './m';\nconst e = mitt();\n", mitt_generic).is_empty()
+assert default_call_diags("import mitt from './m';\nconst e = mitt<{ foo: string }>(new Map());\n", mitt_generic).is_empty()
+assert default_call_diags("import mitt from './m';\nconst e = mitt<{ foo: string }>(undefined);\n", mitt_generic).is_empty()
+assert default_call_diags("import mitt from './m';\n// @ts-expect-error\nconst e = mitt<number>();\n", mitt_generic).is_empty()
+let constraint_number = default_call_diags("import mitt from './m';\nconst e = mitt<number>();\n", mitt_generic)
+assert constraint_number.len() == 1 and constraint_number[0].code == "TS2344" and constraint_number[0].span == model.Span(start: 39, end: 45)
+assert constraint_number[0].message == "Type 'number' does not satisfy the constraint 'Record<EventType, unknown>'."
+let constraint_unknown = default_call_diags("import mitt from './m';\nconst e = mitt<unknown>();\n", mitt_generic)
+assert constraint_unknown.len() == 1 and constraint_unknown[0].code == "TS2344" and constraint_unknown[0].span == model.Span(start: 39, end: 46)
+assert constraint_unknown[0].message == "Type 'unknown' does not satisfy the constraint 'Record<EventType, unknown>'."
+let constraint_literal = default_call_diags("import mitt from './m';\nconst e = mitt<'a'>();\n", mitt_generic)
+assert constraint_literal.len() == 1 and constraint_literal[0].code == "TS2344" and constraint_literal[0].span == model.Span(start: 39, end: 42)
+assert constraint_literal[0].message == "Type 'string' does not satisfy the constraint 'Record<EventType, unknown>'."
+let constraint_union = default_call_diags("import mitt from './m';\nconst e = mitt<string | number>();\n", mitt_generic)
+assert constraint_union.len() == 1 and constraint_union[0].code == "TS2344" and constraint_union[0].span == model.Span(start: 39, end: 54)
+assert constraint_union[0].message == "Type 'string | number' does not satisfy the constraint 'Record<EventType, unknown>'.\n  Type 'string' is not assignable to type 'Record<EventType, unknown>'."
+let constraint_iface = default_call_diags("import mitt from './m';\ninterface E { foo: string }\nconst e = mitt<E>();\n", mitt_generic)
+assert constraint_iface.len() == 1 and constraint_iface[0].code == "TS2344" and constraint_iface[0].span == model.Span(start: 67, end: 68)
+assert constraint_iface[0].message == "Type 'E' does not satisfy the constraint 'Record<EventType, unknown>'.\n  Index signature for type 'string' is missing in type 'E'."
+let constraint_alias_iface = default_call_diags("import mitt from './m';\ninterface I { foo: string }\ntype E = I;\nconst e = mitt<E>();\n", mitt_generic)
+assert constraint_alias_iface.len() == 1 and constraint_alias_iface[0].code == "TS2344" and constraint_alias_iface[0].span == model.Span(start: 79, end: 80)
+assert constraint_alias_iface[0].message == "Type 'I' does not satisfy the constraint 'Record<EventType, unknown>'.\n  Index signature for type 'string' is missing in type 'I'."
+let type_argument_count = default_call_diags("import mitt from './m';\nconst e = mitt<{ foo: string }, number>();\n", mitt_generic)
+assert type_argument_count.len() == 1 and type_argument_count[0].code == "TS2558" and type_argument_count[0].span == model.Span(start: 39, end: 54)
+assert type_argument_count[0].message == "Expected 1 type arguments, but got 2."
+let extra_call_argument = default_call_diags("import mitt from './m';\nconst e = mitt<{ foo: string }>(undefined, 2);\n", mitt_generic)
+assert extra_call_argument.len() == 1 and extra_call_argument[0].code == "TS2554" and extra_call_argument[0].span == model.Span(start: 67, end: 68)
+assert extra_call_argument[0].message == "Expected 0-1 arguments, but got 2."
+let unused_constraint_directive = default_call_diags("import mitt from './m';\n// @ts-expect-error\nconst e = mitt<{ foo: string }>();\n", mitt_generic)
+assert unused_constraint_directive.len() == 1 and unused_constraint_directive[0].code == "TS2578" and unused_constraint_directive[0].span == model.Span(start: 24, end: 43)
+assert unused_constraint_directive[0].message == "Unused '@ts-expect-error' directive."
+assert default_call_diags("import f from './m';\nconst e = f();\n", aliased_argument_library).is_empty()
+let unmodeled_argument = default_call_diags("import f from './m';\nconst e = f(1);\n", aliased_argument_library)
+assert unmodeled_argument.len() == 1 and unmodeled_argument[0].category == .Unsupported and unmodeled_argument[0].message == "Unsupported default export argument"
+assert unmodeled_argument[0].span == model.Span(start: 21, end: 36)
+assert default_call_diags("import g from './m';\nconst x = g();\n", map_library).is_empty()
+assert default_call_diags("import g from './m';\nconst x = g(undefined);\n", map_library).is_empty()
+assert default_call_diags("import g from './m';\nconst x = g(new Map());\n", map_library).is_empty()
+let map_null = default_call_diags("import g from './m';\nconst x = g(null);\n", map_library)
+assert map_null.len() == 1 and map_null[0].code == "TS2345" and map_null[0].span == model.Span(start: 33, end: 37)
+assert map_null[0].message == "Argument of type 'null' is not assignable to parameter of type 'Map<string, number> | undefined'."
+let map_number = default_call_diags("import g from './m';\nconst x = g(1);\n", map_library)
+assert map_number.len() == 1 and map_number[0].code == "TS2345" and map_number[0].span == model.Span(start: 33, end: 34)
+assert map_number[0].message == "Argument of type 'number' is not assignable to parameter of type 'Map<string, number>'."
+let map_extra = default_call_diags("import g from './m';\nconst x = g(1, 2);\n", map_library)
+assert map_extra.len() == 1 and map_extra[0].code == "TS2554" and map_extra[0].span == model.Span(start: 36, end: 37)
+assert map_extra[0].message == "Expected 0-1 arguments, but got 2."
+assert default_call_diags("import h from './m';\nconst x = h<string>('a');\n", primitive_constraint_library).is_empty()
+assert default_call_diags("import h from './m';\nconst x = h<'a'>('a');\n", primitive_constraint_library).is_empty()
+let string_constraint = default_call_diags("import h from './m';\nconst x = h<number>('a');\n", primitive_constraint_library)
+assert string_constraint.len() == 1 and string_constraint[0].code == "TS2344" and string_constraint[0].span == model.Span(start: 33, end: 39)
+assert string_constraint[0].message == "Type 'number' does not satisfy the constraint 'string'."
+let string_union_constraint = default_call_diags("import h from './m';\nconst x = h<string | number>('a');\n", primitive_constraint_library)
+assert string_union_constraint.len() == 1 and string_union_constraint[0].code == "TS2344" and string_union_constraint[0].span == model.Span(start: 33, end: 48)
+assert string_union_constraint[0].message == "Type 'string | number' does not satisfy the constraint 'string'.\n  Type 'number' is not assignable to type 'string'."
+let string_interface_constraint = default_call_diags("import h from './m';\ninterface I { a: string }\nconst x = h<I>('a');\n", primitive_constraint_library)
+assert string_interface_constraint.len() == 1 and string_interface_constraint[0].code == "TS2344" and string_interface_constraint[0].span == model.Span(start: 59, end: 60)
+assert string_interface_constraint[0].message == "Type 'I' does not satisfy the constraint 'string'."
+
+# An entry function-expression declaration checks its type parameters, parameter annotations, result and body with the same structural rules as a library function: annotated arrows and function expressions with literal unions, entry interfaces and returns are accepted, while an unknown annotation, unknown value or unmodeled statement reports at the declaration.
+pure handler_diags(source: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": source, "m.ts": handler_project_library, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+assert handler_diags("import f from './m';\nconst h = (x?: number) => {};\n").is_empty()
+assert handler_diags("import f from './m';\nconst h = (x: number) => x;\n").is_empty()
+assert handler_diags("import f from './m';\nconst h = function (x: number): number { return x; };\n").is_empty()
+assert handler_diags("import f from './m';\nconst h = (_type: 'foo' | 'bar' | 'someEvent') => {};\n").is_empty()
+assert handler_diags("import f from './m';\ninterface D { name: string }\nconst h = (_event: string | D | number | undefined) => {};\n").is_empty()
+assert handler_diags("import f from './m';\nconst h = (x: number): number => { return x; };\n").is_empty()
+type HandlerProblem = {source: Str, code: Str, span: model.Span}
+for row in [
+  HandlerProblem(source: "import f from './m';\nconst h = (x: Missing) => {};\n", code: "Unsupported function declaration: named type reference 'Missing'", span: model.Span(start: 21, end: 50)),
+  HandlerProblem(source: "import f from './m';\nconst h = (x: number) => y;\n", code: "Unsupported function declaration: unknown value 'y'", span: model.Span(start: 21, end: 48)),
+  HandlerProblem(source: "import f from './m';\nconst h = (x: number) => { while (true) {} };\n", code: "Unsupported function declaration: while loop", span: model.Span(start: 21, end: 66)),
+  HandlerProblem(source: "import f from './m';\nconst h = (x: number) => { switch (x) { default: break; } };\n", code: "Unsupported function declaration: switch statement", span: model.Span(start: 21, end: 81)),
+  HandlerProblem(source: "import f from './m';\nconst h = (x: number): Missing => { return x; };\n", code: "Unsupported function declaration: named type reference 'Missing'", span: model.Span(start: 21, end: 69)),
+] {
+  let handler_result = handler_diags(row.source)
+  assert handler_result.len() == 1, row.source
+  assert handler_result[0].category == .Unsupported and handler_result[0].message == row.code, row.source
+  assert handler_result[0].file == model.FileId(0) and handler_result[0].span == row.span, row.source
+}
+
+# Entry method calls on an interface instance returned by a generic library call resolve the interface's method signatures with the instance's type arguments: a matching signature is accepted, an argument mismatch across overloads reports TS2769 at the failing argument's position, and a single failing signature reports TS2345 with the resolved parameter type. Expected diagnostics match Microsoft tsc 7.1.2.
+pure mitt_diags(source: Str, library: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": source, "m.ts": library, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+let mitt_library_text = p"tests/external/mitt/src/index.ts".read_text()?
+assert mitt_diags(mitt_entry + "{\nemitter.on('foo', fooHandler);\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.on('bar', barHandler);\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.on('*', wildcardHandler);\n}\n", mitt_library_text).is_empty()
+let method_on_foo_bar = mitt_diags(mitt_entry + "{\nemitter.on('foo', barHandler);\n}\n", mitt_library_text)
+assert method_on_foo_bar.len() == 1 and method_on_foo_bar[0].code == "TS2769" and method_on_foo_bar[0].span == model.Span(start: 364, end: 374)
+assert method_on_foo_bar[0].message == "No overload matches this call."
+let method_on_star_bar = mitt_diags(mitt_entry + "{\nemitter.on('*', barHandler);\n}\n", mitt_library_text)
+assert method_on_star_bar.len() == 1 and method_on_star_bar[0].code == "TS2769" and method_on_star_bar[0].span == model.Span(start: 357, end: 360)
+assert method_on_star_bar[0].message == "No overload matches this call."
+assert mitt_diags(mitt_entry + "{\nemitter.off('foo', fooHandler);\n}\n", mitt_library_text).is_empty()
+let method_off_foo_bar = mitt_diags(mitt_entry + "{\nemitter.off('foo', barHandler);\n}\n", mitt_library_text)
+assert method_off_foo_bar.len() == 1 and method_off_foo_bar[0].code == "TS2769" and method_off_foo_bar[0].span == model.Span(start: 365, end: 375)
+assert method_off_foo_bar[0].message == "No overload matches this call."
+assert mitt_diags(mitt_entry + "{\nemitter.off('bar', barHandler);\n}\n", mitt_library_text).is_empty()
+let method_off_bar_foo = mitt_diags(mitt_entry + "{\nemitter.off('bar', fooHandler);\n}\n", mitt_library_text)
+assert method_off_bar_foo.len() == 1 and method_off_bar_foo[0].code == "TS2769" and method_off_bar_foo[0].span == model.Span(start: 365, end: 375)
+assert method_off_bar_foo[0].message == "No overload matches this call."
+assert mitt_diags(mitt_entry + "{\nemitter.off('*', wildcardHandler);\n}\n", mitt_library_text).is_empty()
+let method_off_star_bar = mitt_diags(mitt_entry + "{\nemitter.off('*', barHandler);\n}\n", mitt_library_text)
+assert method_off_star_bar.len() == 1 and method_off_star_bar[0].code == "TS2769" and method_off_star_bar[0].span == model.Span(start: 358, end: 361)
+assert method_off_star_bar[0].message == "No overload matches this call."
+assert mitt_diags(mitt_entry + "{\nemitter.off('foo');\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.emit('foo', 'string');\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.emit('bar');\n}\n", mitt_library_text).is_empty()
+assert mitt_diags(mitt_entry + "{\nemitter.emit('someEvent', { name: 'jack' });\n}\n", mitt_library_text).is_empty()
+let method_emit_bad = mitt_diags(mitt_entry + "{\nemitter.emit('someEvent', 'NOT VALID');\n}\n", mitt_library_text)
+assert method_emit_bad.len() == 1 and method_emit_bad[0].code == "TS2345" and method_emit_bad[0].span == model.Span(start: 372, end: 383)
+assert method_emit_bad[0].message == "Argument of type 'string' is not assignable to parameter of type 'SomeEventData'."
+let method_emit_one = mitt_diags(mitt_entry + "{\nemitter.emit('foo');\n}\n", mitt_library_text)
+assert method_emit_one.len() == 1 and method_emit_one[0].code == "TS2345" and method_emit_one[0].span == model.Span(start: 359, end: 364)
+assert method_emit_one[0].message == "Argument of type '\"foo\"' is not assignable to parameter of type 'never'."
+let method_emit_num = mitt_diags(mitt_entry + "{\nemitter.emit('foo', 1);\n}\n", mitt_library_text)
+assert method_emit_num.len() == 1 and method_emit_num[0].code == "TS2345" and method_emit_num[0].span == model.Span(start: 366, end: 367)
+assert method_emit_num[0].message == "Argument of type 'number' is not assignable to parameter of type 'string'."
+let method_emit_bar_str = mitt_diags(mitt_entry + "{\nemitter.emit('bar', 'string');\n}\n", mitt_library_text)
+assert method_emit_bar_str.len() == 1 and method_emit_bar_str[0].code == "TS2345" and method_emit_bar_str[0].span == model.Span(start: 366, end: 374)
+assert method_emit_bar_str[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
+let method_unmodeled = mitt_diags(mitt_entry + "{\nemitter.emit('foo', y);\n}\n", mitt_library_text)
+assert method_unmodeled.len() == 1 and method_unmodeled[0].category == .Unsupported and method_unmodeled[0].message == "unmodeled method call"
+assert method_unmodeled[0].span == model.Span(start: 344, end: 371)
+let method_statement = mitt_diags(mitt_entry + "{\nconst x = 1;\n}\n", mitt_library_text)
+assert method_statement.len() == 1 and method_statement[0].category == .Unsupported and method_statement[0].message == "Unsupported statement in entry module"
+assert method_statement[0].span == model.Span(start: 344, end: 360)
+
+# The qualification fixture's full test file checks clean, reports the ten call-mismatch diagnostics when the markers are blanked, and reports the marker/diagnostic controls at the tsc 7.1.2 positions.
+let mitt_test_raw = p"tests/external/mitt/test/test-types-compilation.ts".read_text()?
+let mitt_test_text = mitt_test_raw.replace("from '..'", with: "from './m'")
+assert mitt_diags(mitt_test_text, mitt_library_text).is_empty()
+let mitt_blanked_source = mitt_test_text.replace("// @ts-expect-error", with: "//")
+let mitt_blanked = mitt_diags(mitt_blanked_source, mitt_library_text)
+assert mitt_blanked.len() == 10
+let blanked_codes = [d.code for d in mitt_blanked].join(",")
+assert blanked_codes == "TS2769,TS2769,TS2769,TS2769,TS2769,TS2769,TS2345,TS2345,TS2345,TS2345"
+let blanked_spans = [f"{d.span.start}:{d.span.end}" for d in mitt_blanked].join(" ")
+assert blanked_spans == "528:538 629:639 799:802 901:911 1005:1015 1178:1181 1288:1299 1367:1372 1400:1401 1509:1517"
+let blanked_messages = [d.message for d in mitt_blanked].join(" | ")
+assert blanked_messages == "No overload matches this call. | No overload matches this call. | No overload matches this call. | No overload matches this call. | No overload matches this call. | No overload matches this call. | Argument of type 'string' is not assignable to parameter of type 'SomeEventData'. | Argument of type '\"foo\"' is not assignable to parameter of type 'never'. | Argument of type 'number' is not assignable to parameter of type 'string'. | Argument of type 'string' is not assignable to parameter of type 'number'."
+let mitt_unused_source = mitt_test_text.replace("emitter.on('foo', barHandler);", with: "emitter.on('foo', fooHandler);")
+let mitt_unused = mitt_diags(mitt_unused_source, mitt_library_text)
+assert mitt_unused.len() == 1 and mitt_unused[0].code == "TS2578" and mitt_unused[0].span == model.Span(start: 506, end: 525)
+assert mitt_unused[0].message == "Unused '@ts-expect-error' directive."
+let mitt_single_source = mitt_test_text.replace("\t// @ts-expect-error\n\temitter.on('foo', barHandler);", with: "\t//\n\temitter.on('foo', barHandler);")
+let mitt_single = mitt_diags(mitt_single_source, mitt_library_text)
+assert mitt_single.len() == 1 and mitt_single[0].code == "TS2769" and mitt_single[0].span == model.Span(start: 528, end: 538)
+assert mitt_single[0].message == "No overload matches this call."
+
 typed_library["m.ts"] = "export interface Item { value: string }\nexport default 42;\n"
 typed_library["main.ts"] = "import value from './m';\nimport { Item } from './m';\nconst total: number = value;\n"
 assert program.compile(typed_library, .Check).diagnostics.is_empty()
 
 # Union type aliases of primitives, symbol and literals check like inline unions: each arm is accepted, a value outside the alias reports TS2322 at the declared name, and an alias of an alias shares its type.
-const union_tsconfig = """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}"""
 pure checked_project(source: Str) -> List[model.Diagnostic] {
   program.compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 }
@@ -781,8 +962,44 @@ assert directive_own_line.len() == 1 and directive_own_line[0].code == "TS2322" 
 let directive_double = checked_project("// @ts-expect-error\n// @ts-expect-error\nconst x: number = 'a';\n")
 assert directive_double.len() == 1 and directive_double[0].code == "TS2578" and directive_double[0].span == model.Span(start: 0, end: 19)
 assert checked_project("// @ts-expect-error\nconst x: number = 1; const x: number = 2;\n").is_empty()
-let directive_unmodeled = checked_project("// @ts-expect-error\nfoo();\n")
-assert directive_unmodeled.len() == 1 and directive_unmodeled[0].category == .Unsupported and directive_unmodeled[0].span == model.Span(start: 20, end: 26)
+let directive_unmodeled = checked_project("// @ts-expect-error\nconst x = 1; x();\n")
+assert directive_unmodeled.len() == 1 and directive_unmodeled[0].category == .Unsupported and directive_unmodeled[0].span == model.Span(start: 33, end: 37)
+
+# Entry-module semantic diagnostics decided by the entry checker surface through the product check and recheck paths: assigning to a const reports TS2588, an unresolved callee TS2304, redeclaring a block-scoped binding TS2451, and an unused comma operand TS2695. Directives suppress them like other semantic diagnostics.
+pure entry_diag(source: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+let entry_assign = entry_diag("const x = 1;\nx = 2;\n")
+assert entry_assign.len() == 1 and entry_assign[0].code == "TS2588" and entry_assign[0].span == model.Span(start: 13, end: 14)
+assert entry_assign[0].message == "Cannot assign to 'x' because it is a constant." and entry_assign[0].category == .Semantic
+let entry_missing = entry_diag("missing();\n")
+assert entry_missing.len() == 1 and entry_missing[0].code == "TS2304" and entry_missing[0].span == model.Span(start: 0, end: 7)
+assert entry_missing[0].message == "Cannot find name 'missing'."
+let entry_dup = entry_diag("let x = 1;\nlet x = 2;\n")
+assert [item.code for item in entry_dup] == ["TS2451", "TS2451"] and [item.span.start for item in entry_dup] == [4, 15]
+let entry_comma = entry_diag("const r = (1, 2);\n")
+assert entry_comma.len() == 1 and entry_comma[0].code == "TS2695" and entry_comma[0].span == model.Span(start: 11, end: 12)
+assert entry_diag("const x = 1;\n// @ts-expect-error\nx = 2;\n").is_empty()
+assert entry_diag("// @ts-expect-error\nlet x = 1; let x = 2;\n").is_empty()
+let entry_disk = fs.tempdir_in(p".work/tmp")?
+entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
+entry_disk.write(p"tsconfig.json", union_tsconfig)
+entry_disk.write(p"ambient.d.ts", "")
+let entry_dir = entry_disk.host_path()?
+let entry_directory = program.directory(entry_dir, .Check)?
+assert entry_directory.diagnostics.len() == 1 and entry_directory.diagnostics[0].code == "TS2588"
+entry_disk.close()
+let entry_clean = program.recheck({"main.ts": "const x = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, program.empty_snapshot())?
+assert entry_clean.diagnostics.is_empty()
+let entry_broken = program.recheck({"main.ts": "const x = 1;\nmissing();\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, entry_clean.snapshot)?
+assert [item.code for item in entry_broken.diagnostics] == ["TS2304"] and entry_broken.diagnostics[0].span == model.Span(start: 13, end: 20)
+assert entry_broken.diagnostics == entry_diag("const x = 1;\nmissing();\n")
+let entry_fixed = program.recheck({"main.ts": "const x = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, entry_broken.snapshot)?
+assert entry_fixed.diagnostics.is_empty()
+let entry_repeat = program.recheck({"main.ts": "const x = 1;\nx = 2;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, program.empty_snapshot())?
+assert [item.code for item in entry_repeat.diagnostics] == ["TS2588"]
+let entry_reused = program.recheck({"main.ts": "const x = 1;\nx = 2;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, entry_repeat.snapshot)?
+assert entry_reused.diagnostics == entry_repeat.diagnostics
 
 # The qualification check project shape places main.ts at the root and the package module under src/: a parent-relative specifier from main.ts names the project root, so `..` is the root directory import and `../src/index` names the module.
 let check_shape = fs.tempdir_in(p".work/tmp")?
@@ -797,12 +1014,404 @@ check_shape.write(p"main.ts", "import value from '../src/index';\nconst total: n
 assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
 check_shape.write(p"src/index.ts", "export interface Item { value: string }\nexport type EventType = string | symbol;\nexport default 42;\n")
 assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
-check_shape.write(p"src/index.ts", "export default 42;\nexport type EventType = string | symbol;\nexport function f() {}\n")
+check_shape.write(p"src/index.ts", "export default 42;\nexport type EventType = string | symbol;\nexport function f() { while (true) {} }\n")
 let blocked_shape = program.directory(check_shape_path, .Check)?
 assert blocked_shape.diagnostics.len() == 1
-assert blocked_shape.diagnostics[0].category == .Unsupported and blocked_shape.diagnostics[0].message == "Unsupported exported function"
+assert blocked_shape.diagnostics[0].category == .Unsupported and blocked_shape.diagnostics[0].message == "Unsupported exported function: while loop"
 assert blocked_shape.diagnostics[0].file == model.FileId(1)
-assert blocked_shape.diagnostics[0].span == model.Span(start: 60, end: 82)
+assert blocked_shape.diagnostics[0].span == model.Span(start: 60, end: 99)
 check_shape.close()
+
+
+## Ambient module declarations in a project's root declaration files satisfy bare specifier imports and keep the exported shapes the stubs need.
+pure ambient_check(source: Str, stubs = ambient_stubs) -> List[model.Diagnostic] {
+  program.compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": "declare function print(x: number): void;\n", "stubs.d.ts": stubs}, .Check).diagnostics
+}
+assert ambient_check("import { test, expect } from 'vitest';\nimport { Window } from 'happy-dom';\nconst value: number = 1;\nprint(value);\n").is_empty()
+let ambient_missing = ambient_check("import { absent } from 'vitest';\n")
+assert ambient_missing.len() == 1 and ambient_missing[0].code == "TS2305" and ambient_missing[0].span == model.Span(start: 9, end: 15)
+assert ambient_missing[0].message == "Module '\"vitest\"' has no exported member 'absent'."
+let ambient_default = ambient_check("import value from 'vitest';\n")
+assert ambient_default.len() == 1 and ambient_default[0].code == "TS1192" and ambient_default[0].span == model.Span(start: 7, end: 12)
+let ambient_unresolved = ambient_check("import { value } from 'absent';\n")
+assert ambient_unresolved.len() == 1 and ambient_unresolved[0].code == "TS2307" and ambient_unresolved[0].span == model.Span(start: 0, end: 31)
+assert ambient_check("import { Item, Handler } from 'typed';\n", ambient_typed_stubs).is_empty()
+assert ambient_check("import { Box } from 'cls';\n", ambient_box_stubs).is_empty()
+let ambient_split = program.compile({"main.ts": "import { first, second } from 'split';\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": "declare module 'split' {\n  export const first: number\n}\n", "stubs.d.ts": "declare module 'split' {\n  export const second: string\n}\n"}, .Check)
+assert ambient_split.diagnostics.is_empty()
+let ambient_enum = ambient_check("import { Kind } from 'bad';\n", "declare module 'bad' {\n  export enum Kind { A }\n}\n")
+assert ambient_enum.len() == 1 and ambient_enum[0].category == .Unsupported and ambient_enum[0].message == "Unsupported ambient module export"
+assert ambient_enum[0].file == model.FileId(2) and ambient_enum[0].span == model.Span(start: 25, end: 47)
+let ambient_unknown = ambient_check("import { f } from 'm';\n", "declare module 'm' {\n  export function f(x: Missing): void\n}\n")
+assert ambient_unknown.len() == 1 and ambient_unknown[0].category == .Unsupported
+assert ambient_unknown[0].message == "Unsupported ambient module: named type reference 'Missing'"
+assert ambient_unknown[0].file == model.FileId(2) and ambient_unknown[0].span == model.Span(start: 39, end: 58)
+let ambient_ctor = ambient_check("import { Made } from 'cls';\n", "declare module 'cls' {\n  export class Made { constructor(x: number) }\n}\n")
+assert ambient_ctor.len() == 1 and ambient_ctor[0].category == .Unsupported and ambient_ctor[0].message == "Unsupported ambient module export"
+assert ambient_ctor[0].span == model.Span(start: 32, end: 69)
+let ambient_call = ambient_check("import { expect } from 'vitest';\nconst value: number = expect(1);\n")
+assert ambient_call.len() == 1 and ambient_call[0].category == .Unsupported and ambient_call[0].message == "Unsupported call to imported function"
+assert ambient_call[0].span == model.Span(start: 33, end: 65)
+let ambient_statement = ambient_check("import { test } from 'vitest';\ntest('name', () => {});\n")
+assert ambient_statement.len() == 1 and ambient_statement[0].message == "Unsupported statement in entry module"
+assert ambient_statement[0].span == model.Span(start: 31, end: 54)
+let ambient_printed = ambient_check("import { expect } from 'vitest';\nprint(expect);\n")
+assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported print of imported value"
+assert ambient_printed[0].span == model.Span(start: 33, end: 47)
+let ambient_wrong_name = ambient_check("import { value } from 'missing';\n", "declare module 'm' { export const value: number }\n")
+assert ambient_wrong_name.len() == 1 and ambient_wrong_name[0].code == "TS2307"
+let ambient_mixed = program.compile({"main.ts": "import value from './m';\nimport { test } from 'vitest';\nconst total: number = value;\n", "m.ts": "export default 42;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": "", "stubs.d.ts": ambient_stubs}, .Check)
+assert ambient_mixed.diagnostics.is_empty()
+let promise_library = program.compile({"main.ts": "import value from './m';\nconst total: number = value;\n", "m.ts": "export type Later = Promise<void>;\nexport default 42;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check)
+assert promise_library.diagnostics.is_empty()
+let ambient_disk = fs.tempdir_in(p".work/tmp")?
+ambient_disk.write(p"main.ts", "import { test, expect } from 'vitest';\n")
+ambient_disk.write(p"tsconfig.json", union_tsconfig)
+ambient_disk.write(p"ambient.d.ts", "declare function print(x: number): void;\n")
+ambient_disk.write(p"stubs.d.ts", ambient_stubs)
+let ambient_disk_path = ambient_disk.host_path()?
+assert program.directory(ambient_disk_path, .Check)?.diagnostics.is_empty()
+ambient_disk.close()
+
+
+# Re-export linking: a linked module's export surface resolves through `export *` and named re-exports to the target module's bindings.
+pure reexport_check(units: Map[Str]) -> List[model.Diagnostic] {
+  var all: Map[Str] = units
+  if "tsconfig.json" not in all { all["tsconfig.json"] = union_tsconfig }
+  if "ambient.d.ts" not in all { all["ambient.d.ts"] = "" }
+  program.compile(all, .Check).diagnostics
+}
+assert reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export * from './a';\n", "a.ts": "export const x: number = 42;\n"}).is_empty()
+let reexport_star_bad = reexport_check({"main.ts": "import { x } from './b';\nconst s: string = x;\n", "b.ts": "export * from './a';\n", "a.ts": "export const x: number = 42;\n"})
+assert reexport_star_bad.len() == 1 and reexport_star_bad[0].code == "TS2322" and reexport_star_bad[0].file == model.FileId(0)
+assert reexport_star_bad[0].span == model.Span(start: 31, end: 32)
+assert reexport_star_bad[0].message == "Type 'number' is not assignable to type 'string'."
+assert reexport_check({"main.ts": "import { y } from './b';\nconst n: number = y;\n", "b.ts": "export { x as y } from './a';\n", "a.ts": "export const x: number = 42;\n"}).is_empty()
+let reexport_missing = reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export { x } from './a';\nexport { z as y } from './a';\n", "a.ts": "export const x: number = 42;\n"})
+assert reexport_missing.len() == 1 and reexport_missing[0].code == "TS2305" and reexport_missing[0].file == model.FileId(1)
+assert reexport_missing[0].span == model.Span(start: 34, end: 35)
+assert reexport_missing[0].message == "Module '\"./a\"' has no exported member 'z'."
+let reexport_missing_used = reexport_check({"main.ts": "import { y } from './b';\nconst n: number = y;\n", "b.ts": "export { z as y } from './a';\n", "a.ts": "export const x: number = 42;\n"})
+assert reexport_missing_used.len() == 2
+assert reexport_missing_used[0].file == model.FileId(1) and reexport_missing_used[0].span == model.Span(start: 9, end: 10)
+assert reexport_missing_used[0].code == "TS2305" and reexport_missing_used[0].message == "Module '\"./a\"' has no exported member 'z'."
+assert reexport_missing_used[1].file == model.FileId(0) and reexport_missing_used[1].span == model.Span(start: 9, end: 10)
+assert reexport_missing_used[1].code == "TS2305" and reexport_missing_used[1].message == "Module '\"./b\"' has no exported member 'y'."
+let reexport_default_excluded = reexport_check({"main.ts": "import value from './b';\n", "b.ts": "export * from './a';\n", "a.ts": "export default 42;\nexport const x: number = 1;\n"})
+assert reexport_default_excluded.len() == 1 and reexport_default_excluded[0].code == "TS1192" and reexport_default_excluded[0].span == model.Span(start: 7, end: 12)
+assert reexport_default_excluded[0].message == "Module '\"./b\"' has no default export."
+assert reexport_check({"main.ts": "import value from './b';\nconst n: number = value;\n", "b.ts": "export { default } from './a';\n", "a.ts": "export default 42;\n"}).is_empty()
+assert reexport_check({"main.ts": "import f from './b';\nconst n = f(1);\n", "b.ts": "export { default } from './a';\n", "a.ts": "export default function f(x: number): number { return x; }\n"}).is_empty()
+let reexport_default_call_bad = reexport_check({"main.ts": "import f from './b';\nconst n = f('x');\n", "b.ts": "export { default } from './a';\n", "a.ts": "export default function f(x: number): number { return x; }\n"})
+assert reexport_default_call_bad.len() == 1 and reexport_default_call_bad[0].code == "TS2345" and reexport_default_call_bad[0].span == model.Span(start: 33, end: 36)
+assert reexport_default_call_bad[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
+assert reexport_check({"main.ts": "import { Item } from './b';\nconst total: number = 1;\n", "b.ts": "export type { Item } from './a';\n", "a.ts": "export interface Item { value: string }\n"}).is_empty()
+assert reexport_check({"main.ts": "import { Item } from './b';\nconst total: number = 1;\n", "b.ts": "export type * from './a';\n", "a.ts": "export interface Item { value: string }\nexport const x: number = 1;\n"}).is_empty()
+assert reexport_check({"main.ts": "import { x } from './c';\nconst n: number = x;\n", "c.ts": "export * from './b';\n", "b.ts": "export * from './a';\n", "a.ts": "export const x: number = 1;\n"}).is_empty()
+let reexport_chain_bad = reexport_check({"main.ts": "import { x } from './c';\nconst s: string = x;\n", "c.ts": "export * from './b';\n", "b.ts": "export * from './a';\n", "a.ts": "export const x: number = 1;\n"})
+assert reexport_chain_bad.len() == 1 and reexport_chain_bad[0].code == "TS2322" and reexport_chain_bad[0].file == model.FileId(0) and reexport_chain_bad[0].span == model.Span(start: 31, end: 32)
+assert reexport_check({"main.ts": "import { y } from './c';\nconst n: number = y;\n", "c.ts": "export * from './b';\n", "b.ts": "export { x as y } from './a';\n", "a.ts": "export const x: number = 1;\n"}).is_empty()
+let reexport_ambiguous = reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export * from './a';\nexport * from './c';\n", "a.ts": "export const x: number = 1;\n", "c.ts": "export const x: number = 2;\n"})
+assert reexport_ambiguous.len() == 1 and reexport_ambiguous[0].code == "TS2308" and reexport_ambiguous[0].file == model.FileId(1)
+assert reexport_ambiguous[0].span == model.Span(start: 21, end: 41)
+assert reexport_ambiguous[0].message == "Module \"./a\" has already exported a member named 'x'. Consider explicitly re-exporting to resolve the ambiguity."
+let reexport_local_wins = reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export * from './a';\nexport const x: string = 'local';\n", "a.ts": "export const x: number = 1;\n"})
+assert reexport_local_wins.len() == 1 and reexport_local_wins[0].code == "TS2322" and reexport_local_wins[0].span == model.Span(start: 31, end: 32)
+assert reexport_local_wins[0].message == "Type 'string' is not assignable to type 'number'."
+let reexport_cycle = reexport_check({"main.ts": "import { x } from './a';\nconst n: number = x;\n", "a.ts": "export * from './b';\nexport const x: number = 1;\n", "b.ts": "export * from './a';\n"})
+assert reexport_cycle.len() == 1 and reexport_cycle[0].category == .Unsupported and reexport_cycle[0].file == model.FileId(2)
+assert reexport_cycle[0].span == model.Span(start: 0, end: 20) and reexport_cycle[0].message == "Re-export cycle"
+let reexport_aliased = reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export * as ns from './a';\n", "a.ts": "export const x: number = 1;\n"})
+assert reexport_aliased.len() == 1 and reexport_aliased[0].category == .Unsupported and reexport_aliased[0].file == model.FileId(1)
+assert reexport_aliased[0].span == model.Span(start: 0, end: 26) and reexport_aliased[0].message == "Aliased star re-export is unsupported"
+let reexport_duplicate = reexport_check({"main.ts": "import { y } from './b';\nconst n: number = y;\n", "b.ts": "export { x as y } from './a';\nexport { x as y } from './a';\n", "a.ts": "export const x: number = 1;\n"})
+assert reexport_duplicate.len() == 1 and reexport_duplicate[0].category == .Unsupported and reexport_duplicate[0].file == model.FileId(1)
+assert reexport_duplicate[0].span == model.Span(start: 30, end: 59) and reexport_duplicate[0].message == "Duplicate export"
+let reexport_duplicate_local = reexport_check({"main.ts": "import { y } from './b';\nconst n: number = y;\n", "b.ts": "export const y: number = 3;\nexport { x as y } from './a';\n", "a.ts": "export const x: number = 1;\n"})
+assert reexport_duplicate_local.len() == 1 and reexport_duplicate_local[0].category == .Unsupported and reexport_duplicate_local[0].span == model.Span(start: 28, end: 57)
+assert reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export * from './a';\n", "a.ts": "import { helper } from './helper';\nconst q = 1;\ninterface Local { a: number }\nfunction localFn() {}\nexport const x: number = 1;\n", "helper.ts": "export function h() {}\n"}).is_empty()
+let reexport_missing_target = reexport_check({"main.ts": "import { x } from './b';\n", "b.ts": "export * from './missing';\n"})
+assert reexport_missing_target.len() == 1 and reexport_missing_target[0].code == "TS2307" and reexport_missing_target[0].file == model.FileId(1)
+assert reexport_missing_target[0].span == model.Span(start: 0, end: 26)
+assert reexport_missing_target[0].message == "Cannot find module './missing' or its corresponding type declarations."
+let reexport_type_missing_target = reexport_check({"main.ts": "import { x } from './b';\n", "b.ts": "export type { x } from './missing';\n"})
+assert reexport_type_missing_target.len() == 1 and reexport_type_missing_target[0].code == "TS2307" and reexport_type_missing_target[0].span == model.Span(start: 0, end: 35)
+assert reexport_check({"main.ts": "import { y } from './b';\n", "b.ts": "export { test as y } from 'vitest';\n", "stubs.d.ts": "declare module 'vitest' {\n  export function test(name: string): void\n}\n"}).is_empty()
+
+
+# Exported variables in linked library modules: literals, function expressions, object and array literals and constructor calls validate their types and initializers, while unmodeled initializers report at the statement.
+pure exported_variable_diags(library: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+assert exported_variable_diags("export interface SpyImpl { restore(): void }\nexport let spies = new Set<SpyImpl>();\n").is_empty()
+assert exported_variable_diags("export let x = new Map();\n").is_empty()
+let constructed_missing = exported_variable_diags("export let spies = new Set<Missing>();\n")
+assert constructed_missing.len() == 1 and constructed_missing[0].category == .Unsupported
+assert constructed_missing[0].message == "Unsupported exported variable: named type reference 'Missing'"
+assert constructed_missing[0].file == model.FileId(1) and constructed_missing[0].span == model.Span(start: 0, end: 38)
+let constructed_arity = exported_variable_diags("export let x = new Map<number>();\n")
+assert constructed_arity.len() == 1 and constructed_arity[0].message == "Unsupported exported variable: generic type reference 'Map'"
+assert constructed_arity[0].span == model.Span(start: 0, end: 33)
+let constructed_unknown = exported_variable_diags("export let x = new Thing();\n")
+assert constructed_unknown.len() == 1 and constructed_unknown[0].message == "Unsupported exported variable: named type reference 'Thing'"
+assert exported_variable_diags("export let f = (x: number): number => x;\n").is_empty()
+assert exported_variable_diags("interface Facade { (x: number): number }\nexport let f: Facade = (x: number) => x;\n").is_empty()
+let arrow_missing = exported_variable_diags("export let f = (x: Missing): number => x;\n")
+assert arrow_missing.len() == 1 and arrow_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert arrow_missing[0].span == model.Span(start: 0, end: 41)
+let arrow_value = exported_variable_diags("export let f = (x: number) => y;\n")
+assert arrow_value.len() == 1 and arrow_value[0].message == "Unsupported exported function: unknown value 'y'"
+assert arrow_value[0].span == model.Span(start: 0, end: 32)
+let arrow_block = exported_variable_diags("export let f = (x: number) => { return y; };\n")
+assert arrow_block.len() == 1 and arrow_block[0].message == "Unsupported exported function: unknown value 'y'"
+let arrow_target = exported_variable_diags("export let f: Missing = (x: number) => x;\n")
+assert arrow_target.len() == 1 and arrow_target[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert exported_variable_diags("export const o = { a: 1, b: 'x' };\n").is_empty()
+let object_unknown = exported_variable_diags("export const o = { a: missing };\n")
+assert object_unknown.len() == 1 and object_unknown[0].message == "Unsupported exported variable: unknown value 'missing'"
+assert object_unknown[0].span == model.Span(start: 0, end: 32)
+let shorthand_unknown = exported_variable_diags("export const o = { missing };\n")
+assert shorthand_unknown.len() == 1 and shorthand_unknown[0].message == "Unsupported exported variable: unknown value 'missing'"
+assert exported_variable_diags("export const s = 'x';\n").is_empty()
+assert exported_variable_diags("export const t = `hi`;\n").is_empty()
+assert exported_variable_diags("export const xs = [1, 2, 3];\n").is_empty()
+assert exported_variable_diags("export const v = 1 as number;\n").is_empty()
+assert exported_variable_diags("export const g = function (x: number): number { return x; };\n").is_empty()
+let function_unknown = exported_variable_diags("export const g = function (x: Missing): number { return x; };\n")
+assert function_unknown.len() == 1 and function_unknown[0].message == "Unsupported exported variable: named type reference 'Missing'"
+assert function_unknown[0].span == model.Span(start: 0, end: 61)
+assert exported_variable_diags("export const c = new Set<number>();\n").is_empty()
+assert exported_variable_diags("export const S = Symbol.for('tinyspy:spy');\n").is_empty()
+let member_call = exported_variable_diags("export const S = Object.freeze('x');\n")
+assert member_call.len() == 1 and member_call[0].message == "Unsupported exported variable: member call 'Object.freeze'"
+assert member_call[0].span == model.Span(start: 0, end: 36)
+assert exported_variable_diags("export const a = 1, b = 'x';\n").is_empty()
+let call_initializer = exported_variable_diags("export const v = helper(1);\n")
+assert call_initializer.len() == 1 and call_initializer[0].message == "Unsupported exported variable: unknown value 'helper'"
+assert exported_variable_diags("export const v: number = 1;\n").is_empty()
+let annotated_missing = exported_variable_diags("export const v: Missing = 1;\n")
+assert annotated_missing.len() == 1 and annotated_missing[0].message == "Unsupported exported variable: named type reference 'Missing'"
+let number_export = program.compile({"main.ts": "import { n } from './m';\nconst total: number = n;\n", "m.ts": "export let n = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert number_export.is_empty()
+let number_wrong = program.compile({"main.ts": "import { n } from './m';\nconst total: string = n;\n", "m.ts": "export let n = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert number_wrong.len() == 1 and number_wrong[0].code == "TS2322" and number_wrong[0].span == model.Span(start: 31, end: 36)
+let symbol_export = program.compile({"main.ts": "import { S } from './m';\nconst s: symbol = S;\n", "m.ts": "export const S = Symbol.for('tinyspy:spy');\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert symbol_export.is_empty()
+
+
+# Exported functions, overloads and interface members in linked library modules: signatures and bodies validate over the module's types and values; overload sets combine into one callable export; derived interfaces resolve their bases.
+pure exported_function_diags(library: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+assert exported_function_diags("export function add(a: number, b: number): number { return a + b; }\n").is_empty()
+assert exported_function_diags("export function first<T>(xs: T[]): T { return xs[0]; }\n").is_empty()
+let function_missing = exported_function_diags("export function f(x: Missing): number { return x; }\n")
+assert function_missing.len() == 1 and function_missing[0].category == .Unsupported and function_missing[0].file == model.FileId(1)
+assert function_missing[0].message == "Unsupported exported function: named type reference 'Missing'" and function_missing[0].span == model.Span(start: 0, end: 51)
+let exported_function_unknown = exported_function_diags("export function f(x: number): number { return y; }\n")
+assert exported_function_unknown.len() == 1 and exported_function_unknown[0].message == "Unsupported exported function: unknown value 'y'" and exported_function_unknown[0].span == model.Span(start: 0, end: 50)
+let function_while = exported_function_diags("export function f(x: number): void { while (true) {} }\n")
+assert function_while.len() == 1 and function_while[0].message == "Unsupported exported function: while loop" and function_while[0].span == model.Span(start: 0, end: 54)
+let function_constraint = exported_function_diags("export function first<T extends Missing>(xs: T[]): T { return xs[0]; }\n")
+assert function_constraint.len() == 1 and function_constraint[0].message == "Unsupported exported function: named type reference 'Missing'" and function_constraint[0].span == model.Span(start: 0, end: 70)
+assert exported_function_diags("const items = 1;\nexport function clearAll() { for (const item of items) { item.dispose() } items.clear() }\n").is_empty()
+let procedure_unknown = exported_function_diags("export function clearAll() { items.clear() }\n")
+assert procedure_unknown.len() == 1 and procedure_unknown[0].message == "Unsupported exported function: unknown value 'items'" and procedure_unknown[0].span == model.Span(start: 0, end: 44)
+let procedure_iterable = exported_function_diags("export function clearAll() { for (const item of items) { item.dispose() } }\n")
+assert procedure_iterable.len() == 1 and procedure_iterable[0].message == "Unsupported exported function: unknown value 'items'" and procedure_iterable[0].span == model.Span(start: 0, end: 75)
+assert exported_function_diags("const apply = 1;\nconst finish = 1;\nexport function run<T>(x: T): T { const out = apply(x); finish(out); return out as any }\n").is_empty()
+let export_function_missing = exported_function_diags("const apply = 1;\nconst finish = 1;\nexport function run<T>(x: T): Missing { const out = apply(x); finish(out); return out as any }\n")
+assert export_function_missing.len() == 1 and export_function_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert export_function_missing[0].span == model.Span(start: 35, end: 129)
+let export_function_call = exported_function_diags("export function run<T>(x: T): any { unknownCall(x); return x }\n")
+assert export_function_call.len() == 1 and export_function_call[0].message == "Unsupported exported function: unknown value 'unknownCall'" and export_function_call[0].span == model.Span(start: 0, end: 62)
+let export_function_return = exported_function_diags("const other = 1;\nexport function run<T>(x: T): any { other(x); return out }\n")
+assert export_function_return.len() == 1 and export_function_return[0].message == "Unsupported exported function: unknown value 'out'" and export_function_return[0].span == model.Span(start: 17, end: 75)
+let export_function_assertion = exported_function_diags("const other = 1;\nexport function run<T>(x: T): any { other(x); return x as Missing }\n")
+assert export_function_assertion.len() == 1 and export_function_assertion[0].message == "Unsupported exported function: named type reference 'Missing'" and export_function_assertion[0].span == model.Span(start: 17, end: 84)
+assert exported_function_diags("export function pick(x: number): number;\nexport function pick(x: string): string;\nexport function pick(x: number | string): number | string { return x }\n").is_empty()
+let overload_missing = exported_function_diags("export function pick(x: Missing): number;\nexport function pick(x: number): number;\nexport function pick(x: number): number { return x }\n")
+assert overload_missing.len() == 1 and overload_missing[0].message == "Unsupported exported function: named type reference 'Missing'" and overload_missing[0].span == model.Span(start: 0, end: 41)
+let overload_impl = exported_function_diags("export function pick(x: number): number;\nexport function pick(x: Missing): number { return 1 }\n")
+assert overload_impl.len() == 1 and overload_impl[0].message == "Unsupported exported function: named type reference 'Missing'" and overload_impl[0].span == model.Span(start: 41, end: 94)
+assert exported_function_diags("export interface It { [Symbol.iterator](): number }\n").is_empty()
+let computed_method = exported_function_diags("export interface It { [Symbol.iterator](): Missing }\n")
+assert computed_method.len() == 1 and computed_method[0].message == "Unsupported exported interface: named type reference 'Missing'" and computed_method[0].span == model.Span(start: 0, end: 52)
+let computed_property = exported_function_diags("export interface K { [Symbol.iterator]: Missing }\n")
+assert computed_property.len() == 1 and computed_property[0].message == "Unsupported exported interface: named type reference 'Missing'" and computed_property[0].span == model.Span(start: 0, end: 49)
+assert exported_function_diags("export interface Base { value: number }\nexport interface Child extends Base { extra: string }\n").is_empty()
+let derived_missing = exported_function_diags("export interface Child extends Missing { value: number }\n")
+assert derived_missing.len() == 1 and derived_missing[0].message == "Unsupported exported interface: named type reference 'Missing'" and derived_missing[0].span == model.Span(start: 0, end: 56)
+assert exported_function_diags("export interface Chain { next(): this }\n").is_empty()
+
+
+# Exported classes in linked library modules: generic parameters, heritage, field initializers, accessors, methods, constructors and static blocks validate; unmodeled members and bases report at the class.
+pure exported_class_diags(library: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+assert exported_class_diags("export class Counter { count: number = 0; constructor(start: number) { this.count = start } increment(by: number): number { return this.count + by } }\n").is_empty()
+assert exported_class_diags("export class Box { value: number = 1; get<T>(x: T): T { return x } }\n").is_empty()
+assert exported_class_diags("export class C { get v(): number { return 1 } set v(x: number) {} }\n").is_empty()
+assert exported_class_diags("export class Base { value: number = 1 }\nexport class Child extends Base { read(): number { return this.value } }\n").is_empty()
+assert exported_class_diags("export default class C { x: number = 1 }\n").is_empty()
+assert exported_class_diags("export default class { m() {} }\n").is_empty()
+assert exported_class_diags("export interface I { a: number }\nexport class C implements I { a: number = 1 }\n").is_empty()
+let class_base = exported_class_diags("export class Child extends Missing { read(): number { return 1 } }\n")
+assert class_base.len() == 1 and class_base[0].category == .Unsupported and class_base[0].file == model.FileId(1)
+assert class_base[0].message == "Unsupported exported class: unknown value 'Missing'" and class_base[0].span == model.Span(start: 0, end: 66)
+let class_method_value = exported_class_diags("export class C { read(): number { return y } }\n")
+assert class_method_value.len() == 1 and class_method_value[0].message == "Unsupported exported class: unknown value 'y'" and class_method_value[0].span == model.Span(start: 0, end: 46)
+let class_method_type = exported_class_diags("export class C { read(x: Missing): number { return 1 } }\n")
+assert class_method_type.len() == 1 and class_method_type[0].message == "Unsupported exported class: named type reference 'Missing'" and class_method_type[0].span == model.Span(start: 0, end: 56)
+let class_field = exported_class_diags("export class C { value = missing }\n")
+assert class_field.len() == 1 and class_field[0].message == "Unsupported exported class: unknown value 'missing'" and class_field[0].span == model.Span(start: 0, end: 34)
+let class_static = exported_class_diags("export class C { static { y } }\n")
+assert class_static.len() == 1 and class_static[0].message == "Unsupported exported class: unknown value 'y'" and class_static[0].span == model.Span(start: 0, end: 31)
+let class_constraint = exported_class_diags("export class C<T extends Missing> { value: T = null as any }\n")
+assert class_constraint.len() == 1 and class_constraint[0].message == "Unsupported exported class: named type reference 'Missing'" and class_constraint[0].span == model.Span(start: 0, end: 60)
+let class_constructor = exported_class_diags("export class C { constructor() { y() } }\n")
+assert class_constructor.len() == 1 and class_constructor[0].message == "Unsupported exported class: unknown value 'y'" and class_constructor[0].span == model.Span(start: 0, end: 40)
+let class_import = program.compile({"main.ts": "import { Counter } from './m';\n", "m.ts": "export class Other { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert class_import.len() == 1 and class_import[0].code == "TS2305" and class_import[0].span == model.Span(start: 9, end: 16)
+assert program.compile({"main.ts": "import C from './m';\n", "m.ts": "export default class Counter { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+
+
+# Callable and constructable object type literals in parameter annotations: `{ (...args): R }` and `{ new (...args): R }` validate in exported function, arrow-let and class-member parameters, including inside unions; plain object types stay unsupported there.
+assert exported_function_diags("export function f(cb: { (...args: number[]): string }): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb: { new (a: number, b: string): number }): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb: { new <T extends string>(...args: T[]): T }): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb: { new (...args: any[]): number; prop: number }): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb: { new (...args: any[]): number } | string): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb?: ((...args: any[]) => number) | { new (...args: any[]): number }): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb?: number): void {}\n").is_empty()
+assert exported_function_diags("export const g = (cb: { new (...args: any[]): number }) => {};\n").is_empty()
+assert exported_class_diags("export class C { m(cb: { new (...args: number[]): string }): void {} }\n").is_empty()
+let object_param_missing = exported_function_diags("export function f(cb: { new (x: Missing): number }): void {}\n")
+assert object_param_missing.len() == 1 and object_param_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert object_param_missing[0].span == model.Span(start: 0, end: 60)
+let object_param_constraint = exported_function_diags("export function f(cb: { new <T extends Missing>(...args: T[]): T }): void {}\n")
+assert object_param_constraint.len() == 1 and object_param_constraint[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert object_param_constraint[0].span == model.Span(start: 0, end: 76)
+assert exported_function_diags("export function f(cb: { a: number }): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb: { getter: string } | { setter: string }): void {}\n").is_empty()
+assert exported_class_diags("export class C { m(cb: { getter: string }): void {} }\n").is_empty()
+let nested_object_param = exported_function_diags("export function f(cb: { a: { b: number } }): void {}\n")
+assert nested_object_param.len() == 1 and nested_object_param[0].message == "Unsupported exported function: object type"
+assert nested_object_param[0].span == model.Span(start: 0, end: 52)
+let object_result_type = exported_function_diags("export function f(cb: { new (...args: any[]): { a: number } }): void {}\n")
+assert object_result_type.len() == 1 and object_result_type[0].message == "Unsupported exported function: object type"
+assert object_result_type[0].span == model.Span(start: 0, end: 71)
+let object_alias_boundary = exported_function_diags("export type X = { new (...args: any[]): number };\n")
+assert object_alias_boundary.len() == 1 and object_alias_boundary[0].message == "Unsupported exported type alias: object type"
+let object_property_boundary = exported_function_diags("export interface I { x: { new (...args: any[]): number } }\n")
+assert object_property_boundary.len() == 1 and object_property_boundary[0].message == "Unsupported exported interface: object type"
+let object_missing_return = program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": "export function f(cb: { new (...args: any[]): }): void {}\nexport const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert object_missing_return.len() == 1 and object_missing_return[0].code == "TS1110" and object_missing_return[0].span == model.Span(start: 46, end: 47)
+
+
+# Try, catch and finally statements and `new.target` in exported function bodies: every branch validates and scopes its own bindings.
+assert exported_function_diags("export function f(x: number): number { try { return x } catch (err) { return 1 } }\n").is_empty()
+assert exported_function_diags("export function f(): number { try { return 1 } catch (err) { return err } }\n").is_empty()
+assert exported_function_diags("export function f(x: number): number { try { return x } catch { return 0 } finally { x } }\n").is_empty()
+assert exported_function_diags("export function f(x: number): number { try { return x } finally { x } }\n").is_empty()
+assert exported_function_diags("export function f(): any { try { return 1 } catch ({ message }) { return message } }\n").is_empty()
+let try_throw = exported_function_diags("export function f(): void { try { throw missing } catch { } }\n")
+assert try_throw.len() == 1 and try_throw[0].category == .Unsupported and try_throw[0].message == "Unsupported exported function: unknown value 'missing'"
+assert try_throw[0].span == model.Span(start: 0, end: 61)
+let try_body = exported_function_diags("export function f(): number { try { return y } catch { return 1 } }\n")
+assert try_body.len() == 1 and try_body[0].message == "Unsupported exported function: unknown value 'y'" and try_body[0].span == model.Span(start: 0, end: 67)
+let catch_body = exported_function_diags("export function f(): number { try { return 1 } catch (err) { return z } }\n")
+assert catch_body.len() == 1 and catch_body[0].message == "Unsupported exported function: unknown value 'z'" and catch_body[0].span == model.Span(start: 0, end: 73)
+let finally_body = exported_function_diags("export function f(): number { try { return 1 } finally { return q } }\n")
+assert finally_body.len() == 1 and finally_body[0].message == "Unsupported exported function: unknown value 'q'" and finally_body[0].span == model.Span(start: 0, end: 69)
+assert exported_function_diags("export function f(): any { const g = function () { return new.target }; return g() }\n").is_empty()
+let new_target_value = exported_function_diags("export function f(): any { const g = function () { return new.target + y }; return g() }\n")
+assert new_target_value.len() == 1 and new_target_value[0].message == "Unsupported exported function: unknown value 'y'" and new_target_value[0].span == model.Span(start: 0, end: 88)
+
+
+# Local type aliases stay in scope with their arity, function parameters may bind destructuring patterns, and `as const` assertions are accepted.
+assert exported_function_diags("type Result<R> = R | null;\nexport function f(x: Result<number>): number { return 1 }\n").is_empty()
+assert exported_function_diags("type Pair<T> = [T, T];\ntype Outer<T> = Pair<T>;\nexport function f(x: Outer<number>): number { return 1 }\n").is_empty()
+let local_alias_arity = exported_function_diags("type One<T> = T;\nexport function f(x: One<number, string>): number { return 1 }\n")
+assert local_alias_arity.len() == 1 and local_alias_arity[0].message == "Unsupported exported function: generic type reference 'One'"
+assert local_alias_arity[0].span == model.Span(start: 17, end: 79)
+assert exported_function_diags("export function f(): number { const g = ([a, b]) => a; return g([1, 2]) }\n").is_empty()
+assert exported_function_diags("export function f(): number { const g = ({ a }) => a; return g({ a: 1 }) }\n").is_empty()
+assert exported_function_diags("export function f(): number { const g = ({ a: [x] }) => x; return g({ a: [1] }) }\n").is_empty()
+assert exported_function_diags("export function f(): number { const h = function ([a]) { return a }; return h([1]) }\n").is_empty()
+let destructured_default = exported_function_diags("export function f(): number { const g = ({ a } = missing) => a; return g({ a: 1 }) }\n")
+assert destructured_default.len() == 1 and destructured_default[0].message == "Unsupported exported function: unknown value 'missing'"
+assert destructured_default[0].span == model.Span(start: 0, end: 84)
+let destructured_key = exported_function_diags("export function f(): number { const g = ({ [k]: a }) => a; return g({ a: 1 }) }\n")
+assert destructured_key.len() == 1 and destructured_key[0].message == "Unsupported exported function: unknown value 'k'"
+assert destructured_key[0].span == model.Span(start: 0, end: 79)
+assert exported_function_diags("export function f(): void { const xs = ['a', 'b'] as const }\n").is_empty()
+assert exported_function_diags("export function f(): void { const o = { a: 1 } as const }\n").is_empty()
+let as_missing = exported_function_diags("export function f(): void { const x = 1 as Missing }\n")
+assert as_missing.len() == 1 and as_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert as_missing[0].span == model.Span(start: 0, end: 52)
+assert exported_function_diags("export function f(): number { const out = [1].map(([, r]) => r); return out.length }\n").is_empty()
+
+
+# Type names imported from another linked library module resolve through its exported interfaces and aliases, including type-only imports.
+assert reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Base } from './b';\nexport interface Derived extends Base { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"}).is_empty()
+assert reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import { Base } from './b';\nexport interface Derived extends Base { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"}).is_empty()
+assert reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Handler } from './b';\nexport function f(h: Handler<number>): void { h(1) }\nexport const thing: number = 1;\n", "b.ts": "export type Handler<T> = (x: T) => void;\n"}).is_empty()
+assert reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Base as Root } from './b';\nexport interface Derived extends Root { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"}).is_empty()
+let imported_missing = reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Missing } from './b';\nexport interface Derived extends Missing { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"})
+assert imported_missing.len() == 1 and imported_missing[0].category == .Unsupported and imported_missing[0].file == model.FileId(1)
+assert imported_missing[0].message == "Unsupported exported interface: named type reference 'Missing'" and imported_missing[0].span == model.Span(start: 36, end: 94)
+let imported_hidden = reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Hidden } from './b';\nexport function f(x: Hidden): void {}\nexport const thing: number = 1;\n", "b.ts": "interface Hidden { a: number }\n"})
+assert imported_hidden.len() == 1 and imported_hidden[0].message == "Unsupported exported function: named type reference 'Hidden'"
+let imported_arity = reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Base } from './b';\nexport interface Derived extends Base<number> { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"})
+assert imported_arity.len() == 1 and imported_arity[0].message == "Unsupported exported interface: generic type reference 'Base'"
+
+
+# Intersection types validate every part in constraints, aliases and annotations; unmodeled parts still report.
+assert exported_function_diags("export function f<T extends object, K extends string & keyof T>(obj: T, key: K): void {}\n").is_empty()
+assert exported_function_diags("export interface A { a: number }\nexport interface B { b: number }\nexport type Both = A & B;\n").is_empty()
+assert exported_function_diags("export interface A { a: number }\nexport interface B { b: number }\nexport function f(x: A & B): void {}\n").is_empty()
+assert exported_function_diags("export type P = string & number;\n").is_empty()
+let intersection_missing = exported_function_diags("export type Bad = Missing & number;\n")
+assert intersection_missing.len() == 1 and intersection_missing[0].message == "Unsupported exported type alias: named type reference 'Missing'"
+assert intersection_missing[0].span == model.Span(start: 0, end: 35)
+let intersection_object = exported_function_diags("export interface B { b: number }\nexport type C = { a: number } & B;\n")
+assert intersection_object.len() == 1 and intersection_object[0].message == "Unsupported exported type alias: object type"
+assert intersection_object[0].span == model.Span(start: 33, end: 67)
+
+
+# Tuple types validate every element type in results, aliases, parameters, constraints and labelled or rest tuples.
+assert exported_function_diags("export function f(): [number, string] { return [1, 'a'] }\n").is_empty()
+assert exported_function_diags("export type Pair = [number, string];\n").is_empty()
+assert exported_function_diags("export function f(x: [number, string]): void {}\n").is_empty()
+assert exported_function_diags("export function f<T extends [number, string]>(x: T): void {}\n").is_empty()
+assert exported_function_diags("export function f(): any { const g = (): [string, 'a' | 'b'] => ['x', 'a']; return g() }\n").is_empty()
+assert exported_function_diags("export type Named = [count: number, label: string];\n").is_empty()
+assert exported_function_diags("export type Rest = [first: string, ...rest: number[]];\n").is_empty()
+let tuple_missing = exported_function_diags("export function f(): [number, Missing] { return null as any }\n")
+assert tuple_missing.len() == 1 and tuple_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert tuple_missing[0].span == model.Span(start: 0, end: 61)
+
+
+# Type predicate and assertion return types validate their narrowed type.
+assert exported_function_diags("export function isStr(x: any): x is string { return typeof x === 'string' }\n").is_empty()
+assert exported_function_diags("export function assertOk(x: any): asserts x { if (!x) throw new Error('no') }\n").is_empty()
+assert exported_function_diags("export function assertStr(x: any): asserts x is string {}\n").is_empty()
+assert exported_function_diags("export interface Box { has(x: any): x is number }\n").is_empty()
+let predicate_missing = exported_function_diags("export function f(x: any): x is Missing { return false }\n")
+assert predicate_missing.len() == 1 and predicate_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert predicate_missing[0].span == model.Span(start: 0, end: 56)
+let assertion_missing = exported_function_diags("export function g(x: any): asserts x is Missing {}\n")
+assert assertion_missing.len() == 1 and assertion_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert assertion_missing[0].span == model.Span(start: 0, end: 50)
+
+
+# Standard library type names are known in annotations without modelling their shapes; unknown names still report.
+assert exported_function_diags("export function define(obj: any, key: string | number | symbol, descriptor: PropertyDescriptor) { Object.defineProperty(obj, key, descriptor) }\n").is_empty()
+assert exported_function_diags("export function f(map: PropertyDescriptorMap): void {}\n").is_empty()
+assert exported_function_diags("export type Args = IArguments;\n").is_empty()
+let lib_type_missing = exported_function_diags("export function g(x: MissingDescriptor): void {}\n")
+assert lib_type_missing.len() == 1 and lib_type_missing[0].message == "Unsupported exported function: named type reference 'MissingDescriptor'"
+assert lib_type_missing[0].span == model.Span(start: 0, end: 48)
 
 print "project passed"

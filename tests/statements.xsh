@@ -472,4 +472,197 @@ for source in [
   assert decorators.member_decorators(parsed).is_empty(), source
 }
 
+pure entry_checks(text: Str) -> List[model.Diagnostic] {
+  parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text:)).entry
+}
+
+## Assigning to a const, function, class, enum, namespace or import binding targets that identifier and reports its kind.
+type ImmutableAssignment = {source: Str, code: Str, start: Int}
+for row in [
+  ImmutableAssignment(source: "const x = 1;\nx = 2;\nexport {};\n", code: "TS2588", start: 13),
+  ImmutableAssignment(source: "const x = 1;\nx += 1;\nexport {};\n", code: "TS2588", start: 13),
+  ImmutableAssignment(source: "const x = 1;\nx++;\nexport {};\n", code: "TS2588", start: 13),
+  ImmutableAssignment(source: "const x = 1;\n++x;\nexport {};\n", code: "TS2588", start: 15),
+  ImmutableAssignment(source: "const o = { a: 1 };\no = {};\nexport {};\n", code: "TS2588", start: 20),
+  ImmutableAssignment(source: "const x = 1;\nfunction g() { x = 2; }\nexport {};\n", code: "TS2588", start: 28),
+  ImmutableAssignment(source: "function f() {}\nf = 1;\nexport {};\n", code: "TS2630", start: 16),
+  ImmutableAssignment(source: "class C {}\nC = 1;\nexport {};\n", code: "TS2629", start: 11),
+  ImmutableAssignment(source: "enum E { A }\nE = 1;\nexport {};\n", code: "TS2628", start: 13),
+  ImmutableAssignment(source: "namespace N { export const x = 1; }\nN = 1;\nexport {};\n", code: "TS2631", start: 36),
+  ImmutableAssignment(source: "declare const d: number;\nd = 1;\nexport {};\n", code: "TS2588", start: 25),
+  ImmutableAssignment(source: "import x from \"./m\";\nx = 1;\n", code: "TS2632", start: 21),
+  ImmutableAssignment(source: "const x = 1;\nfor (const x of [1]) { x = 2; }\nexport {};\n", code: "TS2588", start: 36),
+  ImmutableAssignment(source: "const [a] = [1];\na = 2;\nexport {};\n", code: "TS2588", start: 17),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start, row.source
+  assert found[0].category == .Semantic, row.source
+}
+for source in [
+  "let x = 1;\nx = 2;\nexport {};\n",
+  "var x = 1;\nx = 2;\nexport {};\n",
+  "const x = 1;\n{ let x = 2; x = 3; }\nexport {};\n",
+  "const x = 1;\nfunction g(x: number) { x = 2; }\nexport {};\n",
+  "const o = { a: 1 };\no.a = 2;\nexport {};\n",
+  "function f() {}\nconst r = f;\nexport {};\n",
+  "const x = 1;\nfunction g(x: number) { return x; }\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## A comparison of two non-overlapping literal primitive values reports TS2367 at the left operand start.
+for row in [
+  ImmutableAssignment(source: "const x = 1; const y = 2;\nconst r = x === y;\n", code: "TS2367", start: 36),
+  ImmutableAssignment(source: "const x = 1; const y = 2;\nconst r = x == y;\n", code: "TS2367", start: 36),
+  ImmutableAssignment(source: "const x = 1; const y = 2;\nconst r = (x) === y;\n", code: "TS2367", start: 36),
+  ImmutableAssignment(source: "const x = 1; const y = 2;\nconst r = (x === y);\n", code: "TS2367", start: 37),
+  ImmutableAssignment(source: "const r = 1 === 2;\n", code: "TS2367", start: 10),
+  ImmutableAssignment(source: "const s = \"a\"; const t = \"b\";\nconst r = s === t;\n", code: "TS2367", start: 40),
+  ImmutableAssignment(source: "const x = 1; const s = \"a\";\nconst r = x === s;\n", code: "TS2367", start: 38),
+  ImmutableAssignment(source: "const a = true; const b = false;\nconst r = a === b;\n", code: "TS2367", start: 43),
+  ImmutableAssignment(source: "const x = 1;\nconst r = x === 3;\n", code: "TS2367", start: 23),
+  ImmutableAssignment(source: "const x: 1 = 1; const y: 2 = 2;\nconst r = x === y;\n", code: "TS2367", start: 42),
+  ImmutableAssignment(source: "const x = -1; const y = -2;\nconst r = x === y;\n", code: "TS2367", start: 38),
+  ImmutableAssignment(source: "const x = 1; const y = 2;\nif (x === y) {}\n", code: "TS2367", start: 30),
+  ImmutableAssignment(source: "const x = 1; const y = 2;\nfunction f() { return x === y; }\n", code: "TS2367", start: 48),
+  ImmutableAssignment(source: "const x = 1;\nconst r = x === \"a\" ? 1 : 2;\n", code: "TS2367", start: 23),
+  ImmutableAssignment(source: "const x = `a`; const y = `b`;\nconst r = x === y;\n", code: "TS2367", start: 40),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start, row.source
+}
+let double_compare = entry_checks("const a = 1; const b = 2; const c = 3;\nconst r = a === b || b === c;\n")
+assert double_compare.len() == 2 and double_compare[0].span.start == 49 and double_compare[1].span.start == 60
+for source in [
+  "const a = null; const b = undefined;\nconst r = a === b;\n",
+  "const x = 1;\nconst r = x === undefined;\n",
+  "const x = 1;\nconst r = x === null;\n",
+  "let x = 1; let y = 2;\nconst r = x === y;\n",
+  "const x = 1; let y = 2;\nconst r = x === y;\n",
+  "const x = 1;\nconst r = x === 1;\n",
+  "const x: number = 1; const y = 2;\nconst r = x === y;\n",
+  "const x = 1; const y = 2;\nconst r = x < y;\n",
+  "const x = 1; const y = 2;\nconst r = x + 1 === y;\n",
+  "const x = 1n; const y = 2n;\nconst r = x === y;\n",
+  "enum E { A, B }\nconst r = E.A === E.B;\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## An identifier used as a value or type name with no declaration or global reports TS2304 at its span.
+for row in [
+  ImmutableAssignment(source: "const x = 1;\nconst r = missing;\n", code: "TS2304", start: 23),
+  ImmutableAssignment(source: "const r = missing + 1;\n", code: "TS2304", start: 10),
+  ImmutableAssignment(source: "missing();\n", code: "TS2304", start: 0),
+  ImmutableAssignment(source: "missing.foo;\n", code: "TS2304", start: 0),
+  ImmutableAssignment(source: "const o = { a: missing };\n", code: "TS2304", start: 15),
+  ImmutableAssignment(source: "const r = typeof missing;\n", code: "TS2304", start: 17),
+  ImmutableAssignment(source: "const r = missing as number;\n", code: "TS2304", start: 10),
+  ImmutableAssignment(source: "const s = `\${missing}`;\n", code: "TS2304", start: 13),
+  ImmutableAssignment(source: "function f() { return missing; }\n", code: "TS2304", start: 22),
+  ImmutableAssignment(source: "{ const inner = 1; }\ninner;\n", code: "TS2304", start: 21),
+  ImmutableAssignment(source: "enum E { A = missing }\n", code: "TS2304", start: 13),
+  ImmutableAssignment(source: "type T = Missing;\n", code: "TS2304", start: 9),
+  ImmutableAssignment(source: "interface I { x: Missing }\n", code: "TS2304", start: 17),
+  ImmutableAssignment(source: "const v: Missing = 1;\n", code: "TS2304", start: 9),
+  ImmutableAssignment(source: "function f(x: Missing) {}\n", code: "TS2304", start: 14),
+  ImmutableAssignment(source: "const x = 1;\nfunction g(x: number) { return missing(1) + x; }\n", code: "TS2304", start: 44),
+  ImmutableAssignment(source: "export { local as alias };\n", code: "TS2304", start: 9),
+  ImmutableAssignment(source: "const y = 2;\nconst r = y % xrequire\nexport {};\n", code: "TS2304", start: 27),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start, row.source
+}
+assert entry_checks("const r = missing;\n")[0].message == "Cannot find name 'missing'."
+assert entry_checks("type T = Missing;\n")[0].message == "Cannot find name 'Missing'."
+for source in [
+  "const o = { missing };\n",
+  "const o = { missing: 1 };\n",
+  "function f() { const local = 1; return local; }\n",
+  "function f() { return later; }\nlet later = 1;\n",
+  "const x = 1;\n{ const x = 2; }\nx;\n",
+  "class A { m() { return this.x; } }\n",
+  "const x = Array;\n",
+  "const x = Object.keys({});\n",
+  "const x = JSON.stringify(1);\n",
+  "const x = Math.max(1, 2);\n",
+  "const x = console.log;\n",
+  "const x = window;\n",
+  "label: for (;;) { break label; }\n",
+  "const o = { a: 1 };\no.missing;\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## A comma expression whose left operand has no side effects reports TS2695 at the operand start.
+type CommaRow = {source: Str, count: Int, starts: List[Int]}
+for row in [
+  CommaRow("let x = 1, y = 2;\nconst r = (x, y);\nexport {};\n", 1, [29]),
+  CommaRow("let x = 1, y = 2;\nconst r = (x + 1, y);\nexport {};\n", 1, [29]),
+  CommaRow("const r = (1, 2);\nexport {};\n", 1, [11]),
+  CommaRow("let x = 1;\nconst r = (`a\${x}`, 1);\nexport {};\n", 1, [22]),
+  CommaRow("let x = 1;\nconst r = (typeof x, 1);\nexport {};\n", 1, [22]),
+  CommaRow("let x = 1;\nconst r = (!x, 1);\nexport {};\n", 1, [22]),
+  CommaRow("let x = 1;\nconst r = (-x, 1);\nexport {};\n", 1, [22]),
+  CommaRow("const r = (function () {}, 1);\nexport {};\n", 1, [11]),
+  CommaRow("const r = (class {}, 1);\nexport {};\n", 1, [11]),
+  CommaRow("const r = ([1], 2);\nexport {};\n", 1, [11]),
+  CommaRow("const r = ({ a: 1 }, 2);\nexport {};\n", 1, [11]),
+  CommaRow("let x = 1;\nconst r = (x, 1, 2);\nexport {};\n", 2, [22, 22]),
+  CommaRow("let x = 1;\nfor (x, 1; false;) {}\nexport {};\n", 1, [16]),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == row.count, row.source
+  for index in range(found.len()) {
+    assert found[index].code == "TS2695" and found[index].span.start == row.starts[index], row.source
+    assert found[index].message == "Left side of comma operator is unused and has no side effects.", row.source
+  }
+}
+for source in [
+  "function f() { return 1; }\nconst r = (f(), 1);\nexport {};\n",
+  "let x = 1, o = { a: 2 };\nconst r = (o.a, 2);\nexport {};\n",
+  "let x = 1;\nconst r = (x = 2, 1);\nexport {};\n",
+  "let x = 1;\nconst r = (void x, 1);\nexport {};\n",
+  "let x = 1;\nconst r = (x as number, 1);\nexport {};\n",
+  "let x = 1;\nconst r = (x++, 1);\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## Redeclaring a block-scoped binding reports TS2451 and duplicate classes report TS2300 on each declaration.
+type DuplicateRow = {source: Str, code: Str, starts: List[Int]}
+for row in [
+  DuplicateRow(source: "const x = 1;\nconst x = 2;\nexport {};\n", code: "TS2451", starts: [6, 19]),
+  DuplicateRow(source: "let x = 1;\nlet x = 2;\nexport {};\n", code: "TS2451", starts: [4, 15]),
+  DuplicateRow(source: "declare const d: number;\ndeclare const d: number;\nexport {};\n", code: "TS2451", starts: [14, 39]),
+  DuplicateRow(source: "export const e = 1;\nexport const e = 2;\nexport {};\n", code: "TS2451", starts: [13, 33]),
+  DuplicateRow(source: "class A {}\nclass A {}\nexport {};\n", code: "TS2300", starts: [6, 17]),
+  DuplicateRow(source: "declare class A {}\ndeclare class A {}\nexport {};\n", code: "TS2300", starts: [14, 33]),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == row.starts.len(), row.source
+  for index in range(found.len()) {
+    assert found[index].code == row.code and found[index].span.start == row.starts[index], row.source
+  }
+}
+assert entry_checks("const x = 1;\nconst x = 2;\nexport {};\n")[0].message == "Cannot redeclare block-scoped variable 'x'."
+assert entry_checks("class A {}\nclass A {}\nexport {};\n")[1].message == "Duplicate identifier 'A'."
+for source in [
+  "let x = 1;\n{ const x = 2; }\nexport {};\n",
+  "{ let x = 1; }\n{ let x = 2; }\nexport {};\n",
+  "var a = 1;\nvar a = 2;\nexport {};\n",
+  "class A {}\n{ class A {} }\nexport {};\n",
+  "const x = 1;\nfunction g() { const x = 2; }\nexport {};\n",
+  "let x = 1;\nfor (let x = 0; x < 1; x++) {}\nexport {};\n",
+  "const o = 1;\nnamespace N { export const o = 2; }\nexport {};\n",
+  "class A {}\nnamespace A { export const x = 1; }\nexport {};\n",
+  "interface A { x: number }\nclass A {}\nexport {};\n",
+  "declare namespace A { const x: number; }\ndeclare namespace B { const x: number; }\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
 print "expression statements pass"
