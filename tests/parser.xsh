@@ -2150,6 +2150,21 @@ assert unclosed_computed_member.diagnostics[0].span == model.Span(start: 16, end
 let unclosed_parenthesized_type = parse("type T = (A B);\n")
 assert unclosed_parenthesized_type.diagnostics[0].code == "TS1005" and unclosed_parenthesized_type.diagnostics[0].message == "')' expected."
 assert unclosed_parenthesized_type.diagnostics[0].span == model.Span(start: 12, end: 13)
+## A property access dot not followed by an identifier name reports TS1003 at that token, as tsc reports it.
+type DotCase = {source: Str, start: Int, end: Int}
+for row in [
+  DotCase(source: "const x = a.(b);\n", start: 12, end: 13),
+  DotCase(source: "const x = a.[0];\n", start: 12, end: 13),
+  DotCase(source: "const x = a. .b;\n", start: 13, end: 14),
+  DotCase(source: "const x = a.+b;\n", start: 12, end: 13),
+  DotCase(source: "const x = a..b;\n", start: 12, end: 13),
+  DotCase(source: "const x = a.\n.b;\n", start: 13, end: 14),
+] {
+  let bad_dot = parse(row.source)
+  assert bad_dot.statements.is_empty() and bad_dot.diagnostics.len() == 1, row.source
+  assert bad_dot.diagnostics[0].code == "TS1003" and bad_dot.diagnostics[0].message == "Identifier expected.", row.source
+  assert bad_dot.diagnostics[0].span == model.Span(start: row.start, end: row.end), row.source
+}
 let private_variable = parse("const #foo = 3;\n")
 assert private_variable.statements.is_empty() and private_variable.diagnostics.len() == 1
 assert private_variable.diagnostics[0].code == "TS18029" and private_variable.diagnostics[0].message == "Private identifiers are not allowed in variable declarations."

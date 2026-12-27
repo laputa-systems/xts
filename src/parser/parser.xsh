@@ -5964,7 +5964,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let dot = s
       s = expect(s, ".")
       if s.text == "." and s.start == dot.end {
-        s = dot
+        s = if ellipsis_ahead(dot) { dot } else { fail_token(s, "TS1003", "Identifier expected.") }
         break
       }
       if chain != chain_none and s.text == "#" and scanner.scan(s).kind == .Word {
@@ -5987,7 +5987,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         }
       }
       if s.kind != .Word {
-        s = if s.kind == .End or s.text in [")", "]", "}", ",", ";"] { fail_token(s, "TS1003", "Identifier expected.") } else { reject(s, false) }
+        s = fail_token(s, "TS1003", "Identifier expected.")
         break
       }
       let keyword_escape = scanner.escaped_keyword_word(s)
