@@ -4,6 +4,7 @@ use src.build.modules
 use src.checker.checker
 use src.checker.edits
 use src.checker.environment
+use src.checker.environment_cache
 use src.checker.globals
 use src.checker.standard
 use src.core.model
@@ -98,13 +99,23 @@ pure declaration_file_names(files: Map[Str], settings: resolver.ProjectSettings?
   ambient_file_names(files, settings)
 }
 
-# The global names a checked project's declaration files and library sources declare.
-pure project_environment(files: Map[Str], settings: resolver.ProjectSettings?, libraries: List[model.Parsed], lib_sources: List[model.Source]) -> environment.Environment {
+# The global names a checked project's declaration files and library environment declare.
+pure project_environment(files: Map[Str], settings: resolver.ProjectSettings?, libraries: List[model.Parsed], lib_env: environment.Environment) -> environment.Environment {
   var declared = environment.from_parsed(libraries)
   let names = declaration_file_names(files, settings)
   let roots = [model.Source(id: model.FileId(0), name:, text: files.get(name) ?? "") for name in names]
   declared = environment.merge(declared, environment.scan(roots))
-  environment.merge(declared, environment.scan(lib_sources))
+  environment.merge(declared, lib_env)
+}
+
+# The environment of the selected library sources, read from the XTS_ENV_CACHE artifact directory when the variable names one.
+proc library_environment(sources: List[model.Source]) -> environment.Environment {
+  return environment.empty() when sources.is_empty()
+  var cache_directory = ""
+  if let Ok(found) = e"XTS_ENV_CACHE" { cache_directory = found }
+  return environment.scan(sources) when cache_directory == ""
+  if let Ok(found) = environment_cache.cached(fp"{cache_directory}", sources) { return found }
+  environment.scan(sources)
 }
 
 # The standard library sources XTS_LIB_DIR names when the project's library options select libs. An absent variable, a missing configuration or noLib select nothing.
@@ -218,15 +229,15 @@ export proc directory(root: Path, operation: Operation, libraries: List[model.So
       files[name] = path.read_text()?
     }
   }
-  var lib_sources: List[model.Source] = stdlib
+  var global_env = environment.empty()
   if checks(operation) {
     match standard_sources(files) {
       Err(result) => { return result }
-      Ok(items) => { lib_sources = lib_sources + items }
+      Ok(items) => {
+        global_env = project_environment(files, settings, parsed, library_environment(stdlib + items))
+      }
     }
   }
-  var global_env = environment.empty()
-  if checks(operation) { global_env = project_environment(files, settings, parsed, lib_sources) }
   var snapshot = resolver.Snapshot(files, files.keys())
   var graph = begin(files, [], parsed.len(), checks(operation), [], settings, global_env)
   while graph.cursor < graph.sources.len() {
@@ -368,7 +379,7 @@ export pure compile(files: Map[Str], operation: Operation, libraries: List[model
   }
   let settings = project_settings(files)
   var global_env = environment.empty()
-  if checks(operation) { global_env = project_environment(files, settings, parsed, lib_sources) }
+  if checks(operation) { global_env = project_environment(files, settings, parsed, environment.scan(lib_sources)) }
   match load(files, operation, [], parsed.len(), settings:, global_env:) {
     Ok(graph) => finish(files, graph, operation, parsed, settings:, global_env:)
     Err(result) => result
@@ -502,7 +513,7 @@ export type Update = {snapshot: Snapshot, diagnostics: List[model.Diagnostic], h
 export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.Source] = [], lib_sources: List[model.Source] = []) -> Result[Update, ResultSet] {
   let parsed = parse_libraries(libraries, previous.sources)?
   let settings = project_settings(files)
-  let global_env = project_environment(files, settings, parsed, lib_sources)
+  let global_env = project_environment(files, settings, parsed, environment.scan(lib_sources))
   let graph = load(files, .Check, previous.sources, parsed.len(), previous.entry_diagnostics, settings:, global_env:)?
   let linked = linked_modules(graph)?
   let ambients = declarations(files, graph, ! linked.libraries.is_empty(), previous.sources, parsed, settings:)?
