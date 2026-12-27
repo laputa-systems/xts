@@ -172,6 +172,7 @@ export type CursorContext = {
   record_sites: Bool = false,
   ambient_exports: List[model.AmbientExport] = [],
   ambient_modules: List[model.AmbientModuleRecord] = [],
+  ambient_functions: List[model.AmbientFunction] = [],
   ambient_recording: Bool = false
 }
 

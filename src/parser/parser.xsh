@@ -9569,8 +9569,13 @@ pure ambient_function(state: scanner.Cursor, depth: Int, named = true) -> Block 
   if !anonymous and site.text != "" and signature.signature.parameters.is_empty() and site.text not in s.context.zero_functions {
     s.context.zero_functions += [site.text]
   }
-  if !anonymous and site.text != "" and s.context.ambient_recording and s.diagnostics.is_empty() {
-    s.context.ambient_exports += [model.AmbientExport(name: site.text, kind: .AmbientCall(signature.signature), span: model.Span(start: site.start, end: s.previous_end))]
+  if !anonymous and site.text != "" and s.diagnostics.is_empty() {
+    let span = model.Span(start: site.start, end: s.previous_end)
+    if s.context.ambient_recording {
+      s.context.ambient_exports += [model.AmbientExport(name: site.text, kind: .AmbientCall(signature.signature), span:)]
+    } else {
+      s.context.ambient_functions += [model.AmbientFunction(name: site.text, signature: signature.signature, span:)]
+    }
   }
   Block(s, [.Erased(if anonymous { [] } else { [site.text] }, .Function)])
 }
@@ -9841,6 +9846,16 @@ pure ambient_clause(state: scanner.Cursor, depth: Int, space: Space) -> scanner.
       let value = expression(head, depth: depth + 1)
       s = declaration_end(value.cursor)
       if !(value.value is .ReadName(_)) and constants.dotted(value.value) == "" { s = postpone(s, head.start, value.cursor.previous_end, "TS2714", "The expression of an export assignment must be an identifier or qualified name in an ambient context.") }
+      if quoted and s.diagnostics.is_empty() {
+        if let .ReadName(referred) = value.value {
+          for item in s.context.ambient_exports {
+            if item.name == referred {
+              s.context.ambient_exports += [model.AmbientExport(name: "default", kind: item.kind, span: model.Span(start: state.start, end: s.previous_end))]
+              break
+            }
+          }
+        }
+      }
     }
     return if quoted { s } else { postpone(s, state.start, s.previous_end, "TS1319", "A default export can only be used in an ECMAScript-style module.") }
   }
@@ -12251,7 +12266,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     }
   }
   if !diagnostics.is_empty() { statements = [] }
-  let parsed = model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls, body_calls: s.context.body_calls, ambient_modules: s.context.ambient_modules)
+  let parsed = model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls, body_calls: s.context.body_calls, ambient_modules: s.context.ambient_modules, ambient_functions: s.context.ambient_functions)
   var entry_diags: List[model.Diagnostic] = []
   if entry_checks and checking and diagnostics.is_empty() and !model.declaration_file(source.name) {
     entry_diags = entry.checks(source, s.context, global_env)

@@ -2867,6 +2867,7 @@ type EntryEnv = {
   exports: Map[Map[ExportBinding]],
   types: Map[LibraryTypes],
   entry_types: LibraryTypes,
+  scope: ModelScope,
   ids: Map[Int],
   shapes: Shapes,
   handlers: Map[EntryFunction],
@@ -2898,7 +2899,7 @@ pure with_locals(view: EntryEnv, locals: Map[LocalBinding]) -> EntryEnv {
   EntryEnv(
     file: view.file, entry: view.entry, text: view.text, objects: view.objects, overloads: view.overloads,
     functions: view.functions, export_names: view.export_names, exports: view.exports, types: view.types,
-    entry_types: view.entry_types, ids: view.ids, shapes: view.shapes, handlers: view.handlers, locals:, env: view.env,
+    entry_types: view.entry_types, scope: view.scope, ids: view.ids, shapes: view.shapes, handlers: view.handlers, locals:, env: view.env,
   )
 }
 
@@ -3915,11 +3916,10 @@ pure normalize_object_type(target: model.SignatureType) -> model.SignatureType {
 pure entry_assertion(view: EntryEnv, inner: model.ValueExpression, written: model.SignatureType, span: model.Span, depth: Int) -> ExprOutcome {
   let outcome = entry_expression(view, inner, span, depth + 1)
   return outcome when outcome.reason != ""
-  let asserted = normalize_object_type(written)
-  let scope = ModelScope(names: {}, interfaces: {}, aliases: {}, parameters: [], env: view.env)
-  if annotation_problem(written, scope, 0) != null {
+  if annotation_problem(written, view.scope, 0) != null {
     return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics)
   }
+  let asserted = normalize_object_type(expand_annotation(view, written))
   let known = outcome.type ?? .NamedType(["any"], [])
   guard let to_asserted = is_assignable(known, asserted, view.shapes, 0) else {
     return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics)
@@ -4504,10 +4504,11 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
     if let .NamePattern(written) = declarator.target { name = written }
     if name == "" { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
     if let written = declarator.annotation {
-      guard alias_target_problem(written, ModelScope(names: {}, interfaces: {}, aliases: {}, parameters: [], env: view.env), 0) == null else {
+      guard alias_target_problem(written, view.scope, 0) == null else {
         return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
       }
       let annotation = resolve_annotation(view, written)
+      let checked = expand_annotation(view, written)
       if let initializer = declarator.initializer {
         let declared = if annotation == .ArrayType(.NamedType(["any"], [])) { true } else { false }
         if !declared {
@@ -4518,7 +4519,7 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
             locals[name] = LocalBinding(annotation)
             return BodyOutcome(reason: "", diagnostics: outcome.diagnostics, env: with_locals(view, locals))
           }
-          guard let ok = is_assignable(known, annotation, view.shapes, 0) else {
+          guard let ok = is_assignable(known, checked, view.shapes, 0) else {
             return BodyOutcome(reason: "entry declaration", at: span, diagnostics: outcome.diagnostics, env: view)
           }
           if ! ok {
@@ -4527,12 +4528,12 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
             return BodyOutcome(reason: "", diagnostics: [@outcome.diagnostics, problem(view.file, at, "TS2322", message)], env: view)
           }
           var locals = view.locals
-          locals[name] = LocalBinding(annotation)
+          locals[name] = LocalBinding(checked)
           return BodyOutcome(reason: "", diagnostics: outcome.diagnostics, env: with_locals(view, locals))
         }
       }
       var locals = view.locals
-      locals[name] = LocalBinding(annotation)
+      locals[name] = LocalBinding(checked)
       return BodyOutcome(reason: "", diagnostics: [], env: with_locals(view, locals))
     }
     if let initializer = declarator.initializer {
@@ -4754,6 +4755,15 @@ pure resolve_annotation(view: EntryEnv, target: model.SignatureType) -> model.Si
   if let .ArrayType(inner) = target { return .ArrayType(resolve_annotation(view, inner)) }
   if let .ParenthesizedType(inner) = target { return .ParenthesizedType(resolve_annotation(view, inner)) }
   target
+}
+
+# Resolve an entry annotation against the entry's own and imported type models: error constructors, interfaces and aliases expand to the modeled types the expression checks use.
+pure expand_annotation(view: EntryEnv, written: model.SignatureType) -> model.SignatureType {
+  let resolved = resolve_annotation(view, written)
+  var evaluated = resolved
+  if let found = eval_type(resolved, [], view.entry_types, view.shapes, 0) { evaluated = found }
+  if let object = interface_object_value(evaluated, view.entry_types, 0) { return object }
+  evaluated
 }
 
 # The apparent members of a callable value: `name`, `length`, the call and apply helpers, `bind` and `toString`.
@@ -5096,7 +5106,11 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
   if let .ArrayType(inner) = target { return alias_target_problem(inner, scope, depth + 1) }
   return null when target is .LiteralTypeNode(_) or target is .UniqueSymbol or target is .ThisType
   if let .NamedType(path, arguments) = target {
-    return "qualified type name" when path.len() != 1
+    guard path.len() == 1 else {
+      let root = path[0]
+      return null when root in scope.names or environment.type_known(scope.env, root) or environment.value_known(scope.env, root)
+      return f"named type reference '{root}'"
+    }
     let name = path[0]
     return null when name in ["number", "string", "boolean", "symbol", "undefined", "null", "void", "never", "any", "unknown", "object", "bigint"]
     return null when is_parameter(scope, name)
@@ -5366,9 +5380,56 @@ pure ambient_binding_of(target: model.SignatureType) -> ExportBinding {
 }
 
 # The module a written specifier names: its linked target when the project resolved one, else the specifier itself (an ambient module name).
+# The exported interface or type alias a linked module binds under a written name, for an entry import to register in its type models.
+type ImportedType = {template: model.InterfaceTemplate? = null, alias: model.AliasDeclaration? = null}
+
+pure imported_type(linked: Str, exported: Str, type_models: Map[LibraryTypes]) -> ImportedType {
+  guard let models = type_models.get(linked) else { return ImportedType() }
+  if let Ok(template) = models.interfaces.get(exported) { return ImportedType(template:) }
+  if let Ok(alias) = models.aliases.get(exported) { return ImportedType(alias:) }
+  ImportedType()
+}
+
 pure linked_target(links: Map[Str], specifier: Str) -> Str {
   if let Ok(target) = links.get(specifier) { return target }
   specifier
+}
+
+# The key of the module a written specifier names: the linked module when the project resolved one, an exact ambient module, or the matching ambient module wildcard with the longest prefix.
+pure module_key(exports: Map[Map[ExportBinding]], links: Map[Str], specifier: Str) -> Str {
+  let linked = linked_target(links, specifier)
+  return linked when linked in exports
+  return specifier when specifier in exports
+  var best = ""
+  var best_prefix = -1
+  for {key: name, value: _} in exports {
+    continue unless "*" in name and model.ambient_module_match(name, specifier)
+    let prefix = name.find("*") ?? 0
+    if prefix > best_prefix {
+      best_prefix = prefix
+      best = name
+    }
+  }
+  best
+}
+
+pure module_members(exports: Map[Map[ExportBinding]], links: Map[Str], specifier: Str) -> Map[ExportBinding] {
+  let key = module_key(exports, links, specifier)
+  if let Ok(members) = exports.get(key) { return members }
+  {}
+}
+
+# The interface template a declaration-file interface declares: its bases and member list carry into the shared type model unchanged.
+pure ambient_template(declaration: model.InterfaceDeclaration) -> model.InterfaceTemplate {
+  model.InterfaceTemplate(exported: declaration.exported, parameters: [], bases: [typeref_type(base) for base in declaration.bases], members: declaration.members)
+}
+
+# The signature an ambient function declaration of a declaration module records, matched by name and the statement's span.
+pure ambient_function_signature(library: model.Parsed, name: Str, at: model.Span) -> model.Signature? {
+  for record in library.ambient_functions {
+    if record.name == name and record.span.start >= at.start and record.span.end <= at.end { return record.signature }
+  }
+  null
 }
 
 pure merge_library_types(into: LibraryTypes, from: LibraryTypes) -> LibraryTypes {
@@ -6295,6 +6356,8 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         if shape.exported {
           templates[stmt.name] = model.InterfaceTemplate(exported: shape.exported, parameters: [], bases: [], members: [.RequiredProperty(property) for property in shape.properties])
         }
+      } else if let .AmbientInterface(declaration) = stmt.kind {
+        if declaration.exported { templates[stmt.name] = ambient_template(declaration) }
       } else if let .TemplateInterface(template) = stmt.kind {
         if template.exported { templates[stmt.name] = template }
       } else if let .TypeAlias(alias) = stmt.kind {
@@ -6322,9 +6385,10 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       } else if let .Generic(_) = stmt.kind {
         interfaces[stmt.name] = 1
         modeled[stmt.name] = true
-      } else if let .AmbientInterface(_) = stmt.kind {
+      } else if let .AmbientInterface(declaration) = stmt.kind {
         interfaces[stmt.name] = 0
         modeled[stmt.name] = true
+        templates[stmt.name] = ambient_template(declaration)
       } else if let .GenericInterface(_) = stmt.kind {
         interfaces[stmt.name] = 1
         modeled[stmt.name] = true
@@ -6372,7 +6436,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         if let .ArrowLet(arrow) = stmt.kind { continue unless arrow.exported }
         if let .ClassDeclared(declaration) = stmt.kind { continue unless declaration.exported }
         if let .ModuleStatement(exported, _) = stmt.kind { continue unless exported }
-        let overloading = stmt.kind is .Overload(_) or (stmt.kind is .Implementation(_) and stmt.name in overloads)
+        let overloading = stmt.kind is .Overload(_) or stmt.kind is .Declare(_) or (stmt.kind is .Implementation(_) and stmt.name in overloads)
         return unsupported(library.source.id, stmt.span, "Duplicate export") when stmt.name in names and !overloading
         if stmt.kind == .Identity {
           names[stmt.name] = .IdentityFunction
@@ -6562,6 +6626,70 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           }
           continue
         }
+        if let .ModuleStatement(_, .Erased(erased_names, .Function)) = stmt.kind {
+          continue when erased_names.len() != 1
+          guard let signature = ambient_function_signature(library, erased_names[0], stmt.span) else {
+            return unsupported(library.source.id, stmt.span, "Unsupported exported function: missing signature")
+          }
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          if let reason = signature_problem(signature, scope, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
+          }
+          names[stmt.name] = .DefaultFunction(DefaultSignature(type_parameters: signature.type_parameters, parameters: signature_parameters(signature.parameters), result: signature.result))
+          continue
+        }
+        if let .Declare(signature) = stmt.kind {
+          continue unless signature.exported
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          if let reason = signature_problem(signature, scope, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
+          }
+          let overloaded = DefaultSignature(type_parameters: signature.type_parameters, parameters: signature_parameters(signature.parameters), result: signature.result)
+          var list: List[DefaultSignature] = []
+          if let Ok(found) = overloads.get(stmt.name) {
+            list = found
+          } else if let Ok(existing) = names.get(stmt.name) {
+            if let .DefaultFunction(first) = existing { list = [first] }
+            if let .AmbientCallable(found) = existing { list = found }
+          }
+          list += [overloaded]
+          overloads[stmt.name] = list
+          names[stmt.name] = if list.len() == 1 { .DefaultFunction(overloaded) } else { .AmbientCallable(list) }
+          continue
+        }
+        if let .AmbientInitializer(exported, literal) = stmt.kind {
+          continue unless exported
+          names[stmt.name] = ambient_binding_of(.LiteralTypeNode(literal))
+          continue
+        }
+        if let .AmbientLiteral(_, exported, literal) = stmt.kind {
+          continue unless exported
+          names[stmt.name] = ambient_binding_of(.LiteralTypeNode(literal))
+          continue
+        }
+        if let .Ambient(variable) = stmt.kind {
+          continue unless variable.exported
+          var binding: ExportBinding = .AmbientValue
+          if variable.targets.len() == 1 {
+            let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+            let target = typeref_type(variable.targets[0])
+            if let reason = ambient_value_problem(target, scope, 0) {
+              return unsupported(library.source.id, stmt.span, f"Unsupported exported variable: {reason}")
+            }
+            binding = ambient_binding_of(target)
+          }
+          names[stmt.name] = binding
+          continue
+        }
+        if let .AmbientVariable(_, exported, target) = stmt.kind {
+          continue unless exported
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          if let reason = ambient_value_problem(target, scope, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported exported variable: {reason}")
+          }
+          names[stmt.name] = ambient_binding_of(target)
+          continue
+        }
         if let .ClassDeclared(declaration) = stmt.kind {
           let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
           let values = [@module_values, stmt.name]
@@ -6597,6 +6725,18 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
             return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
           }
           names[stmt.name] = .DefaultFunction(DefaultSignature(type_parameters: function.type_parameters, parameters: binding_parameters(function.parameters), result: function.result))
+          continue
+        }
+        if let .AmbientInterface(declaration) = stmt.kind {
+          let template = ambient_template(declaration)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          if let reason = template_problem(template, scope, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported exported interface: {reason}")
+          }
+          names[stmt.name] = .TypeOnly
+          modeled[stmt.name] = true
+          interfaces[stmt.name] = 0
+          templates[stmt.name] = template
           continue
         }
         if stmt.kind is .GenericInterface(_) or stmt.kind is .AmbientInterface(_) {
@@ -6747,8 +6887,6 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       entry_aliases[stmt.name] = alias
     }
   }
-  let entry_scope = ModelScope(names: entry_names, interfaces: entry_interfaces, aliases: entry_aliases, parameters: [], env: global_env)
-  let entry_types = LibraryTypes(interfaces: entry_templates, aliases: entry_aliases)
   var value_candidates = bound.values
   var type_candidates = bound.types
   for name in global_env.values.keys() { value_candidates += [name] }
@@ -6780,11 +6918,21 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       var exported = stmt.name
       if stmt.kind == .DefaultImport { exported = "default" }
       if stmt.kind is .Import(_) and stmt.value != "" { exported = stmt.value }
-      let members = exports.get(linked_target(entry_links, stmt.specifier)) ?? {}
+      let resolved_module = module_key(exports, entry_links, stmt.specifier)
+      let members = exports.get(resolved_module) ?? {}
       if let Ok(binding) = members.get(exported) {
         if binding == .TypeOnly {
           type_candidates += [stmt.name]
           known_types = known_types.add(stmt.name)
+          let found = imported_type(resolved_module, exported, type_models)
+          if let template = found.template {
+            entry_interfaces[stmt.name] = template.parameters.len()
+            entry_templates[stmt.name] = template
+            entry_names[stmt.name] = true
+          } else if let alias = found.alias {
+            entry_aliases[stmt.name] = alias
+            entry_names[stmt.name] = true
+          }
         } else {
           value_candidates += [stmt.name]
         }
@@ -6793,8 +6941,26 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
     if let .TypeOnly(.NamedImport) = stmt.kind {
       type_candidates += [stmt.name]
       known_types = known_types.add(stmt.name)
+      entry_names[stmt.name] = true
+      let resolved_module = linked_target(entry_links, stmt.specifier)
+      var original = stmt.name
+      if stmt.value != "" { original = stmt.value }
+      let found = imported_type(resolved_module, original, type_models)
+      if let template = found.template {
+        entry_interfaces[stmt.name] = template.parameters.len()
+        entry_templates[stmt.name] = template
+        entry_names[stmt.name] = true
+      } else if let alias = found.alias {
+        entry_aliases[stmt.name] = alias
+        entry_names[stmt.name] = true
+      } else if resolved_module in type_models {
+        entry_aliases[stmt.name] = model.AliasDeclaration(exported: false, type_parameters: [], target: .NamedType(["any"], []))
+        entry_names[stmt.name] = true
+      }
     }
   }
+  let entry_scope = ModelScope(names: entry_names, interfaces: entry_interfaces, aliases: entry_aliases, parameters: [], env: global_env)
+  let entry_types = LibraryTypes(interfaces: entry_templates, aliases: entry_aliases)
   var decisions: Map[edits.Decision] = {}
   var hits = 0
   for annotation in annotations {
@@ -6827,7 +6993,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         local_at = stmt.name_span ?? span
         member_at = local_at
       }
-      let members = exports.get(linked_target(entry_links, stmt.specifier)) ?? {}
+      let members = module_members(exports, entry_links, stmt.specifier)
       if exported not in members {
         unresolved += [name]
         if stmt.kind == .DefaultImport {
@@ -6883,6 +7049,21 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       } else {
         imports += [name]
       }
+    } else if let .TypeOnly(.NamedImport) = stmt.kind {
+      let members = module_members(exports, entry_links, stmt.specifier)
+      var exported = name
+      if stmt.value != "" { exported = stmt.value }
+      if exported not in members {
+        unresolved += [name]
+        var at = stmt.name_span ?? span
+        if stmt.value != "" {
+          for token in binder.identifiers(text, span.start, span.end) {
+            if text.byte_slice(token.start, token.end - token.start) == exported { at = token; break }
+          }
+        }
+        diagnostics += [problem(file, at, "TS2305", f"Module '\"{stmt.specifier}\"' has no exported member '{exported}'.")]
+      }
+      continue
     } else if let .Declare(signature) = stmt.kind {
       if ! identity_signature(signature) or name in imports or name in locals {
         return unsupported(file, span, "Unsupported function declaration")
@@ -7017,7 +7198,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       if let .ModuleStatement(_, .Evaluate(expression)) = stmt.kind {
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
-          export_names: library_export_names, exports:, types: type_models, entry_types:, ids:, shapes: entry_shapes,
+          export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
           handlers:, locals: {}, env: global_env,
         )
         let outcome = entry_expression(view, expression, span, 0)
