@@ -5196,7 +5196,15 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
     if let inner = asserted { return alias_target_problem(inner, scope, depth + 1) }
     return null
   }
-  return "type query" when target is .TypeQuery(_, _)
+  if let .TypeQuery(path, arguments) = target {
+    if path.len() != 1 { return "type query" }
+    let name = path[0]
+    if ! environment.value_known(scope.env, name) and name not in scope.names { return f"unknown value '{name}'" }
+    for argument in arguments {
+      if let reason = alias_target_problem(argument, scope, depth + 1) { return reason }
+    }
+    return null
+  }
   return "template literal type" when target is .TemplateType(_, _)
   "type expression"
 }

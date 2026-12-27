@@ -1047,6 +1047,12 @@ assert exported_function_diags("export function f(): void { throw new Error('x')
 assert exported_function_diags("export function f(x: number): number { return new Promise(x) }\n").is_empty()
 let global_typo = exported_function_diags("export function f(): any { return Reflectt.construct(Array, []) }\n")
 assert global_typo.len() == 1 and global_typo[0].message == "Unsupported exported function: unknown value 'Reflectt'"
+# A `typeof` type query names a value in scope; unknown queried names report at the function.
+assert exported_function_diags("export function f(x: typeof fetch): void {}\n").is_empty()
+assert exported_function_diags("export interface Options { fetch?: typeof fetch }\nexport function f(o: Options): void {}\n").is_empty()
+let type_query_unknown = exported_function_diags("export function f(x: typeof missing): void {}\n")
+assert type_query_unknown.len() == 1 and type_query_unknown[0].message == "Unsupported exported function: unknown value 'missing'"
+assert type_query_unknown[0].span == model.Span(start: 0, end: 45)
 
 # A call to a default-exported library function whose result cannot be inferred reports at the call statement instead of assuming an identity call.
 var default_call: Map[Str] = default_imports
