@@ -3116,6 +3116,18 @@ if let .AmbientAlias(alias) = ambient_typed.ambient_modules[0].exports[1].kind {
 assert ambient_typed.ambient_modules[0].exports[2].kind is .AmbientUnknown
 assert ambient_typed.ambient_modules[0].exports[3].kind is .AmbientUnknown
 
+## An unclosed parenthesis in tsx reports TS1005 at the token where the close belongs, as tsc reports it.
+let tsx_unclosed_paren = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div a={(a => b} />;\nexport {};\n"))
+assert tsx_unclosed_paren.statements.is_empty() and tsx_unclosed_paren.diagnostics.len() == 1
+assert tsx_unclosed_paren.diagnostics[0].code == "TS1005" and tsx_unclosed_paren.diagnostics[0].message == "')' expected."
+assert tsx_unclosed_paren.diagnostics[0].span == model.Span(start: 25, end: 26)
+
+## A doubled equals in a JSX attribute name position reports TS1003 at the first equals, as tsc reports it.
+let jsx_attr_double_equals = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div id==x />;\nexport {};\n"))
+assert jsx_attr_double_equals.statements.is_empty() and jsx_attr_double_equals.diagnostics.len() == 1
+assert jsx_attr_double_equals.diagnostics[0].code == "TS1003" and jsx_attr_double_equals.diagnostics[0].message == "Identifier expected."
+assert jsx_attr_double_equals.diagnostics[0].span == model.Span(start: 17, end: 18)
+
 ## A missing or reserved identifier after infer reports TS1003 or TS1359 at that token, as tsc reports it.
 let infer_missing_name = parse("function num<T, U = infer>(a: number): void {}\nexport {};\n")
 assert infer_missing_name.statements.is_empty() and infer_missing_name.diagnostics.len() == 1

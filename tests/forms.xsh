@@ -2417,6 +2417,14 @@ let closing_empty_name = parse_tsx("const x = <div></>;\nexport {};\n")
 assert closing_empty_name.statements.is_empty() and closing_empty_name.diagnostics.len() == 1
 assert closing_empty_name.diagnostics[0].code == "TS1003" and closing_empty_name.diagnostics[0].span == model.Span(start: 17, end: 18)
 
+## An unclosed parenthesis in a tsx expression reports TS1005 at the token where the close belongs, and a doubled equals in a JSX attribute reports TS1003 at the first equals, as tsc reports them.
+let tsx_paren_attribute = parse_tsx("const x = <div a={(a => b} />;\nexport {};\n")
+assert tsx_paren_attribute.statements.is_empty() and tsx_paren_attribute.diagnostics.len() == 1
+assert tsx_paren_attribute.diagnostics[0].code == "TS1005" and tsx_paren_attribute.diagnostics[0].span == model.Span(start: 25, end: 26)
+let jsx_double_equals = parse_tsx("const x = <div id==x />;\nexport {};\n")
+assert jsx_double_equals.statements.is_empty() and jsx_double_equals.diagnostics.len() == 1
+assert jsx_double_equals.diagnostics[0].code == "TS1003" and jsx_double_equals.diagnostics[0].span == model.Span(start: 17, end: 18)
+
 ## A JSX tag whose nested tag ends without `>` or starts with a non-identifier token reports that error at the token, and the enclosing element's missing closing tag reports TS17008 first, as tsc reports them.
 let slash_tag_text = parse_tsx("const x = <div id=\"inner\" className=\"nested\"><span title=\"t\"><text/span></div>;\n")
 assert slash_tag_text.statements.is_empty() and slash_tag_text.diagnostics.len() == 3

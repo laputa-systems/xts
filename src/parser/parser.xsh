@@ -4504,7 +4504,7 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     if equal.diagnostics.len() > attribute.cursor.diagnostics.len() {
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
-    if equal.kind == .Punctuation and equal.text == "=" {
+    if equal.kind == .Punctuation and equal.text == "=" and (equal.source.text.byte_at(equal.end) ?? -1) not in [61, 62] {
       let value = jsx_attribute_value(equal, equal.end, depth)
       if !value.ok {
         return JsxOpening(cursor: jsx_failure(value.cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
@@ -5628,7 +5628,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let nested = sequence(expect(s, "("), depth + 1)
       value = .ParenthesizedValue(nested.value)
       let close = nested.cursor
-      s = if !close.source.name.ends_with(".tsx") and close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
+      s = if close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
     } else {
       s = reject(s, false)
     }
@@ -5853,7 +5853,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let nested = sequence(expect(s, "("), depth + 1)
     value = .ParenthesizedValue(nested.value)
     let close = nested.cursor
-    s = if !close.source.name.ends_with(".tsx") and close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
+    s = if close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
   } else if s.diagnostics.is_empty() and s.kind == .Word and s.text in ["true", "false", "null"] and !exact_word(s) {
     value = .Scalar(if s.text == "null" { .NullLiteral } else { .BooleanLiteral(s.text == "true") })
     s = scanner.scan(escaped_keyword(s))
