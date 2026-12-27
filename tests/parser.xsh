@@ -3512,3 +3512,13 @@ let accessor_list = parse("let u = 0; let v = 0; (accessor a: u, b: v } = { a: 1
 assert accessor_list.statements.is_empty() and accessor_list.diagnostics.len() == 1
 assert accessor_list.diagnostics[0].code == "TS1005" and accessor_list.diagnostics[0].message == "',' expected."
 assert accessor_list.diagnostics[0].span == model.Span(start: 43, end: 44)
+
+## A tsx expression container whose expression is missing reports TS1109 at the token where it belongs, as tsc reports it.
+let tsx_missing_expression = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div>{;}</div>;\nexport {};\n"))
+assert tsx_missing_expression.statements.is_empty() and tsx_missing_expression.diagnostics.len() == 2
+assert tsx_missing_expression.diagnostics[0].code == "TS1109" and tsx_missing_expression.diagnostics[0].span == model.Span(start: 16, end: 17)
+assert tsx_missing_expression.diagnostics[1].code == "TS1381" and tsx_missing_expression.diagnostics[1].span == model.Span(start: 17, end: 18)
+let tsx_operator_tail = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div>{1 + }</div>;\nexport {};\n"))
+assert tsx_operator_tail.diagnostics[0].code == "TS1109" and tsx_operator_tail.diagnostics[0].span == model.Span(start: 20, end: 21)
+let tsx_object_missing = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div>{{ id: }}</div>;\nexport {};\n"))
+assert tsx_object_missing.diagnostics[0].code == "TS1109" and tsx_object_missing.diagnostics[0].span == model.Span(start: 22, end: 23)

@@ -3442,3 +3442,12 @@ for row in [
 }
 
 print "form tests passed"
+
+## A tsx expression whose expression is missing reports TS1109 at the missing token, as tsc reports it.
+let tsx_container_missing = parse_tsx("const x = <div>{;}</div>;\nexport {};\n")
+assert tsx_container_missing.statements.is_empty() and tsx_container_missing.diagnostics[0].code == "TS1109"
+assert tsx_container_missing.diagnostics[0].span == model.Span(start: 16, end: 17)
+let tsx_operator_missing = parse_tsx("const x = <div>{1 + }</div>;\nexport {};\n")
+assert tsx_operator_missing.diagnostics[0].code == "TS1109" and tsx_operator_missing.diagnostics[0].span == model.Span(start: 20, end: 21)
+let tsx_object_missing = parse_tsx("const x = <div>{{ id: }}</div>;\nexport {};\n")
+assert tsx_object_missing.diagnostics[0].code == "TS1109" and tsx_object_missing.diagnostics[0].span == model.Span(start: 22, end: 23)
