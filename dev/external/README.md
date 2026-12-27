@@ -155,6 +155,28 @@ Every run prints a receipt JSON line plus a short summary: the git HEAD and SHA-
 
 Negative control on the harness itself: `xsh dev/external/tinyspy-types.xsh -- TSC --tamper` replaces the first expected blanked-marker code (TS2339 at 14,16) with TS2345 and must exit 1 at the oracle comparison with `oracle mismatch: blanked markers give 3 diagnostics: ...`, which shows the expectation check can fail.
 
+# Stuff Worker type-check qualification
+
+[stuff-types.xsh](stuff-types.xsh) qualifies the native checker on the Stuff 3.0.2 Worker project (`crates/stuff-worker`) against Microsoft tsc 7.1.2. It checks the nineteen fixture SHA-256s under [tests/external/stuff](../../tests/external/stuff) and the checker binary's SHA-256 (`e3da09cd5f0df936cc6d15af4ec891be4cddcfe1787d4657afd576847cf45d29` darwin-arm64 or `0adaee78a80a98212ef25e0d85ebcb73ab94e18384decb7a57a79608006d2502` linux-x64) and `--version` before running anything; a hash, digest or argument mismatch exits 2. The fixture is pinned to stuff revision `43c9b4a25fcca0cb055d3e087ea59b0b1b2a8278`: `entry.ts`, `tsconfig.json`, the six `src` TypeScript modules, `src/globals.d.ts` (the ambient `*.wasm` module declares `WebAssembly.Module`) and `vendor/stats-producer` are that revision's bytes, and the three generated `build/wasm` bindings (`stuff_worker.d.ts`, `stuff_worker.js`, `stuff_worker_bg.wasm.d.ts`), which git does not track, are the gate snapshot's bytes; the harness records all of them and the source revision in the receipt.
+
+```sh
+(ulimit -t 600 && xsh dev/external/stuff-types.xsh -- .work/tmp/climb/package/lib/tsc)
+```
+
+The Worker's tsconfig selects target ES2022 with lib ES2022, DOM and DOM.Iterable, so the harness loads that union's reference closure from the lib directory beside TSC (`dirname(TSC)`), requires it to hold 59 files, records the SHA-256 over sorted `name:sha256` lines, and points `XTS_LIB_DIR` at the directory. Upstream's options are kept for the tsc oracle, with `noEmit: true` and explicit `files` (`entry.ts`, `src/globals.d.ts`, `build/wasm/stuff_worker.d.ts`, `build/wasm/stuff_worker_bg.wasm.d.ts`) in place of the `include`; tsc 7.1.2 reports no diagnostics for the pristine project under them.
+
+The tsc oracle requires:
+
+- clean: exit 0 and no output;
+- entry-control (an intentional `export const stuffTypeControl: number = "x";` appended to `entry.ts`): exit 2 and exactly one diagnostic, TS2322 at `entry.ts` (1179,14);
+- module-control (an intentional `export const stuffModuleControl: number = "y";` appended to `src/coordinator.ts`): exit 2 and exactly one diagnostic, TS2322 at `src/coordinator.ts` (416,14).
+
+Any oracle or control mismatch exits 1. `--tamper` replaces the entry-control expected code (TS2322) with TS2345 and must exit 1 at the oracle guard.
+
+The XTS side builds a scratch check project from the unmodified entry bytes as `main.ts` with `src/`, `build/wasm/` and `vendor/` at their real relative paths, a root `globals.d.ts` copy of `src/globals.d.ts` (the directory check reads root-level declarations only, so the ambient `*.wasm` module needs one at the root), an `ambient.d.ts` holding `declare function print(x: number): void;`, and a `{"moduleResolution":"bundler","target":"es2022","lib":["ES2022","DOM","DOM.Iterable"]}` `tsconfig.json`. It runs both `xsh src/xts.xsh check <dir>` (its exit code and printed codes must agree) and the in-process `program.directory(root, .Check)` with `locations.locate` rendering `path(line,col): error CODE: message`, and compares the clean, entry-control and module-control projects against the tsc oracle. A diagnostic in the Unsupported category is reported as `blocked: XTS check unsupported at <file>:<line>:<col>` with exit 1; a clean project that reports a diagnostic is reported as `blocked: XTS check reports CODE at <file>:<line>:<col>`; a clean and all-controls match is `verdict: qualified` with exit 0.
+
+XTS is blocked at `main.ts:2:1` (`import type { ExecutionContext } from "./src/runtime-types.js";`, a type-only binding in the entry that `advance` refuses), reported as `blocked: XTS check unsupported at main.ts:2:1` with exit 1.
+
 # Voxl web bundles
 
 [voxl-web.xsh](voxl-web.xsh) takes the four bundles of voxl's web build (`client/main.ts`, `worker.ts`, `worklets/audio.ts`, `worklets/mic.ts`, the entries `build.rs` gives esbuild) through `xts bundle-library --iife` and requires that each leaves the same trace as `bun build --format=iife --target=browser` of the same entry under Node. Run it with `xsh dev/external/voxl-web.xsh -- BUN NODE VOXL`: BUN is Bun 1.5.0 (linux-x64-musl, executable SHA-256 `f3566d9efae4ec00f41bf7d827fb062b160d25ae25200d47ecd5ec0beaabb916`, or the darwin-arm64 pin), NODE any Node 26, and VOXL a voxl checkout. Nothing in voxl changes; its build stays esbuild, and switching it is the owner's decision.
