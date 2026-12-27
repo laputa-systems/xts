@@ -1136,11 +1136,27 @@ pure entry_default_call(
   let text = entry.source.text
   var callee_span = stmt.span
   if let found = name_token(text, stmt.span, stmt.name, callee, false) { callee_span = found }
+  let site = entry_call_site(entry, stmt, callee_span)
+  entry_signature_call(file, stmt.span, callee_span, arguments, site, signature, types, argument_types, ids)
+}
+
+# Check a call to a callable with a single modeled signature: type arguments, arity, argument types and the result binding.
+pure entry_signature_call(
+  file: model.FileId,
+  span: model.Span,
+  callee_span: model.Span,
+  arguments: List[model.ValueExpression],
+  site: model.CallSite?,
+  signature: DefaultSignature,
+  types: LibraryTypes,
+  argument_types: LibraryTypes,
+  ids: Map[Int],
+) -> EntryCall {
   var supplied: List[model.CallTypeArgument] = []
   var argument_spans: List[model.Span] = []
-  if let site = entry_call_site(entry, stmt, callee_span) {
-    supplied = site.type_arguments
-    argument_spans = site.arguments
+  if let found = site {
+    supplied = found.type_arguments
+    argument_spans = found.arguments
   }
   var diagnostics: List[model.Diagnostic] = []
   let type_count = signature.type_parameters.len()
@@ -1188,11 +1204,11 @@ pure entry_default_call(
     return EntryCall(handled: true, diagnostics:, reason: "")
   }
   if maximum >= 0 and got > maximum {
-    var span = callee_span
-    if maximum < argument_spans.len() { span = argument_spans[maximum] }
+    var at = callee_span
+    if maximum < argument_spans.len() { at = argument_spans[maximum] }
     var message = f"Expected {minimum}-{maximum} arguments, but got {got}."
     if minimum == maximum { message = f"Expected {minimum} arguments, but got {got}." }
-    diagnostics += [problem(file, span, "TS2554", message)]
+    diagnostics += [problem(file, at, "TS2554", message)]
     return EntryCall(handled: true, diagnostics:, reason: "")
   }
   for i in range(got) {
@@ -1204,9 +1220,9 @@ pure entry_default_call(
     let verdict = argument_check(arguments[i], target, parameter.optional, types, argument_types)
     return EntryCall(handled: true, diagnostics:, reason: "Unsupported default export argument") when verdict is .ArgumentUnmodeled
     if let .ArgumentMismatch(message) = verdict {
-      var span = stmt.span
-      if i < argument_spans.len() { span = argument_spans[i] }
-      diagnostics += [problem(file, span, "TS2345", message)]
+      var at = span
+      if i < argument_spans.len() { at = argument_spans[i] }
+      diagnostics += [problem(file, at, "TS2345", message)]
     }
   }
   let binding = result_binding(signature.result, bindings, types, ids, 0)
@@ -1623,6 +1639,11 @@ pure is_assignable(source: model.SignatureType, target: model.SignatureType, sha
     if let .ObjectType(_) = target { return shape_assignable(source, target, shapes, depth + 1) }
     return false
   }
+  if let .ArrayType(source_item) = source {
+    if let .ArrayType(target_item) = target { return is_assignable(source_item, target_item, shapes, depth + 1) }
+    return false
+  }
+  return false when target is .ArrayType(_)
   if let .FunctionType(_, source_params, source_result) = source {
     if let .FunctionType(_, target_params, target_result) = target {
       if source_params.len() > target_params.len() {
@@ -1947,7 +1968,769 @@ pure entry_block(
   MethodOutcome(diagnostics, "")
 }
 
-enum ExportBinding { IdentityFunction, DefaultFunction(DefaultSignature), PrimitiveValue(Int), AmbientCallable(List[DefaultSignature]), AmbientClass(model.ClassDeclaration), AmbientValue, TypeOnly }
+type AmbientCallableSet = {calls: List[DefaultSignature], members: Map[List[DefaultSignature]]}
+
+enum ExportBinding { IdentityFunction, DefaultFunction(DefaultSignature), PrimitiveValue(Int), AmbientCallable(List[DefaultSignature]), AmbientObject(AmbientCallableSet), AmbientClass(model.ClassDeclaration), AmbientValue, TypeOnly }
+
+# The entry check's view of its imports, library models and local bindings while a function body is walked.
+type EntryEnv = {
+  file: model.FileId,
+  entry: model.Parsed,
+  text: Str,
+  objects: Map[AmbientCallableSet],
+  overloads: Map[List[DefaultSignature]],
+  functions: Map[Str],
+  export_names: Map[Str],
+  exports: Map[Map[ExportBinding]],
+  types: Map[LibraryTypes],
+  entry_types: LibraryTypes,
+  ids: Map[Int],
+  shapes: Shapes,
+  locals: Map[model.SignatureType],
+}
+
+type ExprOutcome = {
+  reason: Str,
+  at: model.Span? = null,
+  diagnostics: List[model.Diagnostic],
+  type: model.SignatureType? = null,
+  instance: InterfaceInstance? = null,
+  ambient: AmbientCallableSet? = null,
+}
+
+type BodyOutcome = {reason: Str, at: model.Span? = null, diagnostics: List[model.Diagnostic], env: EntryEnv}
+
+type ArityRange = {minimum: Int, maximum: Int}
+
+pure expr_type(target: model.SignatureType) -> ExprOutcome {
+  ExprOutcome(reason: "", diagnostics: [], type: target)
+}
+
+pure with_locals(view: EntryEnv, locals: Map[model.SignatureType]) -> EntryEnv {
+  EntryEnv(
+    file: view.file, entry: view.entry, text: view.text, objects: view.objects, overloads: view.overloads,
+    functions: view.functions, export_names: view.export_names, exports: view.exports, types: view.types,
+    entry_types: view.entry_types, ids: view.ids, shapes: view.shapes, locals:,
+  )
+}
+
+# The call site recorded for a call whose arguments sit inside the given span after the callee token.
+pure entry_span_site(entry: model.Parsed, span: model.Span, callee_span: model.Span) -> model.CallSite? {
+  var chosen: model.CallSite? = null
+  for site in entry.calls {
+    continue unless site.start >= callee_span.end and site.end <= span.end
+    if chosen == null { chosen = site }
+  }
+  chosen
+}
+
+pure function_value_type(function: model.FunctionValue) -> model.SignatureType {
+  handler_type(EntryFunction(parameters: binding_parameters(function.parameters), result: function.result))
+}
+
+pure target_has_literal_kind(target: model.SignatureType, kind: Str) -> Bool {
+  if let .LiteralTypeNode(literal) = target { return literal_kind(literal) == kind }
+  if let .UnionType(parts) = target {
+    for part in parts {
+      return true when target_has_literal_kind(part, kind)
+    }
+  }
+  false
+}
+
+pure assignment_display(value: model.SignatureType, target: model.SignatureType) -> Str {
+  if let .LiteralTypeNode(literal) = value {
+    if target == .NamedType(["never"], []) or target_has_literal_kind(target, literal_kind(literal)) { return type_display(value, false, 0) }
+    return literal_kind(literal)
+  }
+  type_display(value, false, 0)
+}
+
+pure widened_type(value: model.SignatureType) -> model.SignatureType {
+  if let .LiteralTypeNode(literal) = value { return .NamedType([literal_kind(literal)], []) }
+  if let .UnionType(parts) = value {
+    var items: List[model.SignatureType] = []
+    for part in parts {
+      let widened = widened_type(part)
+      if widened not in items { items += [widened] }
+    }
+    return make_union(items)
+  }
+  value
+}
+
+pure entry_parameter_arity(parameters: List[DefaultParameter]) -> ArityRange {
+  var minimum = 0
+  var has_rest = false
+  for parameter in parameters {
+    if parameter.rest { has_rest = true }
+    if ! parameter.optional { minimum += 1 }
+  }
+  var maximum = parameters.len()
+  if has_rest { maximum = -1 }
+  ArityRange(minimum:, maximum:)
+}
+
+pure arity_problem(file: model.FileId, callee_at: model.Span, argument_spans: List[model.Span], bounds: ArityRange, got: Int) -> model.Diagnostic {
+  var span = callee_at
+  if bounds.maximum >= 0 and got > bounds.maximum and bounds.maximum < argument_spans.len() { span = argument_spans[bounds.maximum] }
+  var message = f"Expected {bounds.minimum}-{bounds.maximum} arguments, but got {got}."
+  if bounds.maximum < 0 { message = f"Expected at least {bounds.minimum} arguments, but got {got}." }
+  if bounds.maximum >= 0 and bounds.minimum == bounds.maximum { message = f"Expected {bounds.minimum} arguments, but got {got}." }
+  problem(file, span, "TS2554", message)
+}
+
+pure interface_member_lookup(instance: InterfaceInstance, name: Str, depth: Int) -> model.InterfaceMember? {
+  return null when depth > 8
+  for member in instance.template.members {
+    if let .TypedProperty(field, _, _) = member { return member when field == name }
+    if let .RequiredProperty(property) = member { return member when property.name == name }
+    if let .OptionalProperty(property) = member { return member when property.name == name }
+    if let .MethodSignature(method, _) = member { return member when method == name }
+    if let .OptionalMethod(method, _) = member { return member when method == name }
+    if let .Accessor(accessor, _, _) = member { return member when accessor == name }
+  }
+  for base in instance.template.bases {
+    if let .NamedType(path, arguments) = base {
+      continue unless path.len() == 1
+      if let Ok(parent) = instance.types.interfaces.get(path[0]) {
+        let bindings = collect {
+          for i in range(arguments.len()) {
+            break when i >= parent.parameters.len()
+            yield TypeBinding(parent.parameters[i].name, arguments[i])
+          }
+        }
+        let inherited = InterfaceInstance(declaration: path[0], bindings:, template: parent, types: instance.types)
+        let found = interface_member_lookup(inherited, name, depth + 1)
+        return found when found != null
+      }
+    }
+  }
+  null
+}
+
+pure ambient_display(shape: AmbientCallableSet) -> Str {
+  let parts: List[Str] = collect {
+    for signature in shape.calls {
+      let inputs = [f"{parameter.name}: {type_display(parameter.target, false, 0)}" for parameter in signature.parameters]
+      var result = "any"
+      if let known = signature.result { result = type_display(known, false, 0) }
+      yield f"({inputs.join(", ")}): {result}"
+    }
+    for {key: name, value: signatures} in shape.members {
+      for signature in signatures {
+        let inputs = [f"{parameter.name}: {type_display(parameter.target, false, 0)}" for parameter in signature.parameters]
+        var result = "any"
+        if let known = signature.result { result = type_display(known, false, 0) }
+        yield f"{name}({inputs.join(", ")}): {result}"
+      }
+    }
+  }
+  "{ " + parts.join("; ") + "; }"
+}
+
+pure instance_display(instance: InterfaceInstance) -> Str {
+  return instance.declaration when instance.bindings.is_empty()
+  let parts = [type_display(binding.target, false, 0) for binding in instance.bindings]
+  instance.declaration + "<" + parts.join(", ") + ">"
+}
+
+pure member_value_type(instance: InterfaceInstance, member: model.InterfaceMember) -> model.SignatureType? {
+  if let .TypedProperty(_, optional, target) = member {
+    let value = substitute_bindings(target, instance.bindings)
+    return make_union([value, .NamedType(["undefined"], [])]) when optional
+    return value
+  }
+  if let .RequiredProperty(property) = member { return substitute_bindings(typeref_type(property.target), instance.bindings) }
+  if let .OptionalProperty(property) = member {
+    return make_union([substitute_bindings(typeref_type(property.target), instance.bindings), .NamedType(["undefined"], [])])
+  }
+  if let .MethodSignature(_, signature) = member { return .FunctionType(signature.type_parameters, signature.parameters, signature.result) }
+  if let .OptionalMethod(_, signature) = member { return .FunctionType(signature.type_parameters, signature.parameters, signature.result) }
+  null
+}
+
+pure missing_property(file: model.FileId, at: model.Span, member: Str, shown: Str) -> model.Diagnostic {
+  problem(file, at, "TS2339", f"Property '{member}' does not exist on type '{shown}'.")
+}
+
+# The outcome of reading one property of an expression: a member's type, a missing-member diagnostic, or an unmodeled receiver.
+pure entry_member(view: EntryEnv, receiver: ExprOutcome, member: Str, span: model.Span) -> ExprOutcome {
+  return receiver when receiver.reason != ""
+  if let instance = receiver.instance {
+    if let found = interface_member_lookup(instance, member, 0) {
+      if let value = member_value_type(instance, found) {
+        return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: value)
+      }
+    }
+    let at = name_token(view.text, span, "", member, false) ?? span
+    let diagnostic = missing_property(view.file, at, member, instance_display(instance))
+    return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
+  }
+  if let target = receiver.type {
+    if let .ObjectType(members) = target {
+      for item in members {
+        if let .TypedProperty(name, optional, field) = item {
+          if name == member {
+            var value = field
+            if optional { value = make_union([field, .NamedType(["undefined"], [])]) }
+            return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: value)
+          }
+        }
+        if let .RequiredProperty(property) = item {
+          if property.name == member { return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: typeref_type(property.target)) }
+        }
+        if let .OptionalProperty(property) = item {
+          if property.name == member {
+            return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: make_union([typeref_type(property.target), .NamedType(["undefined"], [])]))
+          }
+        }
+      }
+      let at = name_token(view.text, span, "", member, false) ?? span
+      let diagnostic = missing_property(view.file, at, member, type_display(target, false, 0))
+      return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
+    }
+    if target == .NamedType(["any"], []) { return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: target) }
+    if let .FunctionType(_, _, _) = target {
+      let at = name_token(view.text, span, "", member, false) ?? span
+      let diagnostic = missing_property(view.file, at, member, type_display(target, false, 0))
+      return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
+    }
+  }
+  ExprOutcome(reason: "entry expression", at: receiver.at, diagnostics: receiver.diagnostics)
+}
+
+# Check one argument expression against a parameter type: object literal targets accept scalars, function targets check arrow bodies, and unknown or any accept any modeled expression.
+pure entry_argument(view: EntryEnv, argument: model.ValueExpression, target: model.SignatureType, optional: Bool, at: model.Span, span: model.Span, depth: Int) -> ExprOutcome {
+  return ExprOutcome(reason: "entry argument", at: span, diagnostics: []) when depth > 12
+  var wanted = target
+  if let .ParenthesizedType(inner) = wanted { wanted = inner }
+  if let .FunctionExpression(function) = argument {
+    if function.type_parameters.is_empty() {
+      var matches = false
+      if let .FunctionType(_, _, _) = wanted { matches = true }
+      if wanted == .NamedType(["any"], []) or wanted == .NamedType(["unknown"], []) { matches = true }
+      if matches {
+        let body = entry_function_body(view, function, span, depth + 1)
+        return ExprOutcome(reason: body.reason, at: body.at, diagnostics: body.diagnostics)
+      }
+    }
+  }
+  let permissive = wanted == .NamedType(["any"], []) or wanted == .NamedType(["unknown"], [])
+  if permissive {
+    let outcome = entry_expression(view, argument, span, depth + 1)
+    return ExprOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, type: wanted)
+  }
+  let verdict = argument_check(argument, wanted, optional, view.entry_types, view.entry_types)
+  if let .ArgumentMismatch(message) = verdict {
+    return ExprOutcome(reason: "", diagnostics: [problem(view.file, at, "TS2345", message)])
+  }
+  return ExprOutcome(reason: "", diagnostics: []) when verdict is .ArgumentOk
+  let outcome = entry_expression(view, argument, span, depth + 1)
+  return outcome when outcome.reason != ""
+  var inferred = model.NamedType(["any"], [])
+  if let known = outcome.type { inferred = known }
+  guard let ok = is_assignable(inferred, wanted, view.shapes, 0) else {
+    return ExprOutcome(reason: "entry argument", at: span, diagnostics: outcome.diagnostics)
+  }
+  if ! ok {
+    let message = f"Argument of type '{argument_display(inferred, wanted)}' is not assignable to parameter of type '{type_display(wanted, false, 0)}'."
+    return ExprOutcome(reason: "", diagnostics: [@outcome.diagnostics, problem(view.file, at, "TS2345", message)])
+  }
+  ExprOutcome(reason: "", diagnostics: outcome.diagnostics)
+}
+
+# Check a call against a function type: arity, then each argument against its parameter.
+pure entry_function_check(
+  view: EntryEnv,
+  function_type: model.SignatureType,
+  callee_at: model.Span,
+  arguments: List[model.ValueExpression],
+  argument_spans: List[model.Span],
+  span: model.Span,
+  depth: Int,
+) -> ExprOutcome {
+  return ExprOutcome(reason: "entry expression", at: span, diagnostics: []) when depth > 12
+  if let .ParenthesizedType(inner) = function_type { return entry_function_check(view, inner, callee_at, arguments, argument_spans, span, depth + 1) }
+  if function_type == .NamedType(["any"], []) or function_type == .NamedType(["unknown"], []) {
+    var diagnostics: List[model.Diagnostic] = []
+    for argument in arguments {
+      let outcome = entry_expression(view, argument, span, depth + 1)
+      diagnostics = [@diagnostics, @outcome.diagnostics]
+      if outcome.reason != "" { return ExprOutcome(reason: outcome.reason, at: outcome.at, diagnostics:) }
+    }
+    return ExprOutcome(reason: "", diagnostics:, type: .NamedType(["any"], []))
+  }
+  if let .FunctionType(type_parameters, parameters, result) = function_type {
+    guard type_parameters.is_empty() else { return ExprOutcome(reason: "entry expression", at: span, diagnostics: []) }
+    return entry_parameter_call(view, parameters, result, callee_at, arguments, argument_spans, span, depth + 1)
+  }
+  ExprOutcome(reason: "entry expression", at: span, diagnostics: [])
+}
+
+pure entry_parameter_call(
+  view: EntryEnv,
+  parameters: List[model.Parameter],
+  result: model.SignatureType,
+  callee_at: model.Span,
+  arguments: List[model.ValueExpression],
+  argument_spans: List[model.Span],
+  span: model.Span,
+  depth: Int,
+) -> ExprOutcome {
+  var minimum = 0
+  for parameter in parameters {
+    return ExprOutcome(reason: "entry expression", at: span, diagnostics: []) when parameter.kind == .RestParameter
+    if parameter.kind == .RequiredParameter { minimum += 1 }
+  }
+  let maximum = parameters.len()
+  let got = arguments.len()
+  if got < minimum {
+    let message = f"Expected {minimum} arguments, but got {got}."
+    return ExprOutcome(reason: "", diagnostics: [problem(view.file, callee_at, "TS2554", message)])
+  }
+  if got > maximum {
+    var at = callee_at
+    if maximum < argument_spans.len() { at = argument_spans[maximum] }
+    let message = f"Expected {minimum} arguments, but got {got}."
+    return ExprOutcome(reason: "", diagnostics: [problem(view.file, at, "TS2554", message)])
+  }
+  var diagnostics: List[model.Diagnostic] = []
+  for i in range(got) {
+    let parameter = parameters[i]
+    var at = span
+    if i < argument_spans.len() { at = argument_spans[i] }
+    let outcome = entry_argument(view, arguments[i], parameter.target, parameter.kind == .OptionalParameter, at, span, depth + 1)
+    diagnostics = [@diagnostics, @outcome.diagnostics]
+    if outcome.reason != "" {
+      var failed = span
+      if let given = outcome.at { failed = given }
+      return ExprOutcome(reason: outcome.reason, at: failed, diagnostics:)
+    }
+  }
+  ExprOutcome(reason: "", diagnostics:, type: result)
+}
+
+# Check a call to an imported ambient callable against its call signatures.
+pure entry_ambient_call(view: EntryEnv, callee_span: model.Span, arguments: List[model.ValueExpression], signatures: List[DefaultSignature], span: model.Span, depth: Int) -> ExprOutcome {
+  let site = entry_span_site(view.entry, span, callee_span)
+  var supplied: List[model.CallTypeArgument] = []
+  var argument_spans: List[model.Span] = []
+  if let found = site {
+    supplied = found.type_arguments
+    argument_spans = found.arguments
+  }
+  let got = arguments.len()
+  var chosen: DefaultSignature? = null
+  var fallback = ArityRange(minimum: 0, maximum: 0)
+  var first = true
+  for signature in signatures {
+    let bounds = entry_parameter_arity(signature.parameters)
+    if first { fallback = bounds; first = false }
+    if got >= bounds.minimum and (bounds.maximum < 0 or got <= bounds.maximum) {
+      if chosen == null { chosen = signature }
+    }
+  }
+  guard let picked = chosen else {
+    let diagnostic = arity_problem(view.file, callee_span, argument_spans, fallback, got)
+    return ExprOutcome(reason: "", diagnostics: [diagnostic], type: .NamedType(["any"], []))
+  }
+  if !supplied.is_empty() and picked.type_parameters.is_empty() {
+    let message = f"Expected 0 type arguments, but got {supplied.len()}."
+    return ExprOutcome(reason: "", diagnostics: [problem(view.file, supplied[0].span, "TS2558", message)], type: .NamedType(["any"], []))
+  }
+  var diagnostics: List[model.Diagnostic] = []
+  if !picked.parameters.is_empty() {
+    for i in range(got) {
+      var index = i
+      if index >= picked.parameters.len() { index = picked.parameters.len() - 1 }
+      let parameter = picked.parameters[index]
+      var at = span
+      if i < argument_spans.len() { at = argument_spans[i] }
+      let outcome = entry_argument(view, arguments[i], parameter.target, parameter.optional, at, span, depth + 1)
+      diagnostics = [@diagnostics, @outcome.diagnostics]
+      if outcome.reason != "" {
+        var failed = span
+        if let given = outcome.at { failed = given }
+        return ExprOutcome(reason: outcome.reason, at: failed, diagnostics:)
+      }
+    }
+  }
+  var result = model.NamedType(["any"], [])
+  if let value = picked.result { result = value }
+  ExprOutcome(reason: "", diagnostics:, type: result)
+}
+
+# Check one entry expression: an imported function call, a member chain, an object or array literal, a local name, or a scalar.
+pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: model.Span, depth: Int) -> ExprOutcome {
+  return ExprOutcome(reason: "entry expression", at: span, diagnostics: []) when depth > 16
+  if let .ParenthesizedValue(inner) = expression { return entry_expression(view, inner, span, depth + 1) }
+  if let .NonNull(inner) = expression { return entry_expression(view, inner, span, depth + 1) }
+  if let .Scalar(literal) = expression { return expr_type(.LiteralTypeNode(literal)) }
+  if let .ReadName(name) = expression {
+    if let Ok(value) = view.locals.get(name) { return expr_type(value) }
+    if let Ok(shape) = view.objects.get(name) { return ExprOutcome(reason: "", diagnostics: [], ambient: shape) }
+    let at = name_token(view.text, span, "", name, false) ?? span
+    return ExprOutcome(reason: f"unknown value '{name}'", at:, diagnostics: [])
+  }
+  if let .ObjectLiteral(elements, _) = expression {
+    let members: List[model.InterfaceMember] = collect {
+      for element in elements {
+        return ExprOutcome(reason: "entry object literal", at: span, diagnostics: []) when element.name == "" or element.computed != null
+        let field = unquoted_literal(element.name)
+        var value: model.SignatureType? = null
+        if let initializer = element.initializer {
+          if let .FunctionExpression(function) = initializer {
+            return ExprOutcome(reason: "entry object literal", at: span, diagnostics: []) unless function.type_parameters.is_empty()
+            value = function_value_type(function)
+          } else {
+            let outcome = entry_expression(view, initializer, span, depth + 1)
+            return outcome when outcome.reason != ""
+            value = outcome.type
+            if value == null { return ExprOutcome(reason: "entry object literal", at: span, diagnostics: outcome.diagnostics) }
+          }
+        } else if let Ok(local) = view.locals.get(field) {
+          value = local
+        }
+        guard let known = value else { return ExprOutcome(reason: "entry object literal", at: span, diagnostics: []) }
+        yield .TypedProperty(field, false, known)
+      }
+    }
+    return expr_type(.ObjectType(members))
+  }
+  if let .FunctionExpression(function) = expression {
+    return ExprOutcome(reason: "entry expression", at: span, diagnostics: []) unless function.type_parameters.is_empty()
+    return expr_type(function_value_type(function))
+  }
+  if let .ArrayLiteral(elements, _) = expression {
+    return expr_type(.ArrayType(.NamedType(["any"], []))) when elements.is_empty()
+    var parts: List[model.SignatureType] = []
+    var diagnostics: List[model.Diagnostic] = []
+    for element in elements {
+      let outcome = entry_expression(view, element, span, depth + 1)
+      diagnostics = [@diagnostics, @outcome.diagnostics]
+      if outcome.reason != "" { return ExprOutcome(reason: outcome.reason, at: outcome.at, diagnostics:) }
+      guard let known = outcome.type else { return ExprOutcome(reason: "entry expression", at: span, diagnostics:) }
+      if known not in parts { parts += [known] }
+    }
+    return ExprOutcome(reason: "", diagnostics:, type: .ArrayType(make_union(parts)))
+  }
+  if let .PropertyAccess(inner, member) = expression {
+    let receiver = entry_expression(view, inner, span, depth + 1)
+    return receiver when receiver.reason != ""
+    if let shape = receiver.ambient {
+      let member_at = name_token(view.text, span, "", member, false) ?? span
+      if let Ok(signatures) = shape.members.get(member) {
+        if signatures.len() == 1 and signatures[0].type_parameters.is_empty() {
+          let signature = signatures[0]
+          let parameters = [model.Parameter(parameter.name, handler_parameter_kind(parameter), parameter.target) for parameter in signature.parameters]
+          var result: model.SignatureType = .NamedType(["any"], [])
+          if let known = signature.result { result = known }
+          return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: .FunctionType([], parameters, result))
+        }
+      }
+      let diagnostic = missing_property(view.file, member_at, member, ambient_display(shape))
+      return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
+    }
+    let accessed = entry_member(view, receiver, member, span)
+    return ExprOutcome(reason: accessed.reason, at: accessed.at, diagnostics: [@receiver.diagnostics, @accessed.diagnostics], type: accessed.type, instance: accessed.instance)
+  }
+  if let .Apply(callee, arguments) = expression {
+    if let .ReadName(name) = callee { return entry_named_call(view, name, arguments, span, depth + 1) }
+    if let .PropertyAccess(receiver_expression, member) = callee {
+      let receiver = entry_expression(view, receiver_expression, span, depth + 1)
+      return receiver when receiver.reason != ""
+      if let shape = receiver.ambient {
+        let member_at = name_token(view.text, span, "", member, false) ?? span
+        if let Ok(signatures) = shape.members.get(member) {
+          let call = entry_ambient_call(view, member_at, arguments, signatures, span, depth + 1)
+          return ExprOutcome(reason: call.reason, at: call.at, diagnostics: [@receiver.diagnostics, @call.diagnostics], type: call.type)
+        }
+        let diagnostic = missing_property(view.file, member_at, member, ambient_display(shape))
+        return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
+      }
+      if let instance = receiver.instance {
+        if let found = interface_member_lookup(instance, member, 0) {
+          if let value = member_value_type(instance, found) {
+            let callee_span = name_token(view.text, span, "", member, false) ?? span
+            let call = entry_function_check(view, value, callee_span, arguments, [], span, depth + 1)
+            return ExprOutcome(reason: call.reason, at: call.at, diagnostics: [@receiver.diagnostics, @call.diagnostics], type: call.type)
+          }
+        }
+        let at = name_token(view.text, span, "", member, false) ?? span
+        let diagnostic = missing_property(view.file, at, member, instance_display(instance))
+        return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
+      }
+      if receiver.type != null {
+        let accessed = entry_member(view, receiver, member, span)
+        return accessed when accessed.reason != ""
+        if let member_type = accessed.type {
+          if member_type == .NamedType(["any"], []) {
+            var diagnostics = accessed.diagnostics
+            for argument in arguments {
+              let outcome = entry_expression(view, argument, span, depth + 1)
+              diagnostics = [@diagnostics, @outcome.diagnostics]
+              if outcome.reason != "" { return ExprOutcome(reason: outcome.reason, at: outcome.at, diagnostics:) }
+            }
+            return ExprOutcome(reason: "", diagnostics:, type: member_type)
+          }
+          if let .FunctionType(_, _, _) = member_type {
+            let callee_span = name_token(view.text, span, "", member, false) ?? span
+            let call = entry_function_check(view, member_type, callee_span, arguments, [], span, depth + 1)
+            return ExprOutcome(reason: call.reason, at: call.at, diagnostics: [@accessed.diagnostics, @call.diagnostics], type: call.type)
+          }
+        }
+        return ExprOutcome(reason: "entry expression", at: span, diagnostics: accessed.diagnostics)
+      }
+      return ExprOutcome(reason: "entry expression", at: span, diagnostics: receiver.diagnostics)
+    }
+    return ExprOutcome(reason: "entry expression", at: span, diagnostics: [])
+  }
+  ExprOutcome(reason: "entry expression", at: span, diagnostics: [])
+}
+
+pure entry_named_call(view: EntryEnv, name: Str, arguments: List[model.ValueExpression], span: model.Span, depth: Int) -> ExprOutcome {
+  let at = name_token(view.text, span, "", name, false) ?? span
+  if let Ok(shape) = view.objects.get(name) {
+    if shape.calls.is_empty() { return ExprOutcome(reason: "Unsupported call to imported function", at:, diagnostics: []) }
+    return entry_ambient_call(view, at, arguments, shape.calls, span, depth + 1)
+  }
+  if let Ok(_) = view.overloads.get(name) { return ExprOutcome(reason: "Unsupported call to imported function", at:, diagnostics: []) }
+  if let Ok(linked) = view.functions.get(name) {
+    var export_name = name
+    if let Ok(written) = view.export_names.get(name) { export_name = written }
+    let members = view.exports.get(linked) ?? {}
+    if let Ok(binding) = members.get(export_name) {
+      if let .DefaultFunction(signature) = binding {
+        var types = LibraryTypes(interfaces: {}, aliases: {})
+        if let Ok(found) = view.types.get(linked) { types = found }
+        let callee_span = name_token(view.text, span, "", name, false) ?? span
+        let site = entry_span_site(view.entry, span, callee_span)
+        let call = entry_signature_call(view.file, span, callee_span, arguments, site, signature, types, view.entry_types, view.ids)
+        if call.reason != "" { return ExprOutcome(reason: call.reason, at: span, diagnostics: call.diagnostics) }
+        return ExprOutcome(reason: "", diagnostics: call.diagnostics, type: .NamedType(["any"], []), instance: call.instance)
+      }
+    }
+    return ExprOutcome(reason: "Unsupported call to imported function", at: span, diagnostics: [])
+  }
+  if let Ok(local) = view.locals.get(name) {
+    if let .FunctionType(_, _, _) = local {
+      let callee_span = name_token(view.text, span, "", name, false) ?? span
+      return entry_function_check(view, local, callee_span, arguments, [], span, depth + 1)
+    }
+  }
+  ExprOutcome(reason: f"unknown value '{name}'", at:, diagnostics: [])
+}
+
+# The first identifier an expression mentions, used to locate a body statement in the source text.
+pure expression_anchor(expression: model.ValueExpression) -> Str {
+  if let .ReadName(name) = expression { return name }
+  if let .Apply(callee, _) = expression { return expression_anchor(callee) }
+  if let .OptionalCall(callee, _) = expression { return expression_anchor(callee) }
+  if let .PropertyAccess(inner, _) = expression { return expression_anchor(inner) }
+  if let .OptionalAccess(inner, _) = expression { return expression_anchor(inner) }
+  if let .Indexed(inner, _) = expression { return expression_anchor(inner) }
+  if let .OptionalIndex(inner, _) = expression { return expression_anchor(inner) }
+  if let .NonNull(inner) = expression { return expression_anchor(inner) }
+  if let .ParenthesizedValue(inner) = expression { return expression_anchor(inner) }
+  if let .AsExpression(inner, _) = expression { return expression_anchor(inner) }
+  if let .AwaitValue(inner) = expression { return expression_anchor(inner) }
+  if let .Assignment(left, _, _) = expression { return expression_anchor(left) }
+  if let .Binary(left, _, _) = expression { return expression_anchor(left) }
+  if let .Ternary(condition, _, _) = expression { return expression_anchor(condition) }
+  if let .Construct(callee, _) = expression { return expression_anchor(callee) }
+  if let .Update(inner, _) = expression { return expression_anchor(inner) }
+  if let .PrefixUpdate(_, inner) = expression { return expression_anchor(inner) }
+  if let .Unary(_, inner) = expression { return expression_anchor(inner) }
+  if let .Negate(inner) = expression { return expression_anchor(inner) }
+  if let .TypeOfValue(inner) = expression { return expression_anchor(inner) }
+  if let .SpreadValue(inner) = expression { return expression_anchor(inner) }
+  if let .Sequence(left, _) = expression { return expression_anchor(left) }
+  ""
+}
+
+pure statement_anchor(statement: model.FunctionStatement) -> Str {
+  if let .Evaluate(expression) = statement { return expression_anchor(expression) }
+  if let .Declaration(_, declarators) = statement {
+    for declarator in declarators {
+      if let .NamePattern(name) = declarator.target { return name }
+    }
+    return ""
+  }
+  if let .Reassign(name, _) = statement { return name }
+  if let .LocalFunction(function) = statement { return function.name }
+  if let .ReturnValue(expression) = statement { return expression_anchor(expression) }
+  if let .ThrowValue(expression) = statement { return expression_anchor(expression) }
+  if let .IfElse(condition, _, _) = statement { return expression_anchor(condition) }
+  ""
+}
+
+# The source spans of a body's statements, located in order by their anchor identifiers inside the enclosing statement.
+pure body_spans(text: Str, start: Int, limit: Int, statements: List[model.FunctionStatement]) -> List[model.Span] {
+  var cursor = start
+  let starts: List[Int] = collect {
+    for statement in statements {
+      let anchor = statement_anchor(statement)
+      var found = cursor
+      if anchor != "" {
+        var located = false
+        for token in binder.identifiers(text, cursor, limit) {
+          let word = text.byte_slice(token.start, token.end - token.start)
+          if word == anchor and !located {
+            found = token.start
+            cursor = token.end
+            located = true
+          }
+        }
+      }
+      yield found
+    }
+  }
+  let tightened: List[model.Span] = collect {
+    for i in range(starts.len()) {
+      var end = limit
+      if i + 1 < starts.len() { end = starts[i + 1] }
+      var began = starts[i]
+      if end < began { end = began }
+      yield model.Span(start: began, end:)
+    }
+  }
+  tightened
+}
+
+# Walk an arrow function body: bind annotated parameters, then check each statement in order.
+pure entry_function_body(view: EntryEnv, function: model.FunctionValue, span: model.Span, depth: Int) -> BodyOutcome {
+  return BodyOutcome(reason: "nested function body", at: span, diagnostics: [], env: view) when depth > 10
+  var locals = view.locals
+  for parameter in function.parameters {
+    var target = model.NamedType(["any"], [])
+    if let annotation = parameter.annotation { target = annotation }
+    if let .NamePattern(name) = parameter.target {
+      if name not in locals { locals[name] = target }
+    }
+  }
+  let inner = with_locals(view, locals)
+  if let .ArrowBlock(suite) = function.body { return entry_suite(inner, suite, span, depth + 1) }
+  if let .Concise(expression) = function.body {
+    let outcome = entry_expression(inner, expression, span, depth + 1)
+    return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: inner)
+  }
+  BodyOutcome(reason: "entry function body", at: span, diagnostics: [], env: inner)
+}
+
+pure entry_suite(view: EntryEnv, suite: model.Suite, span: model.Span, depth: Int) -> BodyOutcome {
+  return BodyOutcome(reason: "nested statements", at: span, diagnostics: [], env: view) when depth > 12
+  let spans = body_spans(view.text, span.start, span.end, suite.statements)
+  var state = view
+  var diagnostics: List[model.Diagnostic] = []
+  for i in range(suite.statements.len()) {
+    var at = span
+    if i < spans.len() { at = spans[i] }
+    let part = entry_statement(state, suite.statements[i], at, depth + 1)
+    diagnostics = [@diagnostics, @part.diagnostics]
+    if part.reason != "" {
+      var failed = at
+      if let given = part.at { failed = given }
+      return BodyOutcome(reason: part.reason, at: failed, diagnostics:, env: state)
+    }
+    state = part.env
+  }
+  BodyOutcome(reason: "", diagnostics:, env: state)
+}
+
+# Check one statement of an entry function body: expression statements, const and let declarations, reassignments, returns, throws, conditionals and blocks.
+pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: model.Span, depth: Int) -> BodyOutcome {
+  if let .Evaluate(expression) = statement {
+    let outcome = entry_expression(view, expression, span, depth + 1)
+    return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view)
+  }
+  if let .Declaration(kind, declarators) = statement {
+    guard declarators.len() == 1 else { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
+    let declarator = declarators[0]
+    var name = ""
+    if let .NamePattern(written) = declarator.target { name = written }
+    if name == "" { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
+    if let annotation = declarator.annotation {
+      guard alias_target_problem(annotation, ModelScope(names: {}, interfaces: {}, aliases: {}, parameters: []), 0) == null else {
+        return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
+      }
+      if let initializer = declarator.initializer {
+        let declared = if annotation == .ArrayType(.NamedType(["any"], [])) { true } else { false }
+        if !declared {
+          let outcome = entry_expression(view, initializer, span, depth + 1)
+          if outcome.reason != "" { return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view) }
+          guard let known = outcome.type else { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: outcome.diagnostics, env: view) }
+          guard let ok = is_assignable(known, annotation, view.shapes, 0) else {
+            return BodyOutcome(reason: "entry declaration", at: span, diagnostics: outcome.diagnostics, env: view)
+          }
+          if ! ok {
+            let at = name_token(view.text, span, "", name, false) ?? span
+            let message = f"Type '{assignment_display(known, annotation)}' is not assignable to type '{type_display(annotation, false, 0)}'."
+            return BodyOutcome(reason: "", diagnostics: [@outcome.diagnostics, problem(view.file, at, "TS2322", message)], env: view)
+          }
+          var locals = view.locals
+          locals[name] = annotation
+          return BodyOutcome(reason: "", diagnostics: outcome.diagnostics, env: with_locals(view, locals))
+        }
+      }
+      var locals = view.locals
+      locals[name] = annotation
+      return BodyOutcome(reason: "", diagnostics: [], env: with_locals(view, locals))
+    }
+    if let initializer = declarator.initializer {
+      if let .ArrayLiteral(elements, _) = initializer {
+        if elements.is_empty() {
+          var locals = view.locals
+          locals[name] = .ArrayType(.NamedType(["any"], []))
+          return BodyOutcome(reason: "", diagnostics: [], env: with_locals(view, locals))
+        }
+      }
+      let outcome = entry_expression(view, initializer, span, depth + 1)
+      if outcome.reason != "" { return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view) }
+      guard let inferred = outcome.type else { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: outcome.diagnostics, env: view) }
+      var known = inferred
+      if kind != .Const { known = widened_type(inferred) }
+      var locals = view.locals
+      locals[name] = known
+      return BodyOutcome(reason: "", diagnostics: outcome.diagnostics, env: with_locals(view, locals))
+    }
+    return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
+  }
+  if let .Reassign(name, expression) = statement {
+    guard let current = view.locals.get(name) else { return BodyOutcome(reason: "entry assignment", at: span, diagnostics: [], env: view) }
+    let outcome = entry_expression(view, expression, span, depth + 1)
+    if outcome.reason != "" { return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view) }
+    guard let known = outcome.type else { return BodyOutcome(reason: "entry assignment", at: span, diagnostics: outcome.diagnostics, env: view) }
+    guard let ok = is_assignable(known, current, view.shapes, 0) else {
+      return BodyOutcome(reason: "entry assignment", at: span, diagnostics: outcome.diagnostics, env: view)
+    }
+    if ! ok {
+      let at = name_token(view.text, span, "", name, false) ?? span
+      let message = f"Type '{assignment_display(known, current)}' is not assignable to type '{type_display(current, false, 0)}'."
+      return BodyOutcome(reason: "", diagnostics: [@outcome.diagnostics, problem(view.file, at, "TS2322", message)], env: view)
+    }
+    return BodyOutcome(reason: "", diagnostics: outcome.diagnostics, env: view)
+  }
+  if let .ReturnValue(expression) = statement {
+    let outcome = entry_expression(view, expression, span, depth + 1)
+    return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view)
+  }
+  if let .ThrowValue(expression) = statement {
+    let outcome = entry_expression(view, expression, span, depth + 1)
+    return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view)
+  }
+  if let .IfElse(condition, then_suite, else_suite) = statement {
+    let checked = entry_expression(view, condition, span, depth + 1)
+    if checked.reason != "" { return BodyOutcome(reason: checked.reason, at: checked.at, diagnostics: checked.diagnostics, env: view) }
+    let yes = entry_suite(view, then_suite, span, depth + 1)
+    if yes.reason != "" { return BodyOutcome(reason: yes.reason, at: yes.at, diagnostics: [@checked.diagnostics, @yes.diagnostics], env: view) }
+    let no = entry_suite(view, else_suite, span, depth + 1)
+    return BodyOutcome(reason: no.reason, at: no.at, diagnostics: [@checked.diagnostics, @yes.diagnostics, @no.diagnostics], env: no.env)
+  }
+  if let .NestedBlock(suite) = statement { return entry_suite(view, suite, span, depth + 1) }
+  if statement is .EmptyStatement or statement is .ReturnVoid { return BodyOutcome(reason: "", diagnostics: [], env: view) }
+  BodyOutcome(reason: "Unsupported statement in entry module", at: span, diagnostics: [], env: view)
+}
 
 type AmbientModuleDecl = {record: model.AmbientModuleRecord, file: model.FileId}
 
@@ -2435,7 +3218,25 @@ pure ambient_binding_of(target: model.SignatureType) -> ExportBinding {
         }
       }
     }
-    return .AmbientCallable(calls) when ! calls.is_empty()
+    var named: Map[List[DefaultSignature]] = {}
+    for member in members {
+      var entry_name = ""
+      var entry_signature: model.Signature? = null
+      if let .MethodSignature(name, signature) = member { entry_name = name; entry_signature = signature }
+      if let .OptionalMethod(name, signature) = member { entry_name = name; entry_signature = signature }
+      if let .TypedProperty(name, _, .FunctionType(type_parameters, parameters, result)) = member {
+        entry_name = name
+        entry_signature = model.Signature(exported: false, type_parameters:, parameters:, result:)
+      }
+      continue when entry_name == ""
+      guard let signature = entry_signature else { continue }
+      let converted = DefaultSignature(type_parameters: signature.type_parameters, parameters: signature_parameters(signature.parameters), result: signature.result)
+      var list: List[DefaultSignature] = []
+      if let Ok(existing) = named.get(entry_name) { list = existing }
+      list += [converted]
+      named[entry_name] = list
+    }
+    if ! calls.is_empty() { return .AmbientObject(AmbientCallableSet(calls:, members: named)) }
     return .AmbientValue
   }
   if let .LiteralTypeNode(literal) = target {
@@ -3778,6 +4579,10 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
   var default_functions: Map[Str] = {}
   var function_exports: Map[Str] = {}
   var ambient_imports = []
+  var ambient_objects: Map[AmbientCallableSet] = {}
+  var library_overloads: Map[List[DefaultSignature]] = {}
+  var library_functions: Map[Str] = {}
+  var library_export_names: Map[Str] = {}
   var interface_values: Map[InterfaceInstance] = {}
   var handlers: Map[EntryFunction] = {}
   var returned_handlers: Map[EntryFunction] = {}
@@ -3929,8 +4734,22 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       } else if let .DefaultFunction(_) = members[exported] {
         default_functions[name] = stmt.specifier
         function_exports[name] = exported
-      } else if let .AmbientCallable(_) = members[exported] {
+        library_functions[name] = linked_target(entry_links, stmt.specifier)
+        library_export_names[name] = exported
+      } else if let .AmbientCallable(signatures) = members[exported] {
         ambient_imports += [name]
+        if let Err(_) = entry_links.get(stmt.specifier) {
+          ambient_objects[name] = AmbientCallableSet(calls: signatures, members: {})
+        } else {
+          library_overloads[name] = signatures
+        }
+      } else if let .AmbientObject(shape) = members[exported] {
+        ambient_imports += [name]
+        if let Err(_) = entry_links.get(stmt.specifier) {
+          ambient_objects[name] = shape
+        } else {
+          library_overloads[name] = shape.calls
+        }
       } else if let .AmbientClass(_) = members[exported] {
         ambient_imports += [name]
       } else if members[exported] == .AmbientValue {
@@ -4069,6 +4888,21 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       }
       diagnostics += [missing_name(file, at, local_name, value_candidates + type_candidates)]
     } else {
+      if let .ModuleStatement(_, .Evaluate(expression)) = stmt.kind {
+        let view = EntryEnv(
+          file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
+          export_names: library_export_names, exports:, types: type_models, entry_types:, ids:, shapes: entry_shapes,
+          locals: {},
+        )
+        let outcome = entry_expression(view, expression, span, 0)
+        if outcome.reason != "" {
+          var at = span
+          if let given = outcome.at { at = given }
+          return unsupported(file, at, outcome.reason)
+        }
+        diagnostics += outcome.diagnostics
+        continue
+      }
       if let .ModuleStatement(_, .Declaration(_, declarators)) = stmt.kind {
         if declarators.len() == 1 {
           let declarator = declarators[0]

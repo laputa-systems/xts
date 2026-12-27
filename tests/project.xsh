@@ -1052,9 +1052,56 @@ assert ambient_ctor[0].span == model.Span(start: 32, end: 69)
 let ambient_call = ambient_check("import { expect } from 'vitest';\nconst value: number = expect(1);\n")
 assert ambient_call.len() == 1 and ambient_call[0].category == .Unsupported and ambient_call[0].message == "Unsupported call to imported function"
 assert ambient_call[0].span == model.Span(start: 33, end: 65)
-let ambient_statement = ambient_check("import { test } from 'vitest';\ntest('name', () => {});\n")
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {});\n").is_empty()
+let ambient_statement = ambient_check("import { test } from 'vitest';\nwhile (true) { break; }\n")
 assert ambient_statement.len() == 1 and ambient_statement[0].message == "Unsupported statement in entry module"
 assert ambient_statement[0].span == model.Span(start: 31, end: 54)
+# An entry expression statement calling an imported ambient callable checks type arguments, arity and argument types against its call signature at the tsc positions.
+assert ambient_check("import { describe } from 'vitest';\ndescribe('a', () => {});\n").is_empty()
+let ambient_call_arity = ambient_check("import { test } from 'vitest';\ntest('name');\n")
+assert ambient_call_arity.len() == 1 and ambient_call_arity[0].code == "TS2554" and ambient_call_arity[0].message == "Expected 2 arguments, but got 1."
+assert ambient_call_arity[0].span == model.Span(start: 31, end: 35)
+let ambient_call_extra = ambient_check("import { test } from 'vitest';\ntest('name', () => {}, 1);\n")
+assert ambient_call_extra.len() == 1 and ambient_call_extra[0].code == "TS2554" and ambient_call_extra[0].message == "Expected 2 arguments, but got 3."
+assert ambient_call_extra[0].span == model.Span(start: 54, end: 55)
+let ambient_call_name = ambient_check("import { test } from 'vitest';\ntest(1, () => {});\n")
+assert ambient_call_name.len() == 1 and ambient_call_name[0].code == "TS2345"
+assert ambient_call_name[0].message == "Argument of type 'number' is not assignable to parameter of type 'string'."
+assert ambient_call_name[0].span == model.Span(start: 36, end: 37)
+let ambient_call_fn = ambient_check("import { test } from 'vitest';\ntest('name', 1);\n")
+assert ambient_call_fn.len() == 1 and ambient_call_fn[0].code == "TS2345"
+assert ambient_call_fn[0].message == "Argument of type 'number' is not assignable to parameter of type '() => void | Promise<void>'."
+assert ambient_call_fn[0].span == model.Span(start: 44, end: 45)
+let ambient_call_types = ambient_check("import { test } from 'vitest';\ntest<{a: number}>('name', () => {});\n")
+assert ambient_call_types.len() == 1 and ambient_call_types[0].code == "TS2558" and ambient_call_types[0].message == "Expected 0 type arguments, but got 1."
+assert ambient_call_types[0].span == model.Span(start: 36, end: 47)
+# A callable object export resolves both its call signature and named method members, and reports TS2339 for a missing member with the declared object type.
+assert ambient_check("import { test } from 'vitest';\ntest.todo('name', () => {});\n").is_empty()
+let ambient_member_arity = ambient_check("import { test } from 'vitest';\ntest.todo('name');\n")
+assert ambient_member_arity.len() == 1 and ambient_member_arity[0].code == "TS2554" and ambient_member_arity[0].message == "Expected 2 arguments, but got 1."
+assert ambient_member_arity[0].span == model.Span(start: 36, end: 40)
+assert ambient_check("import { expect } from 'vitest';\nexpect.fail('x');\n").is_empty()
+let ambient_fail_arg = ambient_check("import { expect } from 'vitest';\nexpect.fail(1);\n")
+assert ambient_fail_arg.len() == 1 and ambient_fail_arg[0].code == "TS2345" and ambient_fail_arg[0].message == "Argument of type 'number' is not assignable to parameter of type 'string'."
+assert ambient_fail_arg[0].span == model.Span(start: 45, end: 46)
+let ambient_missing_member = ambient_check("import { test } from 'vitest';\ntest.missing;\n")
+assert ambient_missing_member.len() == 1 and ambient_missing_member[0].code == "TS2339"
+assert ambient_missing_member[0].message == "Property 'missing' does not exist on type '{ (name: string, fn: () => void | Promise<void>): void; todo(name: string, fn: () => void | Promise<void>): void; }'."
+assert ambient_missing_member[0].span == model.Span(start: 36, end: 43)
+# A chain through an ambient callable whose result is any stays unchecked; an arrow body passed to an ambient callable checks its statements.
+assert ambient_check("import { expect } from 'vitest';\nexpect(1).toBe(1);\n").is_empty()
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const target = { method() {} };\n  target.method();\n});\n").is_empty()
+let ambient_body_member = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const target = { method() {} };\n  target.missing();\n});\n")
+assert ambient_body_member.len() == 1 and ambient_body_member[0].code == "TS2339" and ambient_body_member[0].message == "Property 'missing' does not exist on type '{ method: () => void; }'."
+assert ambient_body_member[0].span == model.Span(start: 95, end: 102)
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let count = 1;\n  count = 2;\n});\n").is_empty()
+let ambient_body_reassign = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let count = 1;\n  count = 'x';\n});\n")
+assert ambient_body_reassign.len() == 1 and ambient_body_reassign[0].code == "TS2322" and ambient_body_reassign[0].message == "Type 'string' is not assignable to type 'number'."
+assert ambient_body_reassign[0].span == model.Span(start: 71, end: 76)
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const value: number = 1;\n});\n").is_empty()
+let ambient_body_declare = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const value: number = 'x';\n});\n")
+assert ambient_body_declare.len() == 1 and ambient_body_declare[0].code == "TS2322" and ambient_body_declare[0].message == "Type 'string' is not assignable to type 'number'."
+assert ambient_body_declare[0].span == model.Span(start: 60, end: 65)
 let ambient_printed = ambient_check("import { expect } from 'vitest';\nprint(expect);\n")
 assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported print of imported value"
 assert ambient_printed[0].span == model.Span(start: 33, end: 47)
