@@ -622,6 +622,9 @@ for row in [
   Rejection(source: "f(x, +=y);\nexport {};\n", code: "TS1135", start: 5),
   Rejection(source: "f(>>=x);\nexport {};\n", code: "TS1109", start: 2),
   Rejection(source: "const x = [+= 1];\nexport {};\n", code: "TS1137", start: 11),
+  Rejection(source: "function mdec(t: any, c: any): void {}\nclass C {\n  @mdec\nexport {};\n", code: "TS1434", start: 57),
+  Rejection(source: "function mdec(t: any, c: any): void {}\nclass C {\n  @mdec\n;\n}\n", code: "TS1146", start: 56),
+  Rejection(source: "function mdec(t: any, c: any): void {}\nclass C {\n  @mdec\nexport class D {}\n}\n", code: "TS1434", start: 64),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

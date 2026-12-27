@@ -8163,6 +8163,9 @@ pure modifies_member(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text in member_modifiers
   let after = scanner.scan(state)
   return false when after.kind == .End or after.text in ["(", "=", ";", ":", "?", "!", "}", "<", ","]
+  if state.text == "export" {
+    return after.text == "@" or after.text == "[" or ellipsis_ahead(after) or (after.kind == .Word and after.text != "as") or after.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric]
+  }
   if state.text in ["get", "set"] {
     return after.text == "[" or after.text == "#" or after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric]
   }
@@ -8639,7 +8642,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         s = scanner.scan(s)
         if keyword_escape and s.context.escaped_keywords > 0 { s.context.escaped_keywords -= 1 }
       } else if s.text == "@" or !decorators.is_empty() {
-        s = if s.text == "}" { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { reject(s, false) }
+        s = if !decorators.is_empty() or s.text == "}" { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { reject(s, false) }
         break
       } else if generator {
         s = fail_token(s, "TS1003", "Identifier expected.")
@@ -8899,7 +8902,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = fail_token(s, "TS1441", "Cannot start a function call in a type annotation.")
           } else if typed {
             s = fail_token(s, "TS1442", "Expected '=' for property initializer.")
-          } else if at.kind == .Word and at.start == member_start and at.text in class_member_keywords {
+          } else if at.kind == .Word and at.start == member_start and at.text in class_member_keywords and decorators.is_empty() {
             s = fail_span(s, at.start, at.end, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
           } else if s.text == "@" {
             s = fail_token(s, "TS1436", "Decorators must precede the name and all keywords of property declarations.")

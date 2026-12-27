@@ -3350,3 +3350,14 @@ for row in [
 assert parse("f(++x);\nexport {};\n").diagnostics.is_empty()
 assert parse("const o = { a: += 1 };\nexport {};\n").diagnostics[0].code == "TS1109"
 assert parse("const y = += 1;\nexport {};\n").diagnostics[0].code == "TS1109"
+
+## A decorated class member whose name is a keyword and whose decorator is followed by a stray token reports TS1434 at the name or TS1146 at the end of the decorator, as tsc reports them.
+let decorated_member_export = parse("function mdec(t: any, c: any): void {}\nclass C {\n  @mdec\nexport {};\n")
+assert decorated_member_export.statements.is_empty() and decorated_member_export.diagnostics.len() == 1
+assert decorated_member_export.diagnostics[0].code == "TS1434" and decorated_member_export.diagnostics[0].span == model.Span(start: 57, end: 63)
+let decorated_member_stray = parse("function mdec(t: any, c: any): void {}\nclass C {\n  @mdec\n;\n}\n")
+assert decorated_member_stray.statements.is_empty() and decorated_member_stray.diagnostics.len() == 1
+assert decorated_member_stray.diagnostics[0].code == "TS1146" and decorated_member_stray.diagnostics[0].span == model.Span(start: 56, end: 56)
+let bare_member_export_block = parse("class Esc {\nexport {};\n")
+assert bare_member_export_block.diagnostics[0].code == "TS1068" and bare_member_export_block.diagnostics[0].span == model.Span(start: 12, end: 18)
+assert parse("function mdec(t: any, c: any): void {}\nclass C {\n  @mdec x = 1;\n}\n").diagnostics.is_empty()
