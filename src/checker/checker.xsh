@@ -3269,7 +3269,37 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     }
     return ExprOutcome(reason: "entry expression", at: span, diagnostics: [])
   }
+  if let .Construct(callee, arguments) = expression {
+    return entry_construct(view, callee, arguments, span, depth + 1)
+  }
   ExprOutcome(reason: "entry expression", at: span, diagnostics: [])
+}
+
+pure error_instance_type() -> model.SignatureType {
+  let members: List[model.InterfaceMember] = [
+    .TypedProperty("name", false, .NamedType(["string"], [])),
+    .TypedProperty("message", false, .NamedType(["string"], [])),
+    .TypedProperty("stack", false, .NamedType(["string"], [])),
+  ]
+  (.ObjectType(members))
+}
+
+# A constructed standard error object carries its usual string `name`, `message` and `stack` members; the optional message argument checks as a string.
+pure entry_construct(view: EntryEnv, callee: model.ValueExpression, arguments: List[model.ValueExpression]?, span: model.Span, depth: Int) -> ExprOutcome {
+  if let .ReadName(name) = callee {
+    if name in ["Error", "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError"] {
+      let items = arguments ?? []
+      var diagnostics: List[model.Diagnostic] = []
+      for i in range(items.len()) {
+        return ExprOutcome(reason: "Unsupported constructor argument", at: span, diagnostics: []) when i > 0
+        let outcome = entry_argument(view, items[i], .NamedType(["string"], []), true, span, span, depth + 1)
+        diagnostics = [@diagnostics, @outcome.diagnostics]
+        if outcome.reason != "" { return ExprOutcome(reason: outcome.reason, at: outcome.at, diagnostics:) }
+      }
+      return ExprOutcome(reason: "", diagnostics:, type: error_instance_type())
+    }
+  }
+  ExprOutcome(reason: "Unsupported constructor", at: span, diagnostics: [])
 }
 
 pure entry_named_call(view: EntryEnv, name: Str, arguments: List[model.ValueExpression], span: model.Span, depth: Int) -> ExprOutcome {

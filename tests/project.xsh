@@ -1142,6 +1142,15 @@ assert handler_call_ok.is_empty()
 let handler_call_bad = ambient_check("import { test } from 'vitest';\nconst double = (x: number) => x;\ntest('name', () => {\n  double('x');\n});\n")
 assert handler_call_bad.len() == 1 and handler_call_bad[0].code == "TS2345" and handler_call_bad[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
 assert handler_call_bad[0].span == model.Span(start: 94, end: 97)
+# A constructed standard error object carries its string `name`, `message` and `stack` members; its message argument checks as an optional string, and constructing another global class stays unsupported.
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let err = new Error('test');\n  const message: string = err.message;\n});\n").is_empty()
+let error_member = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let err = new Error('test');\n  err.missing;\n});\n")
+assert error_member.len() == 1 and error_member[0].code == "TS2339"
+assert error_member[0].message == "Property 'missing' does not exist on type '{ name: string; message: string; stack: string; }'."
+assert error_member[0].span == model.Span(start: 89, end: 96)
+let error_constructor_unsupported = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let err = new Promise(1);\n});\n")
+assert error_constructor_unsupported.len() == 1 and error_constructor_unsupported[0].category == .Unsupported and error_constructor_unsupported[0].message == "Unsupported constructor"
+assert error_constructor_unsupported[0].span == model.Span(start: 58, end: 83)
 let ambient_printed = ambient_check("import { expect } from 'vitest';\nprint(expect);\n")
 assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported print of imported value"
 assert ambient_printed[0].span == model.Span(start: 33, end: 47)
