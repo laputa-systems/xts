@@ -1256,9 +1256,12 @@ assert object_param_missing[0].span == model.Span(start: 0, end: 60)
 let object_param_constraint = exported_function_diags("export function f(cb: { new <T extends Missing>(...args: T[]): T }): void {}\n")
 assert object_param_constraint.len() == 1 and object_param_constraint[0].message == "Unsupported exported function: named type reference 'Missing'"
 assert object_param_constraint[0].span == model.Span(start: 0, end: 76)
-let plain_object_param = exported_function_diags("export function f(cb: { a: number }): void {}\n")
-assert plain_object_param.len() == 1 and plain_object_param[0].message == "Unsupported exported function: object type"
-assert plain_object_param[0].span == model.Span(start: 0, end: 45)
+assert exported_function_diags("export function f(cb: { a: number }): void {}\n").is_empty()
+assert exported_function_diags("export function f(cb: { getter: string } | { setter: string }): void {}\n").is_empty()
+assert exported_class_diags("export class C { m(cb: { getter: string }): void {} }\n").is_empty()
+let nested_object_param = exported_function_diags("export function f(cb: { a: { b: number } }): void {}\n")
+assert nested_object_param.len() == 1 and nested_object_param[0].message == "Unsupported exported function: object type"
+assert nested_object_param[0].span == model.Span(start: 0, end: 52)
 let object_result_type = exported_function_diags("export function f(cb: { new (...args: any[]): { a: number } }): void {}\n")
 assert object_result_type.len() == 1 and object_result_type[0].message == "Unsupported exported function: object type"
 assert object_result_type[0].span == model.Span(start: 0, end: 71)

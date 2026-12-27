@@ -2077,14 +2077,7 @@ pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool], interfaces
   alias_target_problem(alias.target, scope, 0)
 }
 
-pure callable_object_members(members: List[model.InterfaceMember]) -> Bool {
-  for member in members {
-    return true when member is .CallSignature(_) or member is .ConstructSignature(_)
-  }
-  false
-}
-
-# Parameter annotations accept callable or constructable object type literals: an object type whose members all validate and which has at least one call or construct signature.
+# Parameter annotations accept object type literals whose members all validate, including inside unions.
 pure annotation_problem(target: model.SignatureType, scope: ModelScope, depth: Int) -> Str? {
   return "nested annotation" when depth > 12
   if let .ParenthesizedType(inner) = target { return annotation_problem(inner, scope, depth + 1) }
@@ -2095,7 +2088,6 @@ pure annotation_problem(target: model.SignatureType, scope: ModelScope, depth: I
     return null
   }
   if let .ObjectType(members) = target {
-    return "object type" unless callable_object_members(members)
     for member in members {
       if let reason = member_problem(member, scope, depth + 1) { return reason }
     }
