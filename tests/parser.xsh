@@ -1400,6 +1400,20 @@ assert tsx_jsx_malformed.diagnostics[0].category == .Syntax and tsx_jsx_malforme
 let tsx_jsx_mismatch = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div></span>;"))
 assert tsx_jsx_mismatch.statements.is_empty() and tsx_jsx_mismatch.diagnostics.len() == 1
 assert tsx_jsx_mismatch.diagnostics[0].code == "TS17002" and tsx_jsx_mismatch.diagnostics[0].span.start == 18
+## A JSX tag whose name starts with a non-identifier token reports TS1003 at that token and resumes as a self-closing tag, and a `/` not followed by `>` reports TS1005 there; the parent's missing closing tag leads when the enclosing element is never closed, as tsc reports them.
+type JsxMalformedTag = {source: Str, codes: List[Str], starts: List[Int]}
+for row in [
+  JsxMalformedTag(source: "const x = <div><span><a/b></div>;\n", codes: ["TS17008", "TS1005", "TS1382"], starts: [16, 24, 25]),
+  JsxMalformedTag(source: "const x = <div><span>t<*s></div>;\n", codes: ["TS17008", "TS1003", "TS1382"], starts: [16, 23, 25]),
+  JsxMalformedTag(source: "const x = <div><*span></div>;\n", codes: ["TS1003", "TS1382"], starts: [16, 21]),
+  JsxMalformedTag(source: "const x = <div><span>t<+s></span></div>;\n", codes: ["TS1003", "TS1382"], starts: [23, 25]),
+] {
+  let parsed_jsx = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: row.source))
+  assert parsed_jsx.statements.is_empty() and parsed_jsx.diagnostics.len() == row.codes.len(), row.source
+  for index in range(row.codes.len()) {
+    assert parsed_jsx.diagnostics[index].code == row.codes[index] and parsed_jsx.diagnostics[index].span.start == row.starts[index], row.source
+  }
+}
 let tsx_local_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "type T = number;"))
 assert tsx_local_alias.diagnostics.is_empty() and tsx_local_alias.statements.len() == 1
 let tsx_export_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "export type U = string;"))

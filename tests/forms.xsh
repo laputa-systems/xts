@@ -2400,6 +2400,18 @@ let closing_empty_name = parse_tsx("const x = <div></>;\nexport {};\n")
 assert closing_empty_name.statements.is_empty() and closing_empty_name.diagnostics.len() == 1
 assert closing_empty_name.diagnostics[0].code == "TS1003" and closing_empty_name.diagnostics[0].span == model.Span(start: 17, end: 18)
 
+## A JSX tag whose nested tag ends without `>` or starts with a non-identifier token reports that error at the token, and the enclosing element's missing closing tag reports TS17008 first, as tsc reports them.
+let slash_tag_text = parse_tsx("const x = <div id=\"inner\" className=\"nested\"><span title=\"t\"><text/span></div>;\n")
+assert slash_tag_text.statements.is_empty() and slash_tag_text.diagnostics.len() == 3
+assert slash_tag_text.diagnostics[0].code == "TS17008" and slash_tag_text.diagnostics[0].span == model.Span(start: 46, end: 47)
+assert slash_tag_text.diagnostics[1].code == "TS1005" and slash_tag_text.diagnostics[1].span == model.Span(start: 67, end: 71)
+assert slash_tag_text.diagnostics[2].code == "TS1382" and slash_tag_text.diagnostics[2].span == model.Span(start: 71, end: 72)
+let star_tag_text = parse_tsx("const x = <div id=\"inner\" className=\"nested\"><span title=\"t\">text<*span></div>;\n")
+assert star_tag_text.statements.is_empty() and star_tag_text.diagnostics.len() == 3
+assert star_tag_text.diagnostics[0].code == "TS17008" and star_tag_text.diagnostics[0].span == model.Span(start: 46, end: 47)
+assert star_tag_text.diagnostics[1].code == "TS1003" and star_tag_text.diagnostics[1].span == model.Span(start: 66, end: 67)
+assert star_tag_text.diagnostics[2].code == "TS1382" and star_tag_text.diagnostics[2].span == model.Span(start: 71, end: 72)
+
 ## A `<` where a JSX element or attribute name belongs reports TS1003 at that token and recovers as a self-closing missing name, as tsc recovers.
 let unclosed_angle = parse_tsx("var donkey = <div>\n    <\n</div>;\n")
 assert unclosed_angle.statements.is_empty() and unclosed_angle.diagnostics.len() == 1

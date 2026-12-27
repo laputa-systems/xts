@@ -4181,7 +4181,7 @@ pure jsx_name_at(state: scanner.Cursor, from: Int, member: Bool) -> JsxName {
     if token.kind in [scanner.Integer, scanner.Numeric] {
       return JsxName(start: token.start, cursor: jsx_add(state, token.start, token.end, "TS1003", "Identifier expected."), at: from, name: "", namespaced: false, ok: true)
     }
-    return JsxName(start: token.start, cursor: jsx_refuse(state, from), at: from, name: "", namespaced: false, ok: false)
+    return JsxName(start: token.start, cursor: jsx_add(state, token.start, token.end, "TS1003", "Identifier expected."), at: token.start, name: "", namespaced: false, ok: true)
   }
   if first.escaped {
     return JsxName(start: token.start, cursor: jsx_add(state, first.start, first.end, "TS17021", "Unicode escape sequence cannot appear here."), at: from, name: "", namespaced: false, ok: false)
@@ -4399,8 +4399,11 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     }
     if token.kind == .Punctuation and token.text == "/" {
       let gt = scanner.scan(jsx_at(token, token.end))
-      if gt.diagnostics.len() > token.diagnostics.len() or gt.kind != .Punctuation or gt.text != ">" {
+      if gt.diagnostics.len() > token.diagnostics.len() {
         return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
+      }
+      if gt.kind != .Punctuation or gt.text != ">" {
+        return JsxOpening(cursor: jsx_add(cursor, gt.start, gt.end, "TS1005", "'>' expected."), name: named.name, attributes:, after: gt.start, self_closing: true, ok: true, start: at, name_start: named.start)
       }
       cursor = gt
       after = gt.end
