@@ -5224,7 +5224,32 @@ pure keyed_index_ok(index: model.SignatureType, scope: ModelScope, depth: Int) -
 pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool], interfaces: Map[Int], aliases: Map[model.AliasDeclaration], global_env: environment.Environment) -> Str? {
   let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: alias.type_parameters, env: global_env)
   if let reason = generic_parameter_problem(alias.type_parameters, scope, 0) { return reason }
-  alias_target_problem(alias.target, scope, 0)
+  object_alias_problem(alias.target, scope, 0)
+}
+
+# A type alias target may be an object type literal, or an intersection or union of modeled types and object type literals; each literal's members validate like annotation members.
+pure object_alias_problem(target: model.SignatureType, scope: ModelScope, depth: Int) -> Str? {
+  return "recursive type alias" when depth > 12
+  if let .ParenthesizedType(inner) = target { return object_alias_problem(inner, scope, depth + 1) }
+  if let .ObjectType(members) = target {
+    for member in members {
+      if let reason = member_problem(member, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  if let .IntersectionType(parts) = target {
+    for part in parts {
+      if let reason = object_alias_problem(part, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  if let .UnionType(parts) = target {
+    for part in parts {
+      if let reason = object_alias_problem(part, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  alias_target_problem(target, scope, depth)
 }
 
 # Parameter annotations accept object type literals whose members all validate, including inside unions.

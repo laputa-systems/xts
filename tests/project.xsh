@@ -901,7 +901,6 @@ for row in [
   AliasProblem(source: "export type V = I['foo'];\nexport default 42;\n", code: "Unsupported exported type alias: indexed access", span: model.Span(start: 0, end: 25)),
   AliasProblem(source: "export interface Keyed { foo: number }\nexport type V = Keyed[Missing];\nexport default 42;\n", code: "Unsupported exported type alias: indexed access", span: model.Span(start: 39, end: 70)),
   AliasProblem(source: "export type EventType = string | symbol;\nexport type V = EventType[keyof EventType];\nexport default 42;\n", code: "Unsupported exported type alias: indexed access", span: model.Span(start: 41, end: 84)),
-  AliasProblem(source: "export type O = { a: number };\nexport default 42;\n", code: "Unsupported exported type alias: object type", span: model.Span(start: 0, end: 30)),
 ] {
   var alias_library: Map[Str] = default_imports
   alias_library["m.ts"] = row.source
@@ -925,7 +924,6 @@ for row in [
   AliasProblem(source: "export type A = Array<string, number>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Array'", span: model.Span(start: 0, end: 38)),
   AliasProblem(source: "export type A = Array<Missing>;\nexport default 42;\n", code: "Unsupported exported type alias: named type reference 'Missing'", span: model.Span(start: 0, end: 31)),
   AliasProblem(source: "export type B = Box<string>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Box'", span: model.Span(start: 0, end: 28)),
-  AliasProblem(source: "export type V = { a: Array<string> };\nexport default 42;\n", code: "Unsupported exported type alias: object type", span: model.Span(start: 0, end: 37)),
   AliasProblem(source: "export interface Bag { items: Array<Missing> }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Missing'", span: model.Span(start: 0, end: 46)),
   AliasProblem(source: "export interface Box<T> { value: Missing }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Missing'", span: model.Span(start: 0, end: 42)),
   AliasProblem(source: "export interface Box<T> { item: { a: number } }\nexport default 42;\n", code: "Unsupported exported interface: object type", span: model.Span(start: 0, end: 47)),
@@ -1950,8 +1948,7 @@ assert nested_object_param[0].span == model.Span(start: 0, end: 52)
 let object_result_type = exported_function_diags("export function f(cb: { new (...args: any[]): { a: number } }): void {}\n")
 assert object_result_type.len() == 1 and object_result_type[0].message == "Unsupported exported function: object type"
 assert object_result_type[0].span == model.Span(start: 0, end: 71)
-let object_alias_boundary = exported_function_diags("export type X = { new (...args: any[]): number };\n")
-assert object_alias_boundary.len() == 1 and object_alias_boundary[0].message == "Unsupported exported type alias: object type"
+assert exported_function_diags("export type X = { new (...args: any[]): number };\n").is_empty()
 let object_property_boundary = exported_function_diags("export interface I { x: { new (...args: any[]): number } }\n")
 assert object_property_boundary.len() == 1 and object_property_boundary[0].message == "Unsupported exported interface: object type"
 let object_missing_return = check_compile({"main.ts": "import { thing } from './m';\n", "m.ts": "export function f(cb: { new (...args: any[]): }): void {}\nexport const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
@@ -2072,9 +2069,10 @@ assert exported_function_diags("export type P = string & number;\n").is_empty()
 let intersection_missing = exported_function_diags("export type Bad = Missing & number;\n")
 assert intersection_missing.len() == 1 and intersection_missing[0].message == "Unsupported exported type alias: named type reference 'Missing'"
 assert intersection_missing[0].span == model.Span(start: 0, end: 35)
-let intersection_object = exported_function_diags("export interface B { b: number }\nexport type C = { a: number } & B;\n")
-assert intersection_object.len() == 1 and intersection_object[0].message == "Unsupported exported type alias: object type"
-assert intersection_object[0].span == model.Span(start: 33, end: 67)
+assert exported_function_diags("export interface B { b: number }\nexport type C = { a: number } & B;\n").is_empty()
+let intersection_object_missing = exported_function_diags("export interface B { b: number }\nexport type C = { a: Missing } & B;\n")
+assert intersection_object_missing.len() == 1 and intersection_object_missing[0].message == "Unsupported exported type alias: named type reference 'Missing'"
+assert intersection_object_missing[0].span == model.Span(start: 33, end: 68)
 
 
 # Tuple types validate every element type in results, aliases, parameters, constraints and labelled or rest tuples.
@@ -2122,8 +2120,15 @@ assert mapped_key.len() == 1 and mapped_key[0].category == .Unsupported and mapp
 assert mapped_key[0].span == model.Span(start: 38, end: 80)
 let mapped_value = exported_function_diags("export type Bad2<T> = { [K in keyof T]: Missing };\n")
 assert mapped_value.len() == 1 and mapped_value[0].message == "Unsupported exported type alias: named type reference 'Missing'"
-let local_alias = exported_function_diags("type Local = { a: number };\nexport const thing: number = 1;\n")
-assert local_alias.len() == 1 and local_alias[0].message == "Unsupported type alias: object type" and local_alias[0].span == model.Span(start: 0, end: 27)
+# Type alias targets may be object type literals: members resolve through the shared annotation member checks.
+assert exported_function_diags("export type O = { a: number };\n").is_empty()
+assert exported_function_diags("export type V = { a: Array<string> };\n").is_empty()
+let alias_object_missing = exported_function_diags("export type O = { a: Missing };\n")
+assert alias_object_missing.len() == 1 and alias_object_missing[0].message == "Unsupported exported type alias: named type reference 'Missing'"
+assert alias_object_missing[0].span == model.Span(start: 0, end: 31)
+assert exported_function_diags("type Local = { a: number };\nexport const thing: number = 1;\n").is_empty()
+let local_alias_missing = exported_function_diags("type Local = { a: Missing };\nexport const thing: number = 1;\n")
+assert local_alias_missing.len() == 1 and local_alias_missing[0].message == "Unsupported type alias: named type reference 'Missing'" and local_alias_missing[0].span == model.Span(start: 0, end: 28)
 assert exported_function_diags("export function f<T>(x: Required<T>): void {}\n").is_empty()
 assert exported_function_diags("export function f<T>(x: Partial<T>, y: Readonly<T>, z: NonNullable<T>): void {}\n").is_empty()
 assert exported_function_diags("export function f<T, K extends keyof T>(x: Pick<T, K>): void {}\n").is_empty()
