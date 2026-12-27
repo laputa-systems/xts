@@ -6,6 +6,10 @@ use src.checker.suggest
 use src.core.model
 
 const body_runtime_names = ["undefined", "NaN", "Infinity", "this", "arguments"]
+# Standard library utility types that transform an object type: Required, Partial, Readonly, ... keep its keys; Pick and Omit select keys; Exclude and Extract rebuild a union.
+const object_utility_types = ["Required", "Partial", "Readonly", "Record", "Pick", "Omit", "NonNullable"]
+const value_utility_types = ["Required", "Partial", "Readonly", "NonNullable", "Awaited", "ReturnType", "Parameters", "InstanceType", "ThisParameterType", "OmitThisParameter", "Uppercase", "Lowercase", "Capitalize", "Uncapitalize"]
+const pair_utility_types = ["Pick", "Omit", "Exclude", "Extract"]
 # Standard TypeScript library type names that annotations may reference; the checker knows the names, not their shapes.
 const standard_lib_types = [
   "ArrayLike", "AsyncGenerator", "AsyncIterable", "AsyncIterableIterator", "AsyncIterator", "CallableFunction",
@@ -741,6 +745,18 @@ pure type_text(target: model.SignatureType) -> Str {
   if let .FunctionType(_, arguments, result) = target {
     return "(" + [type_text(argument.target) for argument in arguments].join(", ") + ") => " + type_text(result)
   }
+  if let .ConstructorType(_, arguments, result, _) = target {
+    return "new (" + [type_text(argument.target) for argument in arguments].join(", ") + ") => " + type_text(result)
+  }
+  if let .MappedType(mapping) = target {
+    var text = "{ [K in " + type_text(mapping.keys) + "]"
+    if let value = mapping.target { text += ": " + type_text(value) }
+    return text + " }"
+  }
+  if let .ConditionalType(scrutinee, restricted, when_true, when_false) = target {
+    return type_text(scrutinee) + " extends " + type_text(restricted) + " ? " + type_text(when_true) + " : " + type_text(when_false)
+  }
+  if let .InferType(name, _) = target { return "infer " + name }
   if let .ObjectType(members) = target {
     let fields: List[Str] = collect {
       for member in members {
@@ -1900,13 +1916,83 @@ type ModelScope = {
   parameters: List[model.TypeParameter],
 }
 
+# Collect the names bound by `infer` declarations in the extends clause of a conditional type.
+pure infer_into(names: List[Str], target: model.SignatureType) -> List[Str] {
+  if let .InferType(name, bound) = target {
+    var out = if name in names { names } else { [@names, name] }
+    if let inner = bound { return infer_into(out, inner) }
+    return out
+  }
+  if let .ParenthesizedType(inner) = target { return infer_into(names, inner) }
+  if let .ArrayType(inner) = target { return infer_into(names, inner) }
+  if let .KeyOf(inner) = target { return infer_into(names, inner) }
+  if let .FunctionType(_, parameters, result) = target {
+    var out = names
+    for parameter in parameters { out = infer_into(out, parameter.target) }
+    return infer_into(out, result)
+  }
+  if let .ConstructorType(_, parameters, result, _) = target {
+    var out = names
+    for parameter in parameters { out = infer_into(out, parameter.target) }
+    return infer_into(out, result)
+  }
+  if let .UnionType(parts) = target {
+    var out = names
+    for part in parts { out = infer_into(out, part) }
+    return out
+  }
+  if let .IntersectionType(parts) = target {
+    var out = names
+    for part in parts { out = infer_into(out, part) }
+    return out
+  }
+  if let .TupleType(elements) = target {
+    var out = names
+    for element in elements { out = infer_into(out, element.target) }
+    return out
+  }
+  if let .NamedType(_, arguments) = target {
+    var out = names
+    for argument in arguments { out = infer_into(out, argument) }
+    return out
+  }
+  if let .IndexedAccess(base, key) = target {
+    var out = infer_into(names, base)
+    return infer_into(out, key)
+  }
+  if let .ConditionalType(scrutinee, restricted, when_true, when_false) = target {
+    var out = infer_into(names, scrutinee)
+    out = infer_into(out, restricted)
+    out = infer_into(out, when_true)
+    return infer_into(out, when_false)
+  }
+  if let .MappedType(mapping) = target {
+    var out = infer_into(names, mapping.keys)
+    if let value = mapping.target { out = infer_into(out, value) }
+    if let rename = mapping.rename { out = infer_into(out, rename) }
+    return out
+  }
+  names
+}
+
+pure infer_names(target: model.SignatureType) -> List[Str] {
+  infer_into([], target)
+}
+
 pure key_base_ok(target: model.SignatureType, scope: ModelScope) -> Bool {
   if let .ParenthesizedType(inner) = target { return key_base_ok(inner, scope) }
+  if let .MappedType(_) = target { return true }
+  if let .KeyOf(inner) = target { return key_base_ok(inner, scope) }
   if let .NamedType(path, arguments) = target {
-    return false unless path.len() == 1 and arguments.is_empty()
+    return false unless path.len() == 1
     let name = path[0]
-    return true when is_parameter(scope, name)
-    if let Ok(_) = scope.interfaces.get(name) { return true }
+    if arguments.is_empty() {
+      return true when is_parameter(scope, name)
+      if let Ok(_) = scope.interfaces.get(name) { return true }
+      if let Ok(alias) = scope.aliases.get(name) { return key_base_ok(alias.target, scope) }
+      return false
+    }
+    return true when name in object_utility_types
     if let Ok(alias) = scope.aliases.get(name) { return key_base_ok(alias.target, scope) }
     return false
   }
@@ -1937,7 +2023,7 @@ pure parameter_constraint(scope: ModelScope, name: Str) -> model.SignatureType? 
 }
 
 pure key_like(target: model.SignatureType, scope: ModelScope, depth: Int) -> Bool {
-  return false when depth > 8
+  return false when depth > 16
   if let .ParenthesizedType(inner) = target { return key_like(inner, scope, depth + 1) }
   if let .LiteralTypeNode(literal) = target {
     return ! (literal is .BooleanLiteral(_)) and ! (literal is .NullLiteral)
@@ -1948,14 +2034,42 @@ pure key_like(target: model.SignatureType, scope: ModelScope, depth: Int) -> Boo
     for part in parts { return false unless key_like(part, scope, depth + 1) }
     return true
   }
+  if let .ConditionalType(_, _, when_true, when_false) = target {
+    return key_like(when_true, scope, depth + 1) and key_like(when_false, scope, depth + 1)
+  }
+  if let .IndexedAccess(base, _) = target {
+    if let .MappedType(mapping) = base {
+      guard let value = mapping.target else { return false }
+      let key_parameter = model.TypeParameter(name: mapping.name, constraint: mapping.keys, fallback: null, modifiers: [])
+      let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + [key_parameter])
+      return key_like(value, inner, depth + 1)
+    }
+    if let .NamedType(path, _) = base {
+      if path.len() == 1 {
+        if let Ok(alias) = scope.aliases.get(path[0]) {
+          let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + alias.type_parameters)
+          return key_like(alias.target, inner, depth + 1)
+        }
+      }
+    }
+    return false
+  }
   if let .NamedType(path, arguments) = target {
-    return false unless path.len() == 1 and arguments.is_empty()
+    return false unless path.len() == 1
     let name = path[0]
-    return true when name in ["string", "number", "symbol", "any"]
-    if let Ok(alias) = scope.aliases.get(name) { return key_like(alias.target, scope, depth + 1) }
-    return false unless is_parameter(scope, name)
-    guard let constraint = parameter_constraint(scope, name) else { return false }
-    return key_like(constraint, scope, depth + 1)
+    if arguments.is_empty() {
+      return true when name in ["string", "number", "symbol", "any", "never"]
+      if let Ok(alias) = scope.aliases.get(name) { return key_like(alias.target, scope, depth + 1) }
+      return false unless is_parameter(scope, name)
+      guard let constraint = parameter_constraint(scope, name) else { return false }
+      return key_like(constraint, scope, depth + 1)
+    }
+    if let Ok(alias) = scope.aliases.get(name) {
+      let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + alias.type_parameters)
+      return key_like(alias.target, inner, depth + 1)
+    }
+    return key_like(arguments[0], scope, depth + 1) when name in ["Required", "Partial", "Readonly", "NonNullable"]
+    return false
   }
   false
 }
@@ -1991,6 +2105,18 @@ pure generic_reference_problem(name: Str, arguments: List[model.SignatureType], 
 }
 
 pure container_problem(name: Str, arguments: List[model.SignatureType], scope: ModelScope, depth: Int) -> Str? {
+  if name in value_utility_types {
+    return f"generic type reference '{name}'" unless arguments.len() == 1
+    return alias_target_problem(arguments[0], scope, depth + 1)
+  }
+  if name in pair_utility_types {
+    return f"generic type reference '{name}'" unless arguments.len() == 2
+    return "utility key type" when name in ["Pick", "Omit"] and !key_like(arguments[1], scope, depth + 1)
+    for argument in arguments {
+      if let reason = alias_target_problem(argument, scope, depth + 1) { return reason }
+    }
+    return null
+  }
   if name in ["Array", "ReadonlyArray", "Set", "ReadonlySet"] {
     return f"generic type reference '{name}'" unless arguments.len() == 1
     return alias_target_problem(arguments[0], scope, depth + 1)
@@ -2013,7 +2139,7 @@ pure container_problem(name: Str, arguments: List[model.SignatureType], scope: M
 }
 
 pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth: Int) -> Str? {
-  return "recursive type alias" when depth > 8
+  return "recursive type alias" when depth > 12
   if let .ParenthesizedType(inner) = target { return alias_target_problem(inner, scope, depth + 1) }
   if let .ArrayType(inner) = target { return alias_target_problem(inner, scope, depth + 1) }
   return null when target is .LiteralTypeNode(_) or target is .UniqueSymbol or target is .ThisType
@@ -2050,13 +2176,41 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
   if let .IndexedAccess(base, key) = target {
     return "indexed access" unless key_base_ok(base, scope)
     return "indexed access" unless keyed_index_ok(key, scope, depth + 1)
-    return null
+    if let reason = alias_target_problem(base, scope, depth + 1) { return reason }
+    return alias_target_problem(key, scope, depth + 1)
   }
   if let .ConditionalType(scrutinee, restricted, when_true, when_false) = target {
     if let reason = alias_target_problem(scrutinee, scope, depth + 1) { return reason }
-    if let reason = alias_target_problem(restricted, scope, depth + 1) { return reason }
-    if let reason = alias_target_problem(when_true, scope, depth + 1) { return reason }
-    return alias_target_problem(when_false, scope, depth + 1)
+    let bound = [model.TypeParameter(name:, constraint: null, fallback: null, modifiers: []) for name in infer_names(restricted)]
+    let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + bound)
+    if let reason = alias_target_problem(restricted, inner, depth + 1) { return reason }
+    if let reason = alias_target_problem(when_true, inner, depth + 1) { return reason }
+    return alias_target_problem(when_false, inner, depth + 1)
+  }
+  if let .ConstructorType(parameters, arguments, result, _) = target {
+    let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + parameters)
+    if let reason = generic_parameter_problem(parameters, inner, depth) { return reason }
+    for argument in arguments {
+      if let reason = alias_target_problem(argument.target, inner, depth + 1) { return reason }
+    }
+    return alias_target_problem(result, inner, depth + 1)
+  }
+  if let .InferType(_, bound) = target {
+    if let inner = bound { return alias_target_problem(inner, scope, depth + 1) }
+    return null
+  }
+  if let .MappedType(mapping) = target {
+    return "mapped key type" unless key_like(mapping.keys, scope, depth + 1)
+    if let reason = alias_target_problem(mapping.keys, scope, depth + 1) { return reason }
+    let key_parameter = model.TypeParameter(name: mapping.name, constraint: mapping.keys, fallback: null, modifiers: [])
+    let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + [key_parameter])
+    if let value = mapping.target {
+      if let reason = alias_target_problem(value, inner, depth + 1) { return reason }
+    }
+    if let rename = mapping.rename {
+      if let reason = alias_target_problem(rename, inner, depth + 1) { return reason }
+    }
+    return null
   }
   if let .IntersectionType(parts) = target {
     for part in parts {
@@ -2076,15 +2230,13 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
     if let inner = asserted { return alias_target_problem(inner, scope, depth + 1) }
     return null
   }
-  return "mapped type" when target is .MappedType(_)
-  return "constructor type" when target is .ConstructorType(_, _, _, _)
   return "type query" when target is .TypeQuery(_, _)
   return "template literal type" when target is .TemplateType(_, _)
   "type expression"
 }
 
 pure keyed_index_ok(index: model.SignatureType, scope: ModelScope, depth: Int) -> Bool {
-  return false when depth > 8
+  return false when depth > 16
   if let .ParenthesizedType(inner) = index { return keyed_index_ok(inner, scope, depth + 1) }
   if let .KeyOf(inner) = index { return key_base_ok(inner, scope) }
   if let .UnionType(parts) = index {
@@ -3226,7 +3378,17 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         if let .Interface(shape) = stmt.kind { continue unless shape.exported }
         if let .Generic(shape) = stmt.kind { continue unless shape.exported }
         if let .TemplateInterface(template) = stmt.kind { continue unless template.exported }
-        if let .TypeAlias(alias) = stmt.kind { continue unless alias.exported }
+        if let .TypeAlias(alias) = stmt.kind {
+          if let reason = alias_problem(alias, modeled, interfaces, aliases) {
+            let prefix = if alias.exported { "Unsupported exported type alias" } else { "Unsupported type alias" }
+            return unsupported(library.source.id, stmt.span, f"{prefix}: {reason}")
+          }
+          continue unless alias.exported
+          names[stmt.name] = .TypeOnly
+          modeled[stmt.name] = true
+          aliases[stmt.name] = alias
+          continue
+        }
         if let .AmbientInterface(declaration) = stmt.kind { continue unless declaration.exported }
         if let .GenericInterface(declaration) = stmt.kind { continue unless declaration.exported }
         if let .ArrowLet(arrow) = stmt.kind { continue unless arrow.exported }
@@ -3286,15 +3448,6 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           names[stmt.name] = .TypeOnly
           modeled[stmt.name] = true
           templates[stmt.name] = template
-          continue
-        }
-        if let .TypeAlias(alias) = stmt.kind {
-          if let reason = alias_problem(alias, modeled, interfaces, aliases) {
-            return unsupported(library.source.id, stmt.span, f"Unsupported exported type alias: {reason}")
-          }
-          names[stmt.name] = .TypeOnly
-          modeled[stmt.name] = true
-          aliases[stmt.name] = alias
           continue
         }
         if let .ExportDefault(value) = stmt.kind {
