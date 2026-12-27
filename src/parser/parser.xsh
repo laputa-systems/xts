@@ -8128,7 +8128,9 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     if s.text == ";" { s = expect(s, ";") } else if !s.newline and s.text != "}" and s.kind != .End { s = fail_token(s, "TS1144", "'{' or ';' expected.") }
     let closed = overload_follows(s, named)
     let recorded = if function.value.result == null { implicit_result(closed, named.start, named.end) } else { closed }
-    return Block(recorded, [.OverloadSignature(name)])
+    var overloaded = recorded
+    if name != "" { overloaded = note_declared_site(overloaded, name, model.Span(start: named.start, end: named.end), "overload", current_scopes(overloaded)) }
+    return Block(overloaded, [.OverloadSignature(name)])
   }
   if s.text == "try" {
     let opened = expect(s, "try")

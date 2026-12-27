@@ -829,6 +829,22 @@ for row in [
   }
 }
 assert entry_checks("function f() {}\nfunction f() {}\nexport {};\n")[0].message == "Duplicate function implementation."
+for row in [
+  DuplicateRow(source: "function f(a: number): number;\nfunction f(a: string): string;\nfunction f(a: any) { return a; }\nfunction f(a: number): number;\nfunction f(a: string): string;\nfunction f(a: any) { return a; }\nexport {};\n", code: "TS2393", starts: [9, 40, 71, 104, 135, 166]),
+  DuplicateRow(source: "function f(a: number): void;\nconst f = 1;\nexport {};\n", code: "TS2300", starts: [9, 35]),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == row.starts.len(), row.source
+  for index in range(found.len()) {
+    assert found[index].code == row.code and found[index].span.start == row.starts[index], row.source
+  }
+}
+for source in [
+  "function f(a: number): void;\nfunction f(a: any) {}\nexport {};\n",
+  "function f(a: number): void;\nfunction f(a: string): void;\nfunction f(a: any) {}\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
 for source in [
   "function f(a: number): void;\nfunction f(a: any) {}\nexport {};\n",
   "function f(a: number): void;\nfunction f(a: string): void;\nfunction f(a: any) {}\nexport {};\n",

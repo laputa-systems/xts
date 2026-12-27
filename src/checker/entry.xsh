@@ -254,19 +254,23 @@ pure pure_expression(value: model.ValueExpression) -> Bool {
 pure duplicate_code(site: model.ValueDeclSite, sites: List[model.ValueDeclSite]) -> Str {
   var block = 0
   var classes = 0
-  var functions = 0
+  var implementations = 0
+  var overloads = 0
   for other in sites {
-    continue unless other.name == site.name and other.kind in ["let", "const", "class", "function"]
+    continue unless other.name == site.name and other.kind in ["let", "const", "class", "function", "overload"]
     continue unless same_scopes(other.scopes, site.scopes)
     if other.kind == "function" {
-      functions += 1
+      implementations += 1
+    } else if other.kind == "overload" {
+      overloads += 1
     } else {
       block += 1
       if other.kind == "class" { classes += 1 }
     }
   }
-  if site.kind == "function" {
-    return "" when functions < 2 and block == 0
+  let functions = implementations + overloads
+  if site.kind == "function" or site.kind == "overload" {
+    return "" when block == 0 and implementations < 2
     return "TS2393" when block == 0
     return "TS2300" when classes == 0
     return ""
