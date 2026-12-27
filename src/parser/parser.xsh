@@ -3733,6 +3733,22 @@ pure async_function_follows(state: scanner.Cursor) -> Bool {
   after.text == "function" and !after.newline
 }
 
+pure arrow_parameters_after_angle(state: scanner.Cursor) -> Bool {
+  var t = state
+  while t.kind != .End and t.text not in [">", ";", "{", "}", "("] { t = scanner.scan(t) }
+  return false unless t.text == ">"
+  t = scanner.scan(t)
+  return false unless t.text == "("
+  var depth = 0
+  while t.kind != .End {
+    if t.text == "(" { depth += 1 } else if t.text == ")" { depth -= 1 }
+    t = scanner.scan(t)
+    break when depth == 0
+  }
+  return false unless depth == 0 and operator_text(t) == "=>"
+  true
+}
+
 pure generic_arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
   return false unless state.text == "<"
   let first = scanner.scan(state)
@@ -5795,8 +5811,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         target = assertion.target
         s = if assertion.cursor.diagnostics.is_empty() or opening.text == ">" { assertion.cursor } else { reject(opening, false) }
       }
-      let definite = !modifier and s.kind == .Word and (s.text in reserved_words or s.text == "is")
-      let close = if definite { expect_syntax(s, ">") } else { expect(s, ">") }
+      let close = if arrow_parameters_after_angle(s) { expect(s, ">") } else { expect_syntax(s, ">") }
       if close.diagnostics.is_empty() {
         let operand = expression(close, minimum: unary_precedence, depth: depth + 1)
         value = .AsExpression(operand.value, target)

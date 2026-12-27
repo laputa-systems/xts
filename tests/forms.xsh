@@ -606,6 +606,11 @@ for row in [
   Rejection(source: "export default require DefaultWidget { m(): void {} }\n", code: "TS1005", start: 23),
   Rejection(source: "export default x y;\n", code: "TS1005", start: 17),
   Rejection(source: "export default x, y;\n", code: "TS1005", start: 16),
+  Rejection(source: "const x = <number;\nexport {};\n", code: "TS1005", start: 17),
+  Rejection(source: "const x = <number, 1>;\nexport {};\n", code: "TS1005", start: 17),
+  Rejection(source: "const x = <number);\nexport {};\n", code: "TS1005", start: 17),
+  Rejection(source: "f(<T;\nexport {};\n", code: "TS1005", start: 4),
+  Rejection(source: "function f() { for (let i = 0; < n; i++) { yield i; } }\nexport {};\n", code: "TS1005", start: 34),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

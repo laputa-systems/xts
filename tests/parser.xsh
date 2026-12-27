@@ -3284,3 +3284,25 @@ for row in [
 }
 assert parse("export default x\nfoo;\n").diagnostics.is_empty()
 assert parse("export default x = 1;\n").diagnostics.is_empty()
+
+## A type assertion whose type ends without its closing angle bracket reports TS1005 at the token where it belongs, as tsc reports it.
+type TypeAssertionError = {source: Str, code: Str, start: Int}
+for row in [
+  TypeAssertionError(source: "const x = <number;\nexport {};\n", code: "TS1005", start: 17),
+  TypeAssertionError(source: "const x = <number, 1>;\nexport {};\n", code: "TS1005", start: 17),
+  TypeAssertionError(source: "const x = <number + 1>a;\nexport {};\n", code: "TS1005", start: 18),
+  TypeAssertionError(source: "const x = <A<B>y;\nexport {};\n", code: "TS1005", start: 15),
+  TypeAssertionError(source: "const x = <const;\nexport {};\n", code: "TS1005", start: 16),
+  TypeAssertionError(source: "f(<T;\nexport {};\n", code: "TS1005", start: 4),
+  TypeAssertionError(source: "const x = <number foo>bar;\nexport {};\n", code: "TS1005", start: 18),
+  TypeAssertionError(source: "function f() { for (let i = 0; < n; i++) { } }\nexport {};\n", code: "TS1005", start: 34),
+] {
+  let assertion_parse = parse(row.source)
+  assert assertion_parse.statements.is_empty() and assertion_parse.diagnostics.len() == 1, row.source
+  assert assertion_parse.diagnostics[0].code == row.code and assertion_parse.diagnostics[0].message == "'>' expected.", row.source
+  assert assertion_parse.diagnostics[0].span.start == row.start, row.source
+}
+assert parse("const x = <number>y;\nexport {};\n").diagnostics.is_empty()
+assert parse("const x = <n | 1>y;\nexport {};\n").diagnostics.is_empty()
+assert parse("const x = <>y;\nexport {};\n").diagnostics[0].code == "TS1110"
+assert parse("const f = <T,>(x: T) => x;\nexport {};\n").diagnostics.is_empty()
