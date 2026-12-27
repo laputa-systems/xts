@@ -656,12 +656,12 @@ for row in [
   DefaultFunctionProblem(source: "export default function f(x: Missing): number { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { return y; }\n", code: "Unsupported default export: unknown value 'y'"),
   DefaultFunctionProblem(source: "export default function f(): void { while (true) {} }\n", code: "Unsupported default export: while loop"),
-  DefaultFunctionProblem(source: "export default function f() { return Object.assign({}, {}); }\n", code: "Unsupported default export: unknown value 'Object'"),
+  DefaultFunctionProblem(source: "export default function f(x: number): number { for (;;) { break } return x; }\n", code: "Unsupported default export: for loop"),
   DefaultFunctionProblem(source: "export default function f<T extends Missing>(x: T): T { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { class C {} ; return x; }\n", code: "Unsupported default export: class declaration"),
   DefaultFunctionProblem(source: "export default function f(xs: number[]): number { for (const x of xs) {} return 1; }\n", code: "Unsupported default export: for-in or for-of loop"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { switch (x) { case 1: return 1; default: return 2; } }\n", code: "Unsupported default export: switch statement"),
-  DefaultFunctionProblem(source: "export default function f(x: number): number { throw new Error('x'); }\n", code: "Unsupported default export: unknown value 'Error'"),
+  DefaultFunctionProblem(source: "export default function f(x: number): number { do { } while (x); return x; }\n", code: "Unsupported default export: do-while loop"),
   DefaultFunctionProblem(source: "export default function (x: Missing): number { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
   DefaultFunctionProblem(source: "export default function (): void { while (true) {} }\n", code: "Unsupported default export: while loop"),
   DefaultFunctionProblem(source: "export default function (): number { return y; }\n", code: "Unsupported default export: unknown value 'y'"),
@@ -674,6 +674,13 @@ for row in [
   assert default_result.diagnostics[0].file == model.FileId(1) and default_result.diagnostics[0].span == model.Span(start: 0, end: row.source.byte_len() - 1), row.source
 }
 assert program.compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(): void { try {} catch {} }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+# Standard ECMAScript globals are known values in function bodies.
+assert program.compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(x: number): number { const o = Object.assign({}, {}); try { throw new Error('x') } catch (err) { return Reflect.construct(Array, [x]).length } }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+assert exported_function_diags("export function f(): any { return Reflect.construct(Array, []) }\n").is_empty()
+assert exported_function_diags("export function f(): void { throw new Error('x') }\n").is_empty()
+assert exported_function_diags("export function f(x: number): number { return new Promise(x) }\n").is_empty()
+let global_typo = exported_function_diags("export function f(): any { return Reflectt.construct(Array, []) }\n")
+assert global_typo.len() == 1 and global_typo[0].message == "Unsupported exported function: unknown value 'Reflectt'"
 
 # A call to a default-exported library function whose result cannot be inferred reports at the call statement instead of assuming an identity call.
 var default_call: Map[Str] = default_imports

@@ -6,7 +6,15 @@ use src.checker.suggest
 use src.core.model
 
 const body_runtime_names = ["undefined", "NaN", "Infinity", "this", "arguments"]
-const body_container_names = ["Map", "Set", "Array"]
+# Standard ECMAScript global constructors, namespaces and functions that bodies may reference.
+const body_standard_names = [
+  "Array", "ArrayBuffer", "BigInt", "Boolean", "DataView", "Date", "Error", "EvalError", "Float32Array",
+  "Float64Array", "Function", "Int8Array", "Int16Array", "Int32Array", "Intl", "JSON", "Map", "Math",
+  "Number", "Object", "Promise", "Proxy", "RangeError", "ReferenceError", "Reflect", "RegExp", "Set",
+  "String", "Symbol", "SyntaxError", "TypeError", "URIError", "Uint8Array", "Uint8ClampedArray",
+  "Uint16Array", "Uint32Array", "WeakMap", "WeakSet", "WeakRef", "decodeURI", "decodeURIComponent",
+  "encodeURI", "encodeURIComponent", "isFinite", "isNaN", "parseFloat", "parseInt", "globalThis",
+]
 
 ## Infer T for a signature whose argument and result share T.
 export pure infer(parameter: Str, argument: Str) -> Str {
@@ -2532,7 +2540,7 @@ pure procedure_problem(statements: List[model.BodyStatement], values0: List[Str]
 }
 
 pure value_known(name: Str, values: List[Str]) -> Bool {
-  return true when name in values or name in body_runtime_names or name in body_container_names
+  return true when name in values or name in body_runtime_names or name in body_standard_names
   false
 }
 
