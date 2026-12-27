@@ -2720,6 +2720,7 @@ type EntryEnv = {
   entry_types: LibraryTypes,
   ids: Map[Int],
   shapes: Shapes,
+  handlers: Map[EntryFunction],
   locals: Map[LocalBinding],
 }
 
@@ -2746,7 +2747,7 @@ pure with_locals(view: EntryEnv, locals: Map[LocalBinding]) -> EntryEnv {
   EntryEnv(
     file: view.file, entry: view.entry, text: view.text, objects: view.objects, overloads: view.overloads,
     functions: view.functions, export_names: view.export_names, exports: view.exports, types: view.types,
-    entry_types: view.entry_types, ids: view.ids, shapes: view.shapes, locals:,
+    entry_types: view.entry_types, ids: view.ids, shapes: view.shapes, handlers: view.handlers, locals:,
   )
 }
 
@@ -3148,6 +3149,7 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
       guard let instance = local.instance else { return ExprOutcome(reason: "", diagnostics: [], type: local.type) }
       return ExprOutcome(reason: "", diagnostics: [], type: local.type, instance:)
     }
+    if let Ok(handler) = view.handlers.get(name) { return expr_type(handler_type(handler)) }
     if let Ok(shape) = view.objects.get(name) { return ExprOutcome(reason: "", diagnostics: [], ambient: shape) }
     let at = name_token(view.text, span, "", name, false) ?? span
     return ExprOutcome(reason: f"unknown value '{name}'", at:, diagnostics: [])
@@ -3317,6 +3319,10 @@ pure entry_named_call(view: EntryEnv, name: Str, arguments: List[model.ValueExpr
       let spans = call_argument_spans(view, span, at)
       return entry_function_check(view, local.type, at, arguments, spans, span, depth + 1)
     }
+  }
+  if let Ok(handler) = view.handlers.get(name) {
+    let spans = call_argument_spans(view, span, at)
+    return entry_function_check(view, handler_type(handler), at, arguments, spans, span, depth + 1)
   }
   ExprOutcome(reason: f"unknown value '{name}'", at:, diagnostics: [])
 }
@@ -5698,7 +5704,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, ids:, shapes: entry_shapes,
-          locals: {},
+          handlers:, locals: {},
         )
         let outcome = entry_expression(view, expression, span, 0)
         if outcome.reason != "" {

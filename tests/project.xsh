@@ -1136,6 +1136,12 @@ assert overload_method_arg[0].span == model.Span(start: 146, end: 147)
 # A named argument in a single-signature library call checks its type against the parameter, and an overload set resolves through a star re-export with the module's type models.
 var overload_reexported: Map[Str] = {"main.ts": "import { test } from 'vitest';\nimport { spyOn } from './b';\ntest('a', () => {\n  const target = { method() {} };\n  const fn = spyOn(target, 'method');\n  fn.called;\n});\n", "b.ts": "export * from './a';\n", "a.ts": overload_library, "tsconfig.json": union_tsconfig, "ambient.d.ts": "", "stubs.d.ts": ambient_stubs}
 assert program.compile(overload_reexported, .Check).diagnostics.is_empty()
+# A top-level arrow handler is callable inside a test body: its argument type checks against the handler's parameter, while a returned handler from an arrow factory accepts its argument and flows through expect.
+let handler_call_ok = ambient_check("import { test, expect } from 'vitest';\nconst factory = (type: string) => (result: any) => [type, result];\nconst ok = factory('ok');\ntest('name', () => {\n  expect(ok('a!')).toEqual(['ok', 'a!']);\n});\n")
+assert handler_call_ok.is_empty()
+let handler_call_bad = ambient_check("import { test } from 'vitest';\nconst double = (x: number) => x;\ntest('name', () => {\n  double('x');\n});\n")
+assert handler_call_bad.len() == 1 and handler_call_bad[0].code == "TS2345" and handler_call_bad[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
+assert handler_call_bad[0].span == model.Span(start: 94, end: 97)
 let ambient_printed = ambient_check("import { expect } from 'vitest';\nprint(expect);\n")
 assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported print of imported value"
 assert ambient_printed[0].span == model.Span(start: 33, end: 47)
