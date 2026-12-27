@@ -439,9 +439,9 @@ pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[relati
   Explanation(code: "TS2322", message: message + "\n  " + context + "\n    " + reason)
 }
 
-## Check a sequence of identity calls and ambient output expressions in source order.
-export pure check(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed]) -> List[model.Diagnostic] {
-  evaluate(entry, linked, ambients, null).diagnostics
+## Check the entry module against linked libraries and ambient declarations. Extra entry diagnostics merge with the checker's own before directives apply.
+export pure check(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], extra: List[model.Diagnostic] = []) -> List[model.Diagnostic] {
+  evaluate(entry, linked, ambients, null, extra).diagnostics
 }
 
 ## Assignments served by a previous snapshot count as hits.
@@ -453,8 +453,8 @@ pure unsupported(file: model.FileId, span: model.Span, message: Str) -> Checked 
 }
 
 ## Supply an empty snapshot or an intact prior result. Refresh diagnostic spans and explanations even on hits.
-export pure recheck(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot) -> Checked {
-  evaluate(entry, linked, ambients, previous)
+export pure recheck(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot, extra: List[model.Diagnostic] = []) -> Checked {
+  evaluate(entry, linked, ambients, previous, extra)
 }
 
 pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.Statement]?) -> Result[edits.Arena, Checked] {
@@ -3058,6 +3058,29 @@ pure missing_name(file: model.FileId, span: model.Span, name: Str, candidates: L
   problem(file, span, "TS2552", f"Cannot find name '{name}'. Did you mean '{suggestion}'?")
 }
 
+pure extra_covers(extra: List[model.Diagnostic], file: model.FileId, span: model.Span) -> Bool {
+  for item in extra {
+    return true when item.file == file and item.span.start >= span.start and item.span.end <= span.end
+  }
+  false
+}
+
+pure diagnostic_key(item: model.Diagnostic) -> Str {
+  f"{item.file.index}:{item.span.start}"
+}
+
+pure extra_unreported(bound: List[model.Diagnostic], diagnostics: List[model.Diagnostic], extra: List[model.Diagnostic]) -> List[model.Diagnostic] {
+  var known: Set[Str] = set.empty()
+  for item in bound { known = known.add(diagnostic_key(item)) }
+  for item in diagnostics { known = known.add(diagnostic_key(item)) }
+  collect {
+    for item in extra {
+      continue when diagnostic_key(item) in known
+      yield item
+    }
+  }
+}
+
 pure resolve_declaration(
   file: model.FileId,
   text: Str,
@@ -3103,7 +3126,7 @@ pure resolve_declaration(
   ResolvedDecl(false, [])
 }
 
-pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot?) -> Checked {
+pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot?, extra: List[model.Diagnostic] = []) -> Checked {
   let {libraries, entry: entry_links, ..} = linked
   let file = entry.source.id
   let start = model.Span(start: 0, end: 0)
@@ -3641,6 +3664,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
     var target = annotation.target
     let stmt = entry.statements[i]
     let {name, span, ..} = stmt
+    let covered = extra_covers(extra, file, span)
     if let .Constant(call) = stmt.kind {
       if call.targets.is_empty() and call.argument == .NumericArgument { target = 0 }
     }
@@ -3904,11 +3928,13 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         if let .ExportLet(_) = stmt.kind { decided = true }
         continue when decided
       }
+      continue when covered
       return unsupported(file, span, "Unsupported statement in entry module")
     }
   }
 
-  diagnostics = apply_directives(entry, merge_diagnostics(bound.diagnostics, diagnostics))
+  let extra_kept = extra_unreported(bound.diagnostics, diagnostics, extra)
+  diagnostics = apply_directives(entry, merge_diagnostics(bound.diagnostics, merge_diagnostics(diagnostics, extra_kept)))
   retained.decisions = decisions
   if ! by_file.is_empty() {
     by_file[entry.source.name] = diagnostics

@@ -41,6 +41,22 @@ pure parse(files: Map[Str], index: Int, name: Str, prior: List[model.Parsed] = [
   parser.parse(source)
 }
 
+# The entry parse and the entry-module diagnostics decided with it.
+type EntryParse = {parsed: model.Parsed, diagnostics: List[model.Diagnostic]}
+
+# Parse the entry main.ts at its file slot. Check operations parse with the entry checker and keep its semantic diagnostics; an identical prior entry reuses both.
+pure parse_entry(files: Map[Str], index: Int, checking: Bool, prior: List[model.Parsed], prior_diagnostics: List[model.Diagnostic]) -> EntryParse {
+  let source = model.Source(id: model.FileId(index:), name: "main.ts", text: files.get("main.ts") ?? "")
+  return EntryParse(prior[index], prior_diagnostics) when index < prior.len() and prior[index].source == source
+  return EntryParse(parser.parse(source), []) unless checking
+  let outcome = parser.parse_checked(source)
+  EntryParse(outcome.parsed, outcome.entry)
+}
+
+pure extra_diagnostics(entry: model.Parsed, decided: List[model.Diagnostic]) -> List[model.Diagnostic] {
+  entry.checks + decided
+}
+
 # Top-level declaration files of a checked project that may declare ambient modules: ambient.d.ts first, then the other regular root declarations by name. A configuration that lists its roots supplies global interface roots instead.
 pure ambient_file_names(files: Map[Str]) -> List[Str] {
   if "tsconfig.json" in files {
@@ -162,7 +178,7 @@ export proc directory(root: Path, operation: Operation, libraries: List[model.So
     }
   }
   var snapshot = resolver.Snapshot(files, files.keys())
-  var graph = begin(files, base: parsed.len())
+  var graph = begin(files, base: parsed.len(), checking: checks(operation))
   while graph.cursor < graph.sources.len() {
     let requests = collect {
       for i in range(graph.cursor, graph.sources.len()) {
@@ -192,6 +208,7 @@ type Graph = {
   integers: Bool,
   base: Int,
   ambient: Set[Str],
+  entry_diagnostics: List[model.Diagnostic] = [],
 }
 
 pure resolution_mode(operation: Operation) -> resolver.ResolutionMode {
@@ -207,8 +224,9 @@ pure check_specifier(importer: Str, specifier: Str) -> Str {
   "./" + rest
 }
 
-pure begin(files: Map[Str], prior: List[model.Parsed] = [], base = 0) -> Graph {
-  Graph(sources: [parse(files, base, "main.ts", prior:)], indices: {"main.ts": 0}, edges: {}, cursor: 0, integers: false, base:, ambient: ambient_module_names(files))
+pure begin(files: Map[Str], prior: List[model.Parsed] = [], base = 0, checking = false, prior_diagnostics: List[model.Diagnostic] = []) -> Graph {
+  let entry = parse_entry(files, base, checking, prior, prior_diagnostics)
+  Graph(sources: [entry.parsed], indices: {"main.ts": 0}, edges: {}, cursor: 0, integers: false, base:, ambient: ambient_module_names(files), entry_diagnostics: entry.diagnostics)
 }
 
 pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[model.Parsed] = []) -> Result[Graph, ResultSet] {
@@ -269,10 +287,10 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
   Ok(graph)
 }
 
-pure load(files: Map[Str], operation: Operation, prior: List[model.Parsed], base = 0) -> Result[Graph, ResultSet] {
+pure load(files: Map[Str], operation: Operation, prior: List[model.Parsed], base = 0, prior_diagnostics: List[model.Diagnostic] = []) -> Result[Graph, ResultSet] {
   let start = model.Span(start: 0, end: 0)
   if "main.ts" not in files { return Err(problem(model.FileId(base), start, "TS6053", "File 'main.ts' not found.")) }
-  var graph = begin(files, prior:, base:)
+  var graph = begin(files, prior:, base:, checking: checks(operation), prior_diagnostics:)
   if operation == .Emit {
     for name in files.keys() |> sort {
       continue when name == "main.ts" or ! name.ends_with(".ts") or name.ends_with(".d.ts")
@@ -417,7 +435,7 @@ pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[mod
 }
 
 ## Keep parsed identities and checker decisions from one in-memory check.
-export type Snapshot = {sources: List[model.Parsed], relations: edits.Snapshot}
+export type Snapshot = {sources: List[model.Parsed], relations: edits.Snapshot, entry_diagnostics: List[model.Diagnostic] = []}
 
 ## Begin a sequence of checks without prior syntax or decisions.
 export pure empty_snapshot() -> Snapshot {
@@ -430,14 +448,15 @@ export type Update = {snapshot: Snapshot, diagnostics: List[model.Diagnostic], h
 ## Re-resolve all imports and reuse syntax only for identical paths, slots and bytes. Identical library sources are reused at their own file slots, and changed ones are parsed afresh.
 export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.Source] = []) -> Result[Update, ResultSet] {
   let parsed = parse_libraries(libraries, previous.sources)?
-  let graph = load(files, .Check, previous.sources, parsed.len())?
+  let graph = load(files, .Check, previous.sources, parsed.len(), previous.entry_diagnostics)?
   let linked = linked_modules(graph)?
   let ambients = declarations(files, graph, ! linked.libraries.is_empty(), previous.sources, parsed)?
-  let checked = checker.recheck(graph.sources[0], linked, ambients, previous.relations)
+  let entry = graph.sources[0]
+  let checked = checker.recheck(entry, linked, ambients, previous.relations, extra_diagnostics(entry, graph.entry_diagnostics))
   for item in checked.diagnostics {
     return Err(ResultSet(diagnostics: checked.diagnostics, artifacts: [], bundle: "", sources: [source.source.name for source in graph.sources])) when item.category == .Unsupported
   }
-  let snapshot = Snapshot(parsed + graph.sources + ambients, checked.snapshot)
+  let snapshot = Snapshot(sources: parsed + graph.sources + ambients, relations: checked.snapshot, entry_diagnostics: graph.entry_diagnostics)
   Ok(Update(snapshot, checked.diagnostics, checked.hits))
 }
 
@@ -474,7 +493,7 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
     match declarations(files, graph, ! linked.libraries.is_empty(), [], parsed_libraries) {
       Err(result) => return result
       Ok(ambients) => {
-        let diagnostics = checker.check(entry, linked, ambients)
+        let diagnostics = checker.check(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics))
         if ! diagnostics.is_empty() or operation == .Check {
           return ResultSet(diagnostics:, artifacts: [], bundle: "", sources: [source.source.name for source in sources])
         }
