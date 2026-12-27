@@ -3484,3 +3484,9 @@ let alias_arrow = parse("declare type A === string;\n")
 assert alias_arrow.diagnostics[0].code == "TS1005" and alias_arrow.diagnostics[0].span == model.Span(start: 15, end: 16)
 let alias_spaced = parse("type A = = string;\nexport {};\n")
 assert alias_spaced.diagnostics[0].code == "TS1110" and alias_spaced.diagnostics[0].span == model.Span(start: 9, end: 10)
+
+## A parenthesized expression whose close paren is missing before a colon reports TS1005 at the colon, as tsc reports it.
+let paren_missing_close = parse("let u = 0; ({ a: u } = a: 1);\nexport {};\n")
+assert paren_missing_close.statements.is_empty() and paren_missing_close.diagnostics.len() == 1
+assert paren_missing_close.diagnostics[0].code == "TS1005" and paren_missing_close.diagnostics[0].message == "')' expected."
+assert paren_missing_close.diagnostics[0].span == model.Span(start: 24, end: 25)

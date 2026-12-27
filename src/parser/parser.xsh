@@ -5710,7 +5710,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let nested = sequence(expect(s, "("), depth + 1)
       value = .ParenthesizedValue(nested.value)
       let close = nested.cursor
-      s = if close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
+      s = expect_syntax(close, ")")
     } else {
       s = reject(s, false)
     }
@@ -5934,7 +5934,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let nested = sequence(expect(s, "("), depth + 1)
     value = .ParenthesizedValue(nested.value)
     let close = nested.cursor
-    s = if close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
+    s = expect_syntax(close, ")")
   } else if s.diagnostics.is_empty() and s.kind == .Word and s.text in ["true", "false", "null"] and !exact_word(s) {
     value = .Scalar(if s.text == "null" { .NullLiteral } else { .BooleanLiteral(s.text == "true") })
     s = scanner.scan(escaped_keyword(s))
