@@ -198,7 +198,7 @@ pure unique_fields(text: Str, object: Span) -> Bool {
   true
 }
 
-## Validate a noLib project configuration; null when its shape or options are unsupported.
+## Validate a project configuration: moduleResolution bundler and optional noLib, target and lib; null when its shape or options are unsupported.
 export pure project_settings(text: Str) -> ProjectSettings? {
   let normalized = jsonc(text)
   guard let value = json.decode(normalized) else { return null }
@@ -212,10 +212,17 @@ export pure project_settings(text: Str) -> ProjectSettings? {
   let option_span = field(normalized, root, "compilerOptions")
   return null unless unique_fields(normalized, option_span)
   for key in options.keys() {
-    return null unless key in ["moduleResolution", "noLib"]
+    return null unless key in ["moduleResolution", "noLib", "target", "lib"]
   }
-  guard let no_lib = (options.get("noLib") ?? null).require(Bool) else { return null }
-  return null unless no_lib
+  if "noLib" in options {
+    guard let _ = (options.get("noLib") ?? null).require(Bool) else { return null }
+  }
+  if "target" in options {
+    guard let _ = (options.get("target") ?? null).require(Str) else { return null }
+  }
+  if "lib" in options {
+    guard let _ = (options.get("lib") ?? null).require(List[Str]) else { return null }
+  }
   var bundler = false
   if "moduleResolution" in options {
     guard let resolution = (options.get("moduleResolution") ?? null).require(Str) else { return null }
