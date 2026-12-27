@@ -8091,13 +8091,14 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
         }
         s = expect(s, ")")
       }
-      let block = function_block(s, depth + 1)
+      let block = function_block(if s.text == "{" { s } else { fail_token(s, "TS1005", "'{' expected.") }, depth + 1)
       handler = model.CatchClause(binding:, body: suite(block), fallback:)
       s = expect(block.cursor, "}")
       s.context.scopes = catch_scopes
     }
     if s.text == "finally" {
-      let block = function_block(expect(s, "finally"), depth + 1)
+      let opened_finally = expect(s, "finally")
+      let block = function_block(if opened_finally.text == "{" { opened_finally } else { fail_token(opened_finally, "TS1005", "'{' expected.") }, depth + 1)
       cleanup = suite(block)
       s = expect(block.cursor, "}")
     }

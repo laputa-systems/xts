@@ -632,6 +632,10 @@ for row in [
   Rejection(source: "{ export local as namespace N; }\nexport {};\n", code: "TS1128", start: 2),
   Rejection(source: "declare global export {};\n", code: "TS1005", start: 15),
   Rejection(source: "declare global x;\nexport {};\n", code: "TS1005", start: 15),
+  Rejection(source: "try {} finally set\nexport {};\n", code: "TS1005", start: 15),
+  Rejection(source: "try {} catch (e) set\nexport {};\n", code: "TS1005", start: 17),
+  Rejection(source: "try {} catch set\nexport {};\n", code: "TS1005", start: 13),
+  Rejection(source: "try {} finally\n", code: "TS1005", start: 15),
   Rejection(source: "if if (x) {}\nexport {};\n", code: "TS1005", start: 3),
   Rejection(source: "if x) {}\nexport {};\n", code: "TS1005", start: 3),
 ] {
