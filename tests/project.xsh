@@ -1369,4 +1369,13 @@ let assertion_missing = exported_function_diags("export function g(x: any): asse
 assert assertion_missing.len() == 1 and assertion_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
 assert assertion_missing[0].span == model.Span(start: 0, end: 50)
 
+
+# Standard library type names are known in annotations without modelling their shapes; unknown names still report.
+assert exported_function_diags("export function define(obj: any, key: string | number | symbol, descriptor: PropertyDescriptor) { Object.defineProperty(obj, key, descriptor) }\n").is_empty()
+assert exported_function_diags("export function f(map: PropertyDescriptorMap): void {}\n").is_empty()
+assert exported_function_diags("export type Args = IArguments;\n").is_empty()
+let lib_type_missing = exported_function_diags("export function g(x: MissingDescriptor): void {}\n")
+assert lib_type_missing.len() == 1 and lib_type_missing[0].message == "Unsupported exported function: named type reference 'MissingDescriptor'"
+assert lib_type_missing[0].span == model.Span(start: 0, end: 48)
+
 print "project passed"

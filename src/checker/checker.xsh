@@ -6,6 +6,13 @@ use src.checker.suggest
 use src.core.model
 
 const body_runtime_names = ["undefined", "NaN", "Infinity", "this", "arguments"]
+# Standard TypeScript library type names that annotations may reference; the checker knows the names, not their shapes.
+const standard_lib_types = [
+  "ArrayLike", "AsyncGenerator", "AsyncIterable", "AsyncIterableIterator", "AsyncIterator", "CallableFunction",
+  "Generator", "IArguments", "ImportMeta", "Iterable", "IterableIterator", "Iterator", "NewableFunction",
+  "PromiseLike", "PropertyDescriptor", "PropertyDescriptorMap", "TemplateStringsArray", "ThisType",
+  "TypedPropertyDescriptor",
+]
 # Standard ECMAScript global constructors, namespaces and functions that bodies may reference.
 const body_standard_names = [
   "Array", "ArrayBuffer", "BigInt", "Boolean", "DataView", "Date", "Error", "EvalError", "Float32Array",
@@ -2014,6 +2021,7 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
     return "qualified type name" when path.len() != 1
     let name = path[0]
     return null when name in ["number", "string", "boolean", "symbol", "undefined", "null", "void", "never", "any", "unknown", "object", "bigint"]
+    return null when name in standard_lib_types
     return null when is_parameter(scope, name)
     if arguments.is_empty() {
       if let Ok(_) = scope.names.get(name) { return null }
