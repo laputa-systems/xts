@@ -1327,4 +1327,17 @@ assert imported_hidden.len() == 1 and imported_hidden[0].message == "Unsupported
 let imported_arity = reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Base } from './b';\nexport interface Derived extends Base<number> { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"})
 assert imported_arity.len() == 1 and imported_arity[0].message == "Unsupported exported interface: generic type reference 'Base'"
 
+
+# Intersection types validate every part in constraints, aliases and annotations; unmodeled parts still report.
+assert exported_function_diags("export function f<T extends object, K extends string & keyof T>(obj: T, key: K): void {}\n").is_empty()
+assert exported_function_diags("export interface A { a: number }\nexport interface B { b: number }\nexport type Both = A & B;\n").is_empty()
+assert exported_function_diags("export interface A { a: number }\nexport interface B { b: number }\nexport function f(x: A & B): void {}\n").is_empty()
+assert exported_function_diags("export type P = string & number;\n").is_empty()
+let intersection_missing = exported_function_diags("export type Bad = Missing & number;\n")
+assert intersection_missing.len() == 1 and intersection_missing[0].message == "Unsupported exported type alias: named type reference 'Missing'"
+assert intersection_missing[0].span == model.Span(start: 0, end: 35)
+let intersection_object = exported_function_diags("export interface B { b: number }\nexport type C = { a: number } & B;\n")
+assert intersection_object.len() == 1 and intersection_object[0].message == "Unsupported exported type alias: object type"
+assert intersection_object[0].span == model.Span(start: 33, end: 67)
+
 print "project passed"

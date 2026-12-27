@@ -714,6 +714,7 @@ pure type_text(target: model.SignatureType) -> Str {
     return name + "<" + [type_text(argument) for argument in arguments].join(", ") + ">"
   }
   if let .UnionType(parts) = target { return [type_text(part) for part in parts].join(" | ") }
+  if let .IntersectionType(parts) = target { return [type_text(part) for part in parts].join(" & ") }
   if let .ParenthesizedType(inner) = target { return "(" + type_text(inner) + ")" }
   if let .ArrayType(inner) = target { return type_text(inner) + "[]" }
   if let .LiteralTypeNode(literal) = target {
@@ -2043,7 +2044,12 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
     if let reason = alias_target_problem(when_true, scope, depth + 1) { return reason }
     return alias_target_problem(when_false, scope, depth + 1)
   }
-  return "intersection type" when target is .IntersectionType(_)
+  if let .IntersectionType(parts) = target {
+    for part in parts {
+      if let reason = alias_target_problem(part, scope, depth + 1) { return reason }
+    }
+    return null
+  }
   return "object type" when target is .ObjectType(_)
   return "tuple type" when target is .TupleType(_)
   return "mapped type" when target is .MappedType(_)
