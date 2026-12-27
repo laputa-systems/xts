@@ -2602,7 +2602,9 @@ pure value_problem(expression: model.ValueExpression, values: List[Str], scope: 
   if let .SpreadValue(inner) = expression { return value_problem(inner, values, scope, depth + 1) }
   if let .AwaitValue(inner) = expression { return value_problem(inner, values, scope, depth + 1) }
   if let .AsExpression(inner, target) = expression {
-    if let reason = alias_target_problem(target, scope, 0) { return reason }
+    if target != .NamedType(["const"], []) {
+      if let reason = alias_target_problem(target, scope, 0) { return reason }
+    }
     return value_problem(inner, values, scope, depth + 1)
   }
   if let .PropertyAccess(inner, _) = expression { return value_problem(inner, values, scope, depth + 1) }
@@ -2677,10 +2679,9 @@ pure function_value_problem(function: model.FunctionValue, values: List[Str], sc
     if let fallback = parameter.fallback {
       if let reason = value_problem(fallback, locals, inner, depth + 1) { return reason }
     }
-    if let .NamePattern(name) = parameter.target {
+    if let reason = pattern_problem(parameter.target, locals, inner, 0) { return reason }
+    for name in pattern_values(parameter.target) {
       if name not in locals { locals += [name] }
-    } else {
-      return "binding pattern parameter"
     }
   }
   if let result = function.result {
@@ -2783,7 +2784,7 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
           }
           if let reason = value_problem(initializer, values, scope, depth + 1) { return reason }
         }
-        if let reason = pattern_problem(declarator.target, values, scope, depth + 1) { return reason }
+        if let reason = pattern_problem(declarator.target, values, scope, 0) { return reason }
         for name in pattern_values(declarator.target) {
           if name not in values { values += [name] }
         }
@@ -2819,7 +2820,7 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
       if let catch_clause = handler {
         var catch_values = values
         if let binding = catch_clause.binding {
-          if let reason = pattern_problem(binding, values, scope, depth + 1) { return reason }
+          if let reason = pattern_problem(binding, values, scope, 0) { return reason }
           for name in pattern_values(binding) {
             if name not in catch_values { catch_values += [name] }
           }
@@ -3135,8 +3136,9 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       } else if let .GenericInterface(_) = stmt.kind {
         interfaces[stmt.name] = 1
         modeled[stmt.name] = true
-      } else if let .TypeAlias(_) = stmt.kind {
+      } else if let .TypeAlias(alias) = stmt.kind {
         modeled[stmt.name] = true
+        aliases[stmt.name] = alias
       }
     }
     let module_values = library_value_names(library)

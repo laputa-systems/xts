@@ -1289,4 +1289,28 @@ assert exported_function_diags("export function f(): any { const g = function ()
 let new_target_value = exported_function_diags("export function f(): any { const g = function () { return new.target + y }; return g() }\n")
 assert new_target_value.len() == 1 and new_target_value[0].message == "Unsupported exported function: unknown value 'y'" and new_target_value[0].span == model.Span(start: 0, end: 88)
 
+
+# Local type aliases stay in scope with their arity, function parameters may bind destructuring patterns, and `as const` assertions are accepted.
+assert exported_function_diags("type Result<R> = R | null;\nexport function f(x: Result<number>): number { return 1 }\n").is_empty()
+assert exported_function_diags("type Pair<T> = [T, T];\ntype Outer<T> = Pair<T>;\nexport function f(x: Outer<number>): number { return 1 }\n").is_empty()
+let local_alias_arity = exported_function_diags("type One<T> = T;\nexport function f(x: One<number, string>): number { return 1 }\n")
+assert local_alias_arity.len() == 1 and local_alias_arity[0].message == "Unsupported exported function: generic type reference 'One'"
+assert local_alias_arity[0].span == model.Span(start: 17, end: 79)
+assert exported_function_diags("export function f(): number { const g = ([a, b]) => a; return g([1, 2]) }\n").is_empty()
+assert exported_function_diags("export function f(): number { const g = ({ a }) => a; return g({ a: 1 }) }\n").is_empty()
+assert exported_function_diags("export function f(): number { const g = ({ a: [x] }) => x; return g({ a: [1] }) }\n").is_empty()
+assert exported_function_diags("export function f(): number { const h = function ([a]) { return a }; return h([1]) }\n").is_empty()
+let destructured_default = exported_function_diags("export function f(): number { const g = ({ a } = missing) => a; return g({ a: 1 }) }\n")
+assert destructured_default.len() == 1 and destructured_default[0].message == "Unsupported exported function: unknown value 'missing'"
+assert destructured_default[0].span == model.Span(start: 0, end: 84)
+let destructured_key = exported_function_diags("export function f(): number { const g = ({ [k]: a }) => a; return g({ a: 1 }) }\n")
+assert destructured_key.len() == 1 and destructured_key[0].message == "Unsupported exported function: unknown value 'k'"
+assert destructured_key[0].span == model.Span(start: 0, end: 79)
+assert exported_function_diags("export function f(): void { const xs = ['a', 'b'] as const }\n").is_empty()
+assert exported_function_diags("export function f(): void { const o = { a: 1 } as const }\n").is_empty()
+let as_missing = exported_function_diags("export function f(): void { const x = 1 as Missing }\n")
+assert as_missing.len() == 1 and as_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert as_missing[0].span == model.Span(start: 0, end: 52)
+assert exported_function_diags("export function f(): number { const out = [1].map(([, r]) => r); return out.length }\n").is_empty()
+
 print "project passed"
