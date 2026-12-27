@@ -694,4 +694,28 @@ for source in [
   assert entry_checks(source).is_empty(), source
 }
 
+## Deleting a required property reports TS2790 at the operand span; optional, array and cast operands are accepted.
+type DeleteRow = {source: Str, start: Int}
+for row in [
+  DeleteRow("const o = { a: 1, b: \"s\" };\nconst r = delete o.a;\n", 45),
+  DeleteRow("const o = { a: 1 };\nconst r = delete o[\"a\"];\n", 37),
+  DeleteRow("const o = { a: 1 };\ndelete (o).a;\n", 27),
+  DeleteRow("const o: { a: number } = { a: 1 };\ndelete o.a;\n", 42),
+  DeleteRow("declare const o: { a?: number; b: number };\ndelete o.b;\n", 51),
+  DeleteRow("declare const o: { a?: number; b: number };\ndelete o[\"b\"];\n", 51),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2790" and found[0].span.start == row.start, row.source
+  assert found[0].message == "The operand of a 'delete' operator must be optional.", row.source
+}
+for source in [
+  "const o: { a?: number } = {};\ndelete o.a;\n",
+  "declare const o: { a?: number };\ndelete o.a;\n",
+  "const arr = [1, 2];\ndelete arr[0];\n",
+  "const o = { a: 1 };\ndelete (o as any).a;\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
 print "expression statements pass"

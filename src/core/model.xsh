@@ -626,3 +626,6 @@ export type CommaSite = {span: Span, left: ValueExpression, scopes: List[Int]}
 
 ## A block-scoped value declaration name with its span, scope chain and kind: let, const or class.
 export type ValueDeclSite = {span: Span, name: Str, scopes: List[Int], kind: Str}
+
+## A delete expression over a named property with its operand span and scope chain.
+export type DeleteSite = {span: Span, base: ValueExpression, property: Str, scopes: List[Int]}

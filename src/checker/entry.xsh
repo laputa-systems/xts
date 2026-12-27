@@ -348,6 +348,48 @@ pure type_candidates(index: EntryIndex) -> List[Str] {
   ]
 }
 
+pure unwrap_parenthesized(value: model.ValueExpression) -> model.ValueExpression {
+  if let .ParenthesizedValue(inner) = value { return unwrap_parenthesized(inner) }
+  value
+}
+
+pure object_property_optional(annotation: model.SignatureType, property: Str) -> Bool? {
+  if let .ParenthesizedType(inner) = annotation { return object_property_optional(inner, property) }
+  if let .ObjectType(members) = annotation {
+    for member in members {
+      if let .RequiredProperty(prop) = member { return false when prop.name == property }
+      if let .OptionalProperty(prop) = member { return true when prop.name == property }
+      if let .TypedProperty(name, optional, _) = member { return optional when name == property }
+    }
+  }
+  null
+}
+
+pure literal_has_property(value: model.ValueExpression, property: Str) -> Bool {
+  if let .ObjectLiteral(elements, _) = unwrap_parenthesized(value) {
+    for element in elements {
+      continue when element.computed != null
+      let quoted = element.name.starts_with("\"") or element.name.starts_with("'")
+      let decoded = if quoted { constants.decoded_string(element.name) ?? element.name } else { element.name }
+      return true when element.name == property or decoded == property or element.written == property
+    }
+  }
+  false
+}
+
+pure delete_required(site: model.DeleteSite, index: EntryIndex) -> Bool {
+  let base = unwrap_parenthesized(site.base)
+  if let .ReadName(name) = base {
+    guard let declaration = resolved_immutable(name, site.scopes, index) else { return false }
+    if let annotation = declaration.annotation {
+      if let optional = object_property_optional(annotation, site.property) { return !optional }
+      return false
+    }
+    if let initializer = declaration.initializer { return literal_has_property(initializer, site.property) }
+  }
+  false
+}
+
 pure unknown_name(file: model.FileId, span: model.Span, name: Str, candidates: List[Str]) -> model.Diagnostic {
   if let suggestion = suggest.closest(name, candidates) {
     return model.Diagnostic(category: .Semantic, code: "TS2552", message: f"Cannot find name '{name}'. Did you mean '{suggestion}'?", file:, span:)
@@ -401,6 +443,10 @@ export pure checks(source: model.Source, context: scanner.CursorContext) -> List
     for site in context.comma_sites {
       continue unless pure_expression(site.left)
       yield model.Diagnostic(category: .Semantic, code: "TS2695", message: "Left side of comma operator is unused and has no side effects.", file: source.id, span: site.span)
+    }
+    for site in context.delete_sites {
+      continue unless delete_required(site, index)
+      yield model.Diagnostic(category: .Semantic, code: "TS2790", message: "The operand of a 'delete' operator must be optional.", file: source.id, span: site.span)
     }
     for site in context.value_decls {
       let code = duplicate_code(site, index.decls.get(site.name) ?? [])

@@ -5269,10 +5269,21 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .Unary(operator, operand.value)
     s = operand.cursor
   } else if s.text == "delete" {
-    let operand = expression(expect(s, "delete"), minimum: unary_precedence, depth: depth + 1)
+    let after = expect(s, "delete")
+    let operand = expression(after, minimum: unary_precedence, depth: depth + 1)
     value = .DeleteValue(operand.value)
     let target = expect(s, "delete")
     s = operand.cursor
+    if s.context.record_sites and s.diagnostics.is_empty() {
+      let span = model.Span(start: after.start, end: operand.cursor.previous_end)
+      if let .PropertyAccess(base, name) = operand.value {
+        s.context.delete_sites = s.context.delete_sites.push(model.DeleteSite(span:, base:, property: name, scopes: current_scopes(s)))
+      } else if let .Indexed(base, key) = operand.value {
+        if let .Scalar(.StringLiteral(raw)) = key {
+          s.context.delete_sites = s.context.delete_sites.push(model.DeleteSite(span:, base:, property: constants.decoded_string(raw) ?? raw, scopes: current_scopes(s)))
+        }
+      }
+    }
     if deletes_private(operand.value) {
       s = postpone(s, target.start, s.previous_end, "TS18011", "The operand of a 'delete' operator cannot be a private identifier.")
     } else if operand.value is .ReadName(_) {
@@ -11151,17 +11162,20 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           name = s.text
           let {start: name_start, end: name_end, ..} = s
           s = name_token(s)
+          var ambient_type: model.SignatureType? = null
           if s.text == "=" and binding == .Const and ambient_source(source.name) {
             s = expect(s, "=")
             let initializer = literal_type(s)
             if initializer == null or initializer == .NullLiteral { s = reject(s, false); break }
             kind = .AmbientInitializer(exporting, initializer)
+            ambient_type = .LiteralTypeNode(initializer)
             s = scanner.scan(s)
           } else if !ambient_source(source.name) {
             guard s.text == ":" else { s = reject(s, false); break }
             let modeled = annotation_list(expect(s, ":"))
             if binding == .Const and !exporting and modeled.cursor.diagnostics.is_empty() and (modeled.cursor.text == ";" or modeled.cursor.newline or modeled.cursor.kind == .End) {
               kind = .Ambient(model.Variable(binding:, exported: false, targets: modeled.targets))
+              ambient_type = narrow_annotation(modeled.targets)
               s = modeled.cursor
               if modeled.targets.len() == 1 and modeled.targets[0].name == "void" and modeled.targets[0].argument == "" { s = note_void_name(s, name) }
               s = note_typed_refs(s, name, modeled.targets)
@@ -11169,6 +11183,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
               let mark = s.deferred.len()
               let erased = signature_type(expect(s, ":"), 0)
               kind = .AmbientVariable(binding, exporting, erased.target)
+              ambient_type = erased.target
               let bound = unique_binding(erased.cursor, mark, erased.target, binding, name_start, name_end)
               s = if void_annotation(erased.target) { note_void_name(bound, name) } else { bound }
               s = note_typed_name(s, name, erased.target)
@@ -11178,16 +11193,18 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             let literal = literal_type(s)
             if literal != null {
               kind = .AmbientLiteral(binding, exporting, literal)
+              ambient_type = .LiteralTypeNode(literal)
               s = scanner.scan(s)
             } else {
               let mark = s.deferred.len()
               let target = signature_type(s, 0)
               kind = ambient_binding(binding, exporting, target.target)
+              ambient_type = target.target
               s = unique_binding(target.cursor, mark, target.target, binding, name_start, name_end)
               s = note_typed_name(s, name, target.target)
             }
           }
-          if name != "" and binding == .Const { s = note_immutable(s, name, "const", current_scopes(s)) }
+          if name != "" and binding == .Const { s = note_immutable(s, name, "const", current_scopes(s), ambient_type) }
           if name != "" and binding in [model.Const, model.Let] {
             s = note_declared_site(s, name, model.Span(start: name_start, end: name_end), if binding == .Const { "const" } else { "let" }, current_scopes(s))
           }

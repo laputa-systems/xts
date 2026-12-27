@@ -159,6 +159,7 @@ export type CursorContext = {
   type_refs: List[model.TypeRefSite] = [],
   comma_sites: List[model.CommaSite] = [],
   value_decls: List[model.ValueDeclSite] = [],
+  delete_sites: List[model.DeleteSite] = [],
   declared_types: Map[Bool] = {},
   record_sites: Bool = false,
   ambient_exports: List[model.AmbientExport] = [],
