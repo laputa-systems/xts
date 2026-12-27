@@ -94,7 +94,7 @@ async function candidate() {
     const count = Math.min(batch, cases.length - first);
     const ended = await run(xsh, ['dev/corpus/candidate.xsh', '--', work, String(first), String(count)], {
       cwd: repo,
-      env: { ...process.env, XSH_MODULE_PATH: '.' },
+      env: { ...process.env, XSH_MODULE_PATH: '.', XTS_LIB_DIR: dirname(tsc) },
       timeout: 120000,
     });
     for (const line of ended.stdout.split('\n')) {

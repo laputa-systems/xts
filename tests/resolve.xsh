@@ -10,7 +10,11 @@ assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"files":null}
 assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"files":[],"files":[]}""") == null
 assert resolver.project_roots("""{"compilerOptions":{"noLib":true,"noLib":true}}""") == null
 assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"extends":"./base.json"}""") == null
-assert resolver.project_roots("""{"compilerOptions":{"noLib":false}}""") == null
+assert resolver.project_roots("""{"compilerOptions":{"noLib":false}}""") == []
+assert resolver.project_roots("""{"compilerOptions":{"moduleResolution":"bundler","target":"esnext"}}""") == []
+assert resolver.project_roots("""{"compilerOptions":{"moduleResolution":"bundler","target":"esnext","lib":["es5"]}}""") == []
+assert resolver.project_roots("""{"compilerOptions":{"target":null}}""") == null
+assert resolver.project_roots("""{"compilerOptions":{"lib":"es5"}}""") == null
 assert resolver.project_roots("""{"compilerOptions":{"moduleResolution":"node","noLib":true}}""") == null
 assert resolver.project_roots("""{"compilerOptions":{"noLib":true,"strict":true}}""") == null
 assert resolver.project_roots("""{"compilerOptions":{"noLib":true,"moduleResolution":null}}""") == null

@@ -1,9 +1,12 @@
 ## Emit every TypeScript unit of a corpus case with the native frontend, one JSON row per case.
 use src.checker.decorators
+use src.checker.environment
+use src.checker.standard
 use src.core.model
 use src.emit.printer
 use src.parser.parser
 use src.project.exports
+use src.resolve.resolver
 
 type CorpusUnit = {name: Str, kind: Str}
 type Case = {id: Str, units: List[CorpusUnit]}
@@ -298,6 +301,18 @@ let first = args[1] as Int
 let count = args[2] as Int
 let entries = fp"{work}/cases.json".read_text()?
 let cases = json.decode(entries)?.require(List[Case])?
+var global_env = environment.empty()
+if let Ok(lib_directory) = e"XTS_LIB_DIR" {
+  if lib_directory != "" {
+    let options = resolver.LibraryOptions("esnext", [], false)
+    if let Ok(sources) = standard.load_options(fp"{lib_directory}", options) {
+      global_env = environment.scan(sources)
+    } else {
+      print f"cannot load standard library files from XTS_LIB_DIR: {lib_directory}"
+      exit 2
+    }
+  }
+}
 for at in range(first, first + count) {
   let entry = cases[at]
   var texts: Map[Str] = {}
@@ -344,7 +359,7 @@ for at in range(first, first + count) {
   for index in range(entry.units.len()) {
     let unit = entry.units[index]
     continue unless unit.name in texts
-    let outcome = parser.parse_checked(model.Source(id: model.FileId(index), name: unit.name, text: texts[unit.name]))
+    let outcome = parser.parse_checked(model.Source(id: model.FileId(index), name: unit.name, text: texts[unit.name]), global_env:)
     parsed[unit.name] = outcome.parsed
     entry_checks[unit.name] = outcome.entry
   }
@@ -352,7 +367,7 @@ for at in range(first, first + count) {
   for unit in entry.units {
     if let Ok(winner) = dropped.get(unit.name) {
       let file = parsed[unit.name]
-      let outcome = parser.parse_checked(model.Source(id: file.source.id, name: unit.name, text: texts.get(winner) ?? ""))
+      let outcome = parser.parse_checked(model.Source(id: file.source.id, name: unit.name, text: texts.get(winner) ?? ""), global_env:)
       parsed[unit.name] = outcome.parsed
       entry_checks[unit.name] = outcome.entry
     }

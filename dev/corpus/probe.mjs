@@ -20,8 +20,8 @@ function records() {
 }
 
 async function candidate(root, tree, index) {
-  const ended = await run(xsh, ['dev/corpus/candidate.xsh', '--', resolve(root), String(index), '1'], { cwd: tree, env: { ...process.env, XSH_MODULE_PATH: '.' }, timeout: 120000 });
-  if (ended.expired || ended.code !== 0) throw new Error(ended.expired ? 'XTS gave no result in 120 s' : ended.stderr);
+  const ended = await run(xsh, ['dev/corpus/candidate.xsh', '--', resolve(root), String(index), '1'], { cwd: tree, env: { ...process.env, XSH_MODULE_PATH: '.' }, timeout: 600000 });
+  if (ended.expired || ended.code !== 0) throw new Error(ended.expired ? 'XTS gave no result in 600 s' : ended.stderr);
   return JSON.parse(ended.stdout).units;
 }
 

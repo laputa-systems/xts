@@ -431,7 +431,7 @@ export type AmbientExport = {name: Str, kind: AmbientExportKind, span: Span}
 export type AmbientModuleRecord = {name: Str, exports: List[AmbientExport], span: Span}
 
 ## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit. Import types lists bare import type nodes without a qualifier, in source order. Ambient modules lists the `declare module` bodies of a declaration file with their exported shapes.
-export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = [], directives: List[Directive] = [], calls: List[CallSite] = [], ambient_modules: List[AmbientModuleRecord] = []}
+export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = [], directives: List[Directive] = [], calls: List[CallSite] = [], body_calls: List[CallSite] = [], ambient_modules: List[AmbientModuleRecord] = []}
 
 ## Program-local symbol slot.
 export nominal type SymbolId = {generation: Int, index: Int}
@@ -626,3 +626,18 @@ export type CommaSite = {span: Span, left: ValueExpression, scopes: List[Int]}
 
 ## A block-scoped value declaration name with its span, scope chain and kind: let, const or class.
 export type ValueDeclSite = {span: Span, name: Str, scopes: List[Int], kind: Str}
+
+## A delete expression over a named property with its operand span and scope chain.
+export type DeleteSite = {span: Span, base: ValueExpression, property: Str, scopes: List[Int]}
+
+## A return or yield statement in a function with a declared return annotation.
+export type ReturnSite = {span: Span, owner: Int, annotation: SignatureType?, generator: Bool, kind: Str}
+
+## A function with a declared return annotation and its body start.
+export type FunctionSite = {span: Span, body_start: Int, result: SignatureType}
+
+## A class field without a type annotation or initializer.
+export type FieldSite = {span: Span, name: Str}
+
+## A named class member with its kind and containing class start.
+export type MemberSite = {span: Span, name: Str, kind: Str, static: Bool, owner: Int}

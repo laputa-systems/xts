@@ -1,7 +1,26 @@
 use src.checker.decorators
+use src.checker.environment
 use src.core.model
 use src.emit.printer
 use src.parser.parser
+
+## The global names the entry-check rows reference as values or types.
+const entry_globals = """
+declare var Array: any;
+declare var Object: any;
+declare var JSON: any;
+declare var Math: any;
+declare var console: any;
+declare var window: any;
+declare var undefined: undefined;
+declare var Error: any;
+declare var eval: any;
+interface String {}
+interface Function {}
+interface Report {}
+interface Generator<T> {}
+interface Promise<T> {}
+"""
 
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "statements.ts", text:))
@@ -472,8 +491,13 @@ for source in [
   assert decorators.member_decorators(parsed).is_empty(), source
 }
 
+pure entry_environment() -> environment.Environment {
+  let globals = parser.parse(model.Source(id: model.FileId(1), name: "globals.d.ts", text: entry_globals))
+  environment.from_parsed([globals])
+}
+
 pure entry_checks(text: Str) -> List[model.Diagnostic] {
-  parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text:)).entry
+  parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text:), global_env: entry_environment()).entry
 }
 
 ## Assigning to a const, function, class, enum, namespace or import binding targets that identifier and reports its kind.
@@ -661,6 +685,193 @@ for source in [
   "class A {}\nnamespace A { export const x = 1; }\nexport {};\n",
   "interface A { x: number }\nclass A {}\nexport {};\n",
   "declare namespace A { const x: number; }\ndeclare namespace B { const x: number; }\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## An unresolved name within tsc's spelling distance of a visible or global name reports TS2552 with the suggestion; otherwise TS2304.
+type SuggestionRow = {source: Str, code: Str, start: Int, message: Str}
+for row in [
+  SuggestionRow(source: "const count = 1;\nconst x = cuont;\n", code: "TS2552", start: 27, message: "Cannot find name 'cuont'. Did you mean 'count'?"),
+  SuggestionRow(source: "const value = 1;\nconst x = vallue;\n", code: "TS2552", start: 27, message: "Cannot find name 'vallue'. Did you mean 'value'?"),
+  SuggestionRow(source: "const value = 1;\nconst x = val;\n", code: "TS2552", start: 27, message: "Cannot find name 'val'. Did you mean 'eval'?"),
+  SuggestionRow(source: "const result = 1;\nconst x = resu;\n", code: "TS2304", start: 28, message: "Cannot find name 'resu'."),
+  SuggestionRow(source: "let x: Strng;\n", code: "TS2552", start: 7, message: "Cannot find name 'Strng'. Did you mean 'String'?"),
+  SuggestionRow(source: "let x: numbr;\n", code: "TS2552", start: 7, message: "Cannot find name 'numbr'. Did you mean 'number'?"),
+  SuggestionRow(source: "type Count = number;\nlet x: Cuont;\n", code: "TS2552", start: 28, message: "Cannot find name 'Cuont'. Did you mean 'Count'?"),
+  SuggestionRow(source: "function helper() {}\nhelperr;\n", code: "TS2552", start: 21, message: "Cannot find name 'helperr'. Did you mean 'helper'?"),
+  SuggestionRow(source: "let x: function;\n", code: "TS2552", start: 7, message: "Cannot find name 'function'. Did you mean 'Function'?"),
+  SuggestionRow(source: "let x: export;\n", code: "TS2552", start: 7, message: "Cannot find name 'export'. Did you mean 'Report'?"),
+  SuggestionRow(source: "declare const g: numberof;\n", code: "TS2552", start: 17, message: "Cannot find name 'numberof'. Did you mean 'number'?"),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "const count = 1;\nfunction f() { return count; }\n",
+  "function f(param: number) { return param; }\n",
+  "class Box {}\nconst b: Box = new Box();\n",
+  "import { thing } from './m';\nconst x = thing;\n",
+  "let ok: number = 1;\nlet s: string = 'a';\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## Deleting a required property reports TS2790 at the operand span; optional, array and cast operands are accepted.
+type DeleteRow = {source: Str, start: Int}
+for row in [
+  DeleteRow("const o = { a: 1, b: \"s\" };\nconst r = delete o.a;\n", 45),
+  DeleteRow("const o = { a: 1 };\nconst r = delete o[\"a\"];\n", 37),
+  DeleteRow("const o = { a: 1 };\ndelete (o).a;\n", 27),
+  DeleteRow("const o: { a: number } = { a: 1 };\ndelete o.a;\n", 42),
+  DeleteRow("declare const o: { a?: number; b: number };\ndelete o.b;\n", 51),
+  DeleteRow("declare const o: { a?: number; b: number };\ndelete o[\"b\"];\n", 51),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2790" and found[0].span.start == row.start, row.source
+  assert found[0].message == "The operand of a 'delete' operator must be optional.", row.source
+}
+for source in [
+  "const o: { a?: number } = {};\ndelete o.a;\n",
+  "declare const o: { a?: number };\ndelete o.a;\n",
+  "const arr = [1, 2];\ndelete arr[0];\n",
+  "const o = { a: 1 };\ndelete (o as any).a;\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## A bare return or yield whose declared type rejects undefined reports TS2322 at the keyword.
+type ReturnRow = {source: Str, start: Int, message: Str}
+for row in [
+  ReturnRow(source: "function f(): number { return; }\n", start: 23, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "function f(): number { return\n1; }\n", start: 23, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "function f(): number | string { return; }\n", start: 32, message: "Type 'undefined' is not assignable to type 'string | number'."),
+  ReturnRow(source: "function f(): boolean | number { return; }\n", start: 33, message: "Type 'undefined' is not assignable to type 'number | boolean'."),
+  ReturnRow(source: "function f(): number | null { return; }\n", start: 30, message: "Type 'undefined' is not assignable to type 'number | null'."),
+  ReturnRow(source: "function f(): never { return; }\n", start: 22, message: "Type 'undefined' is not assignable to type 'never'."),
+  ReturnRow(source: "class C { m(): number { return; } }\n", start: 24, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "const f = (): number => { return; };\n", start: 26, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "function* g(): Generator<number> { yield; }\n", start: 35, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "function* g(): Generator<number> { yield\n1; }\n", start: 35, message: "Type 'undefined' is not assignable to type 'number'."),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2322" and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "function f(): number | undefined { return; }\n",
+  "function f(): void { return; }\n",
+  "function f(): any { return; }\n",
+  "function f(): undefined { return; }\n",
+  "function f(): number | void { return; }\n",
+  "function f(): unknown { return; }\n",
+  "function f(): number { return 1; }\n",
+  "function* g(): Generator<number | undefined> { yield; }\n",
+  "function* g(): Generator { yield; }\n",
+  "function f(): number { function g(): 1 { return 1; } return 1; }\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## A class field with neither type nor initializer reports TS7008 at its name.
+type FieldRow = {source: Str, start: Int, name: Str}
+for row in [
+  FieldRow(source: "class C { x; }\n", start: 10, name: "x"),
+  FieldRow(source: "class C { private x; }\n", start: 18, name: "x"),
+  FieldRow(source: "class C { static x; }\n", start: 17, name: "x"),
+  FieldRow(source: "class C { readonly x; }\n", start: 19, name: "x"),
+  FieldRow(source: "class C { accessor x; }\n", start: 19, name: "x"),
+  FieldRow(source: "class C { #x; }\n", start: 10, name: "#x"),
+  FieldRow(source: "class C { x?; }\n", start: 10, name: "x"),
+  FieldRow(source: "class C {\n  private\n  secret = \"s\";\n}\n", start: 12, name: "private"),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS7008" and found[0].span.start == row.start, row.source
+  assert found[0].message == f"Member '{row.name}' implicitly has an 'any' type.", row.source
+}
+for source in [
+  "class C { x = 1; }\n",
+  "class C { x = undefined; }\n",
+  "class C { x = null; }\n",
+  "class C { x: number; }\n",
+  "class C { x!: number; }\n",
+  "class C { name?: string; }\n",
+  "class C { get x() { return 1; } }\n",
+  "class C { static { } }\n",
+  "class C { constructor(public x: number) {} }\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## A function with a declared return type and an empty body reports TS2355 at the annotation.
+type ReturnMissingRow = {source: Str, start: Int}
+for row in [
+  ReturnMissingRow("function f(): number {}\n", 14),
+  ReturnMissingRow("function f(): string { }\n", 14),
+  ReturnMissingRow("function f(): number { const x = 1; }\n", 14),
+  ReturnMissingRow("function f(): number | undefined {}\n", 14),
+  ReturnMissingRow("function f(): string | boolean {}\n", 14),
+  ReturnMissingRow("function f(): Promise<number> {}\n", 14),
+  ReturnMissingRow("class C { m(): number {} }\n", 15),
+  ReturnMissingRow("const f = (): number => { const x = 1; };\n", 14),
+  ReturnMissingRow("export default function main(): number { void 1; }\n", 32),
+  ReturnMissingRow("async function f(): Promise<number> {}\n", 20),
+  ReturnMissingRow("function isNum(v: unknown): v is number {}\n", 28),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2355" and found[0].span.start == row.start, row.source
+  assert found[0].message == "A function whose declared type is neither 'undefined', 'void', nor 'any' must return a value.", row.source
+}
+{
+  let found = entry_checks("function f(): number { function g(): number {} }\n")
+  assert found.len() == 2 and found[0].span.start == 14 and found[1].span.start == 37, "nested missing returns"
+}
+for source in [
+  "function f(): void {}\n",
+  "function f(): any {}\n",
+  "function f(): undefined {}\n",
+  "function f(): never {}\n",
+  "function f(): number | void {}\n",
+  "function f(): number | any {}\n",
+  "function f(): number { return 1; }\n",
+  "function f(): number { throw new Error('x'); }\n",
+  "function assertNum(v: unknown): asserts v is number { throw new Error('n'); }\n",
+  "function assertNum(v: unknown): asserts v is number {}\n",
+  "function f(): number { if (Math.random() > 0.5) { return 1; } return 2; }\n",
+  "const f = (): number => 1;\n",
+  "function f() {}\n",
+  "function* g(): Generator<number> {}\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## Duplicate class members report TS2300 at each name; method implementations report TS2393; getter and setter pairs are allowed.
+type MemberRow = {source: Str, code: Str, starts: List[Int]}
+for row in [
+  MemberRow(source: "class C { m() {} m() {} }\n", code: "TS2393", starts: [10, 17]),
+  MemberRow(source: "class C { x = 1; x = 2; }\n", code: "TS2300", starts: [10, 17]),
+  MemberRow(source: "class C { m() {} get m(): number { return 1 } }\n", code: "TS2300", starts: [10, 21]),
+  MemberRow(source: "class C { m() {} set m(x: number) {} }\n", code: "TS2300", starts: [10, 21]),
+  MemberRow(source: "class C { get v(): number { return 1 } get v(): number { return 2 } }\n", code: "TS2300", starts: [14, 43]),
+  MemberRow(source: "class C { id: number = 1; value(a: number): number { return a } get value(): number { return 1 } set value(v: number) {} }\n", code: "TS2300", starts: [26, 68, 101]),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == row.starts.len(), row.source
+  for index in range(found.len()) {
+    assert found[index].code == row.code and found[index].span.start == row.starts[index], row.source
+  }
+}
+assert entry_checks("class C { m() {} m() {} }\n")[0].message == "Duplicate function implementation."
+assert entry_checks("class C { x = 1; x = 2; }\n")[0].message == "Duplicate identifier 'x'."
+for source in [
+  "class C { get v(): number { return 1 } set v(x: number) {} }\n",
+  "class C { static x = 1; x = 2; }\n",
+  "class C { m(): void; m(): void; m(): void {} }\n",
+  "class C { a = 1; b = 2; }\n",
 ] {
   assert entry_checks(source).is_empty(), source
 }

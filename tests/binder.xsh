@@ -164,13 +164,18 @@ for row in [
 }
 
 for source in [
-  "class C { x: number = 'a'; x = 2; }\n",
   "type T = Missing;\ntype T = string;\n",
-  "class C { m() {} m() {} }\n",
 ] {
   var files: Map[Str] = {"main.ts": source}
   let result = program.compile(files, .Check)
   assert result.diagnostics.len() == 1 and result.diagnostics[0].category == .Unsupported, source
+}
+
+for row in [
+  ProgramCase(name: "program class typed field duplicate", source: "class C { x: number = 'a'; x = 2; }\n", expected: ["1:11: TS2300 Duplicate identifier 'x'.", "1:28: TS2300 Duplicate identifier 'x'."]),
+  ProgramCase(name: "program class method duplicate", source: "class C { m() {} m() {} }\n", expected: ["1:11: TS2393 Duplicate function implementation.", "1:18: TS2393 Duplicate function implementation."]),
+] {
+  assert program_report(row.source) == row.expected, row.name
 }
 
 print "binder tests passed"

@@ -1,7 +1,9 @@
 ##! Qualify XTS's native checker on Tinyspy's type-level tests against Microsoft tsc 7.1.2.
+use src.checker.standard
 use src.core.locations
 use src.core.model
 use src.project.program
+use src.resolve.resolver
 
 type Recorded = {name: Str, sha256: Str}
 type Expected = {path: Str, line: Int, column: Int, code: Str}
@@ -190,6 +192,23 @@ print f"fixtures: {fixtures.len()} tinyspy 3.0.2 inputs match their recorded sha
 let workspace = fs.tempdir_in(p".work/tmp")?
 let root = workspace.host_path()?
 let pkg = fp"{root}/package"
+let lib_dir = tsc.parent()
+let lib_sources = standard.load_options(lib_dir, resolver.LibraryOptions("esnext", [], false))?
+guard lib_sources.len() == 100 else {
+  print f"input mismatch: {lib_dir} esnext lib closure has {lib_sources.len()} files, expected 100"
+  workspace.close()
+  let code = finish(receipt, "input-mismatch: lib closure", 2)
+  exit code
+}
+var lib_digest_lines = ""
+for name in [source.name for source in lib_sources] |> sort() {
+  let path = fp"{lib_dir}/{name}"
+  lib_digest_lines += f"{name}:{file_sha(path)}\n"
+}
+fp"{root}/lib-closure.txt".write(lib_digest_lines)
+let lib_digest = file_sha(fp"{root}/lib-closure.txt")
+receipt["lib"] = {directory: f"{lib_dir}", target: "esnext", files: lib_sources.len(), digest: lib_digest}
+print f"libs: {lib_sources.len()} esnext declaration files sha256 {lib_digest}"
 pkg.mkdir()
 for file in fixtures {
   let target = fp"{pkg}/{file.name}"
@@ -382,7 +401,7 @@ receipt["oracle"] = {
 }
 print f"oracle: clean 0 diagnostics; blanked {blanked_diags.len()} diagnostics (TS2339 x{ts2339}); unused-marker TS2578 at 13:3; single-marker-removed TS2339 at 14:16; ignores-removed {ignores_diags.len()} diagnostics (TS2345, TS2554 x2, TS2769); strict probe {strict_diags.len()} diagnostics, as Microsoft 7.1.2 reports"
 
-let check_tsconfig = json.encode({compilerOptions: {moduleResolution: "bundler", noLib: true}})? + "\n"
+let check_tsconfig = json.encode({compilerOptions: {moduleResolution: "bundler", target: "esnext"}})? + "\n"
 var cases: List[CaseSpec] = [
   CaseSpec(label: "clean", text: test_text, expected: []),
   CaseSpec(label: "blanked", text: blanked_text, expected: as_main(blanked_diags)),
@@ -391,6 +410,7 @@ var cases: List[CaseSpec] = [
   CaseSpec(label: "ignores-removed", text: ignores_text, expected: as_main(ignores_diags)),
 ]
 
+env ({XTS_LIB_DIR: f"{lib_dir}"}) {
 for spec in cases {
   let directory = fp"{root}/check-{spec.label}"
   fp"{directory}/src".mkdir()
@@ -466,6 +486,8 @@ for spec in cases {
   workspace.close()
   let code = finish(receipt, f"xts-mismatch: {spec.label}", 1)
   exit code
+}
+
 }
 
 workspace.close()

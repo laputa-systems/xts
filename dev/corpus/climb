@@ -88,9 +88,9 @@ fi
 tools=$(dev/acquire --offline 2>/dev/null) || tools=$(dev/acquire)
 export PATH="$tools:$PATH"
 case "$action" in
-  next) node dev/corpus/score.mjs "$home/corpus" "$acorn" "$tools/xsh" --top 0 --next "${1:-5}" ;;
-  score) node dev/corpus/score.mjs "$home/corpus" "$acorn" "$tools/xsh" "$@" ;;
-  case|why|try) node dev/corpus/probe.mjs "$home/corpus" "$acorn" "$tools/xsh" "$tsc" "$TMPDIR" "$action" "$@" ;;
+  next) XTS_LIB_DIR="$home/package/lib" node dev/corpus/score.mjs "$home/corpus" "$acorn" "$tools/xsh" --top 0 --next "${1:-5}" ;;
+  score) XTS_LIB_DIR="$home/package/lib" node dev/corpus/score.mjs "$home/corpus" "$acorn" "$tools/xsh" "$@" ;;
+  case|why|try) XTS_LIB_DIR="$home/package/lib" node dev/corpus/probe.mjs "$home/corpus" "$acorn" "$tools/xsh" "$tsc" "$TMPDIR" "$action" "$@" ;;
   check)
     xsht check src dev tests bench
     xsht lint src dev tests bench

@@ -1,75 +1,13 @@
 ##! Entry-module semantic diagnostics decided after the parser builds statements.
+use src.checker.environment
+use src.checker.suggest
 use src.core.constants
 use src.core.model
 use src.scanner.scanner
 
 enum Primitive { LitNumber(Str), LitString(Str), LitBoolean(Bool) }
 
-const global_values = [
-  "AggregateError", "Array", "ArrayBuffer", "AsyncFunction", "AsyncGenerator", "AsyncIterable", "Atomics", "BigInt",
-  "BigInt64Array", "BigUint64Array", "Boolean", "DataView", "Date", "Error", "EvalError", "FinalizationRegistry",
-  "Float32Array", "Float64Array", "Function", "Generator", "Infinity", "Int16Array", "Int32Array", "Int8Array",
-  "Intl", "JSON", "Map", "Math", "NaN", "Number", "Object", "Promise", "Proxy", "RangeError", "ReferenceError",
-  "Reflect", "RegExp", "Set", "SharedArrayBuffer", "String", "Symbol", "SyntaxError", "TypeError", "URIError",
-  "Uint16Array", "Uint32Array", "Uint8Array", "Uint8ClampedArray", "WeakMap", "WeakRef", "WeakSet",
-  "decodeURI", "decodeURIComponent", "encodeURI", "encodeURIComponent", "escape", "eval", "globalThis", "isFinite",
-  "isNaN", "parseFloat", "parseInt", "undefined", "unescape",
-  "alert", "atob", "btoa", "cancelAnimationFrame", "clearInterval", "clearTimeout", "confirm", "console", "crypto",
-  "document", "fetch", "history", "localStorage", "location", "navigator", "performance", "prompt",
-  "queueMicrotask", "requestAnimationFrame", "screen", "sessionStorage", "setInterval", "setTimeout",
-  "structuredClone", "window",
-  "AbortController", "AbortSignal", "Blob", "CSS", "CustomEvent", "DOMParser", "DOMException", "Document",
-  "DocumentFragment", "Element", "Event", "EventTarget", "File", "FileList", "FileReader", "FormData", "Headers",
-  "HTMLElement", "HTMLAnchorElement", "HTMLBodyElement", "HTMLBRElement", "HTMLButtonElement",
-  "HTMLCanvasElement", "HTMLCollection", "HTMLDataElement", "HTMLDataListElement", "HTMLDetailsElement",
-  "HTMLDialogElement", "HTMLDivElement", "HTMLEmbedElement", "HTMLFieldSetElement", "HTMLFormElement",
-  "HTMLFrameElement", "HTMLHeadElement", "HTMLHeadingElement", "HTMLHRElement", "HTMLHtmlElement",
-  "HTMLIFrameElement", "HTMLImageElement", "HTMLInputElement", "HTMLLabelElement", "HTMLLegendElement",
-  "HTMLLIElement", "HTMLLinkElement", "HTMLMapElement", "HTMLMenuElement", "HTMLMetaElement", "HTMLMeterElement",
-  "HTMLModElement", "HTMLObjectElement", "HTMLOListElement", "HTMLOptGroupElement", "HTMLOptionElement",
-  "HTMLOutputElement", "HTMLParagraphElement", "HTMLParamElement", "HTMLPictureElement", "HTMLPreElement",
-  "HTMLProgressElement", "HTMLQuoteElement", "HTMLScriptElement", "HTMLSelectElement", "HTMLSlotElement",
-  "HTMLSourceElement", "HTMLSpanElement", "HTMLStyleElement", "HTMLTableCaptionElement", "HTMLTableCellElement",
-  "HTMLTableColElement", "HTMLTableElement", "HTMLTableRowElement", "HTMLTableSectionElement",
-  "HTMLTemplateElement", "HTMLTextAreaElement", "HTMLTimeElement", "HTMLTitleElement", "HTMLTrackElement",
-  "HTMLUListElement", "HTMLUnknownElement", "HTMLVideoElement", "HTMLAudioElement", "Image", "IntersectionObserver",
-  "KeyboardEvent", "MediaQueryList", "MessageChannel", "MouseEvent", "MutationObserver", "Node", "NodeList",
-  "Path2D", "PointerEvent", "ReadableStream", "Request", "ResizeObserver", "Response", "SVGElement",
-  "ShadowRoot", "Storage", "StyleSheet", "Text", "TextDecoder", "TextEncoder", "TransformStream", "TouchEvent",
-  "URL", "URLSearchParams", "WebSocket", "WheelEvent", "Worker", "XMLHttpRequest", "XMLSerializer",
-]
-
-const global_types = [
-  "Array", "ArrayBuffer", "ArrayBufferView", "ArrayLike", "Awaited", "Capitalize", "ConcatArray", "NoInfer", "AsyncGenerator", "AsyncIterable", "AsyncIterableIterator",
-  "AsyncIterator", "Atomics", "BigInt", "BigInt64Array", "BigUint64Array", "Boolean", "CallableFunction",
-  "ClassDecorator", "ClassDecoratorContext", "ClassFieldDecoratorContext", "ClassGetterDecoratorContext",
-  "ClassMethodDecoratorContext", "ClassSetterDecoratorContext", "DataView", "Date", "DecoratorContext",
-  "DecoratorMetadata", "DecoratorMetadataObject", "Error", "EvalError", "Exclude", "Extract", "FinalizationRegistry",
-  "Float32Array", "Float64Array", "Function", "Generator", "GeneratorFunction", "IArguments", "ImportMeta",
-  "InstanceType", "Int16Array", "Int32Array", "Int8Array", "Iterable", "IterableIterator", "Iterator", "JSON",
-  "Lowercase", "Map", "Math", "MethodDecorator", "NewableFunction", "NonNullable", "Number", "Object",
-  "Omit", "OmitThisParameter", "Parameters", "Partial", "Pick", "Promise", "PromiseLike", "PropertyDecorator",
-  "PropertyKey", "Readonly", "ReadonlyArray", "ReadonlyMap", "ReadonlySet", "Record", "ReferenceError", "RegExp",
-  "Required", "ReturnType", "Set", "SharedArrayBuffer", "String", "Symbol", "SyntaxError", "TemplateStringsArray",
-  "ThisParameterType", "ThisType", "TypeError", "URIError", "Uint16Array", "Uint32Array", "Uint8Array",
-  "Uint8ClampedArray", "Uncapitalize", "Uppercase", "WeakMap", "WeakRef", "WeakSet",
-  "AbortController", "AbortSignal", "Blob", "CSSStyleDeclaration", "CustomEvent", "DOMException", "DOMRect",
-  "DOMTokenList", "Document", "DocumentFragment", "Element", "Event", "EventTarget", "File", "FileList",
-  "FileReader", "FormData", "Headers", "HTMLElement", "HTMLCollection", "HTMLDivElement", "HTMLInputElement",
-  "HTMLButtonElement", "HTMLCanvasElement", "HTMLFormElement", "HTMLImageElement", "HTMLAnchorElement",
-  "HTMLSpanElement", "HTMLTemplateElement", "HTMLTextAreaElement", "HTMLLabelElement", "HTMLSelectElement",
-  "HTMLOptionElement", "HTMLParagraphElement", "HTMLHeadingElement", "HTMLUListElement", "HTMLLIElement",
-  "HTMLTableElement", "HTMLVideoElement", "HTMLAudioElement", "HTMLIFrameElement", "HTMLLinkElement",
-  "HTMLScriptElement", "HTMLStyleElement", "HTMLBodyElement", "HTMLHeadElement", "HTMLDialogElement",
-  "HTMLFieldSetElement", "HTMLOutputElement", "HTMLProgressElement", "HTMLDetailsElement", "HTMLUnknownElement",
-  "Image", "Node", "NodeList", "ReadableStream", "Request", "Response", "SVGElement", "ShadowRoot", "Storage",
-  "Text", "TextDecoder", "TextEncoder", "URL", "URLSearchParams", "WebSocket", "Window", "Worker",
-  "XMLHttpRequest",
-]
-
 type EntryIndex = {
-  globals: Set[Str],
-  type_globals: Set[Str],
   types: Map[Bool],
   bindings: Map[List[scanner.ScopedBinding]],
   immutables: Map[List[model.ImmutableDeclaration]],
@@ -77,10 +15,6 @@ type EntryIndex = {
 }
 
 pure index_context(context: scanner.CursorContext) -> EntryIndex {
-  var globals: Set[Str] = set.empty()
-  for name in global_values { globals = globals.add(name) }
-  var type_globals: Set[Str] = set.empty()
-  for name in global_types { type_globals = type_globals.add(name) }
   var bindings: Map[List[scanner.ScopedBinding]] = {}
   for binding in context.bindings {
     if let Ok(existing) = bindings.get(binding.name) {
@@ -105,7 +39,7 @@ pure index_context(context: scanner.CursorContext) -> EntryIndex {
       decls[site.name] = [site]
     }
   }
-  EntryIndex(globals:, type_globals:, types: context.declared_types, bindings:, immutables:, decls:)
+  EntryIndex(types: context.declared_types, bindings:, immutables:, decls:)
 }
 
 pure chain_visible(declared: List[Int], site: List[Int]) -> Bool {
@@ -154,8 +88,9 @@ pure immutable_message(name: Str, kind: Str) -> Str {
   ""
 }
 
-pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIndex) -> Bool {
-  return true when name in index.globals
+pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIndex, global_env: environment.Environment) -> Bool {
+  return true when environment.value_known(global_env, name)
+  return true when name == "undefined"
   return true when name == "arguments" and nested
   return true when name in index.types
   let bindings = index.bindings.get(name) ?? []
@@ -165,8 +100,8 @@ pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIn
   false
 }
 
-pure known_type_name(name: Str, index: EntryIndex) -> Bool {
-  return true when name in index.type_globals
+pure known_type_name(name: Str, index: EntryIndex, global_env: environment.Environment) -> Bool {
+  return true when environment.type_known(global_env, name)
   return true when name in index.types
   if let Ok(_) = index.bindings.get(name) { return true }
   if let Ok(_) = index.immutables.get(name) { return true }
@@ -335,6 +270,183 @@ pure duplicate_message(code: Str, name: Str) -> Str {
   f"Cannot redeclare block-scoped variable '{name}'."
 }
 
+pure value_candidates(index: EntryIndex, global_env: environment.Environment) -> List[Str] {
+  [
+    @[name for name in global_env.values.keys()],
+    @[name for {key: name, value: _} in index.bindings],
+    @[name for {key: name, value: _} in index.immutables],
+    @[name for {key: name, value: _} in index.decls],
+  ]
+}
+
+pure type_candidates(index: EntryIndex, global_env: environment.Environment) -> List[Str] {
+  [
+    "any", "unknown", "never", "void", "null", "undefined", "number", "string", "boolean", "symbol", "bigint", "object",
+    @[name for name in global_env.types.keys()],
+    @[name for {key: name, value: _} in index.types],
+    @[name for {key: name, value: _} in index.bindings],
+  ]
+}
+
+pure unwrap_parenthesized(value: model.ValueExpression) -> model.ValueExpression {
+  if let .ParenthesizedValue(inner) = value { return unwrap_parenthesized(inner) }
+  value
+}
+
+pure object_property_optional(annotation: model.SignatureType, property: Str) -> Bool? {
+  if let .ParenthesizedType(inner) = annotation { return object_property_optional(inner, property) }
+  if let .ObjectType(members) = annotation {
+    for member in members {
+      if let .RequiredProperty(prop) = member { return false when prop.name == property }
+      if let .OptionalProperty(prop) = member { return true when prop.name == property }
+      if let .TypedProperty(name, optional, _) = member { return optional when name == property }
+    }
+  }
+  null
+}
+
+pure literal_has_property(value: model.ValueExpression, property: Str) -> Bool {
+  if let .ObjectLiteral(elements, _) = unwrap_parenthesized(value) {
+    for element in elements {
+      continue when element.computed != null
+      let quoted = element.name.starts_with("\"") or element.name.starts_with("'")
+      let decoded = if quoted { constants.decoded_string(element.name) ?? element.name } else { element.name }
+      return true when element.name == property or decoded == property or element.written == property
+    }
+  }
+  false
+}
+
+pure delete_required(site: model.DeleteSite, index: EntryIndex) -> Bool {
+  let base = unwrap_parenthesized(site.base)
+  if let .ReadName(name) = base {
+    guard let declaration = resolved_immutable(name, site.scopes, index) else { return false }
+    if let annotation = declaration.annotation {
+      if let optional = object_property_optional(annotation, site.property) { return !optional }
+      return false
+    }
+    if let initializer = declaration.initializer { return literal_has_property(initializer, site.property) }
+  }
+  false
+}
+
+pure unknown_name(file: model.FileId, span: model.Span, name: Str, candidates: List[Str]) -> model.Diagnostic {
+  if let suggestion = suggest.closest(name, candidates) {
+    return model.Diagnostic(category: .Semantic, code: "TS2552", message: f"Cannot find name '{name}'. Did you mean '{suggestion}'?", file:, span:)
+  }
+  model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{name}'.", file:, span:)
+}
+
+pure unwrap_type(target: model.SignatureType) -> model.SignatureType {
+  if let .ParenthesizedType(inner) = target { return unwrap_type(inner) }
+  target
+}
+
+pure allows_undefined(target: model.SignatureType) -> Bool {
+  let inner = unwrap_type(target)
+  if let .NamedType(path, args) = inner {
+    return path.len() == 1 and args.is_empty() and path[0] in ["any", "unknown", "void", "undefined"]
+  }
+  if let .UnionType(parts) = inner {
+    for part in parts { return true when allows_undefined(part) }
+    return false
+  }
+  false
+}
+
+pure displayable_type(name: Str) -> Bool {
+  name in ["number", "string", "boolean", "null", "never"]
+}
+
+pure type_rank(name: Str) -> Int {
+  return 0 when name == "string"
+  return 1 when name == "number"
+  return 2 when name == "boolean"
+  3
+}
+
+pure format_type(target: model.SignatureType) -> Str? {
+  let inner = unwrap_type(target)
+  if let .NamedType(path, args) = inner {
+    return path[0] when path.len() == 1 and args.is_empty() and displayable_type(path[0])
+    return null
+  }
+  if let .LiteralTypeNode(literal) = inner {
+    return "null" when literal is .NullLiteral
+    return null
+  }
+  if let .UnionType(parts) = inner {
+    var names = []
+    for part in parts {
+      let item = unwrap_type(part)
+      if let .NamedType(path, args) = item {
+        continue unless path.len() == 1 and args.is_empty() and path[0] in ["number", "string", "boolean"]
+        if path[0] not in names { names += [path[0]] }
+        continue
+      }
+      if let .LiteralTypeNode(literal) = item {
+        continue unless literal is .NullLiteral
+        if "null" not in names { names += ["null"] }
+        continue
+      }
+      return null
+    }
+    return null when names.is_empty()
+    let ordered = collect {
+      for rank in range(4) {
+        for name in names { yield name when type_rank(name) == rank }
+      }
+    }
+    return ordered.join(" | ")
+  }
+  null
+}
+
+pure yield_target(annotation: model.SignatureType) -> model.SignatureType? {
+  if let .NamedType(path, args) = unwrap_type(annotation) {
+    if path.len() == 1 and path[0] in ["Generator", "AsyncGenerator"] and !args.is_empty() { return args[0] }
+  }
+  null
+}
+
+pure function_needs_return(target: model.SignatureType) -> Bool {
+  let inner = unwrap_type(target)
+  return false when inner is .Assertion(_, _)
+  if let .NamedType(path, args) = inner {
+    if path.len() == 1 and args.is_empty() {
+      return false when path[0] in ["void", "any", "undefined", "never"]
+      return true
+    }
+    return true
+  }
+  if let .UnionType(parts) = inner {
+    for part in parts {
+      let item = unwrap_type(part)
+      if let .NamedType(path, args) = item {
+        return false when path.len() == 1 and args.is_empty() and path[0] in ["void", "any"]
+      }
+    }
+    return true
+  }
+  true
+}
+
+pure member_duplicate_code(matches: List[model.MemberSite]) -> Str {
+  if matches.len() == 2 {
+    var getters = 0
+    var setters = 0
+    for member in matches {
+      if member.kind == "get" { getters += 1 }
+      if member.kind == "set" { setters += 1 }
+    }
+    return "" when getters == 1 and setters == 1
+  }
+  var methods = 0
+  for member in matches { if member.kind == "method" { methods += 1 } }
+  return "TS2393" when methods == matches.len()
+  "TS2300"
+}
+
 pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
   var sorted: List[model.Diagnostic] = []
   for item in items {
@@ -353,8 +465,10 @@ pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
 }
 
 ## Semantic diagnostics for one entry module decided after its statements are built.
-export pure checks(source: model.Source, context: scanner.CursorContext) -> List[model.Diagnostic] {
+export pure checks(source: model.Source, context: scanner.CursorContext, global_env: environment.Environment) -> List[model.Diagnostic] {
   let index = index_context(context)
+  let values = value_candidates(index, global_env)
+  let types = type_candidates(index, global_env)
   let found = collect {
     for site in context.assign_sites {
       guard let resolved = resolved_immutable(site.name, site.scopes, index) else { continue }
@@ -369,16 +483,47 @@ export pure checks(source: model.Source, context: scanner.CursorContext) -> List
       yield model.Diagnostic(category: .Semantic, code: "TS2367", message: comparison_message(left, right), file: source.id, span: site.span)
     }
     for site in context.value_refs {
-      continue when known_value_name(site.name, site.scopes, site.nested, index)
-      yield model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{site.name}'.", file: source.id, span: site.span)
+      continue when known_value_name(site.name, site.scopes, site.nested, index, global_env)
+      yield unknown_name(source.id, site.span, site.name, values)
     }
     for site in context.type_refs {
-      continue when known_type_name(site.name, index)
-      yield model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{site.name}'.", file: source.id, span: site.span)
+      continue when known_type_name(site.name, index, global_env)
+      yield unknown_name(source.id, site.span, site.name, types)
     }
     for site in context.comma_sites {
       continue unless pure_expression(site.left)
       yield model.Diagnostic(category: .Semantic, code: "TS2695", message: "Left side of comma operator is unused and has no side effects.", file: source.id, span: site.span)
+    }
+    for site in context.delete_sites {
+      continue unless delete_required(site, index)
+      yield model.Diagnostic(category: .Semantic, code: "TS2790", message: "The operand of a 'delete' operator must be optional.", file: source.id, span: site.span)
+    }
+    for site in context.field_sites {
+      yield model.Diagnostic(category: .Semantic, code: "TS7008", message: f"Member '{site.name}' implicitly has an 'any' type.", file: source.id, span: site.span)
+    }
+    for site in context.member_sites {
+      let matches = [other for other in context.member_sites if other.name == site.name and other.static == site.static and other.owner == site.owner]
+      continue when matches.len() < 2
+      let code = member_duplicate_code(matches)
+      continue when code == ""
+      let message = if code == "TS2393" { "Duplicate function implementation." } else { f"Duplicate identifier '{site.name}'." }
+      yield model.Diagnostic(category: .Semantic, code:, message:, file: source.id, span: site.span)
+    }
+    for site in context.return_sites {
+      guard let annotation = site.annotation else { continue }
+      guard let target = if site.kind == "yield" { yield_target(annotation) } else if site.kind == "return" and !site.generator { annotation } else { null } else { continue }
+      continue when allows_undefined(target)
+      guard let display = format_type(target) else { continue }
+      yield model.Diagnostic(category: .Semantic, code: "TS2322", message: f"Type 'undefined' is not assignable to type '{display}'.", file: source.id, span: site.span)
+    }
+    for site in context.function_sites {
+      continue unless function_needs_return(site.result)
+      var returned = false
+      for ret in context.return_sites {
+        if ret.kind in ["return", "value"] and ret.owner == site.body_start { returned = true }
+      }
+      continue when returned
+      yield model.Diagnostic(category: .Semantic, code: "TS2355", message: "A function whose declared type is neither 'undefined', 'void', nor 'any' must return a value.", file: source.id, span: site.span)
     }
     for site in context.value_decls {
       let code = duplicate_code(site, index.decls.get(site.name) ?? [])

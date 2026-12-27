@@ -130,6 +130,7 @@ for row in [
   Rejection(source: "declare global { function f(; }\nexport {};\n", code: "TS1138", column: 29),
   Rejection(source: "declare global { type T = ; }\nexport {};\n", code: "TS1110", column: 27),
   Rejection(source: "declare global { var a: number;\nexport {};\n", code: "TS1005", column: 44),
+  Rejection(source: "export default declare const x: number;\n", code: "TS1005", column: 24),
 ] {
   let failure = first_error(row.source)
   assert failure.code == row.code and failure.span.start == row.column - 1, row.source
@@ -161,7 +162,6 @@ for source in [
   "import d from \"./a.json\" with { type: \"json\" /* c */ };\nexport const x = d;\n",
   "import d from \"./a.json\" with { type: \"json\" // c\n};\nexport const x = d;\n",
   "import data from \"./a.json\" with { type: };\nexport const x = data;\n",
-  "export default declare const x: number;\n",
   "export declare var x: number;\nvar x = 1;\nexport {};\n",
   "declare var x: number;\nexport var x = 1;\n",
 ] {

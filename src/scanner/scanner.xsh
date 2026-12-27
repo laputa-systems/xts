@@ -130,6 +130,7 @@ export type CursorContext = {
   index_named_names: List[Str] = [],
   import_types: List[model.ImportTypeSite] = [],
   calls: List[model.CallSite] = [],
+  body_calls: List[model.CallSite] = [],
   known: Map[model.Folded] = {},
   super_key_call: Bool = false,
   super_key_property: Bool = false,
@@ -159,6 +160,14 @@ export type CursorContext = {
   type_refs: List[model.TypeRefSite] = [],
   comma_sites: List[model.CommaSite] = [],
   value_decls: List[model.ValueDeclSite] = [],
+  delete_sites: List[model.DeleteSite] = [],
+  field_sites: List[model.FieldSite] = [],
+  member_sites: List[model.MemberSite] = [],
+  return_annotation: model.SignatureType? = null,
+  return_generator: Bool = false,
+  return_owner: Int = 0,
+  return_sites: List[model.ReturnSite] = [],
+  function_sites: List[model.FunctionSite] = [],
   declared_types: Map[Bool] = {},
   record_sites: Bool = false,
   ambient_exports: List[model.AmbientExport] = [],
@@ -203,6 +212,11 @@ export pure identifier_part(c: Str, initial: Bool) -> Bool {
   return true when !initial and n >= 48 and n <= 57
   return n in [36, 95] or (n >= 65 and n <= 90) or (n >= 97 and n <= 122) when n < 128
   unicode.identifier(n, initial)
+}
+
+pure private_name_start(text: Str, at: Int) -> Bool {
+  return identifier_part(identifier_escape(text, at).value, true) when text.byte_at(at) == 92
+  scalar(text, at) |> identifier_part(_, true)
 }
 
 pure line_break(c: Str) -> Bool {
@@ -654,6 +668,11 @@ pure scan_word(state: Cursor, from: Int, to: Int) -> Cursor {
   s
 }
 
+## Whether word is a keyword the scanner knows, the same set as tsc's keyword table.
+export pure is_keyword(word: Str) -> Bool {
+  word in keywords
+}
+
 ## Whether a scanned word carries an identifier escape and decodes to a keyword.
 export pure escaped_keyword_word(state: Cursor) -> Bool {
   state.kind == .Word and state.end - state.start != state.text.byte_len() and state.text in keywords
@@ -914,7 +933,7 @@ pure scan_slow(state: Cursor) -> Cursor {
       s.text = text.byte_slice(start, 1)
       s = problem(s, "TS1127", "Invalid character.")
       tail = false
-    } else if b == 35 and !identifier_part(scalar(text, start + 1), true) and text.byte_at(start + 1) != 92 {
+    } else if b == 35 and !private_name_start(text, start + 1) {
       s.kind = kind_punct
       s.end = start + 1
       s.text = "#"

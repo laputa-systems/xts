@@ -3,7 +3,9 @@ use src.build.linker
 use src.build.modules
 use src.checker.checker
 use src.checker.edits
+use src.checker.environment
 use src.checker.globals
+use src.checker.standard
 use src.core.model
 use src.emit.printer
 use src.parser.parser
@@ -45,11 +47,11 @@ pure parse(files: Map[Str], index: Int, name: Str, prior: List[model.Parsed] = [
 type EntryParse = {parsed: model.Parsed, diagnostics: List[model.Diagnostic]}
 
 # Parse the entry main.ts at its file slot. Check operations parse with the entry checker and keep its semantic diagnostics; an identical prior entry reuses both.
-pure parse_entry(files: Map[Str], index: Int, checking: Bool, prior: List[model.Parsed], prior_diagnostics: List[model.Diagnostic]) -> EntryParse {
+pure parse_entry(files: Map[Str], index: Int, checking: Bool, prior: List[model.Parsed], prior_diagnostics: List[model.Diagnostic], global_env: environment.Environment = environment.empty()) -> EntryParse {
   let source = model.Source(id: model.FileId(index:), name: "main.ts", text: files.get("main.ts") ?? "")
   return EntryParse(prior[index], prior_diagnostics) when index < prior.len() and prior[index].source == source
   return EntryParse(parser.parse(source), []) unless checking
-  let outcome = parser.parse_checked(source)
+  let outcome = parser.parse_checked(source, global_env:)
   EntryParse(outcome.parsed, outcome.entry)
 }
 
@@ -58,10 +60,13 @@ pure extra_diagnostics(entry: model.Parsed, decided: List[model.Diagnostic]) -> 
 }
 
 # Top-level declaration files of a checked project that may declare ambient modules: ambient.d.ts first, then the other regular root declarations by name. A configuration that lists its roots supplies global interface roots instead.
-pure ambient_file_names(files: Map[Str]) -> List[Str] {
+pure project_settings(files: Map[Str]) -> resolver.ProjectSettings? {
+  if "tsconfig.json" in files { resolver.project_settings(files.get("tsconfig.json") ?? "") } else { null }
+}
+
+pure ambient_file_names(files: Map[Str], settings: resolver.ProjectSettings?) -> List[Str] {
   if "tsconfig.json" in files {
-    let roots = resolver.project_roots(files.get("tsconfig.json") ?? "")
-    return [] when roots == null or ! roots.is_empty()
+    return [] when settings == null or ! settings.roots.is_empty()
   }
   let names = [name for name in files.keys() if !("/" in name) and name.ends_with(".d.ts")] |> sort()
   collect {
@@ -73,13 +78,48 @@ pure ambient_file_names(files: Map[Str]) -> List[Str] {
 }
 
 # The ambient module names the project's declaration files declare, read before a bare specifier resolves.
-pure ambient_module_names(files: Map[Str]) -> Set[Str] {
+pure ambient_module_names(files: Map[Str], settings: resolver.ProjectSettings?) -> Set[Str] {
   var names: Set[Str] = set.empty()
-  for name in ambient_file_names(files) {
-    let parsed = parser.parse(model.Source(id: model.FileId(0), name:, text: files.get(name) ?? ""))
+  for name in ambient_file_names(files, settings) {
+    let text = files.get(name) ?? ""
+    continue unless "module" in text or "\\" in text
+    let parsed = parser.parse(model.Source(id: model.FileId(0), name:, text:))
     for record in parsed.ambient_modules { names = names.add(record.name) }
   }
   names
+}
+
+# The declaration-file names a checked project exposes as globals: the tsconfig declaration roots, or the top-level ambient declarations when the configuration has no roots.
+pure declaration_file_names(files: Map[Str], settings: resolver.ProjectSettings?) -> List[Str] {
+  if "tsconfig.json" in files {
+    guard let config = settings else { return [] }
+    return config.roots unless config.roots.is_empty()
+  }
+  ambient_file_names(files, settings)
+}
+
+# The global names a checked project's declaration files and library sources declare.
+pure project_environment(files: Map[Str], settings: resolver.ProjectSettings?, libraries: List[model.Parsed], lib_sources: List[model.Source]) -> environment.Environment {
+  var declared = environment.from_parsed(libraries)
+  let names = declaration_file_names(files, settings)
+  let roots = [model.Source(id: model.FileId(0), name:, text: files.get(name) ?? "") for name in names]
+  declared = environment.merge(declared, environment.scan(roots))
+  environment.merge(declared, environment.scan(lib_sources))
+}
+
+# The standard library sources XTS_LIB_DIR names when the project's library options select libs. An absent variable, a missing configuration or noLib select nothing.
+proc standard_sources(files: Map[Str]) [fs, env, error] -> Result[List[model.Source], ResultSet] {
+  var lib_directory = ""
+  if let Ok(found) = e"XTS_LIB_DIR" { lib_directory = found }
+  return Ok([]) when lib_directory == ""
+  var options = resolver.LibraryOptions(target: "", lib: [], no_lib: false)
+  if "tsconfig.json" in files {
+    guard let declared = resolver.library_options(files.get("tsconfig.json") ?? "") else { return Ok([]) }
+    options = declared
+  }
+  return Ok([]) when options.no_lib
+  if let Ok(sources) = standard.load_options(fp"{lib_directory}", options) { return Ok(sources) }
+  Err(problem(model.FileId(0), model.Span(start: 0, end: 0), "unsupported", "Unsupported standard library directory"))
 }
 
 # Parse each library source, reusing the previous parse at its own file slot when the source is identical, and collect every library's syntax diagnostics in source order.
@@ -130,7 +170,7 @@ proc root_declaration(root: Path, name: Str) -> Path? {
 }
 
 ## Read reachable siblings for checked and linked operations. Standalone emit covers the directory. A check project places its relocated entry main.ts at the root, so a parent-relative specifier from it names the project root.
-export proc directory(root: Path, operation: Operation, libraries: List[model.Source] = []) [fs, error] -> Result[ResultSet, Error] {
+export proc directory(root: Path, operation: Operation, libraries: List[model.Source] = [], stdlib: List[model.Source] = []) [fs, env, error] -> Result[ResultSet, Error] {
   var parsed: List[model.Parsed] = []
   if checks(operation) {
     match parse_libraries(libraries) {
@@ -148,16 +188,17 @@ export proc directory(root: Path, operation: Operation, libraries: List[model.So
       }
       files[name] = input.read_text()?
     }
-    return compile(files, operation, libraries)
+    return compile(files, operation, libraries, stdlib)
   }
   for name in ["main.ts", "tsconfig.json"] {
     let input = fp"{root}/{name}"
     if input.exists() and ! input.is_symlink() and input.is_file() { files[name] = input.read_text()? }
   }
-  return compile(files, operation, libraries) unless "main.ts" in files
+  return compile(files, operation, libraries, stdlib) unless "main.ts" in files
+  let settings = project_settings(files)
   if checks(operation) {
     let start = model.Span(start: 0, end: 0)
-    let roots = if "tsconfig.json" in files { resolver.project_roots(files["tsconfig.json"]) } else { [] }
+    let roots: List[Str]? = if !("tsconfig.json" in files) { [] } else if let config = settings { config.roots } else { null }
     if roots == null {
       return problem(model.FileId(0), start, "unsupported", "Unsupported project configuration")
     }
@@ -177,8 +218,17 @@ export proc directory(root: Path, operation: Operation, libraries: List[model.So
       files[name] = path.read_text()?
     }
   }
+  var lib_sources: List[model.Source] = stdlib
+  if checks(operation) {
+    match standard_sources(files) {
+      Err(result) => { return result }
+      Ok(items) => { lib_sources = lib_sources + items }
+    }
+  }
+  var global_env = environment.empty()
+  if checks(operation) { global_env = project_environment(files, settings, parsed, lib_sources) }
   var snapshot = resolver.Snapshot(files, files.keys())
-  var graph = begin(files, base: parsed.len(), checking: checks(operation))
+  var graph = begin(files, [], parsed.len(), checks(operation), [], settings, global_env)
   while graph.cursor < graph.sources.len() {
     let requests = collect {
       for i in range(graph.cursor, graph.sources.len()) {
@@ -192,12 +242,12 @@ export proc directory(root: Path, operation: Operation, libraries: List[model.So
       }
     }
     if ! requests.is_empty() { snapshot = resolver.extend(root, requests, snapshot, mode: resolution_mode(operation))? }
-    match advance(graph, snapshot.files, operation) {
+    match advance(graph, snapshot.files, operation, settings:) {
       Ok(next) => graph = next
       Err(result) => return result
     }
   }
-  finish(snapshot.files, graph, operation, parsed)
+  finish(snapshot.files, graph, operation, parsed, settings:, global_env:)
 }
 
 type Graph = {
@@ -224,12 +274,12 @@ pure check_specifier(importer: Str, specifier: Str) -> Str {
   "./" + rest
 }
 
-pure begin(files: Map[Str], prior: List[model.Parsed] = [], base = 0, checking = false, prior_diagnostics: List[model.Diagnostic] = []) -> Graph {
-  let entry = parse_entry(files, base, checking, prior, prior_diagnostics)
-  Graph(sources: [entry.parsed], indices: {"main.ts": 0}, edges: {}, cursor: 0, integers: false, base:, ambient: ambient_module_names(files), entry_diagnostics: entry.diagnostics)
+pure begin(files: Map[Str], prior: List[model.Parsed] = [], base = 0, checking = false, prior_diagnostics: List[model.Diagnostic] = [], settings: resolver.ProjectSettings? = null, global_env: environment.Environment = environment.empty()) -> Graph {
+  let entry = parse_entry(files, base, checking, prior, prior_diagnostics, global_env)
+  Graph(sources: [entry.parsed], indices: {"main.ts": 0}, edges: {}, cursor: 0, integers: false, base:, ambient: ambient_module_names(files, settings), entry_diagnostics: entry.diagnostics)
 }
 
-pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[model.Parsed] = []) -> Result[Graph, ResultSet] {
+pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[model.Parsed] = [], settings: resolver.ProjectSettings? = null) -> Result[Graph, ResultSet] {
   var graph = current
   for i in range(current.cursor, current.sources.len()) {
     var file = current.sources[i]
@@ -267,7 +317,7 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       let key = modules.edge_key(file.source.name, stmt.specifier)
       continue when key in graph.edges
       let specifier = if operation == .Check { check_specifier(file.source.name, stmt.specifier) } else { stmt.specifier }
-      let resolution = resolver.resolve(files, file.source.name, specifier, mode: resolution_mode(operation))
+      let resolution = resolver.resolve_configured(settings, files, file.source.name, specifier, mode: resolution_mode(operation))
       let name = resolution.name
       if resolution.status == .Missing {
         continue when stmt.specifier in graph.ambient
@@ -287,10 +337,10 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
   Ok(graph)
 }
 
-pure load(files: Map[Str], operation: Operation, prior: List[model.Parsed], base = 0, prior_diagnostics: List[model.Diagnostic] = []) -> Result[Graph, ResultSet] {
+pure load(files: Map[Str], operation: Operation, prior: List[model.Parsed], base = 0, prior_diagnostics: List[model.Diagnostic] = [], settings: resolver.ProjectSettings? = null, global_env: environment.Environment = environment.empty()) -> Result[Graph, ResultSet] {
   let start = model.Span(start: 0, end: 0)
   if "main.ts" not in files { return Err(problem(model.FileId(base), start, "TS6053", "File 'main.ts' not found.")) }
-  var graph = begin(files, prior:, base:, checking: checks(operation), prior_diagnostics:)
+  var graph = begin(files, prior:, base:, checking: checks(operation), prior_diagnostics:, settings:, global_env:)
   if operation == .Emit {
     for name in files.keys() |> sort {
       continue when name == "main.ts" or ! name.ends_with(".ts") or name.ends_with(".d.ts")
@@ -301,14 +351,14 @@ pure load(files: Map[Str], operation: Operation, prior: List[model.Parsed], base
     }
   } else {
     while graph.cursor < graph.sources.len() {
-      graph = advance(graph, files, operation, prior:)?
+      graph = advance(graph, files, operation, prior:, settings:)?
     }
   }
   Ok(graph)
 }
 
 ## Transpile files independently. Only linking and checking require resolution. Checked operations parse the supplied library sources first and fail with their syntax diagnostics together; emit and bundle operations ignore them.
-export pure compile(files: Map[Str], operation: Operation, libraries: List[model.Source] = []) -> ResultSet {
+export pure compile(files: Map[Str], operation: Operation, libraries: List[model.Source] = [], lib_sources: List[model.Source] = []) -> ResultSet {
   var parsed: List[model.Parsed] = []
   if checks(operation) {
     match parse_libraries(libraries) {
@@ -316,8 +366,11 @@ export pure compile(files: Map[Str], operation: Operation, libraries: List[model
       Ok(items) => { parsed = items }
     }
   }
-  match load(files, operation, [], parsed.len()) {
-    Ok(graph) => finish(files, graph, operation, parsed)
+  let settings = project_settings(files)
+  var global_env = environment.empty()
+  if checks(operation) { global_env = project_environment(files, settings, parsed, lib_sources) }
+  match load(files, operation, [], parsed.len(), settings:, global_env:) {
+    Ok(graph) => finish(files, graph, operation, parsed, settings:, global_env:)
     Err(result) => result
   }
 }
@@ -393,11 +446,11 @@ pure linked_modules(graph: Graph) -> Result[checker.LinkedModules, ResultSet] {
   Ok(checker.LinkedModules(entry: links, libraries:))
 }
 
-pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[model.Parsed], libraries: List[model.Parsed] = []) -> Result[List[model.Parsed], ResultSet] {
+pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[model.Parsed], libraries: List[model.Parsed] = [], settings: resolver.ProjectSettings? = null) -> Result[List[model.Parsed], ResultSet] {
   let index = graph.base + graph.sources.len()
   let start = model.Span(start: 0, end: 0)
   if "tsconfig.json" in files {
-    let roots = resolver.project_roots(files["tsconfig.json"])
+    let roots: List[Str]? = if let config = settings { config.roots } else { null }
     if roots == null { return Err(problem(model.FileId(0), start, "unsupported", "Unsupported project configuration")) }
     if ! roots.is_empty() {
       return Err(problem(model.FileId(0), start, "unsupported", "Expected main.ts in project roots")) unless "main.ts" in roots
@@ -423,7 +476,7 @@ pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[mod
   if "ambient.d.ts" not in files and required {
     return Err(problem(model.FileId(index:), model.Span(start: 0, end: 0), "TS6053", "File 'ambient.d.ts' not found."))
   }
-  var names = ambient_file_names(files)
+  var names = ambient_file_names(files, settings)
   if names.is_empty() { names = ["ambient.d.ts"] }
   var ambients: List[model.Parsed] = []
   for name in names {
@@ -446,13 +499,15 @@ export pure empty_snapshot() -> Snapshot {
 export type Update = {snapshot: Snapshot, diagnostics: List[model.Diagnostic], hits: Int}
 
 ## Re-resolve all imports and reuse syntax only for identical paths, slots and bytes. Identical library sources are reused at their own file slots, and changed ones are parsed afresh.
-export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.Source] = []) -> Result[Update, ResultSet] {
+export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.Source] = [], lib_sources: List[model.Source] = []) -> Result[Update, ResultSet] {
   let parsed = parse_libraries(libraries, previous.sources)?
-  let graph = load(files, .Check, previous.sources, parsed.len(), previous.entry_diagnostics)?
+  let settings = project_settings(files)
+  let global_env = project_environment(files, settings, parsed, lib_sources)
+  let graph = load(files, .Check, previous.sources, parsed.len(), previous.entry_diagnostics, settings:, global_env:)?
   let linked = linked_modules(graph)?
-  let ambients = declarations(files, graph, ! linked.libraries.is_empty(), previous.sources, parsed)?
+  let ambients = declarations(files, graph, ! linked.libraries.is_empty(), previous.sources, parsed, settings:)?
   let entry = graph.sources[0]
-  let checked = checker.recheck(entry, linked, ambients, previous.relations, extra_diagnostics(entry, graph.entry_diagnostics))
+  let checked = checker.recheck(entry, linked, ambients, previous.relations, extra_diagnostics(entry, graph.entry_diagnostics), global_env)
   for item in checked.diagnostics {
     return Err(ResultSet(diagnostics: checked.diagnostics, artifacts: [], bundle: "", sources: [source.source.name for source in graph.sources])) when item.category == .Unsupported
   }
@@ -460,7 +515,7 @@ export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.S
   Ok(Update(snapshot, checked.diagnostics, checked.hits))
 }
 
-pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_libraries: List[model.Parsed] = []) -> ResultSet {
+pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_libraries: List[model.Parsed] = [], settings: resolver.ProjectSettings? = null, global_env: environment.Environment = environment.empty()) -> ResultSet {
   let start = model.Span(start: 0, end: 0)
   let sources = graph.sources
   let entry = sources[0]
@@ -490,10 +545,10 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
     }
   }
   if checks(operation) {
-    match declarations(files, graph, ! linked.libraries.is_empty(), [], parsed_libraries) {
+    match declarations(files, graph, ! linked.libraries.is_empty(), [], parsed_libraries, settings:) {
       Err(result) => return result
       Ok(ambients) => {
-        let diagnostics = checker.check(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics))
+        let diagnostics = checker.check(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics), global_env)
         if ! diagnostics.is_empty() or operation == .Check {
           return ResultSet(diagnostics:, artifacts: [], bundle: "", sources: [source.source.name for source in sources])
         }
