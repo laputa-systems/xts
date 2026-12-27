@@ -271,7 +271,10 @@ var stars: Map[Str] = {
   for name in ["main.ts", "barrel.ts", "left.ts", "right.ts", "origin.ts", "tsconfig.json"]
 }
 assert program.compile(stars, .Bundle) == diamond
-assert program.compile(stars, .Check).diagnostics[0].category == .Unsupported
+var checked_stars: Map[Str] = stars
+checked_stars["ambient.d.ts"] = ""
+let stars_cycle = program.compile(checked_stars, .Check).diagnostics
+assert stars_cycle.len() == 1 and stars_cycle[0].category == .Unsupported and stars_cycle[0].message == "Re-export cycle"
 stars["right.ts"] = "export const answer = 42;"
 let ambiguous = program.compile(stars, .Bundle)
 assert ambiguous.diagnostics[0].category == .Unsupported and ambiguous.bundle == ""
@@ -1025,5 +1028,70 @@ ambient_disk.write(p"stubs.d.ts", ambient_stubs)
 let ambient_disk_path = ambient_disk.host_path()?
 assert program.directory(ambient_disk_path, .Check)?.diagnostics.is_empty()
 ambient_disk.close()
+
+
+# Re-export linking: a linked module's export surface resolves through `export *` and named re-exports to the target module's bindings.
+pure reexport_check(units: Map[Str]) -> List[model.Diagnostic] {
+  var all: Map[Str] = units
+  if "tsconfig.json" not in all { all["tsconfig.json"] = union_tsconfig }
+  if "ambient.d.ts" not in all { all["ambient.d.ts"] = "" }
+  program.compile(all, .Check).diagnostics
+}
+assert reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export * from './a';\n", "a.ts": "export const x: number = 42;\n"}).is_empty()
+let reexport_star_bad = reexport_check({"main.ts": "import { x } from './b';\nconst s: string = x;\n", "b.ts": "export * from './a';\n", "a.ts": "export const x: number = 42;\n"})
+assert reexport_star_bad.len() == 1 and reexport_star_bad[0].code == "TS2322" and reexport_star_bad[0].file == model.FileId(0)
+assert reexport_star_bad[0].span == model.Span(start: 31, end: 32)
+assert reexport_star_bad[0].message == "Type 'number' is not assignable to type 'string'."
+assert reexport_check({"main.ts": "import { y } from './b';\nconst n: number = y;\n", "b.ts": "export { x as y } from './a';\n", "a.ts": "export const x: number = 42;\n"}).is_empty()
+let reexport_missing = reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export { x } from './a';\nexport { z as y } from './a';\n", "a.ts": "export const x: number = 42;\n"})
+assert reexport_missing.len() == 1 and reexport_missing[0].code == "TS2305" and reexport_missing[0].file == model.FileId(1)
+assert reexport_missing[0].span == model.Span(start: 34, end: 35)
+assert reexport_missing[0].message == "Module '\"./a\"' has no exported member 'z'."
+let reexport_missing_used = reexport_check({"main.ts": "import { y } from './b';\nconst n: number = y;\n", "b.ts": "export { z as y } from './a';\n", "a.ts": "export const x: number = 42;\n"})
+assert reexport_missing_used.len() == 2
+assert reexport_missing_used[0].file == model.FileId(1) and reexport_missing_used[0].span == model.Span(start: 9, end: 10)
+assert reexport_missing_used[0].code == "TS2305" and reexport_missing_used[0].message == "Module '\"./a\"' has no exported member 'z'."
+assert reexport_missing_used[1].file == model.FileId(0) and reexport_missing_used[1].span == model.Span(start: 9, end: 10)
+assert reexport_missing_used[1].code == "TS2305" and reexport_missing_used[1].message == "Module '\"./b\"' has no exported member 'y'."
+let reexport_default_excluded = reexport_check({"main.ts": "import value from './b';\n", "b.ts": "export * from './a';\n", "a.ts": "export default 42;\nexport const x: number = 1;\n"})
+assert reexport_default_excluded.len() == 1 and reexport_default_excluded[0].code == "TS1192" and reexport_default_excluded[0].span == model.Span(start: 7, end: 12)
+assert reexport_default_excluded[0].message == "Module '\"./b\"' has no default export."
+assert reexport_check({"main.ts": "import value from './b';\nconst n: number = value;\n", "b.ts": "export { default } from './a';\n", "a.ts": "export default 42;\n"}).is_empty()
+assert reexport_check({"main.ts": "import f from './b';\nconst n = f(1);\n", "b.ts": "export { default } from './a';\n", "a.ts": "export default function f(x: number): number { return x; }\n"}).is_empty()
+let reexport_default_call_bad = reexport_check({"main.ts": "import f from './b';\nconst n = f('x');\n", "b.ts": "export { default } from './a';\n", "a.ts": "export default function f(x: number): number { return x; }\n"})
+assert reexport_default_call_bad.len() == 1 and reexport_default_call_bad[0].code == "TS2345" and reexport_default_call_bad[0].span == model.Span(start: 33, end: 36)
+assert reexport_default_call_bad[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
+assert reexport_check({"main.ts": "import { Item } from './b';\nconst total: number = 1;\n", "b.ts": "export type { Item } from './a';\n", "a.ts": "export interface Item { value: string }\n"}).is_empty()
+assert reexport_check({"main.ts": "import { Item } from './b';\nconst total: number = 1;\n", "b.ts": "export type * from './a';\n", "a.ts": "export interface Item { value: string }\nexport const x: number = 1;\n"}).is_empty()
+assert reexport_check({"main.ts": "import { x } from './c';\nconst n: number = x;\n", "c.ts": "export * from './b';\n", "b.ts": "export * from './a';\n", "a.ts": "export const x: number = 1;\n"}).is_empty()
+let reexport_chain_bad = reexport_check({"main.ts": "import { x } from './c';\nconst s: string = x;\n", "c.ts": "export * from './b';\n", "b.ts": "export * from './a';\n", "a.ts": "export const x: number = 1;\n"})
+assert reexport_chain_bad.len() == 1 and reexport_chain_bad[0].code == "TS2322" and reexport_chain_bad[0].file == model.FileId(0) and reexport_chain_bad[0].span == model.Span(start: 31, end: 32)
+assert reexport_check({"main.ts": "import { y } from './c';\nconst n: number = y;\n", "c.ts": "export * from './b';\n", "b.ts": "export { x as y } from './a';\n", "a.ts": "export const x: number = 1;\n"}).is_empty()
+let reexport_ambiguous = reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export * from './a';\nexport * from './c';\n", "a.ts": "export const x: number = 1;\n", "c.ts": "export const x: number = 2;\n"})
+assert reexport_ambiguous.len() == 1 and reexport_ambiguous[0].code == "TS2308" and reexport_ambiguous[0].file == model.FileId(1)
+assert reexport_ambiguous[0].span == model.Span(start: 21, end: 41)
+assert reexport_ambiguous[0].message == "Module \"./a\" has already exported a member named 'x'. Consider explicitly re-exporting to resolve the ambiguity."
+let reexport_local_wins = reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export * from './a';\nexport const x: string = 'local';\n", "a.ts": "export const x: number = 1;\n"})
+assert reexport_local_wins.len() == 1 and reexport_local_wins[0].code == "TS2322" and reexport_local_wins[0].span == model.Span(start: 31, end: 32)
+assert reexport_local_wins[0].message == "Type 'string' is not assignable to type 'number'."
+let reexport_cycle = reexport_check({"main.ts": "import { x } from './a';\nconst n: number = x;\n", "a.ts": "export * from './b';\nexport const x: number = 1;\n", "b.ts": "export * from './a';\n"})
+assert reexport_cycle.len() == 1 and reexport_cycle[0].category == .Unsupported and reexport_cycle[0].file == model.FileId(2)
+assert reexport_cycle[0].span == model.Span(start: 0, end: 20) and reexport_cycle[0].message == "Re-export cycle"
+let reexport_aliased = reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export * as ns from './a';\n", "a.ts": "export const x: number = 1;\n"})
+assert reexport_aliased.len() == 1 and reexport_aliased[0].category == .Unsupported and reexport_aliased[0].file == model.FileId(1)
+assert reexport_aliased[0].span == model.Span(start: 0, end: 26) and reexport_aliased[0].message == "Aliased star re-export is unsupported"
+let reexport_duplicate = reexport_check({"main.ts": "import { y } from './b';\nconst n: number = y;\n", "b.ts": "export { x as y } from './a';\nexport { x as y } from './a';\n", "a.ts": "export const x: number = 1;\n"})
+assert reexport_duplicate.len() == 1 and reexport_duplicate[0].category == .Unsupported and reexport_duplicate[0].file == model.FileId(1)
+assert reexport_duplicate[0].span == model.Span(start: 30, end: 59) and reexport_duplicate[0].message == "Duplicate export"
+let reexport_duplicate_local = reexport_check({"main.ts": "import { y } from './b';\nconst n: number = y;\n", "b.ts": "export const y: number = 3;\nexport { x as y } from './a';\n", "a.ts": "export const x: number = 1;\n"})
+assert reexport_duplicate_local.len() == 1 and reexport_duplicate_local[0].category == .Unsupported and reexport_duplicate_local[0].span == model.Span(start: 28, end: 57)
+assert reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export * from './a';\n", "a.ts": "import { helper } from './helper';\nconst q = 1;\ninterface Local { a: number }\nfunction localFn() {}\nexport const x: number = 1;\n", "helper.ts": "export function h() {}\n"}).is_empty()
+let reexport_missing_target = reexport_check({"main.ts": "import { x } from './b';\n", "b.ts": "export * from './missing';\n"})
+assert reexport_missing_target.len() == 1 and reexport_missing_target[0].code == "TS2307" and reexport_missing_target[0].file == model.FileId(1)
+assert reexport_missing_target[0].span == model.Span(start: 0, end: 26)
+assert reexport_missing_target[0].message == "Cannot find module './missing' or its corresponding type declarations."
+let reexport_type_missing_target = reexport_check({"main.ts": "import { x } from './b';\n", "b.ts": "export type { x } from './missing';\n"})
+assert reexport_type_missing_target.len() == 1 and reexport_type_missing_target[0].code == "TS2307" and reexport_type_missing_target[0].span == model.Span(start: 0, end: 35)
+assert reexport_check({"main.ts": "import { y } from './b';\n", "b.ts": "export { test as y } from 'vitest';\n", "stubs.d.ts": "declare module 'vitest' {\n  export function test(name: string): void\n}\n"}).is_empty()
 
 print "project passed"

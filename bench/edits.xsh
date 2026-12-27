@@ -16,8 +16,8 @@ let changed = parse(source.replace("Target7 { next: Target0; value: number", wit
 let ambient = parse("")
 assert original.diagnostics.is_empty() and changed.diagnostics.is_empty()
 let empty = edits.empty_snapshot()
-let baseline = checker.recheck(original, {}, [ambient], empty)
-let expected = checker.check(changed, {}, [ambient])
+let baseline = checker.recheck(original, checker.LinkedModules(entry: {}, libraries: {}), [ambient], empty)
+let expected = checker.check(changed, checker.LinkedModules(entry: {}, libraries: {}), [ambient])
 assert baseline.diagnostics.is_empty() and expected.len() == 1 and expected[0].code == "TS2322"
 let count = baseline.snapshot.decisions.len()
 assert count > 0
@@ -27,12 +27,12 @@ for i in range(rounds) {
   let entry = if i % 2 == 0 { changed } else { original }
   let want = if i % 2 == 0 { expected } else { baseline.diagnostics }
   if args[1] == "reuse" {
-    let result = checker.recheck(entry, {}, [ambient], snapshot)
+    let result = checker.recheck(entry, checker.LinkedModules(entry: {}, libraries: {}), [ambient], snapshot)
     assert result.diagnostics == want and result.hits == count - 1
     hits += result.hits
     snapshot = result.snapshot
   } else {
-    assert checker.check(entry, {}, [ambient]) == want
+    assert checker.check(entry, checker.LinkedModules(entry: {}, libraries: {}), [ambient]) == want
   }
 }
 print f"{count} assignments, {rounds} edits, {hits} hits"

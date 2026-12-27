@@ -14,7 +14,7 @@ let text = fp"{args[0]}".read_text()?
 let root = parse(text)
 let ambient = parse("")
 assert root.diagnostics.is_empty()
-let baseline = checker.recheck(root, {}, [ambient], edits.empty_snapshot())
+let baseline = checker.recheck(root, checker.LinkedModules(entry: {}, libraries: {}), [ambient], edits.empty_snapshot())
 let size = baseline.snapshot.decisions.len()
 assert baseline.diagnostics.is_empty() and size in [16, 64]
 var seed = 17
@@ -37,9 +37,9 @@ for round in range(rounds) {
   for step in range(3) {
     let entry = if step == 0 { branch } else if step == 1 { edit } else { root }
     let start = time.monotonic()?
-    let fresh = checker.check(entry, {}, [ambient])
+    let fresh = checker.check(entry, checker.LinkedModules(entry: {}, libraries: {}), [ambient])
     let middle = time.monotonic()?
-    let reused = checker.recheck(entry, {}, [ambient], prior)
+    let reused = checker.recheck(entry, checker.LinkedModules(entry: {}, libraries: {}), [ambient], prior)
     let end = time.monotonic()?
     fresh_ns += middle - start
     reuse_ns += end - middle
