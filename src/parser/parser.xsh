@@ -2553,7 +2553,12 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           var rest_name = ""
           let rest_written = written_word(s)
           var rest_key_written = ""
-          s = if s.kind == .Word and s.text in reserved_words { reject(s, false) } else { binding_name(s) }
+          let binding_word = s.kind == .Word and s.text not in reserved_words
+          if !binding_word and scanner.scan(s).text != ":" {
+            s = fail_token(scanner.scan(s), "TS1005", "':' expected.")
+            break
+          }
+          s = if binding_word { binding_name(s) } else if s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] { scanner.scan(s) } else { reject(s, false) }
           if s.text == ":" {
             s = expect(s, ":")
             rest_name = property

@@ -3405,3 +3405,12 @@ let global_same_line = parse("declare global export {};\n")
 assert global_same_line.diagnostics[0].code == "TS1005" and global_same_line.diagnostics[0].span.start == 15
 assert parse("declare global\n").diagnostics.is_empty()
 assert parse("declare global\ninterface I {}\nexport {};\n").diagnostics.is_empty()
+
+## A reserved word after a rest binding dot is a property name: it needs a colon, and with one reports TS2566 at the target, as tsc reports it.
+let rest_keyword_property = parser.parse(model.Source(id: model.FileId(0), name: "rest.ts", text: "const { ...typeof: x } = o;\nexport {};\n"), checking: true)
+assert rest_keyword_property.diagnostics.is_empty() and rest_keyword_property.checks.len() == 1
+assert rest_keyword_property.checks[0].code == "TS2566" and rest_keyword_property.checks[0].span == model.Span(start: 19, end: 20)
+let rest_name_keyword = parser.parse(model.Source(id: model.FileId(0), name: "rest.ts", text: "const { ...typeof } = o;\nexport {};\n"))
+assert rest_name_keyword.diagnostics[0].code == "TS1005" and rest_name_keyword.diagnostics[0].message == "':' expected."
+assert rest_name_keyword.diagnostics[0].span == model.Span(start: 18, end: 19)
+assert parser.parse(model.Source(id: model.FileId(0), name: "rest.ts", text: "const { ...a: x } = o;\nexport {};\n"), checking: true).checks[0].code == "TS2566"
