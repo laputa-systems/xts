@@ -535,6 +535,30 @@ for row in [
   Rejection(source: "const x = a. .b;\nexport {};\n", code: "TS1003", start: 13),
   Rejection(source: "const x = a.+b;\nexport {};\n", code: "TS1003", start: 12),
   Rejection(source: "const x = a.\"s\";\nexport {};\n", code: "TS1003", start: 12),
+  Rejection(source: "class Esc { #\\if = 1; }\nexport {};\n", code: "TS1127", start: 12),
+  Rejection(source: "function num<T, U = infer>(a: number): void {}\nexport {};\n", code: "TS1003", start: 25),
+  Rejection(source: "function f<T = infer>() {}\nexport {};\n", code: "TS1003", start: 20),
+  Rejection(source: "type T = infer extends number ? 1 : 2;\nexport {};\n", code: "TS1359", start: 15),
+  Rejection(source: "export default function\nexport {};\n", code: "TS1005", start: 24),
+  Rejection(source: "export default function class() {}\nexport {};\n", code: "TS1005", start: 24),
+  Rejection(source: "* row(n: number): number { return n; }\nexport {};\n", code: "TS1109", start: 0),
+  Rejection(source: "const y = 1;\n== 2;\nexport {};\n", code: "TS1109", start: 13),
+  Rejection(source: ">= x;\nexport {};\n", code: "TS1109", start: 0),
+  Rejection(source: "?? x;\nexport {};\n", code: "TS1109", start: 0),
+  Rejection(source: "% x;\nexport {};\n", code: "TS1109", start: 0),
+  Rejection(source: "&& x;\nexport {};\n", code: "TS1109", start: 0),
+  Rejection(source: ", x;\nexport {};\n", code: "TS1128", start: 0),
+  Rejection(source: "? x;\nexport {};\n", code: "TS1128", start: 0),
+  Rejection(source: "function f() { == 1; }\nexport {};\n", code: "TS1109", start: 15),
+  Rejection(source: "function f() { , x; }\nexport {};\n", code: "TS1128", start: 15),
+  Rejection(source: "function f() { ? x; }\nexport {};\n", code: "TS1128", start: 15),
+  Rejection(source: "function f() { = x; }\nexport {};\n", code: "TS1128", start: 15),
+  Rejection(source: "is x = 1;\nexport {};\n", code: "TS1228", start: 0),
+  Rejection(source: "function f() { is o = { a: 1 }; }\nexport {};\n", code: "TS1228", start: 15),
+  Rejection(source: "global total += 1;\nexport {};\n", code: "TS1005", start: 7),
+  Rejection(source: "function f() { global total += 1; }\nexport {};\n", code: "TS1005", start: 22),
+  Rejection(source: "export namespace { }\nexport {};\n", code: "TS1128", start: 0),
+  Rejection(source: "export module { }\nexport {};\n", code: "TS1128", start: 0),
   Rejection(source: "const x = a..b;\nexport {};\n", code: "TS1003", start: 12),
   Rejection(source: "const x = a.\n.b;\nexport {};\n", code: "TS1003", start: 13),
   Rejection(source: "type T = A[B, C];\nexport {};\n", code: "TS1005", start: 12),
@@ -1846,6 +1870,17 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.output, row.source } else { assert false, row.source }
 }
 
+## A repeated readonly modifier in a type member still parses and erases its type while the checker reports TS1030.
+for row in [
+  Form(source: "type T = { readonly readonly a: number };\nexport {};\n", code: "export {};"),
+  Form(source: "interface I { readonly readonly a: number }\nexport {};\n", code: "export {};"),
+  Form(source: "type T = { readonly readonly [K in \"a\"]?: number };\nexport {};\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1030", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A second export keyword in front of an export declaration defers TS1193 at the first one.
 type ExportModifierError = {source: Str, code: Str, start: Int}
 for row in [
@@ -2399,6 +2434,14 @@ assert closing_fragment_text.diagnostics[0].code == "TS1003" and closing_fragmen
 let closing_empty_name = parse_tsx("const x = <div></>;\nexport {};\n")
 assert closing_empty_name.statements.is_empty() and closing_empty_name.diagnostics.len() == 1
 assert closing_empty_name.diagnostics[0].code == "TS1003" and closing_empty_name.diagnostics[0].span == model.Span(start: 17, end: 18)
+
+## An unclosed parenthesis in a tsx expression reports TS1005 at the token where the close belongs, and a doubled equals in a JSX attribute reports TS1003 at the first equals, as tsc reports them.
+let tsx_paren_attribute = parse_tsx("const x = <div a={(a => b} />;\nexport {};\n")
+assert tsx_paren_attribute.statements.is_empty() and tsx_paren_attribute.diagnostics.len() == 1
+assert tsx_paren_attribute.diagnostics[0].code == "TS1005" and tsx_paren_attribute.diagnostics[0].span == model.Span(start: 25, end: 26)
+let jsx_double_equals = parse_tsx("const x = <div id==x />;\nexport {};\n")
+assert jsx_double_equals.statements.is_empty() and jsx_double_equals.diagnostics.len() == 1
+assert jsx_double_equals.diagnostics[0].code == "TS1003" and jsx_double_equals.diagnostics[0].span == model.Span(start: 17, end: 18)
 
 ## A JSX tag whose nested tag ends without `>` or starts with a non-identifier token reports that error at the token, and the enclosing element's missing closing tag reports TS17008 first, as tsc reports them.
 let slash_tag_text = parse_tsx("const x = <div id=\"inner\" className=\"nested\"><span title=\"t\"><text/span></div>;\n")

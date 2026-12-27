@@ -849,6 +849,8 @@ pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> Par
     } else if s.text == "readonly" and readonly_at < 0 {
       readonly_at = s.start
       readonly_end = s.end
+    } else if s.text == "readonly" {
+      s = postpone(s, s.start, s.end, "TS1030", "'readonly' modifier already seen.")
     } else {
       s = reject(s, false)
       break
@@ -1506,7 +1508,12 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
     let parameter = expect(state, "infer")
     var scoped = parameter
     if identifier(parameter.text) and parameter.text not in parameter.context.declared_types { scoped.context.declared_types[parameter.text] = true }
-    var named = name_token(scoped)
+    let valid_name = parameter.kind == .Word and identifier(parameter.text)
+    var named = if valid_name { name_token(scoped) } else if parameter.kind == .Word and parameter.text in reserved_words {
+      fail_token(parameter, "TS1359", f"Identifier expected. '{parameter.text}' is a reserved word that cannot be used here.")
+    } else {
+      fail_token(parameter, "TS1003", "Identifier expected.")
+    }
     if !state.context.infers { named = postpone(named, state.start, named.previous_end, "TS1338", "'infer' declarations are only permitted in the 'extends' clause of a conditional type.") }
     if named.text == "extends" and !named.newline {
       let bound = signature_type(expect(named, "extends"), depth + 1, conditional: false)
@@ -4497,7 +4504,7 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     if equal.diagnostics.len() > attribute.cursor.diagnostics.len() {
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
-    if equal.kind == .Punctuation and equal.text == "=" {
+    if equal.kind == .Punctuation and equal.text == "=" and (equal.source.text.byte_at(equal.end) ?? -1) not in [61, 62] {
       let value = jsx_attribute_value(equal, equal.end, depth)
       if !value.ok {
         return JsxOpening(cursor: jsx_failure(value.cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
@@ -5621,7 +5628,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let nested = sequence(expect(s, "("), depth + 1)
       value = .ParenthesizedValue(nested.value)
       let close = nested.cursor
-      s = if !close.source.name.ends_with(".tsx") and close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
+      s = if close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
     } else {
       s = reject(s, false)
     }
@@ -5846,7 +5853,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let nested = sequence(expect(s, "("), depth + 1)
     value = .ParenthesizedValue(nested.value)
     let close = nested.cursor
-    s = if !close.source.name.ends_with(".tsx") and close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
+    s = if close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
   } else if s.diagnostics.is_empty() and s.kind == .Word and s.text in ["true", "false", "null"] and !exact_word(s) {
     value = .Scalar(if s.text == "null" { .NullLiteral } else { .BooleanLiteral(s.text == "true") })
     s = scanner.scan(escaped_keyword(s))
@@ -7072,15 +7079,23 @@ pure head_kind(state: scanner.Cursor, declares: Bool) -> Str {
     if scanner.scan(t).kind == .Word { t = skip(t, 2) }
   }
   var nesting = 0
+  var pending_init = false
   while t.kind != .End and t.diagnostics.is_empty() {
     if t.text in ["(", "[", "{"] {
+      if nesting == 0 and pending_init { pending_init = false }
       nesting += 1
     } else if t.text in [")", "]", "}"] {
       return "" when nesting == 0
       nesting -= 1
     } else if nesting == 0 {
       return ";" when t.text == ";"
-      return t.text when t.kind == .Word and t.text in ["of", "in"]
+      if t.text == "=" {
+        pending_init = true
+      } else if pending_init {
+        pending_init = false
+      } else if t.kind == .Word and t.text in ["of", "in"] {
+        return t.text
+      }
     }
     t = scanner.scan(t)
   }
@@ -7844,6 +7859,10 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   if list_element and statement_compound_error(state) {
     return Block(fail_token(state, "TS1128", "Declaration or statement expected."), [])
   }
+  if state.kind == .Word and state.text == "global" {
+    let after = scanner.scan(state)
+    if !after.newline and after.kind == .Word { return Block(fail_token(after, "TS1005", "';' expected."), []) }
+  }
   var s = state
   return if_statement(s, depth) when s.text == "if"
   if s.kind == .Word and identifier(s.text) and scanner.next_byte(s) == 58 and !(s.text == "await" and s.context.async_context not in [await_none, await_script]) { return labeled_statement(s, depth) }
@@ -7876,6 +7895,9 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     return Block(expect(nested.cursor, "}"), [.NestedBlock(suite(nested))])
   }
   return Block(expect(s, ";"), [.EmptyStatement]) when s.text == ";"
+  if s.text == "," or (s.text == "?" and operator_text(s) == "?") or (s.text == "=" and operator_text(s) in ["=", "=>"]) {
+    return Block(fail_token(s, "TS1128", "Declaration or statement expected."), [])
+  }
   return with_statement(s, depth) when s.kind == .Word and s.text == "with"
   if (s.kind == .Word and s.text == "class") or abstract_class_follows(s) {
     let abstract = s.text == "abstract"
@@ -8070,6 +8092,8 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.")
     } else if bare and s.kind in [scanner.Integer, scanner.Numeric] {
       leading_number_error(state, s)
+    } else if bare and state.text == "is" {
+      fail_span(s, state.start, s.start, "TS1228", "A type predicate is only allowed in return type position for functions and methods.")
     } else if bare and state.text not in statement_modifier_words {
       let suggestion = keyword_suggestion(state.text)
       if suggestion != "" { fail_span(s, state.start, state.end, "TS1435", f"Unknown keyword or identifier. Did you mean '{suggestion}'?") } else { fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.") }
@@ -10085,7 +10109,8 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   return false when s.text == "namespace" and after.kind == .Quoted and !after.newline
   return false when s.text == "module" and after.kind == .Quoted and !after.newline and scanner.scan(after).text != "{" and scanner.scan(after).text != ";"
   return false when s.text == "type" and after.kind == .Word and !after.newline
-  s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "!", "~", "++", "--", "/", ";", "<", "#"]
+  return true when s.text == "?" and operator_text(s).starts_with("??")
+  s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric, scanner.TemplateHead, scanner.NoSubstitutionTemplate] or s.text in ["(", "[", "{", "+", "-", "*", "%", "&", "|", "^", ">", "!", "~", "++", "--", "/", ";", "<", "#"]
 }
 
 pure module_statement(state: scanner.Cursor) -> ModuleParsed {
@@ -10107,6 +10132,12 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
   var s = state
   let exporting = s.text == "export"
   if exporting { s = expect(s, "export") }
+  if exporting and s.text in ["namespace", "module"] {
+    let named = scanner.scan(s)
+    if named.newline or named.kind not in [scanner.Word, scanner.Quoted] {
+      return ModuleParsed(cursor: fail_span(state, start, start + 6, "TS1128", "Declaration or statement expected."), statements: [])
+    }
+  }
   if exporting and s.text == "export" and scanner.scan(s).text == "=" {
     s = scanner.scan(postpone(s, start, start + 6, "TS1120", "An export assignment cannot have modifiers."))
   }
@@ -10130,9 +10161,9 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
       let generator = s.text == "*"
       if generator { s = expect(s, "*") }
       var name = ""
-      if s.text not in ["(", "<"] {
+      if s.kind == .Word and identifier(s.text) {
         name = s.text
-        s = if s.kind == .Word and s.text in reserved_words { reject(s, false) } else { binding_name(s) }
+        s = binding_name(s)
       }
       let named = if name == "" { model.Span(start:, end: s.previous_end) } else { model.Span(start: s.previous_end - name.byte_len(), end: s.previous_end) }
       let declaration_file = model.declaration_file(s.source.name)
@@ -11928,11 +11959,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         s = fail_token(s, "TS1434", "Unexpected keyword or identifier.")
       } else if statement_compound_error(s) {
         s = fail_token(s, "TS1128", "Declaration or statement expected.")
-      } else if s.text in ["}", ")", ".", ":"] {
+      } else if s.text in ["}", ")", ".", ":", ","] or (s.text == "?" and operator_text(s) == "?") {
         s = fail_token(s, "TS1128", "Declaration or statement expected.")
       } else if s.text == "=" {
         let ends_block = s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125 and !statements.is_empty() and block_kind(statements[-1].kind)
-        s = if ends_block { fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.") } else { fail_token(s, "TS1128", "Declaration or statement expected.") }
+        s = if operator_text(s) in ["==", "==="] { fail_token(s, "TS1109", "Expression expected.") } else if ends_block { fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.") } else { fail_token(s, "TS1128", "Declaration or statement expected.") }
       } else {
         s = reject(s, false)
       }

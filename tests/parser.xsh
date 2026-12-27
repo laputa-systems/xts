@@ -306,10 +306,10 @@ let syntax = parse("const x: number = identity(;")
 assert syntax.statements == [] and syntax.diagnostics[0].category == .Syntax
 assert syntax.diagnostics[0].code == "TS1005" and syntax.diagnostics[0].message == "')' expected."
 assert syntax.diagnostics[0].span == model.Span(start: 27, end: 28)
-for unsupported in [source + "?"] {
-  let rejected = parse(unsupported)
-  assert rejected.statements == [] and rejected.diagnostics[0].category == .Unsupported
-}
+let trailing_question = parse(source + "?")
+assert trailing_question.statements == [] and trailing_question.diagnostics.len() == 1
+assert trailing_question.diagnostics[0].code == "TS1128" and trailing_question.diagnostics[0].message == "Declaration or statement expected."
+assert trailing_question.diagnostics[0].span == model.Span(start: 177, end: 178)
 assert printer.emit(parse("export function f<T>(x: T): T { return/*\u{2028}*/x; }"), false)?.code == "export function f(x) { return; x; }"
 assert parse("const \\u0078: number = f(1);").statements[0].name == "x"
 
@@ -3115,6 +3115,106 @@ if let .AmbientAlias(alias) = ambient_typed.ambient_modules[0].exports[1].kind {
 } else { assert false, "expected alias" }
 assert ambient_typed.ambient_modules[0].exports[2].kind is .AmbientUnknown
 assert ambient_typed.ambient_modules[0].exports[3].kind is .AmbientUnknown
+
+## An operator-led statement reports TS1109 or TS1128 at the operator, as tsc reports it.
+type OperatorStatement = {source: Str, code: Str, start: Int, end: Int}
+for row in [
+  OperatorStatement(source: "* row(n: number): number { return n; }\nexport {};\n", code: "TS1109", start: 0, end: 1),
+  OperatorStatement(source: "const y = 1;\n== 2;\nexport {};\n", code: "TS1109", start: 13, end: 14),
+  OperatorStatement(source: ">= x;\nexport {};\n", code: "TS1109", start: 0, end: 1),
+  OperatorStatement(source: "?? x;\nexport {};\n", code: "TS1109", start: 0, end: 1),
+  OperatorStatement(source: "% x;\nexport {};\n", code: "TS1109", start: 0, end: 1),
+  OperatorStatement(source: "&& x;\nexport {};\n", code: "TS1109", start: 0, end: 1),
+  OperatorStatement(source: ", x;\nexport {};\n", code: "TS1128", start: 0, end: 1),
+  OperatorStatement(source: "? x;\nexport {};\n", code: "TS1128", start: 0, end: 1),
+  OperatorStatement(source: "function f() { == 1; }\nexport {};\n", code: "TS1109", start: 15, end: 16),
+  OperatorStatement(source: "function f() { , x; }\nexport {};\n", code: "TS1128", start: 15, end: 16),
+  OperatorStatement(source: "function f() { ? x; }\nexport {};\n", code: "TS1128", start: 15, end: 16),
+  OperatorStatement(source: "function f() { = x; }\nexport {};\n", code: "TS1128", start: 15, end: 16),
+] {
+  let operator_statement = parse(row.source)
+  assert operator_statement.statements.is_empty() and operator_statement.diagnostics.len() == 1, row.source
+  assert operator_statement.diagnostics[0].code == row.code and operator_statement.diagnostics[0].span == model.Span(start: row.start, end: row.end), row.source
+}
+
+## A leading is statement reports TS1228 at is, a global identifier declaration reports TS1005 at the identifier, and an unnamed exported namespace reports TS1128 at export, as tsc reports them.
+let is_statement = parse("is x = 1;\nexport {};\n")
+assert is_statement.statements.is_empty() and is_statement.diagnostics.len() == 1
+assert is_statement.diagnostics[0].code == "TS1228" and is_statement.diagnostics[0].message == "A type predicate is only allowed in return type position for functions and methods."
+assert is_statement.diagnostics[0].span == model.Span(start: 0, end: 3)
+let is_field_initializer = parse("function f() { is o = { a: 1 }; }\nexport {};\n")
+assert is_field_initializer.diagnostics[0].code == "TS1228" and is_field_initializer.diagnostics[0].span == model.Span(start: 15, end: 18)
+let global_declaration = parse("global total += 1;\nexport {};\n")
+assert global_declaration.statements.is_empty() and global_declaration.diagnostics.len() == 1
+assert global_declaration.diagnostics[0].code == "TS1005" and global_declaration.diagnostics[0].message == "';' expected."
+assert global_declaration.diagnostics[0].span == model.Span(start: 7, end: 12)
+let global_in_function = parse("function f() { global total += 1; }\nexport {};\n")
+assert global_in_function.diagnostics[0].code == "TS1005" and global_in_function.diagnostics[0].span == model.Span(start: 22, end: 27)
+let unnamed_exported_namespace = parse("export namespace { }\nexport {};\n")
+assert unnamed_exported_namespace.statements.is_empty() and unnamed_exported_namespace.diagnostics.len() == 1
+assert unnamed_exported_namespace.diagnostics[0].code == "TS1128" and unnamed_exported_namespace.diagnostics[0].message == "Declaration or statement expected."
+assert unnamed_exported_namespace.diagnostics[0].span == model.Span(start: 0, end: 6)
+let unnamed_exported_module = parse("export module { }\nexport {};\n")
+assert unnamed_exported_module.diagnostics[0].code == "TS1128" and unnamed_exported_module.diagnostics[0].span == model.Span(start: 0, end: 6)
+
+## A for statement declaration whose initializer is named of keeps a classic for head, as tsc reads it.
+let for_initializer_of = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "function f() { for (let i = of; i < 3; i++) {} }\nexport {};\n"), checking: true)
+assert for_initializer_of.diagnostics.is_empty() and for_initializer_of.checks.is_empty()
+
+## An unclosed parenthesis in tsx reports TS1005 at the token where the close belongs, as tsc reports it.
+let tsx_unclosed_paren = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div a={(a => b} />;\nexport {};\n"))
+assert tsx_unclosed_paren.statements.is_empty() and tsx_unclosed_paren.diagnostics.len() == 1
+assert tsx_unclosed_paren.diagnostics[0].code == "TS1005" and tsx_unclosed_paren.diagnostics[0].message == "')' expected."
+assert tsx_unclosed_paren.diagnostics[0].span == model.Span(start: 25, end: 26)
+
+## A doubled equals in a JSX attribute name position reports TS1003 at the first equals, as tsc reports it.
+let jsx_attr_double_equals = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div id==x />;\nexport {};\n"))
+assert jsx_attr_double_equals.statements.is_empty() and jsx_attr_double_equals.diagnostics.len() == 1
+assert jsx_attr_double_equals.diagnostics[0].code == "TS1003" and jsx_attr_double_equals.diagnostics[0].message == "Identifier expected."
+assert jsx_attr_double_equals.diagnostics[0].span == model.Span(start: 17, end: 18)
+
+## A missing or reserved identifier after infer reports TS1003 or TS1359 at that token, as tsc reports it.
+let infer_missing_name = parse("function num<T, U = infer>(a: number): void {}\nexport {};\n")
+assert infer_missing_name.statements.is_empty() and infer_missing_name.diagnostics.len() == 1
+assert infer_missing_name.diagnostics[0].code == "TS1003" and infer_missing_name.diagnostics[0].message == "Identifier expected."
+assert infer_missing_name.diagnostics[0].span == model.Span(start: 25, end: 26)
+let infer_missing_default = parse("function f<T = infer>() {}\nexport {};\n")
+assert infer_missing_default.diagnostics[0].code == "TS1003" and infer_missing_default.diagnostics[0].span == model.Span(start: 20, end: 21)
+let infer_reserved_name = parse("type T = infer extends number ? 1 : 2;\nexport {};\n")
+assert infer_reserved_name.statements.is_empty() and infer_reserved_name.diagnostics.len() == 1
+assert infer_reserved_name.diagnostics[0].code == "TS1359"
+assert infer_reserved_name.diagnostics[0].message == "Identifier expected. 'extends' is a reserved word that cannot be used here."
+assert infer_reserved_name.diagnostics[0].span == model.Span(start: 15, end: 22)
+
+## An export default function whose name is not an identifier stays anonymous and reports TS1005 at that token.
+let default_function_no_paren = parse("export default function\nexport {};\n")
+assert default_function_no_paren.statements.is_empty() and default_function_no_paren.diagnostics.len() == 1
+assert default_function_no_paren.diagnostics[0].code == "TS1005" and default_function_no_paren.diagnostics[0].message == "'(' expected."
+assert default_function_no_paren.diagnostics[0].span == model.Span(start: 24, end: 30)
+let default_function_reserved = parse("export default function class() {}\nexport {};\n")
+assert default_function_reserved.statements.is_empty() and default_function_reserved.diagnostics.len() == 1
+assert default_function_reserved.diagnostics[0].code == "TS1005" and default_function_reserved.diagnostics[0].message == "'(' expected."
+assert default_function_reserved.diagnostics[0].span == model.Span(start: 24, end: 29)
+
+## A repeated readonly modifier in a type member defers TS1030 at the second modifier, as tsc reports it.
+type ReadonlyRepeat = {source: Str, start: Int}
+for row in [
+  ReadonlyRepeat("type T = { readonly readonly a: number };\nexport {};\n", 20),
+  ReadonlyRepeat("interface I { readonly readonly a: number }\nexport {};\n", 23),
+  ReadonlyRepeat("type T = { readonly readonly [K in \"a\"]?: number };\nexport {};\n", 20),
+] {
+  let readonly_parsed = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: row.source), checking: true)
+  assert readonly_parsed.diagnostics.is_empty() and readonly_parsed.checks.len() == 1, row.source
+  assert readonly_parsed.checks[0].code == "TS1030" and readonly_parsed.checks[0].message == "'readonly' modifier already seen.", row.source
+  assert readonly_parsed.checks[0].span == model.Span(start: row.start, end: row.start + 8), row.source
+}
+
+## A private name escape that does not decode to an identifier start reports TS1127 at the `#`, while valid escapes stay accepted.
+let bad_private_escape = parse("class Esc { #\\if = 1; }\nexport {};\n")
+assert bad_private_escape.statements.is_empty() and bad_private_escape.diagnostics.len() == 1
+assert bad_private_escape.diagnostics[0].code == "TS1127" and bad_private_escape.diagnostics[0].message == "Invalid character."
+assert bad_private_escape.diagnostics[0].span == model.Span(start: 12, end: 13)
+assert parse("class A { #\\u0061 = 1; }\nexport {};\n").diagnostics.is_empty()
 
 ## A class with a method keeps its method signature, and a class with a constructor or an extends clause stays opaque.
 let ambient_classes = parser.parse(model.Source(id: model.FileId(0), name: "classes.d.ts", text: "declare module 'cls' {\n  export class Box {\n    value: number\n    read(flag: boolean): string\n  }\n  export class Made { constructor(x: number) }\n  export class Sub extends Box { }\n}\n"))

@@ -159,7 +159,7 @@ let invalid: Map[Str] = {
   TS2305: main.replace("identity", with: "absent"),
   TS2322: main.replace("42", with: "'wrong'"),
   TS2304: main.replace("print(result)", with: "print(other)"),
-  unsupported: main + "?",
+  unsupported: main + "\ntype Factory = new () => any;",
 }
 
 for {key: code, value: text} in invalid {
