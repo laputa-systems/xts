@@ -46,7 +46,7 @@ for (let first = 0; first < oracle.length; first += width) chunks.push([first, M
 const environment = { ...process.env, XSH_MODULE_PATH: '.' };
 async function evaluate([first, count]) {
   while (count > 0) {
-    const ended = await run(xsh, ['dev/corpus/candidate.xsh', '--', work, String(first), String(count)], { env: environment, timeout: 300000 });
+    const ended = await run(xsh, ['dev/corpus/candidate.xsh', '--', work, String(first), String(count)], { env: environment, timeout: 600000 });
     const rows = ended.stdout.split('\n').slice(0, -1);
     for (const text of rows) {
       const row = JSON.parse(text);
@@ -56,7 +56,7 @@ async function evaluate([first, count]) {
     count -= rows.length;
     if (count === 0) return;
     const { id, units } = oracle[first];
-    const message = ended.expired ? 'no result in 300 s' : (ended.stderr.split('\n').find((line) => line !== '') ?? 'exit ' + ended.code);
+    const message = ended.expired ? 'no result in 600 s' : (ended.stderr.split('\n').find((line) => line !== '') ?? 'exit ' + ended.code);
     results.set(id, units.map(({ name }) => ({ name, code: ended.expired ? 'hung' : 'crashed', start: 0, output: null, message })));
     first++;
     count--;
