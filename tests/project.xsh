@@ -340,6 +340,7 @@ const handler_project_library = "export default function f(x: number): number { 
 const mitt_entry = "import mitt from './m';\ninterface SomeEventData { name: string }\nconst emitter = mitt<{ foo: string; someEvent: SomeEventData; bar?: number }>();\nconst barHandler = (x?: number) => {};\nconst fooHandler = (x: string) => {};\nconst wildcardHandler = (_type: 'foo' | 'bar' | 'someEvent', _event: string | SomeEventData | number | undefined) => {};\n"
 const overload_library = "type Procedure = (...args: any[]) => any\ntype Methods<T> = { [K in keyof T]: T[K] extends Procedure ? K : never }[keyof T]\ntype Getters<T> = { [K in keyof T]: T[K] extends Procedure ? never : K }[keyof T]\ninterface SpyBase { called: boolean }\nexport interface SpyResult<A extends any[] = any[], R = any> extends SpyBase { }\nexport function spyOn<T, S extends Getters<Required<T>>>(obj: T, methodName: { setter: S }, mock?: (arg: T[S]) => void): SpyResult<[T[S]], void>\nexport function spyOn<T, G extends Getters<Required<T>>>(obj: T, methodName: { getter: G }, mock?: () => T[G]): SpyResult<[], T[G]>\nexport function spyOn<T, M extends Methods<Required<T>>>(obj: T, methodName: M, mock?: T[M]): Required<T>[M] extends (...args: infer A) => infer R ? SpyResult<A, R> : never\nexport function spyOn<T>(obj: T, methodName: any, mock?: any): any { return null as any }\n"
 const spy_result_library = "interface SpyBase { called: boolean }\nexport interface SpyResult<A extends any[] = any[], R = any> extends SpyBase {\n  willCall(cb: (...args: A) => R): this\n  nextResult(result: R): this\n  (...args: A): R\n}\nexport function spy<A extends any[], R>(cb?: (...args: A) => R): SpyResult<A, R> { return null as any }\n"
+const promise_pattern_library = "export function wrap<T>(x: T): Promise<T> { return null as any }\nexport function unwrap<R extends Promise<any>>(x: R): R extends Promise<infer V> ? V : never { return null as any }\n"
 
 let globals_text = p"tests/globals.d.ts".read_text()?
 var explicit: Map[Str] = {
@@ -1480,9 +1481,10 @@ let error_member = ambient_check("import { test } from 'vitest';\ntest('name', (
 assert error_member.len() == 1 and error_member[0].code == "TS2339"
 assert error_member[0].message == "Property 'missing' does not exist on type '{ name: string; message: string; stack: string; }'."
 assert error_member[0].span == model.Span(start: 89, end: 96)
-let error_constructor_unsupported = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let err = new Promise(1);\n});\n")
-assert error_constructor_unsupported.len() == 1 and error_constructor_unsupported[0].category == .Unsupported and error_constructor_unsupported[0].message == "Unsupported constructor"
-assert error_constructor_unsupported[0].span == model.Span(start: 58, end: 83)
+let promise_constructor_argument = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let err = new Promise(1);\n});\n")
+assert promise_constructor_argument.len() == 1 and promise_constructor_argument[0].code == "TS2345"
+assert promise_constructor_argument[0].message == "Argument of type 'number' is not assignable to parameter of type '(resolve: (value: unknown) => void, reject: (reason?: any) => void) => void'."
+assert promise_constructor_argument[0].span == model.Span(start: 76, end: 77)
 # Object literal getters and setters infer the property type from the getter's returned expression, or from the setter's parameter when there is no getter; object literal methods infer their result from their body. Arrays model `push`, numeric operators yield numbers and `undefined` reads as the undefined type. Expected diagnostics and positions match Microsoft tsc 7.1.2.
 let getter_infer = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = { get apples() { return 1 } };\n  const x: string = obj.apples;\n});\n")
 assert getter_infer.len() == 1 and getter_infer[0].code == "TS2322" and getter_infer[0].message == "Type 'number' is not assignable to type 'string'."
@@ -1601,6 +1603,29 @@ assert class_getter_this[0].span == model.Span(start: 169, end: 170)
 let class_annotated_field = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  class A {\n    name: string = 'a'\n    count = 0\n  }\n  const a = new A();\n  const s: number = a.name;\n});\n")
 assert class_annotated_field.len() == 1 and class_annotated_field[0].code == "TS2322" and class_annotated_field[0].message == "Type 'string' is not assignable to type 'number'."
 assert class_annotated_field[0].span == model.Span(start: 134, end: 135)
+# Async object literal methods yield Promise<R>; `await` unwraps a promise; indexed access types arrays, tuples and objects; a `!= null` assertion on a null literal is the never type; a local typed `any` is callable; and a conditional type matches a named generic pattern against a named generic value to bind `infer`. Expected diagnostics and positions match Microsoft tsc 7.1.2.
+let async_method = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = { async method() { return 1 } };\n  const r = obj.method();\n  const x: string = r;\n});\n")
+assert async_method.len() == 1 and async_method[0].code == "TS2322" and async_method[0].message == "Type 'Promise<number>' is not assignable to type 'string'."
+assert async_method[0].span == model.Span(start: 133, end: 134)
+let awaited_method = ambient_check("import { test } from 'vitest';\ntest('name', async () => {\n  const obj = { async method() { return 1 } };\n  const n: string = await obj.method();\n});\n")
+assert awaited_method.len() == 1 and awaited_method[0].code == "TS2322" and awaited_method[0].message == "Type 'number' is not assignable to type 'string'."
+assert awaited_method[0].span == model.Span(start: 113, end: 114)
+let index_array = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const arr: number[] = [1];\n  const s: string = arr[0];\n});\n")
+assert index_array.len() == 1 and index_array[0].code == "TS2322" and index_array[0].message == "Type 'number' is not assignable to type 'string'."
+assert index_array[0].span == model.Span(start: 89, end: 90)
+let index_object = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const o = { a: 'x' };\n  const n: number = o['a'];\n});\n")
+assert index_object.len() == 1 and index_object[0].code == "TS2322" and index_object[0].message == "Type 'string' is not assignable to type 'number'."
+assert index_object[0].span == model.Span(start: 84, end: 85)
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let f: any;\n  f(1);\n});\n").is_empty()
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let g: () => void = null!;\n  g();\n});\n").is_empty()
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const p = new Promise<number>((resolve) => resolve());\n});\n").is_empty()
+let awaited_promise = ambient_check("import { test } from 'vitest';\ntest('name', async () => {\n  const p = new Promise<number>((resolve) => 1);\n  const x: string = await p;\n});\n")
+assert awaited_promise.len() == 1 and awaited_promise[0].code == "TS2322" and awaited_promise[0].message == "Type 'number' is not assignable to type 'string'."
+assert awaited_promise[0].span == model.Span(start: 115, end: 116)
+assert library_diags("import { test } from 'vitest';\nimport { wrap, unwrap } from './m';\ntest('name', () => {\n  const n: number = unwrap(wrap(1));\n});\n", promise_pattern_library).is_empty()
+let promise_pattern = library_diags("import { test } from 'vitest';\nimport { wrap, unwrap } from './m';\ntest('name', () => {\n  const n: string = unwrap(wrap(1));\n});\n", promise_pattern_library)
+assert promise_pattern.len() == 1 and promise_pattern[0].code == "TS2322" and promise_pattern[0].message == "Type 'number' is not assignable to type 'string'."
+assert promise_pattern[0].span == model.Span(start: 96, end: 97)
 let ambient_printed = ambient_check("import { expect } from 'vitest';\nprint(expect);\n")
 assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported print of imported value"
 assert ambient_printed[0].span == model.Span(start: 33, end: 47)
