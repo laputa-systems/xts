@@ -341,6 +341,7 @@ const mitt_entry = "import mitt from './m';\ninterface SomeEventData { name: str
 const overload_library = "type Procedure = (...args: any[]) => any\ntype Methods<T> = { [K in keyof T]: T[K] extends Procedure ? K : never }[keyof T]\ntype Getters<T> = { [K in keyof T]: T[K] extends Procedure ? never : K }[keyof T]\ninterface SpyBase { called: boolean }\nexport interface SpyResult<A extends any[] = any[], R = any> extends SpyBase { }\nexport function spyOn<T, S extends Getters<Required<T>>>(obj: T, methodName: { setter: S }, mock?: (arg: T[S]) => void): SpyResult<[T[S]], void>\nexport function spyOn<T, G extends Getters<Required<T>>>(obj: T, methodName: { getter: G }, mock?: () => T[G]): SpyResult<[], T[G]>\nexport function spyOn<T, M extends Methods<Required<T>>>(obj: T, methodName: M, mock?: T[M]): Required<T>[M] extends (...args: infer A) => infer R ? SpyResult<A, R> : never\nexport function spyOn<T>(obj: T, methodName: any, mock?: any): any { return null as any }\n"
 const spy_result_library = "interface SpyBase { called: boolean }\nexport interface SpyResult<A extends any[] = any[], R = any> extends SpyBase {\n  willCall(cb: (...args: A) => R): this\n  nextResult(result: R): this\n  (...args: A): R\n}\nexport function spy<A extends any[], R>(cb?: (...args: A) => R): SpyResult<A, R> { return null as any }\n"
 const promise_pattern_library = "export function wrap<T>(x: T): Promise<T> { return null as any }\nexport function unwrap<R extends Promise<any>>(x: R): R extends Promise<infer V> ? V : never { return null as any }\n"
+const callable_instance_library = "type Procedure = (...args: any[]) => any\ntype Methods<T> = { [K in keyof T]: T[K] extends Procedure ? K : never }[keyof T]\ntype Getters<T> = { [K in keyof T]: T[K] extends Procedure ? never : K }[keyof T]\ninterface SpyBase { called: boolean }\nexport interface SpyResult<A extends any[] = any[], R = any> extends SpyBase { }\nexport interface SpyFn<A extends any[] = any[], R = any> extends SpyBase { (...args: A): R }\nexport function spyOn<T, S extends Getters<Required<T>>>(obj: T, methodName: { setter: S }, mock?: (arg: T[S]) => void): SpyResult<[T[S]], void>\nexport function spyOn<T, G extends Getters<Required<T>>>(obj: T, methodName: { getter: G }, mock?: () => T[G]): SpyResult<[], T[G]>\nexport function spyOn<T, M extends Methods<Required<T>>>(obj: T, methodName: M, mock?: T[M]): Required<T>[M] extends (...args: infer A) => infer R ? SpyResult<A, R> : never\nexport function spyOn<T>(obj: T, methodName: any, mock?: any): any { return null as any }\nexport function spy<A extends any[], R>(cb?: (...args: A) => R): SpyFn<A, R> { return null as any }\n"
 
 let globals_text = p"tests/globals.d.ts".read_text()?
 var explicit: Map[Str] = {
@@ -1555,9 +1556,9 @@ let object_create_bad = ambient_check("import { test } from 'vitest';\ntest('nam
 assert object_create_bad.len() == 1 and object_create_bad[0].code == "TS2345"
 assert object_create_bad[0].message == "Argument of type 'number' is not assignable to parameter of type 'object | null'."
 assert object_create_bad[0].span == model.Span(start: 80, end: 81)
-let object_global_unsupported = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const s = Symbol();\n});\n")
-assert object_global_unsupported.len() == 1 and object_global_unsupported[0].category == .Unsupported and object_global_unsupported[0].message == "Unsupported global value 'Symbol'"
-assert object_global_unsupported[0].span == model.Span(start: 64, end: 70)
+let object_global_unsupported = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const s = JSON();\n});\n")
+assert object_global_unsupported.len() == 1 and object_global_unsupported[0].category == .Unsupported and object_global_unsupported[0].message == "Unsupported global value 'JSON'"
+assert object_global_unsupported[0].span == model.Span(start: 64, end: 68)
 assert library_diags("import { test } from 'vitest';\nimport { spyOn } from './m';\ntest('name', () => {\n  const obj = Object.create(null);\n  const fn = spyOn(obj, 'method');\n  fn.called;\n});\n", overload_library).is_empty()
 let overload_any_missing = library_diags("import { test } from 'vitest';\nimport { spyOn } from './m';\ntest('name', () => {\n  const obj = Object.create(null);\n  const fn = spyOn(obj, 'method');\n  fn.missing;\n});\n", overload_library)
 assert overload_any_missing.len() == 1 and overload_any_missing[0].code == "TS2339"
@@ -1626,6 +1627,36 @@ assert library_diags("import { test } from 'vitest';\nimport { wrap, unwrap } fr
 let promise_pattern = library_diags("import { test } from 'vitest';\nimport { wrap, unwrap } from './m';\ntest('name', () => {\n  const n: string = unwrap(wrap(1));\n});\n", promise_pattern_library)
 assert promise_pattern.len() == 1 and promise_pattern[0].code == "TS2322" and promise_pattern[0].message == "Type 'number' is not assignable to type 'string'."
 assert promise_pattern[0].span == model.Span(start: 96, end: 97)
+# Entry bodies model try/catch with a catch binding typed any and built-in error annotations resolved to the error instance shape; function declarations and arrows infer their result from returned expressions and expose `name`, `length`, `bind`, `call`, `apply` and `toString`; a local `symbol` value comes from the `Symbol` global accepting a string or number description; object literals with computed keys are opaque; constructing a plain function, a callable instance or an imported ambient class yields any; and a callable interface instance used as a value carries its call signature. Expected diagnostics and positions match Microsoft tsc 7.1.2.
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let n = 0;\n  try {\n    n = 1\n  } catch (e) {\n    n = 2\n  }\n});\n").is_empty()
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  try {\n    throw new Error('x')\n  } catch (err) {\n    const s: number = err.anything\n  }\n});\n").is_empty()
+let error_annotated = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let e: Error = new Error('x');\n  const n: number = e.message;\n});\n")
+assert error_annotated.len() == 1 and error_annotated[0].code == "TS2322" and error_annotated[0].message == "Type 'string' is not assignable to type 'number'."
+assert error_annotated[0].span == model.Span(start: 93, end: 94)
+let local_function = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  function add(a: number, b: number) {\n    return a + b\n  }\n  const s: string = add(1, 2);\n});\n")
+assert local_function.len() == 1 and local_function[0].code == "TS2322" and local_function[0].message == "Type 'number' is not assignable to type 'string'."
+assert local_function[0].span == model.Span(start: 120, end: 121)
+let local_function_arity = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  function add(a: number, b: number) {\n    return a + b\n  }\n  add(1);\n});\n")
+assert local_function_arity.len() == 1 and local_function_arity[0].code == "TS2554" and local_function_arity[0].message == "Expected 2 arguments, but got 1."
+assert local_function_arity[0].span == model.Span(start: 114, end: 117)
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  function Names() {\n    this.array = []\n  }\n  const n = new Names();\n  n.array;\n});\n").is_empty()
+let arrow_result = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const f = (x: number) => x + 1;\n  const s: string = f(1);\n});\n")
+assert arrow_result.len() == 1 and arrow_result[0].code == "TS2322" and arrow_result[0].message == "Type 'number' is not assignable to type 'string'."
+assert arrow_result[0].span == model.Span(start: 94, end: 95)
+let function_members = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const f = (x: number) => x + 1;\n  const a: number = f.name;\n  const b: number = f.length;\n  f.missing;\n});\n")
+assert function_members.len() == 2 and function_members[0].code == "TS2322" and function_members[0].message == "Type 'string' is not assignable to type 'number'."
+assert function_members[0].span == model.Span(start: 94, end: 95)
+assert function_members[1].code == "TS2339" and function_members[1].message == "Property 'missing' does not exist on type '(x: number) => number'."
+assert function_members[1].span == model.Span(start: 148, end: 155)
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const sym = Symbol();\n  const x: symbol = sym;\n  Symbol(1);\n});\n").is_empty()
+assert ambient_check("import { test } from 'vitest';\nimport { Window } from 'happy-dom';\ntest('name', () => {\n  const w = new Window();\n  w.document.head.appendChild;\n});\n").is_empty()
+assert library_diags("import { test } from 'vitest';\nimport { spyOn } from './m';\ntest('a', () => {\n  const sym = Symbol();\n  const obj = { [sym]: () => {} };\n  const spy = spyOn(obj, sym);\n  spy.called;\n});\n", overload_library).is_empty()
+let computed_missing = library_diags("import { test } from 'vitest';\nimport { spyOn } from './m';\ntest('a', () => {\n  const sym = Symbol();\n  const obj = { [sym]: () => {} };\n  const spy = spyOn(obj, sym);\n  spy.missing;\n});\n", overload_library)
+assert computed_missing.len() == 1 and computed_missing[0].code == "TS2339" and computed_missing[0].message == "Property 'missing' does not exist on type 'SpyResult<unknown[], unknown>'."
+assert computed_missing[0].span == model.Span(start: 174, end: 181)
+let callable_instance_name = library_diags("import { test } from 'vitest';\nimport { spy } from './m';\ntest('a', () => {\n  const a = spy();\n  const s: number = a.name;\n  const n: number = a.length;\n});\n", callable_instance_library)
+assert callable_instance_name.len() == 1 and callable_instance_name[0].code == "TS2322" and callable_instance_name[0].message == "Type 'string' is not assignable to type 'number'."
+assert callable_instance_name[0].span == model.Span(start: 103, end: 104)
 let ambient_printed = ambient_check("import { expect } from 'vitest';\nprint(expect);\n")
 assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported print of imported value"
 assert ambient_printed[0].span == model.Span(start: 33, end: 47)
