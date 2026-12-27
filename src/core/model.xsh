@@ -627,8 +627,11 @@ export type TypeRefSite = {span: Span, name: Str}
 ## A comma expression's left operand with its span and scope chain.
 export type CommaSite = {span: Span, left: ValueExpression, scopes: List[Int]}
 
-## A block-scoped value declaration name with its span, scope chain and kind: let, const or class.
+## A block-scoped value declaration name with its span, scope chain and kind: let, const, class or function.
 export type ValueDeclSite = {span: Span, name: Str, scopes: List[Int], kind: Str}
+
+## A type-space declaration name with its span, scope chain and kind: type, interface, class or enum.
+export type TypeDeclSite = {span: Span, name: Str, kind: Str, scopes: List[Int]}
 
 ## A delete expression over a named property with its operand span and scope chain.
 export type DeleteSite = {span: Span, base: ValueExpression, property: Str, scopes: List[Int]}

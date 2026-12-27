@@ -160,6 +160,7 @@ export type CursorContext = {
   type_refs: List[model.TypeRefSite] = [],
   comma_sites: List[model.CommaSite] = [],
   value_decls: List[model.ValueDeclSite] = [],
+  type_decls: List[model.TypeDeclSite] = [],
   delete_sites: List[model.DeleteSite] = [],
   field_sites: List[model.FieldSite] = [],
   member_sites: List[model.MemberSite] = [],

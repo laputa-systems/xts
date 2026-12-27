@@ -5141,6 +5141,13 @@ pure note_declared_site(state: scanner.Cursor, name: Str, span: model.Span, kind
   s
 }
 
+pure note_type_decl(state: scanner.Cursor, name: Str, span: model.Span, kind: Str) -> scanner.Cursor {
+  return state when name == "" or !state.context.record_sites
+  var s = state
+  s.context.type_decls = s.context.type_decls.push(model.TypeDeclSite(span:, name:, kind:, scopes: current_scopes(s)))
+  s
+}
+
 pure numeric_annotation(text: Str) -> Bool {
   return false when text == ""
   var index = 0
@@ -6468,6 +6475,7 @@ pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
   var s = expect(state, "type")
   if s.newline { s = reject(s, false) }
   let alias_name = s.text
+  let alias_span = model.Span(start: s.start, end: s.end)
   let generic = parse_type_parameters(type_name(s, "TS2457", "Type alias"), variance: true, constant: false, declaration: true)
   let equal = if generic.cursor.kind == .End { postpone(generic.cursor, generic.cursor.start, generic.cursor.start, "TS1005", "'=' expected.") } else { expect_syntax(generic.cursor, "=") }
   let target = signature_type(equal, 0)
@@ -6475,6 +6483,7 @@ pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
   var out = target.cursor
   if alias_name != "" and alias_name not in out.context.type_aliases { out.context.type_aliases += [alias_name] }
   if alias_name != "" and alias_name not in out.context.declared_types { out.context.declared_types[alias_name] = true }
+  out = note_type_decl(out, alias_name, alias_span, "type")
   ParsedAlias(cursor: out, name: alias_name, declaration:)
 }
 
@@ -7517,9 +7526,11 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
   var s = if state.text == "const" { scanner.scan(state) } else { state }
   s = expect(s, "enum")
   let name = s.text
+  let enum_span = model.Span(start: s.start, end: s.end)
   s = note_binding(expect_token(binding_name(s), "{"), name)
   if name != "" { s = note_immutable(s, name, "enum", current_scopes(s)) }
   if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
+  if name != "" { s = note_type_decl(s, name, enum_span, "enum") }
   var known: Map[model.Folded] = {}
   var next: Int? = 0
   var next_float = null
@@ -8138,11 +8149,13 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     s = alias.cursor
     statement = .LocalType(alias.name, alias.declaration)
   } else if s.text == "interface" and scanner.scan(s).kind == .Word and ! scanner.scan(s).newline {
-    let name = scanner.scan(s).text
+    let named_interface = scanner.scan(s)
+    let name = named_interface.text
     if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
     let header = parse_type_parameters(type_name(scanner.scan(s), "TS2427", "Interface"), variance: true, constant: false, declaration: true)
     let parsed = interface_template(header, false)
     s = expect(parsed.cursor, "}")
+    s = note_type_decl(s, name, model.Span(start: named_interface.start, end: named_interface.end), "interface")
     if let .TemplateInterface(template) = parsed.kind { statement = .LocalInterface(name, template) }
     return Block(s, [statement])
   } else if s.text in ["throw", "return"] {
@@ -8489,6 +8502,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       s = note_binding(name_token(s), name)
       if name != "" { s = note_immutable(s, name, "class", current_scopes(s)) }
       if name != "" { s = note_declared_site(s, name, model.Span(start: named.start, end: named.end), "class", current_scopes(s)) }
+      if name != "" { s = note_type_decl(s, name, model.Span(start: named.start, end: named.end), "class") }
       if name != "" { s.context.declared_types[name] = true }
       if name != "" { s.context.callables += [scanner.ScopedBinding(name:, scopes: current_scopes(s))] }
       if !s.context.bound.is_empty() { s.context.bound += [name] }
@@ -11450,6 +11464,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           s = body.cursor
           if name != "" { s = note_immutable(s, name, "class", current_scopes(s)) }
           if name != "" { s = note_declared_site(s, name, ambient_class_span, "class", current_scopes(s)) }
+          if name != "" { s = note_type_decl(s, name, ambient_class_span, "class") }
           if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
           terminator = "}"
         } else if s.text == "function" {
@@ -11633,8 +11648,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         s = expect(s, "interface")
         if s.kind != .Word { s = fail_token(s, "TS1438", "Interface must be given a name."); break }
         name = s.text
+        let interface_span = model.Span(start: s.start, end: s.end)
         s = type_name(s, "TS2427", "Interface")
         if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
+        s = note_type_decl(s, name, interface_span, "interface")
         if s.text == "<" and ambient_source(source.name) {
           var variance = model.Unspecified
           s = expect(s, "<")

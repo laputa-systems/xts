@@ -562,6 +562,40 @@ for source in [
   assert entry_checks(source).is_empty(), source
 }
 
+## Duplicate type declarations report TS2300 at each name; an enum sharing a name with another type declaration reports TS2567.
+type TypeDeclRow = {source: Str, code: Str, starts: List[Int]}
+for row in [
+  TypeDeclRow(source: "type T = number;\ntype T = string;\nexport {};\n", code: "TS2300", starts: [5, 22]),
+  TypeDeclRow(source: "type T = number;\ninterface T {}\nexport {};\n", code: "TS2300", starts: [5, 27]),
+  TypeDeclRow(source: "interface T {}\ntype T = number;\nexport {};\n", code: "TS2300", starts: [10, 20]),
+  TypeDeclRow(source: "type T = number;\nclass T {}\nexport {};\n", code: "TS2300", starts: [5, 23]),
+  TypeDeclRow(source: "type T = number;\nenum T { A }\nexport {};\n", code: "TS2567", starts: [5, 22]),
+  TypeDeclRow(source: "interface T {}\nenum T { A }\nexport {};\n", code: "TS2567", starts: [10, 20]),
+  TypeDeclRow(source: "class T {}\nenum T { A }\nexport {};\n", code: "TS2567", starts: [6, 16]),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == row.starts.len(), row.source
+  for index in range(found.len()) {
+    assert found[index].code == row.code and found[index].span.start == row.starts[index], row.source
+  }
+}
+assert entry_checks("type T = number;\ntype T = string;\nexport {};\n")[0].message == "Duplicate identifier 'T'."
+assert entry_checks("type T = number;\nenum T { A }\nexport {};\n")[0].message == "Enum declarations can only merge with namespace or other enum declarations."
+for source in [
+  "interface T {}\ninterface T {}\nexport {};\n",
+  "class T {}\ninterface T {}\nexport {};\n",
+  "interface T {}\nclass T {}\nexport {};\n",
+  "interface T {}\nnamespace T {}\nexport {};\n",
+  "class T {}\nnamespace T {}\nexport {};\n",
+  "type T = number;\nnamespace T {}\nexport {};\n",
+  "type T = number;\nconst T = 1;\nexport {};\n",
+  "type T = number;\nfunction T() {}\nexport {};\n",
+  "{ type T = number; }\ntype T = string;\nexport {};\n",
+  "{ interface T {} }\ninterface T {}\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
 ## A name that only exists as a type reports TS2693 when used as a value.
 type TypeOnlyValue = {source: Str, start: Int, message: Str}
 for row in [

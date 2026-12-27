@@ -279,7 +279,45 @@ pure duplicate_code(site: model.ValueDeclSite, sites: List[model.ValueDeclSite])
 pure duplicate_message(code: Str, name: Str) -> Str {
   return "Duplicate function implementation." when code == "TS2393"
   return f"Duplicate identifier '{name}'." when code == "TS2300"
+  return "Enum declarations can only merge with namespace or other enum declarations." when code == "TS2567"
   f"Cannot redeclare block-scoped variable '{name}'."
+}
+
+pure type_duplicate_code(site: model.TypeDeclSite, sites: List[model.TypeDeclSite]) -> Str {
+  var types = 0
+  var interfaces = 0
+  var classes = 0
+  var enums = 0
+  for other in sites {
+    continue unless other.name == site.name
+    continue unless same_scopes(other.scopes, site.scopes)
+    if other.kind == "type" {
+      types += 1
+    } else if other.kind == "interface" {
+      interfaces += 1
+    } else if other.kind == "class" {
+      classes += 1
+    } else if other.kind == "enum" {
+      enums += 1
+    }
+  }
+  if site.kind == "enum" {
+    return "TS2567" when types + interfaces + classes > 0
+    return ""
+  }
+  if site.kind == "class" {
+    return "TS2567" when enums > 0
+    return "TS2300" when types > 0
+    return ""
+  }
+  if site.kind == "interface" {
+    return "TS2567" when enums > 0
+    return "TS2300" when types > 0
+    return ""
+  }
+  return "TS2567" when enums > 0
+  return "TS2300" when types > 1 or interfaces > 0 or classes > 0
+  ""
 }
 
 pure value_candidates(index: EntryIndex, global_env: environment.Environment) -> List[Str] {
@@ -567,6 +605,11 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
     }
     for site in context.value_decls {
       let code = duplicate_code(site, index.decls.get(site.name) ?? [])
+      continue when code == ""
+      yield model.Diagnostic(category: .Semantic, code:, message: duplicate_message(code, site.name), file: source.id, span: site.span)
+    }
+    for site in context.type_decls {
+      let code = type_duplicate_code(site, context.type_decls)
       continue when code == ""
       yield model.Diagnostic(category: .Semantic, code:, message: duplicate_message(code, site.name), file: source.id, span: site.span)
     }
