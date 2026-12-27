@@ -500,6 +500,10 @@ pure entry_checks(text: Str) -> List[model.Diagnostic] {
   parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text:), global_env: entry_environment()).entry
 }
 
+pure tsx_checks(text: Str) -> List[model.Diagnostic] {
+  parser.parse_checked(model.Source(id: model.FileId(0), name: "entry.tsx", text:), global_env: entry_environment()).entry
+}
+
 ## Assigning to a const, function, class, enum, namespace or import binding targets that identifier and reports its kind.
 type ImmutableAssignment = {source: Str, code: Str, start: Int}
 for row in [
@@ -533,6 +537,141 @@ for source in [
   "const x = 1;\nfunction g(x: number) { return x; }\nexport {};\n",
 ] {
   assert entry_checks(source).is_empty(), source
+}
+
+## Assigning or updating an undeclared identifier reports TS2304 at the target; an escaped identifier is spelled as written.
+type UnknownTarget = {source: Str, start: Int, message: Str}
+for row in [
+  UnknownTarget(source: "b = 2;\n", start: 0, message: "Cannot find name 'b'."),
+  UnknownTarget(source: "b += 2;\n", start: 0, message: "Cannot find name 'b'."),
+  UnknownTarget(source: "b++;\n", start: 0, message: "Cannot find name 'b'."),
+  UnknownTarget(source: "function f() { b = 2; }\n", start: 15, message: "Cannot find name 'b'."),
+  UnknownTarget(source: "{ let b = 1; }\nb = 2;\n", start: 15, message: "Cannot find name 'b'."),
+  UnknownTarget(source: "const r = (b = 2);\n", start: 11, message: "Cannot find name 'b'."),
+  UnknownTarget(source: "const r = \\u{62};\n", start: 10, message: "Cannot find name '\\u{62}'."),
+  UnknownTarget(source: "\\u{62} = 2;\n", start: 0, message: "Cannot find name '\\u{62}'."),
+  UnknownTarget(source: "\\u{62} += 2;\n", start: 0, message: "Cannot find name '\\u{62}'."),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2304" and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "let b = 1;\nb = 2;\n",
+  "var b = 1;\nb += 2;\nb++;\n",
+  "function f(b: number) { b = 2; }\n",
+  "function f() { arguments = 1; }\n",
+  "this = 1;\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## Duplicate type declarations report TS2300 at each name; an enum sharing a name with another type declaration reports TS2567.
+type TypeDeclRow = {source: Str, code: Str, starts: List[Int]}
+for row in [
+  TypeDeclRow(source: "type T = number;\ntype T = string;\nexport {};\n", code: "TS2300", starts: [5, 22]),
+  TypeDeclRow(source: "type T = number;\ninterface T {}\nexport {};\n", code: "TS2300", starts: [5, 27]),
+  TypeDeclRow(source: "interface T {}\ntype T = number;\nexport {};\n", code: "TS2300", starts: [10, 20]),
+  TypeDeclRow(source: "type T = number;\nclass T {}\nexport {};\n", code: "TS2300", starts: [5, 23]),
+  TypeDeclRow(source: "type T = number;\nenum T { A }\nexport {};\n", code: "TS2567", starts: [5, 22]),
+  TypeDeclRow(source: "interface T {}\nenum T { A }\nexport {};\n", code: "TS2567", starts: [10, 20]),
+  TypeDeclRow(source: "class T {}\nenum T { A }\nexport {};\n", code: "TS2567", starts: [6, 16]),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == row.starts.len(), row.source
+  for index in range(found.len()) {
+    assert found[index].code == row.code and found[index].span.start == row.starts[index], row.source
+  }
+}
+assert entry_checks("type T = number;\ntype T = string;\nexport {};\n")[0].message == "Duplicate identifier 'T'."
+assert entry_checks("type T = number;\nenum T { A }\nexport {};\n")[0].message == "Enum declarations can only merge with namespace or other enum declarations."
+for source in [
+  "interface T {}\ninterface T {}\nexport {};\n",
+  "class T {}\ninterface T {}\nexport {};\n",
+  "interface T {}\nclass T {}\nexport {};\n",
+  "interface T {}\nnamespace T {}\nexport {};\n",
+  "class T {}\nnamespace T {}\nexport {};\n",
+  "type T = number;\nnamespace T {}\nexport {};\n",
+  "type T = number;\nconst T = 1;\nexport {};\n",
+  "type T = number;\nfunction T() {}\nexport {};\n",
+  "{ type T = number; }\ntype T = string;\nexport {};\n",
+  "{ interface T {} }\ninterface T {}\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## A name that only exists as a type reports TS2693 when used as a value.
+type TypeOnlyValue = {source: Str, start: Int, message: Str}
+for row in [
+  TypeOnlyValue(source: "let v = never;\n", start: 8, message: "'never' only refers to a type, but is being used as a value here."),
+  TypeOnlyValue(source: "let v = any;\n", start: 8, message: "'any' only refers to a type, but is being used as a value here."),
+  TypeOnlyValue(source: "let v = unknown;\n", start: 8, message: "'unknown' only refers to a type, but is being used as a value here."),
+  TypeOnlyValue(source: "const r = typeof never;\n", start: 17, message: "'never' only refers to a type, but is being used as a value here."),
+  TypeOnlyValue(source: "interface Foo {}\nconst r = Foo;\n", start: 27, message: "'Foo' only refers to a type, but is being used as a value here."),
+  TypeOnlyValue(source: "type Alias = number;\nconst r = Alias;\n", start: 31, message: "'Alias' only refers to a type, but is being used as a value here."),
+  TypeOnlyValue(source: "interface b {}\nb = 2;\n", start: 15, message: "'b' only refers to a type, but is being used as a value here."),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2693" and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "const never = 1;\nconst r = never;\n",
+  "class C {}\nconst r = C;\n",
+  "enum E { A }\nconst r = E;\n",
+  "interface I {}\nlet x: I;\n",
+  "function f<T>(x: T): T { return x; }\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## A type parameter is in scope only inside its generic declaration; elsewhere it reports TS2304, and using it as a value inside the declaration reports TS2693.
+type TypeParamRow = {source: Str, code: Str, start: Int}
+for row in [
+  TypeParamRow(source: "interface Source<out T> { get(): T; }\ninterface Sink { put(v: T): void; }\nexport {};\n", code: "TS2304", start: 62),
+  TypeParamRow(source: "type Box<T> = { value: T };\nlet x: T;\nexport {};\n", code: "TS2304", start: 35),
+  TypeParamRow(source: "function f<T>(x: T): T { return x; }\nlet y: T;\nexport {};\n", code: "TS2304", start: 44),
+  TypeParamRow(source: "class C<T> {}\nlet z: T;\nexport {};\n", code: "TS2304", start: 21),
+  TypeParamRow(source: "type F = <U>(x: U) => U;\nlet q: U;\nexport {};\n", code: "TS2304", start: 32),
+  TypeParamRow(source: "function f<T>(x: T) { const r = T; }\nexport {};\n", code: "TS2693", start: 32),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start, row.source
+}
+assert entry_checks("interface Source<out T> { get(): T; }\ninterface Sink { put(v: T): void; }\nexport {};\n")[0].message == "Cannot find name 'T'."
+assert entry_checks("function f<T>(x: T) { const r = T; }\nexport {};\n")[0].message == "'T' only refers to a type, but is being used as a value here."
+for source in [
+  "interface Source<out T> { get(): T; }\ninterface Sink<U> { put(v: U): void; }\nexport {};\n",
+  "type F<T> = <U>(x: T) => U;\ninterface A<T> { m<U>(x: T, y: U): U }\nexport {};\n",
+  "class B<T> { m<U>(x: T, y: U): U { return y; } }\nconst g = <U,>(u: U): U => u;\nexport {};\n",
+  "function f<T>(x: T): T { return x; }\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## A JSX component tag names a value: a capitalized tag or the base of a member tag must resolve, while lowercase, dashed and namespaced tags are intrinsic elements.
+for row in [
+  TypeParamRow(source: "const x = <Card/>;\n", code: "TS2304", start: 11),
+  TypeParamRow(source: "const x = <Card.Sub/>;\n", code: "TS2304", start: 11),
+  TypeParamRow(source: "const x = <foo.Bar/>;\n", code: "TS2304", start: 11),
+  TypeParamRow(source: "const x = <Card></Card>;\n", code: "TS2304", start: 11),
+] {
+  let found = tsx_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start, row.source
+}
+assert tsx_checks("const x = <Card/>;\n")[0].message == "Cannot find name 'Card'."
+for source in [
+  "function Card() {}\nconst x = <Card/>;\n",
+  "class Card {}\nconst x = <Card.Sub/>;\n",
+  "const foo = { Bar: 1 };\nconst x = <foo.Bar/>;\n",
+  "const x = <div/>;\n",
+  "const x = <div id=\"a\">text</div>;\n",
+  "const x = <svg:path/>;\n",
+  "const x = <my-elem/>;\n",
+] {
+  assert tsx_checks(source).is_empty(), source
 }
 
 ## A comparison of two non-overlapping literal primitive values reports TS2367 at the left operand start.
@@ -674,6 +813,49 @@ for row in [
 }
 assert entry_checks("const x = 1;\nconst x = 2;\nexport {};\n")[0].message == "Cannot redeclare block-scoped variable 'x'."
 assert entry_checks("class A {}\nclass A {}\nexport {};\n")[1].message == "Duplicate identifier 'A'."
+## Duplicate function implementations report TS2393 at each name; overload signatures merge, and a function mixed with a block-scoped declaration reports TS2300.
+for row in [
+  DuplicateRow(source: "function f() {}\nfunction f() {}\nexport {};\n", code: "TS2393", starts: [9, 25]),
+  DuplicateRow(source: "async function f() {}\nasync function f() {}\nexport {};\n", code: "TS2393", starts: [15, 37]),
+  DuplicateRow(source: "function* f() {}\nfunction* f() {}\nexport {};\n", code: "TS2393", starts: [10, 27]),
+  DuplicateRow(source: "function f() {}\nconst f = 1;\nexport {};\n", code: "TS2300", starts: [9, 22]),
+  DuplicateRow(source: "let f = 1;\nfunction f() {}\nexport {};\n", code: "TS2300", starts: [4, 20]),
+  DuplicateRow(source: "{ function f() {}\nfunction f() {} }\nexport {};\n", code: "TS2393", starts: [11, 27]),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == row.starts.len(), row.source
+  for index in range(found.len()) {
+    assert found[index].code == row.code and found[index].span.start == row.starts[index], row.source
+  }
+}
+assert entry_checks("function f() {}\nfunction f() {}\nexport {};\n")[0].message == "Duplicate function implementation."
+for row in [
+  DuplicateRow(source: "function f(a: number): number;\nfunction f(a: string): string;\nfunction f(a: any) { return a; }\nfunction f(a: number): number;\nfunction f(a: string): string;\nfunction f(a: any) { return a; }\nexport {};\n", code: "TS2393", starts: [9, 40, 71, 104, 135, 166]),
+  DuplicateRow(source: "function f(a: number): void;\nconst f = 1;\nexport {};\n", code: "TS2300", starts: [9, 35]),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == row.starts.len(), row.source
+  for index in range(found.len()) {
+    assert found[index].code == row.code and found[index].span.start == row.starts[index], row.source
+  }
+}
+for source in [
+  "function f(a: number): void;\nfunction f(a: any) {}\nexport {};\n",
+  "function f(a: number): void;\nfunction f(a: string): void;\nfunction f(a: any) {}\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+for source in [
+  "function f(a: number): void;\nfunction f(a: any) {}\nexport {};\n",
+  "function f(a: number): void;\nfunction f(a: string): void;\nfunction f(a: any) {}\nexport {};\n",
+  "function f() {}\nconst g = 1;\nexport {};\n",
+  "function f() {}\nnamespace f {}\nexport {};\n",
+  "function f() {}\ninterface f {}\nexport {};\n",
+  "function f() {}\ntype f = number;\nexport {};\n",
+  "function f() {}\nexport {};\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
 for source in [
   "let x = 1;\n{ const x = 2; }\nexport {};\n",
   "{ let x = 1; }\n{ let x = 2; }\nexport {};\n",
@@ -755,6 +937,9 @@ for row in [
   ReturnRow(source: "const f = (): number => { return; };\n", start: 26, message: "Type 'undefined' is not assignable to type 'number'."),
   ReturnRow(source: "function* g(): Generator<number> { yield; }\n", start: 35, message: "Type 'undefined' is not assignable to type 'number'."),
   ReturnRow(source: "function* g(): Generator<number> { yield\n1; }\n", start: 35, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "interface Foo {}\nfunction f(): Foo { return; }\n", start: 37, message: "Type 'undefined' is not assignable to type 'Foo'."),
+  ReturnRow(source: "function f<T>(): T { return; }\n", start: 21, message: "Type 'undefined' is not assignable to type 'T'."),
+  ReturnRow(source: "const inst = (function f<T>(x: T): T { return ; });\n", start: 39, message: "Type 'undefined' is not assignable to type 'T'."),
 ] {
   let found = entry_checks(row.source)
   assert found.len() == 1, row.source

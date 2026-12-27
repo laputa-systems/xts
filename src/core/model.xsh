@@ -612,23 +612,26 @@ export pure pattern_names(pattern: Pattern) -> List[Str] {
 ## One immutable value declaration with its scope chain and const initializer information. Kind is one of const, function, class, enum, namespace or import.
 export type ImmutableDeclaration = {name: Str, kind: Str, scopes: List[Int], annotation: SignatureType?, initializer: ValueExpression?}
 
-## An assignment or update target identifier with its scope chain.
-export type AssignSite = {span: Span, name: Str, scopes: List[Int]}
+## An assignment or update target identifier with its scope chain and whether it sits inside a function.
+export type AssignSite = {span: Span, name: Str, scopes: List[Int], nested: Bool = false}
 
 ## A comparison expression with its left operand start, operands and scope chain.
 export type CompareSite = {span: Span, left: ValueExpression, right: ValueExpression, scopes: List[Int]}
 
 ## An identifier read in a value position with its scope chain and whether it sits inside a function.
-export type ValueRefSite = {span: Span, name: Str, scopes: List[Int], nested: Bool}
+export type ValueRefSite = {span: Span, name: Str, scopes: List[Int], nested: Bool, param: Bool = false}
 
 ## A type name reference with its span.
-export type TypeRefSite = {span: Span, name: Str}
+export type TypeRefSite = {span: Span, name: Str, param: Bool = false}
 
 ## A comma expression's left operand with its span and scope chain.
 export type CommaSite = {span: Span, left: ValueExpression, scopes: List[Int]}
 
-## A block-scoped value declaration name with its span, scope chain and kind: let, const or class.
+## A block-scoped value declaration name with its span, scope chain and kind: let, const, class or function.
 export type ValueDeclSite = {span: Span, name: Str, scopes: List[Int], kind: Str}
+
+## A type-space declaration name with its span, scope chain and kind: type, interface, class or enum.
+export type TypeDeclSite = {span: Span, name: Str, kind: Str, scopes: List[Int]}
 
 ## A delete expression over a named property with its operand span and scope chain.
 export type DeleteSite = {span: Span, base: ValueExpression, property: Str, scopes: List[Int]}
