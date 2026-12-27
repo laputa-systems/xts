@@ -4868,6 +4868,7 @@ type ModelScope = {
   interfaces: Map[Int],
   aliases: Map[model.AliasDeclaration],
   parameters: List[model.TypeParameter],
+  values: List[Str] = [],
   env: environment.Environment,
 }
 
@@ -4996,13 +4997,13 @@ pure key_like(target: model.SignatureType, scope: ModelScope, depth: Int) -> Boo
     if let .MappedType(mapping) = base {
       guard let value = mapping.target else { return false }
       let key_parameter = model.TypeParameter(name: mapping.name, constraint: mapping.keys, fallback: null, modifiers: [])
-      let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + [key_parameter], env: scope.env)
+      let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + [key_parameter], values: scope.values, env: scope.env)
       return key_like(value, inner, depth + 1)
     }
     if let .NamedType(path, _) = base {
       if path.len() == 1 {
         if let Ok(alias) = scope.aliases.get(path[0]) {
-          let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + alias.type_parameters, env: scope.env)
+          let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + alias.type_parameters, values: scope.values, env: scope.env)
           return key_like(alias.target, inner, depth + 1)
         }
       }
@@ -5020,7 +5021,7 @@ pure key_like(target: model.SignatureType, scope: ModelScope, depth: Int) -> Boo
       return key_like(constraint, scope, depth + 1)
     }
     if let Ok(alias) = scope.aliases.get(name) {
-      let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + alias.type_parameters, env: scope.env)
+      let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + alias.type_parameters, values: scope.values, env: scope.env)
       return key_like(alias.target, inner, depth + 1)
     }
     return key_like(arguments[0], scope, depth + 1) when name in ["Required", "Partial", "Readonly", "NonNullable"]
@@ -5129,7 +5130,7 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
     return null
   }
   if let .FunctionType(parameters, arguments, result) = target {
-    let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + parameters, env: scope.env)
+    let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + parameters, values: scope.values, env: scope.env)
     if let reason = generic_parameter_problem(parameters, inner, depth) { return reason }
     for argument in arguments {
       if let reason = alias_target_problem(argument.target, inner, depth + 1) { return reason }
@@ -5149,13 +5150,13 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
   if let .ConditionalType(scrutinee, restricted, when_true, when_false) = target {
     if let reason = alias_target_problem(scrutinee, scope, depth + 1) { return reason }
     let bound = [model.TypeParameter(name:, constraint: null, fallback: null, modifiers: []) for name in infer_names(restricted)]
-    let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + bound, env: scope.env)
+    let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + bound, values: scope.values, env: scope.env)
     if let reason = alias_target_problem(restricted, inner, depth + 1) { return reason }
     if let reason = alias_target_problem(when_true, inner, depth + 1) { return reason }
     return alias_target_problem(when_false, inner, depth + 1)
   }
   if let .ConstructorType(parameters, arguments, result, _) = target {
-    let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + parameters, env: scope.env)
+    let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + parameters, values: scope.values, env: scope.env)
     if let reason = generic_parameter_problem(parameters, inner, depth) { return reason }
     for argument in arguments {
       if let reason = alias_target_problem(argument.target, inner, depth + 1) { return reason }
@@ -5170,7 +5171,7 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
     return "mapped key type" unless key_like(mapping.keys, scope, depth + 1)
     if let reason = alias_target_problem(mapping.keys, scope, depth + 1) { return reason }
     let key_parameter = model.TypeParameter(name: mapping.name, constraint: mapping.keys, fallback: null, modifiers: [])
-    let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + [key_parameter], env: scope.env)
+    let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + [key_parameter], values: scope.values, env: scope.env)
     if let value = mapping.target {
       if let reason = alias_target_problem(value, inner, depth + 1) { return reason }
     }
@@ -5200,7 +5201,7 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
   if let .TypeQuery(path, arguments) = target {
     if path.len() != 1 { return "type query" }
     let name = path[0]
-    if ! environment.value_known(scope.env, name) and name not in scope.names { return f"unknown value '{name}'" }
+    if ! environment.value_known(scope.env, name) and name not in scope.names and name not in scope.values { return f"unknown value '{name}'" }
     for argument in arguments {
       if let reason = alias_target_problem(argument, scope, depth + 1) { return reason }
     }
@@ -5222,8 +5223,8 @@ pure keyed_index_ok(index: model.SignatureType, scope: ModelScope, depth: Int) -
   key_like(index, scope, depth + 1)
 }
 
-pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool], interfaces: Map[Int], aliases: Map[model.AliasDeclaration], global_env: environment.Environment) -> Str? {
-  let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: alias.type_parameters, env: global_env)
+pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool], interfaces: Map[Int], aliases: Map[model.AliasDeclaration], global_env: environment.Environment, values: List[Str] = []) -> Str? {
+  let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: alias.type_parameters, values:, env: global_env)
   if let reason = generic_parameter_problem(alias.type_parameters, scope, 0) { return reason }
   object_alias_problem(alias.target, scope, 0)
 }
@@ -5281,7 +5282,7 @@ pure annotation_problem(target: model.SignatureType, scope: ModelScope, depth: I
 }
 
 pure signature_problem(signature: model.Signature, scope: ModelScope, depth: Int) -> Str? {
-  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + signature.type_parameters, env: scope.env)
+  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + signature.type_parameters, values: scope.values, env: scope.env)
   if let reason = generic_parameter_problem(signature.type_parameters, inner, depth) { return reason }
   for parameter in signature.parameters {
     if let reason = annotation_problem(parameter.target, inner, depth + 1) { return reason }
@@ -5319,7 +5320,7 @@ pure member_problem(member: model.InterfaceMember, scope: ModelScope, depth: Int
 
 pure template_problem(template: model.InterfaceTemplate, scope: ModelScope, depth: Int) -> Str? {
   return "nested interface" when depth > 8
-  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + template.parameters, env: scope.env)
+  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + template.parameters, values: scope.values, env: scope.env)
   if let reason = generic_parameter_problem(template.parameters, inner, 0) { return reason }
   for base in template.bases {
     if let reason = alias_target_problem(base, inner, depth + 1) { return reason }
@@ -5344,7 +5345,7 @@ pure ambient_value_problem(target: model.SignatureType, scope: ModelScope, depth
 
 pure ambient_shape_problem(shape: model.ClassDeclaration, scope: ModelScope, depth: Int) -> Str? {
   return "nested ambient class" when depth > 8
-  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + shape.type_parameters, env: scope.env)
+  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + shape.type_parameters, values: scope.values, env: scope.env)
   if let reason = generic_parameter_problem(shape.type_parameters, inner, 0) { return reason }
   for member in shape.members {
     if let .Field(target) = member.kind {
@@ -5619,7 +5620,7 @@ pure module_reexports(module: LibraryModule, file: model.FileId) -> List[Reexpor
 # A class declaration of a library module: generic parameters, base and heritage expressions, and every member's annotation and body must be modeled.
 pure class_export_problem(declaration: model.ClassImplementation, scope: ModelScope, values: List[Str], depth: Int) -> Str? {
   return "nested class" when depth > 8
-  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + declaration.type_parameters, env: scope.env)
+  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + declaration.type_parameters, values: scope.values, env: scope.env)
   if let reason = generic_parameter_problem(declaration.type_parameters, inner, 0) { return reason }
   if let base = declaration.base {
     if let reason = value_problem(base, values, inner, depth + 1) { return reason }
@@ -5687,7 +5688,7 @@ pure library_value_names(library: model.Parsed) -> List[Str] {
       if let .ModuleStatement(_, .LocalClass(name, _)) = stmt.kind { yield name; continue }
       if let .ModuleStatement(_, .EnumDeclaration(name, _, _)) = stmt.kind { yield name; continue }
       if let .ModuleStatement(_, .NamespaceDeclaration(name, _, _)) = stmt.kind { yield name; continue }
-      if stmt.kind is .ArrowLet(_) or stmt.kind is .Implementation(_) or stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) or stmt.kind is .ClassDeclared(_) or stmt.kind is .ExportConstruction(_, _) or stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportMemberCall(_, _) or stmt.kind is .Constant(_) or stmt.kind == .Identity or stmt.kind is .DefaultFunction(_) {
+      if stmt.kind is .ArrowLet(_) or stmt.kind is .Implementation(_) or stmt.kind is .ExportFunction(_, _) or stmt.kind is .ExportProcedure(_) or stmt.kind is .ClassDeclared(_) or stmt.kind is .ExportConstruction(_, _) or stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportMemberCall(_, _) or stmt.kind is .Constant(_) or stmt.kind == .Identity or stmt.kind is .DefaultFunction(_) or stmt.kind is .AmbientInitializer(_, _) or stmt.kind is .Ambient(_) or stmt.kind is .AmbientVariable(_, _, _) or stmt.kind is .AmbientLiteral(_, _, _) or stmt.kind is .AmbientTyped(_, _, _) or stmt.kind is .Declare(_) or stmt.kind is .AmbientClass(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .AmbientNamespace(_) {
         yield stmt.name
       }
     }
@@ -5921,7 +5922,7 @@ pure binary_value_problem(left: model.ValueExpression, right: model.ValueExpress
 
 pure function_value_problem(function: model.FunctionValue, values: List[Str], scope: ModelScope, depth: Int) -> Str? {
   return "nested function body" when depth > 32
-  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + function.type_parameters, env: scope.env)
+  let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + function.type_parameters, values: scope.values, env: scope.env)
   if let reason = generic_parameter_problem(function.type_parameters, inner, 0) { return reason }
   var locals = values
   for parameter in function.parameters {
@@ -6008,21 +6009,21 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
   var scope = scope0
   for statement in suite.statements {
     if let .LocalType(name, alias) = statement {
-      let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + alias.type_parameters, env: scope.env)
+      let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + alias.type_parameters, values: scope.values, env: scope.env)
       if let reason = generic_parameter_problem(alias.type_parameters, inner, 0) { return reason }
       if let reason = alias_target_problem(alias.target, inner, 0) { return reason }
       var aliases = scope.aliases
       aliases[name] = alias
       var names = scope.names
       names[name] = true
-      scope = ModelScope(names:, interfaces: scope.interfaces, aliases:, parameters: scope.parameters, env: scope.env)
+      scope = ModelScope(names:, interfaces: scope.interfaces, aliases:, parameters: scope.parameters, values: scope.values, env: scope.env)
       continue
     }
     if let .LocalInterface(name, template) = statement {
       if let reason = template_problem(template, scope, depth + 1) { return reason }
       var interfaces = scope.interfaces
       interfaces[name] = template.parameters.len()
-      scope = ModelScope(names: scope.names, interfaces:, aliases: scope.aliases, parameters: scope.parameters, env: scope.env)
+      scope = ModelScope(names: scope.names, interfaces:, aliases: scope.aliases, parameters: scope.parameters, values: scope.values, env: scope.env)
       continue
     }
     if let .Declaration(_, declarators) = statement {
@@ -6521,7 +6522,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         if let .Generic(shape) = stmt.kind { continue unless shape.exported }
         if let .TemplateInterface(template) = stmt.kind { continue unless template.exported }
         if let .TypeAlias(alias) = stmt.kind {
-          if let reason = alias_problem(alias, modeled, interfaces, aliases, global_env) {
+          if let reason = alias_problem(alias, modeled, interfaces, aliases, global_env, module_values) {
             let prefix = if alias.exported { "Unsupported exported type alias" } else { "Unsupported type alias" }
             return unsupported(library.source.id, stmt.span, f"{prefix}: {reason}")
           }
@@ -6543,7 +6544,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           continue
         }
         if let .Overload(signature) = stmt.kind {
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           if let reason = signature_problem(signature, scope, 0) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
           }
@@ -6556,7 +6557,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           continue
         }
         if let .Interface(shape) = stmt.kind {
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           var fields = []
           for field in shape.properties {
             if field.name in fields { return unsupported(library.source.id, stmt.span, "Unsupported exported interface") }
@@ -6572,7 +6573,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         }
         if let .Generic(shape) = stmt.kind {
           let parameter = model.TypeParameter(name: stmt.annotation, constraint: null, fallback: null, modifiers: [])
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [parameter], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [parameter], values: module_values, env: global_env)
           for field in shape.properties {
             if let reason = alias_target_problem(typeref_type(field.target), scope, 0) {
               return unsupported(library.source.id, stmt.span, f"Unsupported exported interface: {reason}")
@@ -6583,7 +6584,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           continue
         }
         if let .TemplateInterface(template) = stmt.kind {
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           if let reason = template_problem(template, scope, 0) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported interface: {reason}")
           }
@@ -6601,7 +6602,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         }
         if let .Implementation(implementation) = stmt.kind {
           let prefix = if implementation.default_export { "Unsupported default export" } else { "Unsupported exported function" }
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: implementation.type_parameters, env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: implementation.type_parameters, values: module_values, env: global_env)
           if let reason = generic_parameter_problem(implementation.type_parameters, scope, 0) {
             return unsupported(library.source.id, stmt.span, f"{prefix}: {reason}")
           }
@@ -6630,7 +6631,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           continue
         }
         if let .DefaultFunction(function) = stmt.kind {
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           if let reason = function_value_problem(function, module_values, scope, 0) {
             return unsupported(library.source.id, stmt.span, f"Unsupported default export: {reason}")
           }
@@ -6638,7 +6639,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           continue
         }
         if let .ExportConstruction(path, arguments) = stmt.kind {
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           if let reason = construction_problem(path, arguments, scope) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported variable: {reason}")
           }
@@ -6658,7 +6659,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           return unsupported(library.source.id, stmt.span, f"Unsupported exported variable: member call '{callee}'")
         }
         if let .ArrowLet(arrow) = stmt.kind {
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           if let target = arrow.target {
             if let reason = alias_target_problem(target, scope, 0) {
               return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
@@ -6698,7 +6699,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           continue
         }
         if let .ModuleStatement(_, .Declaration(_, declarators)) = stmt.kind {
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           for declarator in declarators {
             var exported_name = ""
             if let .NamePattern(name) = declarator.target {
@@ -6731,7 +6732,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           guard let signature = ambient_function_signature(library, erased_names[0], stmt.span) else {
             return unsupported(library.source.id, stmt.span, "Unsupported exported function: missing signature")
           }
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           if let reason = signature_problem(signature, scope, 0) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
           }
@@ -6740,7 +6741,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         }
         if let .Declare(signature) = stmt.kind {
           continue unless signature.exported
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           if let reason = signature_problem(signature, scope, 0) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
           }
@@ -6771,7 +6772,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           continue unless variable.exported
           var binding: ExportBinding = .AmbientValue
           if variable.targets.len() == 1 {
-            let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+            let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
             let target = typeref_type(variable.targets[0])
             if let reason = ambient_value_problem(target, scope, 0) {
               return unsupported(library.source.id, stmt.span, f"Unsupported exported variable: {reason}")
@@ -6783,7 +6784,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         }
         if let .AmbientVariable(_, exported, target) = stmt.kind {
           continue unless exported
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           if let reason = ambient_value_problem(target, scope, 0) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported variable: {reason}")
           }
@@ -6791,7 +6792,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           continue
         }
         if let .ClassDeclared(declaration) = stmt.kind {
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           let values = [@module_values, stmt.name]
           if let reason = class_export_problem(declaration, scope, values, 0) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported class: {reason}")
@@ -6801,7 +6802,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           continue
         }
         if let .ExportFunction(signature, body) = stmt.kind {
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           if let reason = signature_problem(signature, scope, 0) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
           }
@@ -6820,7 +6821,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           continue
         }
         if let .ModuleStatement(_, .LocalFunction(function)) = stmt.kind {
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           if let reason = function_value_problem(function, module_values, scope, 0) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported function: {reason}")
           }
@@ -6829,7 +6830,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         }
         if let .AmbientInterface(declaration) = stmt.kind {
           let template = ambient_template(declaration)
-          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], env: global_env)
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           if let reason = template_problem(template, scope, 0) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported interface: {reason}")
           }

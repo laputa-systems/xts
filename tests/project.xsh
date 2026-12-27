@@ -1057,6 +1057,10 @@ assert exported_function_diags("export interface Options { fetch?: typeof fetch 
 let type_query_unknown = exported_function_diags("export function f(x: typeof missing): void {}\n")
 assert type_query_unknown.len() == 1 and type_query_unknown[0].message == "Unsupported exported function: unknown value 'missing'"
 assert type_query_unknown[0].span == model.Span(start: 0, end: 45)
+# A `typeof` query resolves through the module's own declared values as well as globals.
+assert exported_function_diags("export const VERSION = 1;\nexport interface I { readonly v: typeof VERSION }\nexport function f(i: I): void {}\n").is_empty()
+let type_query_module_missing = exported_function_diags("export const VERSION = 1;\nexport interface I { readonly v: typeof ABSENT }\n")
+assert type_query_module_missing.len() == 1 and type_query_module_missing[0].message == "Unsupported exported interface: unknown value 'ABSENT'"
 
 # A call to a default-exported library function whose result cannot be inferred reports at the call statement instead of assuming an identity call.
 var default_call: Map[Str] = default_imports
