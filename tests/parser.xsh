@@ -3405,3 +3405,64 @@ let global_same_line = parse("declare global export {};\n")
 assert global_same_line.diagnostics[0].code == "TS1005" and global_same_line.diagnostics[0].span.start == 15
 assert parse("declare global\n").diagnostics.is_empty()
 assert parse("declare global\ninterface I {}\nexport {};\n").diagnostics.is_empty()
+
+## A reserved word after a rest binding dot is a property name: it needs a colon, and with one reports TS2566 at the target, as tsc reports it.
+let rest_keyword_property = parser.parse(model.Source(id: model.FileId(0), name: "rest.ts", text: "const { ...typeof: x } = o;\nexport {};\n"), checking: true)
+assert rest_keyword_property.diagnostics.is_empty() and rest_keyword_property.checks.len() == 1
+assert rest_keyword_property.checks[0].code == "TS2566" and rest_keyword_property.checks[0].span == model.Span(start: 19, end: 20)
+let rest_name_keyword = parser.parse(model.Source(id: model.FileId(0), name: "rest.ts", text: "const { ...typeof } = o;\nexport {};\n"))
+assert rest_name_keyword.diagnostics[0].code == "TS1005" and rest_name_keyword.diagnostics[0].message == "':' expected."
+assert rest_name_keyword.diagnostics[0].span == model.Span(start: 18, end: 19)
+assert parser.parse(model.Source(id: model.FileId(0), name: "rest.ts", text: "const { ...a: x } = o;\nexport {};\n"), checking: true).checks[0].code == "TS2566"
+
+## A keyword class member is accepted when the token after its name can follow a member name, as tsc scans class members.
+for keyword_member in [
+  "class C { constructor() {} }\nexport {};\n",
+  "class C { type = 1 }\nexport {};\n",
+] {
+  assert parse(keyword_member).diagnostics.is_empty(), keyword_member
+}
+
+## A reserved word that cannot start an expression is not a statement start: TS1128 at the word, while binary operators keep TS1109.
+assert parse("else x;\nexport {};\n").diagnostics[0].code == "TS1128"
+assert parse("in x;\nexport {};\n").diagnostics[0].code == "TS1109"
+assert parse("function f() { extends x; }\nexport {};\n").diagnostics[0].code == "TS1128"
+
+## A keyword expression statement followed by a token without a semicolon reports TS1005 at that token, and a contextual keyword name keeps the unknown-keyword report at the name.
+assert parse("this { hidden };\nexport {};\n").diagnostics[0].code == "TS1005" and parse("this { hidden };\nexport {};\n").diagnostics[0].message == "';' expected."
+let override_statement = parse("override foo;\nexport {};\n")
+assert override_statement.diagnostics[0].code == "TS1434" and override_statement.diagnostics[0].message == "Unexpected keyword or identifier."
+assert override_statement.diagnostics[0].span == model.Span(start: 0, end: 8)
+assert parse("async foo;\nexport {};\n").diagnostics[0].code == "TS1434"
+assert parse("true run;\nexport {};\n").diagnostics[0].message == "';' expected."
+
+## A reserved word that cannot start an expression in an array literal element position reports TS1137, while a binary operator word keeps TS1109.
+assert parse("const a = [1, return, 3];\nexport {};\n").diagnostics[0].code == "TS1137"
+assert parse("const a = [export];\nexport {};\n").diagnostics[0].code == "TS1137"
+assert parse("const a = [in];\nexport {};\n").diagnostics[0].code == "TS1109"
+
+## A postfix `?` or `!` after a type is a JSDoc nullable type when the next token does not start a type, as tsc parses it: the following separator reports TS1005 at that separator, and a type start leaves the marker for the caller.
+let nullable_member = parse("interface Opt { a?: readonly b?: number } }\nexport {};\n")
+assert nullable_member.diagnostics.len() == 1 and nullable_member.diagnostics[0].code == "TS1005" and nullable_member.diagnostics[0].message == "';' expected."
+assert nullable_member.diagnostics[0].span.start == 31
+let nullable_union = parse("type A = string? | number;\nexport {};\n")
+assert nullable_union.diagnostics[0].code == "TS1005" and nullable_union.diagnostics[0].span.start == 15
+let optional_tuple = parser.parse(model.Source(id: model.FileId(0), name: "t.ts", text: "type A = [string?, number];\nexport {};\n"), checking: true)
+assert optional_tuple.diagnostics.is_empty() and optional_tuple.checks.len() == 1 and optional_tuple.checks[0].code == "TS1257"
+assert parse("type A = [string?];\nexport {};\n").diagnostics.is_empty()
+
+## A do statement whose body ends the file without a while clause reports expression expected at the trivia start, as tsc reports it, or the missing keyword when no trivia follows.
+let do_trivia = parse("do {}\n")
+assert do_trivia.statements.is_empty() and do_trivia.diagnostics[0].code == "TS1109" and do_trivia.diagnostics[0].span == model.Span(start: 5, end: 5)
+let do_unclosed = parse("do {\nexport {};\n")
+assert do_unclosed.statements.is_empty() and do_unclosed.diagnostics[0].code == "TS1109" and do_unclosed.diagnostics[0].span == model.Span(start: 15, end: 15)
+assert do_unclosed.diagnostics.len() == 2 and do_unclosed.diagnostics[1].code == "TS1005" and do_unclosed.diagnostics[1].span == model.Span(start: 16, end: 16)
+let do_eof = parse("do {}")
+assert do_eof.diagnostics[0].code == "TS1005" and do_eof.diagnostics[0].message == "'while' expected." and do_eof.diagnostics[0].span == model.Span(start: 5, end: 5)
+
+## A bodiless function without a following implementation reports TS2391 before the implicit any return type, as tsc reports them.
+let overload_missing = parser.parse(model.Source(id: model.FileId(0), name: "ov.ts", text: "function fn(v: number)\nexport {};\n"), checking: true)
+assert overload_missing.checks.len() == 1 and overload_missing.checks[0].code == "TS2391"
+assert overload_missing.checks[0].span == model.Span(start: 9, end: 11)
+let overload_pair = parser.parse(model.Source(id: model.FileId(0), name: "ov.ts", text: "function f(a: number);\nfunction f(a: number) {}\nexport {};\n"), checking: true)
+assert overload_pair.checks.len() == 1 and overload_pair.checks[0].code == "TS7010"
