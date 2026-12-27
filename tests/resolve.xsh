@@ -734,5 +734,21 @@ assert resolver.resolve(nested_types, "main.ts", "../lib", mode: .TypesImport).s
 assert resolver.resolve(nested_types, "main.ts", "./../lib", mode: .TypesImport).status == .Unsupported
 assert resolver.resolve(nested_types, "main.ts", "./src/dir", mode: .Import).status == .Missing
 assert resolver.resolve_relatives(nested_types, [resolver.Request(importer: "src/nested/index.ts", specifier: "../../lib")], mode: .TypesImport)[0].name == "lib.ts"
+# Explicit TypeScript specifiers resolve in typed mode to themselves or to their declaration file, like TypeScript's extension substitution.
+var explicit_types = nested_types
+explicit_types["src/decl.d.ts"] = ""
+explicit_types["src/impl.tsx"] = ""
+explicit_types["src/typed.d.mts"] = ""
+explicit_types["src/mod.cts"] = ""
+let ts_declaration = resolver.resolve(explicit_types, "main.ts", "./src/decl.ts", mode: .TypesImport)
+assert ts_declaration.status == .Found and ts_declaration.name == "src/decl.d.ts" and ts_declaration.trace == ["src/decl.ts", "src/decl.tsx", "src/decl.d.ts"]
+let ts_source = resolver.resolve(explicit_types, "main.ts", "./src/thing.ts", mode: .TypesImport)
+assert ts_source.status == .Found and ts_source.name == "src/thing.ts" and ts_source.trace == ["src/thing.ts"]
+let tsx_source = resolver.resolve(explicit_types, "main.ts", "./src/impl.tsx", mode: .TypesImport)
+assert tsx_source.status == .Found and tsx_source.name == "src/impl.tsx"
+let mts_declaration = resolver.resolve(explicit_types, "main.ts", "./src/typed.mts", mode: .TypesImport)
+assert mts_declaration.status == .Found and mts_declaration.name == "src/typed.d.mts" and mts_declaration.trace == ["src/typed.mts", "src/typed.d.mts"]
+let cts_source = resolver.resolve(explicit_types, "main.ts", "./src/mod.cts", mode: .TypesImport)
+assert cts_source.status == .Found and cts_source.name == "src/mod.cts"
 
 print "resolve tests passed"

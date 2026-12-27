@@ -625,7 +625,7 @@ pure relative_candidate(importer: Str, specifier: Str, mode: ResolutionMode) -> 
     if types {
       let components = relative.split("/")
       let base = components[-1]
-      return "" when "." in base and ! (base.ends_with(".js") or base.ends_with(".mjs") or base.ends_with(".cjs"))
+      return "" when "." in base and ! explicit_types_extension(base)
       segments += components
       return segments.join("/")
     }
@@ -652,9 +652,16 @@ pure relative_candidate(importer: Str, specifier: Str, mode: ResolutionMode) -> 
   }
   let joined = segments.join("/")
   let base = if joined == "" { "" } else { segments[-1] }
-  return "" when joined != "" and "." in base and ! (base.ends_with(".js") or base.ends_with(".mjs") or base.ends_with(".cjs"))
+  return "" when joined != "" and "." in base and ! explicit_types_extension(base)
   return "." when joined == ""
   joined
+}
+
+# Written extensions a typed import resolves: JavaScript spellings map to their typing files, and explicit TypeScript spellings resolve to themselves or their declaration file.
+pure explicit_types_extension(base: Str) -> Bool {
+  if base.ends_with(".js") or base.ends_with(".mjs") or base.ends_with(".cjs") { return true }
+  if base.ends_with(".d.ts") or base.ends_with(".d.mts") or base.ends_with(".d.cts") { return false }
+  base.ends_with(".ts") or base.ends_with(".tsx") or base.ends_with(".mts") or base.ends_with(".cts")
 }
 
 enum ProbePass { Combined, Types, JavaScript }
@@ -688,6 +695,22 @@ pure target_candidates(candidate: Str, mode: ResolutionMode, pass: ProbePass) ->
     extension = ".js"
     typed = [".ts", ".tsx", ".d.ts"]
     javascript = [".js", ".jsx"]
+  } else if candidate.ends_with(".ts") {
+    extension = ".ts"
+    typed = [".ts", ".tsx", ".d.ts"]
+    javascript = [".js", ".jsx"]
+  } else if candidate.ends_with(".tsx") {
+    extension = ".tsx"
+    typed = [".tsx", ".ts", ".d.ts"]
+    javascript = [".js", ".jsx"]
+  } else if candidate.ends_with(".mts") {
+    extension = ".mts"
+    typed = [".mts", ".d.mts"]
+    javascript = [".mjs"]
+  } else if candidate.ends_with(".cts") {
+    extension = ".cts"
+    typed = [".cts", ".d.cts"]
+    javascript = [".cjs"]
   } else {
     return [] when pass == .JavaScript
     return [candidate]
