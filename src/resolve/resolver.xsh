@@ -13,9 +13,8 @@ const config_resolutions = ["bundler", "node", "node10", "node16", "nodenext"]
 ## Resolved path and ordered candidate probes.
 export type Resolution = {name: Str, trace: List[Str], status: ResolutionStatus}
 
-enum ConfigMode { Bundler, Implicit }
-
-type ProjectConfig = {mode: ConfigMode, roots: List[Str]}
+## A validated project configuration: whether bare specifiers resolve in bundler mode, and the explicit root files.
+export type ProjectSettings = {bundler: Bool, roots: List[Str]}
 
 type Target = {name: Str, status: ResolutionStatus}
 
@@ -199,7 +198,8 @@ pure unique_fields(text: Str, object: Span) -> Bool {
   true
 }
 
-pure project_config(text: Str) -> ProjectConfig? {
+## Validate a noLib project configuration; null when its shape or options are unsupported.
+export pure project_settings(text: Str) -> ProjectSettings? {
   let normalized = jsonc(text)
   guard let value = json.decode(normalized) else { return null }
   guard let fields = value.require(Map[Any]) else { return null }
@@ -216,11 +216,11 @@ pure project_config(text: Str) -> ProjectConfig? {
   }
   guard let no_lib = (options.get("noLib") ?? null).require(Bool) else { return null }
   return null unless no_lib
-  var mode: ConfigMode = .Implicit
+  var bundler = false
   if "moduleResolution" in options {
     guard let resolution = (options.get("moduleResolution") ?? null).require(Str) else { return null }
     return null unless resolution == "bundler"
-    mode = .Bundler
+    bundler = true
   }
   var roots = []
   if "files" in fields {
@@ -228,7 +228,7 @@ pure project_config(text: Str) -> ProjectConfig? {
     return null when files.is_empty()
     roots = files
   }
-  ProjectConfig(mode:, roots:)
+  ProjectSettings(bundler:, roots:)
 }
 
 ## A configuration option TypeScript 7 has removed, with the byte range its diagnostic marks.
@@ -387,7 +387,7 @@ export pure expanded_pattern(pattern: Str) -> Str {
 
 ## Return explicit root names for a supported noLib configuration.
 export pure project_roots(text: Str) -> List[Str]? {
-  guard let config = project_config(text) else { return null }
+  guard let config = project_settings(text) else { return null }
   config.roots
 }
 
@@ -839,7 +839,7 @@ export proc extend(root: Path, requests: List[Request], snapshot: Snapshot, mode
 
 ## Probe all relative imports while keeping the full file map in one call.
 export pure resolve_relatives(files: Map[Str], requests: List[Request], mode: ResolutionMode = .Import) -> List[Resolution] {
-  let configured = project_config(files.get("tsconfig.json") ?? "") != null
+  let configured = project_settings(files.get("tsconfig.json") ?? "") != null
   collect {
     for request in requests {
       let candidate = relative_candidate(request.importer, request.specifier, mode)
@@ -865,8 +865,13 @@ export pure resolve_relatives(files: Map[Str], requests: List[Request], mode: Re
 
 ## Resolve the supported bundler subset; empty name indicates failure. A relative type import with no extension resolves to its directory's index.ts when no file matches, and the project root directory reads a root index.ts or the check-project module src/index.ts.
 export pure resolve(files: Map[Str], importer: Str, specifier: Str, mode: ResolutionMode = .Import) -> Resolution {
+  resolve_configured(project_settings(files.get("tsconfig.json") ?? ""), files, importer, specifier, mode)
+}
+
+## Resolve against a validated project configuration; a null configuration is unsupported. Same result as resolve, which reads the configuration from files.
+export pure resolve_configured(settings: ProjectSettings?, files: Map[Str], importer: Str, specifier: Str, mode: ResolutionMode = .Import) -> Resolution {
   var trace = []
-  guard let config = project_config(files.get("tsconfig.json") ?? "") else {
+  guard let config = settings else {
     return Resolution(name: "", trace:, status: Unsupported)
   }
   if relative_specifier(specifier) {
@@ -878,7 +883,7 @@ export pure resolve(files: Map[Str], importer: Str, specifier: Str, mode: Resolu
     }
     return Resolution(name: "", trace:, status: Missing)
   }
-  return Resolution(name: "", trace:, status: Unsupported) when config.mode != .Bundler
+  return Resolution(name: "", trace:, status: Unsupported) when ! config.bundler
   var section = "imports"
   var key = specifier
   var prefix = ""
