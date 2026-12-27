@@ -5624,6 +5624,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = fail_token(s, "TS1137", "Expression or comma expected.")
           break
         }
+        if s.kind == .Word and s.text in reserved_words and !reserved_expression_start(s) {
+          s = fail_token(s, "TS1137", "Expression or comma expected.")
+          break
+        }
         let item = if spread_last { spread_operand(s, depth, "TS1109", "Expression expected.") } else { expression(s, depth: depth + 1) }
         yield item.value
         s = item.cursor

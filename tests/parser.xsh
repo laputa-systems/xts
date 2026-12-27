@@ -3435,3 +3435,8 @@ assert override_statement.diagnostics[0].code == "TS1434" and override_statement
 assert override_statement.diagnostics[0].span == model.Span(start: 0, end: 8)
 assert parse("async foo;\nexport {};\n").diagnostics[0].code == "TS1434"
 assert parse("true run;\nexport {};\n").diagnostics[0].message == "';' expected."
+
+## A reserved word that cannot start an expression in an array literal element position reports TS1137, while a binary operator word keeps TS1109.
+assert parse("const a = [1, return, 3];\nexport {};\n").diagnostics[0].code == "TS1137"
+assert parse("const a = [export];\nexport {};\n").diagnostics[0].code == "TS1137"
+assert parse("const a = [in];\nexport {};\n").diagnostics[0].code == "TS1109"
