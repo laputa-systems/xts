@@ -1436,6 +1436,9 @@ pure overload_diags(body: Str) -> List[model.Diagnostic] {
 pure spy_result_diags(body: Str) -> List[model.Diagnostic] {
   program.compile({"main.ts": "import { test } from 'vitest';\nimport { spy } from './m';\ntest('a', () => {\n" + body + "\n});\n", "m.ts": spy_result_library, "tsconfig.json": union_tsconfig, "ambient.d.ts": "", "stubs.d.ts": ambient_stubs}, .Check).diagnostics
 }
+pure library_diags(entry_text: Str, library_text: Str) -> List[model.Diagnostic] {
+  check_compile({"main.ts": entry_text, "m.ts": library_text, "tsconfig.json": union_tsconfig, "ambient.d.ts": "", "stubs.d.ts": ambient_stubs}, .Check).diagnostics
+}
 assert overload_diags("  const target = { method() {} };\n  const fn = spyOn(target, 'method');\n  fn.called;").is_empty()
 let entry_overload_missing = overload_diags("  const target = { method() {} };\n  const fn = spyOn(target, 'method');\n  fn.missing;")
 assert entry_overload_missing.len() == 1 and entry_overload_missing[0].code == "TS2339"
@@ -1542,6 +1545,22 @@ assert instance_call_zero[0].span == model.Span(start: 122, end: 123)
 let instance_call_extra = spy_result_diags("  const f = spy((n: number): string => '');\n  f(1, 2);")
 assert instance_call_extra.len() == 1 and instance_call_extra[0].code == "TS2554" and instance_call_extra[0].message == "Expected 1 arguments, but got 2."
 assert instance_call_extra[0].span == model.Span(start: 127, end: 128)
+# Global values resolve through the declaration environment: the modeled `Object` constructor carries its static members (`create` returns any, `setPrototypeOf` and `getOwnPropertyDescriptor` take any and an object-or-null prototype plus a property key), a global value the checker does not model reports as unsupported, and an overload call whose type argument is inferred as `any` satisfies its constraints with the conditional result bound to unknown. Expected diagnostics and positions match Microsoft tsc 7.1.2.
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = Object.create(null);\n  obj.missing;\n});\n").is_empty()
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = Object.create(null);\n  Object.setPrototypeOf(obj, {\n    method() {\n      return '123'\n    },\n  });\n});\n").is_empty()
+assert ambient_check("import { test, expect } from 'vitest';\ntest('name', () => {\n  const obj = Object.create(null);\n  const descriptor = Object.getOwnPropertyDescriptor(obj, 'method');\n  expect(descriptor).toBeUndefined();\n});\n").is_empty()
+let object_create_bad = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = Object.create(1);\n});\n")
+assert object_create_bad.len() == 1 and object_create_bad[0].code == "TS2345"
+assert object_create_bad[0].message == "Argument of type 'number' is not assignable to parameter of type 'object | null'."
+assert object_create_bad[0].span == model.Span(start: 80, end: 81)
+let object_global_unsupported = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const s = Symbol();\n});\n")
+assert object_global_unsupported.len() == 1 and object_global_unsupported[0].category == .Unsupported and object_global_unsupported[0].message == "Unsupported global value 'Symbol'"
+assert object_global_unsupported[0].span == model.Span(start: 64, end: 70)
+assert library_diags("import { test } from 'vitest';\nimport { spyOn } from './m';\ntest('name', () => {\n  const obj = Object.create(null);\n  const fn = spyOn(obj, 'method');\n  fn.called;\n});\n", overload_library).is_empty()
+let overload_any_missing = library_diags("import { test } from 'vitest';\nimport { spyOn } from './m';\ntest('name', () => {\n  const obj = Object.create(null);\n  const fn = spyOn(obj, 'method');\n  fn.missing;\n});\n", overload_library)
+assert overload_any_missing.len() == 1 and overload_any_missing[0].code == "TS2339"
+assert overload_any_missing[0].message == "Property 'missing' does not exist on type 'SpyResult<unknown[], unknown>'."
+assert overload_any_missing[0].span == model.Span(start: 156, end: 163)
 let ambient_printed = ambient_check("import { expect } from 'vitest';\nprint(expect);\n")
 assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported print of imported value"
 assert ambient_printed[0].span == model.Span(start: 33, end: 47)

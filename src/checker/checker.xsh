@@ -1048,6 +1048,11 @@ pure argument_check(
   let head = resolve_head(target, library_types.aliases, 0)
   if value is .Scalar(.NullLiteral) {
     return ArgumentOk when head == .NamedType(["any"], []) or head == .NamedType(["unknown"], [])
+    if let .UnionType(parts) = head {
+      for part in parts {
+        return ArgumentOk when part == .NamedType(["null"], []) or part == .NamedType(["any"], []) or part == .NamedType(["unknown"], [])
+      }
+    }
     var text = type_text(target)
     if optional and ! type_includes_undefined(head) { text += " | undefined" }
     return .ArgumentMismatch(f"Argument of type 'null' is not assignable to parameter of type '{text}'.")
@@ -1502,6 +1507,7 @@ pure indexed_lookup(base: model.SignatureType, key: Str, shapes: Shapes) -> mode
 }
 
 pure indexed_type(base: model.SignatureType, index: model.SignatureType, shapes: Shapes) -> model.SignatureType? {
+  return .NamedType(["any"], []) when base == .NamedType(["any"], [])
   return .NamedType(["never"], []) when index == .NamedType(["never"], [])
   if index is .LiteralTypeNode(.StringLiteral(_)) {
     if let .LiteralTypeNode(.StringLiteral(raw)) = index {
@@ -1653,9 +1659,50 @@ pure eval_signature(signature: model.Signature, bindings: List[TypeBinding], typ
   model.Signature(exported: signature.exported, type_parameters: signature.type_parameters, parameters:, result:, default_export: signature.default_export)
 }
 
+pure any_infer(found0: List[TypeBinding], target: model.SignatureType, value: model.SignatureType) -> List[TypeBinding] {
+  if let .InferType(name, _) = target {
+    for binding in found0 {
+      return found0 when binding.name == name
+    }
+    return [TypeBinding(name, value), @found0]
+  }
+  if let .ParenthesizedType(inner) = target { return any_infer(found0, inner, value) }
+  if let .ArrayType(inner) = target { return any_infer(found0, inner, value) }
+  if let .TupleType(elements) = target {
+    var found = found0
+    for element in elements { found = any_infer(found, element.target, .NamedType(["unknown"], [])) }
+    return found
+  }
+  if let .FunctionType(_, parameters, result) = target {
+    var found = found0
+    for parameter in parameters {
+      var item: model.SignatureType = .NamedType(["unknown"], [])
+      if parameter.kind == .RestParameter { item = .ArrayType(.NamedType(["unknown"], [])) }
+      found = any_infer(found, parameter.target, item)
+    }
+    return any_infer(found, result, .NamedType(["unknown"], []))
+  }
+  if let .ConstructorType(_, parameters, result, _) = target {
+    var found = found0
+    for parameter in parameters {
+      var item: model.SignatureType = .NamedType(["unknown"], [])
+      if parameter.kind == .RestParameter { item = .ArrayType(.NamedType(["unknown"], [])) }
+      found = any_infer(found, parameter.target, item)
+    }
+    return any_infer(found, result, .NamedType(["unknown"], []))
+  }
+  if let .UnionType(parts) = target {
+    var found = found0
+    for part in parts { found = any_infer(found, part, value) }
+    return found
+  }
+  found0
+}
+
 pure match_infer(pattern: model.SignatureType, value: model.SignatureType, found: List[TypeBinding], types: LibraryTypes, shapes: Shapes, depth: Int) -> List[TypeBinding]? {
   return null when depth > 12
   if let .ParenthesizedType(inner) = pattern { return match_infer(inner, value, found, types, shapes, depth + 1) }
+  if value == .NamedType(["any"], []) { return any_infer(found, pattern, .NamedType(["unknown"], [])) }
   if let .InferType(name, bound) = pattern {
     for binding in found {
       if binding.name == name {
@@ -1760,6 +1807,7 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
     if arguments.len() == 1 and name in ["Required", "Partial", "Readonly", "NonNullable"] {
       guard let inner = eval_type(arguments[0], bindings, types, shapes, depth + 1) else { return null }
       let expanded = interface_object_value(inner, types, depth + 1) ?? inner
+      return expanded when expanded == .NamedType(["any"], [])
       return expanded when name == "Readonly"
       if let .ObjectType(members) = expanded {
         if name == "Required" or name == "Partial" { return adjust_members(members, name == "Partial") }
@@ -1790,6 +1838,7 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
   }
   if let .KeyOf(inner) = target {
     guard let value = eval_type(inner, bindings, types, shapes, depth + 1) else { return null }
+    return .UnionType([.NamedType(["string"], []), .NamedType(["number"], []), .NamedType(["symbol"], [])]) when value == .NamedType(["any"], [])
     guard let names = object_names(value, shapes) else { return null }
     let literals: List[model.SignatureType] = [.LiteralTypeNode(.StringLiteral("\"" + name + "\"")) for name in names]
     return make_union(literals)
@@ -1844,7 +1893,10 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
   if let .MappedType(mapping) = target {
     return null unless mapping.rename == null
     guard let key_value = eval_type(mapping.keys, bindings, types, shapes, depth + 1) else { return null }
-    guard let keys = key_literals(key_value) else { return null }
+    guard let keys = key_literals(key_value) else {
+      return .NamedType(["any"], []) when key_value == .NamedType(["any"], []) or key_value is .UnionType(_)
+      return null
+    }
     let optional = mapping.optional == "?" or mapping.optional == "+?"
     let members: List[model.InterfaceMember] = collect {
       for key in keys {
@@ -3373,6 +3425,10 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     if let Ok(handler) = view.handlers.get(name) { return expr_type(handler_type(handler)) }
     if let Ok(shape) = view.objects.get(name) { return ExprOutcome(reason: "", diagnostics: [], ambient: shape) }
     let at = name_token(view.text, span, "", name, false) ?? span
+    if environment.value_known(view.env, name) {
+      if let known = global_value_type(name) { return expr_type(known) }
+      return ExprOutcome(reason: f"Unsupported global value '{name}'", at:, diagnostics: [])
+    }
     return ExprOutcome(reason: f"unknown value '{name}'", at:, diagnostics: [])
   }
   if let .ObjectLiteral(elements, _) = expression {
@@ -3646,6 +3702,46 @@ pure entry_assignment(view: EntryEnv, left: model.ValueExpression, operator: mod
   ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics)
 }
 
+# The standard library objects and constructors whose members the entry checker models. Callers gate these shapes on the declaration environment.
+pure object_constructor_type() -> model.SignatureType {
+  let any: model.SignatureType = .NamedType(["any"], [])
+  let object: model.SignatureType = .NamedType(["object"], [])
+  let proto: model.SignatureType = make_union([object, .NamedType(["null"], [])])
+  let key: model.SignatureType = make_union([.NamedType(["string"], []), .NamedType(["number"], []), .NamedType(["symbol"], [])])
+  let members: List[model.InterfaceMember] = [
+    .TypedProperty("create", false, .FunctionType([], [model.Parameter("o", .RequiredParameter, proto)], any)),
+    .TypedProperty("setPrototypeOf", false, .FunctionType([], [model.Parameter("o", .RequiredParameter, any), model.Parameter("proto", .RequiredParameter, proto)], any)),
+    .TypedProperty("getPrototypeOf", false, .FunctionType([], [model.Parameter("o", .RequiredParameter, any)], any)),
+    .TypedProperty("getOwnPropertyDescriptor", false, .FunctionType([], [model.Parameter("o", .RequiredParameter, any), model.Parameter("p", .RequiredParameter, key)], make_union([property_descriptor_type(), .NamedType(["undefined"], [])]))),
+    .TypedProperty("defineProperty", false, .FunctionType([], [model.Parameter("o", .RequiredParameter, any), model.Parameter("p", .RequiredParameter, key), model.Parameter("attributes", .RequiredParameter, property_descriptor_type())], any)),
+  ]
+  (.ObjectType(members))
+}
+
+pure property_descriptor_type() -> model.SignatureType {
+  let any: model.SignatureType = .NamedType(["any"], [])
+  let boolean: model.SignatureType = .NamedType(["boolean"], [])
+  let void_type: model.SignatureType = .NamedType(["void"], [])
+  let members: List[model.InterfaceMember] = [
+    .TypedProperty("configurable", true, boolean),
+    .TypedProperty("enumerable", true, boolean),
+    .TypedProperty("value", true, any),
+    .TypedProperty("writable", true, boolean),
+    .TypedProperty("get", true, .FunctionType([], [], any)),
+    .TypedProperty("set", true, .FunctionType([], [model.Parameter("value", .RequiredParameter, any)], void_type)),
+  ]
+  (.ObjectType(members))
+}
+
+pure global_value_type(name: Str) -> model.SignatureType? {
+  return object_constructor_type() when name == "Object"
+  null
+}
+
+pure error_constructor(name: Str) -> Bool {
+  name in ["Error", "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError"]
+}
+
 pure error_instance_type() -> model.SignatureType {
   let members: List[model.InterfaceMember] = [
     .TypedProperty("name", false, .NamedType(["string"], [])),
@@ -3658,7 +3754,7 @@ pure error_instance_type() -> model.SignatureType {
 # A constructed standard error object carries its usual string `name`, `message` and `stack` members; the optional message argument checks as a string.
 pure entry_construct(view: EntryEnv, callee: model.ValueExpression, arguments: List[model.ValueExpression]?, span: model.Span, depth: Int) -> ExprOutcome {
   if let .ReadName(name) = callee {
-    if name in ["Error", "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError"] {
+    if error_constructor(name) and environment.value_known(view.env, name) {
       let items = arguments ?? []
       var diagnostics: List[model.Diagnostic] = []
       for i in range(items.len()) {
@@ -3740,6 +3836,9 @@ pure entry_named_call(view: EntryEnv, name: Str, arguments: List[model.ValueExpr
   if let Ok(handler) = view.handlers.get(name) {
     let spans = call_argument_spans(view, span, at)
     return entry_function_check(view, handler_type(handler), at, arguments, spans, span, depth + 1)
+  }
+  if environment.value_known(view.env, name) {
+    return ExprOutcome(reason: f"Unsupported global value '{name}'", at:, diagnostics: [])
   }
   ExprOutcome(reason: f"unknown value '{name}'", at:, diagnostics: [])
 }
