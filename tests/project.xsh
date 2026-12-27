@@ -1476,6 +1476,42 @@ assert error_member[0].span == model.Span(start: 89, end: 96)
 let error_constructor_unsupported = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let err = new Promise(1);\n});\n")
 assert error_constructor_unsupported.len() == 1 and error_constructor_unsupported[0].category == .Unsupported and error_constructor_unsupported[0].message == "Unsupported constructor"
 assert error_constructor_unsupported[0].span == model.Span(start: 58, end: 83)
+# Object literal getters and setters infer the property type from the getter's returned expression, or from the setter's parameter when there is no getter; object literal methods infer their result from their body. Arrays model `push`, numeric operators yield numbers and `undefined` reads as the undefined type. Expected diagnostics and positions match Microsoft tsc 7.1.2.
+let getter_infer = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = { get apples() { return 1 } };\n  const x: string = obj.apples;\n});\n")
+assert getter_infer.len() == 1 and getter_infer[0].code == "TS2322" and getter_infer[0].message == "Type 'number' is not assignable to type 'string'."
+assert getter_infer[0].span == model.Span(start: 105, end: 106)
+let getter_increment = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let count = 0;\n  const obj = { get apples() { return ++count } };\n  const x: string = obj.apples;\n});\n")
+assert getter_increment.len() == 1 and getter_increment[0].code == "TS2322" and getter_increment[0].message == "Type 'number' is not assignable to type 'string'."
+assert getter_increment[0].span == model.Span(start: 128, end: 129)
+let getter_push = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  let calls: string[] = [];\n  let count = 0;\n  const obj = { get apples() { calls.push('called'); return ++count } };\n  const x: string = obj.apples;\n});\n")
+assert getter_push.len() == 1 and getter_push[0].code == "TS2322" and getter_push[0].message == "Type 'number' is not assignable to type 'string'."
+assert getter_push[0].span == model.Span(start: 178, end: 179)
+let method_infer = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = { method(arg: string) { return arg + '!' } };\n  const y: number = obj.method('a');\n});\n")
+assert method_infer.len() == 1 and method_infer[0].code == "TS2322" and method_infer[0].message == "Type 'string' is not assignable to type 'number'."
+assert method_infer[0].span == model.Span(start: 120, end: 121)
+let setter_only = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = { set apples(v: number) {} };\n  const z: string = obj.apples;\n});\n")
+assert setter_only.len() == 1 and setter_only[0].code == "TS2322" and setter_only[0].message == "Type 'number' is not assignable to type 'string'."
+assert setter_only[0].span == model.Span(start: 104, end: 105)
+let accessor_pair = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = { get apples() { return 0 }, set apples(v: number) {} };\n  const z: string = obj.apples;\n});\n")
+assert accessor_pair.len() == 1 and accessor_pair[0].code == "TS2322" and accessor_pair[0].message == "Type 'number' is not assignable to type 'string'."
+assert accessor_pair[0].span == model.Span(start: 131, end: 132)
+assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = { get apples() { return 1 }, set apples(v: number) {} };\n  const x: number = obj.apples;\n});\n").is_empty()
+let array_push_bad = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const calls: string[] = [];\n  calls.push(1);\n});\n")
+assert array_push_bad.len() == 1 and array_push_bad[0].code == "TS2345" and array_push_bad[0].message == "Argument of type 'number' is not assignable to parameter of type 'string'."
+assert array_push_bad[0].span == model.Span(start: 95, end: 96)
+let array_push_result = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const calls: string[] = [];\n  const n: string = calls.push('a');\n});\n")
+assert array_push_result.len() == 1 and array_push_result[0].code == "TS2322" and array_push_result[0].message == "Type 'number' is not assignable to type 'string'."
+assert array_push_result[0].span == model.Span(start: 90, end: 91)
+let method_member = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = { method() { return 1 } };\n  obj.method.missing;\n});\n")
+assert method_member.len() == 1 and method_member[0].code == "TS2339" and method_member[0].message == "Property 'missing' does not exist on type '() => number'."
+assert method_member[0].span == model.Span(start: 106, end: 113)
+let getter_member = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const obj = { get apples() { return 1 } };\n  obj.apples.missing;\n});\n")
+assert getter_member.len() == 1 and getter_member[0].code == "TS2339" and getter_member[0].message == "Property 'missing' does not exist on type 'number'."
+assert getter_member[0].span == model.Span(start: 110, end: 117)
+# A declaration whose initializer call has no applicable overload reports the call's diagnostic instead of an unsupported declaration.
+let declaration_overload = overload_diags("  const fn = spyOn(0);")
+assert declaration_overload.len() == 1 and declaration_overload[0].code == "TS2554" and declaration_overload[0].message == "Expected 2-3 arguments, but got 1."
+assert declaration_overload[0].span == model.Span(start: 91, end: 96)
 let ambient_printed = ambient_check("import { expect } from 'vitest';\nprint(expect);\n")
 assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported print of imported value"
 assert ambient_printed[0].span == model.Span(start: 33, end: 47)
