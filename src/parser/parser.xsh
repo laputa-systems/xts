@@ -10187,7 +10187,7 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
     }
     let value = expression(head, depth: 0)
     s = value.cursor
-    if s.diagnostics.is_empty() and s.text != ";" and !(s.kind == .End or s.newline or s.text == "}") { s = expect(s, ";") }
+    if s.diagnostics.is_empty() and s.text != ";" and !(s.kind == .End or s.newline or s.text == "}") { s = expect_token(s, ";") }
     if s.text == ";" and s.diagnostics.is_empty() { s = expect(s, ";") }
     s = defaulting(s, if entity_expression(value.value) { scanner.NameDefault } else { scanner.ValueDefault }, start, if value.value is .ReadName(_) { model.Span(start: head.start, end: head.end) } else { model.Span(start:, end: s.previous_end) })
     let item = model.Statement(kind: .ExportDefault(value.value), span: model.Span(start:, end: s.previous_end), name: "default", annotation: "", value: "", specifier: "")

@@ -3268,3 +3268,19 @@ for row in [
   assert header_parse.diagnostics[0].code == row.code and header_parse.diagnostics[0].message == row.message, row.source
   assert header_parse.diagnostics[0].span.start == row.start, row.source
 }
+
+## An export default expression followed by a token other than a semicolon on the same line reports TS1005 at that token, as tsc reports it.
+type ExportDefaultError = {source: Str, code: Str, start: Int, message: Str}
+for row in [
+  ExportDefaultError(source: "export default Util { export const v = 1; }\n", code: "TS1005", start: 20, message: "';' expected."),
+  ExportDefaultError(source: "export default require DefaultWidget { m(): void {} }\n", code: "TS1005", start: 23, message: "';' expected."),
+  ExportDefaultError(source: "export default x y;\n", code: "TS1005", start: 17, message: "';' expected."),
+  ExportDefaultError(source: "export default x, y;\n", code: "TS1005", start: 16, message: "';' expected."),
+] {
+  let export_default_parse = parse(row.source)
+  assert export_default_parse.statements.is_empty() and export_default_parse.diagnostics.len() == 1, row.source
+  assert export_default_parse.diagnostics[0].code == row.code and export_default_parse.diagnostics[0].message == row.message, row.source
+  assert export_default_parse.diagnostics[0].span.start == row.start, row.source
+}
+assert parse("export default x\nfoo;\n").diagnostics.is_empty()
+assert parse("export default x = 1;\n").diagnostics.is_empty()

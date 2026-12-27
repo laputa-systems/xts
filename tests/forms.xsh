@@ -602,6 +602,10 @@ for row in [
   Rejection(source: "do {} while x)\nexport {};\n", code: "TS1005", start: 12),
   Rejection(source: "while (x;\nexport {};\n", code: "TS1005", start: 8),
   Rejection(source: "while x) {}\nexport {};\n", code: "TS1005", start: 6),
+  Rejection(source: "export default Util { export const v = 1; }\n", code: "TS1005", start: 20),
+  Rejection(source: "export default require DefaultWidget { m(): void {} }\n", code: "TS1005", start: 23),
+  Rejection(source: "export default x y;\n", code: "TS1005", start: 17),
+  Rejection(source: "export default x, y;\n", code: "TS1005", start: 16),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
