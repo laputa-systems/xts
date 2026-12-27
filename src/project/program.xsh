@@ -300,9 +300,11 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       file.statements = [stmt for stmt in file.statements if ! (stmt.kind is .TypeOnly(_) or stmt.kind is .TypeAlias(_))]
       graph.sources[i] = file
     }
+    let library = i > 0
+    let declaration_module = library and checks(operation) and file.source.name.ends_with(".d.ts")
     for stmt in file.statements {
       continue when stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientInterface(_)
-      if (stmt.kind is .AmbientVariable(_, _, _) or stmt.kind is .ModuleStatement(_, .Erased(_, _)) or stmt.kind is .ModuleStatement(_, .AmbientModule(_, _))) and operation != .Emit and operation != .Bundle {
+      if (stmt.kind is .AmbientVariable(_, _, _) or stmt.kind is .ModuleStatement(_, .Erased(_, _)) or stmt.kind is .ModuleStatement(_, .AmbientModule(_, _))) and operation != .Emit and operation != .Bundle and !declaration_module {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Ambient declarations are not checked"))
       }
       if stmt.phase != "" and operation != .Emit {
@@ -311,7 +313,6 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       if stmt.attributes != "" and operation != .Emit {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Import attributes are not linked"))
       }
-      let library = i > 0
       if stmt.kind is .TypeOnly(_) {
         let resolved = checks(operation) and operation != .CheckedBundle
         return Err(problem(file.source.id, stmt.span, "unsupported", "Type-only binding resolution is unsupported")) unless resolved
@@ -334,7 +335,7 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
         continue when stmt.specifier in graph.ambient
         return Err(problem(file.source.id, stmt.span, "TS2307", f"Cannot find module '{stmt.specifier}' or its corresponding type declarations."))
       }
-      if resolution.status != .Found or name.ends_with(".d.ts") or ! name.ends_with(".ts") {
+      if resolution.status != .Found or ! name.ends_with(".ts") or (name.ends_with(".d.ts") and ! checks(operation)) {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Unsupported module resolution"))
       }
       graph.edges[key] = name

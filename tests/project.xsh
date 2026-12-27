@@ -441,11 +441,11 @@ declared_only["main.ts"] = explicit["main.ts"].replace("./values", with: "./decl
 declared_only["declared.d.ts"] = "export declare const count: number;"
 disk.write(p"main.ts", declared_only["main.ts"])
 disk.write(p"declared.d.ts", declared_only["declared.d.ts"])
-for op in [program.Check, program.Bundle] {
-  let result = check_compile(declared_only, op)
-  assert check_directory(base, op)?.diagnostics == result.diagnostics
-  assert result.diagnostics[0].code == (if op == .Check { "unsupported" } else { "TS2307" })
-}
+assert check_compile(declared_only, program.Check).diagnostics.is_empty()
+assert check_directory(base, program.Check)?.diagnostics.is_empty()
+let bundled_declared = check_compile(declared_only, program.Bundle)
+assert bundled_declared.diagnostics.len() == 1 and bundled_declared.diagnostics[0].code == "TS2307"
+assert check_directory(base, program.Bundle)?.diagnostics == bundled_declared.diagnostics
 disk.write(p"main.ts", explicit["main.ts"])
 disk.symlink(target: p"globals.d.ts", path: p"linked.d.ts")
 for invalid in ["linked.d.ts", "missing.d.ts", "../outside.d.ts", "nested/../globals.d.ts"] {
@@ -1985,6 +1985,24 @@ assert entry_type_import_assertion[0].message == "Type 'string' is not assignabl
 assert entry_type_import_assertion[0].span == model.Span(start: 91, end: 92)
 let entry_value_import_interface = library_diags("import { test } from 'vitest';\nimport { Shape } from './m';\ntest('a', () => {\n  const s: Shape = { a: 1 };\n});\n", "export interface Shape { a: number }\n")
 assert entry_value_import_interface.is_empty()
+
+# A `.js` specifier links to a sibling declaration module: declared and ambient functions model as exported functions, interface exports as types, and unknown members report TS2305.
+let declaration_function_clean = reexport_check({"main.ts": "import { helper } from './lib/m.js';\nconst n = helper(1);\n", "lib/m.d.ts": "export declare function helper(x: number): number;\n"})
+assert declaration_function_clean.is_empty()
+let declaration_function_arg = reexport_check({"main.ts": "import { helper } from './lib/m.js';\nconst n = helper('x');\n", "lib/m.d.ts": "export declare function helper(x: number): number;\n"})
+assert declaration_function_arg.len() == 1 and declaration_function_arg[0].code == "TS2345"
+assert declaration_function_arg[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
+assert declaration_function_arg[0].span == model.Span(start: 54, end: 57)
+let declaration_function_arity = reexport_check({"main.ts": "import { helper } from './lib/m.js';\nconst n = helper();\n", "lib/m.d.ts": "export declare function helper(x: number): number;\n"})
+assert declaration_function_arity.len() == 1 and declaration_function_arity[0].code == "TS2554"
+assert declaration_function_arity[0].message == "Expected 1 arguments, but got 0."
+assert declaration_function_arity[0].span == model.Span(start: 47, end: 53)
+assert reexport_check({"main.ts": "import { helper } from './lib/m.js';\nconst n = helper(1);\n", "lib/m.d.ts": "export function helper(x: number): number;\n"}).is_empty()
+let declaration_missing = reexport_check({"main.ts": "import { missing } from './lib/m.js';\nconst n = 1;\n", "lib/m.d.ts": "export declare function helper(x: number): number;\n"})
+assert declaration_missing.len() == 1 and declaration_missing[0].code == "TS2305"
+assert declaration_missing[0].message == "Module '\"./lib/m.js\"' has no exported member 'missing'."
+assert declaration_missing[0].span == model.Span(start: 9, end: 16)
+assert reexport_check({"main.ts": "import type { Shape } from './lib/m.js';\nconst n: number = 1;\n", "lib/m.d.ts": "export interface Shape { a: number }\n"}).is_empty()
 
 
 # Intersection types validate every part in constraints, aliases and annotations; unmodeled parts still report.
