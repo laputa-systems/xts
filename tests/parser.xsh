@@ -3306,3 +3306,20 @@ assert parse("const x = <number>y;\nexport {};\n").diagnostics.is_empty()
 assert parse("const x = <n | 1>y;\nexport {};\n").diagnostics.is_empty()
 assert parse("const x = <>y;\nexport {};\n").diagnostics[0].code == "TS1110"
 assert parse("const f = <T,>(x: T) => x;\nexport {};\n").diagnostics.is_empty()
+
+## A try statement whose block is missing reports TS1005 at the offending token, as tsc reports it.
+type TryBlockError = {source: Str, code: Str, start: Int}
+for row in [
+  TryBlockError(source: "try interface Ambient {\n}\nexport {};\n", code: "TS1005", start: 4),
+  TryBlockError(source: "try x;\nexport {};\n", code: "TS1005", start: 4),
+  TryBlockError(source: "try ;\nexport {};\n", code: "TS1005", start: 4),
+  TryBlockError(source: "try\nexport {};\n", code: "TS1005", start: 4),
+  TryBlockError(source: "function g() { try interface I {} }\nexport {};\n", code: "TS1005", start: 19),
+] {
+  let try_parse = parse(row.source)
+  assert try_parse.statements.is_empty() and try_parse.diagnostics.len() == 1, row.source
+  assert try_parse.diagnostics[0].code == row.code and try_parse.diagnostics[0].message == "'{' expected.", row.source
+  assert try_parse.diagnostics[0].span.start == row.start, row.source
+}
+assert parse("try {} catch {}\nexport {};\n").diagnostics.is_empty()
+assert parse("try {} finally {}\nexport {};\n").diagnostics.is_empty()

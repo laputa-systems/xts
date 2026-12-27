@@ -611,6 +611,10 @@ for row in [
   Rejection(source: "const x = <number);\nexport {};\n", code: "TS1005", start: 17),
   Rejection(source: "f(<T;\nexport {};\n", code: "TS1005", start: 4),
   Rejection(source: "function f() { for (let i = 0; < n; i++) { yield i; } }\nexport {};\n", code: "TS1005", start: 34),
+  Rejection(source: "try interface Ambient {\n}\nexport {};\n", code: "TS1005", start: 4),
+  Rejection(source: "try x;\nexport {};\n", code: "TS1005", start: 4),
+  Rejection(source: "try\nexport {};\n", code: "TS1005", start: 4),
+  Rejection(source: "function g() { try interface I {} }\nexport {};\n", code: "TS1005", start: 19),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

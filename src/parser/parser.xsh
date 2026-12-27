@@ -7995,7 +7995,8 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     return Block(overload_follows(s, named), [.OverloadSignature(name)])
   }
   if s.text == "try" {
-    let body = function_block(expect(s, "try"), depth + 1)
+    let opened = expect(s, "try")
+    let body = function_block(if opened.text == "{" { opened } else { fail_token(opened, "TS1005", "'{' expected.") }, depth + 1)
     s = expect(body.cursor, "}")
     var handler: model.CatchClause? = null
     var cleanup: model.Suite? = null
