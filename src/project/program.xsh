@@ -22,8 +22,8 @@ export enum Operation {
 ## Only emitted source files have a JavaScript map.
 export type Artifact = {name: Str, output: printer.Output}
 
-## Failed operations publish no artifacts.
-export type ResultSet = {diagnostics: List[model.Diagnostic], artifacts: List[Artifact], bundle: Str}
+## Failed operations publish no artifacts. Sources names every source in file-id order when the result comes from a finished project.
+export type ResultSet = {diagnostics: List[model.Diagnostic], artifacts: List[Artifact], bundle: Str, sources: List[Str] = []}
 
 pure failed(diagnostics: List[model.Diagnostic]) -> ResultSet {
   ResultSet(diagnostics:, artifacts: [], bundle: "")
@@ -440,7 +440,7 @@ export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.S
   let ambients = declarations(files, graph, ! linked.libraries.is_empty(), previous.sources, parsed)?
   let checked = checker.recheck(graph.sources[0], linked, ambients, previous.relations)
   for item in checked.diagnostics {
-    return Err(failed(checked.diagnostics)) when item.category == .Unsupported
+    return Err(ResultSet(diagnostics: checked.diagnostics, artifacts: [], bundle: "", sources: [source.source.name for source in graph.sources])) when item.category == .Unsupported
   }
   let snapshot = Snapshot(parsed + graph.sources + ambients, checked.snapshot)
   Ok(Update(snapshot, checked.diagnostics, checked.hits))
@@ -481,7 +481,7 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
       Ok(ambients) => {
         let diagnostics = checker.check(entry, linked, ambients)
         if ! diagnostics.is_empty() or operation == .Check {
-          return ResultSet(diagnostics:, artifacts: [], bundle: "")
+          return ResultSet(diagnostics:, artifacts: [], bundle: "", sources: [source.source.name for source in sources])
         }
       }
     }
@@ -510,5 +510,5 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
       }
     }
   }
-  ResultSet(diagnostics: [], artifacts:, bundle: "")
+  ResultSet(diagnostics: [], artifacts:, bundle: "", sources: [source.source.name for source in sources])
 }

@@ -601,7 +601,7 @@ for row in [
   AliasProblem(source: "export interface Box<T> { value: Missing }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Missing'", span: model.Span(start: 0, end: 42)),
   AliasProblem(source: "export interface Box<T> { item: { a: number } }\nexport default 42;\n", code: "Unsupported exported interface: object type", span: model.Span(start: 0, end: 47)),
   AliasProblem(source: "export interface Box<T> { method(): { a: number } }\nexport default 42;\n", code: "Unsupported exported interface: object type", span: model.Span(start: 0, end: 51)),
-  AliasProblem(source: "export interface Box<T> extends Base { value: T }\nexport default 42;\n", code: "Unsupported exported interface: derived interface", span: model.Span(start: 0, end: 49)),
+  AliasProblem(source: "export interface Box<T> extends Base { value: T }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Base'", span: model.Span(start: 0, end: 49)),
   AliasProblem(source: "export interface Box<T> { list<U extends Record<unknown, string>>(x: U): void }\nexport default 42;\n", code: "Unsupported exported interface: Record key type", span: model.Span(start: 0, end: 79)),
   AliasProblem(source: "export interface Box<T> { value: T }\nexport type Boxed = Box<string, number>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Box'", span: model.Span(start: 37, end: 77)),
   AliasProblem(source: "export type PickKey<T> = T extends { a: number } ? 1 : 2;\nexport default 42;\n", code: "Unsupported exported type alias: object type", span: model.Span(start: 0, end: 57)),
@@ -970,12 +970,12 @@ check_shape.write(p"main.ts", "import value from '../src/index';\nconst total: n
 assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
 check_shape.write(p"src/index.ts", "export interface Item { value: string }\nexport type EventType = string | symbol;\nexport default 42;\n")
 assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
-check_shape.write(p"src/index.ts", "export default 42;\nexport type EventType = string | symbol;\nexport function f() {}\n")
+check_shape.write(p"src/index.ts", "export default 42;\nexport type EventType = string | symbol;\nexport function f() { try {} catch {} }\n")
 let blocked_shape = program.directory(check_shape_path, .Check)?
 assert blocked_shape.diagnostics.len() == 1
-assert blocked_shape.diagnostics[0].category == .Unsupported and blocked_shape.diagnostics[0].message == "Unsupported exported function"
+assert blocked_shape.diagnostics[0].category == .Unsupported and blocked_shape.diagnostics[0].message == "Unsupported exported function: try statement"
 assert blocked_shape.diagnostics[0].file == model.FileId(1)
-assert blocked_shape.diagnostics[0].span == model.Span(start: 60, end: 82)
+assert blocked_shape.diagnostics[0].span == model.Span(start: 60, end: 99)
 check_shape.close()
 
 
@@ -1093,5 +1093,142 @@ assert reexport_missing_target[0].message == "Cannot find module './missing' or 
 let reexport_type_missing_target = reexport_check({"main.ts": "import { x } from './b';\n", "b.ts": "export type { x } from './missing';\n"})
 assert reexport_type_missing_target.len() == 1 and reexport_type_missing_target[0].code == "TS2307" and reexport_type_missing_target[0].span == model.Span(start: 0, end: 35)
 assert reexport_check({"main.ts": "import { y } from './b';\n", "b.ts": "export { test as y } from 'vitest';\n", "stubs.d.ts": "declare module 'vitest' {\n  export function test(name: string): void\n}\n"}).is_empty()
+
+
+# Exported variables in linked library modules: literals, function expressions, object and array literals and constructor calls validate their types and initializers, while unmodeled initializers report at the statement.
+pure exported_variable_diags(library: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+assert exported_variable_diags("export interface SpyImpl { restore(): void }\nexport let spies = new Set<SpyImpl>();\n").is_empty()
+assert exported_variable_diags("export let x = new Map();\n").is_empty()
+let constructed_missing = exported_variable_diags("export let spies = new Set<Missing>();\n")
+assert constructed_missing.len() == 1 and constructed_missing[0].category == .Unsupported
+assert constructed_missing[0].message == "Unsupported exported variable: named type reference 'Missing'"
+assert constructed_missing[0].file == model.FileId(1) and constructed_missing[0].span == model.Span(start: 0, end: 38)
+let constructed_arity = exported_variable_diags("export let x = new Map<number>();\n")
+assert constructed_arity.len() == 1 and constructed_arity[0].message == "Unsupported exported variable: generic type reference 'Map'"
+assert constructed_arity[0].span == model.Span(start: 0, end: 33)
+let constructed_unknown = exported_variable_diags("export let x = new Thing();\n")
+assert constructed_unknown.len() == 1 and constructed_unknown[0].message == "Unsupported exported variable: named type reference 'Thing'"
+assert exported_variable_diags("export let f = (x: number): number => x;\n").is_empty()
+assert exported_variable_diags("interface Facade { (x: number): number }\nexport let f: Facade = (x: number) => x;\n").is_empty()
+let arrow_missing = exported_variable_diags("export let f = (x: Missing): number => x;\n")
+assert arrow_missing.len() == 1 and arrow_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert arrow_missing[0].span == model.Span(start: 0, end: 41)
+let arrow_value = exported_variable_diags("export let f = (x: number) => y;\n")
+assert arrow_value.len() == 1 and arrow_value[0].message == "Unsupported exported function: unknown value 'y'"
+assert arrow_value[0].span == model.Span(start: 0, end: 32)
+let arrow_block = exported_variable_diags("export let f = (x: number) => { return y; };\n")
+assert arrow_block.len() == 1 and arrow_block[0].message == "Unsupported exported function: unknown value 'y'"
+let arrow_target = exported_variable_diags("export let f: Missing = (x: number) => x;\n")
+assert arrow_target.len() == 1 and arrow_target[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert exported_variable_diags("export const o = { a: 1, b: 'x' };\n").is_empty()
+let object_unknown = exported_variable_diags("export const o = { a: missing };\n")
+assert object_unknown.len() == 1 and object_unknown[0].message == "Unsupported exported variable: unknown value 'missing'"
+assert object_unknown[0].span == model.Span(start: 0, end: 32)
+let shorthand_unknown = exported_variable_diags("export const o = { missing };\n")
+assert shorthand_unknown.len() == 1 and shorthand_unknown[0].message == "Unsupported exported variable: unknown value 'missing'"
+assert exported_variable_diags("export const s = 'x';\n").is_empty()
+assert exported_variable_diags("export const t = `hi`;\n").is_empty()
+assert exported_variable_diags("export const xs = [1, 2, 3];\n").is_empty()
+assert exported_variable_diags("export const v = 1 as number;\n").is_empty()
+assert exported_variable_diags("export const g = function (x: number): number { return x; };\n").is_empty()
+let function_unknown = exported_variable_diags("export const g = function (x: Missing): number { return x; };\n")
+assert function_unknown.len() == 1 and function_unknown[0].message == "Unsupported exported variable: named type reference 'Missing'"
+assert function_unknown[0].span == model.Span(start: 0, end: 61)
+assert exported_variable_diags("export const c = new Set<number>();\n").is_empty()
+assert exported_variable_diags("export const S = Symbol.for('tinyspy:spy');\n").is_empty()
+let member_call = exported_variable_diags("export const S = Object.freeze('x');\n")
+assert member_call.len() == 1 and member_call[0].message == "Unsupported exported variable: member call 'Object.freeze'"
+assert member_call[0].span == model.Span(start: 0, end: 36)
+assert exported_variable_diags("export const a = 1, b = 'x';\n").is_empty()
+let call_initializer = exported_variable_diags("export const v = helper(1);\n")
+assert call_initializer.len() == 1 and call_initializer[0].message == "Unsupported exported variable: unknown value 'helper'"
+assert exported_variable_diags("export const v: number = 1;\n").is_empty()
+let annotated_missing = exported_variable_diags("export const v: Missing = 1;\n")
+assert annotated_missing.len() == 1 and annotated_missing[0].message == "Unsupported exported variable: named type reference 'Missing'"
+let number_export = program.compile({"main.ts": "import { n } from './m';\nconst total: number = n;\n", "m.ts": "export let n = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert number_export.is_empty()
+let number_wrong = program.compile({"main.ts": "import { n } from './m';\nconst total: string = n;\n", "m.ts": "export let n = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert number_wrong.len() == 1 and number_wrong[0].code == "TS2322" and number_wrong[0].span == model.Span(start: 31, end: 36)
+let symbol_export = program.compile({"main.ts": "import { S } from './m';\nconst s: symbol = S;\n", "m.ts": "export const S = Symbol.for('tinyspy:spy');\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert symbol_export.is_empty()
+
+
+# Exported functions, overloads and interface members in linked library modules: signatures and bodies validate over the module's types and values; overload sets combine into one callable export; derived interfaces resolve their bases.
+pure exported_function_diags(library: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+assert exported_function_diags("export function add(a: number, b: number): number { return a + b; }\n").is_empty()
+assert exported_function_diags("export function first<T>(xs: T[]): T { return xs[0]; }\n").is_empty()
+let function_missing = exported_function_diags("export function f(x: Missing): number { return x; }\n")
+assert function_missing.len() == 1 and function_missing[0].category == .Unsupported and function_missing[0].file == model.FileId(1)
+assert function_missing[0].message == "Unsupported exported function: named type reference 'Missing'" and function_missing[0].span == model.Span(start: 0, end: 51)
+let exported_function_unknown = exported_function_diags("export function f(x: number): number { return y; }\n")
+assert exported_function_unknown.len() == 1 and exported_function_unknown[0].message == "Unsupported exported function: unknown value 'y'" and exported_function_unknown[0].span == model.Span(start: 0, end: 50)
+let function_try = exported_function_diags("export function f(x: number): void { try {} catch {} }\n")
+assert function_try.len() == 1 and function_try[0].message == "Unsupported exported function: try statement" and function_try[0].span == model.Span(start: 0, end: 54)
+let function_constraint = exported_function_diags("export function first<T extends Missing>(xs: T[]): T { return xs[0]; }\n")
+assert function_constraint.len() == 1 and function_constraint[0].message == "Unsupported exported function: named type reference 'Missing'" and function_constraint[0].span == model.Span(start: 0, end: 70)
+assert exported_function_diags("const items = 1;\nexport function clearAll() { for (const item of items) { item.dispose() } items.clear() }\n").is_empty()
+let procedure_unknown = exported_function_diags("export function clearAll() { items.clear() }\n")
+assert procedure_unknown.len() == 1 and procedure_unknown[0].message == "Unsupported exported function: unknown value 'items'" and procedure_unknown[0].span == model.Span(start: 0, end: 44)
+let procedure_iterable = exported_function_diags("export function clearAll() { for (const item of items) { item.dispose() } }\n")
+assert procedure_iterable.len() == 1 and procedure_iterable[0].message == "Unsupported exported function: unknown value 'items'" and procedure_iterable[0].span == model.Span(start: 0, end: 75)
+assert exported_function_diags("const apply = 1;\nconst finish = 1;\nexport function run<T>(x: T): T { const out = apply(x); finish(out); return out as any }\n").is_empty()
+let export_function_missing = exported_function_diags("const apply = 1;\nconst finish = 1;\nexport function run<T>(x: T): Missing { const out = apply(x); finish(out); return out as any }\n")
+assert export_function_missing.len() == 1 and export_function_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert export_function_missing[0].span == model.Span(start: 35, end: 129)
+let export_function_call = exported_function_diags("export function run<T>(x: T): any { unknownCall(x); return x }\n")
+assert export_function_call.len() == 1 and export_function_call[0].message == "Unsupported exported function: unknown value 'unknownCall'" and export_function_call[0].span == model.Span(start: 0, end: 62)
+let export_function_return = exported_function_diags("const other = 1;\nexport function run<T>(x: T): any { other(x); return out }\n")
+assert export_function_return.len() == 1 and export_function_return[0].message == "Unsupported exported function: unknown value 'out'" and export_function_return[0].span == model.Span(start: 17, end: 75)
+let export_function_assertion = exported_function_diags("const other = 1;\nexport function run<T>(x: T): any { other(x); return x as Missing }\n")
+assert export_function_assertion.len() == 1 and export_function_assertion[0].message == "Unsupported exported function: named type reference 'Missing'" and export_function_assertion[0].span == model.Span(start: 17, end: 84)
+assert exported_function_diags("export function pick(x: number): number;\nexport function pick(x: string): string;\nexport function pick(x: number | string): number | string { return x }\n").is_empty()
+let overload_missing = exported_function_diags("export function pick(x: Missing): number;\nexport function pick(x: number): number;\nexport function pick(x: number): number { return x }\n")
+assert overload_missing.len() == 1 and overload_missing[0].message == "Unsupported exported function: named type reference 'Missing'" and overload_missing[0].span == model.Span(start: 0, end: 41)
+let overload_impl = exported_function_diags("export function pick(x: number): number;\nexport function pick(x: Missing): number { return 1 }\n")
+assert overload_impl.len() == 1 and overload_impl[0].message == "Unsupported exported function: named type reference 'Missing'" and overload_impl[0].span == model.Span(start: 41, end: 94)
+assert exported_function_diags("export interface It { [Symbol.iterator](): number }\n").is_empty()
+let computed_method = exported_function_diags("export interface It { [Symbol.iterator](): Missing }\n")
+assert computed_method.len() == 1 and computed_method[0].message == "Unsupported exported interface: named type reference 'Missing'" and computed_method[0].span == model.Span(start: 0, end: 52)
+let computed_property = exported_function_diags("export interface K { [Symbol.iterator]: Missing }\n")
+assert computed_property.len() == 1 and computed_property[0].message == "Unsupported exported interface: named type reference 'Missing'" and computed_property[0].span == model.Span(start: 0, end: 49)
+assert exported_function_diags("export interface Base { value: number }\nexport interface Child extends Base { extra: string }\n").is_empty()
+let derived_missing = exported_function_diags("export interface Child extends Missing { value: number }\n")
+assert derived_missing.len() == 1 and derived_missing[0].message == "Unsupported exported interface: named type reference 'Missing'" and derived_missing[0].span == model.Span(start: 0, end: 56)
+assert exported_function_diags("export interface Chain { next(): this }\n").is_empty()
+
+
+# Exported classes in linked library modules: generic parameters, heritage, field initializers, accessors, methods, constructors and static blocks validate; unmodeled members and bases report at the class.
+pure exported_class_diags(library: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+assert exported_class_diags("export class Counter { count: number = 0; constructor(start: number) { this.count = start } increment(by: number): number { return this.count + by } }\n").is_empty()
+assert exported_class_diags("export class Box { value: number = 1; get<T>(x: T): T { return x } }\n").is_empty()
+assert exported_class_diags("export class C { get v(): number { return 1 } set v(x: number) {} }\n").is_empty()
+assert exported_class_diags("export class Base { value: number = 1 }\nexport class Child extends Base { read(): number { return this.value } }\n").is_empty()
+assert exported_class_diags("export default class C { x: number = 1 }\n").is_empty()
+assert exported_class_diags("export default class { m() {} }\n").is_empty()
+assert exported_class_diags("export interface I { a: number }\nexport class C implements I { a: number = 1 }\n").is_empty()
+let class_base = exported_class_diags("export class Child extends Missing { read(): number { return 1 } }\n")
+assert class_base.len() == 1 and class_base[0].category == .Unsupported and class_base[0].file == model.FileId(1)
+assert class_base[0].message == "Unsupported exported class: unknown value 'Missing'" and class_base[0].span == model.Span(start: 0, end: 66)
+let class_method_value = exported_class_diags("export class C { read(): number { return y } }\n")
+assert class_method_value.len() == 1 and class_method_value[0].message == "Unsupported exported class: unknown value 'y'" and class_method_value[0].span == model.Span(start: 0, end: 46)
+let class_method_type = exported_class_diags("export class C { read(x: Missing): number { return 1 } }\n")
+assert class_method_type.len() == 1 and class_method_type[0].message == "Unsupported exported class: named type reference 'Missing'" and class_method_type[0].span == model.Span(start: 0, end: 56)
+let class_field = exported_class_diags("export class C { value = missing }\n")
+assert class_field.len() == 1 and class_field[0].message == "Unsupported exported class: unknown value 'missing'" and class_field[0].span == model.Span(start: 0, end: 34)
+let class_static = exported_class_diags("export class C { static { y } }\n")
+assert class_static.len() == 1 and class_static[0].message == "Unsupported exported class: unknown value 'y'" and class_static[0].span == model.Span(start: 0, end: 31)
+let class_constraint = exported_class_diags("export class C<T extends Missing> { value: T = null as any }\n")
+assert class_constraint.len() == 1 and class_constraint[0].message == "Unsupported exported class: named type reference 'Missing'" and class_constraint[0].span == model.Span(start: 0, end: 60)
+let class_constructor = exported_class_diags("export class C { constructor() { y() } }\n")
+assert class_constructor.len() == 1 and class_constructor[0].message == "Unsupported exported class: unknown value 'y'" and class_constructor[0].span == model.Span(start: 0, end: 40)
+let class_import = program.compile({"main.ts": "import { Counter } from './m';\n", "m.ts": "export class Other { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert class_import.len() == 1 and class_import[0].code == "TS2305" and class_import[0].span == model.Span(start: 9, end: 16)
+assert program.compile({"main.ts": "import C from './m';\n", "m.ts": "export default class Counter { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
 
 print "project passed"
