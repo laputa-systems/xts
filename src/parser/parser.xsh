@@ -8344,7 +8344,7 @@ pure modifies_member(state: scanner.Cursor) -> Bool {
 }
 
 pure class_member_start(state: scanner.Cursor) -> Bool {
-  if state.text == "@" { return true }
+  return true when state.text == "@"
   var token = state
   var chosen: scanner.Cursor? = null
   while token.kind == .Word and token.text in modifier_kind_words {
@@ -8366,7 +8366,7 @@ pure class_member_start(state: scanner.Cursor) -> Bool {
   return true when token.text == "["
   guard let picked = chosen else { return false }
   return true when named
-  if picked.kind != .Word { return true }
+  return true when picked.kind != .Word
   return true when picked.text in ["get", "set"]
   return true unless picked.text in class_member_keywords
   return true when token.text in ["(", "<", "!", ":", "=", "?"]
