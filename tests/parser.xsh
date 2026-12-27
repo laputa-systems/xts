@@ -2147,6 +2147,22 @@ assert unterminated_tuple_optional.diagnostics[0].span == model.Span(start: 11, 
 let unclosed_computed_member = parse("type T = { [key key: string]: unknown };\n")
 assert unclosed_computed_member.diagnostics[0].code == "TS1005" and unclosed_computed_member.diagnostics[0].message == "']' expected."
 assert unclosed_computed_member.diagnostics[0].span == model.Span(start: 16, end: 19)
+## A for statement head expects '(' , ';' and ')' as TS1005 at the unexpected token, as tsc reports them.
+type ForHeadCase = {source: Str, message: Str, start: Int, end: Int}
+for row in [
+  ForHeadCase(source: "for for (x) {}\n", message: "'(' expected.", start: 4, end: 7),
+  ForHeadCase(source: "for x) {}\n", message: "'(' expected.", start: 4, end: 5),
+  ForHeadCase(source: "for (let i = 0; i < 3; i++ {}\n", message: "')' expected.", start: 27, end: 28),
+  ForHeadCase(source: "for (let i = 0; i < 3 i++) {}\n", message: "';' expected.", start: 22, end: 23),
+  ForHeadCase(source: "for (let i = 0; i < 3; i\n++) {}\n", message: "')' expected.", start: 25, end: 26),
+  ForHeadCase(source: "for (let i of x {}\n", message: "')' expected.", start: 16, end: 17),
+] {
+  let bad_for = parse(row.source)
+  assert bad_for.statements.is_empty() and bad_for.diagnostics.len() == 1, row.source
+  assert bad_for.diagnostics[0].code == "TS1005" and bad_for.diagnostics[0].message == row.message, row.source
+  assert bad_for.diagnostics[0].span == model.Span(start: row.start, end: row.end), row.source
+}
+
 ## An object binding pattern element that cannot start a property reports TS1180 at that token, as tsc reports it.
 type BindingPatternCase = {source: Str, start: Int, end: Int}
 for row in [

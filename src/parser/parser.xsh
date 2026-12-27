@@ -6959,7 +6959,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
     }
     s = expect(s, "await")
   }
-  s = expect(s, "(")
+  s = expect_token(s, "(")
   let declares = using_follows(s, heading: true) or (s.kind == .Word and s.text in ["let", "const", "var"])
   if declares {
     let keyword = if s.text == "await" { scanner.scan(s) } else { s }
@@ -7066,14 +7066,14 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
       s = postpone(s, test_start, test_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
     }
   }
-  s = expect(s, ";")
+  s = expect_token(s, ";")
   var update: model.ValueExpression? = null
   if s.text != ")" {
     let step = sequence(s, depth + 1)
     update = step.value
     s = step.cursor
   }
-  let body = loop_body(expect(s, ")"), depth)
+  let body = loop_body(expect_token(s, ")"), depth)
   s = body.cursor
   s.context.scopes = head_scopes
   Block(s, [.ForLoop(init, condition, update, suite(body))])
