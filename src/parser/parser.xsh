@@ -3733,6 +3733,22 @@ pure async_function_follows(state: scanner.Cursor) -> Bool {
   after.text == "function" and !after.newline
 }
 
+pure arrow_parameters_after_angle(state: scanner.Cursor) -> Bool {
+  var t = state
+  while t.kind != .End and t.text not in [">", ";", "{", "}", "("] { t = scanner.scan(t) }
+  return false unless t.text == ">"
+  t = scanner.scan(t)
+  return false unless t.text == "("
+  var depth = 0
+  while t.kind != .End {
+    if t.text == "(" { depth += 1 } else if t.text == ")" { depth -= 1 }
+    t = scanner.scan(t)
+    break when depth == 0
+  }
+  return false unless depth == 0 and operator_text(t) == "=>"
+  true
+}
+
 pure generic_arrow_follows(state: scanner.Cursor, annotated: Bool) -> Bool {
   return false unless state.text == "<"
   let first = scanner.scan(state)
@@ -3984,6 +4000,10 @@ pure list_end(state: scanner.Cursor, closer: Str, after_spread: Bool) -> scanner
   reject(state, false)
 }
 
+pure compound_assignment(state: scanner.Cursor) -> Bool {
+  operator_text(state) in ["+=", "-=", "*=", "**=", "%=", "<<=", "&=", "|=", "^=", "&&=", "||=", "??="]
+}
+
 pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
   var s = expect(state, "(")
   var spread_last = false
@@ -4008,7 +4028,7 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
         s = fail_token(s, "TS1135", "Argument expression expected.")
         break
       }
-      if s.text in ["=", "?", ":", "]"] {
+      if s.text in ["=", "?", ":", "]"] or compound_assignment(s) {
         s = fail_token(s, "TS1135", "Argument expression expected.")
         break
       }
@@ -4468,7 +4488,13 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
         return JsxOpening(cursor: jsx_add(dots, dots.start, dots.end, "TS1005", "'...' expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       let spread = spread_operand(dots, depth, "TS1109", "Expression expected.")
-      if spread.cursor.diagnostics.len() > dots.diagnostics.len() or spread.cursor.kind != .Punctuation or spread.cursor.text != "}" {
+      if jsx_new_unsupported(dots.diagnostics, spread.cursor.diagnostics) {
+        return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
+      }
+      if spread.cursor.diagnostics.len() > dots.diagnostics.len() {
+        return JsxOpening(cursor: spread.cursor, name: "", attributes: [], after: at, self_closing: false, ok: false)
+      }
+      if spread.cursor.kind != .Punctuation or spread.cursor.text != "}" {
         return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       if let .SpreadValue(inner) = spread.value {
@@ -5578,7 +5604,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = fail_token(s, "TS1137", "Expression or comma expected.")
           break
         }
-        if s.text in ["=", ";", "?", ":"] {
+        if s.text in ["=", ";", "?", ":"] or compound_assignment(s) {
           s = fail_token(s, "TS1137", "Expression or comma expected.")
           break
         }
@@ -5795,8 +5821,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         target = assertion.target
         s = if assertion.cursor.diagnostics.is_empty() or opening.text == ">" { assertion.cursor } else { reject(opening, false) }
       }
-      let definite = !modifier and s.kind == .Word and (s.text in reserved_words or s.text == "is")
-      let close = if definite { expect_syntax(s, ">") } else { expect(s, ">") }
+      let close = if arrow_parameters_after_angle(s) { expect(s, ">") } else { expect_syntax(s, ">") }
       if close.diagnostics.is_empty() {
         let operand = expression(close, minimum: unary_precedence, depth: depth + 1)
         value = .AsExpression(operand.value, target)
@@ -6921,10 +6946,10 @@ pure with_statement(state: scanner.Cursor, depth: Int) -> Block {
 }
 
 pure while_statement(state: scanner.Cursor, depth: Int) -> Block {
-  let opened = expect(expect(state, "while"), "(")
+  let opened = expect_token(expect(state, "while"), "(")
   let condition = sequence(opened, depth + 1)
   let condition_end = condition.cursor.previous_end
-  var entry = expect(condition.cursor, ")")
+  var entry = expect_token(condition.cursor, ")")
   if truthy_void(condition.value, entry) {
     entry = postpone(entry, opened.start, condition_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
   }
@@ -6934,10 +6959,10 @@ pure while_statement(state: scanner.Cursor, depth: Int) -> Block {
 
 pure do_statement(state: scanner.Cursor, depth: Int) -> Block {
   let body = loop_body(expect(state, "do"), depth)
-  let opened = expect(expect(body.cursor, "while"), "(")
+  let opened = expect_token(expect(body.cursor, "while"), "(")
   let condition = sequence(opened, depth + 1)
   let condition_end = condition.cursor.previous_end
-  var s = expect(condition.cursor, ")")
+  var s = expect_token(condition.cursor, ")")
   if truthy_void(condition.value, s) {
     s = postpone(s, opened.start, condition_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
   }
@@ -7765,6 +7790,50 @@ pure misplaced_export_clause(state: scanner.Cursor, next: scanner.Cursor, depth:
   Misplaced(postpone(s, state.start, s.previous_end, "TS1233", reported), [.MisplacedExport(model.BlockExport(names:, specifier:, attributes:, single_quoted:, trailing:, star:, star_name:))])
 }
 
+pure export_declaration_follows(start: scanner.Cursor) -> Bool {
+  return true when start.text == "@"
+  var s = start
+  while s.kind == .Word and s.diagnostics.is_empty() {
+    return true when s.text in ["var", "let", "const", "function", "class", "enum"]
+    return using_follows(s) when s.text == "using" or s.text == "await"
+    if s.text in ["interface", "type", "defer", "source"] {
+      let next = scanner.scan(s)
+      return next.kind == .Word and !scanner.is_keyword(next.text) and !next.newline
+    }
+    if s.text in ["module", "namespace"] {
+      let next = scanner.scan(s)
+      return !next.newline and (next.kind == .Quoted or (next.kind == .Word and !scanner.is_keyword(next.text)))
+    }
+    if s.text in ["abstract", "accessor", "async", "declare", "private", "protected", "public", "readonly", "static"] {
+      let next = scanner.scan(s)
+      return false when next.newline
+      return true when s.text == "declare" and next.text == "type"
+      s = next
+      continue
+    }
+    if s.text == "global" {
+      let next = scanner.scan(s)
+      return next.text == "{" or next.text == "export" or (next.kind == .Word and !scanner.is_keyword(next.text))
+    }
+    if s.text == "import" {
+      let next = scanner.scan(s)
+      return next.text in ["defer", "source", "*", "{"] or next.kind in [scanner.Quoted, scanner.Word]
+    }
+    if s.text == "export" {
+      let next = scanner.scan(s)
+      return true when next.text in ["=", "*", "{", "default", "as", "@"]
+      if next.text == "type" {
+        let after = scanner.scan(next)
+        return after.text in ["*", "{"] or (after.kind == .Word and !scanner.is_keyword(after.text) and !after.newline)
+      }
+      s = next
+      continue
+    }
+    return false
+  }
+  false
+}
+
 pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> Misplaced? {
   return null unless state.text in ["declare", "export", "import", "namespace", "module"]
   let next = scanner.scan(state)
@@ -7779,6 +7848,9 @@ pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> Misplaced? {
   }
   if state.text == "export" and clause_ahead(state, next, true) {
     return misplaced_export_clause(state, next, depth)
+  }
+  if state.text == "export" and !export_declaration_follows(next) {
+    return Misplaced(fail_span(state, state.start, state.end, "TS1128", "Declaration or statement expected."), [])
   }
   let ambient = state.text == "declare"
   return null when ambient and (next.newline or !declaration_ahead(next))
@@ -7980,7 +8052,8 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     return Block(overload_follows(s, named), [.OverloadSignature(name)])
   }
   if s.text == "try" {
-    let body = function_block(expect(s, "try"), depth + 1)
+    let opened = expect(s, "try")
+    let body = function_block(if opened.text == "{" { opened } else { fail_token(opened, "TS1005", "'{' expected.") }, depth + 1)
     s = expect(body.cursor, "}")
     var handler: model.CatchClause? = null
     var cleanup: model.Suite? = null
@@ -8143,6 +8216,9 @@ pure modifies_member(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text in member_modifiers
   let after = scanner.scan(state)
   return false when after.kind == .End or after.text in ["(", "=", ";", ":", "?", "!", "}", "<", ","]
+  if state.text == "export" {
+    return after.text == "@" or after.text == "[" or ellipsis_ahead(after) or (after.kind == .Word and after.text != "as") or after.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric]
+  }
   if state.text in ["get", "set"] {
     return after.text == "[" or after.text == "#" or after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric]
   }
@@ -8619,7 +8695,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         s = scanner.scan(s)
         if keyword_escape and s.context.escaped_keywords > 0 { s.context.escaped_keywords -= 1 }
       } else if s.text == "@" or !decorators.is_empty() {
-        s = if s.text == "}" { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { reject(s, false) }
+        s = if !decorators.is_empty() or s.text == "}" { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { reject(s, false) }
         break
       } else if generator {
         s = fail_token(s, "TS1003", "Identifier expected.")
@@ -8879,7 +8955,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             s = fail_token(s, "TS1441", "Cannot start a function call in a type annotation.")
           } else if typed {
             s = fail_token(s, "TS1442", "Expected '=' for property initializer.")
-          } else if at.kind == .Word and at.start == member_start and at.text in class_member_keywords {
+          } else if at.kind == .Word and at.start == member_start and at.text in class_member_keywords and decorators.is_empty() {
             s = fail_span(s, at.start, at.end, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
           } else if s.text == "@" {
             s = fail_token(s, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
@@ -9781,7 +9857,9 @@ pure declaration_ahead(state: scanner.Cursor) -> Bool {
   return true when state.text in ["function", "class", "enum"] or async_function_follows(state) or abstract_class_follows(state) or abstract_declare_class_follows(state)
   return next.kind == .Word and !next.newline when state.text in ["interface", "type"]
   return namespace_name(next) and !next.newline when state.text in ["namespace", "module"]
-  return next.text == "{" when state.text == "global"
+  if state.text == "global" {
+    return next.text == "{" or next.text == "export" or (next.kind == .Word and !scanner.is_keyword(next.text))
+  }
   state.text == "import" and import_equals_ahead(state)
 }
 
@@ -9855,12 +9933,18 @@ pure ambient_statement(state: scanner.Cursor, depth: Int) -> Block {
   return ambient_function(state, depth) when state.text == "function" or async_function_follows(state)
   return ambient_space(state, depth) when state.text in ["namespace", "module"]
   if state.text == "global" {
+    guard next.text == "{" else {
+      var ending = if next.text == ";" { scanner.scan(next) } else if next.newline or next.kind == .End or next.text == "}" { next } else { fail_token(next, "TS1005", "';' expected.") }
+      ending = postpone(ending, state.start, state.end, (if depth == 0 { in_script } else { "" }) + "TS2669", "Augmentations for the global scope can only be directly nested in external modules or ambient module declarations.")
+      ending.context.ambient_recording = state.context.ambient_recording
+      return Block(ending, [.AmbientGlobal([])])
+    }
     var entered = next
     entered.context.ambient_recording = false
     let body = ambient_members(entered, depth, .Global)
-    var ending = postpone(body.cursor, state.start, state.end, (if depth == 0 { in_script } else { "" }) + "TS2669", "Augmentations for the global scope can only be directly nested in external modules or ambient module declarations.")
-    ending.context.ambient_recording = state.context.ambient_recording
-    return Block(ending, [.AmbientGlobal(body.statements)])
+    var closing = postpone(body.cursor, state.start, state.end, (if depth == 0 { in_script } else { "" }) + "TS2669", "Augmentations for the global scope can only be directly nested in external modules or ambient module declarations.")
+    closing.context.ambient_recording = state.context.ambient_recording
+    return Block(closing, [.AmbientGlobal(body.statements)])
   }
   return entity_import(state, true) when state.text == "import"
   if state.text == "enum" {
@@ -10187,7 +10271,7 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
     }
     let value = expression(head, depth: 0)
     s = value.cursor
-    if s.diagnostics.is_empty() and s.text != ";" and !(s.kind == .End or s.newline or s.text == "}") { s = expect(s, ";") }
+    if s.diagnostics.is_empty() and s.text != ";" and !(s.kind == .End or s.newline or s.text == "}") { s = expect_token(s, ";") }
     if s.text == ";" and s.diagnostics.is_empty() { s = expect(s, ";") }
     s = defaulting(s, if entity_expression(value.value) { scanner.NameDefault } else { scanner.ValueDefault }, start, if value.value is .ReadName(_) { model.Span(start: head.start, end: head.end) } else { model.Span(start:, end: s.previous_end) })
     let item = model.Statement(kind: .ExportDefault(value.value), span: model.Span(start:, end: s.previous_end), name: "default", annotation: "", value: "", specifier: "")
