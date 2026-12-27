@@ -23,16 +23,6 @@ enum ManifestSection { None, Imports, Exports }
 
 type Span = {start: Int, end: Int}
 
-pure char(text: Str, at: Int) -> Str {
-  return "" when at >= text.byte_len()
-  let byte = text.byte_at(at) ?? 0
-  var length = 1
-  if byte >= 240 { length = 4 } else if byte >= 224 { length = 3 } else if byte >= 192 { length = 2 }
-  text.byte_slice(at, length)
-}
-
-pure whitespace(c: Str) -> Bool { c in [" ", "\t", "\r", "\n"] }
-
 pure blank(count: Int) -> Str {
   var gap = ""
   for _ in range(count) { gap += " " }
@@ -43,93 +33,112 @@ pure blank(count: Int) -> Str {
 pure jsonc(text: Str) -> Str {
   var out = ""
   var i = 0
+  var start = 0
   var quoted = false
   var escaped = false
-  while i < text.byte_len() {
-    let c = char(text, i)
-    let next = if c == "/" { char(text, i + 1) } else { "" }
+  let limit = text.byte_len()
+  while i < limit {
+    let b = text.byte_at(i) ?? -1
     if quoted {
-      out += c
-      if escaped { escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { quoted = false }
-      i += c.byte_len()
-    } else if c == "\"" {
-      quoted = true
-      out += c
+      if escaped { escaped = false } else if b == 92 { escaped = true } else if b == 34 { quoted = false }
       i += 1
-    } else if c == "/" and next == "/" {
-      let start = i
-      i += 2
-      while i < text.byte_len() and char(text, i) not in ["\r", "\n"] { i += char(text, i).byte_len() }
-      out += blank(i - start)
-    } else if c == "/" and next == "*" {
-      let start = i
-      i += 2
-      while i < text.byte_len() and ! (char(text, i) == "*" and char(text, i + 1) == "/") {
-        i += char(text, i).byte_len()
-      }
+    } else if b == 34 {
+      quoted = true
+      i += 1
+    } else if b == 47 {
+      let next = text.byte_at(i + 1) ?? -1
+      if next == 47 {
+        out += text.byte_slice(start, i - start)
+        let from = i
+        i += 2
+        while i < limit and (text.byte_at(i) ?? -1) != 13 and (text.byte_at(i) ?? -1) != 10 { i += 1 }
+        out += blank(i - from)
+        start = i
+      } else if next == 42 {
+        out += text.byte_slice(start, i - start)
+        let from = i
+        i += 2
+        while i < limit and ! ((text.byte_at(i) ?? -1) == 42 and (text.byte_at(i + 1) ?? -1) == 47) { i += 1 }
 
-      return "" when i >= text.byte_len()
-      i += 2
-      out += blank(i - start)
+        return "" when i >= limit
+        i += 2
+        out += blank(i - from)
+        start = i
+      } else {
+        i += 1
+      }
     } else {
-      out += c
-      i += c.byte_len()
+      i += 1
     }
   }
 
+  out += text.byte_slice(start, limit - start)
   var normalized = ""
   i = 0
-  while i < out.byte_len() {
-    let c = char(out, i)
-    if c == "\"" {
-      let end = string_end(out, i)
-      normalized += out.byte_slice(i, end - i)
-      i = end
-    } else if c == "," and char(out, skip_space(out, i + 1)) in ["}", "]"] {
-      normalized += " "
-      i += 1
+  start = 0
+  let total = out.byte_len()
+  while i < total {
+    let b = out.byte_at(i) ?? -1
+    if b == 34 {
+      i = string_end(out, i)
+    } else if b == 44 {
+      let following = out.byte_at(skip_space(out, i + 1)) ?? -1
+      if following == 125 or following == 93 {
+        normalized += out.byte_slice(start, i - start) + " "
+        i += 1
+        start = i
+      } else {
+        i += 1
+      }
     } else {
-      normalized += c
-      i += c.byte_len()
+      i += 1
     }
   }
 
+  normalized += out.byte_slice(start, total - start)
   normalized
 }
 
 pure skip_space(text: Str, start: Int) -> Int {
   var i = start
-  while whitespace(char(text, i)) { i += 1 }
+  let limit = text.byte_len()
+  while i < limit {
+    let b = text.byte_at(i) ?? -1
+    break unless b == 32 or b == 9 or b == 13 or b == 10
+    i += 1
+  }
   i
 }
 
 pure string_end(text: Str, start: Int) -> Int {
   var i = start + 1
   var escaped = false
-  while i < text.byte_len() {
-    let c = char(text, i)
-    if escaped { escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { return i + 1 }
-    i += c.byte_len()
+  let limit = text.byte_len()
+  while i < limit {
+    let b = text.byte_at(i) ?? -1
+    if escaped { escaped = false } else if b == 92 { escaped = true } else if b == 34 { return i + 1 }
+    i += 1
   }
 
-  text.byte_len()
+  limit
 }
 
 pure value_end(text: Str, start: Int) -> Int {
-  let first = char(text, start)
-  return string_end(text, start) when first == "\""
-  if first == "{" or first == "[" {
+  let first = text.byte_at(start) ?? -1
+  return string_end(text, start) when first == 34
+  let limit = text.byte_len()
+  if first == 123 or first == 91 {
     var depth = 1
     var i = start + 1
-    while i < text.byte_len() and depth > 0 {
-      let c = char(text, i)
-      if c == "\"" {
+    while i < limit and depth > 0 {
+      let b = text.byte_at(i) ?? -1
+      if b == 34 {
         i = string_end(text, i)
         continue
       }
 
-      if c in ["{", "["] { depth += 1 }
-      if c in ["}", "]"] { depth -= 1 }
+      if b == 123 or b == 91 { depth += 1 }
+      if b == 125 or b == 93 { depth -= 1 }
       i += 1
     }
 
@@ -137,15 +146,19 @@ pure value_end(text: Str, start: Int) -> Int {
   }
 
   var i = start
-  while i < text.byte_len() and char(text, i) not in [",", "}", "]", " ", "\t", "\r", "\n"] { i += 1 }
+  while i < limit {
+    let b = text.byte_at(i) ?? -1
+    break when b == 44 or b == 125 or b == 93 or b == 32 or b == 9 or b == 13 or b == 10
+    i += 1
+  }
   i
 }
 
 pure field(text: Str, object: Span, key: Str) -> Span {
-  return Span(start: 0, end: 0) unless char(text, object.start) == "{"
+  return Span(start: 0, end: 0) unless (text.byte_at(object.start) ?? -1) == 123
   var i = skip_space(text, object.start + 1)
   var found = Span(start: 0, end: 0)
-  while i < object.end and char(text, i) == "\"" {
+  while i < object.end and (text.byte_at(i) ?? -1) == 34 {
     let end = string_end(text, i)
     let raw = text.byte_slice(i, end - i)
     let colon = skip_space(text, end)
@@ -161,7 +174,7 @@ pure field(text: Str, object: Span, key: Str) -> Span {
     }
 
     i = skip_space(text, value_end_at)
-    break unless char(text, i) == ","
+    break unless (text.byte_at(i) ?? -1) == 44
     i = skip_space(text, i + 1)
   }
 
@@ -171,7 +184,7 @@ pure field(text: Str, object: Span, key: Str) -> Span {
 pure unique_fields(text: Str, object: Span) -> Bool {
   var seen: Set[Str] = set.empty()
   var i = skip_space(text, object.start + 1)
-  while i < object.end and char(text, i) == "\"" {
+  while i < object.end and (text.byte_at(i) ?? -1) == 34 {
     let end = string_end(text, i)
     guard let value = json.decode(text.byte_slice(i, end - i)) else { return false }
     guard let name = value.require(Str) else { return false }
@@ -179,7 +192,7 @@ pure unique_fields(text: Str, object: Span) -> Bool {
     seen = seen.add(name)
     let start = skip_space(text, skip_space(text, end) + 1)
     i = skip_space(text, value_end(text, start))
-    break unless char(text, i) == ","
+    break unless (text.byte_at(i) ?? -1) == 44
     i = skip_space(text, i + 1)
   }
 
@@ -225,9 +238,9 @@ type Entry = {name: Str, key: Span, value: Span}
 
 pure members(text: Str, object: Span) -> List[Entry] {
   var found: List[Entry] = []
-  return found unless char(text, object.start) == "{"
+  return found unless (text.byte_at(object.start) ?? -1) == 123
   var i = skip_space(text, object.start + 1)
-  while i < object.end and char(text, i) == "\"" {
+  while i < object.end and (text.byte_at(i) ?? -1) == 34 {
     let end = string_end(text, i)
     let colon = skip_space(text, end)
     let start = skip_space(text, colon + 1)
@@ -237,7 +250,7 @@ pure members(text: Str, object: Span) -> List[Entry] {
     }
 
     i = skip_space(text, value_end_at)
-    break unless char(text, i) == ","
+    break unless (text.byte_at(i) ?? -1) == 44
     i = skip_space(text, i + 1)
   }
 
@@ -419,7 +432,8 @@ pure target(text: Str, section: Str, key: Str, mode: ResolutionMode, skipped: Se
   let root = Span(start: skip_space(normalized, 0), end: normalized.byte_len())
   let section_span = field(normalized, root, section)
   return Target("", Unsupported) when section_span.end == 0
-  if section == "exports" and char(normalized, section_span.start) in ["\"", "["] {
+  let section_code = normalized.byte_at(section_span.start) ?? -1
+  if section == "exports" and (section_code == 34 or section_code == 91) {
     return Target("", Missing) unless key == "."
     return select_target(normalized, section_span, mode, skipped, "", false)
   }
@@ -464,7 +478,8 @@ pure pattern_target(text: Str, section: Span, entries: Map[Any], key: Str, mode:
 
 pure select_target(normalized: Str, entry_span: Span, mode: ResolutionMode, skipped: Set[Str], matched: Str, pattern: Bool) -> Target {
   return Target("", Unsupported) when entry_span.end == 0
-  if char(normalized, entry_span.start) == "\"" {
+  let first_code = normalized.byte_at(entry_span.start) ?? -1
+  if first_code == 34 {
     guard let value = json.decode(normalized.byte_slice(entry_span.start, entry_span.end - entry_span.start)) else {
       return Target("", Unsupported)
     }
@@ -473,23 +488,23 @@ pure select_target(normalized: Str, entry_span: Span, mode: ResolutionMode, skip
     return Target("", Missing) when selected in skipped
     return Target(selected, Found)
   }
-  if char(normalized, entry_span.start) == "[" {
+  if first_code == 91 {
     var i = skip_space(normalized, entry_span.start + 1)
-    return Target("", Unsupported) when char(normalized, i) == "]"
-    while i < entry_span.end and char(normalized, i) != "]" {
+    return Target("", Unsupported) when (normalized.byte_at(i) ?? -1) == 93
+    while i < entry_span.end and (normalized.byte_at(i) ?? -1) != 93 {
       let end = value_end(normalized, i)
       let result = select_target(normalized, Span(start: i, end:), mode, skipped, matched, pattern)
       return result unless result.status == Missing
       i = skip_space(normalized, end)
-      break unless char(normalized, i) == ","
+      break unless (normalized.byte_at(i) ?? -1) == 44
       i = skip_space(normalized, i + 1)
     }
     return Target("", Missing)
   }
-  return Target("", Unsupported) unless char(normalized, entry_span.start) == "{"
+  return Target("", Unsupported) unless first_code == 123
   return Target("", Unsupported) unless unique_fields(normalized, entry_span)
   var i = skip_space(normalized, entry_span.start + 1)
-  while i < entry_span.end and char(normalized, i) == "\"" {
+  while i < entry_span.end and (normalized.byte_at(i) ?? -1) == 34 {
     let end = string_end(normalized, i)
     let raw_key = normalized.byte_slice(i, end - i)
     let start = skip_space(normalized, skip_space(normalized, end) + 1)
@@ -504,7 +519,7 @@ pure select_target(normalized: Str, entry_span: Span, mode: ResolutionMode, skip
     }
 
     i = skip_space(normalized, end_value)
-    break unless char(normalized, i) == ","
+    break unless (normalized.byte_at(i) ?? -1) == 44
     i = skip_space(normalized, i + 1)
   }
 
