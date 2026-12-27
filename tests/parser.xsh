@@ -3440,3 +3440,13 @@ assert parse("true run;\nexport {};\n").diagnostics[0].message == "';' expected.
 assert parse("const a = [1, return, 3];\nexport {};\n").diagnostics[0].code == "TS1137"
 assert parse("const a = [export];\nexport {};\n").diagnostics[0].code == "TS1137"
 assert parse("const a = [in];\nexport {};\n").diagnostics[0].code == "TS1109"
+
+## A postfix `?` or `!` after a type is a JSDoc nullable type when the next token does not start a type, as tsc parses it: the following separator reports TS1005 at that separator, and a type start leaves the marker for the caller.
+let nullable_member = parse("interface Opt { a?: readonly b?: number } }\nexport {};\n")
+assert nullable_member.diagnostics.len() == 1 and nullable_member.diagnostics[0].code == "TS1005" and nullable_member.diagnostics[0].message == "';' expected."
+assert nullable_member.diagnostics[0].span.start == 31
+let nullable_union = parse("type A = string? | number;\nexport {};\n")
+assert nullable_union.diagnostics[0].code == "TS1005" and nullable_union.diagnostics[0].span.start == 15
+let optional_tuple = parser.parse(model.Source(id: model.FileId(0), name: "t.ts", text: "type A = [string?, number];\nexport {};\n"), checking: true)
+assert optional_tuple.diagnostics.is_empty() and optional_tuple.checks.len() == 1 and optional_tuple.checks[0].code == "TS1257"
+assert parse("type A = [string?];\nexport {};\n").diagnostics.is_empty()

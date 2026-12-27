@@ -1112,7 +1112,7 @@ pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
         marker = .RestElement
       }
       let part_start = s.start
-      let part = signature_type(s, depth + 1)
+      let part = signature_type(s, depth + 1, optional_tail: true)
       s = part.cursor
       if s.text == "?" and label == null and marker == .FixedElement {
         if !type_start(scanner.scan(s), depth + 1) {
@@ -1630,7 +1630,7 @@ pure type_start(state: scanner.Cursor, depth = 0) -> Bool {
   after.text == ")" or after.kind == .Word or after.text in ["{", "[", "#", "@", "."] or type_start(after, depth + 1)
 }
 
-pure operator_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true) -> ParsedType {
+pure operator_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true, optional_tail = false) -> ParsedType {
   if depth >= 48 or ! state.diagnostics.is_empty() {
     return ParsedType(reject(state, false), .ObjectType([]))
   }
@@ -1644,12 +1644,11 @@ pure operator_type(state: scanner.Cursor, depth: Int, conditional = true, dotted
   }
   var parsed = primary_type(state, depth, conditional:, dotted:)
   var level = depth
-  let postfix = parsed.cursor
-  if postfix.kind == .Punctuation and !postfix.newline and postfix.text in ["?", "!"] and postfix.diagnostics.is_empty() {
+  while parsed.cursor.kind == .Punctuation and !parsed.cursor.newline and parsed.cursor.diagnostics.is_empty() and parsed.cursor.text in ["?", "!"] {
+    let postfix = parsed.cursor
     let after = scanner.scan(postfix)
-    if after.kind == .End or (after.kind == .Punctuation and after.text in [";", ")", "=", "}", "|", "&", ">"]) or (postfix.text == "!" and (after.newline or after.text == "{")) {
-      return ParsedType(postpone(after, state.start, postfix.end, "TS17019", f"'{postfix.text}' at the end of a type is not valid TypeScript syntax."), parsed.target)
-    }
+    break when postfix.text == "?" and (optional_tail or type_start(after, depth + 1))
+    parsed = ParsedType(postpone(after, state.start, postfix.end, "TS17019", f"'{postfix.text}' at the end of a type is not valid TypeScript syntax."), parsed.target)
   }
   while parsed.cursor.text == "[" and ! parsed.cursor.newline and parsed.cursor.diagnostics.is_empty() {
     level += 1
@@ -1667,7 +1666,7 @@ pure operator_type(state: scanner.Cursor, depth: Int, conditional = true, dotted
   parsed
 }
 
-pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = false, conditional = true, dotted = true, first_checked = false) -> ParsedType {
+pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = false, conditional = true, dotted = true, first_checked = false, optional_tail = false) -> ParsedType {
   let operator = if intersection { "&" } else { "|" }
   let leading = state.text == operator
   var s = if leading { expect(state, operator) } else { state }
@@ -1681,9 +1680,9 @@ pure union_or_intersection(state: scanner.Cursor, depth: Int, intersection = fal
       let message = if construct { if intersection { "Constructor type notation must be parenthesized when used in an intersection type." } else { "Constructor type notation must be parenthesized when used in a union type." } } else { if intersection { "Function type notation must be parenthesized when used in an intersection type." } else { "Function type notation must be parenthesized when used in a union type." } }
       ParsedType(postpone(parsed.cursor, s.previous_end, parsed.cursor.previous_end, code, message), parsed.target)
     } else if intersection {
-      operator_type(s, depth, conditional:, dotted:)
+      operator_type(s, depth, conditional:, dotted:, optional_tail:)
     } else {
-      union_or_intersection(s, depth, intersection: true, conditional:, dotted:, first_checked: true)
+      union_or_intersection(s, depth, intersection: true, conditional:, dotted:, first_checked: true, optional_tail:)
     }
     checked = false
     s = part.cursor
@@ -1759,12 +1758,12 @@ pure function_or_constructor_type(state: scanner.Cursor, depth: Int) -> ParsedTy
   ParsedType(output.cursor, .FunctionType(generic.parameters, inputs.parameters, output.target))
 }
 
-pure signature_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true) -> ParsedType {
+pure signature_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true, optional_tail = false) -> ParsedType {
   let leads_function = function_type_ahead(state)
   if leads_function and state.diagnostics.is_empty() and depth < 48 {
     return function_or_constructor_type(state, depth)
   }
-  let check = union_or_intersection(state, depth, conditional:, dotted:, first_checked: !leads_function or depth >= 48)
+  let check = union_or_intersection(state, depth, conditional:, dotted:, first_checked: !leads_function or depth >= 48, optional_tail:)
   var s = check.cursor
   return check when !conditional or s.text != "extends" or s.newline or ! s.diagnostics.is_empty()
   var checks: List[model.SignatureType] = []
@@ -1788,7 +1787,7 @@ pure signature_type(state: scanner.Cursor, depth: Int, conditional = true, dotte
       s = functions.cursor
       break
     }
-    let next = union_or_intersection(s, depth + 1, conditional: true, dotted: true)
+    let next = union_or_intersection(s, depth + 1, conditional: true, dotted: true, optional_tail:)
     s = next.cursor
     if !s.diagnostics.is_empty() or s.text != "extends" or s.newline {
       tail = next.target
