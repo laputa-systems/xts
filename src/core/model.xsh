@@ -612,8 +612,8 @@ export pure pattern_names(pattern: Pattern) -> List[Str] {
 ## One immutable value declaration with its scope chain and const initializer information. Kind is one of const, function, class, enum, namespace or import.
 export type ImmutableDeclaration = {name: Str, kind: Str, scopes: List[Int], annotation: SignatureType?, initializer: ValueExpression?}
 
-## An assignment or update target identifier with its scope chain.
-export type AssignSite = {span: Span, name: Str, scopes: List[Int]}
+## An assignment or update target identifier with its scope chain and whether it sits inside a function.
+export type AssignSite = {span: Span, name: Str, scopes: List[Int], nested: Bool = false}
 
 ## A comparison expression with its left operand start, operands and scope chain.
 export type CompareSite = {span: Span, left: ValueExpression, right: ValueExpression, scopes: List[Int]}

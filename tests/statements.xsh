@@ -535,6 +535,33 @@ for source in [
   assert entry_checks(source).is_empty(), source
 }
 
+## Assigning or updating an undeclared identifier reports TS2304 at the target; an escaped identifier is spelled as written.
+type UnknownTarget = {source: Str, start: Int, message: Str}
+for row in [
+  UnknownTarget(source: "b = 2;\n", start: 0, message: "Cannot find name 'b'."),
+  UnknownTarget(source: "b += 2;\n", start: 0, message: "Cannot find name 'b'."),
+  UnknownTarget(source: "b++;\n", start: 0, message: "Cannot find name 'b'."),
+  UnknownTarget(source: "function f() { b = 2; }\n", start: 15, message: "Cannot find name 'b'."),
+  UnknownTarget(source: "{ let b = 1; }\nb = 2;\n", start: 15, message: "Cannot find name 'b'."),
+  UnknownTarget(source: "const r = (b = 2);\n", start: 11, message: "Cannot find name 'b'."),
+  UnknownTarget(source: "const r = \\u{62};\n", start: 10, message: "Cannot find name '\\u{62}'."),
+  UnknownTarget(source: "\\u{62} = 2;\n", start: 0, message: "Cannot find name '\\u{62}'."),
+  UnknownTarget(source: "\\u{62} += 2;\n", start: 0, message: "Cannot find name '\\u{62}'."),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2304" and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "let b = 1;\nb = 2;\n",
+  "var b = 1;\nb += 2;\nb++;\n",
+  "function f(b: number) { b = 2; }\n",
+  "function f() { arguments = 1; }\n",
+  "this = 1;\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
 ## A comparison of two non-overlapping literal primitive values reports TS2367 at the left operand start.
 for row in [
   ImmutableAssignment(source: "const x = 1; const y = 2;\nconst r = x === y;\n", code: "TS2367", start: 36),

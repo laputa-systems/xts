@@ -343,11 +343,18 @@ pure delete_required(site: model.DeleteSite, index: EntryIndex) -> Bool {
   false
 }
 
-pure unknown_name(file: model.FileId, span: model.Span, name: Str, candidates: List[Str]) -> model.Diagnostic {
+pure written_name_text(text: Str, span: model.Span, name: Str) -> Str {
+  let raw = text.byte_slice(span.start, span.end - span.start)
+  return raw when raw != "" and raw != name
+  name
+}
+
+pure unknown_name(file: model.FileId, span: model.Span, name: Str, candidates: List[Str], written = "") -> model.Diagnostic {
+  let shown = if written == "" { name } else { written }
   if let suggestion = suggest.closest(name, candidates) {
-    return model.Diagnostic(category: .Semantic, code: "TS2552", message: f"Cannot find name '{name}'. Did you mean '{suggestion}'?", file:, span:)
+    return model.Diagnostic(category: .Semantic, code: "TS2552", message: f"Cannot find name '{shown}'. Did you mean '{suggestion}'?", file:, span:)
   }
-  model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{name}'.", file:, span:)
+  model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{shown}'.", file:, span:)
 }
 
 pure unwrap_type(target: model.SignatureType) -> model.SignatureType {
@@ -484,10 +491,17 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
   let types = type_candidates(index, global_env)
   let found = collect {
     for site in context.assign_sites {
-      guard let resolved = resolved_immutable(site.name, site.scopes, index) else { continue }
-      let code = immutable_code(resolved.kind)
-      continue when code == ""
-      yield model.Diagnostic(category: .Semantic, code:, message: immutable_message(site.name, resolved.kind), file: source.id, span: site.span)
+      if let resolved = resolved_immutable(site.name, site.scopes, index) {
+        let code = immutable_code(resolved.kind)
+        if code != "" { yield model.Diagnostic(category: .Semantic, code:, message: immutable_message(site.name, resolved.kind), file: source.id, span: site.span) }
+        continue
+      }
+      continue when site.name in ["this", "super"]
+      var covered = false
+      for ref in context.value_refs { if ref.span.start == site.span.start { covered = true } }
+      continue when covered
+      continue when known_value_name(site.name, site.scopes, site.nested, index, global_env)
+      yield unknown_name(source.id, site.span, site.name, values, written_name_text(source.text, site.span, site.name))
     }
     for site in context.compare_sites {
       guard let left = expression_primitive(site.left, site.scopes, index) else { continue }
@@ -497,7 +511,7 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
     }
     for site in context.value_refs {
       continue when known_value_name(site.name, site.scopes, site.nested, index, global_env)
-      yield unknown_name(source.id, site.span, site.name, values)
+      yield unknown_name(source.id, site.span, site.name, values, written_name_text(source.text, site.span, site.name))
     }
     for site in context.type_refs {
       continue when known_type_name(site.name, index, global_env)
