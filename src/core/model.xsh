@@ -341,7 +341,7 @@ export enum ElementKind { InitializedField(ValueExpression?), InstanceMethod(Fun
 export type DecoratorSite = {at: Int, start: Int}
 
 ## Type annotations are erased with the modifiers and overload signatures, so an emitted element keeps only what JavaScript runs; annotation keeps the written type of a field of an ambient class, which is parsed for checking. Modifiers lists the printable words static, async, accessor and export in written order; export is kept where the checker reports TS1031 or TS1039. Decorator sites parallel decorators in source order.
-export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], modifiers: List[Str] = [], decorator_sites: List[DecoratorSite] = [], annotation: SignatureType? = null}
+export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], modifiers: List[Str] = [], decorator_sites: List[DecoratorSite] = [], annotation: SignatureType? = null, field_type: SignatureType? = null}
 
 ## A later base is written after a comma or as another extends clause.
 export enum HeritageKind { Extends, Comma }
