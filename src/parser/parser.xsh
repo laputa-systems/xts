@@ -849,6 +849,8 @@ pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> Par
     } else if s.text == "readonly" and readonly_at < 0 {
       readonly_at = s.start
       readonly_end = s.end
+    } else if s.text == "readonly" {
+      s = postpone(s, s.start, s.end, "TS1030", "'readonly' modifier already seen.")
     } else {
       s = reject(s, false)
       break

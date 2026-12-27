@@ -3116,6 +3116,19 @@ if let .AmbientAlias(alias) = ambient_typed.ambient_modules[0].exports[1].kind {
 assert ambient_typed.ambient_modules[0].exports[2].kind is .AmbientUnknown
 assert ambient_typed.ambient_modules[0].exports[3].kind is .AmbientUnknown
 
+## A repeated readonly modifier in a type member defers TS1030 at the second modifier, as tsc reports it.
+type ReadonlyRepeat = {source: Str, start: Int}
+for row in [
+  ReadonlyRepeat("type T = { readonly readonly a: number };\nexport {};\n", 20),
+  ReadonlyRepeat("interface I { readonly readonly a: number }\nexport {};\n", 23),
+  ReadonlyRepeat("type T = { readonly readonly [K in \"a\"]?: number };\nexport {};\n", 20),
+] {
+  let readonly_parsed = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: row.source), checking: true)
+  assert readonly_parsed.diagnostics.is_empty() and readonly_parsed.checks.len() == 1, row.source
+  assert readonly_parsed.checks[0].code == "TS1030" and readonly_parsed.checks[0].message == "'readonly' modifier already seen.", row.source
+  assert readonly_parsed.checks[0].span == model.Span(start: row.start, end: row.start + 8), row.source
+}
+
 ## A private name escape that does not decode to an identifier start reports TS1127 at the `#`, while valid escapes stay accepted.
 let bad_private_escape = parse("class Esc { #\\if = 1; }\nexport {};\n")
 assert bad_private_escape.statements.is_empty() and bad_private_escape.diagnostics.len() == 1

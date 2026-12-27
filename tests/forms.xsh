@@ -1847,6 +1847,17 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.output, row.source } else { assert false, row.source }
 }
 
+## A repeated readonly modifier in a type member still parses and erases its type while the checker reports TS1030.
+for row in [
+  Form(source: "type T = { readonly readonly a: number };\nexport {};\n", code: "export {};"),
+  Form(source: "interface I { readonly readonly a: number }\nexport {};\n", code: "export {};"),
+  Form(source: "type T = { readonly readonly [K in \"a\"]?: number };\nexport {};\n", code: "export {};"),
+] {
+  let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
+  assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1 and parsed.checks[0].code == "TS1030", row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## A second export keyword in front of an export declaration defers TS1193 at the first one.
 type ExportModifierError = {source: Str, code: Str, start: Int}
 for row in [
