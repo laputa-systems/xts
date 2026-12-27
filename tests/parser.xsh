@@ -13,11 +13,6 @@ const template_source = "export interface Pair<K extends Key = Text, V = Value> 
 const class_text = "export declare class C<T, U> { private p; value: T\nother: NS.Box<U> }"
 const source = "export function identify<T>(x: T): T { return x; }\nimport { identity } from \"./lib\";\nconst result: number = identity(42);\nprint(result);\ndeclare function print(x: number): void;"
 const signature_text = "import type { App } from 'kit'; export declare function plugin<T, U>(x: T, options?: U): Legacy.App<{ docs: T }, U>; export declare function make(): Legacy.Options;"
-
-pure parse(text: Str) -> model.Parsed {
-  parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text:))
-}
-
 # The standard library declarations the check path's global environment reads for these fixtures.
 const standard_library_text = """
 declare var Map: any;
@@ -35,6 +30,10 @@ declare var Object: any;
 interface Object {}
 """
 let parser_lib = [model.Source(id: model.FileId(0), name: "lib.standard.d.ts", text: standard_library_text)]
+
+pure parse(text: Str) -> model.Parsed {
+  parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text:))
+}
 
 pure declaration_file(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(9), name: "legacy.d.ts", text:))

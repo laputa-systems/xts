@@ -327,18 +327,6 @@ interface XMLHttpRequest {}
 """
 let standard_library = [model.Source(id: model.FileId(0), name: "lib.esnext.d.ts", text: standard_library_text)]
 
-pure check_compile(files: Map[Str], operation: program.Operation, libraries: List[model.Source] = []) -> program.ResultSet {
-  program.compile(files, operation, libraries, standard_library)
-}
-
-pure check_recheck(files: Map[Str], previous: program.Snapshot, libraries: List[model.Source] = []) -> Result[program.Update, program.ResultSet] {
-  program.recheck(files, previous, libraries, standard_library)
-}
-
-proc check_directory(root: Path, operation: program.Operation, libraries: List[model.Source] = []) [fs, env, error] -> Result[program.ResultSet, Error] {
-  program.directory(root, operation, libraries, standard_library)
-}
-
 const fixture = p"tests/oracles/relations.ts"
 const roots = """{"compilerOptions":{"noLib":true},"files":["globals.d.ts","main.ts"]}"""
 const union_tsconfig = """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}"""
@@ -1900,3 +1888,15 @@ let handler_unknown_callee = checked_project("const x = missing('a');\n")
 assert handler_unknown_callee.len() == 1 and handler_unknown_callee[0].code == "TS2304" and handler_unknown_callee[0].message == "Cannot find name 'missing'."
 
 print "project passed"
+
+pure check_compile(project_files: Map[Str], check_operation: program.Operation, check_libraries: List[model.Source] = []) -> program.ResultSet {
+  program.compile(project_files, check_operation, check_libraries, standard_library)
+}
+
+pure check_recheck(project_files: Map[Str], prior_snapshot: program.Snapshot, check_libraries: List[model.Source] = []) -> Result[program.Update, program.ResultSet] {
+  program.recheck(project_files, prior_snapshot, check_libraries, standard_library)
+}
+
+proc check_directory(project_root: Path, check_operation: program.Operation, check_libraries: List[model.Source] = []) -> Result[program.ResultSet, Error] {
+  program.directory(project_root, check_operation, check_libraries, standard_library)
+}
