@@ -6136,7 +6136,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         let open = s.start
         let inputs = argument_list(s, level)
         s = inputs.cursor
-        if s.context.function_depth == 0 { s.context.calls += [model.CallSite(start: open, end: s.previous_end, arguments: inputs.spans)] }
+        let site = model.CallSite(start: open, end: s.previous_end, arguments: inputs.spans)
+        if s.context.function_depth == 0 { s.context.calls += [site] } else { s.context.body_calls += [site] }
         value = .Apply(value, inputs.items)
       } else {
         let bracket = expect(s, "[")
@@ -6172,7 +6173,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           let open = s.start
           let inputs = argument_list(s, level)
           s = inputs.cursor
-          if s.context.function_depth == 0 { s.context.calls += [model.CallSite(start: open, end: s.previous_end, arguments: inputs.spans, type_arguments: attempt.arguments)] }
+          let site = model.CallSite(start: open, end: s.previous_end, arguments: inputs.spans, type_arguments: attempt.arguments)
+          if s.context.function_depth == 0 { s.context.calls += [site] } else { s.context.body_calls += [site] }
           value = .Apply(value, inputs.items)
         } else if (s.text == "." and !ellipsis_ahead(s)) or (operator_text(s) == "?." and skip(s, 2).kind == .Word) {
           s = postpone(s, attempt.open, attempt.close, "TS1477", "An instantiation expression cannot be followed by a property access.")
@@ -12127,7 +12129,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     }
   }
   if !diagnostics.is_empty() { statements = [] }
-  let parsed = model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls, ambient_modules: s.context.ambient_modules)
+  let parsed = model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls, body_calls: s.context.body_calls, ambient_modules: s.context.ambient_modules)
   var entry_diags: List[model.Diagnostic] = []
   if entry_checks and checking and diagnostics.is_empty() and !model.declaration_file(source.name) {
     entry_diags = entry.checks(source, s.context)
