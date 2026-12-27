@@ -313,7 +313,7 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       }
       let library = i > 0
       if stmt.kind is .TypeOnly(_) {
-        let resolved = library and checks(operation) and operation != .CheckedBundle
+        let resolved = checks(operation) and operation != .CheckedBundle
         return Err(problem(file.source.id, stmt.span, "unsupported", "Type-only binding resolution is unsupported")) unless resolved
       }
       if operation != .Bundle and (stmt.kind == .ModuleMarker or stmt.kind == .SideEffectImport) {
@@ -392,7 +392,7 @@ pure entry_import_links(graph: Graph) -> Result[Map[Str], ResultSet] {
   let entry = graph.sources[0]
   var links: Map[Str] = {}
   for stmt in entry.statements {
-    continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport
+    continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind is .TypeOnly(.NamedImport)
     let key = modules.edge_key(entry.source.name, stmt.specifier)
     if key in graph.edges {
       if let Ok(name) = graph.edges.get(key) { links[stmt.specifier] = name }

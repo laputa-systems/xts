@@ -1968,6 +1968,24 @@ assert imported_hidden.len() == 1 and imported_hidden[0].message == "Unsupported
 let imported_arity = reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Base } from './b';\nexport interface Derived extends Base<number> { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"})
 assert imported_arity.len() == 1 and imported_arity[0].message == "Unsupported exported interface: generic type reference 'Base'"
 
+# Entry type-only imports bind the linked module's exported interfaces and aliases: annotations and `as` assertions resolve them, an unknown member reports TS2305 at its name, and a value import of an interface stays a type.
+let entry_type_import_clean = library_diags("import { test } from 'vitest';\nimport type { Shape } from './m';\ntest('a', () => {\n  const s: Shape = { a: 1 };\n});\n", "export interface Shape { a: number }\n")
+assert entry_type_import_clean.is_empty()
+let entry_type_import_alias = library_diags("import { test } from 'vitest';\nimport type { Shape as S } from './m';\ntest('a', () => {\n  const s: S = { a: 1 };\n});\n", "export interface Shape { a: number }\n")
+assert entry_type_import_alias.is_empty()
+let entry_type_import_missing = library_diags("import { test } from 'vitest';\nimport type { Missing } from './m';\ntest('a', () => {\n  const s: number = 1;\n});\n", "export interface Shape { a: number }\n")
+assert entry_type_import_missing.len() == 1 and entry_type_import_missing[0].code == "TS2305"
+assert entry_type_import_missing[0].message == "Module '\"./m\"' has no exported member 'Missing'."
+assert entry_type_import_missing[0].span == model.Span(start: 45, end: 52)
+let entry_type_import_alias_missing = library_diags("import { test } from 'vitest';\nimport type { Missing as M } from './m';\ntest('a', () => {\n  const s: number = 1;\n});\n", "export interface Shape { a: number }\n")
+assert entry_type_import_alias_missing.len() == 1 and entry_type_import_alias_missing[0].code == "TS2305" and entry_type_import_alias_missing[0].span == model.Span(start: 45, end: 52)
+let entry_type_import_assertion = library_diags("import { test } from 'vitest';\nimport type { Alias } from './m';\ntest('a', () => {\n  const s: number = 'a' as Alias;\n});\n", "export type Alias = string;\n")
+assert entry_type_import_assertion.len() == 1 and entry_type_import_assertion[0].code == "TS2322"
+assert entry_type_import_assertion[0].message == "Type 'string' is not assignable to type 'number'."
+assert entry_type_import_assertion[0].span == model.Span(start: 91, end: 92)
+let entry_value_import_interface = library_diags("import { test } from 'vitest';\nimport { Shape } from './m';\ntest('a', () => {\n  const s: Shape = { a: 1 };\n});\n", "export interface Shape { a: number }\n")
+assert entry_value_import_interface.is_empty()
+
 
 # Intersection types validate every part in constraints, aliases and annotations; unmodeled parts still report.
 assert exported_function_diags("export function f<T extends object, K extends string & keyof T>(obj: T, key: K): void {}\n").is_empty()
