@@ -3414,3 +3414,11 @@ let rest_name_keyword = parser.parse(model.Source(id: model.FileId(0), name: "re
 assert rest_name_keyword.diagnostics[0].code == "TS1005" and rest_name_keyword.diagnostics[0].message == "':' expected."
 assert rest_name_keyword.diagnostics[0].span == model.Span(start: 18, end: 19)
 assert parser.parse(model.Source(id: model.FileId(0), name: "rest.ts", text: "const { ...a: x } = o;\nexport {};\n"), checking: true).checks[0].code == "TS2566"
+
+## A keyword class member is accepted when the token after its name can follow a member name, as tsc scans class members.
+for keyword_member in [
+  "class C { constructor() {} }\nexport {};\n",
+  "class C { type = 1 }\nexport {};\n",
+] {
+  assert parse(keyword_member).diagnostics.is_empty(), keyword_member
+}
