@@ -383,10 +383,6 @@ pure allows_undefined(target: model.SignatureType) -> Bool {
   false
 }
 
-pure displayable_type(name: Str) -> Bool {
-  name in ["number", "string", "boolean", "null", "never"]
-}
-
 pure type_rank(name: Str) -> Int {
   return 0 when name == "string"
   return 1 when name == "number"
@@ -397,7 +393,7 @@ pure type_rank(name: Str) -> Int {
 pure format_type(target: model.SignatureType) -> Str? {
   let inner = unwrap_type(target)
   if let .NamedType(path, args) = inner {
-    return path[0] when path.len() == 1 and args.is_empty() and displayable_type(path[0])
+    return path[0] when path.len() == 1 and args.is_empty()
     return null
   }
   if let .LiteralTypeNode(literal) = inner {

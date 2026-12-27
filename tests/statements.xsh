@@ -834,6 +834,9 @@ for row in [
   ReturnRow(source: "const f = (): number => { return; };\n", start: 26, message: "Type 'undefined' is not assignable to type 'number'."),
   ReturnRow(source: "function* g(): Generator<number> { yield; }\n", start: 35, message: "Type 'undefined' is not assignable to type 'number'."),
   ReturnRow(source: "function* g(): Generator<number> { yield\n1; }\n", start: 35, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "interface Foo {}\nfunction f(): Foo { return; }\n", start: 37, message: "Type 'undefined' is not assignable to type 'Foo'."),
+  ReturnRow(source: "function f<T>(): T { return; }\n", start: 21, message: "Type 'undefined' is not assignable to type 'T'."),
+  ReturnRow(source: "const inst = (function f<T>(x: T): T { return ; });\n", start: 39, message: "Type 'undefined' is not assignable to type 'T'."),
 ] {
   let found = entry_checks(row.source)
   assert found.len() == 1, row.source
