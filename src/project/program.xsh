@@ -234,8 +234,8 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       }
       let library = i > 0
       if stmt.kind is .TypeOnly(_) {
-        let reexported = library and checks(operation) and exported_type_clause(stmt.kind)
-        return Err(problem(file.source.id, stmt.span, "unsupported", "Type-only binding resolution is unsupported")) unless reexported
+        let resolved = library and checks(operation) and operation != .CheckedBundle
+        return Err(problem(file.source.id, stmt.span, "unsupported", "Type-only binding resolution is unsupported")) unless resolved
       }
       if operation != .Bundle and (stmt.kind == .ModuleMarker or stmt.kind == .SideEffectImport) {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Unsupported module evaluation"))
@@ -305,11 +305,6 @@ export pure compile(files: Map[Str], operation: Operation, libraries: List[model
 }
 
 # Whether a type-only statement re-exports: export type { ... } from or export type * from.
-pure exported_type_clause(kind: model.Kind) -> Bool {
-  if let .TypeOnly(clause) = kind { return clause == .NamedExport or clause == .StarExport }
-  false
-}
-
 # The module each entry import names, keyed by the written specifier.
 pure entry_import_links(graph: Graph) -> Result[Map[Str], ResultSet] {
   let entry = graph.sources[0]
@@ -352,7 +347,7 @@ pure dependencies(graph: Graph) -> Result[Map[model.Parsed], ResultSet] {
   Ok(libraries)
 }
 
-# The modules a check models: the module each entry import names and every module those re-export from, by canonical module name with each module's specifier links.
+# The modules a check models: the module each entry import names and every module those import or re-export from, by canonical module name with each module's specifier links.
 pure linked_modules(graph: Graph) -> Result[checker.LinkedModules, ResultSet] {
   let entry = graph.sources[0]
   let links = entry_import_links(graph)?
@@ -370,7 +365,7 @@ pure linked_modules(graph: Graph) -> Result[checker.LinkedModules, ResultSet] {
     let module_links = module_specifiers(graph, parsed)
     libraries[name] = checker.LibraryModule(parsed:, links: module_links)
     for stmt in parsed.statements {
-      if stmt.kind == .Reexport or stmt.kind == .ExportAll or exported_type_clause(stmt.kind) {
+      if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind is .TypeOnly(_) {
         if let Ok(target) = module_links.get(stmt.specifier) {
           if target not in pending and target not in libraries { pending += [target] }
         }

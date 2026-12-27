@@ -3115,6 +3115,23 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
   var reexports: Map[List[ReexportDir]] = {}
   for {key, value: module} in libraries {
     let library = module.parsed
+    var templates: Map[model.InterfaceTemplate] = {}
+    var aliases: Map[model.AliasDeclaration] = {}
+    for stmt in library.statements {
+      if let .Interface(shape) = stmt.kind {
+        if shape.exported {
+          templates[stmt.name] = model.InterfaceTemplate(exported: shape.exported, parameters: [], bases: [], members: [.RequiredProperty(property) for property in shape.properties])
+        }
+      } else if let .TemplateInterface(template) = stmt.kind {
+        if template.exported { templates[stmt.name] = template }
+      } else if let .TypeAlias(alias) = stmt.kind {
+        if alias.exported { aliases[stmt.name] = alias }
+      }
+    }
+    type_models[key] = LibraryTypes(interfaces: templates, aliases:)
+  }
+  for {key, value: module} in libraries {
+    let library = module.parsed
     var names: Map[ExportBinding] = {}
     var modeled: Map[Bool] = {}
     var interfaces: Map[Int] = {}
@@ -3139,6 +3156,20 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       } else if let .TypeAlias(alias) = stmt.kind {
         modeled[stmt.name] = true
         aliases[stmt.name] = alias
+      }
+    }
+    for stmt in library.statements {
+      continue unless stmt.kind is .Import(_) or stmt.kind is .TypeOnly(_) or stmt.kind is .DefaultImport
+      guard let target = module.links.get(stmt.specifier) else { continue }
+      guard let models = type_models.get(target) else { continue }
+      continue when stmt.name == "" and stmt.kind != .DefaultImport
+      let original = if stmt.kind == .DefaultImport or stmt.value == "default" { "default" } else if stmt.value != "" { stmt.value } else { stmt.name }
+      if let Ok(template) = models.interfaces.get(original) {
+        if stmt.name != "" and stmt.name not in templates { templates[stmt.name] = template }
+        if stmt.name != "" { modeled[stmt.name] = true; interfaces[stmt.name] = template.parameters.len() }
+      } else if let Ok(alias) = models.aliases.get(original) {
+        if stmt.name != "" and stmt.name not in aliases { aliases[stmt.name] = alias }
+        if stmt.name != "" { modeled[stmt.name] = true }
       }
     }
     let module_values = library_value_names(library)

@@ -1313,4 +1313,18 @@ assert as_missing.len() == 1 and as_missing[0].message == "Unsupported exported 
 assert as_missing[0].span == model.Span(start: 0, end: 52)
 assert exported_function_diags("export function f(): number { const out = [1].map(([, r]) => r); return out.length }\n").is_empty()
 
+
+# Type names imported from another linked library module resolve through its exported interfaces and aliases, including type-only imports.
+assert reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Base } from './b';\nexport interface Derived extends Base { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"}).is_empty()
+assert reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import { Base } from './b';\nexport interface Derived extends Base { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"}).is_empty()
+assert reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Handler } from './b';\nexport function f(h: Handler<number>): void { h(1) }\nexport const thing: number = 1;\n", "b.ts": "export type Handler<T> = (x: T) => void;\n"}).is_empty()
+assert reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Base as Root } from './b';\nexport interface Derived extends Root { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"}).is_empty()
+let imported_missing = reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Missing } from './b';\nexport interface Derived extends Missing { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"})
+assert imported_missing.len() == 1 and imported_missing[0].category == .Unsupported and imported_missing[0].file == model.FileId(1)
+assert imported_missing[0].message == "Unsupported exported interface: named type reference 'Missing'" and imported_missing[0].span == model.Span(start: 36, end: 94)
+let imported_hidden = reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Hidden } from './b';\nexport function f(x: Hidden): void {}\nexport const thing: number = 1;\n", "b.ts": "interface Hidden { a: number }\n"})
+assert imported_hidden.len() == 1 and imported_hidden[0].message == "Unsupported exported function: named type reference 'Hidden'"
+let imported_arity = reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Base } from './b';\nexport interface Derived extends Base<number> { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"})
+assert imported_arity.len() == 1 and imported_arity[0].message == "Unsupported exported interface: generic type reference 'Base'"
+
 print "project passed"
