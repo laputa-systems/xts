@@ -500,6 +500,10 @@ pure entry_checks(text: Str) -> List[model.Diagnostic] {
   parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text:), global_env: entry_environment()).entry
 }
 
+pure tsx_checks(text: Str) -> List[model.Diagnostic] {
+  parser.parse_checked(model.Source(id: model.FileId(0), name: "entry.tsx", text:), global_env: entry_environment()).entry
+}
+
 ## Assigning to a const, function, class, enum, namespace or import binding targets that identifier and reports its kind.
 type ImmutableAssignment = {source: Str, code: Str, start: Int}
 for row in [
@@ -644,6 +648,30 @@ for source in [
   "function f<T>(x: T): T { return x; }\nexport {};\n",
 ] {
   assert entry_checks(source).is_empty(), source
+}
+
+## A JSX component tag names a value: a capitalized tag or the base of a member tag must resolve, while lowercase, dashed and namespaced tags are intrinsic elements.
+for row in [
+  TypeParamRow(source: "const x = <Card/>;\n", code: "TS2304", start: 11),
+  TypeParamRow(source: "const x = <Card.Sub/>;\n", code: "TS2304", start: 11),
+  TypeParamRow(source: "const x = <foo.Bar/>;\n", code: "TS2304", start: 11),
+  TypeParamRow(source: "const x = <Card></Card>;\n", code: "TS2304", start: 11),
+] {
+  let found = tsx_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start, row.source
+}
+assert tsx_checks("const x = <Card/>;\n")[0].message == "Cannot find name 'Card'."
+for source in [
+  "function Card() {}\nconst x = <Card/>;\n",
+  "class Card {}\nconst x = <Card.Sub/>;\n",
+  "const foo = { Bar: 1 };\nconst x = <foo.Bar/>;\n",
+  "const x = <div/>;\n",
+  "const x = <div id=\"a\">text</div>;\n",
+  "const x = <svg:path/>;\n",
+  "const x = <my-elem/>;\n",
+] {
+  assert tsx_checks(source).is_empty(), source
 }
 
 ## A comparison of two non-overlapping literal primitive values reports TS2367 at the left operand start.

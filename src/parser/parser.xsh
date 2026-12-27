@@ -4702,11 +4702,27 @@ pure jsx_node(state: scanner.Cursor, at: Int, depth: Int, parent = "") -> JsxNod
   if !opening.ok {
     return JsxNode(cursor: jsx_failure(opening.cursor, at), value: null, after: at, ok: false)
   }
+  var cursor = opening.cursor
+  if state.context.record_sites and opening.name != "" {
+    var component = ""
+    if "." in opening.name {
+      component = opening.name.split(".")[0]
+    } else if !(":" in opening.name) {
+      let first = opening.name.byte_at(0) ?? -1
+      if first >= 65 and first <= 90 { component = opening.name }
+    }
+    if component != "" and component != "this" {
+      cursor.context.value_refs = cursor.context.value_refs.push(model.ValueRefSite(
+        span: model.Span(start: opening.name_start, end: opening.name_start + component.byte_len()), name: component,
+        scopes: current_scopes(state), nested: current_function_scope(state).len() > 1, param: component in state.context.active_type_params,
+      ))
+    }
+  }
   if opening.self_closing {
-    return JsxNode(cursor: opening.cursor, value: .JsxSelfClosing(opening.name, opening.attributes), after: opening.after, ok: true)
+    return JsxNode(cursor:, value: .JsxSelfClosing(opening.name, opening.attributes), after: opening.after, ok: true)
   }
   let fragment = opening.name == ""
-  let children = jsx_children(opening.cursor, opening.after, depth, opening.name, fragment, opening.start, opening.name_start, parent)
+  let children = jsx_children(cursor, opening.after, depth, opening.name, fragment, opening.start, opening.name_start, parent)
   if !children.ok {
     return JsxNode(cursor: children.cursor, value: null, after: at, ok: false, eof: children.eof)
   }
