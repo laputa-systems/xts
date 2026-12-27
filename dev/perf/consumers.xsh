@@ -141,7 +141,6 @@ const reports_root = p".work/tmp/perf/reports"
 const baseline_path = p"dev/perf/consumers.baseline.jsonl"
 const usage_text = "usage: xsh dev/perf/consumers.xsh [--list] [--workload ID...] [--mode cold|warm|precompiled|all] [--modes cold,warm,precompiled] [--rounds N] [--warmup N] [--no-instrumented] [--update-baseline] [--json PATH]"
 const base_env = ["/usr/bin/env", "-i", "PATH=.work/tools:/usr/bin:/bin", "TMPDIR=.work/tmp", "XSH_MODULE_PATH=."]
-const precompiled_unavailable_reason = "pinned xsh b2930301 has no native/AOT execution command"
 
 const tinyspy_src_files = [
   "tests/external/tinyspy/src/constants.ts",
@@ -564,18 +563,44 @@ proc sample_after(round: Round, mode: Mode, receipt_path: Path, receipt_seen: In
   ))
 }
 
-## Native/AOT execution is probed here, in one place. Pinned xsh b2930301
-## offers only SCRIPT, --startup and -V in `xsh --help`, and pinned xsht offers
-## no native build in `xsht --help`, so every workload reports unavailable with
-## the pinned reason. A future pin that adds a native build and run command is
-## detected here and wired into the precompiled branch of the workload loop.
+## The xsh revision tools.toml pins, or "" when the file or its revision line is unreadable.
+proc pinned_revision() -> Str {
+  if let Ok(text) = p"tools.toml".read_text() {
+    for line in text.split("\n") {
+      let trimmed = line.trim()
+      if trimmed.starts_with("revision = ") {
+        let parts = trimmed.split("\"")
+        return parts[1] when parts.len() >= 2
+      }
+    }
+  }
+  ""
+}
+
+## Why precompiled mode is unavailable: the pinned pair advertises no native/AOT execution command in `xsh --help` or `xsht --help`.
+proc precompiled_unavailable_reason() -> Str {
+  let pin = pinned_revision()
+  let chars = pin.split("")
+  guard chars.len() >= 8 else {
+    return "pinned xsh has no native/AOT execution command"
+  }
+  let head = chars[..8].join("")
+  f"pinned xsh {head} has no native/AOT execution command"
+}
+
+## Native/AOT execution is probed here, in one place. The pinned pair offers
+## only SCRIPT, --startup and -V in `xsh --help`, and no native build in
+## `xsht --help`, so every workload reports unavailable with the pinned
+## revision from tools.toml. A future pin that adds a native build and run
+## command is detected here and wired into the precompiled branch of the
+## workload loop.
 proc precompiled_status() -> Result[PrecompiledStatus, Error] {
   let xsh_help = run_command(["xsh", "--help"], cold_env())?
   let xsht_help = run_command(["xsht", "--help"], cold_env())?
   let xsh_text = (xsh_help.stdout as Str).lower()
   let xsht_text = (xsht_help.stdout as Str).lower()
   let offered = "native" in xsh_text or "aot" in xsh_text or "aot" in xsht_text or "native build" in xsht_text or "build-native" in xsht_text
-  let reason = if offered { "native/AOT command advertised in xsh or xsht help" } else { precompiled_unavailable_reason }
+  let reason = if offered { "native/AOT command advertised in xsh or xsht help" } else { precompiled_unavailable_reason() }
   Ok(PrecompiledStatus(offered, reason))
 }
 
@@ -1112,7 +1137,7 @@ print f"load before: {before.load_one} {before.load_five} {before.load_fifteen}"
 var updated_rows: Map[Gate] = {}
 var gate_failed = false
 var mode_results: List[ModeResult] = []
-var precompiled = PrecompiledStatus(false, precompiled_unavailable_reason)
+var precompiled = PrecompiledStatus(false, precompiled_unavailable_reason())
 if "precompiled" in mode_names {
   precompiled = precompiled_status()?
 }
