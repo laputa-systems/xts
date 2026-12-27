@@ -9851,7 +9851,9 @@ pure declaration_ahead(state: scanner.Cursor) -> Bool {
   return true when state.text in ["function", "class", "enum"] or async_function_follows(state) or abstract_class_follows(state) or abstract_declare_class_follows(state)
   return next.kind == .Word and !next.newline when state.text in ["interface", "type"]
   return namespace_name(next) and !next.newline when state.text in ["namespace", "module"]
-  return next.text == "{" when state.text == "global"
+  if state.text == "global" {
+    return next.text == "{" or next.text == "export" or (next.kind == .Word and !scanner.is_keyword(next.text))
+  }
   state.text == "import" and import_equals_ahead(state)
 }
 
@@ -9925,12 +9927,18 @@ pure ambient_statement(state: scanner.Cursor, depth: Int) -> Block {
   return ambient_function(state, depth) when state.text == "function" or async_function_follows(state)
   return ambient_space(state, depth) when state.text in ["namespace", "module"]
   if state.text == "global" {
+    guard next.text == "{" else {
+      var ending = if next.text == ";" { scanner.scan(next) } else if next.newline or next.kind == .End or next.text == "}" { next } else { fail_token(next, "TS1005", "';' expected.") }
+      ending = postpone(ending, state.start, state.end, (if depth == 0 { in_script } else { "" }) + "TS2669", "Augmentations for the global scope can only be directly nested in external modules or ambient module declarations.")
+      ending.context.ambient_recording = state.context.ambient_recording
+      return Block(ending, [.AmbientGlobal([])])
+    }
     var entered = next
     entered.context.ambient_recording = false
     let body = ambient_members(entered, depth, .Global)
-    var ending = postpone(body.cursor, state.start, state.end, (if depth == 0 { in_script } else { "" }) + "TS2669", "Augmentations for the global scope can only be directly nested in external modules or ambient module declarations.")
-    ending.context.ambient_recording = state.context.ambient_recording
-    return Block(ending, [.AmbientGlobal(body.statements)])
+    var closing = postpone(body.cursor, state.start, state.end, (if depth == 0 { in_script } else { "" }) + "TS2669", "Augmentations for the global scope can only be directly nested in external modules or ambient module declarations.")
+    closing.context.ambient_recording = state.context.ambient_recording
+    return Block(closing, [.AmbientGlobal(body.statements)])
   }
   return entity_import(state, true) when state.text == "import"
   if state.text == "enum" {

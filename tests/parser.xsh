@@ -3387,3 +3387,21 @@ assert parse("{ export type T = number; }\nexport {};\n").diagnostics[0].code ==
 assert parse("{ export interface I {} }\nexport {};\n").diagnostics[0].code == "TS1184"
 assert parse("{ export using u = x; }\nexport {};\n").diagnostics[0].code == "TS1184"
 assert parse("{ export @dec class A {} }\nexport {};\n").diagnostics[0].code == "TS1184"
+
+## A declare global without a body is an ambient global declaration when a block, export or identifier follows, as tsc reads it.
+let global_without_body = parse("declare global\nexport {};\n")
+assert global_without_body.diagnostics.is_empty() and global_without_body.statements.len() == 2
+if let .ModuleStatement(false, .AmbientGlobal(declared_globals)) = global_without_body.statements[0].kind {
+  assert declared_globals.is_empty()
+} else { assert false, "expected ambient global" }
+let global_identifier = parse("declare global\nx;\nexport {};\n")
+assert global_identifier.diagnostics.is_empty() and global_identifier.statements.len() == 3
+assert parse("declare global { var a: number; }\nexport {};\n").diagnostics.is_empty()
+let global_semicolon = parse("declare global x;\nexport {};\n")
+assert global_semicolon.statements.is_empty() and global_semicolon.diagnostics.len() == 1
+assert global_semicolon.diagnostics[0].code == "TS1005" and global_semicolon.diagnostics[0].message == "';' expected."
+assert global_semicolon.diagnostics[0].span.start == 15
+let global_same_line = parse("declare global export {};\n")
+assert global_same_line.diagnostics[0].code == "TS1005" and global_same_line.diagnostics[0].span.start == 15
+assert parse("declare global\n").diagnostics.is_empty()
+assert parse("declare global\ninterface I {}\nexport {};\n").diagnostics.is_empty()

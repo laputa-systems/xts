@@ -630,6 +630,8 @@ for row in [
   Rejection(source: "function f() { export local as alias; }\nexport {};\n", code: "TS1128", start: 15),
   Rejection(source: "{ export with { a: 1 }; }\nexport {};\n", code: "TS1128", start: 2),
   Rejection(source: "{ export local as namespace N; }\nexport {};\n", code: "TS1128", start: 2),
+  Rejection(source: "declare global export {};\n", code: "TS1005", start: 15),
+  Rejection(source: "declare global x;\nexport {};\n", code: "TS1005", start: 15),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -796,6 +798,7 @@ for row in [
   Form(source: "type A = asserts.B;\nexport {};", code: "export {};"),
   Form(source: "type A = { asserts: 1 };\nexport {};", code: "export {};"),
   Form(source: "declare global { }\nexport {};", code: "export {};"),
+  Form(source: "declare global\nexport {};\n", code: "export {};"),
   Form(source: "declare global { interface X { } }\nexport {};", code: "export {};"),
   Form(source: "declare module 'x';\nexport {};", code: "export {};"),
   Form(source: "declare module in {}\nexport {};\n", code: "declare;\nmodule in {};\nexport {};"),
