@@ -5724,7 +5724,7 @@ pure function_body_problem(body: model.FunctionBody, values0: List[Str], scope: 
   }
   return f"unknown value '{body.returned}'" unless value_known(body.returned, values, scope.env)
   if let assertion = body.assertion {
-    if let reason = alias_target_problem(assertion, scope, 0) { return reason }
+    if let reason = annotation_problem(assertion, scope, 0) { return reason }
   }
   null
 }
@@ -5814,7 +5814,7 @@ pure value_problem(expression: model.ValueExpression, values: List[Str], scope: 
   if let .AwaitValue(inner) = expression { return value_problem(inner, values, scope, depth + 1) }
   if let .AsExpression(inner, target) = expression {
     if target != .NamedType(["const"], []) {
-      if let reason = alias_target_problem(target, scope, 0) { return reason }
+      if let reason = annotation_problem(target, scope, 0) { return reason }
     }
     return value_problem(inner, values, scope, depth + 1)
   }

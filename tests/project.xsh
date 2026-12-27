@@ -1952,6 +1952,16 @@ assert exported_function_diags("export function f(): void { const o = { a: 1 } a
 let as_missing = exported_function_diags("export function f(): void { const x = 1 as Missing }\n")
 assert as_missing.len() == 1 and as_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
 assert as_missing[0].span == model.Span(start: 0, end: 52)
+# Object type literals in `as` assertions of exported function bodies validate like entry assertions: each member resolves, and the asserted type is modeled.
+assert exported_function_diags("export function f(x: any): void { const c = x as { generation: string | null } }\n").is_empty()
+assert exported_function_diags("export function f(x: any): any { return x as { a: number } }\n").is_empty()
+assert exported_function_diags("export function f(x: any): void { const m = x as Record<string, unknown>; const xs = x as unknown[] }\n").is_empty()
+let as_object_missing = exported_function_diags("export function f(x: any): void { const c = x as { generation: Missing } }\n")
+assert as_object_missing.len() == 1 and as_object_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert as_object_missing[0].span == model.Span(start: 0, end: 74)
+let as_object_return_missing = exported_function_diags("export function f(x: any): any { return x as { a: Missing } }\n")
+assert as_object_return_missing.len() == 1 and as_object_return_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert as_object_return_missing[0].span == model.Span(start: 0, end: 61)
 assert exported_function_diags("export function f(): number { const out = [1].map(([, r]) => r); return out.length }\n").is_empty()
 
 
