@@ -142,6 +142,8 @@ const statement_modifier_words = ["accessor", "abstract", "async", "declare", "o
 const declaration_starters = ["var", "let", "const", "function", "class", "enum", "using", "await", "interface", "type", "defer", "source", "module", "namespace", "abstract", "accessor", "async", "declare", "private", "protected", "public", "readonly", "static", "global", "import", "export"]
 const namespace_export_tolerated = ["export", "public", "private", "protected", "static", "readonly", "accessor", "declare", "abstract", "async", "using", "await", "const", "let", "var", "function", "class", "enum", "interface", "type", "namespace", "module", "import", "global"]
 const class_member_keywords = ["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "implements", "interface", "let", "package", "private", "protected", "public", "static", "yield", "abstract", "accessor", "as", "asserts", "assert", "any", "async", "await", "boolean", "constructor", "declare", "infer", "intrinsic", "is", "keyof", "module", "namespace", "never", "out", "readonly", "require", "number", "object", "satisfies", "string", "symbol", "type", "undefined", "unique", "unknown", "using", "from", "global", "bigint", "override", "of", "defer", "source"]
+const modifier_kind_words = ["abstract", "accessor", "async", "const", "declare", "default", "export", "in", "out", "override", "private", "protected", "public", "readonly", "static"]
+const class_member_modifier_words = ["public", "private", "protected", "readonly", "override", "static", "accessor"]
 
 pure identifier(name: Str) -> Bool {
   name not in reserved_words
@@ -1721,7 +1723,7 @@ pure pattern_end(state: scanner.Cursor) -> scanner.Cursor {
 pure starts_function_type(state: scanner.Cursor) -> Bool {
   return true when state.text == "<"
   var next = scanner.scan(state)
-  while property_modifier_ahead(next) { next = scanner.scan(next) }
+  while property_modifier_ahead(next) or misplaced_parameter_modifier(next) or stray_parameter_modifier_ahead(next) or this_modifier_ahead(next) { next = scanner.scan(next) }
   return true when next.text in [")", "."]
   let bound = next.text in ["{", "["] and next.kind == .Punctuation
   return false unless next.kind == .Word or bound
@@ -1948,9 +1950,16 @@ pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> Paramet
       let property_mark = s.deferred.len()
       if property { s = property_modifier_sequence(s, true) }
       var modified = false
-      while s.diagnostics.is_empty() and this_modifier_ahead(s) {
-        modified = true
-        s = scanner.scan(s)
+      while s.diagnostics.is_empty() {
+        if this_modifier_ahead(s) {
+          modified = true
+          s = scanner.scan(s)
+        } else if misplaced_parameter_modifier(s) {
+          s = scanner.scan(postpone(s, s.start, s.end, "TS1090", f"'{s.text}' modifier cannot appear on a parameter."))
+        } else if stray_parameter_modifier_ahead(s) {
+          let problem = parameter_modifier_problem(s.text)
+          s = scanner.scan(postpone(s, s.start, s.end, problem.code, problem.message))
+        } else { break }
       }
       var kind = model.RequiredParameter
       if s.text == "." {
@@ -2730,6 +2739,21 @@ pure misplaced_parameter_modifier(s: scanner.Cursor) -> Bool {
   after.kind == .Word or after.text in ["{", "[", "."]
 }
 
+type ModifierProblem = {code: Str, message: Str}
+
+pure parameter_modifier_problem(word: Str) -> ModifierProblem {
+  if word == "accessor" { return ModifierProblem(code: "TS1275", message: "'accessor' modifier can only appear on a property declaration.") }
+  if word == "abstract" { return ModifierProblem(code: "TS1242", message: "'abstract' modifier can only appear on a class, method, or property declaration.") }
+  ModifierProblem(code: "TS1274", message: f"'{word}' modifier can only appear on a type parameter of a class, interface or type alias.")
+}
+
+pure stray_parameter_modifier_ahead(s: scanner.Cursor) -> Bool {
+  return false unless s.kind == .Word and s.text in ["accessor", "abstract", "in", "out"]
+  let after = scanner.scan(s)
+  return false when after.newline
+  after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] or after.text in ["{", "[", "*", "#"] or ellipsis_ahead(after)
+}
+
 pure this_modifier_word(text: Str) -> Bool {
   text in property_modifiers or text in ["static", "export", "declare", "async", "abstract", "accessor"]
 }
@@ -2802,6 +2826,9 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
           s = scanner.scan(s)
         } else if misplaced_parameter_modifier(s) {
           s = scanner.scan(postpone(s, s.start, s.end, "TS1090", f"'{s.text}' modifier cannot appear on a parameter."))
+        } else if stray_parameter_modifier_ahead(s) {
+          let problem = parameter_modifier_problem(s.text)
+          s = scanner.scan(postpone(s, s.start, s.end, problem.code, problem.message))
         } else { break }
       }
       if property and arrow and s.text in ["{", "["] { s = reject(s, false) }
@@ -3236,6 +3263,9 @@ pure arrow_follows(state: scanner.Cursor, annotated: Bool, generic = false) -> B
   return false unless parameter_start(s)
   let first_param = s
   let after_first = scanner.scan(first_param)
+  if !generic and first_param.kind == .Word and first_param.text in modifier_kind_words and first_param.text != "async" and after_first.kind == .Word and identifier(after_first.text) and after_first.text != "as" {
+    return true
+  }
   let typed_first = !generic and (first_param.kind == .Word and (identifier(first_param.text) or first_param.text == "this")) and (after_first.text == ":" or (after_first.text == "?" and scanner.scan(after_first).text in [":", ",", "=", ")"]))
   if !generic and first_param.kind == .Word and (identifier(first_param.text) or first_param.text == "this") {
     let modifier_first = first_param.text in ["abstract", "accessor", "const", "declare", "default", "export", "in", "out", "override", "private", "protected", "public", "readonly", "static"]
@@ -4113,7 +4143,6 @@ pure skip_merge_marker(state: scanner.Cursor) -> scanner.Cursor {
 }
 
 pure missing_expression(state: scanner.Cursor) -> Bool {
-  return false when state.source.name.ends_with(".tsx")
   let text = state.source.text
   return true when state.kind == .End
   let before = if state.start > 0 { text.byte_at(state.start - 1) ?? -1 } else { -1 }
@@ -4508,23 +4537,25 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       if !ellipsis_ahead(dots) {
         return JsxOpening(cursor: jsx_add(dots, dots.start, dots.end, "TS1005", "'...' expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
-      let spread = spread_operand(dots, depth, "TS1109", "Expression expected.")
-      if jsx_new_unsupported(dots.diagnostics, spread.cursor.diagnostics) {
-        return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
+      let carried = dots.diagnostics
+      let spread = spread_operand(jsx_stripped(dots), depth, "TS1109", "Expression expected.")
+      let spread_cursor = jsx_reattach(spread.cursor, carried)
+      if jsx_new_unsupported(carried, spread.cursor.diagnostics) {
+        return JsxOpening(cursor: jsx_refuse(spread_cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
-      if spread.cursor.diagnostics.len() > dots.diagnostics.len() {
-        return JsxOpening(cursor: spread.cursor, name: "", attributes: [], after: at, self_closing: false, ok: false)
+      if !spread.cursor.diagnostics.is_empty() {
+        return JsxOpening(cursor: spread_cursor, name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       if spread.cursor.kind != .Punctuation or spread.cursor.text != "}" {
-        return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
+        return JsxOpening(cursor: jsx_refuse(spread_cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       if let .SpreadValue(inner) = spread.value {
         attributes += [.JsxSpread(inner)]
-        cursor = spread.cursor
+        cursor = spread_cursor
         pos = spread.cursor.end
         continue
       }
-      return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
+      return JsxOpening(cursor: jsx_refuse(spread_cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     if token.kind == .Punctuation and token.text == "<" {
       if (state.source.text.byte_at(token.end) ?? -1) == 47 {
@@ -5710,7 +5741,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let nested = sequence(expect(s, "("), depth + 1)
       value = .ParenthesizedValue(nested.value)
       let close = nested.cursor
-      s = if close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
+      s = expect_syntax(close, ")")
     } else {
       s = reject(s, false)
     }
@@ -5934,7 +5965,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let nested = sequence(expect(s, "("), depth + 1)
     value = .ParenthesizedValue(nested.value)
     let close = nested.cursor
-    s = if close.text != ":" { expect_syntax(close, ")") } else { expect(close, ")") }
+    s = expect_syntax(close, ")")
   } else if s.diagnostics.is_empty() and s.kind == .Word and s.text in ["true", "false", "null"] and !exact_word(s) {
     value = .Scalar(if s.text == "null" { .NullLiteral } else { .BooleanLiteral(s.text == "true") })
     s = scanner.scan(escaped_keyword(s))
@@ -6080,7 +6111,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = postpone(s, state.start, s.previous_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
         }
         let consequent = expression(scanner.scan(s), depth: level + 1, annotated: false)
-        let alternate = expression(expect(consequent.cursor, ":"), depth: level + 1, annotated:)
+        let alternate = expression(expect_syntax(consequent.cursor, ":"), depth: level + 1, annotated:)
         value = .Ternary(value, consequent.value, alternate.value)
         s = alternate.cursor
         break
@@ -6506,7 +6537,7 @@ pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
   let alias_name = s.text
   let alias_span = model.Span(start: s.start, end: s.end)
   let generic = parse_type_parameters(type_name(s, "TS2457", "Type alias"), variance: true, constant: false, declaration: true)
-  let equal = if generic.cursor.kind == .End { postpone(generic.cursor, generic.cursor.start, generic.cursor.start, "TS1005", "'=' expected.") } else { expect_syntax(generic.cursor, "=") }
+  let equal = if generic.cursor.kind == .End { postpone(generic.cursor, generic.cursor.start, generic.cursor.start, "TS1005", "'=' expected.") } else if generic.cursor.text == "=" and (generic.cursor.source.text.byte_at(generic.cursor.end) ?? -1) in [61, 62] { fail_token(generic.cursor, "TS1005", "'=' expected.") } else { expect_syntax(generic.cursor, "=") }
   let target = signature_type(equal, 0)
   let declaration = model.AliasDeclaration(exported, generic.parameters, target.target)
   var out = target.cursor
@@ -8312,6 +8343,36 @@ pure modifies_member(state: scanner.Cursor) -> Bool {
   true
 }
 
+pure class_member_start(state: scanner.Cursor) -> Bool {
+  return true when state.text == "@"
+  var token = state
+  var chosen: scanner.Cursor? = null
+  while token.kind == .Word and token.text in modifier_kind_words {
+    chosen = token
+    return true when token.text in class_member_modifier_words
+    token = scanner.scan(token)
+  }
+  return true when token.text == "*"
+  var named = false
+  if token.kind == .Word or token.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric] {
+    chosen = token
+    token = scanner.scan(token)
+  } else if token.text == "#" and scanner.scan(token).kind == .Word {
+    named = true
+    let name = scanner.scan(token)
+    chosen = name
+    token = scanner.scan(name)
+  }
+  return true when token.text == "["
+  guard let picked = chosen else { return false }
+  return true when named
+  return true when picked.kind != .Word
+  return true when picked.text in ["get", "set"]
+  return true unless picked.text in class_member_keywords
+  return true when token.text in ["(", "<", "!", ":", "=", "?"]
+  token.text == ";" or token.text == "}" or token.kind == .End or token.newline
+}
+
 pure modifier_rank(text: Str) -> Int {
   return 1 when text in ["public", "private", "protected"]
   return 2 when text == "static"
@@ -8578,6 +8639,10 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         s = fail_span(s, s.start, s.start + 7, "TS1185", "Merge conflict marker encountered.")
         break
       }
+      if !class_member_start(s) {
+        s = fail_span(s, s.start, s.end, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
+        break
+      }
       unterminated = true
       let member_start = s.start
       if s.context.super_kind != state.context.super_kind { s.context.super_kind = state.context.super_kind }
@@ -8726,14 +8791,6 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         s = fail_span(late.cursor, s.start, late.cursor.previous_end, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
       }
       if s.text != "[" { s.context.super_kind = member_kind }
-      if role == .Plain and !member_modifier_seen and decorators.is_empty() and s.kind == .Word and s.text in class_member_keywords {
-        let after = scanner.scan(s)
-        let member_start_ok = after.newline or after.kind == .End or after.text in [";", "}", "(", "<", "!", ":", "=", "?", "["]
-        if !member_start_ok {
-          s = fail_span(s, modifiers.start, modifiers.end, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
-          break
-        }
-      }
       if s.text == "*" and role != .Plain { s = reject(s, false); break }
       let star = s
       let generator = s.text == "*"

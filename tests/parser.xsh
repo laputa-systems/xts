@@ -3466,3 +3466,64 @@ assert overload_missing.checks.len() == 1 and overload_missing.checks[0].code ==
 assert overload_missing.checks[0].span == model.Span(start: 9, end: 11)
 let overload_pair = parser.parse(model.Source(id: model.FileId(0), name: "ov.ts", text: "function f(a: number);\nfunction f(a: number) {}\nexport {};\n"), checking: true)
 assert overload_pair.checks.len() == 1 and overload_pair.checks[0].code == "TS7010"
+
+## A conditional expression whose consequent is not followed by a colon reports TS1005 at the token where the colon belongs, as tsc reports it.
+let ternary_missing_colon = parse("const x = c ? 1 0;\nexport {};\n")
+assert ternary_missing_colon.statements.is_empty() and ternary_missing_colon.diagnostics.len() == 1
+assert ternary_missing_colon.diagnostics[0].code == "TS1005" and ternary_missing_colon.diagnostics[0].message == "':' expected."
+assert ternary_missing_colon.diagnostics[0].span == model.Span(start: 16, end: 17)
+let ternary_newline_colon = parse("const x = c ? 1\n0;\nexport {};\n")
+assert ternary_newline_colon.diagnostics[0].code == "TS1005" and ternary_newline_colon.diagnostics[0].span == model.Span(start: 16, end: 17)
+
+## A type alias whose `=` is doubled or starts an arrow reports TS1005 at the first equals, as tsc reports it.
+let alias_double_equals = parse("type A == string;\nexport {};\n")
+assert alias_double_equals.statements.is_empty() and alias_double_equals.diagnostics.len() == 1
+assert alias_double_equals.diagnostics[0].code == "TS1005" and alias_double_equals.diagnostics[0].message == "'=' expected."
+assert alias_double_equals.diagnostics[0].span == model.Span(start: 7, end: 8)
+let alias_arrow = parse("declare type A === string;\n")
+assert alias_arrow.diagnostics[0].code == "TS1005" and alias_arrow.diagnostics[0].span == model.Span(start: 15, end: 16)
+let alias_spaced = parse("type A = = string;\nexport {};\n")
+assert alias_spaced.diagnostics[0].code == "TS1110" and alias_spaced.diagnostics[0].span == model.Span(start: 9, end: 10)
+
+## A parenthesized expression whose close paren is missing before a colon reports TS1005 at the colon, as tsc reports it.
+let paren_missing_close = parse("let u = 0; ({ a: u } = a: 1);\nexport {};\n")
+assert paren_missing_close.statements.is_empty() and paren_missing_close.diagnostics.len() == 1
+assert paren_missing_close.diagnostics[0].code == "TS1005" and paren_missing_close.diagnostics[0].message == "')' expected."
+assert paren_missing_close.diagnostics[0].span == model.Span(start: 24, end: 25)
+
+## A class member whose keyword modifier chain is followed by a token that cannot start a member reports TS1068 at the first modifier, as tsc reports it.
+let class_abstract_chain = parse("class C { abstract\nexport {}; }\n")
+assert class_abstract_chain.statements.is_empty() and class_abstract_chain.diagnostics.len() == 1
+assert class_abstract_chain.diagnostics[0].code == "TS1068" and class_abstract_chain.diagnostics[0].span == model.Span(start: 10, end: 18)
+let class_async_chain = parse("class C { async\nexport {}; }\n")
+assert class_async_chain.diagnostics[0].code == "TS1068" and class_async_chain.diagnostics[0].span == model.Span(start: 10, end: 15)
+let class_readonly_chain = parse("class C { readonly\nexport {}; }\n")
+assert class_readonly_chain.diagnostics[0].code == "TS1068" and class_readonly_chain.diagnostics[0].span == model.Span(start: 19, end: 25)
+
+## Modifier words before a parameter parse as parameter modifiers with tsc's grammar diagnostics, and a malformed accessor-led parameter list reports TS1005 at the unexpected token.
+let accessor_param = parse("const f = (accessor a: number) => a;\nexport {};\n")
+assert accessor_param.statements.is_empty() and accessor_param.diagnostics.len() == 1
+assert accessor_param.diagnostics[0].code == "TS1275" and accessor_param.diagnostics[0].span == model.Span(start: 11, end: 19)
+let abstract_param = parse("type F = (abstract a: number) => void;\nexport {};\n")
+assert abstract_param.diagnostics[0].code == "TS1242" and abstract_param.diagnostics[0].span == model.Span(start: 10, end: 18)
+let in_param = parse("const f = (in a: number) => a;\nexport {};\n")
+assert in_param.diagnostics[0].code == "TS1274" and in_param.diagnostics[0].span == model.Span(start: 11, end: 13)
+let accessor_list = parse("let u = 0; let v = 0; (accessor a: u, b: v } = { a: 1, b: 2 });\nexport {};\n")
+assert accessor_list.statements.is_empty() and accessor_list.diagnostics.len() == 1
+assert accessor_list.diagnostics[0].code == "TS1005" and accessor_list.diagnostics[0].message == "',' expected."
+assert accessor_list.diagnostics[0].span == model.Span(start: 43, end: 44)
+
+## A tsx expression container whose expression is missing reports TS1109 at the token where it belongs, as tsc reports it.
+let tsx_missing_expression = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div>{;}</div>;\nexport {};\n"))
+assert tsx_missing_expression.statements.is_empty() and tsx_missing_expression.diagnostics.len() == 2
+assert tsx_missing_expression.diagnostics[0].code == "TS1109" and tsx_missing_expression.diagnostics[0].span == model.Span(start: 16, end: 17)
+assert tsx_missing_expression.diagnostics[1].code == "TS1381" and tsx_missing_expression.diagnostics[1].span == model.Span(start: 17, end: 18)
+let tsx_operator_tail = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div>{1 + }</div>;\nexport {};\n"))
+assert tsx_operator_tail.diagnostics[0].code == "TS1109" and tsx_operator_tail.diagnostics[0].span == model.Span(start: 20, end: 21)
+let tsx_object_missing = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div>{{ id: }}</div>;\nexport {};\n"))
+assert tsx_object_missing.diagnostics[0].code == "TS1109" and tsx_object_missing.diagnostics[0].span == model.Span(start: 22, end: 23)
+
+## A JSX spread attribute parses after recovered JSX text errors, so the enclosing unclosed element reports TS17008 first, as tsc reports it.
+let spread_recovery = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div id=\"app\"><span title=\"t\">text<*span>\n<span>x</span>\n<div {...o} />\n</div>;\n"))
+assert spread_recovery.statements.is_empty() and spread_recovery.diagnostics.len() == 3
+assert spread_recovery.diagnostics[0].code == "TS17008" and spread_recovery.diagnostics[0].span == model.Span(start: 25, end: 26)

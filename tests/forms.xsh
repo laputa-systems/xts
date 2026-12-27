@@ -666,6 +666,25 @@ for row in [
   Rejection(source: "try {} finally\n", code: "TS1005", start: 15),
   Rejection(source: "if if (x) {}\nexport {};\n", code: "TS1005", start: 3),
   Rejection(source: "if x) {}\nexport {};\n", code: "TS1005", start: 3),
+  Rejection(source: "const x = c ? 1 0;\nexport {};\n", code: "TS1005", start: 16),
+  Rejection(source: "const x = c ? 1\n0;\nexport {};\n", code: "TS1005", start: 16),
+  Rejection(source: "type A == string;\nexport {};\n", code: "TS1005", start: 7),
+  Rejection(source: "export type Id == string;\nexport {};\n", code: "TS1005", start: 15),
+  Rejection(source: "declare type A === string;\n", code: "TS1005", start: 15),
+  Rejection(source: "type A => string;\nexport {};\n", code: "TS1005", start: 7),
+  Rejection(source: "let u = 0; ({ a: u } = a: 1);\nexport {};\n", code: "TS1005", start: 24),
+  Rejection(source: "let u = 0; let v = 0; ({ a: u, b: v } = a: 1, b: 2 });\nexport {};\n", code: "TS1005", start: 41),
+  Rejection(source: "const x = (a = a: 1);\nexport {};\n", code: "TS1005", start: 16),
+  Rejection(source: "class C { abstract\nexport {}; }\n", code: "TS1068", start: 10),
+  Rejection(source: "class C { async\nexport {}; }\n", code: "TS1068", start: 10),
+  Rejection(source: "class C { readonly\nexport {}; }\n", code: "TS1068", start: 19),
+  Rejection(source: "const f = (in a: number) => a;\nexport {};\n", code: "TS1274", start: 11),
+  Rejection(source: "const f = (out a: number) => a;\nexport {};\n", code: "TS1274", start: 11),
+  Rejection(source: "const f = (abstract a: number) => a;\nexport {};\n", code: "TS1242", start: 11),
+  Rejection(source: "const f = (accessor a: number) => a;\nexport {};\n", code: "TS1275", start: 11),
+  Rejection(source: "function f(accessor a: number) {}\nexport {};\n", code: "TS1275", start: 11),
+  Rejection(source: "type F = (abstract a: number) => void;\nexport {};\n", code: "TS1242", start: 10),
+  Rejection(source: "let u = 0; let v = 0; (accessor a: u, b: v } = { a: 1, b: 2 });\nexport {};\n", code: "TS1005", start: 43),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
@@ -3423,3 +3442,17 @@ for row in [
 }
 
 print "form tests passed"
+
+## A tsx expression whose expression is missing reports TS1109 at the missing token, as tsc reports it.
+let tsx_container_missing = parse_tsx("const x = <div>{;}</div>;\nexport {};\n")
+assert tsx_container_missing.statements.is_empty() and tsx_container_missing.diagnostics[0].code == "TS1109"
+assert tsx_container_missing.diagnostics[0].span == model.Span(start: 16, end: 17)
+let tsx_operator_missing = parse_tsx("const x = <div>{1 + }</div>;\nexport {};\n")
+assert tsx_operator_missing.diagnostics[0].code == "TS1109" and tsx_operator_missing.diagnostics[0].span == model.Span(start: 20, end: 21)
+let tsx_object_missing = parse_tsx("const x = <div>{{ id: }}</div>;\nexport {};\n")
+assert tsx_object_missing.diagnostics[0].code == "TS1109" and tsx_object_missing.diagnostics[0].span == model.Span(start: 22, end: 23)
+
+## A JSX spread attribute parses after recovered JSX text errors, so the enclosing unclosed element reports TS17008 first, as tsc reports it.
+let tsx_spread_recovery = parse_tsx("const x = <div id=\"app\"><span title=\"t\">text<*span>\n<span>x</span>\n<div {...o} />\n</div>;\n")
+assert tsx_spread_recovery.statements.is_empty() and tsx_spread_recovery.diagnostics.len() == 3
+assert tsx_spread_recovery.diagnostics[0].code == "TS17008" and tsx_spread_recovery.diagnostics[0].span == model.Span(start: 25, end: 26)
