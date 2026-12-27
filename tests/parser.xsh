@@ -3116,6 +3116,13 @@ if let .AmbientAlias(alias) = ambient_typed.ambient_modules[0].exports[1].kind {
 assert ambient_typed.ambient_modules[0].exports[2].kind is .AmbientUnknown
 assert ambient_typed.ambient_modules[0].exports[3].kind is .AmbientUnknown
 
+## A private name escape that does not decode to an identifier start reports TS1127 at the `#`, while valid escapes stay accepted.
+let bad_private_escape = parse("class Esc { #\\if = 1; }\nexport {};\n")
+assert bad_private_escape.statements.is_empty() and bad_private_escape.diagnostics.len() == 1
+assert bad_private_escape.diagnostics[0].code == "TS1127" and bad_private_escape.diagnostics[0].message == "Invalid character."
+assert bad_private_escape.diagnostics[0].span == model.Span(start: 12, end: 13)
+assert parse("class A { #\\u0061 = 1; }\nexport {};\n").diagnostics.is_empty()
+
 ## A class with a method keeps its method signature, and a class with a constructor or an extends clause stays opaque.
 let ambient_classes = parser.parse(model.Source(id: model.FileId(0), name: "classes.d.ts", text: "declare module 'cls' {\n  export class Box {\n    value: number\n    read(flag: boolean): string\n  }\n  export class Made { constructor(x: number) }\n  export class Sub extends Box { }\n}\n"))
 assert ambient_classes.diagnostics.is_empty() and ambient_classes.ambient_modules[0].exports.len() == 3

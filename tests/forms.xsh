@@ -535,6 +535,7 @@ for row in [
   Rejection(source: "const x = a. .b;\nexport {};\n", code: "TS1003", start: 13),
   Rejection(source: "const x = a.+b;\nexport {};\n", code: "TS1003", start: 12),
   Rejection(source: "const x = a.\"s\";\nexport {};\n", code: "TS1003", start: 12),
+  Rejection(source: "class Esc { #\\if = 1; }\nexport {};\n", code: "TS1127", start: 12),
   Rejection(source: "const x = a..b;\nexport {};\n", code: "TS1003", start: 12),
   Rejection(source: "const x = a.\n.b;\nexport {};\n", code: "TS1003", start: 13),
   Rejection(source: "type T = A[B, C];\nexport {};\n", code: "TS1005", start: 12),

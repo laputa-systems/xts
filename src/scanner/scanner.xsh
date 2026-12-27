@@ -213,6 +213,11 @@ export pure identifier_part(c: Str, initial: Bool) -> Bool {
   unicode.identifier(n, initial)
 }
 
+pure private_name_start(text: Str, at: Int) -> Bool {
+  return identifier_part(identifier_escape(text, at).value, true) when text.byte_at(at) == 92
+  scalar(text, at) |> identifier_part(_, true)
+}
+
 pure line_break(c: Str) -> Bool {
   c in ["\n", "\r", "\u{2028}", "\u{2029}"]
 }
@@ -922,7 +927,7 @@ pure scan_slow(state: Cursor) -> Cursor {
       s.text = text.byte_slice(start, 1)
       s = problem(s, "TS1127", "Invalid character.")
       tail = false
-    } else if b == 35 and !identifier_part(scalar(text, start + 1), true) and text.byte_at(start + 1) != 92 {
+    } else if b == 35 and !private_name_start(text, start + 1) {
       s.kind = kind_punct
       s.end = start + 1
       s.text = "#"
