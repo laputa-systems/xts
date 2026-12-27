@@ -7531,6 +7531,8 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
   if name != "" { s = note_immutable(s, name, "enum", current_scopes(s)) }
   if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
   if name != "" { s = note_type_decl(s, name, enum_span, "enum") }
+  let enum_outer_scopes = current_scopes(s)
+  s = push_scope(s)
   var known: Map[model.Folded] = {}
   var next: Int? = 0
   var next_float = null
@@ -7605,10 +7607,12 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       if let number = value.number { next = number + 1 }
       if let step = value.float { next_float = step + 1.0 }
       members += [model.EnumMember(key:, value:, initializer:, computed:)]
+      if key != "" and identifier(key) { s = note_binding(s, key) }
       if s.text not in [",", "}"] { s = fail_token(s, "TS1357", "An enum member name must be followed by a ',', '=', or '}'.") }
       break when s.text != ","
       s = expect(s, ",")
     }
+  s.context.scopes = enum_outer_scopes
   if name != "" and name not in s.context.enum_names { s.context.enum_names += [name] }
   for member in members {
     if identifier(member.key) and member.key not in s.context.declared_types { s.context.declared_types[member.key] = true }
