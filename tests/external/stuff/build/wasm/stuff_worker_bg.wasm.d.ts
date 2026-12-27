@@ -1,0 +1,32 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const generation_id_valid: (a: number, b: number) => number;
+export const map_asset_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const oci_auth_challenge_json: () => [number, number];
+export const oci_auth_check: (a: number, b: number, c: number, d: number) => number;
+export const oci_blob_json: (a: number, b: number, c: number, d: number, e: bigint, f: number, g: number) => [number, number];
+export const oci_error_json: (a: number, b: number, c: number, d: number) => [number, number];
+export const oci_generation_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number, number];
+export const oci_manifest_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+export const oci_manifest_put_json: (a: number, b: number, c: number, d: number) => [number, number];
+export const oci_manifest_refs_json: (a: number, b: number) => [number, number];
+export const oci_method_not_allowed_json: () => [number, number];
+export const oci_mount_json: (a: number, b: number, c: number, d: number) => [number, number];
+export const oci_ping_json: () => [number, number];
+export const oci_referrers_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
+export const oci_request_json: (a: number, b: number, c: number, d: number) => [number, number];
+export const oci_session_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: bigint, h: number, i: number) => [number, number];
+export const oci_tags_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+export const oci_write_request_json: (a: number, b: number, c: number, d: number) => [number, number];
+export const plan_object_response_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: bigint, j: number, k: number) => [number, number];
+export const render_unified_index_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const render_unified_llms_txt_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const resolve_direct_alias_json: (a: number, b: number, c: number, d: number) => [number, number];
+export const resolve_npm_tarball_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const resolve_pointer_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __wbindgen_malloc: (a: number, b: number) => number;
+export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_start: () => void;
