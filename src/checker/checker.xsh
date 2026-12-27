@@ -5104,6 +5104,7 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
   return "recursive type alias" when depth > 12
   if let .ParenthesizedType(inner) = target { return alias_target_problem(inner, scope, depth + 1) }
   if let .ArrayType(inner) = target { return alias_target_problem(inner, scope, depth + 1) }
+  if let .ReadonlyType(inner) = target { return alias_target_problem(inner, scope, depth + 1) }
   return null when target is .LiteralTypeNode(_) or target is .UniqueSymbol or target is .ThisType
   if let .NamedType(path, arguments) = target {
     guard path.len() == 1 else {
@@ -5257,6 +5258,7 @@ pure annotation_problem(target: model.SignatureType, scope: ModelScope, depth: I
   return "nested annotation" when depth > 12
   if let .ParenthesizedType(inner) = target { return annotation_problem(inner, scope, depth + 1) }
   if let .ArrayType(inner) = target { return annotation_problem(inner, scope, depth + 1) }
+  if let .ReadonlyType(inner) = target { return annotation_problem(inner, scope, depth + 1) }
   if let .UnionType(parts) = target {
     for part in parts {
       if let reason = annotation_problem(part, scope, depth + 1) { return reason }

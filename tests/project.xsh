@@ -1045,6 +1045,12 @@ assert exported_function_diags("export function f(): void { throw new Error('x')
 assert exported_function_diags("export function f(x: number): number { return new Promise(x) }\n").is_empty()
 let global_typo = exported_function_diags("export function f(): any { return Reflectt.construct(Array, []) }\n")
 assert global_typo.len() == 1 and global_typo[0].message == "Unsupported exported function: unknown value 'Reflectt'"
+# Readonly array types validate like array types in annotations, members and aliases.
+assert exported_function_diags("export type R = readonly string[];\n").is_empty()
+assert exported_function_diags("export interface D { readonly frames: readonly string[] }\nexport function f(d: D): void {}\n").is_empty()
+let readonly_missing = exported_function_diags("export function f(x: readonly Missing[]): void {}\n")
+assert readonly_missing.len() == 1 and readonly_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert readonly_missing[0].span == model.Span(start: 0, end: 49)
 # A `typeof` type query names a value in scope; unknown queried names report at the function.
 assert exported_function_diags("export function f(x: typeof fetch): void {}\n").is_empty()
 assert exported_function_diags("export interface Options { fetch?: typeof fetch }\nexport function f(o: Options): void {}\n").is_empty()
