@@ -984,15 +984,10 @@ type DefaultFunctionProblem = {source: Str, code: Str}
 for row in [
   DefaultFunctionProblem(source: "export default function f(x: Missing): number { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { return y; }\n", code: "Unsupported default export: unknown value 'y'"),
-  DefaultFunctionProblem(source: "export default function f(): void { while (true) {} }\n", code: "Unsupported default export: while loop"),
-  DefaultFunctionProblem(source: "export default function f(x: number): number { for (;;) { break } return x; }\n", code: "Unsupported default export: for loop"),
   DefaultFunctionProblem(source: "export default function f<T extends Missing>(x: T): T { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { class C {} ; return x; }\n", code: "Unsupported default export: class declaration"),
-  DefaultFunctionProblem(source: "export default function f(xs: number[]): number { for (const x of xs) {} return 1; }\n", code: "Unsupported default export: for-in or for-of loop"),
   DefaultFunctionProblem(source: "export default function f(x: number): number { switch (x) { case 1: return 1; default: return 2; } }\n", code: "Unsupported default export: switch statement"),
-  DefaultFunctionProblem(source: "export default function f(x: number): number { do { } while (x); return x; }\n", code: "Unsupported default export: do-while loop"),
   DefaultFunctionProblem(source: "export default function (x: Missing): number { return x; }\n", code: "Unsupported default export: named type reference 'Missing'"),
-  DefaultFunctionProblem(source: "export default function (): void { while (true) {} }\n", code: "Unsupported default export: while loop"),
   DefaultFunctionProblem(source: "export default function (): number { return y; }\n", code: "Unsupported default export: unknown value 'y'"),
 ] {
   var default_problem: Map[Str] = default_imports
@@ -1002,6 +997,26 @@ for row in [
   assert default_result.diagnostics[0].category == .Unsupported and default_result.diagnostics[0].message == row.code, row.source
   assert default_result.diagnostics[0].file == model.FileId(1) and default_result.diagnostics[0].span == model.Span(start: 0, end: row.source.byte_len() - 1), row.source
 }
+# While, do-while and for loops in function bodies check their conditions, initializers and updates and know their loop bindings.
+assert check_compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(): void { while (true) {} }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+assert check_compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(x: number): number { do { } while (x); return x; }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+assert check_compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(x: number): number { for (;;) { break } return x; }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+assert check_compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(xs: number[]): number { for (const x of xs) {} return 1; }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+assert exported_function_diags("export function f(xs: number[]): void { for (const x of xs) { const y = x } }\n").is_empty()
+assert exported_function_diags("export function f(xs: number[]): void { for (const k in xs) { const y = k } }\n").is_empty()
+assert exported_function_diags("export function f(): void { for (let i = 0; i < 10; i++) {} }\n").is_empty()
+assert exported_function_diags("export function f(): void { let i = 0; while (i < 10) { i++ } }\n").is_empty()
+assert exported_function_diags("export function f(): void { do { const x = 1 } while (false); }\n").is_empty()
+assert exported_function_diags("export function f(xs: number[]): void { for (;;) { break } for (const x of xs) { if (x) continue; break } }\n").is_empty()
+let loop_iterable = exported_function_diags("export function f(): void { for (const x of missing) {} }\n")
+assert loop_iterable.len() == 1 and loop_iterable[0].message == "Unsupported exported function: unknown value 'missing'"
+assert loop_iterable[0].span == model.Span(start: 0, end: 57)
+let loop_body = exported_function_diags("export function f(xs: number[]): void { for (const x of xs) { const y = missing } }\n")
+assert loop_body.len() == 1 and loop_body[0].message == "Unsupported exported function: unknown value 'missing'"
+let loop_condition = exported_function_diags("export function f(): void { for (let i = 0; missing; i++) {} }\n")
+assert loop_condition.len() == 1 and loop_condition[0].message == "Unsupported exported function: unknown value 'missing'"
+let loop_update = exported_function_diags("export function f(): void { for (let i = 0; i < 10; missing()) {} }\n")
+assert loop_update.len() == 1 and loop_update[0].message == "Unsupported exported function: unknown value 'missing'"
 assert check_compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(): void { try {} catch {} }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
 # Standard ECMAScript globals are known values in function bodies.
 assert check_compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(x: number): number { const o = Object.assign({}, {}); try { throw new Error('x') } catch (err) { return Reflect.construct(Array, [x]).length } }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
@@ -1101,7 +1116,6 @@ type HandlerProblem = {source: Str, code: Str, span: model.Span}
 for row in [
   HandlerProblem(source: "import f from './m';\nconst h = (x: Missing) => {};\n", code: "Unsupported function declaration: named type reference 'Missing'", span: model.Span(start: 21, end: 50)),
   HandlerProblem(source: "import f from './m';\nconst h = (x: number) => y;\n", code: "Unsupported function declaration: unknown value 'y'", span: model.Span(start: 21, end: 48)),
-  HandlerProblem(source: "import f from './m';\nconst h = (x: number) => { while (true) {} };\n", code: "Unsupported function declaration: while loop", span: model.Span(start: 21, end: 66)),
   HandlerProblem(source: "import f from './m';\nconst h = (x: number) => { switch (x) { default: break; } };\n", code: "Unsupported function declaration: switch statement", span: model.Span(start: 21, end: 81)),
   HandlerProblem(source: "import f from './m';\nconst h = (x: number): Missing => { return x; };\n", code: "Unsupported function declaration: named type reference 'Missing'", span: model.Span(start: 21, end: 69)),
 ] {
@@ -1110,6 +1124,7 @@ for row in [
   assert handler_result[0].category == .Unsupported and handler_result[0].message == row.code, row.source
   assert handler_result[0].file == model.FileId(0) and handler_result[0].span == row.span, row.source
 }
+assert handler_diags("import f from './m';\nconst h = (x: number) => { while (true) {} };\n").is_empty()
 
 # Entry method calls on an interface instance returned by a generic library call resolve the interface's method signatures with the instance's type arguments: a matching signature is accepted, an argument mismatch across overloads reports TS2769 at the failing argument's position, and a single failing signature reports TS2345 with the resolved parameter type. Expected diagnostics match Microsoft tsc 7.1.2.
 pure mitt_diags(source: Str, library: Str) -> List[model.Diagnostic] {
@@ -1343,12 +1358,12 @@ check_shape.write(p"main.ts", "import value from '../src/index';\nconst total: n
 assert check_directory(check_shape_path, .Check)?.diagnostics.is_empty()
 check_shape.write(p"src/index.ts", "export interface Item { value: string }\nexport type EventType = string | symbol;\nexport default 42;\n")
 assert check_directory(check_shape_path, .Check)?.diagnostics.is_empty()
-check_shape.write(p"src/index.ts", "export default 42;\nexport type EventType = string | symbol;\nexport function f() { while (true) {} }\n")
+check_shape.write(p"src/index.ts", "export default 42;\nexport type EventType = string | symbol;\nexport function f() { switch (1) {} }\n")
 let blocked_shape = check_directory(check_shape_path, .Check)?
 assert blocked_shape.diagnostics.len() == 1
-assert blocked_shape.diagnostics[0].category == .Unsupported and blocked_shape.diagnostics[0].message == "Unsupported exported function: while loop"
+assert blocked_shape.diagnostics[0].category == .Unsupported and blocked_shape.diagnostics[0].message == "Unsupported exported function: switch statement"
 assert blocked_shape.diagnostics[0].file == model.FileId(1)
-assert blocked_shape.diagnostics[0].span == model.Span(start: 60, end: 99)
+assert blocked_shape.diagnostics[0].span == model.Span(start: 60, end: 97)
 check_shape.close()
 
 
@@ -1812,8 +1827,7 @@ assert function_missing.len() == 1 and function_missing[0].category == .Unsuppor
 assert function_missing[0].message == "Unsupported exported function: named type reference 'Missing'" and function_missing[0].span == model.Span(start: 0, end: 51)
 let exported_function_unknown = exported_function_diags("export function f(x: number): number { return y; }\n")
 assert exported_function_unknown.len() == 1 and exported_function_unknown[0].message == "Unsupported exported function: unknown value 'y'" and exported_function_unknown[0].span == model.Span(start: 0, end: 50)
-let function_while = exported_function_diags("export function f(x: number): void { while (true) {} }\n")
-assert function_while.len() == 1 and function_while[0].message == "Unsupported exported function: while loop" and function_while[0].span == model.Span(start: 0, end: 54)
+assert exported_function_diags("export function f(x: number): void { while (true) {} }\n").is_empty()
 let function_constraint = exported_function_diags("export function first<T extends Missing>(xs: T[]): T { return xs[0]; }\n")
 assert function_constraint.len() == 1 and function_constraint[0].message == "Unsupported exported function: named type reference 'Missing'" and function_constraint[0].span == model.Span(start: 0, end: 70)
 assert exported_function_diags("const items = 1;\nexport function clearAll() { for (const item of items) { item.dispose() } items.clear() }\n").is_empty()

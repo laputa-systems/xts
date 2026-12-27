@@ -5961,7 +5961,7 @@ pure function_initializer(expression: model.ValueExpression) -> Bool {
   expression is .FunctionExpression(_)
 }
 
-pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, depth: Int) -> Str? {
+pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, depth: Int, loop_depth: Int = 0) -> Str? {
   return "nested statements" when depth > 16
   var values = values0
   var scope = scope0
@@ -6022,12 +6022,12 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
     }
     if let .IfElse(condition, then_suite, else_suite) = statement {
       if let reason = value_problem(condition, values, scope, depth + 1) { return reason }
-      if let reason = suite_problem(then_suite, values, scope, depth + 1) { return reason }
-      if let reason = suite_problem(else_suite, values, scope, depth + 1) { return reason }
+      if let reason = suite_problem(then_suite, values, scope, depth + 1, loop_depth) { return reason }
+      if let reason = suite_problem(else_suite, values, scope, depth + 1, loop_depth) { return reason }
       continue
     }
     if let .Try(body, handler, finalizer) = statement {
-      if let reason = suite_problem(body, values, scope, depth + 1) { return reason }
+      if let reason = suite_problem(body, values, scope, depth + 1, loop_depth) { return reason }
       if let catch_clause = handler {
         var catch_values = values
         if let binding = catch_clause.binding {
@@ -6039,22 +6039,81 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
         if let fallback = catch_clause.fallback {
           if let reason = value_problem(fallback, values, scope, depth + 1) { return reason }
         }
-        if let reason = suite_problem(catch_clause.body, catch_values, scope, depth + 1) { return reason }
+        if let reason = suite_problem(catch_clause.body, catch_values, scope, depth + 1, loop_depth) { return reason }
       }
       if let finally_block = finalizer {
-        if let reason = suite_problem(finally_block, values, scope, depth + 1) { return reason }
+        if let reason = suite_problem(finally_block, values, scope, depth + 1, loop_depth) { return reason }
       }
       continue
     }
     if let .Conditional(condition, body) = statement {
       if let reason = value_problem(condition, values, scope, depth + 1) { return reason }
-      if let reason = suite_problem(body, values, scope, depth + 1) { return reason }
+      if let reason = suite_problem(body, values, scope, depth + 1, loop_depth) { return reason }
       continue
     }
     if let .NestedBlock(inner) = statement {
-      if let reason = suite_problem(inner, values, scope, depth + 1) { return reason }
+      if let reason = suite_problem(inner, values, scope, depth + 1, loop_depth) { return reason }
       continue
     }
+    if let .While(condition, body) = statement {
+      if let reason = value_problem(condition, values, scope, depth + 1) { return reason }
+      if let reason = suite_problem(body, values, scope, depth + 1, loop_depth + 1) { return reason }
+      continue
+    }
+    if let .DoWhile(body, condition) = statement {
+      if let reason = suite_problem(body, values, scope, depth + 1, loop_depth + 1) { return reason }
+      if let reason = value_problem(condition, values, scope, depth + 1) { return reason }
+      continue
+    }
+    if let .ForLoop(init, condition, update, body) = statement {
+      var inner_values = values
+      if let start = init {
+        if let .InitDeclaration(_, declarators) = start {
+          for declarator in declarators {
+            if let annotation = declarator.annotation {
+              if let reason = alias_target_problem(annotation, scope, 0) { return reason }
+            }
+            if let initializer = declarator.initializer {
+              if let reason = value_problem(initializer, inner_values, scope, depth + 1) { return reason }
+            }
+            if let reason = pattern_problem(declarator.target, inner_values, scope, 0) { return reason }
+            for name in pattern_values(declarator.target) {
+              if name not in inner_values { inner_values += [name] }
+            }
+          }
+        } else if let .InitExpression(expression) = start {
+          if let reason = value_problem(expression, inner_values, scope, depth + 1) { return reason }
+        }
+      }
+      if let test = condition {
+        if let reason = value_problem(test, inner_values, scope, depth + 1) { return reason }
+      }
+      if let step = update {
+        if let reason = value_problem(step, inner_values, scope, depth + 1) { return reason }
+      }
+      if let reason = suite_problem(body, inner_values, scope, depth + 1, loop_depth + 1) { return reason }
+      continue
+    }
+    if let .ForEach(_, target, iterable, body) = statement {
+      if let reason = value_problem(iterable, values, scope, depth + 1) { return reason }
+      var inner_values = values
+      if let .Declared(_, declarators) = target {
+        for declarator in declarators {
+          if let annotation = declarator.annotation {
+            if let reason = alias_target_problem(annotation, scope, 0) { return reason }
+          }
+          if let reason = pattern_problem(declarator.target, inner_values, scope, 0) { return reason }
+          for name in pattern_values(declarator.target) {
+            if name not in inner_values { inner_values += [name] }
+          }
+        }
+      } else if let .Existing(expression) = target {
+        if let reason = value_problem(expression, inner_values, scope, depth + 1) { return reason }
+      }
+      if let reason = suite_problem(body, inner_values, scope, depth + 1, loop_depth + 1) { return reason }
+      continue
+    }
+    if loop_depth > 0 and (statement == .Break or statement == .Continue) { continue }
     if let .LocalFunction(function) = statement {
       if let reason = function_value_problem(function, values, scope, depth + 1) { return reason }
       if function.name != "" and function.name not in values { values += [function.name] }
