@@ -18,6 +18,24 @@ pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text:))
 }
 
+# The standard library declarations the check path's global environment reads for these fixtures.
+const standard_library_text = """
+declare var Map: any;
+interface Map<K, V> {}
+declare var Set: any;
+interface Set<T> {}
+declare var Symbol: any;
+interface Symbol {}
+interface Text {}
+declare class Error {}
+declare var Promise: any;
+interface Promise<T> {}
+interface PropertyDescriptor {}
+declare var Object: any;
+interface Object {}
+"""
+let parser_lib = [model.Source(id: model.FileId(0), name: "lib.standard.d.ts", text: standard_library_text)]
+
 pure declaration_file(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(9), name: "legacy.d.ts", text:))
 }
@@ -218,20 +236,20 @@ assert erased.diagnostics.is_empty() and erased.artifacts.len() == 1
 assert erased.artifacts[0].output.code == "export let spies = new Set();\nexport let cache = new Map();"
 assert erased.artifacts[0].output.mappings == "AAAA;AACA"
 for operation in [program.Check, program.CheckedEmit] {
-  let rejected = program.compile(constructors, operation)
+  let rejected = program.compile(constructors, operation, [], parser_lib)
   assert rejected.artifacts.is_empty() and rejected.bundle == ""
   assert [item.code for item in rejected.diagnostics] == ["TS2304", "TS2304"]
   assert [item.span for item in rejected.diagnostics] == [model.Span(start: 27, end: 34), model.Span(start: 73, end: 80)]
 }
 for operation in [program.Bundle, program.CheckedBundle] {
-  let rejected = program.compile(constructors, operation)
+  let rejected = program.compile(constructors, operation, [], parser_lib)
   assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
 }
 let tiny = p"tests/external/tinyspy/src/constants.ts".read_text()?
 let project: Map[Str] = {"main.ts": tiny, "tsconfig.json": p"tests/project/tsconfig.json".read_text()?, "ambient.d.ts": ""}
 assert program.compile(project, .Emit).artifacts[0].output.code == "export const S = Symbol.for('tinyspy:spy');"
 for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
-  let rejected = program.compile(project, operation)
+  let rejected = program.compile(project, operation, [], parser_lib)
   assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
 }
 
@@ -471,7 +489,7 @@ if let .TemplateInterface(pair) = template_file.statements[0].kind {
 if let Ok(printed) = printer.emit(template_file, false) { assert printed.code == "export {};" } else { exit 1 }
 var template_project = project
 template_project["main.ts"] = template_source
-let template_check = program.compile(template_project, .CheckedEmit)
+let template_check = program.compile(template_project, .CheckedEmit, [], parser_lib)
 assert template_check.artifacts.is_empty()
 assert [item.code for item in template_check.diagnostics] == ["TS2304", "TS2304", "TS2304"]
 assert [item.span for item in template_check.diagnostics] == [model.Span(start: 32, end: 35), model.Span(start: 48, end: 53), model.Span(start: 74, end: 78)]
@@ -1000,7 +1018,7 @@ let default_project: Map[Str] = {
 }
 assert program.compile(default_project, .Emit).artifacts[0].output.code == "export default function collect(all) { all = all || new Map(); return { all }; }"
 for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
-  let rejected = program.compile(default_project, operation)
+  let rejected = program.compile(default_project, operation, [], parser_lib)
   assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
 }
 assert reported(default_source)
@@ -1108,7 +1126,7 @@ utility_project["main.ts"] = utilities.source.text
 let emitted_utilities = program.compile(utility_project, .Emit)
 assert emitted_utilities.diagnostics.is_empty() and emitted_utilities.artifacts[0].output == utility_js
 for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
-  let rejected = program.compile(utility_project, operation)
+  let rejected = program.compile(utility_project, operation, [], parser_lib)
   assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
 }
 let spy_source = p"tests/external/tinyspy/src/spy.ts".read_text()?

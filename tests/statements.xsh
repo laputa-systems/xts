@@ -1,7 +1,26 @@
 use src.checker.decorators
+use src.checker.environment
 use src.core.model
 use src.emit.printer
 use src.parser.parser
+
+## The global names the entry-check rows reference as values or types.
+const entry_globals = """
+declare var Array: any;
+declare var Object: any;
+declare var JSON: any;
+declare var Math: any;
+declare var console: any;
+declare var window: any;
+declare var undefined: undefined;
+declare var Error: any;
+declare var eval: any;
+interface String {}
+interface Function {}
+interface Report {}
+interface Generator<T> {}
+interface Promise<T> {}
+"""
 
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "statements.ts", text:))
@@ -472,8 +491,13 @@ for source in [
   assert decorators.member_decorators(parsed).is_empty(), source
 }
 
+pure entry_environment() -> environment.Environment {
+  let globals = parser.parse(model.Source(id: model.FileId(1), name: "globals.d.ts", text: entry_globals))
+  environment.from_parsed([globals])
+}
+
 pure entry_checks(text: Str) -> List[model.Diagnostic] {
-  parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text:)).entry
+  parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text:), global_env: entry_environment()).entry
 }
 
 ## Assigning to a const, function, class, enum, namespace or import binding targets that identifier and reports its kind.
