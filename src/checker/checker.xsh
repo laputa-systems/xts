@@ -5223,6 +5223,7 @@ pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool], interfaces
 pure annotation_problem(target: model.SignatureType, scope: ModelScope, depth: Int) -> Str? {
   return "nested annotation" when depth > 12
   if let .ParenthesizedType(inner) = target { return annotation_problem(inner, scope, depth + 1) }
+  if let .ArrayType(inner) = target { return annotation_problem(inner, scope, depth + 1) }
   if let .UnionType(parts) = target {
     for part in parts {
       if let reason = annotation_problem(part, scope, depth + 1) { return reason }
@@ -5987,7 +5988,7 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
     if let .Declaration(_, declarators) = statement {
       for declarator in declarators {
         if let annotation = declarator.annotation {
-          if let reason = alias_target_problem(annotation, scope, 0) { return reason }
+          if let reason = annotation_problem(annotation, scope, 0) { return reason }
         }
         if let initializer = declarator.initializer {
           if let .NamePattern(name) = declarator.target {
@@ -6071,7 +6072,7 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
         if let .InitDeclaration(_, declarators) = start {
           for declarator in declarators {
             if let annotation = declarator.annotation {
-              if let reason = alias_target_problem(annotation, scope, 0) { return reason }
+              if let reason = annotation_problem(annotation, scope, 0) { return reason }
             }
             if let initializer = declarator.initializer {
               if let reason = value_problem(initializer, inner_values, scope, depth + 1) { return reason }
@@ -6100,7 +6101,7 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
       if let .Declared(_, declarators) = target {
         for declarator in declarators {
           if let annotation = declarator.annotation {
-            if let reason = alias_target_problem(annotation, scope, 0) { return reason }
+            if let reason = annotation_problem(annotation, scope, 0) { return reason }
           }
           if let reason = pattern_problem(declarator.target, inner_values, scope, 0) { return reason }
           for name in pattern_values(declarator.target) {

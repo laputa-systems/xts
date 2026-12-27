@@ -1008,6 +1008,14 @@ assert exported_function_diags("export function f(): void { for (let i = 0; i < 
 assert exported_function_diags("export function f(): void { let i = 0; while (i < 10) { i++ } }\n").is_empty()
 assert exported_function_diags("export function f(): void { do { const x = 1 } while (false); }\n").is_empty()
 assert exported_function_diags("export function f(xs: number[]): void { for (;;) { break } for (const x of xs) { if (x) continue; break } }\n").is_empty()
+# Object type annotations on body declarations and array annotations resolve through the same member checks as parameter annotations.
+assert exported_function_diags("export function f(): void { const o: { a: number } = { a: 1 } }\n").is_empty()
+assert exported_function_diags("export function f(): void { const xs: { key: string }[] = [] }\n").is_empty()
+assert exported_function_diags("export function f(): void { const o: { a: number } & { b: string } = { a: 1, b: 'x' } }\n").is_empty()
+assert exported_function_diags("export function f(xs: { a: number }[]): void {}\n").is_empty()
+let local_object_missing = exported_function_diags("export function f(): void { const o: { a: Missing } = { a: 1 } }\n")
+assert local_object_missing.len() == 1 and local_object_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert local_object_missing[0].span == model.Span(start: 0, end: 64)
 let loop_iterable = exported_function_diags("export function f(): void { for (const x of missing) {} }\n")
 assert loop_iterable.len() == 1 and loop_iterable[0].message == "Unsupported exported function: unknown value 'missing'"
 assert loop_iterable[0].span == model.Span(start: 0, end: 57)
