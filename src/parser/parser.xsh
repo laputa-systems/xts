@@ -8190,7 +8190,9 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       leading_number_error(state, s)
     } else if bare and state.text == "is" {
       fail_span(s, state.start, s.start, "TS1228", "A type predicate is only allowed in return type position for functions and methods.")
-    } else if bare and state.text not in statement_modifier_words {
+    } else if bare and state.text in reserved_words {
+      fail_token(s, "TS1005", "';' expected.")
+    } else if bare and (state.text not in statement_modifier_words or state.text in ["async", "override"]) {
       let suggestion = keyword_suggestion(state.text)
       if suggestion != "" { fail_span(s, state.start, state.end, "TS1435", f"Unknown keyword or identifier. Did you mean '{suggestion}'?") } else { fail_span(s, state.start, state.end, "TS1434", "Unexpected keyword or identifier.") }
     } else if !s.source.name.ends_with(".tsx") and !bare and (punctuation or s.text == "{") {

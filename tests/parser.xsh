@@ -3427,3 +3427,11 @@ for keyword_member in [
 assert parse("else x;\nexport {};\n").diagnostics[0].code == "TS1128"
 assert parse("in x;\nexport {};\n").diagnostics[0].code == "TS1109"
 assert parse("function f() { extends x; }\nexport {};\n").diagnostics[0].code == "TS1128"
+
+## A keyword expression statement followed by a token without a semicolon reports TS1005 at that token, and a contextual keyword name keeps the unknown-keyword report at the name.
+assert parse("this { hidden };\nexport {};\n").diagnostics[0].code == "TS1005" and parse("this { hidden };\nexport {};\n").diagnostics[0].message == "';' expected."
+let override_statement = parse("override foo;\nexport {};\n")
+assert override_statement.diagnostics[0].code == "TS1434" and override_statement.diagnostics[0].message == "Unexpected keyword or identifier."
+assert override_statement.diagnostics[0].span == model.Span(start: 0, end: 8)
+assert parse("async foo;\nexport {};\n").diagnostics[0].code == "TS1434"
+assert parse("true run;\nexport {};\n").diagnostics[0].message == "';' expected."
