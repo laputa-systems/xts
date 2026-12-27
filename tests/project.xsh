@@ -339,6 +339,7 @@ const primitive_constraint_library = "export default function h<T extends string
 const handler_project_library = "export default function f(x: number): number { return x; }\n"
 const mitt_entry = "import mitt from './m';\ninterface SomeEventData { name: string }\nconst emitter = mitt<{ foo: string; someEvent: SomeEventData; bar?: number }>();\nconst barHandler = (x?: number) => {};\nconst fooHandler = (x: string) => {};\nconst wildcardHandler = (_type: 'foo' | 'bar' | 'someEvent', _event: string | SomeEventData | number | undefined) => {};\n"
 const overload_library = "type Procedure = (...args: any[]) => any\ntype Methods<T> = { [K in keyof T]: T[K] extends Procedure ? K : never }[keyof T]\ntype Getters<T> = { [K in keyof T]: T[K] extends Procedure ? never : K }[keyof T]\ninterface SpyBase { called: boolean }\nexport interface SpyResult<A extends any[] = any[], R = any> extends SpyBase { }\nexport function spyOn<T, S extends Getters<Required<T>>>(obj: T, methodName: { setter: S }, mock?: (arg: T[S]) => void): SpyResult<[T[S]], void>\nexport function spyOn<T, G extends Getters<Required<T>>>(obj: T, methodName: { getter: G }, mock?: () => T[G]): SpyResult<[], T[G]>\nexport function spyOn<T, M extends Methods<Required<T>>>(obj: T, methodName: M, mock?: T[M]): Required<T>[M] extends (...args: infer A) => infer R ? SpyResult<A, R> : never\nexport function spyOn<T>(obj: T, methodName: any, mock?: any): any { return null as any }\n"
+const spy_result_library = "interface SpyBase { called: boolean }\nexport interface SpyResult<A extends any[] = any[], R = any> extends SpyBase {\n  willCall(cb: (...args: A) => R): this\n  nextResult(result: R): this\n  (...args: A): R\n}\nexport function spy<A extends any[], R>(cb?: (...args: A) => R): SpyResult<A, R> { return null as any }\n"
 
 let globals_text = p"tests/globals.d.ts".read_text()?
 var explicit: Map[Str] = {
@@ -1432,6 +1433,9 @@ assert ambient_body_declare[0].span == model.Span(start: 60, end: 65)
 pure overload_diags(body: Str) -> List[model.Diagnostic] {
   program.compile({"main.ts": "import { test } from 'vitest';\nimport { spyOn } from './m';\ntest('a', () => {\n" + body + "\n});\n", "m.ts": overload_library, "tsconfig.json": union_tsconfig, "ambient.d.ts": "", "stubs.d.ts": ambient_stubs}, .Check).diagnostics
 }
+pure spy_result_diags(body: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": "import { test } from 'vitest';\nimport { spy } from './m';\ntest('a', () => {\n" + body + "\n});\n", "m.ts": spy_result_library, "tsconfig.json": union_tsconfig, "ambient.d.ts": "", "stubs.d.ts": ambient_stubs}, .Check).diagnostics
+}
 assert overload_diags("  const target = { method() {} };\n  const fn = spyOn(target, 'method');\n  fn.called;").is_empty()
 let entry_overload_missing = overload_diags("  const target = { method() {} };\n  const fn = spyOn(target, 'method');\n  fn.missing;")
 assert entry_overload_missing.len() == 1 and entry_overload_missing[0].code == "TS2339"
@@ -1512,6 +1516,32 @@ assert getter_member[0].span == model.Span(start: 110, end: 117)
 let declaration_overload = overload_diags("  const fn = spyOn(0);")
 assert declaration_overload.len() == 1 and declaration_overload[0].code == "TS2554" and declaration_overload[0].message == "Expected 2-3 arguments, but got 1."
 assert declaration_overload[0].span == model.Span(start: 91, end: 96)
+# A method whose result is `this` chains as the receiver's interface instance, and a local holding an interface with a call signature is callable with its parameters (a tuple-typed rest parameter expands into the tuple's elements). Expected diagnostics and positions match Microsoft tsc 7.1.2.
+assert spy_result_diags("  const a = spy();\n  a.called;").is_empty()
+assert spy_result_diags("  const a = spy();\n  a.willCall(() => {}).called;").is_empty()
+assert spy_result_diags("  const a = spy();\n  a(1, 'x');").is_empty()
+assert spy_result_diags("  const f = spy((n: number): string => '');\n  f.called;").is_empty()
+let chained_missing = spy_result_diags("  const a = spy();\n  a.willCall(() => {}).missing;")
+assert chained_missing.len() == 1 and chained_missing[0].code == "TS2339" and chained_missing[0].message == "Property 'missing' does not exist on type 'SpyResult<any[], unknown>'."
+assert chained_missing[0].span == model.Span(start: 118, end: 125)
+let chained_local = spy_result_diags("  const a = spy();\n  const b = a.nextResult(1);\n  b.missing;")
+assert chained_local.len() == 1 and chained_local[0].code == "TS2339" and chained_local[0].message == "Property 'missing' does not exist on type 'SpyResult<any[], unknown>'."
+assert chained_local[0].span == model.Span(start: 128, end: 135)
+let instance_missing = spy_result_diags("  const a = spy();\n  a.missing;")
+assert instance_missing.len() == 1 and instance_missing[0].code == "TS2339" and instance_missing[0].message == "Property 'missing' does not exist on type 'SpyResult<any[], unknown>'."
+assert instance_missing[0].span == model.Span(start: 99, end: 106)
+let instance_call_arg = spy_result_diags("  const f = spy((n: number): string => '');\n  f('x');")
+assert instance_call_arg.len() == 1 and instance_call_arg[0].code == "TS2345" and instance_call_arg[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
+assert instance_call_arg[0].span == model.Span(start: 124, end: 127)
+let instance_call_result = spy_result_diags("  const f = spy((n: number): string => '');\n  const s: number = f(1);")
+assert instance_call_result.len() == 1 and instance_call_result[0].code == "TS2322" and instance_call_result[0].message == "Type 'string' is not assignable to type 'number'."
+assert instance_call_result[0].span == model.Span(start: 128, end: 129)
+let instance_call_zero = spy_result_diags("  const f = spy((n: number): string => '');\n  f();")
+assert instance_call_zero.len() == 1 and instance_call_zero[0].code == "TS2554" and instance_call_zero[0].message == "Expected 1 arguments, but got 0."
+assert instance_call_zero[0].span == model.Span(start: 122, end: 123)
+let instance_call_extra = spy_result_diags("  const f = spy((n: number): string => '');\n  f(1, 2);")
+assert instance_call_extra.len() == 1 and instance_call_extra[0].code == "TS2554" and instance_call_extra[0].message == "Expected 1 arguments, but got 2."
+assert instance_call_extra[0].span == model.Span(start: 127, end: 128)
 let ambient_printed = ambient_check("import { expect } from 'vitest';\nprint(expect);\n")
 assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported print of imported value"
 assert ambient_printed[0].span == model.Span(start: 33, end: 47)

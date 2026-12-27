@@ -1342,22 +1342,29 @@ pure type_display(target: model.SignatureType, drop_undefined: Bool, depth: Int)
     let kept = collect {
       for part in parts {
         continue when drop_undefined and part == .NamedType(["undefined"], [])
-        yield type_display(part, false, depth + 1)
+        let shown = type_display(part, false, depth + 1)
+        yield "(" + shown + ")" when part is .FunctionType(_, _, _) or part is .ConstructorType(_, _, _, _) or callable_object(part)
+        yield shown
       }
     }
     return kept.join(" | ")
   }
   if let .FunctionType(_, parameters, result) = target {
-    let inputs = collect {
-      for parameter in parameters {
-        var marker = ": "
-        if parameter.kind == .OptionalParameter { marker = "?: " }
-        yield parameter.name + marker + type_display(parameter.target, false, depth + 1)
-      }
-    }
-    return "(" + inputs.join(", ") + ") => " + type_display(result, false, depth + 1)
+    return "(" + parameter_list_display(parameters, depth + 1) + ") => " + type_display(result, false, depth + 1)
+  }
+  if let .ConstructorType(_, parameters, result, _) = target {
+    return "new (" + parameter_list_display(parameters, depth + 1) + ") => " + type_display(result, false, depth + 1)
   }
   if let .ObjectType(members) = target {
+    var signature = ""
+    for member in members {
+      if let .CallSignature(signature_member) = member {
+        signature = "(" + parameter_list_display(signature_member.parameters, depth + 1) + ") => " + type_display(signature_member.result, false, depth + 1)
+      } else if let .ConstructSignature(signature_member) = member {
+        signature = "new (" + parameter_list_display(signature_member.parameters, depth + 1) + ") => " + type_display(signature_member.result, false, depth + 1)
+      }
+    }
+    return signature when signature != ""
     let fields = collect {
       for member in members {
         if let .TypedProperty(name, optional, field) = member {
@@ -1388,6 +1395,29 @@ pure type_display(target: model.SignatureType, drop_undefined: Bool, depth: Int)
     return "new (" + inputs.join(", ") + ") => " + type_display(result, false, depth + 1)
   }
   "type"
+}
+
+pure callable_object(target: model.SignatureType) -> Bool {
+  if let .ObjectType(members) = target {
+    for member in members {
+      return true when member is .CallSignature(_) or member is .ConstructSignature(_)
+    }
+  }
+  false
+}
+
+pure parameter_list_display(parameters: List[model.Parameter], depth: Int) -> Str {
+  let inputs = collect {
+    for parameter in parameters {
+      continue when parameter.kind == .ThisParameter
+      var prefix = ""
+      var marker = ": "
+      if parameter.kind == .RestParameter { prefix = "..."; marker = ": " }
+      if parameter.kind == .OptionalParameter { marker = "?: " }
+      yield prefix + parameter.name + marker + type_display(parameter.target, false, depth + 1)
+    }
+  }
+  inputs.join(", ")
 }
 
 pure flatten_union(parts: List[model.SignatureType]) -> List[model.SignatureType] {
@@ -1980,30 +2010,6 @@ pure is_assignable(source: model.SignatureType, target: model.SignatureType, sha
     if let .ArrayType(target_item) = target { return is_assignable(source_item, target_item, shapes, depth + 1) }
     return false
   }
-  return false when target is .ArrayType(_)
-  if let .FunctionType(_, source_params, source_result) = source {
-    if let .FunctionType(_, target_params, target_result) = target {
-      guard let accepted = parameters_assignable(source_params, target_params, shapes, depth + 1) else { return null }
-      return false when !accepted
-      return true when target_result == .NamedType(["void"], [])
-      return is_assignable(source_result, target_result, shapes, depth + 1)
-    }
-    return false when target is .ConstructorType(_, _, _, _)
-    if let .NamedType(target_path, target_arguments) = target {
-      if target_path.len() == 1 and target_arguments.is_empty() and primitive_name(target_path[0]) { return false }
-    }
-    return null
-  }
-  if let .ConstructorType(_, source_params, source_result, _) = source {
-    if let .ConstructorType(_, target_params, target_result, _) = target {
-      guard let accepted = parameters_assignable(source_params, target_params, shapes, depth + 1) else { return null }
-      return false when !accepted
-      return true when target_result == .NamedType(["void"], [])
-      return is_assignable(source_result, target_result, shapes, depth + 1)
-    }
-    return false
-  }
-  return false when target is .ConstructorType(_, _, _, _)
   if let .TupleType(elements) = source {
     if let .ArrayType(item) = target {
       var incomplete = false
@@ -2028,7 +2034,30 @@ pure is_assignable(source: model.SignatureType, target: model.SignatureType, sha
     }
     return false
   }
-  return false when target is .TupleType(_)
+  return false when target is .ArrayType(_) or target is .TupleType(_)
+  if let .FunctionType(_, source_params, source_result) = source {
+    if let .FunctionType(_, target_params, target_result) = target {
+      guard let accepted = parameters_assignable(source_params, target_params, shapes, depth + 1) else { return null }
+      return false when !accepted
+      return true when target_result == .NamedType(["void"], [])
+      return is_assignable(source_result, target_result, shapes, depth + 1)
+    }
+    return false when target is .ConstructorType(_, _, _, _)
+    if let .NamedType(target_path, target_arguments) = target {
+      if target_path.len() == 1 and target_arguments.is_empty() and primitive_name(target_path[0]) { return false }
+    }
+    return null
+  }
+  if let .ConstructorType(_, source_params, source_result, _) = source {
+    if let .ConstructorType(_, target_params, target_result, _) = target {
+      guard let accepted = parameters_assignable(source_params, target_params, shapes, depth + 1) else { return null }
+      return false when !accepted
+      return true when target_result == .NamedType(["void"], [])
+      return is_assignable(source_result, target_result, shapes, depth + 1)
+    }
+    return false
+  }
+  return false when target is .ConstructorType(_, _, _, _)
   null
 }
 
@@ -2362,12 +2391,26 @@ pure overload_candidate(
   let parameters = signature.parameters
   var minimum = 0
   var has_rest = false
+  var rest_bounded = false
+  var rest_open = false
+  var rest_count = 0
   for parameter in parameters {
-    if parameter.rest { has_rest = true }
-    if ! parameter.optional and ! parameter.rest { minimum += 1 }
+    if parameter.rest {
+      has_rest = true
+      if let .TupleType(elements) = parameter.target {
+        rest_bounded = true
+        rest_count = elements.len()
+        for element in elements {
+          if element.marker == .RestElement { rest_open = true } else if element.marker != .OptionalElement { minimum += 1 }
+        }
+      }
+      continue
+    }
+    if ! parameter.optional { minimum += 1 }
   }
   var maximum = parameters.len()
   if has_rest { maximum = -1 }
+  if has_rest and rest_bounded and !rest_open { maximum = parameters.len() - 1 + rest_count }
   let got = argument_types.len()
   if got < minimum or (maximum >= 0 and got > maximum) {
     return OverloadCandidate(status: "count", index: -1, argument_type: none, parameter_type: none)
@@ -2426,9 +2469,36 @@ pure overload_candidate(
     var index = i
     if index >= parameters.len() { index = parameters.len() - 1 }
     let parameter = parameters[index]
-    guard let evaluated = eval_type(parameter.target, completed, types, shapes, 0) else { return null }
+    var target = parameter.target
+    var optional = parameter.optional
+    if parameter.rest {
+      let offset = i - (parameters.len() - 1)
+      if let .TupleType(elements) = target {
+        if offset < elements.len() {
+          target = elements[offset].target
+          optional = elements[offset].marker == .OptionalElement
+          if elements[offset].marker == .RestElement {
+            if let .ArrayType(inner) = target { target = inner; optional = true } else { return null }
+          }
+        } else {
+          var rest_item: model.SignatureType? = null
+          for element in elements {
+            if element.marker == .RestElement {
+              if let .ArrayType(inner) = element.target { rest_item = inner } else { return null }
+            }
+          }
+          guard let found = rest_item else { return null }
+          target = found
+          optional = true
+        }
+      } else if let .ArrayType(item) = target {
+        target = item
+        optional = true
+      }
+    }
+    guard let evaluated = eval_type(target, completed, types, shapes, 0) else { return null }
     var parameter_type = evaluated
-    if parameter.optional { parameter_type = make_union([parameter_type, .NamedType(["undefined"], [])]) }
+    if optional { parameter_type = make_union([parameter_type, .NamedType(["undefined"], [])]) }
     guard let ok = is_assignable(argument_types[i], parameter_type, shapes, 0) else { return null }
     if ! ok { return OverloadCandidate(status: "argument", index: i, argument_type: argument_types[i], parameter_type:, bindings: completed) }
   }
@@ -2497,7 +2567,9 @@ pure entry_overload_call(
     let diagnostic = problem(view.file, supplied[0].span, "TS2558", f"Expected {count} type arguments, but got {supplied.len()}.")
     return OverloadOutcome(reason: "", diagnostics: [@diagnostics, diagnostic])
   }
-  var first_failure: OverloadCandidate? = null
+  var argument_index = -1
+  var argument_type: model.SignatureType = .NamedType(["any"], [])
+  var argument_parameter: model.SignatureType = .NamedType(["any"], [])
   for signature in candidates {
     guard let result = overload_candidate(signature, argument_types, supplied, types, view.shapes) else {
       return OverloadOutcome(reason: "Unsupported call to imported function", at: callee_span, diagnostics:)
@@ -2514,12 +2586,13 @@ pure entry_overload_call(
       return OverloadOutcome(reason: binding.reason, at: callee_span, diagnostics:) when binding.reason != ""
       return OverloadOutcome(reason: "", diagnostics:, type: evaluated, instance: binding.instance, target: binding.target)
     }
-    if first_failure == null { first_failure = result }
+    if result.status == "argument" and argument_index < 0 {
+      argument_index = result.index
+      argument_type = result.argument_type
+      argument_parameter = result.parameter_type
+    }
   }
-  guard let failure = first_failure else {
-    return OverloadOutcome(reason: "Unsupported call to imported function", at: callee_span, diagnostics:)
-  }
-  if failure.status == "count" {
+  if argument_index < 0 {
     let got = argument_types.len()
     let ranges: List[ArityRange] = collect {
       for signature in candidates {
@@ -2537,13 +2610,20 @@ pure entry_overload_call(
     var message = f"Expected {minimum}-{maximum} arguments, but got {got}."
     if maximum < 0 { message = f"Expected at least {minimum} arguments, but got {got}." }
     if maximum >= 0 and minimum == maximum { message = f"Expected {minimum} arguments, but got {got}." }
-    let diagnostic = problem(view.file, callee_span, "TS2554", message)
+    var at = callee_span
+    if maximum >= 0 and got > maximum and maximum < argument_spans.len() { at = argument_spans[maximum] }
+    let diagnostic = problem(view.file, at, "TS2554", message)
     return OverloadOutcome(reason: "", diagnostics: [@diagnostics, diagnostic])
   }
   var at = callee_span
-  if failure.index >= 0 and failure.index < argument_spans.len() { at = argument_spans[failure.index] }
-  let diagnostic = problem(view.file, at, "TS2769", "No overload matches this call.")
-  OverloadOutcome(reason: "", diagnostics: [@diagnostics, diagnostic])
+  if argument_index >= 0 and argument_index < argument_spans.len() { at = argument_spans[argument_index] }
+  if candidates.len() == 1 {
+    var drop = true
+    if argument_type == .NamedType(["null"], []) or argument_type == .NamedType(["undefined"], []) { drop = false }
+    let message = f"Argument of type '{argument_display(argument_type, argument_parameter)}' is not assignable to parameter of type '{type_display(argument_parameter, drop, 0)}'."
+    return OverloadOutcome(reason: "", diagnostics: [@diagnostics, problem(view.file, at, "TS2345", message)])
+  }
+  OverloadOutcome(reason: "", diagnostics: [@diagnostics, problem(view.file, at, "TS2769", "No overload matches this call.")])
 }
 
 pure check_candidate(signature: model.Signature, arguments: List[model.SignatureType], instance: InterfaceInstance, shapes: Shapes) -> CandidateCheck? {
@@ -2810,12 +2890,26 @@ pure widened_type(value: model.SignatureType) -> model.SignatureType {
 pure entry_parameter_arity(parameters: List[DefaultParameter]) -> ArityRange {
   var minimum = 0
   var has_rest = false
+  var rest_bounded = false
+  var rest_open = false
+  var rest_count = 0
   for parameter in parameters {
-    if parameter.rest { has_rest = true }
+    if parameter.rest {
+      has_rest = true
+      if let .TupleType(elements) = parameter.target {
+        rest_bounded = true
+        rest_count = elements.len()
+        for element in elements {
+          if element.marker == .RestElement { rest_open = true } else if element.marker != .OptionalElement { minimum += 1 }
+        }
+      }
+      continue
+    }
     if ! parameter.optional { minimum += 1 }
   }
   var maximum = parameters.len()
   if has_rest { maximum = -1 }
+  if has_rest and rest_bounded and !rest_open { maximum = parameters.len() - 1 + rest_count }
   ArityRange(minimum:, maximum:)
 }
 
@@ -2912,6 +3006,51 @@ pure method_function_type(signature: model.Signature, instance: InterfaceInstanc
     result = self
   }
   .FunctionType(signature.type_parameters, parameters, result)
+}
+
+pure chained_instance(types: LibraryTypes, ids: Map[Int], result: model.SignatureType?) -> InterfaceInstance? {
+  guard let known = result else { return null }
+  let binding = binding_of_type(known, types, ids, 0)
+  return null when binding.reason != ""
+  binding.instance
+}
+
+pure instance_signature(signature: model.Signature, bindings: List[TypeBinding]) -> DefaultSignature {
+  let parameters: List[DefaultParameter] = collect {
+    for parameter in signature.parameters {
+      continue when parameter.kind == .ThisParameter
+      let optional = parameter.kind == .OptionalParameter or parameter.kind == .RestParameter
+      yield DefaultParameter(name: parameter.name, optional:, rest: parameter.kind == .RestParameter, target: substitute_bindings(parameter.target, bindings))
+    }
+  }
+  DefaultSignature(type_parameters: signature.type_parameters, parameters:, result: substitute_bindings(signature.result, bindings))
+}
+
+# The call signatures of an interface instance, including those inherited from its bases with the instance's bindings substituted.
+pure instance_call_signatures(instance: InterfaceInstance, depth: Int) -> List[DefaultSignature] {
+  return [] when depth > 8
+  var found: List[DefaultSignature] = []
+  for member in instance.template.members {
+    if let .CallSignature(signature) = member {
+      found += [instance_signature(signature, instance.bindings)]
+    }
+  }
+  for base in instance.template.bases {
+    if let .NamedType(path, arguments) = base {
+      continue unless path.len() == 1
+      if let Ok(parent) = instance.types.interfaces.get(path[0]) {
+        let bindings = collect {
+          for i in range(arguments.len()) {
+            break when i >= parent.parameters.len()
+            yield TypeBinding(parent.parameters[i].name, substitute_bindings(arguments[i], instance.bindings))
+          }
+        }
+        let inherited = InterfaceInstance(declaration: path[0], bindings:, template: parent, types: instance.types)
+        found += instance_call_signatures(inherited, depth + 1)
+      }
+    }
+  }
+  found
 }
 
 pure missing_property(file: model.FileId, at: model.Span, member: Str, shown: Str) -> model.Diagnostic {
@@ -3355,7 +3494,9 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
             let callee_span = name_token(view.text, span, "", member, false) ?? span
             let spans = call_argument_spans(view, span, callee_span)
             let call = entry_function_check(view, value, callee_span, arguments, spans, span, depth + 1)
-            return ExprOutcome(reason: call.reason, at: call.at, diagnostics: [@receiver.diagnostics, @call.diagnostics], type: call.type)
+            return ExprOutcome(reason: call.reason, at: call.at, diagnostics: [@receiver.diagnostics, @call.diagnostics]) when call.reason != ""
+            let chained = chained_instance(instance.types, view.ids, call.type)
+            return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, @call.diagnostics], type: call.type, instance: chained)
           }
         }
         let at = name_token(view.text, span, "", member, false) ?? span
@@ -3575,6 +3716,22 @@ pure entry_named_call(view: EntryEnv, name: Str, arguments: List[model.ValueExpr
     return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: outcome.type, instance: outcome.instance)
   }
   if let Ok(local) = view.locals.get(name) {
+    if let instance = local.instance {
+      let call_signatures = instance_call_signatures(instance, 0)
+      if !call_signatures.is_empty() {
+        let site = entry_span_site(view.entry, span, at)
+        var argument_spans: List[model.Span] = []
+        if let found = site { argument_spans = found.arguments }
+        let outcome = entry_overload_call(view, at, call_signatures, instance.types, arguments, argument_spans, [], span, depth + 1)
+        if outcome.reason != "" {
+          var failed = at
+          if let given = outcome.at { failed = given }
+          return ExprOutcome(reason: outcome.reason, at: failed, diagnostics: outcome.diagnostics)
+        }
+        let chained = chained_instance(instance.types, view.ids, outcome.type)
+        return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: outcome.type, instance: chained)
+      }
+    }
     if let .FunctionType(_, _, _) = local.type {
       let spans = call_argument_spans(view, span, at)
       return entry_function_check(view, local.type, at, arguments, spans, span, depth + 1)
@@ -6085,7 +6242,8 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let outcome = entry_expression(view, expression, span, 0)
         if outcome.reason != "" {
           var at = span
-          if let given = outcome.at { at = given }
+          let given = outcome.at
+          if given != null { at = given }
           return unsupported(file, at, outcome.reason)
         }
         diagnostics += outcome.diagnostics
