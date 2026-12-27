@@ -615,6 +615,13 @@ for row in [
   Rejection(source: "try x;\nexport {};\n", code: "TS1005", start: 4),
   Rejection(source: "try\nexport {};\n", code: "TS1005", start: 4),
   Rejection(source: "function g() { try interface I {} }\nexport {};\n", code: "TS1005", start: 19),
+  Rejection(source: "f(+=x);\nexport {};\n", code: "TS1135", start: 2),
+  Rejection(source: "f(-=x);\nexport {};\n", code: "TS1135", start: 2),
+  Rejection(source: "f(*=x);\nexport {};\n", code: "TS1135", start: 2),
+  Rejection(source: "f(&&=x);\nexport {};\n", code: "TS1135", start: 2),
+  Rejection(source: "f(x, +=y);\nexport {};\n", code: "TS1135", start: 5),
+  Rejection(source: "f(>>=x);\nexport {};\n", code: "TS1109", start: 2),
+  Rejection(source: "const x = [+= 1];\nexport {};\n", code: "TS1137", start: 11),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

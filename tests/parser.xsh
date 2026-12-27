@@ -3323,3 +3323,30 @@ for row in [
 }
 assert parse("try {} catch {}\nexport {};\n").diagnostics.is_empty()
 assert parse("try {} finally {}\nexport {};\n").diagnostics.is_empty()
+
+## An assignment operator where an argument or array element starts reports TS1135 or TS1137 at that token, as tsc reports it.
+type AssignmentStartError = {source: Str, code: Str, start: Int}
+for row in [
+  AssignmentStartError(source: "f(+=x);\nexport {};\n", code: "TS1135", start: 2),
+  AssignmentStartError(source: "f(-=x);\nexport {};\n", code: "TS1135", start: 2),
+  AssignmentStartError(source: "f(*=x);\nexport {};\n", code: "TS1135", start: 2),
+  AssignmentStartError(source: "f(**=x);\nexport {};\n", code: "TS1135", start: 2),
+  AssignmentStartError(source: "f(%=x);\nexport {};\n", code: "TS1135", start: 2),
+  AssignmentStartError(source: "f(<<=x);\nexport {};\n", code: "TS1135", start: 2),
+  AssignmentStartError(source: "f(&=x);\nexport {};\n", code: "TS1135", start: 2),
+  AssignmentStartError(source: "f(|=x);\nexport {};\n", code: "TS1135", start: 2),
+  AssignmentStartError(source: "f(^=x);\nexport {};\n", code: "TS1135", start: 2),
+  AssignmentStartError(source: "f(&&=x);\nexport {};\n", code: "TS1135", start: 2),
+  AssignmentStartError(source: "f(||=x);\nexport {};\n", code: "TS1135", start: 2),
+  AssignmentStartError(source: "f(x, +=y);\nexport {};\n", code: "TS1135", start: 5),
+  AssignmentStartError(source: "total (+=x, 1);\nexport {};\n", code: "TS1135", start: 7),
+  AssignmentStartError(source: "f(>>=x);\nexport {};\n", code: "TS1109", start: 2),
+  AssignmentStartError(source: "const x = [+= 1];\nexport {};\n", code: "TS1137", start: 11),
+] {
+  let assignment_parse = parse(row.source)
+  assert assignment_parse.statements.is_empty() and assignment_parse.diagnostics.len() == 1, row.source
+  assert assignment_parse.diagnostics[0].code == row.code and assignment_parse.diagnostics[0].span.start == row.start, row.source
+}
+assert parse("f(++x);\nexport {};\n").diagnostics.is_empty()
+assert parse("const o = { a: += 1 };\nexport {};\n").diagnostics[0].code == "TS1109"
+assert parse("const y = += 1;\nexport {};\n").diagnostics[0].code == "TS1109"

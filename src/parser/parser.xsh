@@ -4000,6 +4000,10 @@ pure list_end(state: scanner.Cursor, closer: Str, after_spread: Bool) -> scanner
   reject(state, false)
 }
 
+pure compound_assignment(state: scanner.Cursor) -> Bool {
+  operator_text(state) in ["+=", "-=", "*=", "**=", "%=", "<<=", "&=", "|=", "^=", "&&=", "||=", "??="]
+}
+
 pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
   var s = expect(state, "(")
   var spread_last = false
@@ -4024,7 +4028,7 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
         s = fail_token(s, "TS1135", "Argument expression expected.")
         break
       }
-      if s.text in ["=", "?", ":", "]"] {
+      if s.text in ["=", "?", ":", "]"] or compound_assignment(s) {
         s = fail_token(s, "TS1135", "Argument expression expected.")
         break
       }
@@ -5594,7 +5598,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = fail_token(s, "TS1137", "Expression or comma expected.")
           break
         }
-        if s.text in ["=", ";", "?", ":"] {
+        if s.text in ["=", ";", "?", ":"] or compound_assignment(s) {
           s = fail_token(s, "TS1137", "Expression or comma expected.")
           break
         }
