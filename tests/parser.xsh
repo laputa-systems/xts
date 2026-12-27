@@ -2124,6 +2124,32 @@ let closed_tuple = parse("var v: [number];\n")
 assert closed_tuple.diagnostics.is_empty()
 let closed_type_arguments = parse("type T = Array<number>;\n")
 assert closed_type_arguments.diagnostics.is_empty()
+## A missing separator or closing token in type syntax reports TS1005 at that token, as tsc reports it.
+let unclosed_type_argument_separator = parse("type T = A<B C>;\n")
+assert unclosed_type_argument_separator.statements.is_empty() and unclosed_type_argument_separator.diagnostics.len() == 1
+assert unclosed_type_argument_separator.diagnostics[0].code == "TS1005" and unclosed_type_argument_separator.diagnostics[0].message == "'>' expected."
+assert unclosed_type_argument_separator.diagnostics[0].span == model.Span(start: 13, end: 14)
+let unclosed_type_argument_query = parse("type T = typeof A<B C>;\n")
+assert unclosed_type_argument_query.diagnostics[0].code == "TS1005" and unclosed_type_argument_query.diagnostics[0].message == "'>' expected."
+assert unclosed_type_argument_query.diagnostics[0].span == model.Span(start: 20, end: 21)
+let unclosed_conditional_question = parse("type T = A extends B C ? D : E;\n")
+assert unclosed_conditional_question.diagnostics[0].code == "TS1005" and unclosed_conditional_question.diagnostics[0].message == "'?' expected."
+assert unclosed_conditional_question.diagnostics[0].span == model.Span(start: 21, end: 22)
+let unclosed_conditional_colon = parse("type T = A extends B ? C D : E;\n")
+assert unclosed_conditional_colon.diagnostics[0].code == "TS1005" and unclosed_conditional_colon.diagnostics[0].message == "':' expected."
+assert unclosed_conditional_colon.diagnostics[0].span == model.Span(start: 25, end: 26)
+let unterminated_tuple_separator = parse("type T = [a b];\n")
+assert unterminated_tuple_separator.diagnostics[0].code == "TS1005" and unterminated_tuple_separator.diagnostics[0].message == "',' expected."
+assert unterminated_tuple_separator.diagnostics[0].span == model.Span(start: 12, end: 13)
+let unterminated_tuple_optional = parse("type T = [a? b];\n")
+assert unterminated_tuple_optional.diagnostics[0].code == "TS1005" and unterminated_tuple_optional.diagnostics[0].message == "',' expected."
+assert unterminated_tuple_optional.diagnostics[0].span == model.Span(start: 11, end: 12)
+let unclosed_computed_member = parse("type T = { [key key: string]: unknown };\n")
+assert unclosed_computed_member.diagnostics[0].code == "TS1005" and unclosed_computed_member.diagnostics[0].message == "']' expected."
+assert unclosed_computed_member.diagnostics[0].span == model.Span(start: 16, end: 19)
+let unclosed_parenthesized_type = parse("type T = (A B);\n")
+assert unclosed_parenthesized_type.diagnostics[0].code == "TS1005" and unclosed_parenthesized_type.diagnostics[0].message == "')' expected."
+assert unclosed_parenthesized_type.diagnostics[0].span == model.Span(start: 12, end: 13)
 let private_variable = parse("const #foo = 3;\n")
 assert private_variable.statements.is_empty() and private_variable.diagnostics.len() == 1
 assert private_variable.diagnostics[0].code == "TS18029" and private_variable.diagnostics[0].message == "Private identifiers are not allowed in variable declarations."

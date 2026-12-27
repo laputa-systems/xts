@@ -697,7 +697,7 @@ pure member_key(state: scanner.Cursor, type_literal = false, depth = 0) -> Membe
     if s.diagnostics.is_empty() and s.text == "]" { return MemberName(expect(s, "]"), "", path) }
   }
   let parsed = expression(scanner.scan(opening), depth:)
-  let ending = expect(parsed.cursor, "]")
+  let ending = expect_token(parsed.cursor, "]")
   return MemberName(ending, "", []) unless ending.diagnostics.is_empty()
   if computed_key_literal(parsed.value) or computed_key_entity(parsed.value) or mapped_type_property(parsed.value) { return MemberName(ending, "", []) }
   let code = if type_literal { "TS1170" } else { "TS1169" }
@@ -1108,8 +1108,10 @@ pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
       let part = signature_type(s, depth + 1)
       s = part.cursor
       if s.text == "?" and label == null and marker == .FixedElement {
-        marker = .OptionalElement
-        s = expect(s, "?")
+        if !type_start(scanner.scan(s), depth + 1) {
+          marker = .OptionalElement
+          s = expect(s, "?")
+        }
       } else if s.text == "?" and marker == .RestElement and label == null {
         let mark = s
         s = expect(s, "?")
@@ -1130,12 +1132,16 @@ pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
       if marker == .OptionalElement { optional_seen = true }
       if listed { rest_seen = true }
       yield model.TupleElement(label:, marker:, target: part.target)
-      break when s.text != ","
-      s = expect(s, ",")
+      if s.text == "," {
+        s = expect(s, ",")
+        continue
+      }
+      if s.diagnostics.is_empty() and s.kind != .End and s.text != "]" { s = fail_token(s, "TS1005", "',' expected.") }
+      break
     }
   }
   if s.diagnostics.is_empty() and s.kind == .End { s = fail_token(s, "TS1005", "']' expected.") }
-  ParsedType(expect(s, "]"), .TupleType(elements))
+  ParsedType(expect_token(s, "]"), .TupleType(elements))
 }
 
 pure type_arguments_list(state: scanner.Cursor, depth: Int) -> TypeArgumentList {
@@ -1152,7 +1158,7 @@ pure type_arguments_list(state: scanner.Cursor, depth: Int) -> TypeArgumentList 
       if s.text == ">" { s = postpone(s, comma.start, comma.end, "TS1009", "Trailing comma not allowed.") }
     }
   }
-  TypeArgumentList(expect(s, ">"), arguments)
+  TypeArgumentList(expect_token(s, ">"), arguments)
 }
 
 pure type_query(state: scanner.Cursor, depth: Int) -> ParsedType {
@@ -1469,7 +1475,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
   return tuple_type(state, depth) when state.text == "["
   if state.text == "(" {
     let nested = signature_type(expect(state, "("), depth + 1)
-    return ParsedType(expect(nested.cursor, ")"), .ParenthesizedType(nested.target))
+    return ParsedType(expect_token(nested.cursor, ")"), .ParenthesizedType(nested.target))
   }
   return template_type(state, depth) when state.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]
   let literal = literal_type(state)
@@ -1499,7 +1505,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
       let bound = signature_type(expect(named, "extends"), depth + 1, conditional: false)
       if conditional and bound.cursor.text == "?" {
         let yes = signature_type(expect(bound.cursor, "?"), depth + 1)
-        let no = signature_type(expect(yes.cursor, ":"), depth + 1)
+        let no = signature_type(expect_token(yes.cursor, ":"), depth + 1)
         var cursor = no.cursor
         cursor.context.infers = state.context.infers
         return ParsedType(cursor, .ConditionalType(.InferType(parameter.text, null), bound.target, yes.target, no.target))
@@ -1581,7 +1587,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
         if s.text == ">" { s = fail_token(comma, "TS1009", "Trailing comma not allowed.") }
       }
       if s.diagnostics.is_empty() and s.kind == .End { s = fail_token(s, "TS1005", "'>' expected.") }
-      s = expect(s, ">")
+      s = expect_token(s, ">")
     }
   }
   ParsedType(s, .NamedType(path, arguments))
@@ -1749,11 +1755,11 @@ pure signature_type(state: scanner.Cursor, depth: Int, conditional = true, dotte
     clause.context.infers = true
     var bound = signature_type(clause, depth + 1, conditional: false)
     bound.cursor.context.infers = state.context.infers
-    let yes = signature_type(expect(bound.cursor, "?"), depth + 1)
+    let yes = signature_type(expect_token(bound.cursor, "?"), depth + 1)
     checks += [first]
     bounds += [bound.target]
     yeses += [yes.target]
-    s = expect(yes.cursor, ":")
+    s = expect_token(yes.cursor, ":")
     if function_type_ahead(s) and s.diagnostics.is_empty() and depth + 1 < 48 {
       let functions = function_or_constructor_type(s, depth + 1)
       tail = functions.target
