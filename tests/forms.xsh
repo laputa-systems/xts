@@ -666,6 +666,8 @@ for row in [
   Rejection(source: "try {} finally\n", code: "TS1005", start: 15),
   Rejection(source: "if if (x) {}\nexport {};\n", code: "TS1005", start: 3),
   Rejection(source: "if x) {}\nexport {};\n", code: "TS1005", start: 3),
+  Rejection(source: "const x = c ? 1 0;\nexport {};\n", code: "TS1005", start: 16),
+  Rejection(source: "const x = c ? 1\n0;\nexport {};\n", code: "TS1005", start: 16),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

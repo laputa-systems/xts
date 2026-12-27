@@ -6080,7 +6080,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = postpone(s, state.start, s.previous_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
         }
         let consequent = expression(scanner.scan(s), depth: level + 1, annotated: false)
-        let alternate = expression(expect(consequent.cursor, ":"), depth: level + 1, annotated:)
+        let alternate = expression(expect_syntax(consequent.cursor, ":"), depth: level + 1, annotated:)
         value = .Ternary(value, consequent.value, alternate.value)
         s = alternate.cursor
         break

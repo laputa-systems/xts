@@ -3466,3 +3466,11 @@ assert overload_missing.checks.len() == 1 and overload_missing.checks[0].code ==
 assert overload_missing.checks[0].span == model.Span(start: 9, end: 11)
 let overload_pair = parser.parse(model.Source(id: model.FileId(0), name: "ov.ts", text: "function f(a: number);\nfunction f(a: number) {}\nexport {};\n"), checking: true)
 assert overload_pair.checks.len() == 1 and overload_pair.checks[0].code == "TS7010"
+
+## A conditional expression whose consequent is not followed by a colon reports TS1005 at the token where the colon belongs, as tsc reports it.
+let ternary_missing_colon = parse("const x = c ? 1 0;\nexport {};\n")
+assert ternary_missing_colon.statements.is_empty() and ternary_missing_colon.diagnostics.len() == 1
+assert ternary_missing_colon.diagnostics[0].code == "TS1005" and ternary_missing_colon.diagnostics[0].message == "':' expected."
+assert ternary_missing_colon.diagnostics[0].span == model.Span(start: 16, end: 17)
+let ternary_newline_colon = parse("const x = c ? 1\n0;\nexport {};\n")
+assert ternary_newline_colon.diagnostics[0].code == "TS1005" and ternary_newline_colon.diagnostics[0].span == model.Span(start: 16, end: 17)
