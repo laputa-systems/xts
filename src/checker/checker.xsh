@@ -5802,7 +5802,7 @@ pure argument_list_problem(arguments: List[model.ValueExpression], values: List[
 }
 
 pure value_problem(expression: model.ValueExpression, values: List[Str], scope: ModelScope, depth: Int) -> Str? {
-  return "deep expression" when depth > 24
+  return "deep expression" when depth > 64
   if let .ReadName(name) = expression {
     return null when value_known(name, values, scope.env)
     return f"unknown value '{name}'"
@@ -5885,7 +5885,7 @@ pure binary_value_problem(left: model.ValueExpression, right: model.ValueExpress
 }
 
 pure function_value_problem(function: model.FunctionValue, values: List[Str], scope: ModelScope, depth: Int) -> Str? {
-  return "nested function body" when depth > 8
+  return "nested function body" when depth > 32
   let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + function.type_parameters, env: scope.env)
   if let reason = generic_parameter_problem(function.type_parameters, inner, 0) { return reason }
   var locals = values
@@ -5968,7 +5968,7 @@ pure function_initializer(expression: model.ValueExpression) -> Bool {
 }
 
 pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, depth: Int, loop_depth: Int = 0) -> Str? {
-  return "nested statements" when depth > 16
+  return "nested statements" when depth > 32
   var values = values0
   var scope = scope0
   for statement in suite.statements {

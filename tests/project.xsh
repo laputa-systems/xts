@@ -1028,6 +1028,8 @@ assert exported_function_diags("export function f(x: Promise<{ a: number }>): vo
 let promise_object_missing = exported_function_diags("export function f(): Promise<{ a: Missing }> { return null as any }\n")
 assert promise_object_missing.len() == 1 and promise_object_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
 assert promise_object_missing[0].span == model.Span(start: 0, end: 67)
+# Deeply nested callbacks inside object literals and optional calls stay within the body walk's nesting limits.
+assert exported_function_diags("const producer = 1;\nexport function f(env: number, failure: unknown): void {\n  try { producer(env)?.record({ operation: 'x', outcome: failure === undefined ? 'ok' : 'error', ...(failure instanceof Error ? { diagnostics: { version: 1, frames: (failure.stack ?? '').split('\\n').filter(line => line.length > 0) } } : {}) }); } catch { return; }\n}\n").is_empty()
 let loop_iterable = exported_function_diags("export function f(): void { for (const x of missing) {} }\n")
 assert loop_iterable.len() == 1 and loop_iterable[0].message == "Unsupported exported function: unknown value 'missing'"
 assert loop_iterable[0].span == model.Span(start: 0, end: 57)
