@@ -6506,7 +6506,7 @@ pure type_alias(state: scanner.Cursor, exported: Bool) -> ParsedAlias {
   let alias_name = s.text
   let alias_span = model.Span(start: s.start, end: s.end)
   let generic = parse_type_parameters(type_name(s, "TS2457", "Type alias"), variance: true, constant: false, declaration: true)
-  let equal = if generic.cursor.kind == .End { postpone(generic.cursor, generic.cursor.start, generic.cursor.start, "TS1005", "'=' expected.") } else { expect_syntax(generic.cursor, "=") }
+  let equal = if generic.cursor.kind == .End { postpone(generic.cursor, generic.cursor.start, generic.cursor.start, "TS1005", "'=' expected.") } else if generic.cursor.text == "=" and (generic.cursor.source.text.byte_at(generic.cursor.end) ?? -1) in [61, 62] { fail_token(generic.cursor, "TS1005", "'=' expected.") } else { expect_syntax(generic.cursor, "=") }
   let target = signature_type(equal, 0)
   let declaration = model.AliasDeclaration(exported, generic.parameters, target.target)
   var out = target.cursor

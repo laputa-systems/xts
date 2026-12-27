@@ -3474,3 +3474,13 @@ assert ternary_missing_colon.diagnostics[0].code == "TS1005" and ternary_missing
 assert ternary_missing_colon.diagnostics[0].span == model.Span(start: 16, end: 17)
 let ternary_newline_colon = parse("const x = c ? 1\n0;\nexport {};\n")
 assert ternary_newline_colon.diagnostics[0].code == "TS1005" and ternary_newline_colon.diagnostics[0].span == model.Span(start: 16, end: 17)
+
+## A type alias whose `=` is doubled or starts an arrow reports TS1005 at the first equals, as tsc reports it.
+let alias_double_equals = parse("type A == string;\nexport {};\n")
+assert alias_double_equals.statements.is_empty() and alias_double_equals.diagnostics.len() == 1
+assert alias_double_equals.diagnostics[0].code == "TS1005" and alias_double_equals.diagnostics[0].message == "'=' expected."
+assert alias_double_equals.diagnostics[0].span == model.Span(start: 7, end: 8)
+let alias_arrow = parse("declare type A === string;\n")
+assert alias_arrow.diagnostics[0].code == "TS1005" and alias_arrow.diagnostics[0].span == model.Span(start: 15, end: 16)
+let alias_spaced = parse("type A = = string;\nexport {};\n")
+assert alias_spaced.diagnostics[0].code == "TS1110" and alias_spaced.diagnostics[0].span == model.Span(start: 9, end: 10)
