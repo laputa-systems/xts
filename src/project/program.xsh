@@ -168,7 +168,7 @@ export proc directory(root: Path, operation: Operation, libraries: List[model.So
       for i in range(graph.cursor, graph.sources.len()) {
         let file = graph.sources[i]
         for stmt in file.statements {
-          if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .Reexport or stmt.kind == .ExportAll or (operation == .Bundle and stmt.kind == .SideEffectImport) {
+          if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .Reexport or stmt.kind == .ExportAll or (operation == .Bundle and stmt.kind == .SideEffectImport) or (checks(operation) and stmt.kind is .TypeOnly(_) and stmt.specifier != "") {
             let specifier = if operation == .Check { check_specifier(file.source.name, stmt.specifier) } else { stmt.specifier }
             yield resolver.Request(importer: file.source.name, specifier:)
           }
@@ -232,17 +232,20 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       if stmt.attributes != "" and operation != .Emit {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Import attributes are not linked"))
       }
+      let library = i > 0
       if stmt.kind is .TypeOnly(_) {
-        return Err(problem(file.source.id, stmt.span, "unsupported", "Type-only binding resolution is unsupported"))
+        let reexported = library and checks(operation) and exported_type_clause(stmt.kind)
+        return Err(problem(file.source.id, stmt.span, "unsupported", "Type-only binding resolution is unsupported")) unless reexported
       }
       if operation != .Bundle and (stmt.kind == .ModuleMarker or stmt.kind == .SideEffectImport) {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Unsupported module evaluation"))
       }
-      if stmt.kind == .ExportAll and (operation != .Bundle or stmt.name != "") {
-        return Err(problem(file.source.id, stmt.span, "unsupported", "Star export linking is unsupported"))
+      if stmt.kind == .ExportAll {
+        let linked_star = library and checks(operation) and operation != .CheckedBundle and stmt.name == ""
+        return Err(problem(file.source.id, stmt.span, "unsupported", if library and checks(operation) { "Aliased star re-export is unsupported" } else { "Star export linking is unsupported" })) unless (operation == .Bundle and stmt.name == "") or linked_star
       }
       if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .SideEffectImport { graph.integers = true }
-      continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .SideEffectImport
+      continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .SideEffectImport or (stmt.kind is .TypeOnly(_) and stmt.specifier != "")
       let key = modules.edge_key(file.source.name, stmt.specifier)
       continue when key in graph.edges
       let specifier = if operation == .Check { check_specifier(file.source.name, stmt.specifier) } else { stmt.specifier }
@@ -301,22 +304,80 @@ export pure compile(files: Map[Str], operation: Operation, libraries: List[model
   }
 }
 
-pure dependencies(graph: Graph) -> Result[Map[model.Parsed], ResultSet] {
+# Whether a type-only statement re-exports: export type { ... } from or export type * from.
+pure exported_type_clause(kind: model.Kind) -> Bool {
+  if let .TypeOnly(clause) = kind { return clause == .NamedExport or clause == .StarExport }
+  false
+}
+
+# The module each entry import names, keyed by the written specifier.
+pure entry_import_links(graph: Graph) -> Result[Map[Str], ResultSet] {
   let entry = graph.sources[0]
-  var libraries: Map[model.Parsed] = {}
+  var links: Map[Str] = {}
   for stmt in entry.statements {
     continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport
     let key = modules.edge_key(entry.source.name, stmt.specifier)
     if key in graph.edges {
-      guard let name = graph.edges.get(key) else { continue }
-      guard let index = graph.indices.get(name) else { return Err(problem(entry.source.id, stmt.span, "unsupported", "Missing source")) }
-      libraries[stmt.specifier] = graph.sources[index]
+      if let Ok(name) = graph.edges.get(key) { links[stmt.specifier] = name }
       continue
     }
     continue when stmt.specifier in graph.ambient
     return Err(problem(entry.source.id, stmt.span, "unsupported", "Unresolved import"))
   }
+  Ok(links)
+}
+
+# The module each specifier written in one file resolves to, as recorded by advance.
+pure module_specifiers(graph: Graph, file: model.Parsed) -> Map[Str] {
+  var links: Map[Str] = {}
+  for stmt in file.statements {
+    continue when stmt.specifier == ""
+    if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind is .TypeOnly(_) or stmt.kind == .SideEffectImport {
+      let key = modules.edge_key(file.source.name, stmt.specifier)
+      if let Ok(target) = graph.edges.get(key) { links[stmt.specifier] = target }
+    }
+  }
+  links
+}
+
+# The modules the entry imports, keyed by the written specifier.
+pure dependencies(graph: Graph) -> Result[Map[model.Parsed], ResultSet] {
+  let entry = graph.sources[0]
+  let links = entry_import_links(graph)?
+  var libraries: Map[model.Parsed] = {}
+  for {key: specifier, value: name} in links {
+    guard let index = graph.indices.get(name) else { return Err(problem(entry.source.id, model.Span(start: 0, end: 0), "unsupported", "Missing source")) }
+    libraries[specifier] = graph.sources[index]
+  }
   Ok(libraries)
+}
+
+# The modules a check models: the module each entry import names and every module those re-export from, by canonical module name with each module's specifier links.
+pure linked_modules(graph: Graph) -> Result[checker.LinkedModules, ResultSet] {
+  let entry = graph.sources[0]
+  let links = entry_import_links(graph)?
+  var libraries: Map[checker.LibraryModule] = {}
+  var pending = []
+  for {key: _, value: name} in links {
+    if name not in pending { pending += [name] }
+  }
+  while !pending.is_empty() {
+    let name = pending[0]
+    pending = pending[1..]
+    continue when name in libraries
+    guard let index = graph.indices.get(name) else { return Err(problem(entry.source.id, model.Span(start: 0, end: 0), "unsupported", "Missing source")) }
+    let parsed = graph.sources[index]
+    let module_links = module_specifiers(graph, parsed)
+    libraries[name] = checker.LibraryModule(parsed:, links: module_links)
+    for stmt in parsed.statements {
+      if stmt.kind == .Reexport or stmt.kind == .ExportAll or exported_type_clause(stmt.kind) {
+        if let Ok(target) = module_links.get(stmt.specifier) {
+          if target not in pending and target not in libraries { pending += [target] }
+        }
+      }
+    }
+  }
+  Ok(checker.LinkedModules(entry: links, libraries:))
 }
 
 pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[model.Parsed], libraries: List[model.Parsed] = []) -> Result[List[model.Parsed], ResultSet] {
@@ -375,9 +436,9 @@ export type Update = {snapshot: Snapshot, diagnostics: List[model.Diagnostic], h
 export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.Source] = []) -> Result[Update, ResultSet] {
   let parsed = parse_libraries(libraries, previous.sources)?
   let graph = load(files, .Check, previous.sources, parsed.len())?
-  let imports = dependencies(graph)?
-  let ambients = declarations(files, graph, ! imports.is_empty(), previous.sources, parsed)?
-  let checked = checker.recheck(graph.sources[0], imports, ambients, previous.relations)
+  let linked = linked_modules(graph)?
+  let ambients = declarations(files, graph, ! linked.libraries.is_empty(), previous.sources, parsed)?
+  let checked = checker.recheck(graph.sources[0], linked, ambients, previous.relations)
   for item in checked.diagnostics {
     return Err(failed(checked.diagnostics)) when item.category == .Unsupported
   }
@@ -391,25 +452,34 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
   let entry = sources[0]
   let id = entry.source.id
   var imports: Map[model.Parsed] = {}
+  var linked = checker.LinkedModules(entry: {}, libraries: {})
   if operation != .Emit {
     if graph.integers and operation == .Bundle {
-      let linked = modules.bundle(sources, graph.edges)
-      if linked.status != .Linked { return problem(id, start, "unsupported", "Unsupported module graph") }
-      return ResultSet(diagnostics: [], artifacts: [], bundle: linked.code)
+      let bundle = modules.bundle(sources, graph.edges)
+      if bundle.status != .Linked { return problem(id, start, "unsupported", "Unsupported module graph") }
+      return ResultSet(diagnostics: [], artifacts: [], bundle: bundle.code)
     }
     if operation in [Bundle, CheckedBundle] and (entry.statements.is_empty() or ! (entry.statements[0].kind is .Import(_))) {
       return problem(id, start, "unsupported", "Expected an entry import")
     }
-    match dependencies(graph) {
-      Err(result) => return result
-      Ok(loaded) => imports = loaded
+    if operation in [Bundle, CheckedBundle] {
+      match dependencies(graph) {
+        Err(result) => return result
+        Ok(loaded) => imports = loaded
+      }
+    }
+    if checks(operation) {
+      match linked_modules(graph) {
+        Err(result) => return result
+        Ok(found) => linked = found
+      }
     }
   }
   if checks(operation) {
-    match declarations(files, graph, ! imports.is_empty(), [], parsed_libraries) {
+    match declarations(files, graph, ! linked.libraries.is_empty(), [], parsed_libraries) {
       Err(result) => return result
       Ok(ambients) => {
-        let diagnostics = checker.check(entry, imports, ambients)
+        let diagnostics = checker.check(entry, linked, ambients)
         if ! diagnostics.is_empty() or operation == .Check {
           return ResultSet(diagnostics:, artifacts: [], bundle: "")
         }

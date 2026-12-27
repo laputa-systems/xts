@@ -425,8 +425,8 @@ pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[relati
 }
 
 ## Check a sequence of identity calls and ambient output expressions in source order.
-export pure check(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[model.Parsed]) -> List[model.Diagnostic] {
-  evaluate(entry, libraries, ambients, null).diagnostics
+export pure check(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed]) -> List[model.Diagnostic] {
+  evaluate(entry, linked, ambients, null).diagnostics
 }
 
 ## Assignments served by a previous snapshot count as hits.
@@ -438,8 +438,8 @@ pure unsupported(file: model.FileId, span: model.Span, message: Str) -> Checked 
 }
 
 ## Supply an empty snapshot or an intact prior result. Refresh diagnostic spans and explanations even on hits.
-export pure recheck(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[model.Parsed], previous: edits.Snapshot) -> Checked {
-  evaluate(entry, libraries, ambients, previous)
+export pure recheck(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot) -> Checked {
+  evaluate(entry, linked, ambients, previous)
 }
 
 pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.Statement]?) -> Result[edits.Arena, Checked] {
@@ -1855,6 +1855,22 @@ enum ExportBinding { IdentityFunction, DefaultFunction(DefaultSignature), Primit
 
 type AmbientModuleDecl = {record: model.AmbientModuleRecord, file: model.FileId}
 
+## A library module linked into a check: its parsed source and the module name each written specifier resolves to.
+export type LibraryModule = {parsed: model.Parsed, links: Map[Str]}
+
+## The library modules of a check by canonical module name, and the module each entry specifier names (absent for ambient modules).
+export type LinkedModules = {entry: Map[Str], libraries: Map[LibraryModule]}
+
+enum ReexportKind { ReexportStar, ReexportNamed, ReexportTypeStar, ReexportTypeNamed }
+
+# One re-export directive of a linked module: what it exports, the original name in the target, and the target module name.
+type ReexportDir = {kind: ReexportKind, exported: Str, original: Str, target: Str, specifier: Str, span: model.Span, file: model.FileId}
+
+# The export surface and type models of linked modules while re-exports resolve, the modules already resolved, the target chain being resolved and the semantic diagnostics re-exports found.
+type ReexportState = {exports: Map[Map[ExportBinding]], models: Map[LibraryTypes], done: List[Str], path: List[Str], diagnostics: Map[List[model.Diagnostic]]}
+
+type ReexportFailure = {module: Str, diagnostics: List[model.Diagnostic]}
+
 type ModelScope = {
   names: Map[Bool],
   interfaces: Map[Int],
@@ -2158,6 +2174,159 @@ pure ambient_binding_of(target: model.SignatureType) -> ExportBinding {
     return .AmbientValue
   }
   .AmbientValue
+}
+
+# The module a written specifier names: its linked target when the project resolved one, else the specifier itself (an ambient module name).
+pure linked_target(links: Map[Str], specifier: Str) -> Str {
+  if let Ok(target) = links.get(specifier) { return target }
+  specifier
+}
+
+pure merge_library_types(into: LibraryTypes, from: LibraryTypes) -> LibraryTypes {
+  var interfaces = into.interfaces
+  for {key: name, value: template} in from.interfaces {
+    continue when name in interfaces
+    interfaces[name] = template
+  }
+  var aliases = into.aliases
+  for {key: name, value: alias} in from.aliases {
+    continue when name in aliases
+    aliases[name] = alias
+  }
+  LibraryTypes(interfaces:, aliases:)
+}
+
+pure module_text(libraries: Map[LibraryModule], name: Str) -> Str {
+  if let Ok(module) = libraries.get(name) { return module.parsed.source.text }
+  ""
+}
+
+pure record_diagnostic(by_module: Map[List[model.Diagnostic]], module: Str, diagnostic: model.Diagnostic) -> Map[List[model.Diagnostic]] {
+  var by = by_module
+  var items: List[model.Diagnostic] = []
+  if let Ok(found) = by.get(module) { items = found }
+  items += [diagnostic]
+  by[module] = items
+  by
+}
+
+pure reexport_cycle(failure_module: Str, dir: ReexportDir) -> ReexportFailure {
+  let diagnostic = model.Diagnostic(category: .Unsupported, code: "unsupported", message: "Re-export cycle", file: dir.file, span: dir.span)
+  ReexportFailure(module: failure_module, diagnostics: [diagnostic])
+}
+
+# Resolve the re-exports of one linked module after its targets: named re-exports copy the target binding (or mark it type-only), and star re-exports add every non-default target export the module does not already export.
+pure resolve_reexports(name: Str, libraries: Map[LibraryModule], reexports: Map[List[ReexportDir]], state0: ReexportState) -> Result[ReexportState, ReexportFailure] {
+  return Ok(state0) when name in state0.done
+  let dirs = reexports.get(name) ?? []
+  if name in state0.path {
+    return Err(reexport_cycle(name, dirs[0])) when ! dirs.is_empty()
+    let unreachable = model.Diagnostic(category: .Unsupported, code: "unsupported", message: "Re-export cycle", file: model.FileId(index: 0), span: model.Span(start: 0, end: 0))
+    return Err(ReexportFailure(module: name, diagnostics: [unreachable]))
+  }
+  var state = state0
+  state.path += [name]
+  let text = module_text(libraries, name)
+  for dir in dirs {
+    continue unless dir.kind == .ReexportNamed or dir.kind == .ReexportTypeNamed
+    return Err(reexport_cycle(name, dir)) when dir.target in state.path
+    state = resolve_reexports(dir.target, libraries, reexports, state)?
+    var names = state.exports.get(name) ?? {}
+    let target_exports = state.exports.get(dir.target) ?? {}
+    if ! (dir.original in target_exports) {
+      let at = name_token(text, dir.span, "", dir.original, false) ?? dir.span
+      let message = f"Module '\"{dir.specifier}\"' has no exported member '{dir.original}'."
+      state.diagnostics = record_diagnostic(state.diagnostics, name, problem(dir.file, at, "TS2305", message))
+      continue
+    }
+    if dir.exported in names {
+      let diagnostic = model.Diagnostic(category: .Unsupported, code: "unsupported", message: "Duplicate export", file: dir.file, span: dir.span)
+      return Err(ReexportFailure(module: name, diagnostics: [diagnostic]))
+    }
+    if dir.kind == .ReexportNamed {
+      if let Ok(binding) = target_exports.get(dir.original) {
+        names[dir.exported] = binding
+        if let .DefaultFunction(_) = binding {
+          let models = state.models.get(name) ?? LibraryTypes(interfaces: {}, aliases: {})
+          let target_models = state.models.get(dir.target) ?? LibraryTypes(interfaces: {}, aliases: {})
+          state.models[name] = merge_library_types(models, target_models)
+        }
+      }
+    } else {
+      names[dir.exported] = .TypeOnly
+    }
+    state.exports[name] = names
+  }
+  var star_sources: Map[Str] = {}
+  var star_specifiers: Map[Str] = {}
+  for dir in dirs {
+    continue unless dir.kind == .ReexportStar or dir.kind == .ReexportTypeStar
+    return Err(reexport_cycle(name, dir)) when dir.target in state.path
+    state = resolve_reexports(dir.target, libraries, reexports, state)?
+    var names = state.exports.get(name) ?? {}
+    var models = state.models.get(name) ?? LibraryTypes(interfaces: {}, aliases: {})
+    let target_exports = state.exports.get(dir.target) ?? {}
+    let target_models = state.models.get(dir.target) ?? LibraryTypes(interfaces: {}, aliases: {})
+    let ambiguous = collect {
+      for {key: exported, value: binding} in target_exports {
+        continue when exported == "default"
+        if exported in names {
+          continue unless exported in star_sources
+          if let Ok(earlier_target) = star_sources.get(exported) {
+            continue when earlier_target == dir.target
+          }
+          let earlier = star_specifiers.get(exported) ?? dir.specifier
+          let message = f"Module \"{earlier}\" has already exported a member named '{exported}'. Consider explicitly re-exporting to resolve the ambiguity."
+          yield problem(dir.file, dir.span, "TS2308", message)
+          continue
+        }
+        if dir.kind == .ReexportTypeStar { names[exported] = .TypeOnly } else { names[exported] = binding }
+        star_sources[exported] = dir.target
+        star_specifiers[exported] = dir.specifier
+      }
+    }
+    for item in ambiguous { state.diagnostics = record_diagnostic(state.diagnostics, name, item) }
+    if dir.kind == .ReexportStar { models = merge_library_types(models, target_models) }
+    state.exports[name] = names
+    state.models[name] = models
+  }
+  state.path = state.path[..state.path.len() - 1]
+  state.done += [name]
+  Ok(state)
+}
+
+# A top-level statement of a library module that is not an export: imports, re-exports and local declarations.
+pure library_local_statement(kind: model.Kind) -> Bool {
+  if kind is .Import(_) or kind == .DefaultImport or kind == .NamespaceImport or kind == .SideEffectImport { return true }
+  if kind == .Reexport or kind == .ExportAll or kind is .TypeOnly(_) or kind == .ModuleMarker or kind == .LocalExport { return true }
+  return true when kind is .Constant(_) or kind is .Print or kind is .PrintInteger(_)
+  false
+}
+
+# The re-export directives of one linked module in declaration order, with each specifier resolved to its linked module name.
+pure module_reexports(module: LibraryModule, file: model.FileId) -> List[ReexportDir] {
+  collect {
+    for stmt in module.parsed.statements {
+      let target = linked_target(module.links, stmt.specifier)
+      if stmt.kind == .ExportAll {
+        yield ReexportDir(kind: .ReexportStar, exported: "", original: "", target:, specifier: stmt.specifier, span: stmt.span, file:) when stmt.name == ""
+        continue
+      }
+      if stmt.kind == .Reexport {
+        let original = if stmt.value != "" { stmt.value } else { stmt.name }
+        yield ReexportDir(kind: .ReexportNamed, exported: stmt.name, original:, target:, specifier: stmt.specifier, span: stmt.span, file:)
+        continue
+      }
+      if let .TypeOnly(clause) = stmt.kind {
+        if clause == .StarExport {
+          yield ReexportDir(kind: .ReexportTypeStar, exported: "", original: "", target:, specifier: stmt.specifier, span: stmt.span, file:)
+        } else if clause == .NamedExport {
+          let original = if stmt.value != "" { stmt.value } else { stmt.name }
+          yield ReexportDir(kind: .ReexportTypeNamed, exported: stmt.name, original:, target:, specifier: stmt.specifier, span: stmt.span, file:)
+        }
+      }
+    }
+  }
 }
 
 pure value_known(name: Str, values: List[Str]) -> Bool {
@@ -2621,7 +2790,8 @@ pure resolve_declaration(
   ResolvedDecl(false, [])
 }
 
-pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[model.Parsed], previous: edits.Snapshot?) -> Checked {
+pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot?) -> Checked {
+  let {libraries, entry: entry_links, ..} = linked
   let file = entry.source.id
   let start = model.Span(start: 0, end: 0)
   var print_type = ""
@@ -2651,7 +2821,9 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[
   var by_file: Map[List[model.Diagnostic]] = {}
   var exports: Map[Map[ExportBinding]] = {}
   var type_models: Map[LibraryTypes] = {}
-  for {key, value: library} in libraries {
+  var reexports: Map[List[ReexportDir]] = {}
+  for {key, value: module} in libraries {
+    let library = module.parsed
     var names: Map[ExportBinding] = {}
     var modeled: Map[Bool] = {}
     var interfaces: Map[Int] = {}
@@ -2666,15 +2838,25 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[
         if shape.exported { interfaces[stmt.name] = 1 }
       }
     }
+    reexports[key] = module_reexports(module, library.source.id)
     let errors = collect {
       for stmt in library.statements {
+        continue when library_local_statement(stmt.kind)
+        if let .Interface(shape) = stmt.kind { continue unless shape.exported }
+        if let .Generic(shape) = stmt.kind { continue unless shape.exported }
+        if let .TemplateInterface(template) = stmt.kind { continue unless template.exported }
+        if let .TypeAlias(alias) = stmt.kind { continue unless alias.exported }
+        if let .AmbientInterface(declaration) = stmt.kind { continue unless declaration.exported }
+        if let .GenericInterface(declaration) = stmt.kind { continue unless declaration.exported }
+        if let .ArrowLet(arrow) = stmt.kind { continue unless arrow.exported }
+        if let .ClassDeclared(declaration) = stmt.kind { continue unless declaration.exported }
+        if let .ModuleStatement(exported, _) = stmt.kind { continue unless exported }
         return unsupported(library.source.id, stmt.span, "Duplicate export") when stmt.name in names
         if stmt.kind == .Identity {
           names[stmt.name] = .IdentityFunction
           continue
         }
         if let .Interface(shape) = stmt.kind {
-          return unsupported(library.source.id, stmt.span, "Expected exported interface") unless shape.exported
           let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [])
           var fields = []
           for field in shape.properties {
@@ -2690,7 +2872,6 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[
           continue
         }
         if let .Generic(shape) = stmt.kind {
-          return unsupported(library.source.id, stmt.span, "Expected exported interface") unless shape.exported
           let parameter = model.TypeParameter(name: stmt.annotation, constraint: null, fallback: null, modifiers: [])
           let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [parameter])
           for field in shape.properties {
@@ -2703,7 +2884,6 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[
           continue
         }
         if let .TemplateInterface(template) = stmt.kind {
-          return unsupported(library.source.id, stmt.span, "Expected exported interface") unless template.exported
           let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [])
           if let reason = template_problem(template, scope, 0) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported interface: {reason}")
@@ -2714,7 +2894,6 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[
           continue
         }
         if let .TypeAlias(alias) = stmt.kind {
-          return unsupported(library.source.id, stmt.span, "Expected exported type alias") unless alias.exported
           if let reason = alias_problem(alias, modeled, interfaces, aliases) {
             return unsupported(library.source.id, stmt.span, f"Unsupported exported type alias: {reason}")
           }
@@ -2840,6 +3019,21 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[
     type_models[record.name] = LibraryTypes(interfaces: templates, aliases:)
   }
 
+  var reexport_state = ReexportState(exports:, models: type_models, done: [], path: [], diagnostics: {})
+  for {key: name, value: _} in libraries {
+    match resolve_reexports(name, libraries, reexports, reexport_state) {
+      Ok(next) => { reexport_state = next }
+      Err(failure) => { return Checked(failure.diagnostics, edits.empty_snapshot(), 0) }
+    }
+  }
+  exports = reexport_state.exports
+  type_models = reexport_state.models
+  for {key: module_name, value: items} in reexport_state.diagnostics {
+    var existing: List[model.Diagnostic] = []
+    if let Ok(found) = by_file.get(module_name) { existing = found }
+    by_file[module_name] = existing + items
+  }
+
   var diagnostics: List[model.Diagnostic] = []
   var unresolved = []
   var imports = []
@@ -2920,7 +3114,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[
       var exported = stmt.name
       if stmt.kind == .DefaultImport { exported = "default" }
       if stmt.kind is .Import(_) and stmt.value != "" { exported = stmt.value }
-      let members = exports.get(stmt.specifier) ?? {}
+      let members = exports.get(linked_target(entry_links, stmt.specifier)) ?? {}
       if let Ok(binding) = members.get(exported) {
         if binding == .TypeOnly {
           type_candidates += [stmt.name]
@@ -2966,7 +3160,7 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[
         local_at = stmt.name_span ?? span
         member_at = local_at
       }
-      let members = exports.get(stmt.specifier) ?? {}
+      let members = exports.get(linked_target(entry_links, stmt.specifier)) ?? {}
       if exported not in members {
         unresolved += [name]
         if stmt.kind == .DefaultImport {
@@ -3141,11 +3335,12 @@ pure evaluate(entry: model.Parsed, libraries: Map[model.Parsed], ambients: List[
               if let initializer = declarator.initializer {
                 if let .Apply(.ReadName(callee), call_arguments) = initializer {
                   if let Ok(specifier) = default_functions.get(callee) {
-                    let members = exports.get(specifier) ?? {}
+                    let linked_name = linked_target(entry_links, specifier)
+                    let members = exports.get(linked_name) ?? {}
                     if let Ok(binding) = members.get("default") {
                       if let .DefaultFunction(signature) = binding {
                         var types = LibraryTypes(interfaces: {}, aliases: {})
-                        if let Ok(found) = type_models.get(specifier) { types = found }
+                        if let Ok(found) = type_models.get(linked_name) { types = found }
                         let call = entry_default_call(file, entry, stmt, callee, call_arguments, signature, types, entry_types, ids)
                         return unsupported(file, span, call.reason) when call.reason != ""
                         diagnostics += call.diagnostics
