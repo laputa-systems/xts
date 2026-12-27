@@ -1,72 +1,11 @@
 ##! Entry-module semantic diagnostics decided after the parser builds statements.
+use src.checker.environment
 use src.checker.suggest
 use src.core.constants
 use src.core.model
 use src.scanner.scanner
 
 enum Primitive { LitNumber(Str), LitString(Str), LitBoolean(Bool) }
-
-const global_values = [
-  "AggregateError", "Array", "ArrayBuffer", "AsyncFunction", "AsyncGenerator", "AsyncIterable", "Atomics", "BigInt",
-  "BigInt64Array", "BigUint64Array", "Boolean", "DataView", "Date", "Error", "EvalError", "FinalizationRegistry",
-  "Float32Array", "Float64Array", "Function", "Generator", "Infinity", "Int16Array", "Int32Array", "Int8Array",
-  "Intl", "JSON", "Map", "Math", "NaN", "Number", "Object", "Promise", "Proxy", "RangeError", "ReferenceError",
-  "Reflect", "RegExp", "Set", "SharedArrayBuffer", "String", "Symbol", "SyntaxError", "TypeError", "URIError",
-  "Uint16Array", "Uint32Array", "Uint8Array", "Uint8ClampedArray", "WeakMap", "WeakRef", "WeakSet",
-  "decodeURI", "decodeURIComponent", "encodeURI", "encodeURIComponent", "escape", "eval", "globalThis", "isFinite",
-  "isNaN", "parseFloat", "parseInt", "undefined", "unescape",
-  "alert", "atob", "btoa", "cancelAnimationFrame", "clearInterval", "clearTimeout", "confirm", "console", "crypto",
-  "document", "fetch", "history", "localStorage", "location", "navigator", "performance", "prompt",
-  "queueMicrotask", "requestAnimationFrame", "screen", "sessionStorage", "setInterval", "setTimeout",
-  "structuredClone", "window",
-  "AbortController", "AbortSignal", "Blob", "CSS", "CustomEvent", "DOMParser", "DOMException", "Document",
-  "DocumentFragment", "Element", "Event", "EventTarget", "File", "FileList", "FileReader", "FormData", "Headers",
-  "HTMLElement", "HTMLAnchorElement", "HTMLBodyElement", "HTMLBRElement", "HTMLButtonElement",
-  "HTMLCanvasElement", "HTMLCollection", "HTMLDataElement", "HTMLDataListElement", "HTMLDetailsElement",
-  "HTMLDialogElement", "HTMLDivElement", "HTMLEmbedElement", "HTMLFieldSetElement", "HTMLFormElement",
-  "HTMLFrameElement", "HTMLHeadElement", "HTMLHeadingElement", "HTMLHRElement", "HTMLHtmlElement",
-  "HTMLIFrameElement", "HTMLImageElement", "HTMLInputElement", "HTMLLabelElement", "HTMLLegendElement",
-  "HTMLLIElement", "HTMLLinkElement", "HTMLMapElement", "HTMLMenuElement", "HTMLMetaElement", "HTMLMeterElement",
-  "HTMLModElement", "HTMLObjectElement", "HTMLOListElement", "HTMLOptGroupElement", "HTMLOptionElement",
-  "HTMLOutputElement", "HTMLParagraphElement", "HTMLParamElement", "HTMLPictureElement", "HTMLPreElement",
-  "HTMLProgressElement", "HTMLQuoteElement", "HTMLScriptElement", "HTMLSelectElement", "HTMLSlotElement",
-  "HTMLSourceElement", "HTMLSpanElement", "HTMLStyleElement", "HTMLTableCaptionElement", "HTMLTableCellElement",
-  "HTMLTableColElement", "HTMLTableElement", "HTMLTableRowElement", "HTMLTableSectionElement",
-  "HTMLTemplateElement", "HTMLTextAreaElement", "HTMLTimeElement", "HTMLTitleElement", "HTMLTrackElement",
-  "HTMLUListElement", "HTMLUnknownElement", "HTMLVideoElement", "HTMLAudioElement", "Image", "IntersectionObserver",
-  "KeyboardEvent", "MediaQueryList", "MessageChannel", "MouseEvent", "MutationObserver", "Node", "NodeList",
-  "Path2D", "PointerEvent", "ReadableStream", "Request", "ResizeObserver", "Response", "SVGElement",
-  "ShadowRoot", "Storage", "StyleSheet", "Text", "TextDecoder", "TextEncoder", "TransformStream", "TouchEvent",
-  "URL", "URLSearchParams", "WebSocket", "WheelEvent", "Worker", "XMLHttpRequest", "XMLSerializer",
-]
-
-const global_types = [
-  "Array", "ArrayBuffer", "ArrayBufferView", "ArrayLike", "Awaited", "Capitalize", "ConcatArray", "NoInfer", "AsyncGenerator", "AsyncIterable", "AsyncIterableIterator",
-  "AsyncIterator", "Atomics", "BigInt", "BigInt64Array", "BigUint64Array", "Boolean", "CallableFunction",
-  "ClassDecorator", "ClassDecoratorContext", "ClassFieldDecoratorContext", "ClassGetterDecoratorContext",
-  "ClassMethodDecoratorContext", "ClassSetterDecoratorContext", "DataView", "Date", "DecoratorContext",
-  "DecoratorMetadata", "DecoratorMetadataObject", "Error", "EvalError", "Exclude", "Extract", "FinalizationRegistry",
-  "Float32Array", "Float64Array", "Function", "Generator", "GeneratorFunction", "IArguments", "ImportMeta",
-  "InstanceType", "Int16Array", "Int32Array", "Int8Array", "Iterable", "IterableIterator", "Iterator", "JSON",
-  "Lowercase", "Map", "Math", "MethodDecorator", "NewableFunction", "NonNullable", "Number", "Object",
-  "Omit", "OmitThisParameter", "Parameters", "Partial", "Pick", "Promise", "PromiseLike", "PropertyDecorator",
-  "PropertyKey", "Readonly", "ReadonlyArray", "ReadonlyMap", "ReadonlySet", "Record", "ReferenceError", "RegExp",
-  "Report", "Required", "ReturnType", "Set", "SharedArrayBuffer", "String", "Symbol", "SyntaxError", "TemplateStringsArray",
-  "ThisParameterType", "ThisType", "TypeError", "URIError", "Uint16Array", "Uint32Array", "Uint8Array",
-  "Uint8ClampedArray", "Uncapitalize", "Uppercase", "WeakMap", "WeakRef", "WeakSet",
-  "AbortController", "AbortSignal", "Blob", "CSSStyleDeclaration", "CustomEvent", "DOMException", "DOMRect",
-  "DOMTokenList", "Document", "DocumentFragment", "Element", "Event", "EventTarget", "File", "FileList",
-  "FileReader", "FormData", "Headers", "HTMLElement", "HTMLCollection", "HTMLDivElement", "HTMLInputElement",
-  "HTMLButtonElement", "HTMLCanvasElement", "HTMLFormElement", "HTMLImageElement", "HTMLAnchorElement",
-  "HTMLSpanElement", "HTMLTemplateElement", "HTMLTextAreaElement", "HTMLLabelElement", "HTMLSelectElement",
-  "HTMLOptionElement", "HTMLParagraphElement", "HTMLHeadingElement", "HTMLUListElement", "HTMLLIElement",
-  "HTMLTableElement", "HTMLVideoElement", "HTMLAudioElement", "HTMLIFrameElement", "HTMLLinkElement",
-  "HTMLScriptElement", "HTMLStyleElement", "HTMLBodyElement", "HTMLHeadElement", "HTMLDialogElement",
-  "HTMLFieldSetElement", "HTMLOutputElement", "HTMLProgressElement", "HTMLDetailsElement", "HTMLUnknownElement",
-  "Image", "Node", "NodeList", "ReadableStream", "Request", "Response", "SVGElement", "ShadowRoot", "Storage",
-  "Text", "TextDecoder", "TextEncoder", "URL", "URLSearchParams", "WebSocket", "Window", "Worker",
-  "XMLHttpRequest",
-]
 
 type EntryIndex = {
   types: Map[Bool],
@@ -149,8 +88,9 @@ pure immutable_message(name: Str, kind: Str) -> Str {
   ""
 }
 
-pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIndex) -> Bool {
-  return true when name in global_values
+pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIndex, global_env: environment.Environment) -> Bool {
+  return true when environment.value_known(global_env, name)
+  return true when name == "undefined"
   return true when name == "arguments" and nested
   return true when name in index.types
   let bindings = index.bindings.get(name) ?? []
@@ -160,8 +100,8 @@ pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIn
   false
 }
 
-pure known_type_name(name: Str, index: EntryIndex) -> Bool {
-  return true when name in global_types
+pure known_type_name(name: Str, index: EntryIndex, global_env: environment.Environment) -> Bool {
+  return true when environment.type_known(global_env, name)
   return true when name in index.types
   if let Ok(_) = index.bindings.get(name) { return true }
   if let Ok(_) = index.immutables.get(name) { return true }
@@ -330,19 +270,19 @@ pure duplicate_message(code: Str, name: Str) -> Str {
   f"Cannot redeclare block-scoped variable '{name}'."
 }
 
-pure value_candidates(index: EntryIndex) -> List[Str] {
+pure value_candidates(index: EntryIndex, global_env: environment.Environment) -> List[Str] {
   [
-    @global_values,
+    @[name for name in global_env.values.keys()],
     @[name for {key: name, value: _} in index.bindings],
     @[name for {key: name, value: _} in index.immutables],
     @[name for {key: name, value: _} in index.decls],
   ]
 }
 
-pure type_candidates(index: EntryIndex) -> List[Str] {
+pure type_candidates(index: EntryIndex, global_env: environment.Environment) -> List[Str] {
   [
     "any", "unknown", "never", "void", "null", "undefined", "number", "string", "boolean", "symbol", "bigint", "object",
-    @global_types,
+    @[name for name in global_env.types.keys()],
     @[name for {key: name, value: _} in index.types],
     @[name for {key: name, value: _} in index.bindings],
   ]
@@ -525,10 +465,10 @@ pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
 }
 
 ## Semantic diagnostics for one entry module decided after its statements are built.
-export pure checks(source: model.Source, context: scanner.CursorContext) -> List[model.Diagnostic] {
+export pure checks(source: model.Source, context: scanner.CursorContext, global_env: environment.Environment) -> List[model.Diagnostic] {
   let index = index_context(context)
-  let values = value_candidates(index)
-  let types = type_candidates(index)
+  let values = value_candidates(index, global_env)
+  let types = type_candidates(index, global_env)
   let found = collect {
     for site in context.assign_sites {
       guard let resolved = resolved_immutable(site.name, site.scopes, index) else { continue }
@@ -543,11 +483,11 @@ export pure checks(source: model.Source, context: scanner.CursorContext) -> List
       yield model.Diagnostic(category: .Semantic, code: "TS2367", message: comparison_message(left, right), file: source.id, span: site.span)
     }
     for site in context.value_refs {
-      continue when known_value_name(site.name, site.scopes, site.nested, index)
+      continue when known_value_name(site.name, site.scopes, site.nested, index, global_env)
       yield unknown_name(source.id, site.span, site.name, values)
     }
     for site in context.type_refs {
-      continue when known_type_name(site.name, index)
+      continue when known_type_name(site.name, index, global_env)
       yield unknown_name(source.id, site.span, site.name, types)
     }
     for site in context.comma_sites {

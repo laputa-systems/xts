@@ -1,5 +1,6 @@
 use src.checker.checker
 use src.checker.edits
+use src.checker.environment
 use src.core.model
 use src.parser.parser
 use src.project.program
@@ -28,8 +29,8 @@ pure verify(text: Str, previous: edits.Snapshot, hits: Int, errors: Int) -> chec
   assert entry.diagnostics.is_empty()
   let ambient = parse("")
   let libraries = checker.LinkedModules(entry: {}, libraries: {})
-  let result = checker.recheck(entry, libraries, [ambient], previous)
-  assert result.diagnostics == checker.check(entry, libraries, [ambient])
+  let result = checker.recheck(entry, libraries, [ambient], previous, global_env: environment.empty())
+  assert result.diagnostics == checker.check(entry, libraries, [ambient], global_env: environment.empty())
   assert result.diagnostics.len() == errors
   assert result.hits == hits, f"expected {hits} hits, saw {result.hits}"
   result

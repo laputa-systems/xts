@@ -154,6 +154,7 @@ assert emitted("export {};\nawait g();") != "emit error"
 
 ## Checking, linking and bundling do not decide async code: each reports Unsupported and emits nothing.
 let config = p"tests/project/tsconfig.json".read_text()?
+let async_lib = [model.Source(id: model.FileId(0), name: "lib.es5.d.ts", text: "declare var Promise: any;\ninterface Promise<T> {}\n")]
 let projects: List[Map[Str]] = [
   {"main.ts": "export async function f() { return 1; }", "tsconfig.json": config, "ambient.d.ts": ""},
   {"main.ts": "export const v = await Promise.resolve(1);", "tsconfig.json": config, "ambient.d.ts": ""},
@@ -161,7 +162,7 @@ let projects: List[Map[Str]] = [
 ]
 for files in projects {
   for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
-    let result = program.compile(files, operation)
+    let result = program.compile(files, operation, [], async_lib)
     assert result.artifacts.is_empty() and result.bundle == "", files["main.ts"]
     assert result.diagnostics[0].category == .Unsupported, files["main.ts"]
   }

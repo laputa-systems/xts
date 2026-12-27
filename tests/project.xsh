@@ -2,6 +2,331 @@ use src.core.model
 use src.project.program
 use tests.diagnostic_output
 
+# The standard library declarations the check path's global environment reads; the earlier built-in name lists moved here as fixture data.
+const standard_library_text = """
+declare var AggregateError: any;
+declare var Array: any;
+declare var ArrayBuffer: any;
+declare var AsyncFunction: any;
+declare var AsyncGenerator: any;
+declare var AsyncIterable: any;
+declare var Atomics: any;
+declare var BigInt: any;
+declare var BigInt64Array: any;
+declare var BigUint64Array: any;
+declare var Boolean: any;
+declare var DataView: any;
+declare var Date: any;
+declare var Error: any;
+declare var EvalError: any;
+declare var FinalizationRegistry: any;
+declare var Float32Array: any;
+declare var Float64Array: any;
+declare var Function: any;
+declare var Generator: any;
+declare var Infinity: any;
+declare var Int16Array: any;
+declare var Int32Array: any;
+declare var Int8Array: any;
+declare var Intl: any;
+declare var JSON: any;
+declare var Map: any;
+declare var Math: any;
+declare var NaN: any;
+declare var Number: any;
+declare var Object: any;
+declare var Promise: any;
+declare var Proxy: any;
+declare var RangeError: any;
+declare var ReferenceError: any;
+declare var Reflect: any;
+declare var RegExp: any;
+declare var Set: any;
+declare var SharedArrayBuffer: any;
+declare var String: any;
+declare var Symbol: any;
+declare var SyntaxError: any;
+declare var TypeError: any;
+declare var URIError: any;
+declare var Uint16Array: any;
+declare var Uint32Array: any;
+declare var Uint8Array: any;
+declare var Uint8ClampedArray: any;
+declare var WeakMap: any;
+declare var WeakRef: any;
+declare var WeakSet: any;
+declare var decodeURI: any;
+declare var decodeURIComponent: any;
+declare var encodeURI: any;
+declare var encodeURIComponent: any;
+declare var escape: any;
+declare var eval: any;
+declare var globalThis: any;
+declare var isFinite: any;
+declare var isNaN: any;
+declare var parseFloat: any;
+declare var parseInt: any;
+declare var undefined: any;
+declare var unescape: any;
+declare var alert: any;
+declare var atob: any;
+declare var btoa: any;
+declare var cancelAnimationFrame: any;
+declare var clearInterval: any;
+declare var clearTimeout: any;
+declare var confirm: any;
+declare var console: any;
+declare var crypto: any;
+declare var document: any;
+declare var fetch: any;
+declare var history: any;
+declare var localStorage: any;
+declare var location: any;
+declare var navigator: any;
+declare var performance: any;
+declare var prompt: any;
+declare var queueMicrotask: any;
+declare var requestAnimationFrame: any;
+declare var screen: any;
+declare var sessionStorage: any;
+declare var setInterval: any;
+declare var setTimeout: any;
+declare var structuredClone: any;
+declare var window: any;
+declare var AbortController: any;
+declare var AbortSignal: any;
+declare var Blob: any;
+declare var CSS: any;
+declare var CustomEvent: any;
+declare var DOMParser: any;
+declare var DOMException: any;
+declare var Document: any;
+declare var DocumentFragment: any;
+declare var Element: any;
+declare var Event: any;
+declare var EventTarget: any;
+declare var File: any;
+declare var FileList: any;
+declare var FileReader: any;
+declare var FormData: any;
+declare var Headers: any;
+declare var HTMLElement: any;
+declare var HTMLDivElement: any;
+declare var HTMLInputElement: any;
+declare var HTMLButtonElement: any;
+declare var HTMLCanvasElement: any;
+declare var HTMLFormElement: any;
+declare var HTMLImageElement: any;
+declare var HTMLAnchorElement: any;
+declare var HTMLSpanElement: any;
+declare var HTMLTemplateElement: any;
+declare var HTMLTextAreaElement: any;
+declare var HTMLLabelElement: any;
+declare var HTMLSelectElement: any;
+declare var HTMLParagraphElement: any;
+declare var HTMLHeadingElement: any;
+declare var HTMLUListElement: any;
+declare var HTMLLIElement: any;
+declare var HTMLTableElement: any;
+declare var HTMLVideoElement: any;
+declare var HTMLAudioElement: any;
+declare var HTMLIFrameElement: any;
+declare var HTMLLinkElement: any;
+declare var HTMLScriptElement: any;
+declare var HTMLStyleElement: any;
+declare var HTMLBodyElement: any;
+declare var HTMLHeadElement: any;
+declare var HTMLDialogElement: any;
+declare var HTMLOutputElement: any;
+declare var HTMLProgressElement: any;
+declare var HTMLDetailsElement: any;
+declare var HTMLUnknownElement: any;
+declare var Image: any;
+declare var Node: any;
+declare var NodeList: any;
+declare var ReadableStream: any;
+declare var Request: any;
+declare var Response: any;
+declare var SVGElement: any;
+declare var ShadowRoot: any;
+declare var Storage: any;
+declare var Text: any;
+declare var TextDecoder: any;
+declare var TextEncoder: any;
+declare var URL: any;
+declare var URLSearchParams: any;
+declare var WebSocket: any;
+declare var Window: any;
+declare var Worker: any;
+declare var XMLHttpRequest: any;
+interface Array {}
+interface ArrayBuffer {}
+interface ArrayBufferView {}
+interface ArrayLike {}
+interface Awaited {}
+interface Capitalize {}
+interface ConcatArray {}
+interface NoInfer {}
+interface AsyncGenerator {}
+interface AsyncIterable {}
+interface AsyncIterableIterator {}
+interface AsyncIterator {}
+interface Atomics {}
+interface BigInt {}
+interface BigInt64Array {}
+interface BigUint64Array {}
+interface Boolean {}
+interface CallableFunction {}
+interface ClassDecorator {}
+interface ClassDecoratorContext {}
+interface ClassFieldDecoratorContext {}
+interface ClassGetterDecoratorContext {}
+interface ClassMethodDecoratorContext {}
+interface ClassSetterDecoratorContext {}
+interface DataView {}
+interface Date {}
+interface DecoratorContext {}
+interface DecoratorMetadata {}
+interface DecoratorMetadataObject {}
+interface Error {}
+interface EvalError {}
+interface Exclude {}
+interface Extract {}
+interface FinalizationRegistry {}
+interface Float32Array {}
+interface Float64Array {}
+interface Function {}
+interface Generator {}
+interface GeneratorFunction {}
+interface IArguments {}
+interface ImportMeta {}
+interface InstanceType {}
+interface Int16Array {}
+interface Int32Array {}
+interface Int8Array {}
+interface Iterable {}
+interface IterableIterator {}
+interface Iterator {}
+interface JSON {}
+interface Lowercase {}
+interface Map {}
+interface Math {}
+interface MethodDecorator {}
+interface NewableFunction {}
+interface NonNullable {}
+interface Number {}
+interface Object {}
+interface Omit {}
+interface OmitThisParameter {}
+interface Parameters {}
+interface Partial {}
+interface Pick {}
+interface Promise {}
+interface PromiseLike {}
+interface PropertyDecorator {}
+interface PropertyDescriptor {}
+interface PropertyDescriptorMap {}
+interface PropertyKey {}
+interface Readonly {}
+interface ReadonlyArray {}
+interface ReadonlyMap {}
+interface ReadonlySet {}
+interface Record {}
+interface ReferenceError {}
+interface RegExp {}
+interface Report {}
+interface Required {}
+interface ReturnType {}
+interface Set {}
+interface SharedArrayBuffer {}
+interface String {}
+interface Symbol {}
+interface SyntaxError {}
+interface TemplateStringsArray {}
+interface ThisParameterType {}
+interface ThisType {}
+interface TypeError {}
+interface URIError {}
+interface Uint16Array {}
+interface Uint32Array {}
+interface Uint8Array {}
+interface Uint8ClampedArray {}
+interface Uncapitalize {}
+interface Uppercase {}
+interface WeakMap {}
+interface WeakRef {}
+interface WeakSet {}
+interface AbortController {}
+interface AbortSignal {}
+interface Blob {}
+interface CSSStyleDeclaration {}
+interface CustomEvent {}
+interface DOMException {}
+interface DOMRect {}
+interface DOMTokenList {}
+interface Document {}
+interface DocumentFragment {}
+interface Element {}
+interface Event {}
+interface EventTarget {}
+interface File {}
+interface FileList {}
+interface FileReader {}
+interface FormData {}
+interface Headers {}
+interface HTMLElement {}
+interface HTMLCollection {}
+interface HTMLDivElement {}
+interface HTMLInputElement {}
+interface HTMLButtonElement {}
+interface HTMLCanvasElement {}
+interface HTMLFormElement {}
+interface HTMLImageElement {}
+interface HTMLAnchorElement {}
+interface HTMLSpanElement {}
+interface HTMLTemplateElement {}
+interface HTMLTextAreaElement {}
+interface HTMLLabelElement {}
+interface HTMLSelectElement {}
+interface HTMLParagraphElement {}
+interface HTMLHeadingElement {}
+interface HTMLUListElement {}
+interface HTMLLIElement {}
+interface HTMLTableElement {}
+interface HTMLVideoElement {}
+interface HTMLAudioElement {}
+interface HTMLIFrameElement {}
+interface HTMLLinkElement {}
+interface HTMLScriptElement {}
+interface HTMLStyleElement {}
+interface HTMLBodyElement {}
+interface HTMLHeadElement {}
+interface HTMLDialogElement {}
+interface HTMLOutputElement {}
+interface HTMLProgressElement {}
+interface HTMLDetailsElement {}
+interface HTMLUnknownElement {}
+interface Image {}
+interface Node {}
+interface NodeList {}
+interface ReadableStream {}
+interface Request {}
+interface Response {}
+interface SVGElement {}
+interface ShadowRoot {}
+interface Storage {}
+interface Text {}
+interface TextDecoder {}
+interface TextEncoder {}
+interface URL {}
+interface URLSearchParams {}
+interface WebSocket {}
+interface Window {}
+interface Worker {}
+interface XMLHttpRequest {}
+"""
+let standard_library = [model.Source(id: model.FileId(0), name: "lib.esnext.d.ts", text: standard_library_text)]
+
 const fixture = p"tests/oracles/relations.ts"
 const roots = """{"compilerOptions":{"noLib":true},"files":["globals.d.ts","main.ts"]}"""
 const union_tsconfig = """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}"""
@@ -23,27 +348,27 @@ var explicit: Map[Str] = {
   "globals.d.ts": globals_text,
   "ambient.d.ts": "this unlisted file must not be checked",
 }
-let clean = program.recheck(explicit, program.empty_snapshot())?
+let clean = check_recheck(explicit, program.empty_snapshot())?
 assert clean.diagnostics.is_empty()
 var names = explicit
 names["values.ts"] = "export const value = 1; export const other = 2;"
 names["main.ts"] = "import { value as x, other as y } from './values'; const n: number = x;"
-let distinct = program.recheck(names, program.empty_snapshot())?
+let distinct = check_recheck(names, program.empty_snapshot())?
 assert distinct.diagnostics.is_empty()
 names["main.ts"] = names["main.ts"].replace("as y", with: "as x")
-let collided = program.recheck(names, distinct.snapshot)?
-assert collided.diagnostics == program.compile(names, .Check).diagnostics
+let collided = check_recheck(names, distinct.snapshot)?
+assert collided.diagnostics == check_compile(names, .Check).diagnostics
 assert [item.code for item in collided.diagnostics] == ["TS2300", "TS2300"]
 assert [item.span for item in collided.diagnostics] == [model.Span(start: 18, end: 19), model.Span(start: 30, end: 31)]
 names["main.ts"] = "const x = 2; import { value as x } from './values';"
-let shadowed = program.recheck(names, collided.snapshot)?
+let shadowed = check_recheck(names, collided.snapshot)?
 assert shadowed.diagnostics.len() == 1 and shadowed.diagnostics[0].code == "TS2440"
 assert shadowed.diagnostics[0].span == model.Span(start: 22, end: 32)
 names["main.ts"] = "import { value as x } from './values'; interface x { value: number }"
-assert program.recheck(names, shadowed.snapshot)?.diagnostics.is_empty()
+assert check_recheck(names, shadowed.snapshot)?.diagnostics.is_empty()
 const line_breaks = "/*😀*/\r\n\r\u{2028}/*🚀*/ const one: string = 1;\u{2029} const two: string = 2;"
 let positions: Map[Str] = {"main.ts": line_breaks}
-let position_errors = program.compile(positions, .Check).diagnostics
+let position_errors = check_compile(positions, .Check).diagnostics
 assert diagnostic_output.render(p"main.ts", line_breaks, position_errors) == "main.ts(4,14): error TS2322: Type 'number' is not assignable to type 'string'.\nmain.ts(5,8): error TS2322: Type 'number' is not assignable to type 'string'.\n"
 var optional: Map[Str] = {"main.ts": """
 interface Short { id: number }
@@ -52,39 +377,39 @@ declare const short: Short;
 const item: Item = short;
 const text: string = item.note;
 """}
-let read = program.recheck(optional, program.empty_snapshot())?
+let read = check_recheck(optional, program.empty_snapshot())?
 assert read.diagnostics.len() == 1 and read.diagnostics[0].code == "TS2322"
 assert read.diagnostics[0].message == "Type 'string | undefined' is not assignable to type 'string'.\n  Type 'undefined' is not assignable to type 'string'."
-assert program.compile(optional, .Emit).diagnostics.is_empty()
+assert check_compile(optional, .Emit).diagnostics.is_empty()
 var required = optional
 required["main.ts"] = optional["main.ts"].replace("note?", with: "note")
-let promoted = program.recheck(required, read.snapshot)?
-assert promoted.diagnostics == program.compile(required, .Check).diagnostics
+let promoted = check_recheck(required, read.snapshot)?
+assert promoted.diagnostics == check_compile(required, .Check).diagnostics
 assert promoted.diagnostics.len() == 1 and promoted.diagnostics[0].code == "TS2741"
-assert program.recheck(optional, promoted.snapshot)?.diagnostics == read.diagnostics
-assert program.recheck(optional, read.snapshot)?.hits == 2
+assert check_recheck(optional, promoted.snapshot)?.diagnostics == read.diagnostics
+assert check_recheck(optional, read.snapshot)?.hits == 2
 const nested_prefix = "interface Link { next?: Link; value: number } declare const node: Link; const result: string = "
 var nested_access: Map[Str] = {"main.ts": nested_prefix + "node.next /* gap */ .value;"}
-let nullable = program.recheck(nested_access, program.empty_snapshot())?
+let nullable = check_recheck(nested_access, program.empty_snapshot())?
 assert [item.code for item in nullable.diagnostics] == ["TS2322", "TS18048"]
 assert nullable.diagnostics[1].span == model.Span(start: nested_prefix.byte_len(), end: nested_prefix.byte_len() + 9)
 nested_access["main.ts"] = nested_access["main.ts"].replace("next?", with: "next")
-let definite = program.recheck(nested_access, nullable.snapshot)?
-assert definite.diagnostics == program.compile(nested_access, .Check).diagnostics
+let definite = check_recheck(nested_access, nullable.snapshot)?
+assert definite.diagnostics == check_compile(nested_access, .Check).diagnostics
 assert [item.code for item in definite.diagnostics] == ["TS2322"]
 var changed_export = explicit
 changed_export["values.ts"] = "export const count: string = 'one';"
-let rebound_export = program.recheck(changed_export, clean.snapshot)?
-assert rebound_export.hits == 0 and rebound_export.diagnostics == program.compile(changed_export, .Check).diagnostics
+let rebound_export = check_recheck(changed_export, clean.snapshot)?
+assert rebound_export.hits == 0 and rebound_export.diagnostics == check_compile(changed_export, .Check).diagnostics
 assert rebound_export.diagnostics[0].code == "TS2322" and rebound_export.diagnostics[0].file == model.FileId(0)
 changed_export["values.ts"] = "export const count: string = 1;"
-let mismatched = program.compile(changed_export, .CheckedEmit)
+let mismatched = check_compile(changed_export, .CheckedEmit)
 assert mismatched.artifacts.is_empty() and mismatched.diagnostics.len() == 2
 assert mismatched.diagnostics[0].file == model.FileId(0) and mismatched.diagnostics[0].span == model.Span(start: 45, end: 50)
 assert mismatched.diagnostics[1].file == model.FileId(1) and mismatched.diagnostics[1].span == model.Span(start: 13, end: 18)
 for declaration in ["<T>(x: T): number", "<T>(x?: T): T", "<T extends number>(x: T): T"] {
   let text = f"declare function id{declaration}; const result: string = id(1);"
-  assert program.compile({"main.ts": text}, .Check).diagnostics[0].category == .Unsupported
+  assert check_compile({"main.ts": text}, .Check).diagnostics[0].category == .Unsupported
 }
 for invalid in [
   globals_text.replace("interface RegExp {}", with: ""),
@@ -95,47 +420,47 @@ for invalid in [
 ] {
   var broken = explicit
   broken["globals.d.ts"] = invalid
-  assert program.compile(broken, .Check).diagnostics[0].category == .Unsupported
-  assert program.recheck(broken, clean.snapshot) is Err(_)
+  assert check_compile(broken, .Check).diagnostics[0].category == .Unsupported
+  assert check_recheck(broken, clean.snapshot) is Err(_)
 }
 for invalid in ["[]", "null", "42"] {
   var broken = explicit
   broken["tsconfig.json"] = roots.replace("""["globals.d.ts","main.ts"]""", with: invalid)
-  assert program.compile(broken, .Check).diagnostics[0].category == .Unsupported
+  assert check_compile(broken, .Check).diagnostics[0].category == .Unsupported
 }
 p".work/tmp".mkdir()
 let disk = fs.tempdir_in(p".work/tmp")?
 for {key, value} in explicit { disk.write(fp"{key}".require()?, value) }
 let base = disk.host_path()?
-assert program.directory(base, .Check)?.diagnostics.is_empty()
+assert check_directory(base, .Check)?.diagnostics.is_empty()
 var declared_only = explicit
 declared_only["main.ts"] = explicit["main.ts"].replace("./values", with: "./declared.js")
 declared_only["declared.d.ts"] = "export declare const count: number;"
 disk.write(p"main.ts", declared_only["main.ts"])
 disk.write(p"declared.d.ts", declared_only["declared.d.ts"])
 for op in [program.Check, program.Bundle] {
-  let result = program.compile(declared_only, op)
-  assert program.directory(base, op)?.diagnostics == result.diagnostics
+  let result = check_compile(declared_only, op)
+  assert check_directory(base, op)?.diagnostics == result.diagnostics
   assert result.diagnostics[0].code == (if op == .Check { "unsupported" } else { "TS2307" })
 }
 disk.write(p"main.ts", explicit["main.ts"])
 disk.symlink(target: p"globals.d.ts", path: p"linked.d.ts")
 for invalid in ["linked.d.ts", "missing.d.ts", "../outside.d.ts", "nested/../globals.d.ts"] {
   disk.write(p"tsconfig.json", roots.replace("globals.d.ts", with: invalid))
-  assert program.directory(base, .Check)?.diagnostics[0].category == .Unsupported
+  assert check_directory(base, .Check)?.diagnostics[0].category == .Unsupported
 }
 disk.write(p"tsconfig.json", roots.replace("main.ts", with: "other.ts"))
 disk.write(p"other.ts", "const v: number = 'wrong';")
-assert program.directory(base, .Check)?.diagnostics[0].category == .Unsupported
+assert check_directory(base, .Check)?.diagnostics[0].category == .Unsupported
 disk.write(p"tsconfig.json", roots.replace("\"main.ts\"", with: "\"main.ts\",\"other.ts\""))
-assert program.directory(base, .Check)?.diagnostics[0].category == .Unsupported
+assert check_directory(base, .Check)?.diagnostics[0].category == .Unsupported
 
 var files: Map[Str] = {
   name: fp"tests/project/{name}".read_text()?
   for name in ["main.ts", "lib.ts", "ambient.d.ts", "tsconfig.json"]
 }
-let result = program.compile(files, .CheckedEmit)
-let linked = program.compile(files, .CheckedBundle)
+let result = check_compile(files, .CheckedEmit)
+let linked = check_compile(files, .CheckedBundle)
 exit 1 unless result.diagnostics == [] and result.artifacts[0].output.mappings == "AAAA;AACA;AACA"
 exit 1 unless result.artifacts[1].output.code == "export function identity(x) { return x; }"
 exit 1 unless linked.bundle == "function identity(x) { return x; }\nconst result = identity(42);\nprint(result);"
@@ -143,17 +468,17 @@ let main = files.get("main.ts")?
 var checked_source = files
 checked_source["main.ts"] = main + "\ntype Factory = new () => any;"
 for checked_mode in [program.Check, program.CheckedEmit, program.CheckedBundle] {
-  let unsupported = program.compile(checked_source, checked_mode)
+  let unsupported = check_compile(checked_source, checked_mode)
   assert unsupported.artifacts.is_empty() and unsupported.bundle == "" and unsupported.diagnostics[0].category == .Unsupported
   assert unsupported.diagnostics[0].span.start == main.byte_len() + 1
 }
 var aliases = files
 aliases["main.ts"] = "import { identity as left, copy as right } from './lib'; const a: number = left(1); const b: number = right(42); print(b);"
 aliases["lib.ts"] = files.get("lib.ts")? + "export function copy<T>(n: T): T { return n; }"
-let checked_aliases = program.compile(aliases, .CheckedBundle)
+let checked_aliases = check_compile(aliases, .CheckedBundle)
 exit 36 unless checked_aliases.diagnostics.is_empty() and checked_aliases.bundle == "function left(x) { return x; }\nfunction right(n) { return n; }\nconst a = left(1);\nconst b = right(42);\nprint(b);"
 aliases["lib.ts"] = files.get("lib.ts")?
-let missing_alias = program.compile(aliases, .CheckedBundle)
+let missing_alias = check_compile(aliases, .CheckedBundle)
 exit 37 unless missing_alias.bundle == "" and missing_alias.diagnostics[0].code == "TS2305"
 let invalid: Map[Str] = {
   TS2307: main.replace("./lib", with: "./missing"),
@@ -167,128 +492,128 @@ for {key: code, value: text} in invalid {
   var changed = files
   changed["main.ts"] = text
   for action in [program.Check, program.CheckedEmit, program.CheckedBundle] {
-    let rejected = program.compile(changed, action)
+    let rejected = check_compile(changed, action)
     exit 2 unless [item.code for item in rejected.diagnostics] == [code] and rejected.bundle == "" and rejected.artifacts.is_empty()
   }
 }
 
 files["ambient.d.ts"] = "declare function print(x: string): void;"
-exit 3 unless [item.code for item in program.compile(files, .Check).diagnostics] == ["TS2345"]
-let unchecked = program.compile(files, .Emit)
-exit 4 unless unchecked == result and program.compile(files, .Bundle) == linked
+exit 3 unless [item.code for item in check_compile(files, .Check).diagnostics] == ["TS2345"]
+let unchecked = check_compile(files, .Emit)
+exit 4 unless unchecked == result and check_compile(files, .Bundle) == linked
 files["ambient.d.ts"] = "declare function print(x: number): void;"
 files["main.ts"] = invalid.get("TS2322")?
-let failure = program.compile(files, .Check).diagnostics[0]
+let failure = check_compile(files, .Check).diagnostics[0]
 exit 5 unless failure.category == .Semantic and failure.file == model.FileId(0)
 exit 6 unless failure.message == "Type 'string' is not assignable to type 'number'."
 exit 7 unless failure.span == model.Span(start: 40, end: 46)
-exit 8 unless "identity('wrong')" in program.compile(files, .Bundle).bundle
-exit 9 unless "identity('wrong')" in program.compile(files, .Emit).artifacts[0].output.code
+exit 8 unless "identity('wrong')" in check_compile(files, .Bundle).bundle
+exit 9 unless "identity('wrong')" in check_compile(files, .Emit).artifacts[0].output.code
 files["main.ts"] = main.replace("print(result);", with: "")
-let only = program.compile(files, .Check)
+let only = check_compile(files, .Check)
 exit 10 unless only.diagnostics.is_empty() and only.artifacts.is_empty() and only.bundle == ""
-exit 11 unless program.compile(files, .Bundle).diagnostics[0].category == .Unsupported
+exit 11 unless check_compile(files, .Bundle).diagnostics[0].category == .Unsupported
 let isolated: Map[Str] = {"main.ts": main}
-exit 12 unless program.compile(isolated, .Emit).artifacts.len() == 1
+exit 12 unless check_compile(isolated, .Emit).artifacts.len() == 1
 files["main.ts"] = p"tests/relation.ts".read_text()?
-let recursive = program.compile(files, .Check)
+let recursive = check_compile(files, .Check)
 exit 13 unless [item.code for item in recursive.diagnostics] == ["TS2322", "TS2322"]
 exit 14 unless [item.span for item in recursive.diagnostics] == [model.Span(start: 292, end: 297), model.Span(start: 325, end: 331)]
 for item in recursive.diagnostics {
   exit 15 unless item.file == failure.file and item.message == failure.message and item.category == .Semantic
 }
 files["main.ts"] = files.get("main.ts")?.replace("Source<number>", with: "Source<string>")
-exit 16 unless program.compile(files, .Check).diagnostics[0].span.start == 186
+exit 16 unless check_compile(files, .Check).diagnostics[0].span.start == 186
 
 var multiple: Map[Str] = {
   name: fp"tests/multiple/{name}".read_text()?
   for name in ["main.ts", "left.ts", "right.ts", "ambient.d.ts", "tsconfig.json"]
 }
-let graph = program.compile(multiple, .CheckedBundle)
-exit 17 unless graph.diagnostics == [] and graph.bundle == program.compile(multiple, .Bundle).bundle
+let graph = check_compile(multiple, .CheckedBundle)
+exit 17 unless graph.diagnostics == [] and graph.bundle == check_compile(multiple, .Bundle).bundle
 exit 18 unless "function left(x)" in graph.bundle and "function right(item)" in graph.bundle
-exit 19 unless program.compile(multiple, .CheckedEmit).artifacts.len() == 3
+exit 19 unless check_compile(multiple, .CheckedEmit).artifacts.len() == 3
 var shared = multiple
 shared["main.ts"] = shared.get("main.ts")?.replace("./right.js", with: "./left.js")
-let artifacts = program.compile(shared, .CheckedEmit).artifacts
+let artifacts = check_compile(shared, .CheckedEmit).artifacts
 exit 22 unless artifacts.len() == 2 and "from \"./left.js\";" in artifacts[0].output.code
 exit 23 when ".js.js" in artifacts[0].output.code
 multiple["right.ts"] = multiple.get("right.ts")?.replace("identity", with: "missing")
-exit 20 unless program.compile(multiple, .Check).diagnostics[0].code == "TS2305"
-exit 21 unless program.compile(multiple, .Bundle).bundle == ""
+exit 20 unless check_compile(multiple, .Check).diagnostics[0].code == "TS2305"
+exit 21 unless check_compile(multiple, .Bundle).bundle == ""
 
-let from_disk = program.directory(p"tests/graph", .Bundle)?
+let from_disk = check_directory(p"tests/graph", .Bundle)?
 exit 24 unless from_disk.diagnostics == [] and from_disk.bundle == "const m1_0 = 1;\nconst m2_0 = 42;\nprint(m2_0);\nprint(m1_0);\n"
 var cycle: Map[Str] = {
   name: fp"tests/graph/{name}".read_text()?
   for name in ["main.ts", "left.ts", "right.ts", "tsconfig.json"]
 }
-exit 25 unless program.compile(cycle, .Bundle) == from_disk
+exit 25 unless check_compile(cycle, .Bundle) == from_disk
 var combined = cycle
 combined["main.ts"] = "import { answer as m1_0, same } from './left'; print(m1_0); print(same);"
-exit 33 unless program.compile(combined, .Bundle) == from_disk
+exit 33 unless check_compile(combined, .Bundle) == from_disk
 combined["left.ts"] = "export { same as answer, extra as same } from './right';"
 combined["right.ts"] = "export const same = 42; export const extra = 1;"
-let forwarded = program.compile(combined, .Bundle)
+let forwarded = check_compile(combined, .Bundle)
 exit 34 unless forwarded.diagnostics.is_empty() and forwarded.bundle == "const m2_0 = 42;\nconst m2_1 = 1;\nprint(m2_0);\nprint(m2_1);\n"
-let emitted = program.compile(combined, .Emit)
+let emitted = check_compile(combined, .Emit)
 exit 35 unless emitted.artifacts[0].output.code == "import { answer as m1_0, same } from './left.js';\nprint(m1_0);\nprint(same);"
 cycle["right.ts"] = "export { same } from './absent';"
-let absent = program.compile(cycle, .Bundle)
+let absent = check_compile(cycle, .Bundle)
 exit 26 unless absent.bundle == "" and absent.diagnostics[0].file == model.FileId(2) and absent.diagnostics[0].code == "TS2307"
 cycle["right.ts"] = "export { answer as same } from './left';"
-exit 27 unless program.compile(cycle, .Bundle).diagnostics[0].category == .Unsupported
+exit 27 unless check_compile(cycle, .Bundle).diagnostics[0].category == .Unsupported
 
 for name in diagnostic_output.cases {
   let root = fp"tests/oracles/{name}"
-  let checked = program.directory(root, .Check)?
+  let checked = check_directory(root, .Check)?
   let actual = diagnostic_output.render_project(root, checked.diagnostics)?
   exit 28 unless actual == fp"{root}/expected".read_text()?
 }
 let text = fixture.read_text()?
-let ordered = program.compile({"main.ts": text}, .Check)
+let ordered = check_compile({"main.ts": text}, .Check)
 exit 29 unless diagnostic_output.render(fixture, text, ordered.diagnostics) == p"tests/oracles/relations.expected".read_text()?
 const standalone: Map[Str] = {"main.ts": "interface Box { item: number } declare const box: Box; const x: number = box.item;"}
-let plain = program.compile(standalone, .Emit)
+let plain = check_compile(standalone, .Emit)
 exit 30 unless plain.artifacts[0].output.code == "\"use strict\";\nconst x = box.item;"
-exit 31 unless program.compile(standalone, .CheckedEmit) == plain
-let rejected = program.compile({"main.ts": text}, .CheckedEmit)
+exit 31 unless check_compile(standalone, .CheckedEmit) == plain
+let rejected = check_compile({"main.ts": text}, .CheckedEmit)
 exit 32 unless rejected == ordered and rejected.artifacts.is_empty()
 
 
 const barrel: Map[Str] = {"main.ts": "export * from './data'; export * as ns from 'pkg';"}
-let transpiled = program.compile(barrel, .Emit)
+let transpiled = check_compile(barrel, .Emit)
 assert transpiled.diagnostics.is_empty() and transpiled.artifacts.len() == 1
 assert transpiled.artifacts[0].output.code == "export * from './data.js';\nexport * as ns from 'pkg';"
 for op in [program.Check, program.Bundle, program.CheckedBundle, program.CheckedEmit] {
-  let star_error = program.compile(barrel, op)
+  let star_error = check_compile(barrel, op)
   assert star_error.diagnostics.len() == 1 and star_error.diagnostics[0].category == .Unsupported
   assert star_error.artifacts.is_empty() and star_error.bundle == ""
 }
-let diamond = program.directory(p"tests/stars", .Bundle)?
+let diamond = check_directory(p"tests/stars", .Bundle)?
 assert diamond.diagnostics.is_empty() and diamond.bundle == "const m4_0 = 42;\nprint(m4_0);\n"
 var stars: Map[Str] = {
   name: fp"tests/stars/{name}".read_text()?
   for name in ["main.ts", "barrel.ts", "left.ts", "right.ts", "origin.ts", "tsconfig.json"]
 }
-assert program.compile(stars, .Bundle) == diamond
+assert check_compile(stars, .Bundle) == diamond
 var checked_stars: Map[Str] = stars
 checked_stars["ambient.d.ts"] = ""
-let stars_cycle = program.compile(checked_stars, .Check).diagnostics
+let stars_cycle = check_compile(checked_stars, .Check).diagnostics
 assert stars_cycle.len() == 1 and stars_cycle[0].category == .Unsupported and stars_cycle[0].message == "Re-export cycle"
 stars["right.ts"] = "export const answer = 42;"
-let ambiguous = program.compile(stars, .Bundle)
+let ambiguous = check_compile(stars, .Bundle)
 assert ambiguous.diagnostics[0].category == .Unsupported and ambiguous.bundle == ""
 stars["barrel.ts"] = "export * from './left'; export * from './right'; export const answer = 7;"
-let shadow = program.compile(stars, .Bundle)
+let shadow = check_compile(stars, .Bundle)
 assert shadow.diagnostics.is_empty() and shadow.bundle.ends_with("print(m1_0);\n")
 stars["barrel.ts"] = "export * from './left'; export * from './right'; export { answer } from './right';"
-let selected = program.compile(stars, .Bundle)
+let selected = check_compile(stars, .Bundle)
 assert selected.diagnostics.is_empty() and selected.bundle.ends_with("print(m3_0);\n")
 stars["barrel.ts"] = "export * from './barrel';"
-assert program.compile(stars, .Bundle) == ambiguous
+assert check_compile(stars, .Bundle) == ambiguous
 stars["barrel.ts"] = "export * as answer from './origin';"
-assert program.compile(stars, .Bundle).diagnostics[0].category == .Unsupported
+assert check_compile(stars, .Bundle).diagnostics[0].category == .Unsupported
 var public_stars: Map[Str] = {
   "main.ts": "export * from './left'; export * from './right'; print(3);",
   "left.ts": "export * from './main'; export * from './shared'; export const clash = 10; print(1);",
@@ -298,13 +623,13 @@ var public_stars: Map[Str] = {
 }
 let star_dir = fs.tempdir_in(p".work/tmp")?
 for {key, value} in public_stars { star_dir.write(fp"{key}".require()?, value) }
-let star_bundle = program.compile(public_stars, .Bundle)
+let star_bundle = check_compile(public_stars, .Bundle)
 assert star_bundle.diagnostics.is_empty()
-assert program.directory(star_dir.host_path()?, .Bundle)? == star_bundle
+assert check_directory(star_dir.host_path()?, .Bundle)? == star_bundle
 assert star_bundle.bundle == "const m1_0 = 10;\nconst m2_0 = 20;\nlet m3_0 = 1;\nfunction m3_1() { m3_0 += 2; }\nprint(m3_0);\nprint(1);\nprint(2);\nprint(3);\nexport { m3_0 as value };\nexport { m3_1 as update };\n"
-assert program.compile(public_stars, .CheckedBundle).diagnostics[0].category == .Unsupported
+assert check_compile(public_stars, .CheckedBundle).diagnostics[0].category == .Unsupported
 public_stars["main.ts"] += "export const clash = 30;"
-let explicit_entry = program.compile(public_stars, .Bundle)
+let explicit_entry = check_compile(public_stars, .Bundle)
 assert explicit_entry.diagnostics.is_empty()
 assert explicit_entry.bundle.ends_with("export { m0_0 as clash };\nexport { m3_0 as value };\nexport { m3_1 as update };\n")
 var captures: Map[Str] = {
@@ -316,16 +641,16 @@ var captures: Map[Str] = {
 let capture_dir = fs.tempdir_in(p".work/tmp")?
 for {key, value} in captures { capture_dir.write(fp"{key}".require()?, value) }
 let capture_path = capture_dir.host_path()?
-let captured = program.compile(captures, .Bundle)
-assert captured.diagnostics.is_empty() and program.directory(capture_path, .Bundle)? == captured
+let captured = check_compile(captures, .Bundle)
+assert captured.diagnostics.is_empty() and check_directory(capture_path, .Bundle)? == captured
 assert captured.bundle == "let m2_0 = 1;\nfunction m2_1() { m2_0 += 3; }\nprint(m2_0);\nprint(2);\nconst m0_0 = m2_0;\nm2_1();\nconst m0_1 = m2_0;\nprint(m0_0);\nprint(m0_1);\n"
 captures["main.ts"] = "import './bridge';"
 captures["bridge.ts"] = "import './state'; export let value = 1;"
 captures["state.ts"] = "import { value } from './bridge'; const before: number = value; print(before);"
 for {key, value} in captures { capture_dir.write(fp"{key}".require()?, value) }
-let capture_cycle = program.compile(captures, .Bundle)
+let capture_cycle = check_compile(captures, .Bundle)
 assert capture_cycle.bundle == "" and capture_cycle.diagnostics[0].category == .Unsupported
-assert program.directory(capture_path, .Bundle)? == capture_cycle
+assert check_directory(capture_path, .Bundle)? == capture_cycle
 var entry_exports: Map[Str] = {
   "main.ts": "export { live as current, update } from './bridge'; export let value = 1; export function change() { value += 3; } print(value);",
   "bridge.ts": "export { value as live, change as update } from './main'; print(2);",
@@ -334,54 +659,54 @@ var entry_exports: Map[Str] = {
 let export_dir = fs.tempdir_in(p".work/tmp")?
 for {key, value} in entry_exports { export_dir.write(fp"{key}".require()?, value) }
 let export_path = export_dir.host_path()?
-let exported_graph = program.compile(entry_exports, .Bundle)
+let exported_graph = check_compile(entry_exports, .Bundle)
 assert exported_graph.diagnostics.is_empty()
-assert program.directory(export_path, .Bundle)? == exported_graph
+assert check_directory(export_path, .Bundle)? == exported_graph
 assert exported_graph.bundle == "let m0_0 = 1;\nfunction m0_1() { m0_0 += 3; }\nprint(2);\nprint(m0_0);\nexport { m0_0 as current };\nexport { m0_1 as update };\nexport { m0_0 as value };\nexport { m0_1 as change };\n"
 entry_exports["bridge.ts"] = "import { value } from './main'; print(value); export { value as live, change as update } from './main';"
 export_dir.write(p"bridge.ts", entry_exports["bridge.ts"])
-let before_init = program.compile(entry_exports, .Bundle)
+let before_init = check_compile(entry_exports, .Bundle)
 assert before_init.bundle == "" and before_init.diagnostics[0].category == .Unsupported
-assert program.directory(export_path, .Bundle)? == before_init
+assert check_directory(export_path, .Bundle)? == before_init
 var hoisted: Map[Str] = {
   "main.ts": "print(0); bump(); print(live); import { live, bump } from './bridge'; import './state'; export {};",
   "bridge.ts": "print(2); export { value as live, increment as bump } from './state';",
   "state.ts": "export let value = 1; export function increment() { value += 3; } print(value);",
   "tsconfig.json": p"tests/project/tsconfig.json".read_text()?,
 }
-let before_import = program.compile(hoisted, .Bundle)
+let before_import = check_compile(hoisted, .Bundle)
 assert before_import.diagnostics.is_empty()
 assert before_import.bundle == "let m2_0 = 1;\nfunction m2_1() { m2_0 += 3; }\nprint(m2_0);\nprint(2);\nprint(0);\nm2_1();\nprint(m2_0);\n"
 hoisted["main.ts"] = "import { live, bump } from './bridge'; import './state'; print(0); bump(); print(live);"
-assert program.compile(hoisted, .Bundle) == before_import
+assert check_compile(hoisted, .Bundle) == before_import
 hoisted["main.ts"] = "print(0); import './bridge';"
 hoisted["bridge.ts"] = "import './state'; export let value = 1;"
 hoisted["state.ts"] = "print(value); import { value } from './bridge';"
-let early_read = program.compile(hoisted, .Bundle)
+let early_read = check_compile(hoisted, .Bundle)
 assert early_read.bundle == "" and early_read.artifacts.is_empty() and early_read.diagnostics[0].category == .Unsupported
 hoisted["main.ts"] = "print(0); import './absent';"
-let missing_late = program.compile(hoisted, .Bundle)
+let missing_late = check_compile(hoisted, .Bundle)
 assert missing_late.bundle == "" and missing_late.diagnostics[0].code == "TS2307"
 var bare_files: Map[Str] = {
   "main.ts": "import './setup'; print(2);",
   "setup.ts": "print(1);",
   "tsconfig.json": p"tests/project/tsconfig.json".read_text()?,
 }
-let bare_bundle = program.compile(bare_files, .Bundle)
+let bare_bundle = check_compile(bare_files, .Bundle)
 assert bare_bundle.diagnostics.is_empty() and bare_bundle.bundle == "print(1);\nprint(2);\n"
 for op in [program.Check, program.CheckedEmit, program.CheckedBundle] {
-  let checked_bare = program.compile(bare_files, op)
+  let checked_bare = check_compile(bare_files, op)
   assert checked_bare.diagnostics[0].category == .Unsupported and checked_bare.artifacts.is_empty() and checked_bare.bundle == ""
 }
 bare_files["main.ts"] = "import './missing';"
-let missing_bare = program.compile(bare_files, .Bundle)
+let missing_bare = check_compile(bare_files, .Bundle)
 assert missing_bare.diagnostics[0].code == "TS2307" and missing_bare.bundle == ""
 const effects: Map[Str] = {"main.ts": "import './first.js'; import 'second'; export {};"}
-let emitted_effects = program.compile(effects, .Emit)
+let emitted_effects = check_compile(effects, .Emit)
 assert emitted_effects.diagnostics.is_empty()
 assert emitted_effects.artifacts[0].output.code == "import './first.js';\nimport 'second';"
 for op in [program.Bundle, program.CheckedEmit] {
-  let blocked = program.compile(effects, op)
+  let blocked = check_compile(effects, op)
   assert blocked.diagnostics[0].category == .Unsupported and blocked.bundle == "" and blocked.artifacts.is_empty()
 }
 const erased: Map[Str] = {
@@ -389,25 +714,25 @@ const erased: Map[Str] = {
   "lib.ts": "export { type D } from 'missing'; export const type = 42;",
   "tsconfig.json": """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}""",
 }
-let erased_js = program.compile(erased, .Emit)
+let erased_js = check_compile(erased, .Emit)
 assert erased_js.diagnostics.is_empty()
 assert erased_js.artifacts[0].output.code == "import { type as answer } from './lib.js';\nprint(answer);"
 assert erased_js.artifacts[0].output.mappings == "AAGA;AACA"
 assert erased_js.artifacts[1].output.code == "export const type = 42;"
-let erased_bundle = program.compile(erased, .Bundle)
+let erased_bundle = check_compile(erased, .Bundle)
 assert erased_bundle.diagnostics.is_empty() and erased_bundle.bundle == "const m1_0 = 42;\nprint(m1_0);\n"
-assert program.compile(erased, .CheckedBundle).diagnostics[0].category == .Unsupported
+assert check_compile(erased, .CheckedBundle).diagnostics[0].category == .Unsupported
 let with_alias: Map[Str] = {
   "main.ts": "type Factory = new (...args: any[]) => any;\nimport { answer } from './lib';\nprint(answer);",
   "lib.ts": "export type Value = number;\nexport const answer = 42;",
   "tsconfig.json": erased.get("tsconfig.json")?,
 }
-let alias_output = program.compile(with_alias, .Emit)
+let alias_output = check_compile(with_alias, .Emit)
 assert alias_output.diagnostics.is_empty()
 assert alias_output.artifacts[0].output.code == "import { answer } from './lib.js';\nprint(answer);"
 assert alias_output.artifacts[0].output.mappings == "AACA;AACA"
 assert alias_output.artifacts[1].output.code == "export const answer = 42;"
-assert program.compile(with_alias, .Bundle) == erased_bundle
+assert check_compile(with_alias, .Bundle) == erased_bundle
 
 # Standard library sources precede the program graph in checked operations: main.ts takes the file id after the libraries, and the snapshot orders libraries, graph sources, then ambient declarations.
 let lib_source = model.Source(id: model.FileId(0), name: "lib.test.d.ts", text: globals_text)
@@ -419,19 +744,19 @@ const library_files: Map[Str] = {
   "ambient.d.ts": "",
 }
 assert "globals.d.ts" not in library_files
-let checked_library = program.compile(library_files, .Check, libraries)
+let checked_library = check_compile(library_files, .Check, libraries)
 assert checked_library.diagnostics == [] and checked_library.artifacts.is_empty() and checked_library.bundle == ""
-let first_library = program.recheck(library_files, program.empty_snapshot(), libraries)?
+let first_library = check_recheck(library_files, program.empty_snapshot(), libraries)?
 assert first_library.diagnostics == checked_library.diagnostics and first_library.hits == 0
 assert [item.source.name for item in first_library.snapshot.sources] == ["lib.test.d.ts", "main.ts", "values.ts", "ambient.d.ts"]
 assert [item.source.id.index for item in first_library.snapshot.sources] == [0, 1, 2, 3]
-let again_library = program.recheck(library_files, first_library.snapshot, libraries)?
+let again_library = check_recheck(library_files, first_library.snapshot, libraries)?
 assert again_library.hits > 0 and again_library.diagnostics == checked_library.diagnostics
 let second_lib_source = model.Source(id: model.FileId(1), name: "lib.extra.d.ts", text: "interface Extra {}\n")
 let two_libraries = [lib_source, second_lib_source]
-let two_library_check = program.compile(library_files, .Check, two_libraries)
+let two_library_check = check_compile(library_files, .Check, two_libraries)
 assert two_library_check.diagnostics == []
-let two_library_snapshot = program.recheck(library_files, program.empty_snapshot(), two_libraries)?
+let two_library_snapshot = check_recheck(library_files, program.empty_snapshot(), two_libraries)?
 assert [item.source.id.index for item in two_library_snapshot.snapshot.sources] == [0, 1, 2, 3, 4]
 assert [item.source.name for item in two_library_snapshot.snapshot.sources] == ["lib.test.d.ts", "lib.extra.d.ts", "main.ts", "values.ts", "ambient.d.ts"]
 
@@ -439,36 +764,36 @@ assert [item.source.name for item in two_library_snapshot.snapshot.sources] == [
 var wrong_library_files: Map[Str] = library_files
 wrong_library_files["main.ts"] = "import { count as n } from './values'; const total: string = n;"
 for op in [program.Check, program.CheckedEmit, program.CheckedBundle] {
-  let wrong_library = program.compile(wrong_library_files, op, libraries)
+  let wrong_library = check_compile(wrong_library_files, op, libraries)
   assert wrong_library.diagnostics.len() == 1 and wrong_library.diagnostics[0].code == "TS2322"
   assert wrong_library.diagnostics[0].file == model.FileId(1)
   assert wrong_library.artifacts.is_empty() and wrong_library.bundle == ""
 }
-let wrong_two_libraries = program.compile(wrong_library_files, .CheckedEmit, two_libraries)
+let wrong_two_libraries = check_compile(wrong_library_files, .CheckedEmit, two_libraries)
 assert wrong_two_libraries.diagnostics[0].file == model.FileId(2) and wrong_two_libraries.artifacts.is_empty() and wrong_two_libraries.bundle == ""
 
 # Emit and bundle ignore libraries entirely, even libraries that would fail parsing when checked.
 let syntax_library = model.Source(id: model.FileId(0), name: "lib.test.d.ts", text: "declare const x: ;")
-let emitted_library = program.compile(library_files, .Emit)
-assert program.compile(library_files, .Emit, [syntax_library]) == emitted_library
-assert program.compile(library_files, .Emit, libraries) == emitted_library
-let bundled_library = program.compile(library_files, .Bundle)
+let emitted_library = check_compile(library_files, .Emit)
+assert check_compile(library_files, .Emit, [syntax_library]) == emitted_library
+assert check_compile(library_files, .Emit, libraries) == emitted_library
+let bundled_library = check_compile(library_files, .Bundle)
 assert bundled_library.diagnostics == []
-assert program.compile(library_files, .Bundle, [syntax_library]) == bundled_library
-assert program.compile(library_files, .Bundle, libraries) == bundled_library
+assert check_compile(library_files, .Bundle, [syntax_library]) == bundled_library
+assert check_compile(library_files, .Bundle, libraries) == bundled_library
 
 # A library syntax error fails every checked operation with all library parse diagnostics in source order and no artifacts or bundle.
-let bad_library = program.compile(library_files, .Check, [syntax_library])
+let bad_library = check_compile(library_files, .Check, [syntax_library])
 assert bad_library.artifacts.is_empty() and bad_library.bundle == ""
 assert bad_library.diagnostics.len() == 1
 assert bad_library.diagnostics[0].code == "TS1110" and bad_library.diagnostics[0].span == model.Span(start: 17, end: 18)
 assert bad_library.diagnostics[0].file == model.FileId(0)
 for op in [program.Check, program.CheckedEmit, program.CheckedBundle] {
-  let failed_library = program.compile(library_files, op, [syntax_library])
+  let failed_library = check_compile(library_files, op, [syntax_library])
   assert failed_library.diagnostics == bad_library.diagnostics and failed_library.artifacts.is_empty() and failed_library.bundle == ""
 }
 let second_syntax_library = model.Source(id: model.FileId(1), name: "lib.two.d.ts", text: "declare const y: ;")
-let both_syntax = program.compile(library_files, .Check, [syntax_library, second_syntax_library])
+let both_syntax = check_compile(library_files, .Check, [syntax_library, second_syntax_library])
 assert both_syntax.diagnostics.len() == 2
 assert [item.file for item in both_syntax.diagnostics] == [model.FileId(0), model.FileId(1)]
 assert [item.code for item in both_syntax.diagnostics] == ["TS1110", "TS1110"]
@@ -477,27 +802,27 @@ assert both_syntax.artifacts.is_empty() and both_syntax.bundle == ""
 
 # An unsupported library declaration shape is rejected by the globals gate, not checked semantically.
 let unsupported_library = model.Source(id: model.FileId(0), name: "lib.test.d.ts", text: globals_text.replace("interface RegExp {}", with: ""))
-let unsupported_result = program.compile(library_files, .Check, [unsupported_library])
+let unsupported_result = check_compile(library_files, .Check, [unsupported_library])
 assert unsupported_result.diagnostics.len() == 1
 assert unsupported_result.diagnostics[0].category == .Unsupported and unsupported_result.diagnostics[0].message == "Unsupported global interface environment"
 assert unsupported_result.diagnostics[0].file == model.FileId(0)
 assert unsupported_result.artifacts.is_empty() and unsupported_result.bundle == ""
 let realish_library = model.Source(id: model.FileId(0), name: "lib.test.d.ts", text: "declare var window: number;\n")
-let realish_result = program.compile(library_files, .Check, [realish_library])
+let realish_result = check_compile(library_files, .Check, [realish_library])
 assert realish_result.diagnostics.len() == 1 and realish_result.diagnostics[0].category == .Unsupported
 
 # Recheck reuses identical library sources and parses changed text afresh; both agree with compile.
 let changed_library = model.Source(id: model.FileId(0), name: "lib.test.d.ts", text: globals_text + "interface Extra {}\n")
-let changed_valid = program.recheck(library_files, first_library.snapshot, [changed_library])?
-assert changed_valid.diagnostics == program.compile(library_files, .Check, [changed_library]).diagnostics
+let changed_valid = check_recheck(library_files, first_library.snapshot, [changed_library])?
+assert changed_valid.diagnostics == check_compile(library_files, .Check, [changed_library]).diagnostics
 var changed_shape_diagnostics: List[model.Diagnostic] = []
-match program.recheck(library_files, first_library.snapshot, [unsupported_library]) {
+match check_recheck(library_files, first_library.snapshot, [unsupported_library]) {
   Ok(update) => { changed_shape_diagnostics = update.diagnostics }
   Err(shape_failure) => { changed_shape_diagnostics = shape_failure.diagnostics }
 }
 assert changed_shape_diagnostics == unsupported_result.diagnostics
 var changed_syntax_diagnostics: List[model.Diagnostic] = []
-match program.recheck(library_files, first_library.snapshot, [syntax_library]) {
+match check_recheck(library_files, first_library.snapshot, [syntax_library]) {
   Ok(update) => { changed_syntax_diagnostics = update.diagnostics }
   Err(syntax_failure) => { changed_syntax_diagnostics = syntax_failure.diagnostics }
 }
@@ -510,24 +835,24 @@ var rooted_files: Map[Str] = {
   "tsconfig.json": """{"compilerOptions":{"noLib":true},"files":["globals.d.ts","main.ts"]}""",
   "globals.d.ts": globals_text,
 }
-assert program.compile(rooted_files, .Check).diagnostics == []
+assert check_compile(rooted_files, .Check).diagnostics == []
 let extra_library = model.Source(id: model.FileId(0), name: "lib.extra.d.ts", text: "interface Extra {}\n")
-assert program.compile(rooted_files, .Check, [extra_library]).diagnostics == []
-let duplicated_library = program.compile(rooted_files, .Check, [lib_source])
+assert check_compile(rooted_files, .Check, [extra_library]).diagnostics == []
+let duplicated_library = check_compile(rooted_files, .Check, [lib_source])
 assert duplicated_library.diagnostics.len() == 1 and duplicated_library.diagnostics[0].category == .Unsupported
 
 # Directory checks thread libraries through to compile on a disk project.
 let library_disk = fs.tempdir_in(p".work/tmp")?
 for {key, value} in library_files { library_disk.write(fp"{key}".require()?, value) }
 let library_disk_path = library_disk.host_path()?
-let library_from_disk = program.directory(library_disk_path, .Check, libraries)?
-assert library_from_disk == program.compile(library_files, .Check, libraries) and library_from_disk.diagnostics.is_empty()
+let library_from_disk = check_directory(library_disk_path, .Check, libraries)?
+assert library_from_disk == check_compile(library_files, .Check, libraries) and library_from_disk.diagnostics.is_empty()
 library_disk.write(p"main.ts", wrong_library_files["main.ts"])
-let wrong_from_disk = program.directory(library_disk_path, .Check, libraries)?
-assert wrong_from_disk == program.compile(wrong_library_files, .Check, libraries)
+let wrong_from_disk = check_directory(library_disk_path, .Check, libraries)?
+assert wrong_from_disk == check_compile(wrong_library_files, .Check, libraries)
 assert wrong_from_disk.diagnostics.len() == 1 and wrong_from_disk.diagnostics[0].file == model.FileId(1)
 library_disk.write(p"main.ts", library_files["main.ts"])
-let syntax_from_disk = program.directory(library_disk_path, .Check, [syntax_library])?
+let syntax_from_disk = check_directory(library_disk_path, .Check, [syntax_library])?
 assert syntax_from_disk == bad_library
 library_disk.close()
 # Default imports are graph edges in checked operations: the default export binds a primitive value, a wrong assignment reports TS2322 at the declared name, and a module without a default export reports TS1192 at the imported name.
@@ -537,17 +862,17 @@ var default_imports: Map[Str] = {
   "tsconfig.json": """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}""",
   "ambient.d.ts": "",
 }
-let default_checked = program.compile(default_imports, .Check)
+let default_checked = check_compile(default_imports, .Check)
 assert default_checked.diagnostics.is_empty()
 var default_wrong = default_imports
 default_wrong["main.ts"] = "import value from './m';\nconst total: string = value;\n"
-let default_mismatch = program.compile(default_wrong, .Check)
+let default_mismatch = check_compile(default_wrong, .Check)
 assert default_mismatch.diagnostics.len() == 1 and default_mismatch.diagnostics[0].code == "TS2322"
 assert default_mismatch.diagnostics[0].file == model.FileId(0)
 assert default_mismatch.diagnostics[0].span == model.Span(start: 31, end: 36)
 var default_absent = default_imports
 default_absent["m.ts"] = "export const other = 1;\n"
-let no_default = program.compile(default_absent, .Check)
+let no_default = check_compile(default_absent, .Check)
 assert [item.code for item in no_default.diagnostics] == ["TS1192"]
 assert no_default.diagnostics[0].span == model.Span(start: 7, end: 12)
 var two_defaults: Map[Str] = {
@@ -557,13 +882,13 @@ var two_defaults: Map[Str] = {
   "tsconfig.json": default_imports["tsconfig.json"]?,
   "ambient.d.ts": "",
 }
-assert program.compile(two_defaults, .Check).diagnostics.is_empty()
+assert check_compile(two_defaults, .Check).diagnostics.is_empty()
 
 # A library exporting an interface and modeled type aliases keeps their type-only bindings: a union alias, a function type alias with a type parameter default, a generic function type and an alias of a type parameter all check.
 var typed_library: Map[Str] = default_imports
 typed_library["m.ts"] = "export interface Item { value: string }\nexport type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport type Generic = <T>(x: T) => T;\nexport type Identity<T> = T;\nexport type Defaulted<T extends string = 'a'> = (x: T) => void;\nexport default 42;\n"
 typed_library["main.ts"] = "import value from './m';\nimport { Item, Handler } from './m';\nconst total: number = value;\n"
-assert program.compile(typed_library, .Check).diagnostics.is_empty()
+assert check_compile(typed_library, .Check).diagnostics.is_empty()
 
 # An exported type alias the checker cannot model reports the construct at the alias statement.
 type AliasProblem = {source: Str, code: Str, span: model.Span}
@@ -577,7 +902,7 @@ for row in [
 ] {
   var alias_library: Map[Str] = default_imports
   alias_library["m.ts"] = row.source
-  let alias_result = program.compile(alias_library, .Check)
+  let alias_result = check_compile(alias_library, .Check)
   assert alias_result.diagnostics.len() == 1, row.source
   assert alias_result.diagnostics[0].category == .Unsupported and alias_result.diagnostics[0].message == row.code, row.source
   assert alias_result.diagnostics[0].file == model.FileId(1) and alias_result.diagnostics[0].span == row.span, row.source
@@ -587,7 +912,7 @@ for row in [
 var container_library: Map[Str] = default_imports
 container_library["m.ts"] = "export type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport type EventHandlerList<T = unknown> = Array<Handler<T>>;\nexport type Arr = string[];\nexport type Table = Record<string, unknown>;\nexport type KeyTable = Record<EventType, unknown>;\nexport type Pairs = Map<string, number>;\nexport type Bag = Set<string>;\nexport type Keyed<T extends string> = Record<T, unknown>;\nexport interface BagShape { items: Array<string>; map: Map<string, number> }\nexport interface ArrShape { items: string[] }\nexport interface RecShape { m: Record<string, unknown> }\nexport interface AliasShape { item: EventType }\nexport default 42;\n"
 container_library["main.ts"] = "import value from './m';\nimport { BagShape, AliasShape } from './m';\nconst total: number = value;\n"
-assert program.compile(container_library, .Check).diagnostics.is_empty()
+assert check_compile(container_library, .Check).diagnostics.is_empty()
 
 # Container references whose arguments or Record key type are not modeled report the construct at the statement; tsc reports TS2344 when the Record key type does not satisfy string | number | symbol.
 for row in [
@@ -609,7 +934,7 @@ for row in [
 ] {
   var container_case: Map[Str] = default_imports
   container_case["m.ts"] = row.source
-  let container_result = program.compile(container_case, .Check)
+  let container_result = check_compile(container_case, .Check)
   assert container_result.diagnostics.len() == 1, row.source
   assert container_result.diagnostics[0].category == .Unsupported and container_result.diagnostics[0].message == row.code, row.source
   assert container_result.diagnostics[0].file == model.FileId(1) and container_result.diagnostics[0].span == row.span, row.source
@@ -620,7 +945,7 @@ for row in [
 var keyed_library: Map[Str] = default_imports
 keyed_library["m.ts"] = "export type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport type WildcardHandler<T = Record<string, unknown>> = (type: keyof T, event: T[keyof T]) => void;\nexport type EventHandlerList<T = unknown> = Array<Handler<T>>;\nexport type WildCardEventHandlerList<T = Record<string, unknown>> = Array<WildcardHandler<T>>;\nexport type EventHandlerMap<Events extends Record<EventType, unknown>> = Map<keyof Events | '*', EventHandlerList<Events[keyof Events]> | WildCardEventHandlerList<Events>>;\nexport interface Keyed { foo: number; bar: string }\nexport type Keys = keyof Keyed;\nexport type Values = Keyed[keyof Keyed];\nexport type One = Keyed['foo'];\nexport default 42;\n"
 keyed_library["main.ts"] = "import value from './m';\nimport { Keys, Values } from './m';\nconst total: number = value;\n"
-assert program.compile(keyed_library, .Check).diagnostics.is_empty()
+assert check_compile(keyed_library, .Check).diagnostics.is_empty()
 
 # keyed constructs the checker cannot resolve over a modeled base report at the alias statement; tsc accepts keyof over primitives through lib members and rejects indexed access into a type without keys.
 for row in [
@@ -630,7 +955,7 @@ for row in [
 ] {
   var keyed_case: Map[Str] = default_imports
   keyed_case["m.ts"] = row.source
-  let keyed_result = program.compile(keyed_case, .Check)
+  let keyed_result = check_compile(keyed_case, .Check)
   assert keyed_result.diagnostics.len() == 1, row.source
   assert keyed_result.diagnostics[0].category == .Unsupported and keyed_result.diagnostics[0].message == row.code, row.source
   assert keyed_result.diagnostics[0].file == model.FileId(1) and keyed_result.diagnostics[0].span == row.span, row.source
@@ -640,17 +965,17 @@ for row in [
 var emitter_library: Map[Str] = default_imports
 emitter_library["m.ts"] = "export type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport type WildcardHandler<T = Record<string, unknown>> = (type: keyof T, event: T[keyof T]) => void;\nexport type EventHandlerList<T = unknown> = Array<Handler<T>>;\nexport type WildCardEventHandlerList<T = Record<string, unknown>> = Array<WildcardHandler<T>>;\nexport type EventHandlerMap<Events extends Record<EventType, unknown>> = Map<keyof Events | '*', EventHandlerList<Events[keyof Events]> | WildCardEventHandlerList<Events>>;\nexport interface Emitter<Events extends Record<EventType, unknown>> {\n  all: EventHandlerMap<Events>;\n  on<Key extends keyof Events>(type: Key, handler: Handler<Events[Key]>): void;\n  on(type: '*', handler: WildcardHandler<Events>): void;\n  off<Key extends keyof Events>(type: Key, handler?: Handler<Events[Key]>): void;\n  off(type: '*', handler: WildcardHandler<Events>): void;\n  emit<Key extends keyof Events>(type: Key, event: Events[Key]): void;\n  emit<Key extends keyof Events>(type: undefined extends Events[Key] ? Key : never): void;\n}\nexport interface Box<T> { value: T; items: T[] }\nexport interface Wrapped<T> { value: T }\nexport interface Pair<A, B> { first: A; second: B }\nexport interface Indexed { foo: string; [key: string]: string | number }\nexport type Boxed = Box<string>;\nexport type HandlerAlias = Handler<string>;\nexport type PickKey<T> = T extends string ? number : never;\nexport default 42;\n"
 emitter_library["main.ts"] = "import value from './m';\nimport { Emitter, Boxed, Wrapped } from './m';\nconst total: number = value;\n"
-assert program.compile(emitter_library, .Check).diagnostics.is_empty()
+assert check_compile(emitter_library, .Check).diagnostics.is_empty()
 
 # A default-exported library function validates its type parameters, parameter and return types against the modeled aliases, interfaces and containers, and its body structurally: modeled statements and expressions check, while unmodeled constructs and unknown names report at the function statement.
 var default_function: Map[Str] = default_imports
 default_function["m.ts"] = "export type EventType = string | symbol;\nexport type Handler<T = unknown> = (event: T) => void;\nexport interface Emitter<Events> { all: Map<string, unknown>; on<Key extends keyof Events>(type: Key, handler: Handler<Events[Key]>): void }\nexport default function mitt<Events extends Record<EventType, unknown>>(all?: Map<keyof Events, Handler<Events[keyof Events]>>): Emitter<Events> {\n  type Local = Handler<Events[keyof Events]>;\n  let handlers = all!.get('a');\n  if (handlers) { handlers = handlers; } else { handlers = new Map(); }\n  const next = (value: number): number => value + 1;\n  function inner(flag: boolean): number { return flag ? 1 : 0; }\n  return { all: all!, on(type: 'a', handler: (event: string) => void) { handler(type); } };\n}\n"
 default_function["main.ts"] = "import value from './m';\nconst total: number = 1;\n"
-assert program.compile(default_function, .Check).diagnostics.is_empty()
+assert check_compile(default_function, .Check).diagnostics.is_empty()
 var anonymous_default: Map[Str] = default_imports
 anonymous_default["m.ts"] = "export default function (x: number): number { return x; }\n"
 anonymous_default["main.ts"] = "import value from './m';\nconst total: number = 1;\n"
-assert program.compile(anonymous_default, .Check).diagnostics.is_empty()
+assert check_compile(anonymous_default, .Check).diagnostics.is_empty()
 
 type DefaultFunctionProblem = {source: Str, code: Str}
 for row in [
@@ -669,14 +994,14 @@ for row in [
 ] {
   var default_problem: Map[Str] = default_imports
   default_problem["m.ts"] = row.source
-  let default_result = program.compile(default_problem, .Check)
+  let default_result = check_compile(default_problem, .Check)
   assert default_result.diagnostics.len() == 1, row.source
   assert default_result.diagnostics[0].category == .Unsupported and default_result.diagnostics[0].message == row.code, row.source
   assert default_result.diagnostics[0].file == model.FileId(1) and default_result.diagnostics[0].span == model.Span(start: 0, end: row.source.byte_len() - 1), row.source
 }
-assert program.compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(): void { try {} catch {} }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+assert check_compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(): void { try {} catch {} }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
 # Standard ECMAScript globals are known values in function bodies.
-assert program.compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(x: number): number { const o = Object.assign({}, {}); try { throw new Error('x') } catch (err) { return Reflect.construct(Array, [x]).length } }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+assert check_compile({"main.ts": "import f from './m';\n", "m.ts": "export default function f(x: number): number { const o = Object.assign({}, {}); try { throw new Error('x') } catch (err) { return Reflect.construct(Array, [x]).length } }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
 assert exported_function_diags("export function f(): any { return Reflect.construct(Array, []) }\n").is_empty()
 assert exported_function_diags("export function f(): void { throw new Error('x') }\n").is_empty()
 assert exported_function_diags("export function f(x: number): number { return new Promise(x) }\n").is_empty()
@@ -687,14 +1012,14 @@ assert global_typo.len() == 1 and global_typo[0].message == "Unsupported exporte
 var default_call: Map[Str] = default_imports
 default_call["m.ts"] = "export default function f(x: number): number { return x; }\n"
 default_call["main.ts"] = "import f from './m';\nconst total: number = f(1);\n"
-let default_call_result = program.compile(default_call, .Check)
+let default_call_result = check_compile(default_call, .Check)
 assert default_call_result.diagnostics.len() == 1 and default_call_result.diagnostics[0].category == .Unsupported
 assert default_call_result.diagnostics[0].message == "Unsupported call to imported function"
 assert default_call_result.diagnostics[0].span == model.Span(start: 21, end: 48)
 
 # An entry generic call against a library default-exported function checks type arguments against the type parameters' constraints, checks the argument count and argument types against the parameters, and binds the declared name to the substituted return type. Expected diagnostics match Microsoft tsc 7.1.2.
 pure default_call_diags(source: Str, library: Str) -> List[model.Diagnostic] {
-  program.compile({"main.ts": source, "m.ts": library, "tsconfig.json": """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}""", "ambient.d.ts": ""}, .Check).diagnostics
+  check_compile({"main.ts": source, "m.ts": library, "tsconfig.json": """{"compilerOptions":{"moduleResolution":"bundler","noLib":true}}""", "ambient.d.ts": ""}, .Check).diagnostics
 }
 let mitt_generic = default_function["m.ts"]?
 assert default_call_diags("import mitt from './m';\nconst e = mitt<{ foo: string }>();\n", mitt_generic).is_empty()
@@ -761,7 +1086,7 @@ assert string_interface_constraint[0].message == "Type 'I' does not satisfy the 
 
 # An entry function-expression declaration checks its type parameters, parameter annotations, result and body with the same structural rules as a library function: annotated arrows and function expressions with literal unions, entry interfaces and returns are accepted, while an unknown annotation, unknown value or unmodeled statement reports at the declaration.
 pure handler_diags(source: Str) -> List[model.Diagnostic] {
-  program.compile({"main.ts": source, "m.ts": handler_project_library, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+  check_compile({"main.ts": source, "m.ts": handler_project_library, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 }
 assert handler_diags("import f from './m';\nconst h = (x?: number) => {};\n").is_empty()
 assert handler_diags("import f from './m';\nconst h = (x: number) => x;\n").is_empty()
@@ -785,7 +1110,7 @@ for row in [
 
 # Entry method calls on an interface instance returned by a generic library call resolve the interface's method signatures with the instance's type arguments: a matching signature is accepted, an argument mismatch across overloads reports TS2769 at the failing argument's position, and a single failing signature reports TS2345 with the resolved parameter type. Expected diagnostics match Microsoft tsc 7.1.2.
 pure mitt_diags(source: Str, library: Str) -> List[model.Diagnostic] {
-  program.compile({"main.ts": source, "m.ts": library, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+  check_compile({"main.ts": source, "m.ts": library, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 }
 let mitt_library_text = p"tests/external/mitt/src/index.ts".read_text()?
 assert mitt_diags(mitt_entry + "{\nemitter.on('foo', fooHandler);\n}\n", mitt_library_text).is_empty()
@@ -856,11 +1181,11 @@ assert mitt_single[0].message == "No overload matches this call."
 
 typed_library["m.ts"] = "export interface Item { value: string }\nexport default 42;\n"
 typed_library["main.ts"] = "import value from './m';\nimport { Item } from './m';\nconst total: number = value;\n"
-assert program.compile(typed_library, .Check).diagnostics.is_empty()
+assert check_compile(typed_library, .Check).diagnostics.is_empty()
 
 # Union type aliases of primitives, symbol and literals check like inline unions: each arm is accepted, a value outside the alias reports TS2322 at the declared name, and an alias of an alias shares its type.
 pure checked_project(source: Str) -> List[model.Diagnostic] {
-  program.compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+  check_compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 }
 assert checked_project("type M = 'foo' | 'bar';\nconst m: M = 'foo';\n").is_empty()
 assert checked_project("type M = 'foo' | 'bar';\nconst m: M = 'bar';\n").is_empty()
@@ -968,7 +1293,7 @@ assert directive_unmodeled.len() == 1 and directive_unmodeled[0].category == .Un
 
 # Entry-module semantic diagnostics decided by the entry checker surface through the product check and recheck paths: assigning to a const reports TS2588, an unresolved callee TS2304, redeclaring a block-scoped binding TS2451, and an unused comma operand TS2695. Directives suppress them like other semantic diagnostics.
 pure entry_diag(source: Str) -> List[model.Diagnostic] {
-  program.compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+  check_compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 }
 let entry_assign = entry_diag("const x = 1;\nx = 2;\n")
 assert entry_assign.len() == 1 and entry_assign[0].code == "TS2588" and entry_assign[0].span == model.Span(start: 13, end: 14)
@@ -987,19 +1312,19 @@ entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
 entry_disk.write(p"ambient.d.ts", "")
 let entry_dir = entry_disk.host_path()?
-let entry_directory = program.directory(entry_dir, .Check)?
+let entry_directory = check_directory(entry_dir, .Check)?
 assert entry_directory.diagnostics.len() == 1 and entry_directory.diagnostics[0].code == "TS2588"
 entry_disk.close()
-let entry_clean = program.recheck({"main.ts": "const x = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, program.empty_snapshot())?
+let entry_clean = check_recheck({"main.ts": "const x = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, program.empty_snapshot())?
 assert entry_clean.diagnostics.is_empty()
-let entry_broken = program.recheck({"main.ts": "const x = 1;\nmissing();\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, entry_clean.snapshot)?
+let entry_broken = check_recheck({"main.ts": "const x = 1;\nmissing();\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, entry_clean.snapshot)?
 assert [item.code for item in entry_broken.diagnostics] == ["TS2304"] and entry_broken.diagnostics[0].span == model.Span(start: 13, end: 20)
 assert entry_broken.diagnostics == entry_diag("const x = 1;\nmissing();\n")
-let entry_fixed = program.recheck({"main.ts": "const x = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, entry_broken.snapshot)?
+let entry_fixed = check_recheck({"main.ts": "const x = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, entry_broken.snapshot)?
 assert entry_fixed.diagnostics.is_empty()
-let entry_repeat = program.recheck({"main.ts": "const x = 1;\nx = 2;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, program.empty_snapshot())?
+let entry_repeat = check_recheck({"main.ts": "const x = 1;\nx = 2;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, program.empty_snapshot())?
 assert [item.code for item in entry_repeat.diagnostics] == ["TS2588"]
-let entry_reused = program.recheck({"main.ts": "const x = 1;\nx = 2;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, entry_repeat.snapshot)?
+let entry_reused = check_recheck({"main.ts": "const x = 1;\nx = 2;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, entry_repeat.snapshot)?
 assert entry_reused.diagnostics == entry_repeat.diagnostics
 
 # The qualification check project shape places main.ts at the root and the package module under src/: a parent-relative specifier from main.ts names the project root, so `..` is the root directory import and `../src/index` names the module.
@@ -1010,13 +1335,13 @@ check_shape.write(p"src/index.ts", "export default 42;\n")
 check_shape.write(p"tsconfig.json", default_imports["tsconfig.json"]?)
 check_shape.write(p"ambient.d.ts", "")
 let check_shape_path = check_shape.host_path()?
-assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
+assert check_directory(check_shape_path, .Check)?.diagnostics.is_empty()
 check_shape.write(p"main.ts", "import value from '../src/index';\nconst total: number = value;\n")
-assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
+assert check_directory(check_shape_path, .Check)?.diagnostics.is_empty()
 check_shape.write(p"src/index.ts", "export interface Item { value: string }\nexport type EventType = string | symbol;\nexport default 42;\n")
-assert program.directory(check_shape_path, .Check)?.diagnostics.is_empty()
+assert check_directory(check_shape_path, .Check)?.diagnostics.is_empty()
 check_shape.write(p"src/index.ts", "export default 42;\nexport type EventType = string | symbol;\nexport function f() { while (true) {} }\n")
-let blocked_shape = program.directory(check_shape_path, .Check)?
+let blocked_shape = check_directory(check_shape_path, .Check)?
 assert blocked_shape.diagnostics.len() == 1
 assert blocked_shape.diagnostics[0].category == .Unsupported and blocked_shape.diagnostics[0].message == "Unsupported exported function: while loop"
 assert blocked_shape.diagnostics[0].file == model.FileId(1)
@@ -1026,7 +1351,7 @@ check_shape.close()
 
 ## Ambient module declarations in a project's root declaration files satisfy bare specifier imports and keep the exported shapes the stubs need.
 pure ambient_check(source: Str, stubs = ambient_stubs) -> List[model.Diagnostic] {
-  program.compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": "declare function print(x: number): void;\n", "stubs.d.ts": stubs}, .Check).diagnostics
+  check_compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": "declare function print(x: number): void;\n", "stubs.d.ts": stubs}, .Check).diagnostics
 }
 assert ambient_check("import { test, expect } from 'vitest';\nimport { Window } from 'happy-dom';\nconst value: number = 1;\nprint(value);\n").is_empty()
 let ambient_missing = ambient_check("import { absent } from 'vitest';\n")
@@ -1038,7 +1363,7 @@ let ambient_unresolved = ambient_check("import { value } from 'absent';\n")
 assert ambient_unresolved.len() == 1 and ambient_unresolved[0].code == "TS2307" and ambient_unresolved[0].span == model.Span(start: 0, end: 31)
 assert ambient_check("import { Item, Handler } from 'typed';\n", ambient_typed_stubs).is_empty()
 assert ambient_check("import { Box } from 'cls';\n", ambient_box_stubs).is_empty()
-let ambient_split = program.compile({"main.ts": "import { first, second } from 'split';\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": "declare module 'split' {\n  export const first: number\n}\n", "stubs.d.ts": "declare module 'split' {\n  export const second: string\n}\n"}, .Check)
+let ambient_split = check_compile({"main.ts": "import { first, second } from 'split';\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": "declare module 'split' {\n  export const first: number\n}\n", "stubs.d.ts": "declare module 'split' {\n  export const second: string\n}\n"}, .Check)
 assert ambient_split.diagnostics.is_empty()
 let ambient_enum = ambient_check("import { Kind } from 'bad';\n", "declare module 'bad' {\n  export enum Kind { A }\n}\n")
 assert ambient_enum.len() == 1 and ambient_enum[0].category == .Unsupported and ambient_enum[0].message == "Unsupported ambient module export"
@@ -1156,9 +1481,9 @@ assert ambient_printed.len() == 1 and ambient_printed[0].message == "Unsupported
 assert ambient_printed[0].span == model.Span(start: 33, end: 47)
 let ambient_wrong_name = ambient_check("import { value } from 'missing';\n", "declare module 'm' { export const value: number }\n")
 assert ambient_wrong_name.len() == 1 and ambient_wrong_name[0].code == "TS2307"
-let ambient_mixed = program.compile({"main.ts": "import value from './m';\nimport { test } from 'vitest';\nconst total: number = value;\n", "m.ts": "export default 42;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": "", "stubs.d.ts": ambient_stubs}, .Check)
+let ambient_mixed = check_compile({"main.ts": "import value from './m';\nimport { test } from 'vitest';\nconst total: number = value;\n", "m.ts": "export default 42;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": "", "stubs.d.ts": ambient_stubs}, .Check)
 assert ambient_mixed.diagnostics.is_empty()
-let promise_library = program.compile({"main.ts": "import value from './m';\nconst total: number = value;\n", "m.ts": "export type Later = Promise<void>;\nexport default 42;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check)
+let promise_library = check_compile({"main.ts": "import value from './m';\nconst total: number = value;\n", "m.ts": "export type Later = Promise<void>;\nexport default 42;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check)
 assert promise_library.diagnostics.is_empty()
 let ambient_disk = fs.tempdir_in(p".work/tmp")?
 ambient_disk.write(p"main.ts", "import { test, expect } from 'vitest';\n")
@@ -1166,7 +1491,7 @@ ambient_disk.write(p"tsconfig.json", union_tsconfig)
 ambient_disk.write(p"ambient.d.ts", "declare function print(x: number): void;\n")
 ambient_disk.write(p"stubs.d.ts", ambient_stubs)
 let ambient_disk_path = ambient_disk.host_path()?
-assert program.directory(ambient_disk_path, .Check)?.diagnostics.is_empty()
+assert check_directory(ambient_disk_path, .Check)?.diagnostics.is_empty()
 ambient_disk.close()
 
 
@@ -1175,7 +1500,7 @@ pure reexport_check(units: Map[Str]) -> List[model.Diagnostic] {
   var all: Map[Str] = units
   if "tsconfig.json" not in all { all["tsconfig.json"] = union_tsconfig }
   if "ambient.d.ts" not in all { all["ambient.d.ts"] = "" }
-  program.compile(all, .Check).diagnostics
+  check_compile(all, .Check).diagnostics
 }
 assert reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export * from './a';\n", "a.ts": "export const x: number = 42;\n"}).is_empty()
 let reexport_star_bad = reexport_check({"main.ts": "import { x } from './b';\nconst s: string = x;\n", "b.ts": "export * from './a';\n", "a.ts": "export const x: number = 42;\n"})
@@ -1237,7 +1562,7 @@ assert reexport_check({"main.ts": "import { y } from './b';\n", "b.ts": "export 
 
 # Exported variables in linked library modules: literals, function expressions, object and array literals and constructor calls validate their types and initializers, while unmodeled initializers report at the statement.
 pure exported_variable_diags(library: Str) -> List[model.Diagnostic] {
-  program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+  check_compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 }
 assert exported_variable_diags("export interface SpyImpl { restore(): void }\nexport let spies = new Set<SpyImpl>();\n").is_empty()
 assert exported_variable_diags("export let x = new Map();\n").is_empty()
@@ -1287,17 +1612,17 @@ assert call_initializer.len() == 1 and call_initializer[0].message == "Unsupport
 assert exported_variable_diags("export const v: number = 1;\n").is_empty()
 let annotated_missing = exported_variable_diags("export const v: Missing = 1;\n")
 assert annotated_missing.len() == 1 and annotated_missing[0].message == "Unsupported exported variable: named type reference 'Missing'"
-let number_export = program.compile({"main.ts": "import { n } from './m';\nconst total: number = n;\n", "m.ts": "export let n = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+let number_export = check_compile({"main.ts": "import { n } from './m';\nconst total: number = n;\n", "m.ts": "export let n = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 assert number_export.is_empty()
-let number_wrong = program.compile({"main.ts": "import { n } from './m';\nconst total: string = n;\n", "m.ts": "export let n = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+let number_wrong = check_compile({"main.ts": "import { n } from './m';\nconst total: string = n;\n", "m.ts": "export let n = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 assert number_wrong.len() == 1 and number_wrong[0].code == "TS2322" and number_wrong[0].span == model.Span(start: 31, end: 36)
-let symbol_export = program.compile({"main.ts": "import { S } from './m';\nconst s: symbol = S;\n", "m.ts": "export const S = Symbol.for('tinyspy:spy');\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+let symbol_export = check_compile({"main.ts": "import { S } from './m';\nconst s: symbol = S;\n", "m.ts": "export const S = Symbol.for('tinyspy:spy');\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 assert symbol_export.is_empty()
 
 
 # Exported functions, overloads and interface members in linked library modules: signatures and bodies validate over the module's types and values; overload sets combine into one callable export; derived interfaces resolve their bases.
 pure exported_function_diags(library: Str) -> List[model.Diagnostic] {
-  program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+  check_compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 }
 assert exported_function_diags("export function add(a: number, b: number): number { return a + b; }\n").is_empty()
 assert exported_function_diags("export function first<T>(xs: T[]): T { return xs[0]; }\n").is_empty()
@@ -1343,7 +1668,7 @@ assert exported_function_diags("export interface Chain { next(): this }\n").is_e
 
 # Exported classes in linked library modules: generic parameters, heritage, field initializers, accessors, methods, constructors and static blocks validate; unmodeled members and bases report at the class.
 pure exported_class_diags(library: Str) -> List[model.Diagnostic] {
-  program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+  check_compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 }
 assert exported_class_diags("export class Counter { count: number = 0; constructor(start: number) { this.count = start } increment(by: number): number { return this.count + by } }\n").is_empty()
 assert exported_class_diags("export class Box { value: number = 1; get<T>(x: T): T { return x } }\n").is_empty()
@@ -1367,9 +1692,9 @@ let class_constraint = exported_class_diags("export class C<T extends Missing> {
 assert class_constraint.len() == 1 and class_constraint[0].message == "Unsupported exported class: named type reference 'Missing'" and class_constraint[0].span == model.Span(start: 0, end: 60)
 let class_constructor = exported_class_diags("export class C { constructor() { y() } }\n")
 assert class_constructor.len() == 1 and class_constructor[0].message == "Unsupported exported class: unknown value 'y'" and class_constructor[0].span == model.Span(start: 0, end: 40)
-let class_import = program.compile({"main.ts": "import { Counter } from './m';\n", "m.ts": "export class Other { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+let class_import = check_compile({"main.ts": "import { Counter } from './m';\n", "m.ts": "export class Other { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 assert class_import.len() == 1 and class_import[0].code == "TS2305" and class_import[0].span == model.Span(start: 9, end: 16)
-assert program.compile({"main.ts": "import C from './m';\n", "m.ts": "export default class Counter { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+assert check_compile({"main.ts": "import C from './m';\n", "m.ts": "export default class Counter { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
 
 
 # Callable and constructable object type literals in parameter annotations: `{ (...args): R }` and `{ new (...args): R }` validate in exported function, arrow-let and class-member parameters, including inside unions; plain object types stay unsupported there.
@@ -1401,7 +1726,7 @@ let object_alias_boundary = exported_function_diags("export type X = { new (...a
 assert object_alias_boundary.len() == 1 and object_alias_boundary[0].message == "Unsupported exported type alias: object type"
 let object_property_boundary = exported_function_diags("export interface I { x: { new (...args: any[]): number } }\n")
 assert object_property_boundary.len() == 1 and object_property_boundary[0].message == "Unsupported exported interface: object type"
-let object_missing_return = program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": "export function f(cb: { new (...args: any[]): }): void {}\nexport const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+let object_missing_return = check_compile({"main.ts": "import { thing } from './m';\n", "m.ts": "export function f(cb: { new (...args: any[]): }): void {}\nexport const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 assert object_missing_return.len() == 1 and object_missing_return[0].code == "TS1110" and object_missing_return[0].span == model.Span(start: 46, end: 47)
 
 
@@ -1563,3 +1888,15 @@ let handler_unknown_callee = checked_project("const x = missing('a');\n")
 assert handler_unknown_callee.len() == 1 and handler_unknown_callee[0].code == "TS2304" and handler_unknown_callee[0].message == "Cannot find name 'missing'."
 
 print "project passed"
+
+pure check_compile(project_files: Map[Str], check_operation: program.Operation, check_libraries: List[model.Source] = []) -> program.ResultSet {
+  program.compile(project_files, check_operation, check_libraries, standard_library)
+}
+
+pure check_recheck(project_files: Map[Str], prior_snapshot: program.Snapshot, check_libraries: List[model.Source] = []) -> Result[program.Update, program.ResultSet] {
+  program.recheck(project_files, prior_snapshot, check_libraries, standard_library)
+}
+
+proc check_directory(project_root: Path, check_operation: program.Operation, check_libraries: List[model.Source] = []) -> Result[program.ResultSet, Error] {
+  program.directory(project_root, check_operation, check_libraries, standard_library)
+}

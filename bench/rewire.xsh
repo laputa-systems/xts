@@ -1,5 +1,6 @@
 use src.checker.checker
 use src.checker.edits
+use src.checker.environment
 use src.core.model
 use src.parser.parser
 
@@ -14,7 +15,7 @@ let text = fp"{args[0]}".read_text()?
 let root = parse(text)
 let ambient = parse("")
 assert root.diagnostics.is_empty()
-let baseline = checker.recheck(root, checker.LinkedModules(entry: {}, libraries: {}), [ambient], edits.empty_snapshot())
+let baseline = checker.recheck(root, checker.LinkedModules(entry: {}, libraries: {}), [ambient], edits.empty_snapshot(), global_env: environment.empty())
 let size = baseline.snapshot.decisions.len()
 assert baseline.diagnostics.is_empty() and size in [16, 64]
 var seed = 17
@@ -37,9 +38,9 @@ for round in range(rounds) {
   for step in range(3) {
     let entry = if step == 0 { branch } else if step == 1 { edit } else { root }
     let start = time.monotonic()?
-    let fresh = checker.check(entry, checker.LinkedModules(entry: {}, libraries: {}), [ambient])
+    let fresh = checker.check(entry, checker.LinkedModules(entry: {}, libraries: {}), [ambient], global_env: environment.empty())
     let middle = time.monotonic()?
-    let reused = checker.recheck(entry, checker.LinkedModules(entry: {}, libraries: {}), [ambient], prior)
+    let reused = checker.recheck(entry, checker.LinkedModules(entry: {}, libraries: {}), [ambient], prior, global_env: environment.empty())
     let end = time.monotonic()?
     fresh_ns += middle - start
     reuse_ns += end - middle

@@ -1,5 +1,6 @@
 ##! Parse the supported identity program subset.
 use src.checker.entry
+use src.checker.environment
 use src.checker.suggest
 use src.core.constants
 use src.core.model
@@ -10929,10 +10930,10 @@ pure prefixed(prefix: Str, stmt: model.Statement) -> model.Statement {
 ## A parsed file with the entry checker diagnostics decided for its statements.
 export type ParseOutcome = {parsed: model.Parsed, entry: List[model.Diagnostic]}
 
-pure parse_outcome(source: model.Source, checking: Bool, known: Map[model.Folded], entry_checks: Bool) -> ParseOutcome {
-  let assumed = parse_as(source, false, checking, known, entry_checks)
+pure parse_outcome(source: model.Source, checking: Bool, known: Map[model.Folded], entry_checks: Bool, global_env: environment.Environment = environment.empty()) -> ParseOutcome {
+  let assumed = parse_as(source, false, checking, known, entry_checks, global_env)
   return assumed when "await" not in source.text or (assumed.parsed.diagnostics.is_empty() and assumed.parsed.checks.is_empty() and !assumed.parsed.module_await) or is_module(source, assumed.parsed.statements)
-  let script = parse_as(source, true, checking, known, entry_checks)
+  let script = parse_as(source, true, checking, known, entry_checks, global_env)
   let both_failed = (!script.parsed.diagnostics.is_empty() or !script.parsed.checks.is_empty()) and (!assumed.parsed.diagnostics.is_empty() or !assumed.parsed.checks.is_empty())
   if is_module(source, script.parsed.statements) or (both_failed and module_text(source)) { assumed } else { script }
 }
@@ -10943,8 +10944,8 @@ export pure parse(source: model.Source, checking = false, known: Map[model.Folde
 }
 
 ## Parse an entry module and return the semantic diagnostics decided by the entry checker alongside it.
-export pure parse_checked(source: model.Source, known: Map[model.Folded] = {}) -> ParseOutcome {
-  parse_outcome(source, true, known, true)
+export pure parse_checked(source: model.Source, known: Map[model.Folded] = {}, global_env: environment.Environment = environment.empty()) -> ParseOutcome {
+  parse_outcome(source, true, known, true, global_env)
 }
 
 pure module_text(source: model.Source) -> Bool {
@@ -10993,7 +10994,7 @@ pure function_declaration_name(stmt: model.Statement, source: model.Source) -> m
   model.Span(start: at, end: at + stmt.name.byte_len())
 }
 
-pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[model.Folded] = {}, entry_checks = false) -> ParseOutcome {
+pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[model.Folded] = {}, entry_checks = false, global_env: environment.Environment = environment.empty()) -> ParseOutcome {
   if let binary = binary_diagnostic(source) { return ParseOutcome(parsed: model.Parsed(source:, statements: [], diagnostics: [binary]), entry: []) }
   var statements: List[model.Statement] = []
   var s = self_references(scanner.first(source))
@@ -12132,7 +12133,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   let parsed = model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls, body_calls: s.context.body_calls, ambient_modules: s.context.ambient_modules)
   var entry_diags: List[model.Diagnostic] = []
   if entry_checks and checking and diagnostics.is_empty() and !model.declaration_file(source.name) {
-    entry_diags = entry.checks(source, s.context)
+    entry_diags = entry.checks(source, s.context, global_env)
   }
   ParseOutcome(parsed:, entry: entry_diags)
 }
