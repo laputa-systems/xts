@@ -6731,7 +6731,7 @@ pure narrowed_names(value: model.ValueExpression, truthy: Bool) -> List[Str] {
 }
 
 pure if_statement(state: scanner.Cursor, depth: Int) -> Block {
-  let opened = expect(expect(state, "if"), "(")
+  let opened = expect_token(expect(state, "if"), "(")
   let condition = sequence(opened, depth + 1)
   let condition_end = condition.cursor.previous_end
   var entry = expect_token(condition.cursor, ")")

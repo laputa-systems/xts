@@ -632,6 +632,8 @@ for row in [
   Rejection(source: "{ export local as namespace N; }\nexport {};\n", code: "TS1128", start: 2),
   Rejection(source: "declare global export {};\n", code: "TS1005", start: 15),
   Rejection(source: "declare global x;\nexport {};\n", code: "TS1005", start: 15),
+  Rejection(source: "if if (x) {}\nexport {};\n", code: "TS1005", start: 3),
+  Rejection(source: "if x) {}\nexport {};\n", code: "TS1005", start: 3),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
