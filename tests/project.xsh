@@ -1094,4 +1094,64 @@ let reexport_type_missing_target = reexport_check({"main.ts": "import { x } from
 assert reexport_type_missing_target.len() == 1 and reexport_type_missing_target[0].code == "TS2307" and reexport_type_missing_target[0].span == model.Span(start: 0, end: 35)
 assert reexport_check({"main.ts": "import { y } from './b';\n", "b.ts": "export { test as y } from 'vitest';\n", "stubs.d.ts": "declare module 'vitest' {\n  export function test(name: string): void\n}\n"}).is_empty()
 
+
+# Exported variables in linked library modules: literals, function expressions, object and array literals and constructor calls validate their types and initializers, while unmodeled initializers report at the statement.
+pure exported_variable_diags(library: Str) -> List[model.Diagnostic] {
+  program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": library + "export const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+}
+assert exported_variable_diags("export interface SpyImpl { restore(): void }\nexport let spies = new Set<SpyImpl>();\n").is_empty()
+assert exported_variable_diags("export let x = new Map();\n").is_empty()
+let constructed_missing = exported_variable_diags("export let spies = new Set<Missing>();\n")
+assert constructed_missing.len() == 1 and constructed_missing[0].category == .Unsupported
+assert constructed_missing[0].message == "Unsupported exported variable: named type reference 'Missing'"
+assert constructed_missing[0].file == model.FileId(1) and constructed_missing[0].span == model.Span(start: 0, end: 38)
+let constructed_arity = exported_variable_diags("export let x = new Map<number>();\n")
+assert constructed_arity.len() == 1 and constructed_arity[0].message == "Unsupported exported variable: generic type reference 'Map'"
+assert constructed_arity[0].span == model.Span(start: 0, end: 33)
+let constructed_unknown = exported_variable_diags("export let x = new Thing();\n")
+assert constructed_unknown.len() == 1 and constructed_unknown[0].message == "Unsupported exported variable: named type reference 'Thing'"
+assert exported_variable_diags("export let f = (x: number): number => x;\n").is_empty()
+assert exported_variable_diags("interface Facade { (x: number): number }\nexport let f: Facade = (x: number) => x;\n").is_empty()
+let arrow_missing = exported_variable_diags("export let f = (x: Missing): number => x;\n")
+assert arrow_missing.len() == 1 and arrow_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert arrow_missing[0].span == model.Span(start: 0, end: 41)
+let arrow_value = exported_variable_diags("export let f = (x: number) => y;\n")
+assert arrow_value.len() == 1 and arrow_value[0].message == "Unsupported exported function: unknown value 'y'"
+assert arrow_value[0].span == model.Span(start: 0, end: 32)
+let arrow_block = exported_variable_diags("export let f = (x: number) => { return y; };\n")
+assert arrow_block.len() == 1 and arrow_block[0].message == "Unsupported exported function: unknown value 'y'"
+let arrow_target = exported_variable_diags("export let f: Missing = (x: number) => x;\n")
+assert arrow_target.len() == 1 and arrow_target[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert exported_variable_diags("export const o = { a: 1, b: 'x' };\n").is_empty()
+let object_unknown = exported_variable_diags("export const o = { a: missing };\n")
+assert object_unknown.len() == 1 and object_unknown[0].message == "Unsupported exported variable: unknown value 'missing'"
+assert object_unknown[0].span == model.Span(start: 0, end: 32)
+let shorthand_unknown = exported_variable_diags("export const o = { missing };\n")
+assert shorthand_unknown.len() == 1 and shorthand_unknown[0].message == "Unsupported exported variable: unknown value 'missing'"
+assert exported_variable_diags("export const s = 'x';\n").is_empty()
+assert exported_variable_diags("export const t = `hi`;\n").is_empty()
+assert exported_variable_diags("export const xs = [1, 2, 3];\n").is_empty()
+assert exported_variable_diags("export const v = 1 as number;\n").is_empty()
+assert exported_variable_diags("export const g = function (x: number): number { return x; };\n").is_empty()
+let function_unknown = exported_variable_diags("export const g = function (x: Missing): number { return x; };\n")
+assert function_unknown.len() == 1 and function_unknown[0].message == "Unsupported exported variable: named type reference 'Missing'"
+assert function_unknown[0].span == model.Span(start: 0, end: 61)
+assert exported_variable_diags("export const c = new Set<number>();\n").is_empty()
+assert exported_variable_diags("export const S = Symbol.for('tinyspy:spy');\n").is_empty()
+let member_call = exported_variable_diags("export const S = Object.freeze('x');\n")
+assert member_call.len() == 1 and member_call[0].message == "Unsupported exported variable: member call 'Object.freeze'"
+assert member_call[0].span == model.Span(start: 0, end: 36)
+assert exported_variable_diags("export const a = 1, b = 'x';\n").is_empty()
+let call_initializer = exported_variable_diags("export const v = helper(1);\n")
+assert call_initializer.len() == 1 and call_initializer[0].message == "Unsupported exported variable: unknown value 'helper'"
+assert exported_variable_diags("export const v: number = 1;\n").is_empty()
+let annotated_missing = exported_variable_diags("export const v: Missing = 1;\n")
+assert annotated_missing.len() == 1 and annotated_missing[0].message == "Unsupported exported variable: named type reference 'Missing'"
+let number_export = program.compile({"main.ts": "import { n } from './m';\nconst total: number = n;\n", "m.ts": "export let n = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert number_export.is_empty()
+let number_wrong = program.compile({"main.ts": "import { n } from './m';\nconst total: string = n;\n", "m.ts": "export let n = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert number_wrong.len() == 1 and number_wrong[0].code == "TS2322" and number_wrong[0].span == model.Span(start: 31, end: 36)
+let symbol_export = program.compile({"main.ts": "import { S } from './m';\nconst s: symbol = S;\n", "m.ts": "export const S = Symbol.for('tinyspy:spy');\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert symbol_export.is_empty()
+
 print "project passed"
