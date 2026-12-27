@@ -1400,6 +1400,20 @@ assert tsx_jsx_malformed.diagnostics[0].category == .Syntax and tsx_jsx_malforme
 let tsx_jsx_mismatch = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const el = <div></span>;"))
 assert tsx_jsx_mismatch.statements.is_empty() and tsx_jsx_mismatch.diagnostics.len() == 1
 assert tsx_jsx_mismatch.diagnostics[0].code == "TS17002" and tsx_jsx_mismatch.diagnostics[0].span.start == 18
+## A JSX tag whose name starts with a non-identifier token reports TS1003 at that token and resumes as a self-closing tag, and a `/` not followed by `>` reports TS1005 there; the parent's missing closing tag leads when the enclosing element is never closed, as tsc reports them.
+type JsxMalformedTag = {source: Str, codes: List[Str], starts: List[Int]}
+for row in [
+  JsxMalformedTag(source: "const x = <div><span><a/b></div>;\n", codes: ["TS17008", "TS1005", "TS1382"], starts: [16, 24, 25]),
+  JsxMalformedTag(source: "const x = <div><span>t<*s></div>;\n", codes: ["TS17008", "TS1003", "TS1382"], starts: [16, 23, 25]),
+  JsxMalformedTag(source: "const x = <div><*span></div>;\n", codes: ["TS1003", "TS1382"], starts: [16, 21]),
+  JsxMalformedTag(source: "const x = <div><span>t<+s></span></div>;\n", codes: ["TS1003", "TS1382"], starts: [23, 25]),
+] {
+  let parsed_jsx = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: row.source))
+  assert parsed_jsx.statements.is_empty() and parsed_jsx.diagnostics.len() == row.codes.len(), row.source
+  for index in range(row.codes.len()) {
+    assert parsed_jsx.diagnostics[index].code == row.codes[index] and parsed_jsx.diagnostics[index].span.start == row.starts[index], row.source
+  }
+}
 let tsx_local_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "type T = number;"))
 assert tsx_local_alias.diagnostics.is_empty() and tsx_local_alias.statements.len() == 1
 let tsx_export_alias = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "export type U = string;"))
@@ -2147,6 +2161,37 @@ assert unterminated_tuple_optional.diagnostics[0].span == model.Span(start: 11, 
 let unclosed_computed_member = parse("type T = { [key key: string]: unknown };\n")
 assert unclosed_computed_member.diagnostics[0].code == "TS1005" and unclosed_computed_member.diagnostics[0].message == "']' expected."
 assert unclosed_computed_member.diagnostics[0].span == model.Span(start: 16, end: 19)
+## A for statement head expects '(' , ';' and ')' as TS1005 at the unexpected token, as tsc reports them.
+type ForHeadCase = {source: Str, message: Str, start: Int, end: Int}
+for row in [
+  ForHeadCase(source: "for for (x) {}\n", message: "'(' expected.", start: 4, end: 7),
+  ForHeadCase(source: "for x) {}\n", message: "'(' expected.", start: 4, end: 5),
+  ForHeadCase(source: "for (let i = 0; i < 3; i++ {}\n", message: "')' expected.", start: 27, end: 28),
+  ForHeadCase(source: "for (let i = 0; i < 3 i++) {}\n", message: "';' expected.", start: 22, end: 23),
+  ForHeadCase(source: "for (let i = 0; i < 3; i\n++) {}\n", message: "')' expected.", start: 25, end: 26),
+  ForHeadCase(source: "for (let i of x {}\n", message: "')' expected.", start: 16, end: 17),
+] {
+  let bad_for = parse(row.source)
+  assert bad_for.statements.is_empty() and bad_for.diagnostics.len() == 1, row.source
+  assert bad_for.diagnostics[0].code == "TS1005" and bad_for.diagnostics[0].message == row.message, row.source
+  assert bad_for.diagnostics[0].span == model.Span(start: row.start, end: row.end), row.source
+}
+
+## An object binding pattern element that cannot start a property reports TS1180 at that token, as tsc reports it.
+type BindingPatternCase = {source: Str, start: Int, end: Int}
+for row in [
+  BindingPatternCase(source: "const { a, :b } = o;\n", start: 11, end: 12),
+  BindingPatternCase(source: "const { : a } = o;\n", start: 8, end: 9),
+  BindingPatternCase(source: "const { .a } = o;\n", start: 8, end: 9),
+  BindingPatternCase(source: "const { a, , b } = o;\n", start: 11, end: 12),
+  BindingPatternCase(source: "function f({ : a }) {}\n", start: 13, end: 14),
+  BindingPatternCase(source: "const { a: { :b } } = o;\n", start: 13, end: 14),
+] {
+  let bad_binding = parse(row.source)
+  assert bad_binding.statements.is_empty() and bad_binding.diagnostics.len() == 1, row.source
+  assert bad_binding.diagnostics[0].code == "TS1180" and bad_binding.diagnostics[0].message == "Property destructuring pattern expected.", row.source
+  assert bad_binding.diagnostics[0].span == model.Span(start: row.start, end: row.end), row.source
+}
 let unclosed_parenthesized_type = parse("type T = (A B);\n")
 assert unclosed_parenthesized_type.diagnostics[0].code == "TS1005" and unclosed_parenthesized_type.diagnostics[0].message == "')' expected."
 assert unclosed_parenthesized_type.diagnostics[0].span == model.Span(start: 12, end: 13)

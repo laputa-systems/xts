@@ -540,6 +540,21 @@ for row in [
   Rejection(source: "type T = A[B, C];\nexport {};\n", code: "TS1005", start: 12),
   Rejection(source: "let x: Array<A[B, C]>;\nexport {};\n", code: "TS1005", start: 16),
   Rejection(source: "function d1({ a, b = 2 }: { a: number } [c, d]): number { return a + b; }\nexport {};\n", code: "TS1005", start: 42),
+  Rejection(source: "const { a, :b renamed, c = 1, ...rest\nexport {};\n", code: "TS1180", start: 11),
+  Rejection(source: "const { ab ,: renamed, c = 1, ...rest } = { a: 1 };\nexport {};\n", code: "TS1180", start: 12),
+  Rejection(source: "const { : a } = o;\nexport {};\n", code: "TS1180", start: 8),
+  Rejection(source: "const { a, , b } = o;\nexport {};\n", code: "TS1180", start: 11),
+  Rejection(source: "function f({ : a }) {}\nexport {};\n", code: "TS1180", start: 13),
+  Rejection(source: "const { a: { :b } } = o;\nexport {};\n", code: "TS1180", start: 13),
+  Rejection(source: "const { .a } = o;\nexport {};\n", code: "TS1180", start: 8),
+  Rejection(source: "var { = 1 } = o;\nexport {};\n", code: "TS1180", start: 6),
+  Rejection(source: "for (const { a, :b } of xs) {}\nexport {};\n", code: "TS1180", start: 16),
+  Rejection(source: "for for (const { a, b } of [{ a: 1, b: 2 }]) { const s = a + b; }\nexport {};\n", code: "TS1005", start: 4),
+  Rejection(source: "for (let i = 0; i < 3; i\n++) { total += i; }\nexport {};\n", code: "TS1005", start: 25),
+  Rejection(source: "for x) {}\nexport {};\n", code: "TS1005", start: 4),
+  Rejection(source: "for (let i = 0; i < 3; i++ {}\nexport {};\n", code: "TS1005", start: 27),
+  Rejection(source: "for (let i = 0; i < 3 i++) {}\nexport {};\n", code: "TS1005", start: 22),
+  Rejection(source: "for (let i of x {}\nexport {};\n", code: "TS1005", start: 16),
   Rejection(source: "const o = { a: , b: 1 };\nexport {};\n", code: "TS1109", start: 15),
   Rejection(source: "const o = { :a 1 };\nexport {};\n", code: "TS1136", start: 12),
   Rejection(source: "const o = { a: 1, : 4 };\nexport {};\n", code: "TS1136", start: 18),
@@ -2384,6 +2399,18 @@ assert closing_fragment_text.diagnostics[0].code == "TS1003" and closing_fragmen
 let closing_empty_name = parse_tsx("const x = <div></>;\nexport {};\n")
 assert closing_empty_name.statements.is_empty() and closing_empty_name.diagnostics.len() == 1
 assert closing_empty_name.diagnostics[0].code == "TS1003" and closing_empty_name.diagnostics[0].span == model.Span(start: 17, end: 18)
+
+## A JSX tag whose nested tag ends without `>` or starts with a non-identifier token reports that error at the token, and the enclosing element's missing closing tag reports TS17008 first, as tsc reports them.
+let slash_tag_text = parse_tsx("const x = <div id=\"inner\" className=\"nested\"><span title=\"t\"><text/span></div>;\n")
+assert slash_tag_text.statements.is_empty() and slash_tag_text.diagnostics.len() == 3
+assert slash_tag_text.diagnostics[0].code == "TS17008" and slash_tag_text.diagnostics[0].span == model.Span(start: 46, end: 47)
+assert slash_tag_text.diagnostics[1].code == "TS1005" and slash_tag_text.diagnostics[1].span == model.Span(start: 67, end: 71)
+assert slash_tag_text.diagnostics[2].code == "TS1382" and slash_tag_text.diagnostics[2].span == model.Span(start: 71, end: 72)
+let star_tag_text = parse_tsx("const x = <div id=\"inner\" className=\"nested\"><span title=\"t\">text<*span></div>;\n")
+assert star_tag_text.statements.is_empty() and star_tag_text.diagnostics.len() == 3
+assert star_tag_text.diagnostics[0].code == "TS17008" and star_tag_text.diagnostics[0].span == model.Span(start: 46, end: 47)
+assert star_tag_text.diagnostics[1].code == "TS1003" and star_tag_text.diagnostics[1].span == model.Span(start: 66, end: 67)
+assert star_tag_text.diagnostics[2].code == "TS1382" and star_tag_text.diagnostics[2].span == model.Span(start: 71, end: 72)
 
 ## A `<` where a JSX element or attribute name belongs reports TS1003 at that token and recovers as a self-closing missing name, as tsc recovers.
 let unclosed_angle = parse_tsx("var donkey = <div>\n    <\n</div>;\n")
