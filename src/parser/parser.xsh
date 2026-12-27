@@ -142,6 +142,8 @@ const statement_modifier_words = ["accessor", "abstract", "async", "declare", "o
 const declaration_starters = ["var", "let", "const", "function", "class", "enum", "using", "await", "interface", "type", "defer", "source", "module", "namespace", "abstract", "accessor", "async", "declare", "private", "protected", "public", "readonly", "static", "global", "import", "export"]
 const namespace_export_tolerated = ["export", "public", "private", "protected", "static", "readonly", "accessor", "declare", "abstract", "async", "using", "await", "const", "let", "var", "function", "class", "enum", "interface", "type", "namespace", "module", "import", "global"]
 const class_member_keywords = ["break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "implements", "interface", "let", "package", "private", "protected", "public", "static", "yield", "abstract", "accessor", "as", "asserts", "assert", "any", "async", "await", "boolean", "constructor", "declare", "infer", "intrinsic", "is", "keyof", "module", "namespace", "never", "out", "readonly", "require", "number", "object", "satisfies", "string", "symbol", "type", "undefined", "unique", "unknown", "using", "from", "global", "bigint", "override", "of", "defer", "source"]
+const modifier_kind_words = ["abstract", "accessor", "async", "const", "declare", "default", "export", "in", "out", "override", "private", "protected", "public", "readonly", "static"]
+const class_member_modifier_words = ["public", "private", "protected", "readonly", "override", "static", "accessor"]
 
 pure identifier(name: Str) -> Bool {
   name not in reserved_words
@@ -8312,6 +8314,36 @@ pure modifies_member(state: scanner.Cursor) -> Bool {
   true
 }
 
+pure class_member_start(state: scanner.Cursor) -> Bool {
+  if state.text == "@" { return true }
+  var token = state
+  var chosen: scanner.Cursor? = null
+  while token.kind == .Word and token.text in modifier_kind_words {
+    chosen = token
+    return true when token.text in class_member_modifier_words
+    token = scanner.scan(token)
+  }
+  return true when token.text == "*"
+  var named = false
+  if token.kind == .Word or token.kind in [scanner.Quoted, scanner.Integer, scanner.Numeric] {
+    chosen = token
+    token = scanner.scan(token)
+  } else if token.text == "#" and scanner.scan(token).kind == .Word {
+    named = true
+    let name = scanner.scan(token)
+    chosen = name
+    token = scanner.scan(name)
+  }
+  return true when token.text == "["
+  guard let picked = chosen else { return false }
+  return true when named
+  if picked.kind != .Word { return true }
+  return true when picked.text in ["get", "set"]
+  return true unless picked.text in class_member_keywords
+  return true when token.text in ["(", "<", "!", ":", "=", "?"]
+  token.text == ";" or token.text == "}" or token.kind == .End or token.newline
+}
+
 pure modifier_rank(text: Str) -> Int {
   return 1 when text in ["public", "private", "protected"]
   return 2 when text == "static"
@@ -8578,6 +8610,10 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         s = fail_span(s, s.start, s.start + 7, "TS1185", "Merge conflict marker encountered.")
         break
       }
+      if !class_member_start(s) {
+        s = fail_span(s, s.start, s.end, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
+        break
+      }
       unterminated = true
       let member_start = s.start
       if s.context.super_kind != state.context.super_kind { s.context.super_kind = state.context.super_kind }
@@ -8726,14 +8762,6 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         s = fail_span(late.cursor, s.start, late.cursor.previous_end, "TS1436", "Decorators must precede the name and all keywords of property declarations.")
       }
       if s.text != "[" { s.context.super_kind = member_kind }
-      if role == .Plain and !member_modifier_seen and decorators.is_empty() and s.kind == .Word and s.text in class_member_keywords {
-        let after = scanner.scan(s)
-        let member_start_ok = after.newline or after.kind == .End or after.text in [";", "}", "(", "<", "!", ":", "=", "?", "["]
-        if !member_start_ok {
-          s = fail_span(s, modifiers.start, modifiers.end, "TS1068", "Unexpected token. A constructor, method, accessor, or property was expected.")
-          break
-        }
-      }
       if s.text == "*" and role != .Plain { s = reject(s, false); break }
       let star = s
       let generator = s.text == "*"

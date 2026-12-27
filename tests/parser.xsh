@@ -3490,3 +3490,12 @@ let paren_missing_close = parse("let u = 0; ({ a: u } = a: 1);\nexport {};\n")
 assert paren_missing_close.statements.is_empty() and paren_missing_close.diagnostics.len() == 1
 assert paren_missing_close.diagnostics[0].code == "TS1005" and paren_missing_close.diagnostics[0].message == "')' expected."
 assert paren_missing_close.diagnostics[0].span == model.Span(start: 24, end: 25)
+
+## A class member whose keyword modifier chain is followed by a token that cannot start a member reports TS1068 at the first modifier, as tsc reports it.
+let class_abstract_chain = parse("class C { abstract\nexport {}; }\n")
+assert class_abstract_chain.statements.is_empty() and class_abstract_chain.diagnostics.len() == 1
+assert class_abstract_chain.diagnostics[0].code == "TS1068" and class_abstract_chain.diagnostics[0].span == model.Span(start: 10, end: 18)
+let class_async_chain = parse("class C { async\nexport {}; }\n")
+assert class_async_chain.diagnostics[0].code == "TS1068" and class_async_chain.diagnostics[0].span == model.Span(start: 10, end: 15)
+let class_readonly_chain = parse("class C { readonly\nexport {}; }\n")
+assert class_readonly_chain.diagnostics[0].code == "TS1068" and class_readonly_chain.diagnostics[0].span == model.Span(start: 19, end: 25)

@@ -675,6 +675,9 @@ for row in [
   Rejection(source: "let u = 0; ({ a: u } = a: 1);\nexport {};\n", code: "TS1005", start: 24),
   Rejection(source: "let u = 0; let v = 0; ({ a: u, b: v } = a: 1, b: 2 });\nexport {};\n", code: "TS1005", start: 41),
   Rejection(source: "const x = (a = a: 1);\nexport {};\n", code: "TS1005", start: 16),
+  Rejection(source: "class C { abstract\nexport {}; }\n", code: "TS1068", start: 10),
+  Rejection(source: "class C { async\nexport {}; }\n", code: "TS1068", start: 10),
+  Rejection(source: "class C { readonly\nexport {}; }\n", code: "TS1068", start: 19),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
