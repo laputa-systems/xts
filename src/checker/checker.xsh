@@ -5710,6 +5710,10 @@ pure export_inference(expression: model.ValueExpression, scope: ModelScope, valu
     if let reason = value_problem(expression, values, scope, depth + 1) { return ExportInference(null, reason) }
     return ExportInference(.AmbientValue, "")
   }
+  if let .Apply(_, _) = expression {
+    if let reason = value_problem(expression, values, scope, depth + 1) { return ExportInference(null, reason) }
+    return ExportInference(.AmbientValue, "")
+  }
   if let reason = value_problem(expression, values, scope, depth + 1) { return ExportInference(null, reason) }
   ExportInference(null, "unmodeled initializer")
 }

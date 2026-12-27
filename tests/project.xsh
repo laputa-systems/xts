@@ -1791,6 +1791,11 @@ assert constructed_arity.len() == 1 and constructed_arity[0].message == "Unsuppo
 assert constructed_arity[0].span == model.Span(start: 0, end: 33)
 let constructed_unknown = exported_variable_diags("export let x = new Thing();\n")
 assert constructed_unknown.len() == 1 and constructed_unknown[0].message == "Unsupported exported variable: named type reference 'Thing'"
+# Exported variables initialized by calls model as ambient values, with their callee and arguments checked.
+assert exported_variable_diags("export const id = Symbol('x');\n").is_empty()
+let call_initializer_missing = exported_variable_diags("export const id = missing();\n")
+assert call_initializer_missing.len() == 1 and call_initializer_missing[0].message == "Unsupported exported variable: unknown value 'missing'"
+assert call_initializer_missing[0].span == model.Span(start: 0, end: 28)
 assert exported_variable_diags("export let f = (x: number): number => x;\n").is_empty()
 assert exported_variable_diags("interface Facade { (x: number): number }\nexport let f: Facade = (x: number) => x;\n").is_empty()
 let arrow_missing = exported_variable_diags("export let f = (x: Missing): number => x;\n")
