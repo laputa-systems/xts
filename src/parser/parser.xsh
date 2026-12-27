@@ -3097,6 +3097,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
       narrowed: if form != .ArrowForm { [] } else { generic.cursor.context.narrowed },
       super_kind: super_inside, super_calls: if form != .ArrowForm { 0 } else { generic.cursor.context.super_calls },
       super_key_call: false, super_key_property: form == .ArrowForm and state.context.super_key_property,
+      return_annotation: null, return_generator: generator,
     },
   }
   let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm, constructing:, based: super_kind == super_derived_constructor)
@@ -3137,6 +3138,8 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
       }
     }
   }
+  s.context.return_annotation = result
+  s.context.return_generator = generator
   var body = model.ArrowBlock(model.inline([]))
   var absent = false
   let {start: body_start, ..} = s
@@ -3170,6 +3173,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
       super_kind: state.context.super_kind, super_key_call: state.context.super_key_call, super_key_property: state.context.super_key_property,
       super_calls: if form != .ArrowForm { state.context.super_calls } else { s.context.super_calls },
       scopes: outer_scopes, function_scope: state.context.function_scope, narrowed: state.context.narrowed,
+      return_annotation: state.context.return_annotation, return_generator: state.context.return_generator,
     },
   }
   ParsedFunctionValue(cursor: restored, value: model.FunctionValue(form:, asynchronous:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:, generator:), bodiless: absent, body_start:, calls_super: calls, properties: [property.name for property in inputs.properties])
@@ -5660,6 +5664,11 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       }
     } else {
       value = .YieldValue(null, false)
+      if keyword.context.record_sites {
+        if let annotation = keyword.context.return_annotation {
+          s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword.start, end: keyword.end), annotation:, generator: keyword.context.return_generator, kind: "yield"))
+        }
+      }
     }
     if keyword.context.yield_context == yield_none { s = postpone(s, keyword.start, keyword.end, "TS1163", "A 'yield' expression is only allowed in a generator body.") }
     if keyword.context.yield_context == yield_parameters { s = postpone(s, keyword.start, s.previous_end, "TS2523", "'yield' expressions cannot be used in a parameter initializer.") }
@@ -7997,6 +8006,11 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     s = expect(s, keyword)
     if keyword == "return" and (s.newline or s.kind == .End or s.text in [";", "}"]) {
       statement = .ReturnVoid
+      if s.context.record_sites {
+        if let annotation = s.context.return_annotation {
+          s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword_token.start, end: keyword_token.end), annotation:, generator: s.context.return_generator, kind: "return"))
+        }
+      }
     } else if keyword == "throw" and s.newline {
       statement = .ThrowValue(.ReadName(""))
       s = postpone(s, keyword_token.end, keyword_token.end, "TS1142", "Line break not permitted here.")
@@ -11521,6 +11535,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             result = parsed.target
             s = parsed.cursor
           }
+          let {context: {return_annotation: outer_return_annotation, return_generator: outer_return_generator, ..}, ..} = s
+          s.context.return_annotation = result
+          s.context.return_generator = false
           if s.text != "{" {
             if result == null and default_export {
               s = implicit_result(s, name_span.start, name_span.end)
@@ -11567,6 +11584,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           }
           s.context.scopes = outer_scopes
           s.context.function_scope = outer_function_scope
+          s.context.return_annotation = outer_return_annotation
+          s.context.return_generator = outer_return_generator
         } else {
           guard generic_candidate else { s = reject(s, false); break }
           terminator = "}"

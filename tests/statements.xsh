@@ -718,4 +718,38 @@ for source in [
   assert entry_checks(source).is_empty(), source
 }
 
+## A bare return or yield whose declared type rejects undefined reports TS2322 at the keyword.
+type ReturnRow = {source: Str, start: Int, message: Str}
+for row in [
+  ReturnRow(source: "function f(): number { return; }\n", start: 23, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "function f(): number { return\n1; }\n", start: 23, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "function f(): number | string { return; }\n", start: 32, message: "Type 'undefined' is not assignable to type 'string | number'."),
+  ReturnRow(source: "function f(): boolean | number { return; }\n", start: 33, message: "Type 'undefined' is not assignable to type 'number | boolean'."),
+  ReturnRow(source: "function f(): number | null { return; }\n", start: 30, message: "Type 'undefined' is not assignable to type 'number | null'."),
+  ReturnRow(source: "function f(): never { return; }\n", start: 22, message: "Type 'undefined' is not assignable to type 'never'."),
+  ReturnRow(source: "class C { m(): number { return; } }\n", start: 24, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "const f = (): number => { return; };\n", start: 26, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "function* g(): Generator<number> { yield; }\n", start: 35, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "function* g(): Generator<number> { yield\n1; }\n", start: 35, message: "Type 'undefined' is not assignable to type 'number'."),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2322" and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "function f(): number | undefined { return; }\n",
+  "function f(): void { return; }\n",
+  "function f(): any { return; }\n",
+  "function f(): undefined { return; }\n",
+  "function f(): number | void { return; }\n",
+  "function f(): unknown { return; }\n",
+  "function f(): number { return 1; }\n",
+  "function f(): number {}\n",
+  "function* g(): Generator<number | undefined> { yield; }\n",
+  "function* g(): Generator { yield; }\n",
+  "function f(): number { function g(): 1 { return 1; } return 1; }\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
 print "expression statements pass"

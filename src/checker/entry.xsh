@@ -397,6 +397,78 @@ pure unknown_name(file: model.FileId, span: model.Span, name: Str, candidates: L
   model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{name}'.", file:, span:)
 }
 
+pure unwrap_type(target: model.SignatureType) -> model.SignatureType {
+  if let .ParenthesizedType(inner) = target { return unwrap_type(inner) }
+  target
+}
+
+pure allows_undefined(target: model.SignatureType) -> Bool {
+  let inner = unwrap_type(target)
+  if let .NamedType(path, args) = inner {
+    return path.len() == 1 and args.is_empty() and path[0] in ["any", "unknown", "void", "undefined"]
+  }
+  if let .UnionType(parts) = inner {
+    for part in parts { return true when allows_undefined(part) }
+    return false
+  }
+  false
+}
+
+pure displayable_type(name: Str) -> Bool {
+  name in ["number", "string", "boolean", "null", "never"]
+}
+
+pure type_rank(name: Str) -> Int {
+  return 0 when name == "string"
+  return 1 when name == "number"
+  return 2 when name == "boolean"
+  3
+}
+
+pure format_type(target: model.SignatureType) -> Str? {
+  let inner = unwrap_type(target)
+  if let .NamedType(path, args) = inner {
+    return path[0] when path.len() == 1 and args.is_empty() and displayable_type(path[0])
+    return null
+  }
+  if let .LiteralTypeNode(literal) = inner {
+    return "null" when literal is .NullLiteral
+    return null
+  }
+  if let .UnionType(parts) = inner {
+    var names = []
+    for part in parts {
+      let item = unwrap_type(part)
+      if let .NamedType(path, args) = item {
+        continue unless path.len() == 1 and args.is_empty() and path[0] in ["number", "string", "boolean"]
+        if path[0] not in names { names += [path[0]] }
+        continue
+      }
+      if let .LiteralTypeNode(literal) = item {
+        continue unless literal is .NullLiteral
+        if "null" not in names { names += ["null"] }
+        continue
+      }
+      return null
+    }
+    return null when names.is_empty()
+    let ordered = collect {
+      for rank in range(4) {
+        for name in names { yield name when type_rank(name) == rank }
+      }
+    }
+    return ordered.join(" | ")
+  }
+  null
+}
+
+pure yield_target(annotation: model.SignatureType) -> model.SignatureType? {
+  if let .NamedType(path, args) = unwrap_type(annotation) {
+    if path.len() == 1 and path[0] in ["Generator", "AsyncGenerator"] and !args.is_empty() { return args[0] }
+  }
+  null
+}
+
 pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
   var sorted: List[model.Diagnostic] = []
   for item in items {
@@ -447,6 +519,12 @@ export pure checks(source: model.Source, context: scanner.CursorContext) -> List
     for site in context.delete_sites {
       continue unless delete_required(site, index)
       yield model.Diagnostic(category: .Semantic, code: "TS2790", message: "The operand of a 'delete' operator must be optional.", file: source.id, span: site.span)
+    }
+    for site in context.return_sites {
+      guard let target = if site.kind == "yield" { yield_target(site.annotation) } else if site.generator { null } else { site.annotation } else { continue }
+      continue when allows_undefined(target)
+      guard let display = format_type(target) else { continue }
+      yield model.Diagnostic(category: .Semantic, code: "TS2322", message: f"Type 'undefined' is not assignable to type '{display}'.", file: source.id, span: site.span)
     }
     for site in context.value_decls {
       let code = duplicate_code(site, index.decls.get(site.name) ?? [])
