@@ -3451,3 +3451,8 @@ let tsx_operator_missing = parse_tsx("const x = <div>{1 + }</div>;\nexport {};\n
 assert tsx_operator_missing.diagnostics[0].code == "TS1109" and tsx_operator_missing.diagnostics[0].span == model.Span(start: 20, end: 21)
 let tsx_object_missing = parse_tsx("const x = <div>{{ id: }}</div>;\nexport {};\n")
 assert tsx_object_missing.diagnostics[0].code == "TS1109" and tsx_object_missing.diagnostics[0].span == model.Span(start: 22, end: 23)
+
+## A JSX spread attribute parses after recovered JSX text errors, so the enclosing unclosed element reports TS17008 first, as tsc reports it.
+let tsx_spread_recovery = parse_tsx("const x = <div id=\"app\"><span title=\"t\">text<*span>\n<span>x</span>\n<div {...o} />\n</div>;\n")
+assert tsx_spread_recovery.statements.is_empty() and tsx_spread_recovery.diagnostics.len() == 3
+assert tsx_spread_recovery.diagnostics[0].code == "TS17008" and tsx_spread_recovery.diagnostics[0].span == model.Span(start: 25, end: 26)

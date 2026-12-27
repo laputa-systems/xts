@@ -4537,23 +4537,25 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       if !ellipsis_ahead(dots) {
         return JsxOpening(cursor: jsx_add(dots, dots.start, dots.end, "TS1005", "'...' expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
-      let spread = spread_operand(dots, depth, "TS1109", "Expression expected.")
-      if jsx_new_unsupported(dots.diagnostics, spread.cursor.diagnostics) {
-        return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
+      let carried = dots.diagnostics
+      let spread = spread_operand(jsx_stripped(dots), depth, "TS1109", "Expression expected.")
+      let spread_cursor = jsx_reattach(spread.cursor, carried)
+      if jsx_new_unsupported(carried, spread.cursor.diagnostics) {
+        return JsxOpening(cursor: jsx_refuse(spread_cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
-      if spread.cursor.diagnostics.len() > dots.diagnostics.len() {
-        return JsxOpening(cursor: spread.cursor, name: "", attributes: [], after: at, self_closing: false, ok: false)
+      if !spread.cursor.diagnostics.is_empty() {
+        return JsxOpening(cursor: spread_cursor, name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       if spread.cursor.kind != .Punctuation or spread.cursor.text != "}" {
-        return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
+        return JsxOpening(cursor: jsx_refuse(spread_cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       if let .SpreadValue(inner) = spread.value {
         attributes += [.JsxSpread(inner)]
-        cursor = spread.cursor
+        cursor = spread_cursor
         pos = spread.cursor.end
         continue
       }
-      return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
+      return JsxOpening(cursor: jsx_refuse(spread_cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     if token.kind == .Punctuation and token.text == "<" {
       if (state.source.text.byte_at(token.end) ?? -1) == 47 {

@@ -3522,3 +3522,8 @@ let tsx_operator_tail = parser.parse(model.Source(id: model.FileId(0), name: "te
 assert tsx_operator_tail.diagnostics[0].code == "TS1109" and tsx_operator_tail.diagnostics[0].span == model.Span(start: 20, end: 21)
 let tsx_object_missing = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div>{{ id: }}</div>;\nexport {};\n"))
 assert tsx_object_missing.diagnostics[0].code == "TS1109" and tsx_object_missing.diagnostics[0].span == model.Span(start: 22, end: 23)
+
+## A JSX spread attribute parses after recovered JSX text errors, so the enclosing unclosed element reports TS17008 first, as tsc reports it.
+let spread_recovery = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div id=\"app\"><span title=\"t\">text<*span>\n<span>x</span>\n<div {...o} />\n</div>;\n"))
+assert spread_recovery.statements.is_empty() and spread_recovery.diagnostics.len() == 3
+assert spread_recovery.diagnostics[0].code == "TS17008" and spread_recovery.diagnostics[0].span == model.Span(start: 25, end: 26)
