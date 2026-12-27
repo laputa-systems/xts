@@ -8754,15 +8754,25 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           }
           let kept = if "export" in printed_modifiers { [] } else { printed_modifiers }
           yield model.ClassElement(name: element_name, static: false, kind: .ConstructorBody(function), modifiers: kept)
-        } else if role == .Getter {
-          s = note_member_decorators(s, decorated)
-          yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
-        } else if role == .Setter {
-          s = note_member_decorators(s, decorated)
-          yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
         } else {
-          s = note_member_decorators(s, decorated)
-          yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
+          if s.context.record_sites and !ambient and s.diagnostics.is_empty() {
+            if let .WrittenName(label) = element_name {
+              if label != "" and !label.starts_with("#") {
+                let kind = if role == .Getter { "get" } else if role == .Setter { "set" } else { "method" }
+                s.context.member_sites = s.context.member_sites.push(model.MemberSite(span: model.Span(start: at.start, end: at.end), name: label, kind:, static: is_static, owner: start))
+              }
+            }
+          }
+          if role == .Getter {
+            s = note_member_decorators(s, decorated)
+            yield model.ClassElement(name: element_name, static: is_static, kind: .GetAccessor(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
+          } else if role == .Setter {
+            s = note_member_decorators(s, decorated)
+            yield model.ClassElement(name: element_name, static: is_static, kind: .SetAccessor(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
+          } else {
+            s = note_member_decorators(s, decorated)
+            yield model.ClassElement(name: element_name, static: is_static, kind: .InstanceMethod(method.value), decorators:, modifiers: printed_modifiers, decorator_sites:)
+          }
         }
       } else {
         if role != .Plain or generator { s = fail_token(s, "TS1005", "'(' expected.") }
@@ -8862,6 +8872,13 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           if let .WrittenName(label) = element_name {
             if label != "" {
               s.context.field_sites = s.context.field_sites.push(model.FieldSite(span: model.Span(start: at.start, end: at.end), name: label))
+            }
+          }
+        }
+        if s.context.record_sites and !erased and !ambient and s.diagnostics.is_empty() {
+          if let .WrittenName(label) = element_name {
+            if label != "" and !label.starts_with("#") {
+              s.context.member_sites = s.context.member_sites.push(model.MemberSite(span: model.Span(start: at.start, end: at.end), name: label, kind: "field", static: is_static, owner: start))
             }
           }
         }

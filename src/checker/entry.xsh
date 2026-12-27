@@ -491,6 +491,22 @@ pure function_needs_return(target: model.SignatureType) -> Bool {
   true
 }
 
+pure member_duplicate_code(matches: List[model.MemberSite]) -> Str {
+  if matches.len() == 2 {
+    var getters = 0
+    var setters = 0
+    for member in matches {
+      if member.kind == "get" { getters += 1 }
+      if member.kind == "set" { setters += 1 }
+    }
+    return "" when getters == 1 and setters == 1
+  }
+  var methods = 0
+  for member in matches { if member.kind == "method" { methods += 1 } }
+  return "TS2393" when methods == matches.len()
+  "TS2300"
+}
+
 pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
   var sorted: List[model.Diagnostic] = []
   for item in items {
@@ -544,6 +560,14 @@ export pure checks(source: model.Source, context: scanner.CursorContext) -> List
     }
     for site in context.field_sites {
       yield model.Diagnostic(category: .Semantic, code: "TS7008", message: f"Member '{site.name}' implicitly has an 'any' type.", file: source.id, span: site.span)
+    }
+    for site in context.member_sites {
+      let matches = [other for other in context.member_sites if other.name == site.name and other.static == site.static and other.owner == site.owner]
+      continue when matches.len() < 2
+      let code = member_duplicate_code(matches)
+      continue when code == ""
+      let message = if code == "TS2393" { "Duplicate function implementation." } else { f"Duplicate identifier '{site.name}'." }
+      yield model.Diagnostic(category: .Semantic, code:, message:, file: source.id, span: site.span)
     }
     for site in context.return_sites {
       guard let annotation = site.annotation else { continue }

@@ -825,4 +825,31 @@ for source in [
   assert entry_checks(source).is_empty(), source
 }
 
+## Duplicate class members report TS2300 at each name; method implementations report TS2393; getter and setter pairs are allowed.
+type MemberRow = {source: Str, code: Str, starts: List[Int]}
+for row in [
+  MemberRow(source: "class C { m() {} m() {} }\n", code: "TS2393", starts: [10, 17]),
+  MemberRow(source: "class C { x = 1; x = 2; }\n", code: "TS2300", starts: [10, 17]),
+  MemberRow(source: "class C { m() {} get m(): number { return 1 } }\n", code: "TS2300", starts: [10, 21]),
+  MemberRow(source: "class C { m() {} set m(x: number) {} }\n", code: "TS2300", starts: [10, 21]),
+  MemberRow(source: "class C { get v(): number { return 1 } get v(): number { return 2 } }\n", code: "TS2300", starts: [14, 43]),
+  MemberRow(source: "class C { id: number = 1; value(a: number): number { return a } get value(): number { return 1 } set value(v: number) {} }\n", code: "TS2300", starts: [26, 68, 101]),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == row.starts.len(), row.source
+  for index in range(found.len()) {
+    assert found[index].code == row.code and found[index].span.start == row.starts[index], row.source
+  }
+}
+assert entry_checks("class C { m() {} m() {} }\n")[0].message == "Duplicate function implementation."
+assert entry_checks("class C { x = 1; x = 2; }\n")[0].message == "Duplicate identifier 'x'."
+for source in [
+  "class C { get v(): number { return 1 } set v(x: number) {} }\n",
+  "class C { static x = 1; x = 2; }\n",
+  "class C { m(): void; m(): void; m(): void {} }\n",
+  "class C { a = 1; b = 2; }\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
 print "expression statements pass"
