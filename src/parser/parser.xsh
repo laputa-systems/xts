@@ -3070,6 +3070,11 @@ pure promise_type(target: model.SignatureType) -> Bool {
   false
 }
 
+pure throws_first(statements: List[model.FunctionStatement]) -> Bool {
+  for statement in statements { return true when statement is .ThrowValue(_) }
+  false
+}
+
 pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, depth: Int, super_kind = super_outside, bodiless = false, asynchronous = false, generator = false, annotated = true) -> ParsedFunctionValue {
   let constructing = super_kind in [super_base_constructor, super_derived_constructor, super_null_constructor]
   var head = state
@@ -3112,10 +3117,12 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   var result: model.SignatureType? = null
   var annotation_at: scanner.Cursor? = null
   var annotation_end = 0
+  var annotation_start = 0
   if s.text == ":" {
     var annotation = expect(s, ":")
     if constructing { annotation = postpone(annotation, annotation.start, annotation.end, "TS1093", "Type annotation cannot appear on a constructor declaration.") }
     annotation_at = annotation
+    annotation_start = annotation.start
     let parsed = return_type(annotation)
     result = parsed.target
     annotation_end = parsed.cursor.previous_end
@@ -3143,6 +3150,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   var body = model.ArrowBlock(model.inline([]))
   var absent = false
   let {start: body_start, ..} = s
+  s.context.return_owner = body_start
   if form == .ArrowForm {
     let arrow = arrow_body(s, depth, annotated:)
     body = arrow.body
@@ -3165,6 +3173,13 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
     }
   }
   let calls = s.context.super_calls > 0
+  if s.context.record_sites and !generator and !absent and annotation_at != null {
+    if let target = result {
+      if let .ArrowBlock(contents) = body {
+        if !throws_first(contents.statements) { s.context.function_sites = s.context.function_sites.push(model.FunctionSite(span: model.Span(start: annotation_start, end: annotation_end), body_start:, result: target)) }
+      }
+    }
+  }
   let restored = {...s,
     context: {...s.context,
       function_depth: state.context.function_depth, async_context: state.context.async_context, yield_context: state.context.yield_context,
@@ -3173,7 +3188,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
       super_kind: state.context.super_kind, super_key_call: state.context.super_key_call, super_key_property: state.context.super_key_property,
       super_calls: if form != .ArrowForm { state.context.super_calls } else { s.context.super_calls },
       scopes: outer_scopes, function_scope: state.context.function_scope, narrowed: state.context.narrowed,
-      return_annotation: state.context.return_annotation, return_generator: state.context.return_generator,
+      return_annotation: state.context.return_annotation, return_generator: state.context.return_generator, return_owner: state.context.return_owner,
     },
   }
   ParsedFunctionValue(cursor: restored, value: model.FunctionValue(form:, asynchronous:, name:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body:, generator:), bodiless: absent, body_start:, calls_super: calls, properties: [property.name for property in inputs.properties])
@@ -5665,9 +5680,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     } else {
       value = .YieldValue(null, false)
       if keyword.context.record_sites {
-        if let annotation = keyword.context.return_annotation {
-          s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword.start, end: keyword.end), annotation:, generator: keyword.context.return_generator, kind: "yield"))
-        }
+        s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword.start, end: keyword.end), owner: keyword.context.return_owner, annotation: keyword.context.return_annotation, generator: keyword.context.return_generator, kind: "yield"))
       }
     }
     if keyword.context.yield_context == yield_none { s = postpone(s, keyword.start, keyword.end, "TS1163", "A 'yield' expression is only allowed in a generator body.") }
@@ -8007,9 +8020,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     if keyword == "return" and (s.newline or s.kind == .End or s.text in [";", "}"]) {
       statement = .ReturnVoid
       if s.context.record_sites {
-        if let annotation = s.context.return_annotation {
-          s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword_token.start, end: keyword_token.end), annotation:, generator: s.context.return_generator, kind: "return"))
-        }
+        s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword_token.start, end: keyword_token.end), owner: keyword_token.context.return_owner, annotation: keyword_token.context.return_annotation, generator: keyword_token.context.return_generator, kind: "return"))
       }
     } else if keyword == "throw" and s.newline {
       statement = .ThrowValue(.ReadName(""))
@@ -8019,6 +8030,9 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       let result = sequence(s, depth + 1)
       s = result.cursor
       statement = if keyword == "throw" { .ThrowValue(result.value) } else { .ReturnValue(result.value) }
+      if keyword == "return" and s.context.record_sites {
+        s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword_token.start, end: keyword_token.end), owner: keyword_token.context.return_owner, annotation: keyword_token.context.return_annotation, generator: keyword_token.context.return_generator, kind: "value"))
+      }
     }
   } else if s.kind == .Word and identifier(s.text) and scanner.assignment_follows(s) {
     let target = s.text
@@ -11537,12 +11551,17 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           break unless s.diagnostics.is_empty()
           s = inputs.cursor
           var result: model.SignatureType? = null
+          var annotation_start = 0
+          var annotation_end = 0
           if s.text == ":" {
-            let parsed = return_type(expect(s, ":"))
+            let colon = expect(s, ":")
+            annotation_start = colon.start
+            let parsed = return_type(colon)
             result = parsed.target
+            annotation_end = parsed.cursor.previous_end
             s = parsed.cursor
           }
-          let {context: {return_annotation: outer_return_annotation, return_generator: outer_return_generator, ..}, ..} = s
+          let {context: {return_annotation: outer_return_annotation, return_generator: outer_return_generator, return_owner: outer_return_owner, ..}, ..} = s
           s.context.return_annotation = result
           s.context.return_generator = false
           if s.text != "{" {
@@ -11580,19 +11599,26 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
               s = procedure.cursor
             } else {
               var inside = s
+              let narrow_body_start = s.start
               inside.context.function_depth += 1
+              inside.context.return_owner = narrow_body_start
               let body = function_block(inside, 0)
               kind = .Implementation(model.FunctionImplementation(
                 default_export:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body: suite(body),
               ))
               s = body.cursor
               s.context.function_depth -= 1
+              if s.context.record_sites and result != null and annotation_start > 0 {
+                let target = result
+                if !throws_first(body.statements) { s.context.function_sites = s.context.function_sites.push(model.FunctionSite(span: model.Span(start: annotation_start, end: annotation_end), body_start: narrow_body_start, result: target)) }
+              }
             }
           }
           s.context.scopes = outer_scopes
           s.context.function_scope = outer_function_scope
           s.context.return_annotation = outer_return_annotation
           s.context.return_generator = outer_return_generator
+          s.context.return_owner = outer_return_owner
         } else {
           guard generic_candidate else { s = reject(s, false); break }
           terminator = "}"

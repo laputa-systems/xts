@@ -469,6 +469,28 @@ pure yield_target(annotation: model.SignatureType) -> model.SignatureType? {
   null
 }
 
+pure function_needs_return(target: model.SignatureType) -> Bool {
+  let inner = unwrap_type(target)
+  return false when inner is .Assertion(_, _)
+  if let .NamedType(path, args) = inner {
+    if path.len() == 1 and args.is_empty() {
+      return false when path[0] in ["void", "any", "undefined", "never"]
+      return true
+    }
+    return true
+  }
+  if let .UnionType(parts) = inner {
+    for part in parts {
+      let item = unwrap_type(part)
+      if let .NamedType(path, args) = item {
+        return false when path.len() == 1 and args.is_empty() and path[0] in ["void", "any"]
+      }
+    }
+    return true
+  }
+  true
+}
+
 pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
   var sorted: List[model.Diagnostic] = []
   for item in items {
@@ -524,10 +546,20 @@ export pure checks(source: model.Source, context: scanner.CursorContext) -> List
       yield model.Diagnostic(category: .Semantic, code: "TS7008", message: f"Member '{site.name}' implicitly has an 'any' type.", file: source.id, span: site.span)
     }
     for site in context.return_sites {
-      guard let target = if site.kind == "yield" { yield_target(site.annotation) } else if site.generator { null } else { site.annotation } else { continue }
+      guard let annotation = site.annotation else { continue }
+      guard let target = if site.kind == "yield" { yield_target(annotation) } else if site.kind == "return" and !site.generator { annotation } else { null } else { continue }
       continue when allows_undefined(target)
       guard let display = format_type(target) else { continue }
       yield model.Diagnostic(category: .Semantic, code: "TS2322", message: f"Type 'undefined' is not assignable to type '{display}'.", file: source.id, span: site.span)
+    }
+    for site in context.function_sites {
+      continue unless function_needs_return(site.result)
+      var returned = false
+      for ret in context.return_sites {
+        if ret.kind in ["return", "value"] and ret.owner == site.body_start { returned = true }
+      }
+      continue when returned
+      yield model.Diagnostic(category: .Semantic, code: "TS2355", message: "A function whose declared type is neither 'undefined', 'void', nor 'any' must return a value.", file: source.id, span: site.span)
     }
     for site in context.value_decls {
       let code = duplicate_code(site, index.decls.get(site.name) ?? [])

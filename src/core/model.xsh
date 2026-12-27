@@ -630,8 +630,11 @@ export type ValueDeclSite = {span: Span, name: Str, scopes: List[Int], kind: Str
 ## A delete expression over a named property with its operand span and scope chain.
 export type DeleteSite = {span: Span, base: ValueExpression, property: Str, scopes: List[Int]}
 
-## A bare return or yield in a function with a declared return annotation.
-export type ReturnSite = {span: Span, annotation: SignatureType, generator: Bool, kind: Str}
+## A return or yield statement in a function with a declared return annotation.
+export type ReturnSite = {span: Span, owner: Int, annotation: SignatureType?, generator: Bool, kind: Str}
+
+## A function with a declared return annotation and its body start.
+export type FunctionSite = {span: Span, body_start: Int, result: SignatureType}
 
 ## A class field without a type annotation or initializer.
 export type FieldSite = {span: Span, name: Str}

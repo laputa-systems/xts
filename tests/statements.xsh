@@ -744,7 +744,6 @@ for source in [
   "function f(): number | void { return; }\n",
   "function f(): unknown { return; }\n",
   "function f(): number { return 1; }\n",
-  "function f(): number {}\n",
   "function* g(): Generator<number | undefined> { yield; }\n",
   "function* g(): Generator { yield; }\n",
   "function f(): number { function g(): 1 { return 1; } return 1; }\n",
@@ -779,6 +778,49 @@ for source in [
   "class C { get x() { return 1; } }\n",
   "class C { static { } }\n",
   "class C { constructor(public x: number) {} }\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## A function with a declared return type and an empty body reports TS2355 at the annotation.
+type ReturnMissingRow = {source: Str, start: Int}
+for row in [
+  ReturnMissingRow("function f(): number {}\n", 14),
+  ReturnMissingRow("function f(): string { }\n", 14),
+  ReturnMissingRow("function f(): number { const x = 1; }\n", 14),
+  ReturnMissingRow("function f(): number | undefined {}\n", 14),
+  ReturnMissingRow("function f(): string | boolean {}\n", 14),
+  ReturnMissingRow("function f(): Promise<number> {}\n", 14),
+  ReturnMissingRow("class C { m(): number {} }\n", 15),
+  ReturnMissingRow("const f = (): number => { const x = 1; };\n", 14),
+  ReturnMissingRow("export default function main(): number { void 1; }\n", 32),
+  ReturnMissingRow("async function f(): Promise<number> {}\n", 20),
+  ReturnMissingRow("function isNum(v: unknown): v is number {}\n", 28),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2355" and found[0].span.start == row.start, row.source
+  assert found[0].message == "A function whose declared type is neither 'undefined', 'void', nor 'any' must return a value.", row.source
+}
+{
+  let found = entry_checks("function f(): number { function g(): number {} }\n")
+  assert found.len() == 2 and found[0].span.start == 14 and found[1].span.start == 37, "nested missing returns"
+}
+for source in [
+  "function f(): void {}\n",
+  "function f(): any {}\n",
+  "function f(): undefined {}\n",
+  "function f(): never {}\n",
+  "function f(): number | void {}\n",
+  "function f(): number | any {}\n",
+  "function f(): number { return 1; }\n",
+  "function f(): number { throw new Error('x'); }\n",
+  "function assertNum(v: unknown): asserts v is number { throw new Error('n'); }\n",
+  "function assertNum(v: unknown): asserts v is number {}\n",
+  "function f(): number { if (Math.random() > 0.5) { return 1; } return 2; }\n",
+  "const f = (): number => 1;\n",
+  "function f() {}\n",
+  "function* g(): Generator<number> {}\n",
 ] {
   assert entry_checks(source).is_empty(), source
 }
