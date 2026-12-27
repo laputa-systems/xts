@@ -1,4 +1,5 @@
 ##! Qualify XTS's native checker on Tinyspy's type-level tests against Microsoft tsc 7.1.2.
+use src.checker.environment_cache
 use src.checker.standard
 use src.core.locations
 use src.core.model
@@ -209,6 +210,16 @@ fp"{root}/lib-closure.txt".write(lib_digest_lines)
 let lib_digest = file_sha(fp"{root}/lib-closure.txt")
 receipt["lib"] = {directory: f"{lib_dir}", target: "esnext", files: lib_sources.len(), digest: lib_digest}
 print f"libs: {lib_sources.len()} esnext declaration files sha256 {lib_digest}"
+var env_cache = ".work/tmp/envcache"
+if let Ok(found) = e"XTS_ENV_CACHE" {
+  if found != "" { env_cache = found }
+}
+let env_cache_key = environment_cache.key(lib_sources)
+let env_cache_path = environment_cache.entry_path(fp"{env_cache}", env_cache_key)
+let env_cache_warm = env_cache_path.exists()? and env_cache_path.is_file()?
+let env_cache_state = if env_cache_warm { "hit" } else { "miss" }
+receipt["env_cache"] = {directory: env_cache, key: env_cache_key, path: f"{env_cache_path}", warm: env_cache_warm}
+print f"env cache: {env_cache} key {env_cache_key} {env_cache_state}"
 pkg.mkdir()
 for file in fixtures {
   let target = fp"{pkg}/{file.name}"
@@ -410,7 +421,7 @@ var cases: List[CaseSpec] = [
   CaseSpec(label: "ignores-removed", text: ignores_text, expected: as_main(ignores_diags)),
 ]
 
-env ({XTS_LIB_DIR: f"{lib_dir}"}) {
+env ({XTS_LIB_DIR: f"{lib_dir}", XTS_ENV_CACHE: env_cache}) {
 for spec in cases {
   let directory = fp"{root}/check-{spec.label}"
   fp"{directory}/src".mkdir()
