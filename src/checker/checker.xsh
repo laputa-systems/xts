@@ -4507,7 +4507,7 @@ pure normalize_object_type(target: model.SignatureType) -> model.SignatureType {
 pure entry_assertion(view: EntryEnv, inner: model.ValueExpression, written: model.SignatureType, span: model.Span, depth: Int) -> ExprOutcome {
   let outcome = entry_expression(view, inner, span, depth + 1)
   return outcome when outcome.reason != ""
-  if written == .NamedType(["const"], []) { return outcome }
+  return outcome when written == .NamedType(["const"], [])
   if annotation_problem(written, view.scope, 0) != null {
     return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics)
   }
@@ -4584,7 +4584,7 @@ pure binary_result(left: model.SignatureType?, operator: model.BinaryOperator, r
     guard let rhs = right else { return null }
     return make_union([strip_nullable(lhs), rhs])
   }
-  if operator == model.LogicalAnd {
+  if operator == .LogicalAnd {
     return .NamedType(["any"], []) when any_type(left) or any_type(right)
     guard let lhs = left else { return null }
     guard let rhs = right else { return null }
@@ -5192,7 +5192,7 @@ pure entry_function_result(view: EntryEnv, function: model.FunctionValue, span: 
 
 pure entry_declarator(view: EntryEnv, kind: model.VariableKind, declarator: model.Declarator, span: model.Span, depth: Int) -> BodyOutcome {
   if let .ArrayPattern(elements, _) = declarator.target {
-    if declarator.annotation != null { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
+    return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) when declarator.annotation != null
     guard let initializer = declarator.initializer else { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
     let outcome = entry_expression(view, initializer, span, depth + 1)
     if outcome.reason != "" { return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view) }
@@ -5268,14 +5268,14 @@ pure entry_declarator(view: EntryEnv, kind: model.VariableKind, declarator: mode
       locals[name] = LocalBinding(type: known, instance: outcome.instance)
       return BodyOutcome(reason: "", diagnostics: outcome.diagnostics, env: with_locals(view, locals))
     }
-  return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
+  BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
 }
 
 # The bound type of one element of an array or tuple pattern over a source type; opaque and any sources bind any.
 pure destructured_type(source: model.SignatureType, index: Int) -> model.SignatureType {
   if let .ArrayType(item) = source { return item }
   if let .TupleType(elements) = source {
-    if index >= 0 and index < elements.len() { return elements[index].target }
+    return elements[index].target when index >= 0 and index < elements.len()
     return .NamedType(["undefined"], [])
   }
   if let .UnionType(parts) = source {
@@ -5416,7 +5416,7 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
   }
   if let .ForLoop(init, condition, update, body) = statement {
     let started = entry_loop_init(view, init, span, depth + 1)
-    if started.reason != "" { return BodyOutcome(reason: started.reason, at: started.at, diagnostics: started.diagnostics, env: started.env) }
+    return started when started.reason != ""
     var diagnostics = started.diagnostics
     var state = started.env
     if let test = condition {
@@ -7995,30 +7995,30 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
   # Top-level variables are visible to functions declared before them: bind each declaration's annotated or inferred type before walking bodies.
   for stmt in entry.statements {
     if let .ModuleStatement(_, .Declaration(kind, declarators)) = stmt.kind {
-      var locals = entry_locals
+      var pre_locals = entry_locals
       var pre = EntryEnv(
         file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
         export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-        handlers:, locals:, ambient_values:, env: global_env, declarations:,
+        handlers:, locals: pre_locals, ambient_values:, env: global_env, declarations:,
       )
       for declarator in declarators {
         if let .NamePattern(name) = declarator.target {
           if let annotation = declarator.annotation {
-            locals[name] = LocalBinding(expand_annotation(pre, annotation))
-            pre = with_locals(pre, locals)
+            pre_locals[name] = LocalBinding(expand_annotation(pre, annotation))
+            pre = with_locals(pre, pre_locals)
           } else if let initializer = declarator.initializer {
             let outcome = entry_expression(pre, initializer, stmt.span, 0)
             if let known = outcome.type {
-              var bound = known
-              if kind != .Const { bound = widened_type(known) }
-              if initializer is .ObjectLiteral(_, _) or initializer is .ArrayLiteral(_, _) { bound = widen_stored(bound) }
-              locals[name] = LocalBinding(type: bound, instance: outcome.instance)
-              pre = with_locals(pre, locals)
+              var stored = known
+              if kind != .Const { stored = widened_type(known) }
+              if initializer is .ObjectLiteral(_, _) or initializer is .ArrayLiteral(_, _) { stored = widen_stored(stored) }
+              pre_locals[name] = LocalBinding(type: stored, instance: outcome.instance)
+              pre = with_locals(pre, pre_locals)
             }
           }
         }
       }
-      entry_locals = locals
+      entry_locals = pre_locals
     } else if let .Constant(call) = stmt.kind {
       if stmt.name not in entry_locals {
         var constant_type: model.SignatureType = .NamedType(["any"], [])
@@ -8383,8 +8383,8 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       if let .ModuleStatement(_, .LocalFunction(function)) = stmt.kind {
         let generic_scope = with_type_parameters(entry_scope, function.type_parameters)
         for parameter in function.parameters {
-          if let annotation = parameter.annotation {
-            if let reason = annotation_problem(annotation, generic_scope, 0) {
+          if let parameter_type = parameter.annotation {
+            if let reason = annotation_problem(parameter_type, generic_scope, 0) {
               return unsupported(file, span, f"Unsupported function declaration: {reason}")
             }
           }
