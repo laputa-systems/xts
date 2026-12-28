@@ -188,15 +188,21 @@ for source in [
   assert emitted(source) == "emit error", source
 }
 
-## Checking, linking and bundling decide none of them: each reports Unsupported for a module that declares one.
+## Check and CheckedEmit decide these entry objects; bundling still reports Unsupported for them.
 let config = p"tests/project/tsconfig.json".read_text()?
 for text in [
   "export const table = { 'a-b': 1, [\"c\"]: 2 };",
   "export const later = { async [\"m\"]() { return 1; } };",
 ] {
-  for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+  for operation in [program.Check, program.CheckedEmit] {
     let result = program.compile({"main.ts": text, "tsconfig.json": config, "ambient.d.ts": ""}, operation)
-    assert result.artifacts.is_empty() and result.bundle == "", text
+    assert result.diagnostics.is_empty() and result.bundle == "", text
+    let expected_artifacts = if operation == .CheckedEmit { 1 } else { 0 }
+    assert result.artifacts.len() == expected_artifacts, text
+  }
+  for operation in [program.Bundle, program.CheckedBundle] {
+    let result = program.compile({"main.ts": text, "tsconfig.json": config, "ambient.d.ts": ""}, operation)
+    assert result.artifacts.is_empty() and result.bundle == "" and result.diagnostics.len() == 1, text
     assert result.diagnostics[0].category == .Unsupported, text
   }
 }

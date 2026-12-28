@@ -152,8 +152,9 @@ if let back = decode_text(minimal_text) {
 } else {
   assert false, "minimal declarations decode"
 }
-let unparsed = environment_codec.files([model.Source(id: model.FileId(0), name: "empty.d.ts", text: "declare function onlyFn(): void;\n")])
-assert unparsed.is_empty(), "a file without modeled declarations has no entry"
+let declared_only = environment_codec.files([model.Source(id: model.FileId(0), name: "empty.d.ts", text: "declare function onlyFn(): void;\n")])
+assert declared_only.len() == 1 and declared_only[0].values.len() == 1 and declared_only[0].interfaces.is_empty() and declared_only[0].aliases.is_empty(), "a declared function indexes as one global value"
+assert declared_only[0].values[0].value is .FunctionType(_, _, _), "a declared function value is a function type"
 let generic_file = environment_codec.files([model.Source(id: model.FileId(0), name: "lib.g.d.ts", text: generic_text)])
 assert generic_file.len() == 1 and generic_file[0].interfaces.len() == 3 and generic_file[0].aliases.len() == 1 and generic_file[0].values.len() == 1
 if let array = named_template(generic_file[0], "Array") {

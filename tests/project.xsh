@@ -343,6 +343,11 @@ const spy_result_library = "interface SpyBase { called: boolean }\nexport interf
 const promise_pattern_library = "export function wrap<T>(x: T): Promise<T> { return null as any }\nexport function unwrap<R extends Promise<any>>(x: R): R extends Promise<infer V> ? V : never { return null as any }\n"
 const callable_instance_library = "type Procedure = (...args: any[]) => any\ntype Methods<T> = { [K in keyof T]: T[K] extends Procedure ? K : never }[keyof T]\ntype Getters<T> = { [K in keyof T]: T[K] extends Procedure ? never : K }[keyof T]\ninterface SpyBase { called: boolean }\nexport interface SpyResult<A extends any[] = any[], R = any> extends SpyBase { }\nexport interface SpyFn<A extends any[] = any[], R = any> extends SpyBase { (...args: A): R }\nexport function spyOn<T, S extends Getters<Required<T>>>(obj: T, methodName: { setter: S }, mock?: (arg: T[S]) => void): SpyResult<[T[S]], void>\nexport function spyOn<T, G extends Getters<Required<T>>>(obj: T, methodName: { getter: G }, mock?: () => T[G]): SpyResult<[], T[G]>\nexport function spyOn<T, M extends Methods<Required<T>>>(obj: T, methodName: M, mock?: T[M]): Required<T>[M] extends (...args: infer A) => infer R ? SpyResult<A, R> : never\nexport function spyOn<T>(obj: T, methodName: any, mock?: any): any { return null as any }\nexport function spy<A extends any[], R>(cb?: (...args: A) => R): SpyFn<A, R> { return null as any }\n"
 
+const mapped_library = "export default function id<T extends readonly unknown[] | []>(values: T): { [P in keyof T]: T[P] } { return null as any }\n"
+const awaited_source = "interface PromiseLike<T> {\n  then<TResult1 = T>(onfulfilled: (value: T) => TResult1): PromiseLike<TResult1>;\n}\ninterface Promise<T> {\n  then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | undefined | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null): Promise<TResult1 | TResult2>;\n}\ninterface PromiseConstructor {\n  all<T extends readonly unknown[] | []>(values: T): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }>;\n}\ndeclare var Promise: PromiseConstructor;\ntype Awaited<T> = T extends null | undefined ? T : T extends object & { then(onfulfilled: infer F, ...args: infer _): any } ? F extends ((value: infer V, ...args: infer _) => any) ? Awaited<V> : never : T;\n"
+const indexed_source = "interface Bytes { [index: number]: number }\ninterface NamedBytes extends Bytes { name: string }\n"
+const declared_source = "interface Function {\n  apply(this: Function, thisArg: any, argArray?: any): any;\n  call(this: Function, thisArg: any, ...argArray: any[]): any;\n  bind(this: Function, thisArg: any, ...argArray: any[]): any;\n  toString(): string;\n  prototype: any;\n  readonly length: number;\n  readonly name: string;\n  arguments: any;\n  caller: Function;\n  [Symbol.hasInstance](value: any): boolean;\n}\ninterface VoidFn { (): void }\ninterface RegExp { test(text: string): boolean }\ndeclare function start(handler: string | Function, timeout?: number, ...rest: any[]): number;\ndeclare function micro(callback: VoidFn): void;\ndeclare function stop(id: number): void;\n"
+
 let globals_text = p"tests/globals.d.ts".read_text()?
 var explicit: Map[Str] = {
   "main.ts": "import { count as n } from './values'; const total: number = n;",
@@ -926,8 +931,6 @@ for row in [
   AliasProblem(source: "export type B = Box<string>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Box'", span: model.Span(start: 0, end: 28)),
   AliasProblem(source: "export interface Bag { items: Array<Missing> }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Missing'", span: model.Span(start: 0, end: 46)),
   AliasProblem(source: "export interface Box<T> { value: Missing }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Missing'", span: model.Span(start: 0, end: 42)),
-  AliasProblem(source: "export interface Box<T> { item: { a: number } }\nexport default 42;\n", code: "Unsupported exported interface: object type", span: model.Span(start: 0, end: 47)),
-  AliasProblem(source: "export interface Box<T> { method(): { a: number } }\nexport default 42;\n", code: "Unsupported exported interface: object type", span: model.Span(start: 0, end: 51)),
   AliasProblem(source: "export interface Box<T> extends Base { value: T }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Base'", span: model.Span(start: 0, end: 49)),
   AliasProblem(source: "export interface Box<T> { list<U extends Record<unknown, string>>(x: U): void }\nexport default 42;\n", code: "Unsupported exported interface: Record key type", span: model.Span(start: 0, end: 79)),
   AliasProblem(source: "export interface Box<T> { value: T }\nexport type Boxed = Box<string, number>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Box'", span: model.Span(start: 37, end: 77)),
@@ -940,6 +943,13 @@ for row in [
   assert container_result.diagnostics[0].category == .Unsupported and container_result.diagnostics[0].message == row.code, row.source
   assert container_result.diagnostics[0].file == model.FileId(1) and container_result.diagnostics[0].span == row.span, row.source
 }
+# Interface members may hold nested object type literals and their arrays; unknown names inside still report.
+assert exported_function_diags("export interface Box<T> { item: { a: number } }\n").is_empty()
+assert exported_function_diags("export interface Box<T> { method(): { a: number } }\n").is_empty()
+assert exported_function_diags("export interface Box<T> { items: { key: string; size: number }[] }\n").is_empty()
+let interface_nested_missing = exported_function_diags("export interface Box<T> { item: { a: Missing } }\n")
+assert interface_nested_missing.len() == 1 and interface_nested_missing[0].message == "Unsupported exported interface: named type reference 'Missing'"
+assert interface_nested_missing[0].span == model.Span(start: 0, end: 48)
 
 
 # keyof and indexed access over type parameters, exported interfaces and key unions check in library aliases: the mitt alias prefix validates.
@@ -1361,6 +1371,374 @@ let entry_comma = entry_diag("const r = (1, 2);\n")
 assert entry_comma.len() == 1 and entry_comma[0].code == "TS2695" and entry_comma[0].span == model.Span(start: 11, end: 12)
 assert entry_diag("const x = 1;\n// @ts-expect-error\nx = 2;\n").is_empty()
 assert entry_diag("// @ts-expect-error\nlet x = 1; let x = 2;\n").is_empty()
+# Entry top-level function declarations model their parameters, result annotations and bodies through the entry expression engine, and later functions call them by name.
+assert entry_diag("function add(a: number, b: number): number { return a + b; }\n").is_empty()
+assert entry_diag("function helper(a: number): number { return a; }\nfunction caller(): number { return helper(1); }\n").is_empty()
+let entry_function_missing = entry_diag("function add(a: Missing, b: number): number { return a + b; }\n")
+assert entry_function_missing.len() == 1 and entry_function_missing[0].category == .Unsupported and entry_function_missing[0].message == "Unsupported function declaration: named type reference 'Missing'"
+assert entry_function_missing[0].span == model.Span(start: 0, end: 61)
+let entry_function_unknown = entry_diag("function add(a: number): number { return y; }\n")
+assert entry_function_unknown.len() == 1 and entry_function_unknown[0].category == .Unsupported and entry_function_unknown[0].message == "unknown value 'y'"
+assert entry_function_unknown[0].span == model.Span(start: 41, end: 42)
+let entry_function_arity = entry_diag("function helper(a: number): number { return a; }\nfunction caller(): number { return helper(); }\n")
+assert entry_function_arity.len() == 1 and entry_function_arity[0].code == "TS2554" and entry_function_arity[0].span == model.Span(start: 84, end: 90)
+assert entry_function_arity[0].message == "Expected 1 arguments, but got 0."
+# Interface-typed parameters expand through the entry's interface declarations: readonly members unwrap and method members resolve.
+assert entry_diag("interface Box { a: number }\nfunction f(x: Box): number { return x.a; }\n").is_empty()
+assert entry_diag("interface Box { readonly a: number }\nfunction f(x: Box): number { return x.a; }\n").is_empty()
+assert entry_diag("interface Box { readonly a: number; run(x: number): void }\nfunction f(x: Box): void { x.run(1); }\n").is_empty()
+# Entry expressions evaluate logical `||`, `&&` and `??` by combining operand types (dropping nullability from the left side) and `!` yields boolean.
+assert entry_diag("function f(x: any): boolean { return !x; }\n").is_empty()
+assert entry_diag("function f(a: number, b: number): boolean { return a > b || a < b; }\n").is_empty()
+assert entry_diag("function f(x: number): number { const v: number = x || 0; return v; }\n").is_empty()
+assert entry_diag("function f(x: string | undefined): string { const v: string = x ?? \"d\"; return v; }\n").is_empty()
+assert entry_diag("function f(x: any): boolean { return !!x && typeof x === \"string\"; }\n").is_empty()
+let entry_logical = entry_diag("function f(): void { const v: number = true || false; }\n")
+assert entry_logical.len() == 1 and entry_logical[0].code == "TS2322" and entry_logical[0].span == model.Span(start: 27, end: 28)
+assert entry_logical[0].message == "Type 'boolean' is not assignable to type 'number'."
+# Entry bodies handle `if` without an else branch: the condition checks and the branch runs in the enclosing scope.
+assert entry_diag("function f(x: number): number { if (x > 0) { return 1; } return 0; }\n").is_empty()
+let entry_conditional = entry_diag("function f(x: number): void { if (x > 0) { const y: number = \"a\"; } }\n")
+assert entry_conditional.len() == 1 and entry_conditional[0].code == "TS2322" and entry_conditional[0].span == model.Span(start: 49, end: 50)
+assert entry_conditional[0].message == "Type 'string' is not assignable to type 'number'."
+let entry_conditional_unknown = entry_diag("function f(x: number): void { if (x > 0) { missing(); } }\n")
+assert entry_conditional_unknown.len() == 1 and entry_conditional_unknown[0].category == .Unsupported and entry_conditional_unknown[0].message == "unknown value 'missing'"
+# Entry top-level `let` declarations check their annotations and initializers through the entry expression engine and stay visible to later statements and functions.
+assert entry_diag("let x = 1;\n").is_empty()
+assert entry_diag("let x: number = 1;\n").is_empty()
+let entry_let_mismatch = entry_diag("let x: number = \"a\";\n")
+assert entry_let_mismatch.len() == 1 and entry_let_mismatch[0].code == "TS2322" and entry_let_mismatch[0].span == model.Span(start: 4, end: 5)
+assert entry_let_mismatch[0].message == "Type 'string' is not assignable to type 'number'."
+let entry_let_unknown = entry_diag("let x = missing();\n")
+assert entry_let_unknown.len() == 1 and entry_let_unknown[0].code == "TS2304" and entry_let_unknown[0].span == model.Span(start: 8, end: 15)
+assert entry_let_unknown[0].message == "Cannot find name 'missing'."
+assert entry_diag("let seed = 1;\nfunction f(): number { return seed; }\n").is_empty()
+# A `const` assertion in an entry expression keeps the asserted value's type.
+assert entry_diag("let xs = [\"a\", \"b\"] as const;\n").is_empty()
+assert entry_diag("function f() { const xs = [1, 2] as const; }\n").is_empty()
+# `Record<string, V>` accepts object literals whose property types assign to V, and indexing a Record yields V.
+assert entry_diag("let r: Record<string, string> = { a: \"b\" };\n").is_empty()
+let entry_record_mismatch = entry_diag("let r: Record<string, number> = { a: \"b\" };\n")
+assert entry_record_mismatch.len() == 1 and entry_record_mismatch[0].code == "TS2322" and entry_record_mismatch[0].span == model.Span(start: 4, end: 5)
+assert entry_record_mismatch[0].message == "Type '{ a: \"b\"; }' is not assignable to type 'Record<string, number>'."
+assert entry_diag("let r: Record<string, string> = { a: \"b\" };\nlet s: string = r[\"a\"];\n").is_empty()
+let entry_record_index = entry_diag("let r: Record<string, string> = { a: \"b\" };\nlet s: number = r[\"a\"];\n")
+assert entry_record_index.len() == 1 and entry_record_index[0].code == "TS2322" and entry_record_index[0].span == model.Span(start: 48, end: 49)
+assert entry_record_index[0].message == "Type 'string' is not assignable to type 'number'."
+# Interface-typed receivers resolve nested interface types through the entry declaration templates when their members are read or called.
+assert entry_diag("interface Inner { run(): number }\ninterface Outer { inner: Inner }\nfunction f(o: Outer): number { return o.inner.run(); }\n").is_empty()
+assert entry_diag("interface Inner { value: number }\ninterface Outer { inner: Inner }\nfunction f(o: Outer): number { return o.inner.value; }\n").is_empty()
+let entry_nested_interface = entry_diag("interface Inner { value: number }\ninterface Outer { inner: Inner }\nfunction f(o: Outer): number { return o.inner.nope; }\n")
+assert entry_nested_interface.len() == 1 and entry_nested_interface[0].code == "TS2339" and entry_nested_interface[0].span == model.Span(start: 113, end: 117)
+assert entry_nested_interface[0].message == "Property 'nope' does not exist on type '{ value: number; }'."
+let entry_nested_interface_arg = entry_diag("interface Inner { run(n: number): number }\ninterface Outer { inner: Inner }\nfunction f(o: Outer): number { return o.inner.run(\"x\"); }\n")
+assert entry_nested_interface_arg.len() == 1 and entry_nested_interface_arg[0].code == "TS2345" and entry_nested_interface_arg[0].span == model.Span(start: 126, end: 129)
+assert entry_nested_interface_arg[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
+# Declared global values and types without modeled checker support evaluate as `any` in entry expressions: member reads and constructors check their operands and yield `any`.
+assert entry_diag("function f(): string { return JSON.stringify(1); }\n").is_empty()
+assert entry_diag("function f(u: URL): string { return u.pathname; }\n").is_empty()
+assert entry_diag("function f(): any { return new URL(\"https://x\"); }\n").is_empty()
+let entry_global_call = entry_diag("function f(): any { return JSON(); }\n")
+assert entry_global_call.len() == 1 and entry_global_call[0].category == .Unsupported and entry_global_call[0].message == "Unsupported global value 'JSON'"
+assert entry_global_call[0].span == model.Span(start: 27, end: 31)
+# Readonly array annotations evaluate and accept mutable array initializers; mismatches report the readonly type.
+assert entry_diag("let xs: readonly number[] = [1, 2];\n").is_empty()
+let entry_readonly_array = entry_diag("let xs: readonly number[] = [\"a\"];\n")
+assert entry_readonly_array.len() == 1 and entry_readonly_array[0].code == "TS2322" and entry_readonly_array[0].span == model.Span(start: 4, end: 6)
+assert entry_readonly_array[0].message == "Type '\"a\"[]' is not assignable to type 'readonly number[]'."
+# Homomorphic mapped types over array type arguments evaluate per element: the generic call binds T to the array type and its mapped result yields the element-indexed array type.
+assert default_call_diags("import id from './m';\nconst xs: number[] = id([1, 2]);\n", mapped_library).is_empty()
+let entry_mapped_result = default_call_diags("import id from './m';\nconst xs: number[] = id([\"a\"]);\n", mapped_library)
+assert entry_mapped_result.len() == 1 and entry_mapped_result[0].code == "TS2322"
+assert entry_mapped_result[0].message == "Type '\"a\"[]' is not assignable to type 'number[]'."
+# A declared overload candidate whose parameter type cannot be evaluated is skipped so a modeled candidate still applies.
+let overload_root = fs.tempdir_in(p".work/tmp")?
+let overload_lib = fp"{overload_root.host_path()?}/lib"
+overload_lib.mkdir()
+let _ = fp"{overload_lib}/lib.es5.d.ts".write_atomic("interface ArrayBufferTypes { ArrayBuffer: number }\ninterface Thing { fix(x: ArrayBufferTypes[keyof ArrayBufferTypes]): string; fix(x: number): number }\ndeclare var thing: Thing;\n")
+let overload_project = fp"{overload_root.host_path()?}/project"
+overload_project.mkdir()
+let _ = fp"{overload_project}/ambient.d.ts".write_atomic("")
+let _ = fp"{overload_project}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]}}\n")
+let _ = fp"{overload_project}/main.ts".write_atomic("const n: number = thing.fix(1);\n")
+var entry_overload_clean = false
+var entry_overload_code = ""
+env ({XTS_LIB_DIR: f"{overload_lib}"}) {
+  let overload_ok = program.directory(overload_project, .Check)?
+  entry_overload_clean = overload_ok.diagnostics.is_empty()
+  let _ = fp"{overload_project}/main.ts".write_atomic("const s: string = thing.fix(\"x\");\n")
+  let bad = program.directory(overload_project, .Check)?
+  if bad.diagnostics.len() == 1 { entry_overload_code = bad.diagnostics[0].code }
+}
+overload_root.close()
+assert entry_overload_clean, "the modeled overload applies past an unmodeled candidate"
+assert entry_overload_code == "TS2769", entry_overload_code
+# Awaited-style conditional types match declared interface instances through the generic `then` signature and its rest parameter, distribute over bound unions, and resolve the mapped array element for Promise.all.
+let awaited_root = fs.tempdir_in(p".work/tmp")?
+let awaited_lib = fp"{awaited_root.host_path()?}/lib"
+awaited_lib.mkdir()
+let _ = fp"{awaited_lib}/lib.es5.d.ts".write_atomic(awaited_source)
+let awaited_project = fp"{awaited_root.host_path()?}/project"
+awaited_project.mkdir()
+let _ = fp"{awaited_project}/ambient.d.ts".write_atomic("")
+let _ = fp"{awaited_project}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]}}\n")
+let _ = fp"{awaited_project}/main.ts".write_atomic("async function f(p: Promise<string | null>) { const ys = await Promise.all([p]); const ok: (string | null)[] = ys; }\n")
+var entry_awaited_clean = false
+var entry_awaited_code = ""
+var entry_awaited_message = ""
+env ({XTS_LIB_DIR: f"{awaited_lib}"}) {
+  let awaited_ok = program.directory(awaited_project, .Check)?
+  entry_awaited_clean = awaited_ok.diagnostics.is_empty()
+  let _ = fp"{awaited_project}/main.ts".write_atomic("async function f(p: Promise<string | null>) { const ys = await Promise.all([p]); const bad: number[] = ys; }\n")
+  let awaited_bad = program.directory(awaited_project, .Check)?
+  if awaited_bad.diagnostics.len() == 1 {
+    entry_awaited_code = awaited_bad.diagnostics[0].code
+    entry_awaited_message = awaited_bad.diagnostics[0].message
+  }
+}
+awaited_root.close()
+assert entry_awaited_clean, "conditional infer resolves through declared Promise instances"
+assert entry_awaited_code == "TS2322", entry_awaited_code
+assert entry_awaited_message == "Type '(string | null)[]' is not assignable to type 'number[]'.", entry_awaited_message
+# Declared interface index signatures resolve entry indexing through the interface instance, including inherited signatures.
+let indexed_root = fs.tempdir_in(p".work/tmp")?
+let indexed_lib = fp"{indexed_root.host_path()?}/lib"
+indexed_lib.mkdir()
+let _ = fp"{indexed_lib}/lib.es5.d.ts".write_atomic(indexed_source)
+let indexed_project = fp"{indexed_root.host_path()?}/project"
+indexed_project.mkdir()
+let _ = fp"{indexed_project}/ambient.d.ts".write_atomic("")
+let _ = fp"{indexed_project}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]}}\n")
+let _ = fp"{indexed_project}/main.ts".write_atomic("function f(b: NamedBytes): number { const n: number = b[0]; return n; }\n")
+var entry_indexed_clean = false
+var entry_indexed_code = ""
+var entry_indexed_message = ""
+env ({XTS_LIB_DIR: f"{indexed_lib}"}) {
+  let indexed_ok = program.directory(indexed_project, .Check)?
+  entry_indexed_clean = indexed_ok.diagnostics.is_empty()
+  let _ = fp"{indexed_project}/main.ts".write_atomic("function f(b: Bytes): string { const s: string = b[0]; return \"x\"; }\n")
+  let indexed_bad = program.directory(indexed_project, .Check)?
+  if indexed_bad.diagnostics.len() == 1 {
+    entry_indexed_code = indexed_bad.diagnostics[0].code
+    entry_indexed_message = indexed_bad.diagnostics[0].message
+  }
+}
+indexed_root.close()
+assert entry_indexed_clean, "declared interface index signatures resolve indexed reads"
+assert entry_indexed_code == "TS2322", entry_indexed_code
+assert entry_indexed_message == "Type 'number' is not assignable to type 'string'.", entry_indexed_message
+# Global function declarations in the standard library index as function-typed values: calls check their arguments and arity, function values satisfy Function-like interfaces, and callback interfaces check the callback's own shape.
+let declared_root = fs.tempdir_in(p".work/tmp")?
+let declared_lib = fp"{declared_root.host_path()?}/lib"
+declared_lib.mkdir()
+let _ = fp"{declared_lib}/lib.es5.d.ts".write_atomic(declared_source)
+let declared_project = fp"{declared_root.host_path()?}/project"
+declared_project.mkdir()
+let _ = fp"{declared_project}/ambient.d.ts".write_atomic("")
+let _ = fp"{declared_project}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]}}\n")
+let _ = fp"{declared_project}/main.ts".write_atomic("function f(): number { return start(() => {}, 1000); }\n")
+var entry_declared_clean = false
+var entry_declared_code = ""
+var entry_declared_message = ""
+var entry_declared_arity = ""
+var entry_declared_callback = ""
+var entry_declared_plain = ""
+var entry_declared_stop = ""
+var entry_declared_regex = ""
+var entry_declared_regex_bad = ""
+env ({XTS_LIB_DIR: f"{declared_lib}"}) {
+  let declared_ok = program.directory(declared_project, .Check)?
+  entry_declared_clean = declared_ok.diagnostics.is_empty()
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(): number { return start(1, 1000); }\n")
+  let declared_bad = program.directory(declared_project, .Check)?
+  if declared_bad.diagnostics.len() == 1 {
+    entry_declared_code = declared_bad.diagnostics[0].code
+    entry_declared_message = declared_bad.diagnostics[0].message
+  }
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(): number { return start(); }\n")
+  let declared_arity = program.directory(declared_project, .Check)?
+  if declared_arity.diagnostics.len() == 1 { entry_declared_arity = declared_arity.diagnostics[0].message }
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(): void { micro((x: number) => {}); }\n")
+  let declared_callback = program.directory(declared_project, .Check)?
+  if declared_callback.diagnostics.len() == 1 { entry_declared_callback = declared_callback.diagnostics[0].message }
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(): void { micro(() => {}); }\n")
+  let declared_plain = program.directory(declared_project, .Check)?
+  entry_declared_plain = if declared_plain.diagnostics.is_empty() { "clean" } else { declared_plain.diagnostics[0].message }
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(): void { stop(\"x\"); }\n")
+  let declared_stop = program.directory(declared_project, .Check)?
+  if declared_stop.diagnostics.len() == 1 { entry_declared_stop = declared_stop.diagnostics[0].message }
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(s: string): boolean { return /^a$/.test(s); }\n")
+  let declared_regex = program.directory(declared_project, .Check)?
+  entry_declared_regex = if declared_regex.diagnostics.is_empty() { "clean" } else { declared_regex.diagnostics[0].message }
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(): boolean { return /^a$/.test(1); }\n")
+  let declared_regex_bad = program.directory(declared_project, .Check)?
+  if declared_regex_bad.diagnostics.len() == 1 { entry_declared_regex_bad = declared_regex_bad.diagnostics[0].message }
+}
+declared_root.close()
+assert entry_declared_clean, "a declared global function accepts a string-or-Function handler and optional timeout"
+assert entry_declared_code == "TS2345", entry_declared_code
+assert entry_declared_message == "Argument of type 'number' is not assignable to parameter of type 'string | Function'.", entry_declared_message
+assert entry_declared_arity == "Expected at least 1 arguments, but got 0.", entry_declared_arity
+assert entry_declared_callback == "Argument of type '(x: number) => void' is not assignable to parameter of type 'VoidFn'.", entry_declared_callback
+assert entry_declared_plain == "clean", entry_declared_plain
+assert entry_declared_stop == "Argument of type 'string' is not assignable to parameter of type 'number'.", entry_declared_stop
+assert entry_declared_regex == "clean", entry_declared_regex
+assert entry_declared_regex_bad == "Argument of type 'number' is not assignable to parameter of type 'string'.", entry_declared_regex_bad
+# Regular expression literals carry the RegExp interface type when the declaration environment names it (and stay unsupported in projects without that declaration, as tests/regex.xsh covers), and array literals spread arrays, tuples and strings into their element types; unary numeric operators yield number.
+assert entry_diag("function f(): RegExp { const r: RegExp = /a/; return r; }\n").is_empty()
+let entry_regex_typed = entry_diag("function f(): void { const n: number = /a/; }\n")
+assert entry_regex_typed.len() == 1 and entry_regex_typed[0].code == "TS2322" and entry_regex_typed[0].message == "Type 'RegExp' is not assignable to type 'number'."
+assert entry_diag("function f(xs: number[]): number[] { return [...xs, 1]; }\n").is_empty()
+assert entry_diag("function f(p: [number, string]): (number | string)[] { return [...p]; }\n").is_empty()
+assert entry_diag("function f(s: string): string[] { return [...s]; }\n").is_empty()
+let entry_spread_bad = entry_diag("function f(xs: number[]): void { const bad: string[] = [...xs]; }\n")
+assert entry_spread_bad.len() == 1 and entry_spread_bad[0].code == "TS2322" and entry_spread_bad[0].span == model.Span(start: 39, end: 42)
+assert entry_spread_bad[0].message == "Type 'number[]' is not assignable to type 'string[]'."
+assert entry_diag("function f(x: any): number { const n: number = -x; return n; }\n").is_empty()
+let entry_unary_bad = entry_diag("function f(x: any): void { const bad: string = -x; }\n")
+assert entry_unary_bad.len() == 1 and entry_unary_bad[0].code == "TS2322" and entry_unary_bad[0].span == model.Span(start: 33, end: 36)
+assert entry_unary_bad[0].message == "Type 'number' is not assignable to type 'string'."
+# Promise static combinators check their argument and yield Promise results: all and allSettled yield arrays and race yields any.
+assert entry_diag("function f(): Promise<number[]> { return Promise.all([1, 2]); }\n").is_empty()
+assert entry_diag("async function f(): Promise<number> { const xs = await Promise.all([1, 2]); return xs[0]; }\n").is_empty()
+assert entry_diag("function f(): any { return Promise.allSettled([1]); }\n").is_empty()
+assert entry_diag("function f(): any { return Promise.race([1, 2]); }\n").is_empty()
+# Entry declarations with several declarators check each in order, and array patterns destructure array and tuple sources.
+assert entry_diag("function f(): number { let a = 1, b = 2; return a + b; }\n").is_empty()
+let entry_multi_decl = entry_diag("function f(): number { let a: number = \"x\", b = 2; return b; }\n")
+assert entry_multi_decl.len() == 1 and entry_multi_decl[0].code == "TS2322" and entry_multi_decl[0].span == model.Span(start: 27, end: 28)
+assert entry_multi_decl[0].message == "Type 'string' is not assignable to type 'number'."
+assert entry_diag("function f(xs: number[]): number { const [a, b] = xs; return a + b; }\n").is_empty()
+assert entry_diag("function f(pair: [number, string]): number { const [a, b] = pair; return a; }\n").is_empty()
+assert entry_diag("function f(xs: string[]): string { const [a] = xs; const s: string = a; return s; }\n").is_empty()
+let entry_destructure = entry_diag("function f(xs: string[]): number { const [a] = xs; const n: number = a; return 1; }\n")
+assert entry_destructure.len() == 1 and entry_destructure[0].code == "TS2322" and entry_destructure[0].span == model.Span(start: 57, end: 58)
+assert entry_destructure[0].message == "Type 'string' is not assignable to type 'number'."
+# Entry bodies evaluate loops: while, do-while, for and for-of check conditions, updates, iterables and bodies in sequence.
+assert entry_diag("function f(xs: number[]): number { let n = 0; while (n < xs.length) { n += 1; } return n; }\n").is_empty()
+assert entry_diag("function f(n: number): number { let total = 0; for (let i = 0; i < n; i += 1) { total += i; } return total; }\n").is_empty()
+assert entry_diag("function f(xs: number[]): number { let n = 0; for (const x of xs) { n += x; } return n; }\n").is_empty()
+assert entry_diag("function f(): void { do { const x = 1 } while (false); }\n").is_empty()
+assert entry_diag("function f(): void { while (true) { break; } }\n").is_empty()
+assert entry_diag("function f(xs: string[]): string { let out = \"\"; for (const x of xs) { out = x; } return out; }\n").is_empty()
+assert entry_diag("function f(xs: number[]): number { let n = 0; for (const x of xs) { if (x > 0) { break; } n += 1; } return n; }\n").is_empty()
+assert entry_diag("function f(xs: number[]): number { for (const x of xs) { return x; } return 0; }\n").is_empty()
+let entry_loop_unknown = entry_diag("function f(n: number): number { let total = 0; for (let i = 0; i < n; i += 1) { total += missing; } return total; }\n")
+assert entry_loop_unknown.len() == 1 and entry_loop_unknown[0].category == .Unsupported and entry_loop_unknown[0].message == "unknown value 'missing'"
+assert entry_loop_unknown[0].span == model.Span(start: 56, end: 80)
+# Bitwise operators yield number for numeric and any operands alike, and compound assignments keep their modeled result type.
+assert entry_diag("function f(x: any, y: any): number { return x ^ y; }\n").is_empty()
+assert entry_diag("function f(x: any, y: any): number { return x & y; }\n").is_empty()
+assert entry_diag("function f(x: any, y: any): number { return x >> y; }\n").is_empty()
+assert entry_diag("function f(x: any, y: any): number { let d = 0; d |= x ^ y; return d; }\n").is_empty()
+assert entry_diag("function f(x: any): number { let d = 0; d += x; return d; }\n").is_empty()
+let entry_bitwise_any = entry_diag("function f(x: any, y: any): number { let s: string = x | y; return 1; }\n")
+assert entry_bitwise_any.len() == 1 and entry_bitwise_any[0].code == "TS2322" and entry_bitwise_any[0].span == model.Span(start: 41, end: 42)
+assert entry_bitwise_any[0].message == "Type 'number' is not assignable to type 'string'."
+let entry_bitwise_literal = entry_diag("function f(): string { let n: string = 1 ^ 2; return 1; }\n")
+assert entry_bitwise_literal.len() == 1 and entry_bitwise_literal[0].code == "TS2322" and entry_bitwise_literal[0].span == model.Span(start: 27, end: 28)
+assert entry_bitwise_literal[0].message == "Type 'number' is not assignable to type 'string'."
+# Array callbacks check through the modeled array API: map yields an array, some and every return boolean, and the callback body checks in its own scope.
+assert entry_diag("function f(): number { const xs = [1, 2]; return xs.map((x) => x).length; }\n").is_empty()
+assert entry_diag("function f(): boolean { const xs = [1, 2]; return xs.some((x) => x === 2); }\n").is_empty()
+assert entry_diag("function f(): boolean { const xs = [1, 2]; return xs.every((x) => x === 2); }\n").is_empty()
+let entry_array_callback = entry_diag("function f(): any { const xs = [1, 2]; return xs.map((x) => missing); }\n")
+assert entry_array_callback.len() == 1 and entry_array_callback[0].category == .Unsupported and entry_array_callback[0].message == "unknown value 'missing'"
+assert entry_array_callback[0].span == model.Span(start: 60, end: 67)
+# Top-level literal constants bind in the entry scope with their literal types and stay visible inside functions; a copy constant keeps the source constant's type.
+assert entry_diag("const CACHE = \"no-store\";\nfunction f(): string { return CACHE; }\n").is_empty()
+assert entry_diag("const COUNT = 64;\nfunction f(n: number): number { return n + COUNT; }\n").is_empty()
+assert entry_diag("const LIMIT = 4;\nfunction f(xs: number[]): boolean { return xs.length >= LIMIT; }\n").is_empty()
+assert entry_diag("const BASE = 8;\nconst DOUBLE = BASE;\nfunction f(): number { return DOUBLE; }\n").is_empty()
+let entry_const_mismatch = entry_diag("const CACHE = \"no-store\";\nfunction f(): number { const n: number = CACHE; return 1; }\n")
+assert entry_const_mismatch.len() == 1 and entry_const_mismatch[0].code == "TS2322" and entry_const_mismatch[0].span == model.Span(start: 55, end: 56)
+assert entry_const_mismatch[0].message == "Type 'string' is not assignable to type 'number'."
+# Entry parameter calls report the accepted argument range when optional parameters widen it.
+let entry_call_range = entry_diag("function f(): any { const xs = [1, 2]; return xs.map(); }\n")
+assert entry_call_range.len() == 1 and entry_call_range[0].code == "TS2554" and entry_call_range[0].span == model.Span(start: 49, end: 52)
+assert entry_call_range[0].message == "Expected 1-2 arguments, but got 0."
+let entry_call_range_extra = entry_diag("function f(): any { const xs = [1, 2]; return xs.slice(0, 1, 2); }\n")
+assert entry_call_range_extra.len() == 1 and entry_call_range_extra[0].code == "TS2554" and entry_call_range_extra[0].span == model.Span(start: 61, end: 62)
+assert entry_call_range_extra[0].message == "Expected 0-2 arguments, but got 3."
+# The global conversion functions String, Number and Boolean take one optional value and yield their primitive type.
+assert entry_diag("function f(x: any): string { return String(x); }\n").is_empty()
+assert entry_diag("function f(x: any): number { return Number(x); }\n").is_empty()
+assert entry_diag("function f(x: any): boolean { return Boolean(x); }\n").is_empty()
+assert entry_diag("function f(x: any): string { return String(); }\n").is_empty()
+let entry_string_conversion = entry_diag("function f(x: any): number { const n: number = String(x); return 1; }\n")
+assert entry_string_conversion.len() == 1 and entry_string_conversion[0].code == "TS2322" and entry_string_conversion[0].span == model.Span(start: 35, end: 36)
+assert entry_string_conversion[0].message == "Type 'string' is not assignable to type 'number'."
+let entry_number_conversion_arity = entry_diag("function f(x: any): number { return Number(x, x); }\n")
+assert entry_number_conversion_arity.len() == 1 and entry_number_conversion_arity[0].code == "TS2554" and entry_number_conversion_arity[0].span == model.Span(start: 46, end: 47)
+assert entry_number_conversion_arity[0].message == "Expected 0-1 arguments, but got 2."
+# Entry expressions evaluate optional calls and optional indexing: `any` evaluates arguments, nullable callables strip null, and optional indexing strips null from the receiver.
+assert entry_diag("function f(req: any): any { const reader = req.body?.getReader(); return reader; }\n").is_empty()
+assert entry_diag("function f(obj: { fn?: () => number }): number { return obj.fn?.() ?? 0; }\n").is_empty()
+assert entry_diag("function f(xs: number[] | null): any { return xs?.[0]; }\n").is_empty()
+let entry_optional_call = entry_diag("function f(obj: { fn?: (n: number) => number }): number { return obj.fn?.(missing) ?? 0; }\n")
+assert entry_optional_call.len() == 1 and entry_optional_call[0].category == .Unsupported and entry_optional_call[0].message == "unknown value 'missing'"
+assert entry_optional_call[0].span == model.Span(start: 74, end: 81)
+# An async entry function with a result annotation keeps the annotated promise type instead of wrapping it twice; unannotated async results still wrap.
+assert entry_diag("async function f(): Promise<number> { return 1; }\nasync function g(): Promise<number> { const n = await f(); const m: number = n; return m; }\n").is_empty()
+assert entry_diag("async function f() { return 1; }\nasync function g(): Promise<number> { const n = await f(); const m: number = n; return m; }\n").is_empty()
+# Top-level function declarations are hoisted: functions declared later in the module are callable by name from earlier ones.
+assert entry_diag("function b(): number { return a(); }\nfunction a(): number { return 1; }\n").is_empty()
+assert entry_diag("function b(): Promise<number> { return a(); }\nasync function a(): Promise<number> { return 1; }\n").is_empty()
+let entry_forward_arity = entry_diag("function b(): number { return a(); }\nfunction a(n: number): number { return n; }\n")
+assert entry_forward_arity.len() == 1 and entry_forward_arity[0].code == "TS2554" and entry_forward_arity[0].span == model.Span(start: 30, end: 31)
+assert entry_forward_arity[0].message == "Expected 1 arguments, but got 0."
+# Top-level variable declarations are visible to functions declared before them: annotated and typed-initializer variables bind before function bodies walk.
+assert entry_diag("function f(): string { return LATER; }\nconst LATER = \"x\";\n").is_empty()
+assert entry_diag("function f(): number { return LIMIT; }\nconst LIMIT = 4;\n").is_empty()
+assert entry_diag("function f(): number { return box.value; }\nconst box = { value: 1 };\n").is_empty()
+assert entry_diag("function f(): number { return n; }\nlet n: number = 1;\n").is_empty()
+# Entry interfaces with optional or method members model as ambient templates: optional and method members resolve, assertions accept them, and missing members report TS2339.
+assert entry_diag("interface Opt { kind: string; value?: number }\nfunction f(o: Opt): string { return o.kind; }\n").is_empty()
+assert entry_diag("interface Opt { kind: string; value?: number }\nfunction f(o: Opt): any { return o.value; }\n").is_empty()
+assert entry_diag("interface Opt { kind: string; value?: number }\nfunction f(x: any): string { const o = x as Opt; return o.kind; }\n").is_empty()
+assert entry_diag("interface NS { id(name: string): unknown }\nfunction f(ns: NS): any { return ns.id(\"x\"); }\n").is_empty()
+let entry_ambient_missing = entry_diag("interface Opt { kind: string; value?: number }\nfunction f(o: Opt): any { return o.nope; }\n")
+assert entry_ambient_missing.len() == 1 and entry_ambient_missing[0].code == "TS2339" and entry_ambient_missing[0].span == model.Span(start: 82, end: 86)
+assert entry_ambient_missing[0].message == "Property 'nope' does not exist on type '{ kind: string; value?: number; }'."
+# Entry class declarations bind constructor types: subclasses of Error inherit name, message and stack members, accept the base constructor arguments, and resolve in annotations.
+assert entry_diag("class Conf extends Error {}\nfunction f(): string { const e = new Conf(\"x\"); return e.message; }\n").is_empty()
+assert entry_diag("class Conf extends Error {}\nfunction f(): Conf { return new Conf(); }\n").is_empty()
+assert entry_diag("class Conf extends Error {}\nfunction f(e: unknown): boolean { return e instanceof Conf; }\n").is_empty()
+assert entry_diag("class Conf extends Error { code = 1; describe(): string { return this.message; } }\nfunction f(): string { return new Conf(\"x\").describe(); }\n").is_empty()
+assert entry_diag("class Plain { value = 1; }\nfunction f(): number { return new Plain().value; }\n").is_empty()
+let entry_class_unknown = entry_diag("class Bad extends Missing {}\nfunction f(): number { return 1; }\n")
+assert entry_class_unknown.len() == 1 and entry_class_unknown[0].code == "TS2304" and entry_class_unknown[0].span == model.Span(start: 18, end: 25)
+assert entry_class_unknown[0].message == "Cannot find name 'Missing'."
+# Top-level generic function declarations bind their type parameters for annotation checks and bodies; calls substitute supplied type arguments into the parameters and result, and unbound parameters become any.
+assert entry_diag("async function cj<T>(env: any, op: string, body?: unknown): Promise<T> { return null as any; }\nasync function f(): Promise<number> { const n = await cj<number>(1, \"x\"); return n; }\n").is_empty()
+assert entry_diag("async function cj<T>(env: any, op: string): Promise<T> { const x = env as Promise<T>; return x; }\n").is_empty()
+assert entry_diag("async function cj<T>(env: any): Promise<T> { return null as any; }\nasync function f(): Promise<number> { const cur = await cj<{ revision: number }>(1); const r: number = cur.revision; return r; }\n").is_empty()
+let entry_generic_arity = entry_diag("async function cj<T>(env: any, op: string): Promise<T> { return null as any; }\nfunction f(): any { return cj<number>(1); }\n")
+assert entry_generic_arity.len() == 1 and entry_generic_arity[0].code == "TS2554" and entry_generic_arity[0].span == model.Span(start: 106, end: 108)
+assert entry_generic_arity[0].message == "Expected 2 arguments, but got 1."
+let entry_generic_result = entry_diag("async function cj<T>(env: any): Promise<T> { return null as any; }\nasync function f(): Promise<number> { const cur = await cj<number>(1); const bad: string = cur; return 1; }\n")
+assert entry_generic_result.len() == 1 and entry_generic_result[0].code == "TS2322" and entry_generic_result[0].span == model.Span(start: 144, end: 147)
+assert entry_generic_result[0].message == "Type 'number' is not assignable to type 'string'."
+let entry_generic_member = entry_diag("async function cj<T>(env: any): Promise<T> { return null as any; }\nasync function f(): Promise<number> { const cur = await cj<{ revision: number }>(1); const r: string = cur.revision; return 1; }\n")
+assert entry_generic_member.len() == 1 and entry_generic_member[0].code == "TS2322" and entry_generic_member[0].span == model.Span(start: 158, end: 159)
+assert entry_generic_member[0].message == "Type 'number' is not assignable to type 'string'."
+# Flow guards narrow locals and object members: nullish comparisons, typeof strings, optional-chain truthiness, early-exit conditionals and assignments.
+assert entry_diag("function f(x: string | undefined): string { if (x === undefined) { return \"\"; } return x; }\n").is_empty()
+assert entry_diag("function f(d: unknown): void { if (typeof d !== \"string\") throw new Error(\"x\"); const s: string = d; }\n").is_empty()
+assert entry_diag("function f(o: { d?: unknown }): void { if (typeof o.d !== \"string\") throw new Error(\"x\"); const s: string = o.d; }\n").is_empty()
+assert entry_diag("function f(o: { n?: string }): void { if (o.n?.startsWith(\"a\")) { const s: string = o.n; } }\n").is_empty()
+assert entry_diag("function f(): string { let x: string | undefined; x = \"a\"; return x; }\n").is_empty()
+assert entry_diag("function f(): void { let x: string | undefined; x = \"a\"; x = undefined; }\n").is_empty()
+let entry_guard_bad = entry_diag("function f(x: string | undefined): void { const s: string = x; }\n")
+assert entry_guard_bad.len() == 1 and entry_guard_bad[0].code == "TS2322" and entry_guard_bad[0].span == model.Span(start: 48, end: 49)
+assert entry_guard_bad[0].message == "Type 'string | undefined' is not assignable to type 'string'."
+# Object types with literal-valued properties expand through aliases and read their literal types over unions.
+assert entry_diag("type L = { a: number; t: true } | { a: number; t: false };\nfunction f(l: L): void { const x = l.a; }\n").is_empty()
+assert entry_diag("type L = { a: number; t: true };\nfunction f(l: L): boolean { const b: boolean = l.t; return b; }\n").is_empty()
+# An entry module's default export object checks its methods, optional parameters accept undefined, and an object literal satisfies an interface parameter.
+assert entry_diag("export default { async fetch(x: number): Promise<number> { return x; } };\n").is_empty()
+assert entry_diag("function g(x?: number): void {}\nfunction f(): void { g(undefined); }\n").is_empty()
+assert entry_diag("interface Opt { kind: string; value?: number }\nfunction g(o: Opt): void {}\nfunction f(): void { g({ kind: \"a\", value: 1 }); }\n").is_empty()
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
@@ -1928,12 +2306,23 @@ let class_constraint = exported_class_diags("export class C<T extends Missing> {
 assert class_constraint.len() == 1 and class_constraint[0].message == "Unsupported exported class: named type reference 'Missing'" and class_constraint[0].span == model.Span(start: 0, end: 60)
 let class_constructor = exported_class_diags("export class C { constructor() { y() } }\n")
 assert class_constructor.len() == 1 and class_constructor[0].message == "Unsupported exported class: unknown value 'y'" and class_constructor[0].span == model.Span(start: 0, end: 40)
+# Class members accept object type literals in method parameters and results, fields and nested object members; unknown names inside still report.
+assert exported_class_diags("export class C { m(cb: { a: { b: number } }): void {} }\n").is_empty()
+assert exported_class_diags("export class C { m(): { a: number } { return { a: 1 } } }\n").is_empty()
+assert exported_class_diags("export class C { m(): Promise<{ identity: string; objects: { key: string; size: number; etag: string }[] }> { return null as any } }\n").is_empty()
+assert exported_class_diags("export class C { field?: { a: number; b: { c: string } }; m(): Promise<{ identity: string; objects: { key: string; size: number; etag: string }[] }> { return null as any } }\n").is_empty()
+let class_result_missing = exported_class_diags("export class C { m(): Promise<{ a: Missing }> { return null as any } }\n")
+assert class_result_missing.len() == 1 and class_result_missing[0].message == "Unsupported exported class: named type reference 'Missing'"
+assert class_result_missing[0].span == model.Span(start: 0, end: 70)
+let class_nested_param_missing = exported_class_diags("export class C { m(cb: { a: { b: Missing } }): void {} }\n")
+assert class_nested_param_missing.len() == 1 and class_nested_param_missing[0].message == "Unsupported exported class: named type reference 'Missing'"
+assert class_nested_param_missing[0].span == model.Span(start: 0, end: 56)
 let class_import = check_compile({"main.ts": "import { Counter } from './m';\n", "m.ts": "export class Other { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 assert class_import.len() == 1 and class_import[0].code == "TS2305" and class_import[0].span == model.Span(start: 9, end: 16)
 assert check_compile({"main.ts": "import C from './m';\n", "m.ts": "export default class Counter { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
 
 
-# Callable and constructable object type literals in parameter annotations: `{ (...args): R }` and `{ new (...args): R }` validate in exported function, arrow-let and class-member parameters, including inside unions; plain object types stay unsupported there.
+# Callable, constructable and nested object type literals in parameter annotations: `{ (...args): R }`, `{ new (...args): R }` and nested `{ a: { b: T } }` validate in exported function, arrow-let and class-member parameters, including inside unions.
 assert exported_function_diags("export function f(cb: { (...args: number[]): string }): void {}\n").is_empty()
 assert exported_function_diags("export function f(cb: { new (a: number, b: string): number }): void {}\n").is_empty()
 assert exported_function_diags("export function f(cb: { new <T extends string>(...args: T[]): T }): void {}\n").is_empty()
@@ -1952,15 +2341,19 @@ assert object_param_constraint[0].span == model.Span(start: 0, end: 76)
 assert exported_function_diags("export function f(cb: { a: number }): void {}\n").is_empty()
 assert exported_function_diags("export function f(cb: { getter: string } | { setter: string }): void {}\n").is_empty()
 assert exported_class_diags("export class C { m(cb: { getter: string }): void {} }\n").is_empty()
-let nested_object_param = exported_function_diags("export function f(cb: { a: { b: number } }): void {}\n")
-assert nested_object_param.len() == 1 and nested_object_param[0].message == "Unsupported exported function: object type"
-assert nested_object_param[0].span == model.Span(start: 0, end: 52)
-let object_result_type = exported_function_diags("export function f(cb: { new (...args: any[]): { a: number } }): void {}\n")
-assert object_result_type.len() == 1 and object_result_type[0].message == "Unsupported exported function: object type"
-assert object_result_type[0].span == model.Span(start: 0, end: 71)
+assert exported_function_diags("export function f(cb: { a: { b: number } }): void {}\n").is_empty()
+let nested_object_missing = exported_function_diags("export function f(cb: { a: { b: Missing } }): void {}\n")
+assert nested_object_missing.len() == 1 and nested_object_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert nested_object_missing[0].span == model.Span(start: 0, end: 53)
+assert exported_function_diags("export function f(cb: { new (...args: any[]): { a: number } }): void {}\n").is_empty()
+let object_result_missing = exported_function_diags("export function f(cb: { new (...args: any[]): { a: Missing } }): void {}\n")
+assert object_result_missing.len() == 1 and object_result_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert object_result_missing[0].span == model.Span(start: 0, end: 72)
 assert exported_function_diags("export type X = { new (...args: any[]): number };\n").is_empty()
-let object_property_boundary = exported_function_diags("export interface I { x: { new (...args: any[]): number } }\n")
-assert object_property_boundary.len() == 1 and object_property_boundary[0].message == "Unsupported exported interface: object type"
+assert exported_function_diags("export interface I { x: { new (...args: any[]): number } }\n").is_empty()
+let object_property_missing = exported_function_diags("export interface I { x: { new (a: Missing): number } }\n")
+assert object_property_missing.len() == 1 and object_property_missing[0].message == "Unsupported exported interface: named type reference 'Missing'"
+assert object_property_missing[0].span == model.Span(start: 0, end: 54)
 let object_missing_return = check_compile({"main.ts": "import { thing } from './m';\n", "m.ts": "export function f(cb: { new (...args: any[]): }): void {}\nexport const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 assert object_missing_return.len() == 1 and object_missing_return[0].code == "TS1110" and object_missing_return[0].span == model.Span(start: 46, end: 47)
 

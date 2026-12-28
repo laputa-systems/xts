@@ -152,7 +152,7 @@ assert emitted("await g();") == "emit error"
 assert emitted("for await (const x of y) {}") == "emit error"
 assert emitted("export {};\nawait g();") != "emit error"
 
-## Checking, linking and bundling do not decide async code: each reports Unsupported and emits nothing.
+## Entry async functions and top-level await are checked by Check and emitted by CheckedEmit; bundling still reports Unsupported for those entries, and an async function exported by a linked module stays Unsupported in every operation.
 let config = p"tests/project/tsconfig.json".read_text()?
 let async_lib = [model.Source(id: model.FileId(0), name: "lib.es5.d.ts", text: "declare var Promise: any;\ninterface Promise<T> {}\n")]
 let projects: List[Map[Str]] = [
@@ -160,12 +160,22 @@ let projects: List[Map[Str]] = [
   {"main.ts": "export const v = await Promise.resolve(1);", "tsconfig.json": config, "ambient.d.ts": ""},
   {"main.ts": "import { f } from './lib'\nprint(f)\ndeclare function print(x: unknown): void", "lib.ts": "export async function f() { return 1; }", "tsconfig.json": config, "ambient.d.ts": ""},
 ]
-for files in projects {
-  for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+for files in projects[0..2] {
+  let checked = program.compile(files, program.Check, [], async_lib)
+  assert checked.diagnostics.is_empty() and checked.artifacts.is_empty() and checked.bundle == "", files["main.ts"]
+  let emitted_result = program.compile(files, program.CheckedEmit, [], async_lib)
+  assert emitted_result.diagnostics.is_empty() and emitted_result.artifacts.len() == 1 and emitted_result.bundle == "", files["main.ts"]
+  for operation in [program.Bundle, program.CheckedBundle] {
     let result = program.compile(files, operation, [], async_lib)
-    assert result.artifacts.is_empty() and result.bundle == "", files["main.ts"]
+    assert result.artifacts.is_empty() and result.bundle == "" and result.diagnostics.len() == 1, files["main.ts"]
     assert result.diagnostics[0].category == .Unsupported, files["main.ts"]
   }
+}
+let library_async = projects[2]
+for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+  let result = program.compile(library_async, operation, [], async_lib)
+  assert result.artifacts.is_empty() and result.bundle == "" and result.diagnostics.len() == 1, library_async["main.ts"]
+  assert result.diagnostics[0].category == .Unsupported, library_async["main.ts"]
 }
 
 print "async tests passed"
