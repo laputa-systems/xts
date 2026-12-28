@@ -4575,6 +4575,9 @@ pure promise_constructor_type() -> model.SignatureType {
   let members: List[model.InterfaceMember] = [
     .TypedProperty("resolve", false, .FunctionType([], [model.Parameter("value", .OptionalParameter, any)], promise)),
     .TypedProperty("reject", false, .FunctionType([], [model.Parameter("reason", .OptionalParameter, any)], promise)),
+    .TypedProperty("all", false, .FunctionType([], [model.Parameter("values", .RequiredParameter, any)], .NamedType(["Promise"], [.ArrayType(any)]))),
+    .TypedProperty("allSettled", false, .FunctionType([], [model.Parameter("values", .RequiredParameter, any)], .NamedType(["Promise"], [.ArrayType(any)]))),
+    .TypedProperty("race", false, .FunctionType([], [model.Parameter("values", .RequiredParameter, any)], .NamedType(["Promise"], [any]))),
   ]
   (.ObjectType(members))
 }

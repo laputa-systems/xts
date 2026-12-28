@@ -1436,6 +1436,11 @@ assert entry_diag("function f(): any { return new URL(\"https://x\"); }\n").is_e
 let entry_global_call = entry_diag("function f(): any { return JSON(); }\n")
 assert entry_global_call.len() == 1 and entry_global_call[0].category == .Unsupported and entry_global_call[0].message == "Unsupported global value 'JSON'"
 assert entry_global_call[0].span == model.Span(start: 27, end: 31)
+# Promise static combinators check their argument and yield Promise results: all and allSettled yield arrays and race yields any.
+assert entry_diag("function f(): Promise<number[]> { return Promise.all([1, 2]); }\n").is_empty()
+assert entry_diag("async function f(): Promise<number> { const xs = await Promise.all([1, 2]); return xs[0]; }\n").is_empty()
+assert entry_diag("function f(): any { return Promise.allSettled([1]); }\n").is_empty()
+assert entry_diag("function f(): any { return Promise.race([1, 2]); }\n").is_empty()
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
