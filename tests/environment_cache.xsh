@@ -184,6 +184,26 @@ if let decoded_decls = environment_cache.decode_declarations(shaped_artifact, sh
 }
 assert environment_cache.decode_declarations(shaped_artifact, key_a) == null, "the declarations index enforces the key"
 assert environment_cache.decode_declarations(shaped_artifact.replace("\"kind\":\"types\"", with: "\"kind\":\"env\""), shaped_key) == null
+## Declaration files index declared functions as function-typed global values, round-tripping through the declarations artifact.
+let function_lib = [model.Source(id: model.FileId(0), name: "lib.functions.d.ts", text: "declare function tick(handler: () => void, timeout?: number): number;\ndeclare function tick(handler: string): number;\n")]
+let function_files = environment_codec.files(function_lib)
+assert function_files.len() == 1 and function_files[0].values.len() == 2
+let function_decls = environment_cache.parsed_declarations(function_lib)
+let function_values = environment_cache.value_types(function_decls, "tick")
+assert function_values.len() == 2
+if let first = function_values.get(0) ?? null {
+  assert first is .FunctionType(_, _, _)
+  if let .FunctionType(_, parameters, _) = first { assert parameters.len() == 2 } else { assert false, "declared functions index as function types" }
+} else {
+  assert false, "declared functions index under their names"
+}
+if let function_index = environment_cache.index_files(environment_codec.encode_files(function_files)) {
+  assert environment_cache.value_types(function_index, "tick").len() == 2
+  assert environment_cache.value_named(function_index, "tick") != null
+} else {
+  assert false, "encoded declared functions index by name"
+}
+assert environment_cache.value_types(function_decls, "Missing").is_empty()
 assert environment_cache.decode_declarations("not json", shaped_key) == null
 assert environment_cache.decode_declarations(shaped_artifact.replace("\"k\":\"N\"", with: "\"k\":\"?\""), shaped_key) != null, "the index reads only row names"
 assert environment_cache.decode_types(shaped_artifact.replace("\"k\":\"N\"", with: "\"k\":\"?\""), shaped_key) == null, "a malformed row invalidates full decoding"

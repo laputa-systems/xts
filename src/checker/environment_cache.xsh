@@ -13,7 +13,7 @@ use src.checker.environment_codec
 use src.core.model
 
 ## Artifact format version: bump when the payload schema or the scan semantics change.
-export const format_version = 4
+export const format_version = 5
 
 ## An artifact carries the key it was built for and its kind: an environment artifact holds the sorted global name sets, a declarations artifact holds the encoded per-file type declarations.
 export type Artifact = {format: Int, key: Str, kind: Str, values: List[Str], types: List[Str], declarations: List[Any]? = null, object_members: List[Str]? = null, function_members: List[Str]? = null}
@@ -355,6 +355,18 @@ export pure value_named(decls: Declarations, name: Str) -> model.SignatureType? 
   guard let loc = located.get(0) ?? null else { return null }
   guard let row = any_map(located_value(decls, loc)) else { return null }
   environment_codec.decode_type(map_value(row, "v"), 0)
+}
+
+## Every declared type of a global value name in declaration order; empty when the declarations name none.
+export pure value_types(decls: Declarations, name: Str) -> List[model.SignatureType] {
+  let located = decls.values.get(name) ?? []
+  collect {
+    for loc in located {
+      guard let row = any_map(located_value(decls, loc)) else { continue }
+      guard let found = environment_codec.decode_type(map_value(row, "v"), 0) else { continue }
+      yield found
+    }
+  }
 }
 
 ## Whether these declarations name a global interface or type alias.

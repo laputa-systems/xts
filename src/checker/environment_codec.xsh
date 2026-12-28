@@ -1074,6 +1074,9 @@ pure value_declaration(stmt: model.Statement) -> model.SignatureType? {
   }
   if let .AmbientTyped(_, _, target) = stmt.kind { return target }
   if let .AmbientVariable(_, _, target) = stmt.kind { return target }
+  if let .Declare(signature) = stmt.kind {
+    return .FunctionType(signature.type_parameters, signature.parameters, signature.result)
+  }
   null
 }
 

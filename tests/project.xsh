@@ -1525,6 +1525,54 @@ indexed_root.close()
 assert entry_indexed_clean, "declared interface index signatures resolve indexed reads"
 assert entry_indexed_code == "TS2322", entry_indexed_code
 assert entry_indexed_message == "Type 'number' is not assignable to type 'string'.", entry_indexed_message
+# Global function declarations in the standard library index as function-typed values: calls check their arguments and arity, function values satisfy Function-like interfaces, and callback interfaces check the callback's own shape.
+let declared_root = fs.tempdir_in(p".work/tmp")?
+let declared_lib = fp"{declared_root.host_path()?}/lib"
+declared_lib.mkdir()
+let declared_source = "interface Function {\n  apply(this: Function, thisArg: any, argArray?: any): any;\n  call(this: Function, thisArg: any, ...argArray: any[]): any;\n  bind(this: Function, thisArg: any, ...argArray: any[]): any;\n  toString(): string;\n  prototype: any;\n  readonly length: number;\n  readonly name: string;\n  arguments: any;\n  caller: Function;\n  [Symbol.hasInstance](value: any): boolean;\n}\ninterface VoidFn { (): void }\ndeclare function start(handler: string | Function, timeout?: number, ...rest: any[]): number;\ndeclare function micro(callback: VoidFn): void;\ndeclare function stop(id: number): void;\n"
+let _ = fp"{declared_lib}/lib.es5.d.ts".write_atomic(declared_source)
+let declared_project = fp"{declared_root.host_path()?}/project"
+declared_project.mkdir()
+let _ = fp"{declared_project}/ambient.d.ts".write_atomic("")
+let _ = fp"{declared_project}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]}}\n")
+let _ = fp"{declared_project}/main.ts".write_atomic("function f(): number { return start(() => {}, 1000); }\n")
+var entry_declared_clean = false
+var entry_declared_code = ""
+var entry_declared_message = ""
+var entry_declared_arity = ""
+var entry_declared_callback = ""
+var entry_declared_plain = ""
+var entry_declared_stop = ""
+env ({XTS_LIB_DIR: f"{declared_lib}"}) {
+  let declared_ok = program.directory(declared_project, .Check)?
+  entry_declared_clean = declared_ok.diagnostics.is_empty()
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(): number { return start(1, 1000); }\n")
+  let declared_bad = program.directory(declared_project, .Check)?
+  if declared_bad.diagnostics.len() == 1 {
+    entry_declared_code = declared_bad.diagnostics[0].code
+    entry_declared_message = declared_bad.diagnostics[0].message
+  }
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(): number { return start(); }\n")
+  let declared_arity = program.directory(declared_project, .Check)?
+  if declared_arity.diagnostics.len() == 1 { entry_declared_arity = declared_arity.diagnostics[0].message }
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(): void { micro((x: number) => {}); }\n")
+  let declared_callback = program.directory(declared_project, .Check)?
+  if declared_callback.diagnostics.len() == 1 { entry_declared_callback = declared_callback.diagnostics[0].message }
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(): void { micro(() => {}); }\n")
+  let declared_plain = program.directory(declared_project, .Check)?
+  entry_declared_plain = if declared_plain.diagnostics.is_empty() { "clean" } else { declared_plain.diagnostics[0].message }
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(): void { stop(\"x\"); }\n")
+  let declared_stop = program.directory(declared_project, .Check)?
+  if declared_stop.diagnostics.len() == 1 { entry_declared_stop = declared_stop.diagnostics[0].message }
+}
+declared_root.close()
+assert entry_declared_clean, "a declared global function accepts a string-or-Function handler and optional timeout"
+assert entry_declared_code == "TS2345", entry_declared_code
+assert entry_declared_message == "Argument of type 'number' is not assignable to parameter of type 'string | Function'.", entry_declared_message
+assert entry_declared_arity == "Expected at least 1 arguments, but got 0.", entry_declared_arity
+assert entry_declared_callback == "Argument of type '(x: number) => void' is not assignable to parameter of type 'VoidFn'.", entry_declared_callback
+assert entry_declared_plain == "clean", entry_declared_plain
+assert entry_declared_stop == "Argument of type 'string' is not assignable to parameter of type 'number'.", entry_declared_stop
 # Promise static combinators check their argument and yield Promise results: all and allSettled yield arrays and race yields any.
 assert entry_diag("function f(): Promise<number[]> { return Promise.all([1, 2]); }\n").is_empty()
 assert entry_diag("async function f(): Promise<number> { const xs = await Promise.all([1, 2]); return xs[0]; }\n").is_empty()

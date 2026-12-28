@@ -2477,6 +2477,90 @@ pure is_assignable(source: model.SignatureType, target: model.SignatureType, sha
   null
 }
 
+# Assignability extended with the declaration library: a function or constructor value is assignable to a library interface instance whose call signatures accept it or whose required members are the function's apparent members.
+pure library_assignable(source: model.SignatureType, target: model.SignatureType, types: LibraryTypes, shapes: Shapes, depth: Int) -> Bool? {
+  return null when depth > 16
+  let direct = is_assignable(source, target, shapes, depth)
+  return direct when direct != null
+  if !(source is .FunctionType(_, _, _) or source is .ConstructorType(_, _, _, _)) { return null }
+  if let .UnionType(parts) = target {
+    var incomplete = false
+    for part in parts {
+      let one = library_assignable(source, part, types, shapes, depth + 1)
+      return true when one == true
+      if one == null { incomplete = true }
+    }
+    return null when incomplete
+    return false
+  }
+  if let .NamedType(path, type_arguments) = target {
+    return null unless path.len() == 1
+    if let Ok(template) = types.interfaces.get(path[0]) {
+      let bindings: List[TypeBinding] = collect {
+        for i in range(type_arguments.len()) {
+          break when i >= template.parameters.len()
+          yield TypeBinding(template.parameters[i].name, type_arguments[i])
+        }
+      }
+      return library_interface_assignable(source, template, bindings, types, shapes, depth + 1)
+    }
+  }
+  null
+}
+
+# Whether a function value satisfies a library interface template: a call signature that accepts it, otherwise its apparent members cover every required property and method.
+pure library_interface_assignable(source: model.SignatureType, template: model.InterfaceTemplate, bindings: List[TypeBinding], types: LibraryTypes, shapes: Shapes, depth: Int) -> Bool? {
+  var call_signatures = 0
+  for member in template.members {
+    if let .CallSignature(signature) = member {
+      call_signatures += 1
+      guard let evaluated = eval_signature(signature, bindings, types, shapes, depth + 1) else { return null }
+      let target_call: model.SignatureType = .FunctionType(evaluated.type_parameters, evaluated.parameters, evaluated.result)
+      let one = is_assignable(source, target_call, shapes, depth + 1)
+      return true when one == true
+    }
+  }
+  return false when call_signatures > 0
+  var members = 0
+  for member in template.members {
+    let plain = plain_member(member)
+    if let .TypedProperty(name, optional, field) = plain {
+      continue when optional
+      guard let apparent = function_member_type(name) else { return null }
+      let one = is_assignable(apparent, substitute_bindings(field, bindings), shapes, depth + 1)
+      return false when one == false
+      return null when one == null
+      members += 1
+    } else if let .RequiredProperty(property) = plain {
+      guard let apparent = function_member_type(property.name) else { return null }
+      let one = is_assignable(apparent, typeref_type(property.target), shapes, depth + 1)
+      return false when one == false
+      return null when one == null
+      members += 1
+    } else if let .OptionalProperty(_) = plain {
+      members += 1
+    } else if let .OptionalMethod(_, _) = plain {
+      members += 1
+    } else if let .MethodSignature(name, signature) = plain {
+      guard let apparent = function_member_type(name) else { return null }
+      guard let evaluated = eval_signature(signature, bindings, types, shapes, depth + 1) else { return null }
+      let method_type: model.SignatureType = .FunctionType(evaluated.type_parameters, evaluated.parameters, evaluated.result)
+      let one = is_assignable(apparent, method_type, shapes, depth + 1)
+      return false when one == false
+      return null when one == null
+      members += 1
+    } else if let .ComputedMethod(paths, _, _) = plain {
+      # ECMAScript defines Symbol.hasInstance on Function.prototype, so every function value inherits it.
+      continue when paths.len() == 2 and paths[0] == "Symbol" and paths[1] == "hasInstance"
+      return null
+    } else {
+      return null
+    }
+  }
+  return true when members > 0 or template.members.is_empty()
+  return null
+}
+
 pure parameters_assignable(source_params: List[model.Parameter], target_params: List[model.Parameter], shapes: Shapes, depth: Int) -> Bool? {
   return null when depth > 16
   var fixed = target_params.len()
@@ -2922,7 +3006,7 @@ pure overload_candidate(
     guard let evaluated = eval_type(target, completed, types, shapes, 0) else { return null }
     var parameter_type = evaluated
     if optional { parameter_type = make_union([parameter_type, .NamedType(["undefined"], [])]) }
-    guard let ok = is_assignable(argument_types[i], parameter_type, shapes, 0) else { return null }
+    guard let ok = library_assignable(argument_types[i], parameter_type, types, shapes, 0) else { return null }
     if ! ok { return OverloadCandidate(status: "argument", index: i, argument_type: argument_types[i], parameter_type:, bindings: completed) }
   }
   OverloadCandidate(status: "applicable", index: -1, argument_type: none, parameter_type: none, bindings: completed)
@@ -3102,7 +3186,7 @@ pure check_candidate(signature: model.Signature, arguments: List[model.Signature
     guard let evaluated = eval_type(parameter.target, bindings, instance.types, shapes, 0) else { return null }
     var parameter_type = evaluated
     if parameter.kind == .OptionalParameter { parameter_type = make_union([parameter_type, .NamedType(["undefined"], [])]) }
-    guard let ok = is_assignable(arguments[i], parameter_type, shapes, 0) else { return null }
+    guard let ok = library_assignable(arguments[i], parameter_type, instance.types, shapes, 0) else { return null }
     if !ok { return CandidateCheck(status: "argument", index: i, argument_type: arguments[i], parameter_type:) }
   }
   CandidateCheck(status: "applicable", index: -1, argument_type: none, parameter_type: none)
@@ -3791,6 +3875,38 @@ pure declared_instance(view: EntryEnv, name: Str) -> InterfaceInstance? {
     return global_instance(view, path[0], arguments)
   }
   null
+}
+
+# The call signatures of a global function declared in the declaration library, in declaration order; empty for other names.
+pure declared_function_signatures(view: EntryEnv, name: Str) -> List[DefaultSignature] {
+  collect {
+    for target in environment_cache.value_types(view.declarations, name) {
+      if let .FunctionType(type_parameters, parameters, result) = target {
+        let mapped = collect {
+          for parameter in parameters {
+            continue when parameter.kind == .ThisParameter
+            let optional = parameter.kind == .OptionalParameter or parameter.kind == .RestParameter
+            yield DefaultParameter(name: parameter.name, optional:, rest: parameter.kind == .RestParameter, target: parameter.target)
+          }
+        }
+        yield DefaultSignature(type_parameters:, parameters: mapped, result: result)
+      }
+    }
+  }
+}
+
+# The declaration library reachable from declared function signatures: the templates and aliases their type parameters, parameters and results name.
+pure declared_function_types(view: EntryEnv, signatures: List[DefaultSignature]) -> LibraryTypes {
+  var roots: List[Str] = []
+  for signature in signatures {
+    for parameter in signature.type_parameters {
+      if let constraint = parameter.constraint { roots = heads_in_type(constraint, roots) }
+      if let fallback = parameter.fallback { roots = heads_in_type(fallback, roots) }
+    }
+    for parameter in signature.parameters { roots = heads_in_type(parameter.target, roots) }
+    if let result = signature.result { roots = heads_in_type(result, roots) }
+  }
+  global_library(view.declarations, roots)
 }
 
 # The construct signatures of an interface instance, including those inherited from its bases.
@@ -5190,6 +5306,25 @@ pure entry_named_call(view: EntryEnv, name: Str, arguments: List[model.ValueExpr
       return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: outcome.type, instance: chained)
     }
   }
+  let declared_functions = declared_function_signatures(view, name)
+  if !declared_functions.is_empty() {
+    let site = entry_span_site(view.entry, span, at)
+    var argument_spans: List[model.Span] = []
+    var supplied: List[model.CallTypeArgument] = []
+    if let found = site {
+      argument_spans = found.arguments
+      supplied = found.type_arguments
+    }
+    let types = declared_function_types(view, declared_functions)
+    let outcome = entry_overload_call(view, at, declared_functions, types, arguments, argument_spans, supplied, span, depth + 1)
+    if outcome.reason != "" {
+      var failed = at
+      if let given = outcome.at { failed = given }
+      return ExprOutcome(reason: outcome.reason, at: failed, diagnostics: outcome.diagnostics)
+    }
+    let chained = chained_instance(types, view.ids, outcome.type)
+    return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: outcome.type, instance: chained)
+  }
   if environment.value_known(view.env, name) {
     if let known = global_value_type(name) {
       if let .FunctionType(_, _, _) = known {
@@ -5931,7 +6066,8 @@ pure function_member_type(member: Str) -> model.SignatureType? {
     let rest = model.Parameter("args", .RestParameter, .ArrayType(any))
     return .FunctionType([], [this_arg, rest], any)
   }
-  return string when member == "toString"
+  return .FunctionType([], [], string) when member == "toString"
+  return any when member == "prototype" or member == "arguments" or member == "caller"
   null
 }
 
