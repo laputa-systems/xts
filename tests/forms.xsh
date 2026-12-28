@@ -705,6 +705,9 @@ for row in [
   Rejection(source: "namespace N { export default function f(): void x }\n", code: "TS1144", start: 48),
   Rejection(source: "interface <Sourceout T> {\n  get():\nexport {};\n", code: "TS1005", start: 21),
   Rejection(source: "interface 1;\nexport {};\n", code: "TS2427", start: 10),
+  Rejection(source: "const sat = { a: 1 } satisfies Record<\nexport {};\n", code: "TS1005", start: 39),
+  Rejection(source: "type A = Record<\nexport {};\n", code: "TS1005", start: 17),
+  Rejection(source: "type A = [export];\nexport {};\n", code: "TS1110", start: 10),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

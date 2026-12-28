@@ -3563,3 +3563,16 @@ assert interface_numeric_name.diagnostics[0].code == "TS2427" and interface_nume
 assert interface_numeric_name.diagnostics[0].span == model.Span(start: 10, end: 11)
 let interface_angle_expression = parse("interface <T> {}\nexport {};\n")
 assert interface_angle_expression.diagnostics[0].code == "TS1214" and interface_angle_expression.diagnostics[0].span == model.Span(start: 0, end: 9)
+
+## A type argument list or tuple stops at a token that cannot start a type: type arguments report TS1005 for the closing angle and tuples report TS1110, as tsc reports them.
+let satisfies_missing_angle = parse("const sat = { a: 1 } satisfies Record<\nexport {};\n")
+assert satisfies_missing_angle.statements.is_empty() and satisfies_missing_angle.diagnostics.len() == 1
+assert satisfies_missing_angle.diagnostics[0].code == "TS1005" and satisfies_missing_angle.diagnostics[0].message == "'>' expected."
+assert satisfies_missing_angle.diagnostics[0].span == model.Span(start: 39, end: 45)
+let alias_missing_angle = parse("type A = Record<\nexport {};\n")
+assert alias_missing_angle.diagnostics[0].code == "TS1005" and alias_missing_angle.diagnostics[0].span == model.Span(start: 17, end: 23)
+let tuple_reserved_element = parse("type A = [export];\nexport {};\n")
+assert tuple_reserved_element.diagnostics[0].code == "TS1110" and tuple_reserved_element.diagnostics[0].message == "Type expected."
+assert tuple_reserved_element.diagnostics[0].span == model.Span(start: 10, end: 16)
+assert parse("type A = [x: export];\nexport {};\n").diagnostics.is_empty()
+assert parse("type B = Foo<keyof T, typeof x, new () => void, readonly string[], \"a\" | 1, { a: 1 }, [1, 2], true, -1>;\nexport {};\n").diagnostics.is_empty()

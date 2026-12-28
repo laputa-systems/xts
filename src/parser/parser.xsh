@@ -1090,6 +1090,7 @@ pure tuple_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   let elements = collect {
     while s.diagnostics.is_empty() and s.text != "]" and s.kind != .End {
       let start = s.start
+      if s.text != "," and !type_start(s, depth + 1) { s = fail_token(s, "TS1110", "Type expected."); break }
       var marker = model.FixedElement
       if s.text == "." {
         marker = .RestElement
@@ -1158,6 +1159,7 @@ pure type_arguments_list(state: scanner.Cursor, depth: Int) -> TypeArgumentList 
   if s.text == ">" { s = postpone(s, state.start, s.end, "TS1099", "Type argument list cannot be empty.") }
   let arguments = collect {
     while s.diagnostics.is_empty() and s.text != ">" {
+      if s.text != "," and !type_start(s, depth + 1) { s = fail_token(s, "TS1005", "'>' expected."); break }
       let nested = signature_type(s, depth + 1)
       yield nested.target
       s = nested.cursor
@@ -1602,6 +1604,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
       s = expect(s, "<")
       if s.text == ">" { s = postpone(s, open.start, s.end, "TS1099", "Type argument list cannot be empty.") }
       while s.diagnostics.is_empty() and s.text != ">" and s.kind != .End {
+        if s.text != "," and !type_start(s, depth + 1) { s = fail_token(s, "TS1005", "'>' expected."); break }
         let nested = signature_type(s, depth + 1)
         yield nested.target
         s = nested.cursor
