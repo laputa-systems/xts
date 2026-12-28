@@ -7700,13 +7700,13 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
           s = postpone(s, entry.start, entry.start, "TS1066", "In ambient enum declarations member initializer must be constant expression.")
         }
         if constant_enum and !ambient and s.context.record_sites and value == constants.unfolded {
-          let path = constants.dotted(initial.value)
+          let member_path = constants.dotted(initial.value)
           var non_constant = !constants.constant_form(initial.value)
-          if !non_constant and path != "" and !("." in path) and !(path in known) {
+          if !non_constant and member_path != "" and !("." in member_path) and !(member_path in known) {
             var constant_binding = false
             let here = current_scopes(s)
             for declaration in s.context.immutable_decls {
-              if declaration.name != path or declaration.kind != "const" { continue }
+              continue when declaration.name != member_path or declaration.kind != "const"
               if declaration.scopes.len() <= here.len() {
                 var visible = true
                 for i in range(declaration.scopes.len()) {

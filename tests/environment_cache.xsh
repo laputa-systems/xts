@@ -350,17 +350,17 @@ assert typed_artifact.exists()?, "the warm cache holds the declarations artifact
 let typed_warm_text = typed_artifact.read_text()?
 
 ## Run one typed project check with XTS_LIB_DIR set and the declarations cache in the named mode: warm hit (prewarmed directory), cold miss (fresh directory) or disabled (empty XTS_ENV_CACHE so no artifact is read or written).
-proc typed_diagnostics(lib: Path, project: Path, cache: Path, main_text: Str, mode: Str) [fs, env, error] -> List[model.Diagnostic] {
-  let _ = fp"{project}/main.ts".write_atomic(main_text)
+proc typed_diagnostics(lib_dir: Path, directory: Path, cache_dir: Path, main_text: Str, mode: Str) -> List[model.Diagnostic] {
+  let _ = fp"{directory}/main.ts".write_atomic(main_text)
   var diagnostics: List[model.Diagnostic] = []
   if mode == "disabled" {
-    env ({XTS_LIB_DIR: f"{lib}", XTS_ENV_CACHE: ""}) {
-      let result = program.directory(project, .Check)?
+    env ({XTS_LIB_DIR: f"{lib_dir}", XTS_ENV_CACHE: ""}) {
+      let result = program.directory(directory, .Check)?
       diagnostics = result.diagnostics
     }
   } else {
-    env ({XTS_LIB_DIR: f"{lib}", XTS_ENV_CACHE: f"{cache}"}) {
-      let result = program.directory(project, .Check)?
+    env ({XTS_LIB_DIR: f"{lib_dir}", XTS_ENV_CACHE: f"{cache_dir}"}) {
+      let result = program.directory(directory, .Check)?
       diagnostics = result.diagnostics
     }
   }
@@ -387,15 +387,15 @@ let typed_programs = [
 var cold_artifact_matches = true
 for program in typed_programs {
   let cold_entry = environment_cache.declarations_path(typed_cold_cache, typed_key)
-  if cold_entry.exists()? { cold_entry.remove()? }
+  if cold_entry.exists() { cold_entry.remove() }
   let cold_env_entry = environment_cache.entry_path(typed_cold_cache, typed_key)
-  if cold_env_entry.exists()? { cold_env_entry.remove()? }
+  if cold_env_entry.exists() { cold_env_entry.remove() }
   let warm = typed_keys(typed_diagnostics(typed_lib, typed_project, typed_warm_cache, program.text, "warm"))
   let cold = typed_keys(typed_diagnostics(typed_lib, typed_project, typed_cold_cache, program.text, "cold"))
   let disabled = typed_keys(typed_diagnostics(typed_lib, typed_project, typed_cold_cache, program.text, "disabled"))
   assert warm == cold and warm == disabled, f"{program.label}: warm {warm.join(" | ")} cold {cold.join(" | ")} disabled {disabled.join(" | ")}"
   assert [item.split("@")[0] for item in warm] == program.expected, f"{program.label}: {warm.join(" | ")}"
-  if cold_entry.exists()? {
+  if cold_entry.exists() {
     cold_artifact_matches = cold_artifact_matches and cold_entry.read_text()? == typed_warm_text
   } else {
     cold_artifact_matches = false

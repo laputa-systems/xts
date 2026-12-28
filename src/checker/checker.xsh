@@ -2053,6 +2053,8 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
 pure is_assignable(source: model.SignatureType, target: model.SignatureType, shapes: Shapes, depth: Int) -> Bool? {
   return null when depth > 16
   return true when source == target
+  if let .ParenthesizedType(inner) = target { return is_assignable(source, inner, shapes, depth + 1) }
+  if let .ParenthesizedType(inner) = source { return is_assignable(inner, target, shapes, depth + 1) }
   return true when target == .NamedType(["any"], []) or target == .NamedType(["unknown"], [])
   return true when source == .NamedType(["any"], [])
   return false when target == .NamedType(["never"], [])
@@ -2715,7 +2717,7 @@ pure entry_overload_call(
         if let given = outcome.at { at = given }
         return OverloadOutcome(reason: outcome.reason, at:, diagnostics:)
       }
-      if let known = outcome.type {
+      if let known = assignable_value_type(outcome) {
         yield known
       } else if let instance = outcome.instance {
         let targets = [binding.target for binding in instance.bindings]
@@ -3161,6 +3163,35 @@ pure member_value_type(instance: InterfaceInstance, member: model.InterfaceMembe
   null
 }
 
+# The call signatures of same-named methods on an interface instance, including inherited ones, as DefaultSignatures for overload resolution.
+pure instance_method_signatures(instance: InterfaceInstance, name: Str, depth: Int) -> List[DefaultSignature] {
+  return [] when depth > 8
+  var found: List[DefaultSignature] = []
+  for member in instance.template.members {
+    if let .MethodSignature(method, signature) = member {
+      if method == name { found += [instance_signature(signature, instance.bindings)] }
+    } else if let .OptionalMethod(method, signature) = member {
+      if method == name { found += [instance_signature(signature, instance.bindings)] }
+    }
+  }
+  for base in instance.template.bases {
+    if let .NamedType(path, arguments) = base {
+      continue unless path.len() == 1
+      if let Ok(parent) = instance.types.interfaces.get(path[0]) {
+        let bindings = collect {
+          for i in range(arguments.len()) {
+            break when i >= parent.parameters.len()
+            yield TypeBinding(parent.parameters[i].name, substitute_bindings(arguments[i], instance.bindings))
+          }
+        }
+        let inherited = InterfaceInstance(declaration: path[0], bindings:, template: parent, types: instance.types)
+        found += instance_method_signatures(inherited, name, depth + 1)
+      }
+    }
+  }
+  found
+}
+
 pure method_function_type(signature: model.Signature, instance: InterfaceInstance) -> model.SignatureType {
   let parameters: List[model.Parameter] = collect {
     for parameter in signature.parameters {
@@ -3174,7 +3205,16 @@ pure method_function_type(signature: model.Signature, instance: InterfaceInstanc
     let self: model.SignatureType = .NamedType([instance.declaration], targets)
     result = self
   }
-  .FunctionType(signature.type_parameters, parameters, result)
+  let type_parameters: List[model.TypeParameter] = collect {
+    for parameter in signature.type_parameters {
+      var constraint: model.SignatureType? = null
+      if let bound = parameter.constraint { constraint = substitute_bindings(bound, instance.bindings) }
+      var fallback: model.SignatureType? = null
+      if let given = parameter.fallback { fallback = substitute_bindings(given, instance.bindings) }
+      yield model.TypeParameter(name: parameter.name, constraint:, fallback:, modifiers: parameter.modifiers)
+    }
+  }
+  (.FunctionType(type_parameters, parameters, result))
 }
 
 pure chained_instance(types: LibraryTypes, ids: Map[Int], result: model.SignatureType?) -> InterfaceInstance? {
@@ -3454,6 +3494,19 @@ pure global_member(view: EntryEnv, receiver: ExprOutcome, instance: InterfaceIns
 # Whether the declarations name the interface backing a primitive's or array's members.
 pure global_instance_or_none(view: EntryEnv, name: Str, arguments: List[model.SignatureType]) -> InterfaceInstance? {
   global_instance(view, name, arguments)
+}
+
+# The declaration-backed interface instance for a receiver type whose members come from a global template: arrays, wrapper primitives, literals and declared global interfaces.
+pure global_receiver_instance(view: EntryEnv, target_type: model.SignatureType?) -> InterfaceInstance? {
+  guard let target = target_type else { return null }
+  if let .ArrayType(item) = target { return global_instance_or_none(view, "Array", [item]) }
+  if let .NamedType(path, arguments) = target {
+    if path.len() == 1 { return global_instance_or_none(view, global_type_name(path[0], arguments), arguments) }
+  }
+  if let .LiteralTypeNode(literal) = target {
+    return global_instance_or_none(view, global_type_name(literal_kind(literal), []), [])
+  }
+  null
 }
 
 # The interface instance of a declared global value under a name: its declared type when that is a named interface, with any type arguments bound.
@@ -4033,6 +4086,23 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
         return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
       }
       if let instance = receiver.instance {
+        let method_signatures = instance_method_signatures(instance, member, 0)
+        if !method_signatures.is_empty() {
+          var generic = method_signatures.len() > 1
+          for signature in method_signatures { if !signature.type_parameters.is_empty() { generic = true } }
+          if generic {
+            let callee_span = name_token(view.text, span, "", member, false) ?? span
+            let spans = call_argument_spans(view, span, callee_span)
+            let outcome = entry_overload_call(view, callee_span, method_signatures, instance.types, arguments, spans, [], span, depth + 1)
+            if outcome.reason != "" {
+              var failed = callee_span
+              if let given = outcome.at { failed = given }
+              return ExprOutcome(reason: outcome.reason, at: failed, diagnostics: [@receiver.diagnostics, @outcome.diagnostics])
+            }
+            let chained = if outcome.instance != null { outcome.instance } else { chained_instance(instance.types, view.ids, outcome.type) }
+            return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, @outcome.diagnostics], type: outcome.type, instance: chained)
+          }
+        }
         if let found = interface_member_lookup(instance, member, 0) {
           if let value = member_value_type(instance, found) {
             let callee_span = name_token(view.text, span, "", member, false) ?? span
@@ -4048,6 +4118,21 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
         return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
       }
       if receiver.type != null {
+        if let declared = global_receiver_instance(view, receiver.type) {
+          let method_signatures = instance_method_signatures(declared, member, 0)
+          if !method_signatures.is_empty() {
+            let callee_span = name_token(view.text, span, "", member, false) ?? span
+            let spans = call_argument_spans(view, span, callee_span)
+            let outcome = entry_overload_call(view, callee_span, method_signatures, declared.types, arguments, spans, [], span, depth + 1)
+            if outcome.reason != "" {
+              var failed = callee_span
+              if let given = outcome.at { failed = given }
+              return ExprOutcome(reason: outcome.reason, at: failed, diagnostics: [@receiver.diagnostics, @outcome.diagnostics])
+            }
+            let chained = if outcome.instance != null { outcome.instance } else { chained_instance(declared.types, view.ids, outcome.type) }
+            return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, @outcome.diagnostics], type: outcome.type, instance: chained)
+          }
+        }
         let accessed = entry_member(view, receiver, member, span)
         return accessed when accessed.reason != ""
         if let member_type = accessed.type {

@@ -5,6 +5,9 @@ use src.core.constants
 use src.core.model
 use src.scanner.scanner
 
+# Node's global names tsc reports with its install-@types/node message instead of plain TS2304, per its cannot-find-name diagnostic table.
+const node_globals = ["process", "require", "Buffer", "module", "NodeJS"]
+
 enum Primitive { LitNumber(Str), LitString(Str), LitBoolean(Bool) }
 
 type EntryIndex = {
@@ -416,9 +419,6 @@ pure shorthand_unknown(file: model.FileId, span: model.Span, name: Str, written 
   model.Diagnostic(category: .Semantic, code: "TS18004", message: f"No value exists in scope for the shorthand property '{shown}'. Either declare one or provide an initializer.", file:, span:)
 }
 
-# Node's global names tsc reports with its install-@types/node message instead of plain TS2304, per its cannot-find-name diagnostic table.
-const node_globals = ["process", "require", "Buffer", "module", "NodeJS"]
-
 pure unknown_name(file: model.FileId, span: model.Span, name: Str, candidates: List[Str], written = "") -> model.Diagnostic {
   let shown = if written == "" { name } else { written }
   if name in node_globals {
@@ -457,7 +457,7 @@ pure type_rank(name: Str) -> Int {
 
 pure format_type(target: model.SignatureType) -> Str? {
   let inner = unwrap_type(target)
-  if inner is .ThisType { return "this" }
+  return "this" when inner is .ThisType
   if let .NamedType(path, args) = inner {
     return path[0] when path.len() == 1 and args.is_empty()
     return null
