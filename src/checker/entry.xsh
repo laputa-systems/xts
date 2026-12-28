@@ -445,6 +445,7 @@ pure type_rank(name: Str) -> Int {
 
 pure format_type(target: model.SignatureType) -> Str? {
   let inner = unwrap_type(target)
+  if inner is .ThisType { return "this" }
   if let .NamedType(path, args) = inner {
     return path[0] when path.len() == 1 and args.is_empty()
     return null
