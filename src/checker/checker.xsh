@@ -5319,7 +5319,7 @@ pure object_alias_problem(target: model.SignatureType, scope: ModelScope, depth:
   if let .ReadonlyType(inner) = target { return object_alias_problem(inner, scope, depth + 1) }
   if let .ObjectType(members) = target {
     for member in members {
-      if let reason = object_member_problem(member, scope, depth + 1) { return reason }
+      if let reason = member_problem(member, scope, depth + 1) { return reason }
     }
     return null
   }
@@ -5342,18 +5342,6 @@ pure object_alias_problem(target: model.SignatureType, scope: ModelScope, depth:
     return null
   }
   alias_target_problem(target, scope, depth)
-}
-
-pure object_member_problem(member: model.InterfaceMember, scope: ModelScope, depth: Int) -> Str? {
-  return "nested interface member" when depth > 8
-  if let .RequiredProperty(field) = member { return object_alias_problem(typeref_type(field.target), scope, depth + 1) }
-  if let .OptionalProperty(field) = member { return object_alias_problem(typeref_type(field.target), scope, depth + 1) }
-  if let .TypedProperty(_, _, target) = member { return object_alias_problem(target, scope, depth + 1) }
-  if let .LiteralProperty(_, _, _) = member { return null }
-  if let .MethodSignature(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
-  if let .OptionalMethod(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
-  if let .ReadonlyMember(inner) = member { return object_member_problem(inner, scope, depth + 1) }
-  null
 }
 
 # Parameter annotations accept object type literals whose members all validate, including inside unions.
@@ -5395,14 +5383,14 @@ pure signature_problem(signature: model.Signature, scope: ModelScope, depth: Int
   for parameter in signature.parameters {
     if let reason = annotation_problem(parameter.target, inner, depth + 1) { return reason }
   }
-  alias_target_problem(signature.result, inner, depth + 1)
+  annotation_problem(signature.result, inner, depth + 1)
 }
 
 pure member_problem(member: model.InterfaceMember, scope: ModelScope, depth: Int) -> Str? {
   return "nested interface member" when depth > 8
-  if let .RequiredProperty(field) = member { return alias_target_problem(typeref_type(field.target), scope, depth + 1) }
-  if let .OptionalProperty(field) = member { return alias_target_problem(typeref_type(field.target), scope, depth + 1) }
-  if let .TypedProperty(_, _, target) = member { return alias_target_problem(target, scope, depth + 1) }
+  if let .RequiredProperty(field) = member { return object_alias_problem(typeref_type(field.target), scope, depth + 1) }
+  if let .OptionalProperty(field) = member { return object_alias_problem(typeref_type(field.target), scope, depth + 1) }
+  if let .TypedProperty(_, _, target) = member { return object_alias_problem(target, scope, depth + 1) }
   if let .LiteralProperty(_, _, _) = member { return null }
   if let .MethodSignature(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
   if let .OptionalMethod(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
@@ -5738,7 +5726,7 @@ pure class_export_problem(declaration: model.ClassImplementation, scope: ModelSc
   }
   for element in declaration.elements {
     if let annotation = element.annotation {
-      if let reason = alias_target_problem(annotation, inner, 0) { return reason }
+      if let reason = annotation_problem(annotation, inner, 0) { return reason }
     }
     if let .InitializedField(field_initializer) = element.kind {
       if let value = field_initializer {
@@ -6046,7 +6034,7 @@ pure function_value_problem(function: model.FunctionValue, values: List[Str], sc
     }
   }
   if let result = function.result {
-    if let reason = alias_target_problem(result, inner, 0) { return reason }
+    if let reason = annotation_problem(result, inner, 0) { return reason }
   }
   if let .ArrowBlock(body) = function.body { return suite_problem(body, locals, inner, depth + 1) }
   if let .Concise(expression) = function.body { return value_problem(expression, locals, inner, depth + 1) }
