@@ -191,6 +191,9 @@ cleared before every round.
 | `voxl-bundles` | long | yes | `../voxl/web/src` | `.work/tmp/perf/out/voxl` |
 | `xts-check-project-lib` | long | yes | `tests/project`, `dev/perf/fixtures/check-project-lib` | none |
 
+`stuff-worker-transpile` and `stuff-dashboard-transpile` record `alloc_count`
+but gate `alloc_bytes` only; see [Baseline and gate](#baseline-and-gate).
+
 Exact commands:
 
 ```sh
@@ -324,6 +327,29 @@ larger workloads shifted by up to 0.2% between runs. Those two fields therefore
 allow a 2% relative band around the baseline and fail outside it, printing both
 values.
 
+Two workloads, `stuff-worker-transpile` and `stuff-dashboard-transpile`, gate
+`alloc_bytes` only, because their `alloc_count` is not stable between identical
+runs on the pinned pair (xsh aeff83c03, main 898a0d11/10f270c0, fixed harness
+environment, identical argv and stdout):
+
+- `stuff-worker-transpile`: ten instrumented runs gave 1,796,159 to 1,939,688
+  allocations (7.5% spread) while `alloc_bytes` stayed between 382.2 MB and
+  385.1 MB (0.75%); three of the ten samples would fail a 2% band around the
+  baseline count;
+- `stuff-dashboard-transpile`: five repeats gave 1,701,674 to 1,755,592
+  allocations (3.2% spread) with `alloc_bytes` 351.7 MB to 353.0 MB (0.37%),
+  and two full harness runs differed by 3.8% in count against 0.43% in bytes.
+
+The spread is in the parser path: `parser.parse` of the same files in fresh
+processes also varies (0.5%-1.2% for the seven stuff-worker files), while
+scanner-only, Map/Set, `xts-check-*` and `xts-transpile-mitt`/`tinyspy`/
+`xts-bundle-tinyspy` repeats are exact to 0.3%, `xsht runtime-stats` reports no
+worker-thread allocations, and construction counts are constant. Both rows set
+`alloc_count_gated: false` on their `Workload`; their results carry
+`alloc_count_gated: false`, cold output prints `alloc_count: recorded, not
+gated`, and the baseline rows still record `alloc_count` for reference. Every
+other row keeps the 2% band on both counters.
+
 Input hashes pin the consumer sources and fixtures each workload reads,
 including sibling checkout sources when present; they do not pin the XTS
 compiler sources except `src/xts.xsh`, the script `xsh-frontend` checks. For
@@ -389,8 +415,11 @@ and is refused together with `--update-baseline`.
   include the child environment strings and stdio buffering. The gate allows
   2% on `alloc_count` / `alloc_bytes`; changes from a tool pin or platform can
   exceed that and are reported as `diff:` fields, after which the baseline is
-  updated with that change. The timed outputs and artifact hashes are
-  platform-independent for these workloads.
+  updated with that change. `stuff-worker-transpile` and
+  `stuff-dashboard-transpile` gate `alloc_bytes` only because their
+  `alloc_count` varies up to 7.5% between identical runs (see Baseline and
+  gate). The timed outputs and artifact hashes are platform-independent for
+  these workloads.
 - `.work/tools` is shared with the primary checkout; if another process
   re-links it to a different `xsh`/`xsht` build mid-run, the gate fails on the
   changed outputs and allocations rather than reporting a false pass.

@@ -19,6 +19,7 @@ type Workload = {
   instrumented: Bool,
   lib_env: Bool,
   steps: List[Step],
+  alloc_count_gated: Bool = true,
 }
 type Gate = {
   id: Str,
@@ -133,6 +134,7 @@ type WorkloadResult = {
   precompiled: PrecompiledStatus?,
   lib: LibClosure?,
   env_cache: EnvCacheState?,
+  alloc_count_gated: Bool = true,
   gate: Str,
   differences: List[Str],
 }
@@ -378,6 +380,7 @@ const workload_list: List[Workload] = [
     normalize: .Plain,
     instrumented: true,
     lib_env: false,
+    alloc_count_gated: false,
     steps: [Step(argv: [
       "xsh", "src/xts.xsh", "--", "transpile", "--rewriteRelativeImportExtensions",
       "../stuff/crates/stuff-worker", ".work/tmp/perf/out/stuff-worker",
@@ -395,6 +398,7 @@ const workload_list: List[Workload] = [
     normalize: .Plain,
     instrumented: true,
     lib_env: false,
+    alloc_count_gated: false,
     steps: [Step(argv: [
       "xsh", "src/xts.xsh", "--", "transpile", "--script",
       "../stuff/repomod/dependencies/assets", ".work/tmp/perf/out/dashboard",
@@ -958,7 +962,7 @@ pure compare_artifacts(expected: List[Artifact], actual: List[Artifact]) -> List
   }
 }
 
-pure compare_gate(expected: Gate, actual: Gate, check_alloc: Bool) -> List[Str] {
+pure compare_gate(expected: Gate, actual: Gate, check_alloc: Bool, check_alloc_count: Bool) -> List[Str] {
   let expected_commands = json.encode(expected.commands)?
   let actual_commands = json.encode(actual.commands)?
   collect {
@@ -987,8 +991,10 @@ pure compare_gate(expected: Gate, actual: Gate, check_alloc: Bool) -> List[Str] 
       yield item
     }
     if check_alloc {
-      for item in allocation_difference("alloc_count", expected.alloc_count, actual.alloc_count) {
-        yield item
+      if check_alloc_count {
+        for item in allocation_difference("alloc_count", expected.alloc_count, actual.alloc_count) {
+          yield item
+        }
       }
       for item in allocation_difference("alloc_bytes", expected.alloc_bytes, actual.alloc_bytes) {
         yield item
@@ -1453,7 +1459,7 @@ for mode in selected_modes {
       gate_status = "failed"
     } else {
       let expected = baseline[workload.id]
-      for item in compare_gate(expected, actual_gate, check_alloc) {
+      for item in compare_gate(expected, actual_gate, check_alloc, workload.alloc_count_gated) {
         differences += [item]
       }
       if !differences.is_empty() {
@@ -1485,6 +1491,9 @@ for mode in selected_modes {
       print f"  instrumented: wall_ms={ins_wall} cpu_ms={ins_cpu} alloc_count={instrumented_stats.alloc_count} alloc_bytes={instrumented_stats.alloc_bytes}"
     } else if mode == .Cold and workload.instrumented and !use_instrumented {
       print "  instrumented: skipped (--no-instrumented)"
+    }
+    if mode == .Cold and workload.instrumented and use_instrumented and !workload.alloc_count_gated {
+      print "  alloc_count: recorded, not gated (see dev/perf/README.md)"
     }
     let last_receipt = samples[-1].receipt
     if last_receipt != null {
@@ -1518,6 +1527,7 @@ for mode in selected_modes {
       precompiled: null,
       lib: lib_info,
       env_cache: env_cache_state,
+      alloc_count_gated: workload.alloc_count_gated,
       gate: gate_status,
       differences:,
     )]
