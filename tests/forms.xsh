@@ -1749,6 +1749,19 @@ for row in [
   Refusal(source: "namespace M {\n    export 1;\n}\n", code: "TS1128", start: 18),
   Refusal(source: "namespace M {\n    export (1);\n}\n", code: "TS1128", start: 18),
   Refusal(source: "let \\{62} source 2;\nexport {};\n", code: "TS1440", start: 0),
+  Refusal(source: "abstract abstract class C {}\nexport {};\n", code: "TS1030", start: 9),
+  Refusal(source: "export abstract abstract class C {}\nexport {};\n", code: "TS1030", start: 16),
+  Refusal(source: "declare declare class C {}\nexport {};\n", code: "TS1030", start: 8),
+  Refusal(source: "declare declare global {}\nexport {};\n", code: "TS1030", start: 8),
+  Refusal(source: "declare abstract abstract class C {}\nexport {};\n", code: "TS1030", start: 17),
+  Refusal(source: "abstract abstract declare class C {}\nexport {};\n", code: "TS1030", start: 9),
+  Refusal(source: "abstract declare declare class C {}\nexport {};\n", code: "TS1029", start: 9),
+  Refusal(source: "declare abstract declare class C {}\nexport {};\n", code: "TS1030", start: 17),
+  Refusal(source: "abstract abstract interface I {}\nexport {};\n", code: "TS1242", start: 0),
+  Refusal(source: "declare defer AmbientEnum {}\nexport {};\n", code: "TS1146", start: 7),
+  Refusal(source: "export declare defer X {}\nexport {};\n", code: "TS1146", start: 14),
+  Refusal(source: "declare defer class C {}\nexport {};\n", code: "TS1434", start: 8),
+  Refusal(source: "declare defer\nX {}\nexport {};\n", code: "TS1434", start: 14),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
@@ -1982,6 +1995,12 @@ for row in [
   RepeatedModifier(source: "namespace M { export export var x = 1; }\nexport {};\n", start: 21, output: "var M;\n(function (M) { M.x = 1; })(M || (M = {}));\nexport {};"),
   RepeatedModifier(source: "namespace M { declare declare var x; }\nexport {};\n", start: 22, output: "var M;\n(function (M) { })(M || (M = {}));\nexport {};"),
   RepeatedModifier(source: "export export interface I {}\n", start: 7, output: "export {};"),
+  RepeatedModifier(source: "abstract abstract class C {}\nexport {};\n", start: 9, output: "class C { }\nexport {};"),
+  RepeatedModifier(source: "abstract abstract class C { abstract m(): void; }\nexport {};\n", start: 9, output: "class C { }\nexport {};"),
+  RepeatedModifier(source: "export abstract abstract class C {}\nexport {};\n", start: 16, output: "export class C { }"),
+  RepeatedModifier(source: "declare declare class C {}\nexport {};\n", start: 8, output: "export {};"),
+  RepeatedModifier(source: "declare declare global {}\nexport {};\n", start: 8, output: "export {};"),
+  RepeatedModifier(source: "declare abstract abstract class C {}\nexport {};\n", start: 17, output: "export {};"),
 ] {
   let parsed = parser.parse(model.Source(id: model.FileId(0), name: "forms.ts", text: row.source), checking: true)
   assert parsed.diagnostics.is_empty() and parsed.checks.len() == 1, row.source
