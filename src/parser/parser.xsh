@@ -8123,6 +8123,185 @@ pure interface_statement_error(state: scanner.Cursor) -> scanner.Cursor {
   fail_token(state, "TS2427", f"Interface name cannot be '{state.text}'.")
 }
 
+pure function_parameters(function: model.FunctionValue) -> List[model.Parameter] {
+  collect {
+    for binding in function.parameters {
+      var target: model.SignatureType = .NamedType(["any"], [])
+      if let annotation = binding.annotation { target = annotation }
+      var name = ""
+      let names = model.pattern_names(binding.target)
+      if !names.is_empty() { name = names[0] }
+      yield model.Parameter(name:, kind: binding.kind, target:)
+    }
+  }
+}
+
+pure overload_param_type(parameter: model.Parameter) -> model.SignatureType {
+  var base = parameter.target
+  if parameter.kind == .RestParameter {
+    if let .ArrayType(inner) = base { base = inner }
+  }
+  if parameter.kind == .OptionalParameter {
+    if let .UnionType(parts) = base {
+      return base when model.NamedType(["undefined"], []) in parts
+      return .UnionType([@parts, .NamedType(["undefined"], [])])
+    }
+    return .UnionType([base, .NamedType(["undefined"], [])])
+  }
+  base
+}
+
+pure overload_named(source: model.SignatureType, target: model.SignatureType, erased: List[Str], known: Map[Bool], depth: Int) -> Bool {
+  return false when depth > 8
+  if let .ParenthesizedType(inner) = source { return overload_named(inner, target, erased, known, depth + 1) }
+  if let .ParenthesizedType(inner) = target { return overload_named(source, inner, erased, known, depth + 1) }
+  return true when source == target
+  if let .NamedType(path, arguments) = target {
+    return true when path.len() == 1 and !(path[0] in known)
+    if path.len() == 1 and arguments.is_empty() {
+      return true when path[0] == "any" or path[0] == "unknown"
+      return true when path[0] in erased
+    }
+  }
+  if let .NamedType(path, arguments) = source {
+    return true when path.len() == 1 and !(path[0] in known)
+    if path.len() == 1 and arguments.is_empty() {
+      return true when path[0] == "any" or path[0] == "never"
+      return true when path[0] in erased
+      if path[0] == "undefined" {
+        if let .NamedType(target_path, target_arguments) = target {
+          if target_path.len() == 1 and target_arguments.is_empty() and target_path[0] == "void" { return true }
+        }
+      }
+    }
+  }
+  if let .LiteralTypeNode(literal) = source {
+    let primitive = match literal {
+      model.StringLiteral(_) => "string"
+      model.NumberLiteral(_) => "number"
+      model.BooleanLiteral(_) => "boolean"
+      model.NullLiteral => "null"
+    }
+    return overload_named(.NamedType([primitive], []), target, erased, known, depth + 1)
+  }
+  if let .UnionType(parts) = source {
+    for part in parts {
+      continue when overload_named(part, target, erased, known, depth + 1)
+      return false
+    }
+    return true
+  }
+  if let .UnionType(parts) = target {
+    for part in parts { return true when overload_named(source, part, erased, known, depth + 1) }
+    return false
+  }
+  if let .NamedType(path, arguments) = source {
+    if let .NamedType(target_path, target_arguments) = target {
+      return false when path != target_path or arguments.len() != target_arguments.len()
+      for i in range(arguments.len()) {
+        continue when overload_named(arguments[i], target_arguments[i], erased, known, depth + 1)
+        return false
+      }
+      return true
+    }
+    if let .ArrayType(item) = target {
+      if path.len() == 1 and path[0] == "Array" and arguments.len() == 1 { return overload_named(arguments[0], item, erased, known, depth + 1) }
+      return false
+    }
+    if let .ObjectType(_) = target { return false }
+    return false
+  }
+  if let .ArrayType(item) = source {
+    if let .ArrayType(target_item) = target { return overload_named(item, target_item, erased, known, depth + 1) }
+    if let .NamedType(path, arguments) = target {
+      if path.len() == 1 and path[0] == "Array" and arguments.len() == 1 { return overload_named(item, arguments[0], erased, known, depth + 1) }
+    }
+    return false
+  }
+  if let .ObjectType(members) = source {
+    if let .ObjectType(target_members) = target {
+      for item in target_members {
+        if let .TypedProperty(name, optional, field) = item {
+          var present: model.SignatureType? = null
+          var optional_source = false
+          for other in members {
+            if let .TypedProperty(source_name, source_optional, source_type) = other {
+              if source_name == name { present = source_type; optional_source = source_optional }
+            }
+          }
+          if let found = present {
+            return false when !optional and optional_source
+            continue when overload_named(found, field, erased, known, depth + 1)
+            return false
+          }
+          return false unless optional
+        }
+      }
+      return true
+    }
+    if let .NamedType(path, arguments) = target {
+      return true when path.len() == 1 and path[0] == "object" and arguments.is_empty()
+    }
+    return false
+  }
+  false
+}
+
+pure overload_compatible(overload: scanner.OverloadDecl, implementation: scanner.OverloadDecl, known: Map[Bool]) -> Bool {
+  var erased: List[Str] = [parameter.name for parameter in overload.type_parameters]
+  erased += [parameter.name for parameter in implementation.type_parameters]
+  let source: List[model.SignatureType] = [overload_param_type(parameter) for parameter in implementation.parameters]
+  let target: List[model.SignatureType] = [overload_param_type(parameter) for parameter in overload.parameters]
+  let implementation_rest = !implementation.parameters.is_empty() and implementation.parameters[-1].kind == .RestParameter
+  let overload_rest = !overload.parameters.is_empty() and overload.parameters[-1].kind == .RestParameter
+  for i in range(target.len()) {
+    var at = i
+    if at >= source.len() {
+      guard implementation_rest else { continue }
+      at = source.len() - 1
+    }
+    continue when overload_named(target[i], source[at], erased, known, 0)
+    return false
+  }
+  if !overload_rest and target.len() < source.len() {
+    for i in range(target.len(), source.len()) {
+      return false when implementation.parameters[i].kind == .RequiredParameter
+    }
+  }
+  guard let overload_result = overload.result else { return true }
+  guard let implementation_result = implementation.result else { return true }
+  return true when overload_result is .NamedType(["void"], [])
+  overload_named(implementation_result, overload_result, erased, known, 0) or overload_named(overload_result, implementation_result, erased, known, 0)
+}
+
+pure note_overload_decl(state: scanner.Cursor, name: Str, span: model.Span, type_parameters: List[model.TypeParameter], parameters: List[model.Parameter], result: model.SignatureType?) -> scanner.Cursor {
+  return state when !state.context.record_sites or name == ""
+  var s = state
+  s.context.overload_decls += [scanner.OverloadDecl(name:, span:, type_parameters:, parameters:, result:)]
+  s
+}
+
+pure settle_overload_decls(state: scanner.Cursor, name: Str, type_parameters: List[model.TypeParameter], parameters: List[model.Parameter], result: model.SignatureType?) -> scanner.Cursor {
+  return state when !state.context.record_sites or name == ""
+  var s = state
+  let implementation = scanner.OverloadDecl(name:, span: model.Span(start: 0, end: 0), type_parameters:, parameters:, result:)
+  var known: Map[Bool] = {primitive: true for primitive in predefined_types}
+  for declared in s.context.declared_types.keys() { known[declared] = true }
+  for global_name in s.context.global_types.keys() { known[global_name] = true }
+  for parameter in type_parameters { known[parameter.name] = true }
+  var remaining: List[scanner.OverloadDecl] = []
+  for pending in s.context.overload_decls {
+    guard pending.name == name else {
+      remaining += [pending]
+      continue
+    }
+    for parameter in pending.type_parameters { known[parameter.name] = true }
+    if !overload_compatible(pending, implementation, known) { s.context.overload_errors += [pending.span] }
+  }
+  s.context.overload_decls = remaining
+  s
+}
+
 pure function_statement(state: scanner.Cursor, depth: Int, exported = false, list_element = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   if merge_marker(state) {
@@ -8233,6 +8412,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let function = function_value(s, .DeclarationForm, name, depth + 1, bodiless: true, asynchronous:, generator:)
     if !function.bodiless {
       var after = note_binding_function(function.cursor, name, function.value)
+      after = settle_overload_decls(after, name, function.value.type_parameters, function_parameters(function.value), function.value.result)
       if name != "" { after = note_declared_site(after, name, model.Span(start: named.start, end: named.end), "function", current_scopes(after)) }
       if name != "" { after.context.callables += [scanner.ScopedBinding(name:, scopes: current_scopes(after))] }
       if name != "" and function.value.parameters.is_empty() and name not in after.context.zero_functions { after.context.zero_functions += [name] }
@@ -8250,6 +8430,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let recorded = if function.value.result == null { implicit_result(closed, named.start, named.end) } else { closed }
     var overloaded = recorded
     if name != "" { overloaded = note_declared_site(overloaded, name, model.Span(start: named.start, end: named.end), "overload", current_scopes(overloaded)) }
+    overloaded = note_overload_decl(overloaded, name, model.Span(start: named.start, end: named.end), function.value.type_parameters, function_parameters(function.value), function.value.result)
     return Block(overloaded, [.OverloadSignature(name)])
   }
   if s.text == "try" {
@@ -11392,6 +11573,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   var s = self_references(scanner.first(source))
   if model.declaration_file(source.name) { s.context.ambient_depth = 1 }
   if entry_checks and checking and !model.declaration_file(source.name) { s.context.record_sites = true }
+  s.context.global_types = global_env.types
   if !known.is_empty() {
     s.context.known = {name: value for {key: name, value} in known}
   }
@@ -12020,9 +12202,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             if result == null and default_export {
               s = implicit_result(s, name_span.start, name_span.end)
               kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: .NamedType(["any"], []), default_export:))
+              s = note_overload_decl(s, name, name_span, generic.parameters, inputs.parameters, .NamedType(["any"], []))
             } else {
               guard let target = result else { s = reject(s, false); break }
               kind = .Overload(model.Signature(exported: true, type_parameters: generic.parameters, parameters: inputs.parameters, result: target, default_export:))
+              s = note_overload_decl(s, name, name_span, generic.parameters, inputs.parameters, target)
             }
             if s.diagnostics.is_empty() and s.text not in [";", "}"] and s.kind != .End and !s.newline { s = fail_token(s, "TS1144", "'{' or ';' expected.") }
           } else {
@@ -12059,6 +12243,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
                 default_export:, type_parameters: generic.parameters, parameters: inputs.parameters, result:, body: suite(body),
               ))
               s = body.cursor
+              s = settle_overload_decls(s, name, generic.parameters, inputs.parameters, result)
               s.context.function_depth -= 1
               if s.context.record_sites and result != null and annotation_start > 0 {
                 let target = result

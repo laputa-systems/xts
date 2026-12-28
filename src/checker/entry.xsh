@@ -634,6 +634,9 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
       continue when known_type_name(site, index, global_env)
       yield unknown_name(source.id, site.span, site.name, types)
     }
+    for span in context.overload_errors {
+      yield model.Diagnostic(category: .Semantic, code: "TS2394", message: "This overload signature is not compatible with its implementation signature.", file: source.id, span:)
+    }
     for site in context.comma_sites {
       continue unless pure_expression(site.left)
       yield model.Diagnostic(category: .Semantic, code: "TS2695", message: "Left side of comma operator is unused and has no side effects.", file: source.id, span: site.span)

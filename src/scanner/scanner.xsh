@@ -50,6 +50,9 @@ export type ScopedBinding = {name: Str, scopes: List[Int]}
 ## A destructuring declaration reading a named source, with the scope chain where it is written.
 export type DestructuredSite = {pattern: model.Pattern, source: Str, scopes: List[Int]}
 
+## A function overload signature that an implementation may follow: its name, name span, type parameters, parameters and result.
+export type OverloadDecl = {name: Str, span: model.Span, type_parameters: List[model.TypeParameter], parameters: List[model.Parameter], result: model.SignatureType?}
+
 ## A delegating yield whose operand is a bare identifier, with the operand span and scope chain.
 export type YieldStarSite = {span: model.Span, name: Str, scopes: List[Int] = []}
 
@@ -172,6 +175,9 @@ export type CursorContext = {
   member_accesses: List[model.MemberAccessSite] = [],
   class_owner: Int = -1,
   member_static: Bool = false,
+  overload_decls: List[OverloadDecl] = [],
+  overload_errors: List[model.Span] = [],
+  global_types: Map[Bool] = {},
   return_annotation: model.SignatureType? = null,
   return_generator: Bool = false,
   return_owner: Int = 0,

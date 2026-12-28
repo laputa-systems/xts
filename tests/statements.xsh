@@ -1191,3 +1191,26 @@ assert member_clean.is_empty(), "declared Object and Function members resolve on
 let member_missing = parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text: "class C { m() { return this.nope; } }\n"), global_env: member_env).entry
 assert member_missing.len() == 1 and member_missing[0].code == "TS2339"
 
+## An overload signature incompatible with its implementation signature reports TS2394 at the overload name.
+type OverloadRow = {start: Int, source: Str}
+for row in [
+  OverloadRow(9, "function f(a: number): number;\nfunction f(a: number): string { return \"\"; }\n"),
+  OverloadRow(9, "function f(a: number): void;\nfunction f(a: number, b: number): void {}\n"),
+  OverloadRow(9, "function f(a?: number): void;\nfunction f(a: number): void {}\n"),
+  OverloadRow(9, "function f(...xs: string[]): void;\nfunction f(x: number): void {}\n"),
+  OverloadRow(9, "function cfg(a: number): number;\nfunction cfg(a: string): string;\nfunction cfg(a: number | string): | string {\n  return a;\n}\n"),
+] {
+  let found = [item for item in entry_checks(row.source) if item.code == "TS2394"]
+  assert found.len() == 1 and found[0].span.start == row.start, row.source
+  assert found[0].message == "This overload signature is not compatible with its implementation signature.", row.source
+}
+for source in [
+  "function f(a: number): number;\nfunction f(a: string): string;\nfunction f(a: any): any { return a; }\n",
+  "function f(a: number): number;\nfunction f(a: number | string): number | string { return a; }\n",
+  "function f<T>(x: T): T;\nfunction f(x: number): number { return x; }\n",
+  "function f(...xs: number[]): void;\nfunction f(x: number): void {}\n",
+  "function f(a: number, b: string): void;\nfunction f(a: number): void {}\n",
+  "function f(a: number): number;\nfunction f(a: string): stringreadonly;\nfunction f(a: number | string): number | string { return a; }\n",
+] {
+  assert [item for item in entry_checks(source) if item.code == "TS2394"].is_empty(), source
+}
