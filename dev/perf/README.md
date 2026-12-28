@@ -71,7 +71,7 @@ result also carries `mode`):
 | Mode | What runs | Gate |
 | --- | --- | --- |
 | cold | Every child runs with `XSH_PREPARED_CACHE=off`: XSH prepares, checks, lowers and verifies the entry script in every process. | Every baseline field, including the `xsht runtime-stats` allocation counters from the separate instrumented run. |
-| warm | `XSH_PREPARED_CACHE` is a per-workload directory under `.work/tmp/perf/prepared-cache/<id>` and `XSH_PREPARED_CACHE_RECEIPT` is `.work/tmp/perf/receipts/<id>.jsonl` (absolute paths under the checkout scratch). | Exit status, stdout/stderr hashes and bytes, artifacts, inputs and commands against the same cold baseline rows. Allocations are not gated and no instrumented run is made (`instrumented: null`). |
+| warm | `XSH_PREPARED_CACHE` is a per-workload directory under `.work/tmp/perf/prepared-cache/<id>` and `XSH_PREPARED_CACHE_RECEIPT` is `.work/tmp/perf/receipts/<id>.jsonl` (absolute paths under the checkout scratch). A `lib_env` workload also gets `XTS_ENV_CACHE` under `.work/tmp/perf/env-cache/<id>`. | Exit status, stdout/stderr hashes and bytes, artifacts, inputs and commands against the same cold baseline rows. Allocations are not gated and no instrumented run is made (`instrumented: null`). |
 | precompiled | Nothing runs: the pinned tools advertise no native/AOT build or run command. | Never fails. Records `precompiled: {"available": false, "reason": ...}` per workload and prints a summary line. |
 
 With no mode flag only cold runs, so the default invocation is unchanged. With
@@ -117,11 +117,37 @@ the round's lines, and `phases.decode`, `phases.structure`, `phases.proof` and
 `phases.full` counts and nanoseconds summed over the round's lines. A workload
 whose children wrote no receipt line reports `lookup=none` and `lines=0`.
 `xsht check` (`xsh-frontend`) does not consult the prepared cache: it creates no
-cache directory and writes no receipt, so its warm numbers match cold. On macOS
-arm64 with the pinned b2930301 pair every hit reports `proof=none` and counts
-one `full` phase, because the executable digest does not bind a stored proof
-there; where a proof binds the executable (XSH SPEC `proof=trusted`), a hit
-reports the structural verifier instead.
+cache directory and writes no receipt, so its warm numbers match cold. With
+the pinned aeff83c03 pair every hit reports `proof=promoted` (or `trusted`,
+XSH SPEC, where the executable digest binds the stored proof) and counts one
+`full` phase.
+
+### Lib environment and env cache
+
+A workload with `lib_env: true` (only `xts-check-project-lib`) is checked
+against the reference tsc lib closure: every mode passes `XTS_LIB_DIR=<lib>`
+with the closure directory resolved as `XTS_LIB_DIR` from the driver's
+own environment when it names a directory beside `tsc`, else
+`.work/tmp/climb/package/lib` under the nearest ancestor of the checkout (a
+lane worktree thus reaches the primary checkout's scratch). Without such a
+directory the workload prints `skipped (no checkout: .work/tmp/climb/package/lib/tsc)`
+and does not fail the gate. The driver loads the esnext closure once per
+run and prints (and records in the `lib` field of each result)
+`<n> esnext files`, the sha256 over sorted `name:sha256(text)` lines and the
+XTS `environment_cache` key over the same sources.
+
+Cold scans the lib closure in every child (the instrumented run includes
+`XTS_LIB_DIR`, so the baseline allocation counters include the scan).
+Warm additionally sets `XTS_ENV_CACHE` to
+<abs checkout>/.work/tmp/perf/env-cache/<id>, cleared before the warmup: the
+warmup (`miss`) scans and writes the artifact `stdlib-env-<key>.json`, and the
+measured rounds decode it (`hit`). The driver records the `env_cache` field
+of the result (`directory`, `artifact`, `bytes`, `sha256`, `values`, `types`,
+`warm_hit`), prints an `env cache:` line, and sets `warm_hit` when the
+artifact was valid after the warmup and kept the same sha256 after the
+measured rounds (a miss would rewrite it). `warm_hit` is reported, not gated,
+so `--warmup 0` still passes with `warm_hit: false`. The multi-mode summary
+line appends `env_cache=hit` or `env_cache=miss` for such a warm row.
 
 ### Precompiled mode
 
@@ -129,13 +155,15 @@ The pinned pair has no native/AOT execution path: `xsh --help` lists only
 `SCRIPT`, `--startup` and `-V`, and `xsht --help` has no native build command.
 `precompiled_status` probes both help texts once; when neither advertises a
 native/AOT command, `--mode precompiled` prints
-`<id>: precompiled unavailable (pinned xsh b2930301 has no native/AOT execution command)`
-for every workload, records
-`"precompiled": {"available": false, "reason": "pinned xsh b2930301 has no native/AOT execution command"}`
-in the report, prints a summary line, and exits 0 when other selected modes
-pass. A future pin that advertises a native build and run command is wired in
-that one probe and the precompiled branch of the workload loop; nothing else
-assumes it exists.
+`<id>: precompiled unavailable (pinned xsh <revision> has no native/AOT execution command)`
+for every workload, records the same reason in the report's `precompiled`
+object, prints a summary line, and exits 0 when other selected modes pass.
+`<revision>` is the first eight characters of the `revision` that
+[tools.toml](../../tools.toml) pins (currently `aeff83c0`), so the message
+follows a pin bump; without a readable revision it says
+`pinned xsh has no native/AOT execution command`. A future pin that
+advertises a native build and run command is wired in that one probe and the
+precompiled branch of the workload loop; nothing else assumes it exists.
 
 ## Workloads
 
@@ -161,6 +189,7 @@ cleared before every round.
 | `stuff-worker-transpile` | long | yes | seven `../stuff/crates/stuff-worker` sources | `.work/tmp/perf/out/stuff-worker` |
 | `stuff-dashboard-transpile` | long | yes | four `../stuff/repomod/dependencies/assets` scripts | `.work/tmp/perf/out/dashboard` |
 | `voxl-bundles` | long | yes | `../voxl/web/src` | `.work/tmp/perf/out/voxl` |
+| `xts-check-project-lib` | long | yes | `tests/project`, `dev/perf/fixtures/check-project-lib` | none |
 
 Exact commands:
 
@@ -180,6 +209,7 @@ xsh bench/tinyspy.xsh
 xsh bench/external.xsh -- tests/external/tinyspy/src/constants.ts tests/external/tinyspy/src/index.ts tests/external/tinyspy/src/internal.ts tests/external/tinyspy/src/restoreAll.ts tests/external/tinyspy/src/spy.ts tests/external/tinyspy/src/spyOn.ts tests/external/tinyspy/src/utils.ts
 xsh src/xts.xsh -- transpile --rewriteRelativeImportExtensions ../stuff/crates/stuff-worker .work/tmp/perf/out/stuff-worker entry.ts src/coordinator.ts src/gateway.ts src/runtime-types.ts src/s3.ts src/sigv4.ts src/telemetry.ts
 xsh src/xts.xsh -- transpile --script ../stuff/repomod/dependencies/assets .work/tmp/perf/out/dashboard app.ts search.ts weight.ts atlas.ts
+xsh src/xts.xsh -- check .work/tmp/perf/out/check-project-lib
 ```
 
 `emit` requires a `main.ts` in its project directory, and the two external
@@ -189,6 +219,11 @@ round the driver stages the fixture sources into the cleared output tree:
 `.work/tmp/perf/out/emit-mitt/main.ts`, and the seven
 `tests/external/tinyspy/src/*.ts` files become
 `.work/tmp/perf/out/emit-tinyspy/*.ts` with `index.ts` as `main.ts`.
+`xts-check-project-lib` stages `tests/project`'s `main.ts`, `ambient.d.ts` and
+`lib.ts` with `dev/perf/fixtures/check-project-lib/tsconfig.json`
+(`{"moduleResolution":"bundler","target":"esnext"}`, no `noLib`) into
+`.work/tmp/perf/out/check-project-lib` under `XTS_LIB_DIR` (see Lib
+environment and env cache above).
 
 `voxl-bundles` runs four sequential steps from `../voxl/web/src`:
 
@@ -291,7 +326,13 @@ values.
 
 Input hashes pin the consumer sources and fixtures each workload reads,
 including sibling checkout sources when present; they do not pin the XTS
-compiler sources except `src/xts.xsh`, the script `xsh-frontend` checks.
+compiler sources except `src/xts.xsh`, the script `xsh-frontend` checks. For
+`xts-check-project-lib` the inputs are `tests/project` and
+`dev/perf/fixtures/check-project-lib`: the reference tsc lib closure is an
+external pinned package whose location varies by host, so it is required at
+run time and its file count, closure digest and env key are recorded in the
+result's `lib` field rather than in the baseline; its allocation counters
+and output are gated as usual.
 
 A default run verifies each selected workload field by field (cold mode gates
 allocations too; warm mode compares the same rows minus `alloc_count` and
@@ -323,7 +364,10 @@ and is refused together with `--update-baseline`.
   `XSH_PREPARED_CACHE=off` in every child, not a cold filesystem: OS page cache
   and executables stay warm across rounds in every mode. Warm uses a
   per-workload cache directory under `.work/tmp/perf/prepared-cache/<id>`,
-  cleared before the workload's warmup only.
+  cleared before the workload's warmup only. The lib environment artifact
+  (`XTS_ENV_CACHE`, see Lib environment and env cache) is set only for the
+  `xts-check-project-lib` warm mode; the other 16 workloads load no libs, so
+  the artifact is invisible there.
 - Warm timings exclude script preparation by design and therefore move more
   than cold between hosts; cold remains the end-to-end consumer number.
 - On Linux, `Status.usage()` counts the interpreter's own resident memory against

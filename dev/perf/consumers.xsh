@@ -1,3 +1,7 @@
+use src.checker.environment_cache
+use src.checker.standard
+use src.resolve.resolver
+
 enum Normalize { Plain, XshtTiming, TinyspyPhases, ExternalRows }
 enum Mode { Cold, Warm, Precompiled }
 
@@ -13,6 +17,7 @@ type Workload = {
   artifact_root: Str,
   normalize: Normalize,
   instrumented: Bool,
+  lib_env: Bool,
   steps: List[Step],
 }
 type Gate = {
@@ -102,6 +107,9 @@ type ExternalRow = {
   emit_ns: Int,
   emitted_bytes: Int,
 }
+type LibClosure = {directory: Str, files: Int, digest: Str, key: Str}
+type EnvArtifact = {bytes: Int, sha256: Str, values: Int, types: Int, valid: Bool}
+type EnvCacheState = {directory: Str, artifact: Str, bytes: Int, sha256: Str, values: Int, types: Int, warm_hit: Bool}
 type WorkloadResult = {
   id: Str,
   mode: Str,
@@ -123,6 +131,8 @@ type WorkloadResult = {
   instrumented: InstrumentedStats?,
   receipt: ReceiptSummary?,
   precompiled: PrecompiledStatus?,
+  lib: LibClosure?,
+  env_cache: EnvCacheState?,
   gate: Str,
   differences: List[Str],
 }
@@ -139,6 +149,7 @@ const perf_root = p".work/tmp/perf"
 const out_root = p".work/tmp/perf/out"
 const reports_root = p".work/tmp/perf/reports"
 const baseline_path = p"dev/perf/consumers.baseline.jsonl"
+const lib_requirement = ".work/tmp/climb/package/lib/tsc"
 const usage_text = "usage: xsh dev/perf/consumers.xsh [--list] [--workload ID...] [--mode cold|warm|precompiled|all] [--modes cold,warm,precompiled] [--rounds N] [--warmup N] [--no-instrumented] [--update-baseline] [--json PATH]"
 const base_env = ["/usr/bin/env", "-i", "PATH=.work/tools:/usr/bin:/bin", "TMPDIR=.work/tmp", "XSH_MODULE_PATH=."]
 
@@ -179,6 +190,7 @@ const workload_list: List[Workload] = [
     artifact_root: "",
     normalize: .XshtTiming,
     instrumented: false,
+    lib_env: false,
     steps: [Step(argv: ["xsht", "check", "--summary", "--format", "json", "src/xts.xsh"])],
   ),
   Workload(
@@ -190,6 +202,7 @@ const workload_list: List[Workload] = [
     artifact_root: "",
     normalize: .Plain,
     instrumented: true,
+    lib_env: false,
     steps: [Step(argv: ["xsh", "src/xts.xsh", "--", "check", "tests/project"])],
   ),
   Workload(
@@ -201,6 +214,7 @@ const workload_list: List[Workload] = [
     artifact_root: "",
     normalize: .Plain,
     instrumented: true,
+    lib_env: false,
     steps: [Step(argv: ["xsh", "src/xts.xsh", "--", "check", "tests/multiple"])],
   ),
   Workload(
@@ -212,6 +226,7 @@ const workload_list: List[Workload] = [
     artifact_root: "",
     normalize: .Plain,
     instrumented: true,
+    lib_env: false,
     steps: [Step(argv: ["xsh", "src/xts.xsh", "--", "bundle", "--check", "tests/multiple"])],
   ),
   Workload(
@@ -223,6 +238,7 @@ const workload_list: List[Workload] = [
     artifact_root: "",
     normalize: .Plain,
     instrumented: true,
+    lib_env: false,
     steps: [Step(argv: ["xsh", "src/xts.xsh", "--", "emit", "tests/project"])],
   ),
   Workload(
@@ -234,6 +250,7 @@ const workload_list: List[Workload] = [
     artifact_root: "",
     normalize: .Plain,
     instrumented: true,
+    lib_env: false,
     steps: [Step(argv: ["xsh", "src/xts.xsh", "--", "emit", ".work/tmp/perf/out/emit-mitt"])],
   ),
   Workload(
@@ -245,6 +262,7 @@ const workload_list: List[Workload] = [
     artifact_root: ".work/tmp/perf/out/mitt",
     normalize: .Plain,
     instrumented: true,
+    lib_env: false,
     steps: [Step(argv: [
       "xsh", "src/xts.xsh", "--", "transpile", "tests/external/mitt", ".work/tmp/perf/out/mitt",
       "src/index.ts", "test/index_test.ts", "test/test-types-compilation.ts",
@@ -259,6 +277,7 @@ const workload_list: List[Workload] = [
     artifact_root: ".work/tmp/perf/out/mitt",
     normalize: .Plain,
     instrumented: true,
+    lib_env: false,
     steps: [Step(argv: [
       "xsh", "src/xts.xsh", "--", "bundle-library", "tests/external/mitt", "src/index.ts",
       ".work/tmp/perf/out/mitt/mitt.mjs",
@@ -281,6 +300,7 @@ const workload_list: List[Workload] = [
     artifact_root: "",
     normalize: .Plain,
     instrumented: true,
+    lib_env: false,
     steps: [Step(argv: ["xsh", "src/xts.xsh", "--", "emit", ".work/tmp/perf/out/emit-tinyspy"])],
   ),
   Workload(
@@ -292,6 +312,7 @@ const workload_list: List[Workload] = [
     artifact_root: ".work/tmp/perf/out/tinyspy",
     normalize: .Plain,
     instrumented: true,
+    lib_env: false,
     steps: [Step(argv: [
       "xsh", "src/xts.xsh", "--", "transpile", "tests/external/tinyspy", ".work/tmp/perf/out/tinyspy",
       "src/constants.ts", "src/index.ts", "src/internal.ts", "src/restoreAll.ts", "src/spy.ts",
@@ -308,6 +329,7 @@ const workload_list: List[Workload] = [
     artifact_root: ".work/tmp/perf/out/tinyspy",
     normalize: .Plain,
     instrumented: true,
+    lib_env: false,
     steps: [Step(argv: [
       "xsh", "src/xts.xsh", "--", "bundle-library", "tests/external/tinyspy", "src/index.ts",
       ".work/tmp/perf/out/tinyspy/tinyspy.mjs",
@@ -322,6 +344,7 @@ const workload_list: List[Workload] = [
     artifact_root: "",
     normalize: .TinyspyPhases,
     instrumented: false,
+    lib_env: false,
     steps: [Step(argv: ["xsh", "bench/tinyspy.xsh"])],
   ),
   Workload(
@@ -333,6 +356,7 @@ const workload_list: List[Workload] = [
     artifact_root: "",
     normalize: .ExternalRows,
     instrumented: false,
+    lib_env: false,
     steps: [Step(argv: [
       "xsh", "bench/external.xsh", "--",
       "tests/external/tinyspy/src/constants.ts",
@@ -353,6 +377,7 @@ const workload_list: List[Workload] = [
     artifact_root: ".work/tmp/perf/out/stuff-worker",
     normalize: .Plain,
     instrumented: true,
+    lib_env: false,
     steps: [Step(argv: [
       "xsh", "src/xts.xsh", "--", "transpile", "--rewriteRelativeImportExtensions",
       "../stuff/crates/stuff-worker", ".work/tmp/perf/out/stuff-worker",
@@ -369,6 +394,7 @@ const workload_list: List[Workload] = [
     artifact_root: ".work/tmp/perf/out/dashboard",
     normalize: .Plain,
     instrumented: true,
+    lib_env: false,
     steps: [Step(argv: [
       "xsh", "src/xts.xsh", "--", "transpile", "--script",
       "../stuff/repomod/dependencies/assets", ".work/tmp/perf/out/dashboard",
@@ -384,6 +410,7 @@ const workload_list: List[Workload] = [
     artifact_root: ".work/tmp/perf/out/voxl",
     normalize: .Plain,
     instrumented: true,
+    lib_env: false,
     steps: [
       Step(argv: [
         "xsh", "src/xts.xsh", "--", "bundle-library", "--iife", "../voxl/web/src",
@@ -402,6 +429,23 @@ const workload_list: List[Workload] = [
         "worklets/mic.ts", ".work/tmp/perf/out/voxl/mic.js",
       ]),
     ],
+  ),
+  Workload(
+    id: "xts-check-project-lib",
+    long: true,
+    inputs: ["tests/project", "dev/perf/fixtures/check-project-lib"],
+    requires: [],
+    stage: [
+      Staged(from: "tests/project/main.ts", to: ".work/tmp/perf/out/check-project-lib/main.ts"),
+      Staged(from: "tests/project/ambient.d.ts", to: ".work/tmp/perf/out/check-project-lib/ambient.d.ts"),
+      Staged(from: "tests/project/lib.ts", to: ".work/tmp/perf/out/check-project-lib/lib.ts"),
+      Staged(from: "dev/perf/fixtures/check-project-lib/tsconfig.json", to: ".work/tmp/perf/out/check-project-lib/tsconfig.json"),
+    ],
+    artifact_root: "",
+    normalize: .Plain,
+    instrumented: true,
+    lib_env: true,
+    steps: [Step(argv: ["xsh", "src/xts.xsh", "--", "check", ".work/tmp/perf/out/check-project-lib"])],
   ),
 ]
 
@@ -833,7 +877,7 @@ proc output_of(workload: Workload, round: Round) -> Result[Output, Error] {
   ))
 }
 
-proc measure_instrumented(workload: Workload, prefixes: Map[Str]) -> Result[InstrumentedRun, Error] {
+proc measure_instrumented(workload: Workload, prefixes: Map[Str], environment: List[Str]) -> Result[InstrumentedRun, Error] {
   out_root.remove()
   out_root.mkdir()
   reports_root.mkdir()
@@ -860,7 +904,7 @@ proc measure_instrumented(workload: Workload, prefixes: Map[Str]) -> Result[Inst
     for arg_index in range(2, step.argv.len()) {
       argv += [resolve_arg(step.argv[arg_index], prefixes)]
     }
-    let result = run_command(argv, cold_env())?
+    let result = run_command(argv, environment)?
     if exit_status == 0 and result.exit_status != 0 {
       exit_status = result.exit_status
     }
@@ -991,6 +1035,64 @@ proc sibling_prefixes(root: Path) -> Result[Map[Str], Error] {
     }
   }
   Ok(prefixes)
+}
+
+## The reference tsc lib closure directory: XTS_LIB_DIR from the driver's environment when it names a directory beside tsc, else `.work/tmp/climb/package/lib` under the nearest ancestor of the checkout (a lane worktree reaches the primary checkout's scratch).
+proc resolve_lib_dir(root: Path) -> Result[Str, Error] {
+  if let Ok(found) = e"XTS_LIB_DIR" {
+    return Ok(found) when found != "" and fp"{found}/tsc".exists()
+  }
+  var base = root
+  for _ in range(6) {
+    let candidate = f"{base}/.work/tmp/climb/package/lib"
+    return Ok(candidate) when fp"{candidate}/tsc".exists()
+    base = base / ".."
+  }
+  Ok("")
+}
+
+## The esnext lib closure of the reference tsc package: file count, sha256 over sorted `name:sha256(text)` lines, and the XTS environment artifact key over the same sources.
+proc lib_closure(lib_dir: Str) -> Result[LibClosure, Error] {
+  let sources = standard.load_options(fp"{lib_dir}", resolver.LibraryOptions("esnext", [], false))?
+  let hashes: Map[Str] = {source.name: bytes.from_text(source.text).sha256().hex() for source in sources}
+  var lines = ""
+  for name in [source.name for source in sources] |> sort() {
+    let text_sha = hashes.get(name) ?? ""
+    lines += f"{name}:{text_sha}\n"
+  }
+  Ok(LibClosure(
+    directory: lib_dir,
+    files: sources.len(),
+    digest: bytes.from_text(lines).sha256().hex(),
+    key: environment_cache.key(sources),
+  ))
+}
+
+## The lib environment artifact for the key: its digest and, only when the format version and key match, its value and type counts.
+proc env_artifact(directory: Path, key: Str) -> Result[EnvArtifact, Error] {
+  let path = environment_cache.entry_path(directory, key)
+  guard path.exists() and path.is_file() else {
+    return Ok(EnvArtifact(bytes: 0, sha256: "", values: 0, types: 0, valid: false))
+  }
+  let data = path.read_bytes()?
+  let digest = data.sha256().hex()
+  if let Ok(value) = json.decode(data as Str) {
+    if let Ok(artifact) = value.require(environment_cache.Artifact) {
+      if artifact.format == environment_cache.format_version and artifact.key == key {
+        return Ok(EnvArtifact(bytes: data.len(), sha256: digest, values: artifact.values.len(), types: artifact.types.len(), valid: true))
+      }
+    }
+  }
+  Ok(EnvArtifact(bytes: data.len(), sha256: digest, values: 0, types: 0, valid: false))
+}
+
+pure lib_text(lib: LibClosure) -> Str {
+  f"  lib: {lib.files} esnext files from {lib.directory} sha256 {lib.digest} env key {lib.key}"
+}
+
+pure env_cache_text(lib: LibClosure, state: EnvCacheState) -> Str {
+  let unchanged = if state.warm_hit { "hit" } else { "miss" }
+  f"  env cache: {state.artifact} bytes={state.bytes} values={state.values} types={state.types} warm={unchanged}; lib {lib.files} files sha256 {lib.digest}"
 }
 
 
@@ -1157,6 +1259,11 @@ for mode in selected_modes {
         break
       }
     }
+    var lib_dir = ""
+    if missing == "" and workload.lib_env {
+      lib_dir = resolve_lib_dir(root)?
+      if lib_dir == "" { missing = lib_requirement }
+    }
     if missing != "" {
       print f"{workload.id}: skipped (no checkout: {missing})"
       results += [WorkloadResult(
@@ -1180,6 +1287,8 @@ for mode in selected_modes {
         instrumented: null,
         receipt: null,
         precompiled: null,
+        lib: null,
+        env_cache: null,
         gate: "skipped",
         differences: [],
       )]
@@ -1212,6 +1321,8 @@ for mode in selected_modes {
         instrumented: null,
         receipt: null,
         precompiled:,
+        lib: null,
+        env_cache: null,
         gate: "unavailable",
         differences: [],
       )]
@@ -1226,6 +1337,10 @@ for mode in selected_modes {
     }
     let inputs = input_hashes(workload.inputs, prefixes)?
     let commands = [step.argv for step in workload.steps]
+    var lib_info: LibClosure? = null
+    if lib_dir != "" {
+      lib_info = lib_closure(lib_dir)?
+    }
     let cache_dir = root / ".work" / "tmp" / "perf" / "prepared-cache" / workload.id
     let receipt_path = root / ".work" / "tmp" / "perf" / "receipts" / f"{workload.id}.jsonl"
     var environment = cold_env()
@@ -1238,8 +1353,22 @@ for mode in selected_modes {
       receipt_path.remove()
       environment = warm_env(cache_dir, receipt_path)
     }
+    if lib_dir != "" {
+      environment += [f"XTS_LIB_DIR={lib_dir}"]
+    }
+    var env_cache_dir = ""
+    if workload.lib_env and mode == .Warm {
+      let env_dir = root / ".work" / "tmp" / "perf" / "env-cache" / workload.id
+      env_dir.remove()
+      env_cache_dir = f"{env_dir}"
+      environment += [f"XTS_ENV_CACHE={env_cache_dir}"]
+    }
     for _ in range(warmup) {
       let _ = measure_round(workload, prefixes, environment)?
+    }
+    var env_artifact_before: EnvArtifact? = null
+    if env_cache_dir != "" and lib_info != null {
+      env_artifact_before = env_artifact(fp"{env_cache_dir}", lib_info.key)?
     }
     var differences: List[Str] = []
     var samples: List[Sample] = []
@@ -1262,9 +1391,27 @@ for mode in selected_modes {
       samples += [next.sample]
       receipt_seen = next.seen
     }
+    var env_cache_state: EnvCacheState? = null
+    if env_cache_dir != "" and lib_info != null {
+      let entry = environment_cache.entry_path(fp"{env_cache_dir}", lib_info.key)
+      let after = env_artifact(fp"{env_cache_dir}", lib_info.key)?
+      var unchanged = false
+      if env_artifact_before != null {
+        unchanged = env_artifact_before.valid and after.valid and env_artifact_before.sha256 == after.sha256
+      }
+      env_cache_state = EnvCacheState(
+        directory: env_cache_dir,
+        artifact: f"{entry}",
+        bytes: after.bytes,
+        sha256: after.sha256,
+        values: after.values,
+        types: after.types,
+        warm_hit: unchanged,
+      )
+    }
     var instrumented_stats: InstrumentedStats? = null
     if mode == .Cold and workload.instrumented and use_instrumented {
-      let ins = measure_instrumented(workload, prefixes)?
+      let ins = measure_instrumented(workload, prefixes, environment)?
       let ins_stdout = bytes.from_text(ins.stdout_text).sha256().hex()
       if ins.exit_status != reference.exit_status or ins_stdout != reference.stdout_sha256 {
         differences += ["instrumented run: exit status or stdout differs from the plain run"]
@@ -1343,6 +1490,13 @@ for mode in selected_modes {
     if last_receipt != null {
       print receipt_text(last_receipt)
     }
+    if lib_info != null {
+      if env_cache_state != null {
+        print env_cache_text(lib_info, env_cache_state)
+      } else {
+        print lib_text(lib_info)
+      }
+    }
     for difference in differences {
       print f"  diff: {difference}"
     }
@@ -1362,6 +1516,8 @@ for mode in selected_modes {
       instrumented: instrumented_stats,
       receipt: last_receipt,
       precompiled: null,
+      lib: lib_info,
+      env_cache: env_cache_state,
       gate: gate_status,
       differences:,
     )]
@@ -1400,6 +1556,10 @@ if selected_modes.len() > 1 {
         line += f" warm wall={format_ms(warm_row.wall_ns_median)} cpu={format_ms(warm_row.cpu_ns_median)} rss={format_mb(warm_row.max_rss_bytes)} gate={warm_row.gate}"
         if warm_row.receipt != null {
           line += f" receipt={warm_row.receipt.last_lookup} hit={warm_row.receipt.hits} miss={warm_row.receipt.misses} other={warm_row.receipt.other} proof={warm_row.receipt.last_proof}"
+        }
+        if warm_row.env_cache != null {
+          let env_word = if warm_row.env_cache.warm_hit { "hit" } else { "miss" }
+          line += f" env_cache={env_word}"
         }
       }
     }
