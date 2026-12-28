@@ -798,8 +798,12 @@ pure any_signature() -> model.SignatureType {
   .NamedType(["any"], [])
 }
 
+pure declared_argument(argument: Str) -> model.SignatureType {
+  .NamedType([argument], [])
+}
+
 pure declared_ref(ref: model.TypeRef) -> model.SignatureType {
-  if ref.argument != "" { return .NamedType([ref.name], [.NamedType([ref.argument], [])]) }
+  guard ref.argument == "" else { return .NamedType([ref.name], [declared_argument(ref.argument)]) }
   .NamedType([ref.name], [])
 }
 
@@ -811,20 +815,14 @@ pure declared_word(target: model.SignatureType) -> Str {
 }
 
 pure put_field(fields: List[DeclaredField], field: DeclaredField) -> List[DeclaredField] {
-  var replaced = fields
-  var found = false
-  for item in fields {
-    if item.name == field.name {
-      let at = [i for i in range(fields.len()) if fields[i].name == field.name]
-      var out: List[DeclaredField] = []
-      for i in range(fields.len()) {
-        if i == at[0] { out += [field] } else { out += [fields[i]] }
-      }
-      return out
+  let existing = [i for i in range(fields.len()) if fields[i].name == field.name]
+  return fields + [field] when existing.is_empty()
+  let out: List[DeclaredField] = collect {
+    for i in range(fields.len()) {
+      if i == existing[0] { yield field } else { yield fields[i] }
     }
   }
-  replaced += [field]
-  replaced
+  out
 }
 
 pure field_lookup(fields: List[DeclaredField], name: Str) -> DeclaredField? {
@@ -906,12 +904,17 @@ pure declared_fields(target: model.SignatureType, scope: DeclaredScope, depth: I
   null
 }
 
-pure normalized_object(fields: List[DeclaredField], scope: DeclaredScope, depth: Int) -> model.SignatureType {
-  var members: model.TypeMembers = []
-  for field in fields {
-    members += [.TypedProperty(field.name, field.optional, declared_normalize(field.target, scope, depth + 1))]
-  }
+pure object_of(members: model.TypeMembers) -> model.SignatureType {
   .ObjectType(members)
+}
+
+pure normalized_object(fields: List[DeclaredField], scope: DeclaredScope, depth: Int) -> model.SignatureType {
+  let members: model.TypeMembers = collect {
+    for field in fields {
+      yield .TypedProperty(field.name, field.optional, declared_normalize(field.target, scope, depth + 1))
+    }
+  }
+  object_of(members)
 }
 
 pure declared_normalize(target: model.SignatureType, scope: DeclaredScope, depth: Int) -> model.SignatureType {
@@ -1206,25 +1209,26 @@ pure jsx_member_type(inner: model.ValueExpression, member: Str, context: scanner
 }
 
 pure jsx_object_literal(elements: List[model.ObjectElement], context: scanner.CursorContext, scopes: List[Int], index: EntryIndex, scope: DeclaredScope, depth: Int) -> model.SignatureType? {
-  var members: model.TypeMembers = []
-  for element in elements {
-    if element.name == "" { return null }
-    if element.computed != null { return null }
-    let key = element.name
-    var name = key
-    if key.starts_with("\"") or key.starts_with("'") {
-      if let decoded = constants.decoded_string(key) { name = decoded } else { return null }
+  let members: model.TypeMembers = collect {
+    for element in elements {
+      return null when element.name == ""
+      return null when element.computed != null
+      let key = element.name
+      var name = key
+      if key.starts_with("\"") or key.starts_with("'") {
+        if let decoded = constants.decoded_string(key) { name = decoded } else { return null }
+      }
+      var found: model.SignatureType? = null
+      if let initializer = element.initializer {
+        found = jsx_value_type(initializer, context, scopes, index, scope, depth + 1)
+      } else {
+        found = jsx_value_type(.ReadName(name), context, scopes, index, scope, depth + 1)
+      }
+      guard let target = found else { return null }
+      yield .TypedProperty(name, false, target)
     }
-    var found: model.SignatureType? = null
-    if let initializer = element.initializer {
-      found = jsx_value_type(initializer, context, scopes, index, scope, depth + 1)
-    } else {
-      found = jsx_value_type(.ReadName(name), context, scopes, index, scope, depth + 1)
-    }
-    guard let target = found else { return null }
-    members += [.TypedProperty(name, false, target)]
   }
-  .ObjectType(members)
+  object_of(members)
 }
 
 pure jsx_function_type(function: model.FunctionValue, context: scanner.CursorContext, scopes: List[Int], index: EntryIndex, scope: DeclaredScope, depth: Int) -> model.SignatureType? {
@@ -1247,8 +1251,8 @@ pure jsx_function_type(function: model.FunctionValue, context: scanner.CursorCon
 }
 
 pure jsx_attribute_type(attribute: model.JsxAttributeSite, context: scanner.CursorContext, scopes: List[Int], index: EntryIndex, scope: DeclaredScope) -> model.SignatureType {
-  if attribute.kind == "none" { return .LiteralTypeNode(.BooleanLiteral(true)) }
-  if attribute.kind == "string" { return .LiteralTypeNode(.StringLiteral(attribute.text)) }
+  return .LiteralTypeNode(.BooleanLiteral(true)) when attribute.kind == "none"
+  return .LiteralTypeNode(.StringLiteral(attribute.text)) when attribute.kind == "string"
   if attribute.kind == "spread" {
     if let expression = attribute.expression {
       if let found = jsx_value_type(expression, context, scopes, index, scope, 0) { return found }
@@ -1370,7 +1374,7 @@ pure jsx_element_diagnostics(source: model.Source, context: scanner.CursorContex
           }
         }
       }
-      let missing: List[Str] = [field.name for field in props if !field.optional and !(field.name in covered) and !(field.name == "children" and site.children > 0)]
+      let missing = [field.name for field in props if !field.optional and !(field.name in covered) and !(field.name == "children" and site.children > 0)]
       if spread_mismatch {
         var at = name_span
         if !spreads.is_empty() { at = spreads[0].name_span }

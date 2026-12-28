@@ -10450,8 +10450,12 @@ pure namespace_declaration_follows(head: scanner.Cursor) -> Bool {
   false
 }
 
+pure ambient_argument(argument: Str) -> model.SignatureType {
+  .NamedType([argument], [])
+}
+
 pure ambient_ref_type(ref: model.TypeRef) -> model.SignatureType {
-  if ref.argument != "" { return .NamedType([ref.name], [.NamedType([ref.argument], [])]) }
+  guard ref.argument == "" else { return .NamedType([ref.name], [ambient_argument(ref.argument)]) }
   .NamedType([ref.name], [])
 }
 
