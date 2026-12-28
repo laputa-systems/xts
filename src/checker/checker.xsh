@@ -1465,7 +1465,11 @@ pure type_display(target: model.SignatureType, drop_undefined: Bool, depth: Int)
     return "{ " + fields.join(" ") + " }"
   }
   if let .ReadonlyType(inner) = target { return "readonly " + type_display(inner, false, depth + 1) }
-  if let .ArrayType(inner) = target { return type_display(inner, false, depth + 1) + "[]" }
+  if let .ArrayType(inner) = target {
+    let shown = type_display(inner, false, depth + 1)
+    return "(" + shown + ")[]" when inner is .UnionType(_) or inner is .IntersectionType(_) or inner is .FunctionType(_, _, _) or inner is .ConstructorType(_, _, _, _)
+    return shown + "[]"
+  }
   if let .TupleType(elements) = target {
     let items = collect {
       for element in elements {
@@ -1820,10 +1824,138 @@ pure any_infer(found0: List[TypeBinding], target: model.SignatureType, value: mo
   found0
 }
 
+# A declared method signature with its type-parameter defaults substituted from the receiver's bindings.
+pure substitute_signature_defaults(signature: model.Signature, bindings: List[TypeBinding]) -> model.Signature {
+  var inner = bindings
+  for parameter in signature.type_parameters {
+    if let fallback = parameter.fallback {
+      inner += [TypeBinding(parameter.name, substitute_bindings(fallback, inner))]
+    } else {
+      inner += [TypeBinding(parameter.name, .NamedType(["any"], []))]
+    }
+  }
+  let parameters = [model.Parameter(item.name, item.kind, substitute_bindings(item.target, inner)) for item in signature.parameters]
+  model.Signature(exported: signature.exported, type_parameters: [], parameters:, result: substitute_bindings(signature.result, inner))
+}
+
 pure match_infer(pattern: model.SignatureType, value: model.SignatureType, found: List[TypeBinding], types: LibraryTypes, shapes: Shapes, depth: Int) -> List[TypeBinding]? {
-  return null when depth > 12
+  return null when depth > 32
   if let .ParenthesizedType(inner) = pattern { return match_infer(inner, value, found, types, shapes, depth + 1) }
   if value == .NamedType(["any"], []) { return any_infer(found, pattern, .NamedType(["unknown"], [])) }
+  if pattern == .NamedType(["any"], []) or pattern == .NamedType(["unknown"], []) { return found }
+  if let .IntersectionType(parts) = pattern {
+    var updated = found
+    for part in parts {
+      guard let next = match_infer(part, value, updated, types, shapes, depth + 1) else { return null }
+      updated = next
+    }
+    return updated
+  }
+  if pattern == .NamedType(["object"], []) {
+    if let .NamedType(path, _) = value {
+      if path.len() == 1 and path[0] in ["string", "number", "boolean", "symbol", "bigint", "undefined", "null", "void"] { return null }
+    }
+    if let .LiteralTypeNode(_) = value { return null }
+    if let .UnionType(_) = value { return null }
+    return found
+  }
+  # An object type pattern matches a declared interface instance through the interface's members instantiated with its type arguments, including generic method type-parameter defaults.
+  if let .ObjectType(members) = pattern {
+    var updated = found
+    var template_members: List[model.InterfaceMember]? = null
+    if let .NamedType(path, arguments) = value {
+      if path.len() == 1 {
+        if let Ok(template) = types.interfaces.get(path[0]) {
+          var instance_bindings: List[TypeBinding] = []
+          for i in range(template.parameters.len()) {
+            if i < arguments.len() {
+              instance_bindings += [TypeBinding(template.parameters[i].name, arguments[i])]
+            } else if let fallback = template.parameters[i].fallback {
+              instance_bindings += [TypeBinding(template.parameters[i].name, substitute_bindings(fallback, instance_bindings))]
+            } else {
+              instance_bindings += [TypeBinding(template.parameters[i].name, .NamedType(["unknown"], []))]
+            }
+          }
+          let resolved: List[model.InterfaceMember] = collect {
+            for item in template.members {
+              let plain = plain_member(item)
+              if let .TypedProperty(name, optional, field) = plain {
+                yield .TypedProperty(name, optional, substitute_bindings(field, instance_bindings))
+              } else if let .MethodSignature(name, signature) = plain {
+                let inner = substitute_signature_defaults(signature, instance_bindings)
+                yield .MethodSignature(name, inner)
+              } else if let .OptionalMethod(name, signature) = plain {
+                let inner = substitute_signature_defaults(signature, instance_bindings)
+                yield .OptionalMethod(name, inner)
+              } else if let .CallSignature(signature) = plain {
+                yield .CallSignature(substitute_signature_defaults(signature, instance_bindings))
+              } else if let .ConstructSignature(signature) = plain {
+                yield .ConstructSignature(substitute_signature_defaults(signature, instance_bindings))
+              }
+            }
+          }
+          template_members = resolved
+          updated = [@found, @instance_bindings]
+        }
+      }
+    }
+    guard let available = template_members else { return null }
+    for member in members {
+      var wanted_name = ""
+      var wanted_signature: model.Signature? = null
+      var wanted_type: model.SignatureType? = null
+      if let .MethodSignature(name, signature) = member {
+        wanted_name = name
+        wanted_signature = signature
+      } else if let .OptionalMethod(name, signature) = member {
+        wanted_name = name
+        wanted_signature = signature
+      } else if let .TypedProperty(name, _, target) = member {
+        wanted_name = name
+        wanted_type = target
+      } else if let .RequiredProperty(property) = member {
+        wanted_name = property.name
+        wanted_type = typeref_type(property.target)
+      } else if let .OptionalProperty(property) = member {
+        wanted_name = property.name
+        wanted_type = typeref_type(property.target)
+      } else {
+        return null
+      }
+      var matched = false
+      for item in available {
+        if let .MethodSignature(name, signature) = item {
+          if let pattern_sig = wanted_signature {
+            if name == wanted_name {
+              guard let next = match_parameters(pattern_sig.parameters, signature.parameters, updated, types, shapes, depth + 1) else { return null }
+              guard let final = match_infer(pattern_sig.result, signature.result, next, types, shapes, depth + 1) else { return null }
+              updated = final
+              matched = true
+            }
+          }
+        } else if let .OptionalMethod(name, signature) = item {
+          if let pattern_sig = wanted_signature {
+            if name == wanted_name {
+              guard let next = match_parameters(pattern_sig.parameters, signature.parameters, updated, types, shapes, depth + 1) else { return null }
+              guard let final = match_infer(pattern_sig.result, signature.result, next, types, shapes, depth + 1) else { return null }
+              updated = final
+              matched = true
+            }
+          }
+        } else if let .TypedProperty(name, _, target) = item {
+          if let pattern_type = wanted_type {
+            if name == wanted_name {
+              guard let final = match_infer(pattern_type, target, updated, types, shapes, depth + 1) else { return null }
+              updated = final
+              matched = true
+            }
+          }
+        }
+      }
+      return null unless matched
+    }
+    return updated
+  }
   if let .InferType(name, bound) = pattern {
     for binding in found {
       if binding.name == name {
@@ -1901,17 +2033,29 @@ pure match_parameters(parameters: List[model.Parameter], value_parameters: List[
   if parameters.len() == 1 and parameters[0].kind == .RestParameter {
     return match_infer(parameters[0].target, parameter_tuple(value_parameters), found, types, shapes, depth + 1)
   }
-  return null when parameters.len() != value_parameters.len()
+  var fixed = parameters.len()
+  var trailing_rest = false
+  if !parameters.is_empty() and parameters[-1].kind == .RestParameter { trailing_rest = true; fixed = parameters.len() - 1 }
+  if trailing_rest {
+    return null when fixed > value_parameters.len()
+  } else {
+    return null when parameters.len() != value_parameters.len()
+  }
   var updated = found
-  for i in range(parameters.len()) {
+  for i in range(fixed) {
     guard let next = match_infer(parameters[i].target, value_parameters[i].target, updated, types, shapes, depth + 1) else { return null }
+    updated = next
+  }
+  if trailing_rest {
+    let rest: List[model.Parameter] = if fixed < value_parameters.len() { value_parameters[fixed..value_parameters.len()] } else { [] }
+    guard let next = match_infer(parameters[-1].target, parameter_tuple(rest), updated, types, shapes, depth + 1) else { return null }
     updated = next
   }
   updated
 }
 
 pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: LibraryTypes, shapes: Shapes, depth: Int) -> model.SignatureType? {
-  return null when depth > 12
+  return null when depth > 32
   if let .ParenthesizedType(inner) = target { return eval_type(inner, bindings, types, shapes, depth + 1) }
   if let .NamedType(path, arguments) = target {
     return target unless path.len() == 1
@@ -1989,13 +2133,35 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
   }
   if let .ConditionalType(subject, against, when_true, when_false) = target {
     guard let check_value = eval_type(subject, bindings, types, shapes, depth + 1) else { return null }
-    if infer_names(against).is_empty() {
+    # A conditional whose subject is a bound type parameter distributes over a union subject before matching.
+    if let .NamedType(subject_path, subject_arguments) = subject {
+      if subject_path.len() == 1 and subject_arguments.is_empty() {
+        var bound = false
+        for binding in bindings {
+          if binding.name == subject_path[0] { bound = true }
+        }
+        if bound {
+          if let .UnionType(parts) = check_value {
+            let distributed = collect {
+              for part in parts {
+                guard let value = eval_type(target, [TypeBinding(subject_path[0], part), @bindings], types, shapes, depth + 1) else { return null }
+                yield value
+              }
+            }
+            return make_union(distributed)
+          }
+        }
+      }
+    }
+    let inferred_names = infer_names(against)
+    if inferred_names.is_empty() {
       guard let against_value = eval_type(against, bindings, types, shapes, depth + 1) else { return null }
       guard let holds = is_assignable(check_value, against_value, shapes, depth + 1) else { return null }
       return eval_type(when_true, bindings, types, shapes, depth + 1) when holds
       return eval_type(when_false, bindings, types, shapes, depth + 1)
     }
-    if let found = match_infer(against, check_value, bindings, types, shapes, depth + 1) {
+    let outer = [binding for binding in bindings if binding.name not in inferred_names]
+    if let found = match_infer(against, check_value, outer, types, shapes, depth + 1) {
       return eval_type(when_true, found, types, shapes, depth + 1)
     }
     return eval_type(when_false, bindings, types, shapes, depth + 1)
@@ -5875,7 +6041,36 @@ pure infer_into(names: List[Str], target: model.SignatureType) -> List[Str] {
     if let rename = mapping.rename { out = infer_into(out, rename) }
     return out
   }
+  if let .ObjectType(members) = target {
+    var out = names
+    for member in members {
+      if let .TypedProperty(_, _, field) = member {
+        out = infer_into(out, field)
+      } else if let .RequiredProperty(property) = member {
+        out = infer_into(out, typeref_type(property.target))
+      } else if let .OptionalProperty(property) = member {
+        out = infer_into(out, typeref_type(property.target))
+      } else if let .MethodSignature(_, signature) = member {
+        out = infer_into_signature(out, signature)
+      } else if let .OptionalMethod(_, signature) = member {
+        out = infer_into_signature(out, signature)
+      } else if let .CallSignature(signature) = member {
+        out = infer_into_signature(out, signature)
+      } else if let .ConstructSignature(signature) = member {
+        out = infer_into_signature(out, signature)
+      } else if let .Accessor(_, _, signature) = member {
+        out = infer_into_signature(out, signature)
+      }
+    }
+    return out
+  }
   names
+}
+
+pure infer_into_signature(names: List[Str], signature: model.Signature) -> List[Str] {
+  var out = names
+  for parameter in signature.parameters { out = infer_into(out, parameter.target) }
+  infer_into(out, signature.result)
 }
 
 pure infer_names(target: model.SignatureType) -> List[Str] {

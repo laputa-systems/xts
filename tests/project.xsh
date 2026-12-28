@@ -1469,6 +1469,34 @@ env ({XTS_LIB_DIR: f"{overload_lib}"}) {
 overload_root.close()
 assert entry_overload_clean, "the modeled overload applies past an unmodeled candidate"
 assert entry_overload_code == "TS2769", entry_overload_code
+# Awaited-style conditional types match declared interface instances through the generic `then` signature and its rest parameter, distribute over bound unions, and resolve the mapped array element for Promise.all.
+let awaited_root = fs.tempdir_in(p".work/tmp")?
+let awaited_lib = fp"{awaited_root.host_path()?}/lib"
+awaited_lib.mkdir()
+let awaited_source = "interface PromiseLike<T> {\n  then<TResult1 = T>(onfulfilled: (value: T) => TResult1): PromiseLike<TResult1>;\n}\ninterface Promise<T> {\n  then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | undefined | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null): Promise<TResult1 | TResult2>;\n}\ninterface PromiseConstructor {\n  all<T extends readonly unknown[] | []>(values: T): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }>;\n}\ndeclare var Promise: PromiseConstructor;\ntype Awaited<T> = T extends null | undefined ? T : T extends object & { then(onfulfilled: infer F, ...args: infer _): any } ? F extends ((value: infer V, ...args: infer _) => any) ? Awaited<V> : never : T;\n"
+let _ = fp"{awaited_lib}/lib.es5.d.ts".write_atomic(awaited_source)
+let awaited_project = fp"{awaited_root.host_path()?}/project"
+awaited_project.mkdir()
+let _ = fp"{awaited_project}/ambient.d.ts".write_atomic("")
+let _ = fp"{awaited_project}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]}}\n")
+let _ = fp"{awaited_project}/main.ts".write_atomic("async function f(p: Promise<string | null>) { const ys = await Promise.all([p]); const ok: (string | null)[] = ys; }\n")
+var entry_awaited_clean = false
+var entry_awaited_code = ""
+var entry_awaited_message = ""
+env ({XTS_LIB_DIR: f"{awaited_lib}"}) {
+  let awaited_ok = program.directory(awaited_project, .Check)?
+  entry_awaited_clean = awaited_ok.diagnostics.is_empty()
+  let _ = fp"{awaited_project}/main.ts".write_atomic("async function f(p: Promise<string | null>) { const ys = await Promise.all([p]); const bad: number[] = ys; }\n")
+  let awaited_bad = program.directory(awaited_project, .Check)?
+  if awaited_bad.diagnostics.len() == 1 {
+    entry_awaited_code = awaited_bad.diagnostics[0].code
+    entry_awaited_message = awaited_bad.diagnostics[0].message
+  }
+}
+awaited_root.close()
+assert entry_awaited_clean, "conditional infer resolves through declared Promise instances"
+assert entry_awaited_code == "TS2322", entry_awaited_code
+assert entry_awaited_message == "Type '(string | null)[]' is not assignable to type 'number[]'.", entry_awaited_message
 # Promise static combinators check their argument and yield Promise results: all and allSettled yield arrays and race yields any.
 assert entry_diag("function f(): Promise<number[]> { return Promise.all([1, 2]); }\n").is_empty()
 assert entry_diag("async function f(): Promise<number> { const xs = await Promise.all([1, 2]); return xs[0]; }\n").is_empty()
