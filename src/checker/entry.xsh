@@ -1882,7 +1882,7 @@ pure return_this_diagnostics(source: model.Source, context: scanner.CursorContex
 }
 
 pure declared_nullable(target: model.SignatureType) -> Bool {
-  if target is .LiteralTypeNode(.NullLiteral) { return true }
+  return true when target is .LiteralTypeNode(.NullLiteral)
   if let .UnionType(parts) = target {
     for part in parts {
       let word = declared_word(part)
