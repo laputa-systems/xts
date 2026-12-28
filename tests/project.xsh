@@ -2136,8 +2136,8 @@ assert exported_function_diags("export type V = { a: Array<string> };\n").is_emp
 let alias_object_missing = exported_function_diags("export type O = { a: Missing };\n")
 assert alias_object_missing.len() == 1 and alias_object_missing[0].message == "Unsupported exported type alias: named type reference 'Missing'"
 assert alias_object_missing[0].span == model.Span(start: 0, end: 31)
-assert exported_function_diags("type Local = { a: number };\nexport const thing: number = 1;\n").is_empty()
-let local_alias_missing = exported_function_diags("type Local = { a: Missing };\nexport const thing: number = 1;\n")
+assert exported_function_diags("type Local = { a: number };\n").is_empty()
+let local_alias_missing = exported_function_diags("type Local = { a: Missing };\n")
 assert local_alias_missing.len() == 1 and local_alias_missing[0].message == "Unsupported type alias: named type reference 'Missing'" and local_alias_missing[0].span == model.Span(start: 0, end: 28)
 assert exported_function_diags("export function f<T>(x: Required<T>): void {}\n").is_empty()
 assert exported_function_diags("export function f<T>(x: Partial<T>, y: Readonly<T>, z: NonNullable<T>): void {}\n").is_empty()
