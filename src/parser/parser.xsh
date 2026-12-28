@@ -11981,7 +11981,7 @@ pure prefixed(prefix: Str, stmt: model.Statement) -> model.Statement {
 }
 
 ## A parsed file with the entry checker diagnostics decided for its statements.
-export type ParseOutcome = {parsed: model.Parsed, entry: List[model.Diagnostic]}
+export type ParseOutcome = {parsed: model.Parsed, entry: List[model.Diagnostic], unresolved: List[model.UnresolvedOp] = []}
 
 pure unresolved_type_sites(context: scanner.CursorContext, global_env: environment.Environment) -> List[model.Span] {
   collect {
@@ -13302,8 +13302,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   }
   let parsed = model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls, body_calls: s.context.body_calls, ambient_modules: s.context.ambient_modules, ambient_functions: s.context.ambient_functions, ambient_templates: s.context.ambient_templates, ambient_aliases: s.context.ambient_aliases)
   var entry_diags: List[model.Diagnostic] = []
+  var entry_unresolved: List[model.UnresolvedOp] = []
   if entry_checks and checking and diagnostics.is_empty() and !model.declaration_file(source.name) {
-    entry_diags = entry.checks(source, s.context, global_env, statements, templates, aliases)
+    let audited = entry.audit(source, s.context, global_env, statements, templates, aliases)
+    entry_diags = audited.diagnostics
+    entry_unresolved = audited.unresolved
   }
-  ParseOutcome(parsed:, entry: entry_diags)
+  ParseOutcome(parsed:, entry: entry_diags, unresolved: entry_unresolved)
 }

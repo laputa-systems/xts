@@ -783,6 +783,25 @@ for row in [
 assert jsx_checks("const a = <Card title=\"ok\" count={1} />;\n", prefix: jsx_component_prefix).is_empty()
 
 
+## JSX attribute checks record unresolved ops for declared prop shapes the declared scope cannot model and for unmodeled attribute values; modeled declarations record none.
+pure jsx_outcome(text: Str, prefix = "") -> parser.ParseOutcome {
+  let globals = parser.parse(model.Source(id: model.FileId(1), name: "globals.d.ts", text: entry_globals + jsx_attribute_globals))
+  let source = model.Source(id: model.FileId(0), name: "entry.tsx", text: prefix + text)
+  parser.parse_checked(source, global_env: environment.from_parsed([globals]), templates: globals.ambient_templates, aliases: globals.ambient_aliases)
+}
+let modeled_jsx = jsx_outcome("const a = <div id={1} />;\n")
+assert modeled_jsx.unresolved.is_empty() and modeled_jsx.entry.len() == 1 and modeled_jsx.entry[0].code == "TS2322", "modeled JSX records no unresolved ops"
+let unmodeled_prop = jsx_outcome("const a = <div title=\"x\" />;\n", prefix: "declare global {\n  namespace JSX {\n    interface IntrinsicElements {\n      div: { title: Promise<number> };\n    }\n  }\n}\n")
+assert unmodeled_prop.unresolved.len() == 1 and unmodeled_prop.unresolved[0].kind == "jsx-intrinsic-element", "unmodeled prop type records one unresolved op"
+assert unmodeled_prop.unresolved[0].reason == "intrinsic element 'div' has unmodeled type: type 'Promise<number>'", unmodeled_prop.unresolved[0].reason
+assert unmodeled_prop.entry.is_empty(), "an unmodeled declared prop shape is recorded, not refused"
+let unmodeled_value = jsx_outcome("declare function f(): string;\nconst a = <div id={f()} />;\n")
+assert unmodeled_value.unresolved.len() == 1 and unmodeled_value.unresolved[0].kind == "jsx-attribute-value", "unmodeled attribute value records one unresolved op"
+assert unmodeled_value.entry.is_empty(), "an unmodeled attribute value is recorded, not refused"
+assert unmodeled_value.unresolved[0].reason == "attribute 'id' has a value expression the declared checker does not model", unmodeled_value.unresolved[0].reason
+assert unmodeled_value.unresolved[0].span == model.Span(start: 45, end: 47)
+
+
 ## A comparison of two non-overlapping literal primitive values reports TS2367 at the left operand start.
 for row in [
   ImmutableAssignment(source: "const x = 1; const y = 2;\nconst r = x === y;\n", code: "TS2367", start: 36),

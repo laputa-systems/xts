@@ -331,6 +331,7 @@ var cases: List[CaseSpec] = [
   CaseSpec(label: "single-marker-removed", text: single_text, expected: as_main(single_diags)),
 ]
 
+var unresolved_ops = 0
 env ({XTS_LIB_DIR: f"{lib_dir}", XTS_ENV_CACHE: env_cache}) {
 for spec in cases {
   let directory = fp"{root}/check-{spec.label}"
@@ -344,6 +345,7 @@ for spec in cases {
   let cli_codes = [code for code in cli.stdout.split("\n") if code != ""]
   var diags: List[XtsDiag] = []
   if let Ok(result) = program.directory(directory, .Check) {
+    unresolved_ops += result.unresolved.len()
     diags = render_diagnostics(result.diagnostics, spec.text, source_text)
   } else {
     workspace.close()
@@ -393,6 +395,12 @@ for spec in cases {
 
 }
 
+receipt["unresolved"] = unresolved_ops
 workspace.close()
+guard unresolved_ops == 0 else {
+  print f"unresolved: XTS check recorded {unresolved_ops} unresolved operations"
+  let code = finish(receipt, "unresolved: XTS check recorded unresolved operations", 1)
+  exit code
+}
 let code = finish(receipt, "qualified", 0)
 exit code
