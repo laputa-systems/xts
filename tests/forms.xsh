@@ -685,6 +685,20 @@ for row in [
   Rejection(source: "function f(accessor a: number) {}\nexport {};\n", code: "TS1275", start: 11),
   Rejection(source: "type F = (abstract a: number) => void;\nexport {};\n", code: "TS1242", start: 10),
   Rejection(source: "let u = 0; let v = 0; (accessor a: u, b: v } = { a: 1, b: 2 });\nexport {};\n", code: "TS1005", start: 43),
+  Rejection(source: "const [p, q == 2] = x;\nexport {};\n", code: "TS1005", start: 12),
+  Rejection(source: "const { a == 1 } = o;\nexport {};\n", code: "TS1005", start: 10),
+  Rejection(source: "const {...a == 1} = o;\nexport {};\n", code: "TS1005", start: 12),
+  Rejection(source: "const [a => 1] = x;\nexport {};\n", code: "TS1005", start: 9),
+  Rejection(source: "const [...a == 1] = x;\nexport {};\n", code: "TS1005", start: 12),
+  Rejection(source: "function f(a == 1) {}\nexport {};\n", code: "TS1005", start: 13),
+  Rejection(source: "function f({ a == 1 }) {}\nexport {};\n", code: "TS1005", start: 15),
+  Rejection(source: "interface I<T == number> {}\nexport {};\n", code: "TS1005", start: 14),
+  Rejection(source: "type A<T == number> = T;\nexport {};\n", code: "TS1005", start: 9),
+  Rejection(source: "const f = (a == 1) => a;\nexport {};\n", code: "TS1005", start: 19),
+  Rejection(source: "const f = (a => 1) => a;\nexport {};\n", code: "TS1005", start: 19),
+  Rejection(source: "let { a: b == 1 } = o;\nexport {};\n", code: "TS1005", start: 11),
+  Rejection(source: "const o = { m(a == 1) {} };\nexport {};\n", code: "TS1005", start: 16),
+  Rejection(source: "class C { m(a == 1) {} }\nexport {};\n", code: "TS1005", start: 14),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

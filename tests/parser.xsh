@@ -3527,3 +3527,18 @@ assert tsx_object_missing.diagnostics[0].code == "TS1109" and tsx_object_missing
 let spread_recovery = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div id=\"app\"><span title=\"t\">text<*span>\n<span>x</span>\n<div {...o} />\n</div>;\n"))
 assert spread_recovery.statements.is_empty() and spread_recovery.diagnostics.len() == 3
 assert spread_recovery.diagnostics[0].code == "TS17008" and spread_recovery.diagnostics[0].span == model.Span(start: 25, end: 26)
+
+## Only a plain `=` initializes a binding element, parameter or type parameter; `==` and `=>` leave the list expecting a comma, as tsc reports them.
+let binding_double_equals = parse("const [p, q == 2] = x;\nexport {};\n")
+assert binding_double_equals.statements.is_empty() and binding_double_equals.diagnostics.len() == 1
+assert binding_double_equals.diagnostics[0].code == "TS1005" and binding_double_equals.diagnostics[0].message == "',' expected."
+assert binding_double_equals.diagnostics[0].span == model.Span(start: 12, end: 13)
+let object_double_equals = parse("const { a == 1 } = o;\nexport {};\n")
+assert object_double_equals.diagnostics[0].code == "TS1005" and object_double_equals.diagnostics[0].span == model.Span(start: 10, end: 11)
+let parameter_double_equals = parse("function f(a == 1) {}\nexport {};\n")
+assert parameter_double_equals.diagnostics[0].code == "TS1005" and parameter_double_equals.diagnostics[0].span == model.Span(start: 13, end: 14)
+let type_default_double_equals = parse("type A<T == number> = T;\nexport {};\n")
+assert type_default_double_equals.diagnostics[0].code == "TS1005" and type_default_double_equals.diagnostics[0].span == model.Span(start: 9, end: 10)
+let arrow_expression_double_equals = parse("const f = (a == 1) => a;\nexport {};\n")
+assert arrow_expression_double_equals.diagnostics[0].code == "TS1005" and arrow_expression_double_equals.diagnostics[0].span == model.Span(start: 19, end: 20)
+assert parse("const f = (a: number = 1) => a;\nexport {};\n").diagnostics.is_empty()

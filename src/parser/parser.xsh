@@ -1853,7 +1853,7 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
           s = bound.cursor
         }
         var fallback: model.SignatureType? = null
-        if s.text == "=" {
+        if initializer_equals(s) {
           let initial = signature_type(expect(s, "="), depth)
           fallback = initial.target
           s = initial.cursor
@@ -1933,7 +1933,7 @@ type ParsedSignature = {cursor: scanner.Cursor, signature: model.Signature}
 type ParameterList = {cursor: scanner.Cursor, parameters: List[model.Parameter]}
 
 pure initializer_equals(state: scanner.Cursor) -> Bool {
-  state.text == "=" and operator_text(state) != "=>"
+  state.text == "=" and operator_text(state) == "="
 }
 
 pure parameter_list(state: scanner.Cursor, depth: Int, loose = false) -> ParameterList {
@@ -2593,7 +2593,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
             s = postpone(s, bound.start, bound.end, "TS2566", "A rest element cannot have a property name.")
           }
           var fallback: model.ValueExpression? = null
-          if s.text == "=" {
+          if initializer_equals(s) {
             let eq = s
             let initial = expression(scanner.scan(eq), depth: depth + 1)
             fallback = initial.value
@@ -2652,7 +2652,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           s = bind_name(reserved_use(s, key_token), key_token)
         }
         var fallback: model.ValueExpression? = null
-        if s.text == "=" {
+        if initializer_equals(s) {
           let initial = expression(expect(s, "="), depth: depth + 1)
           fallback = initial.value
           s = initial.cursor
@@ -2681,7 +2681,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           let nested = binding_pattern(ellipsis(s), depth + 1)
           var fallback: model.ValueExpression? = null
           s = nested.cursor
-          if s.text == "=" {
+          if initializer_equals(s) {
             let eq = s
             let initial = expression(scanner.scan(eq), depth: depth + 1)
             fallback = initial.value
@@ -2698,7 +2698,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         let nested = binding_pattern(s, depth + 1)
         s = nested.cursor
         var fallback: model.ValueExpression? = null
-        if s.text == "=" {
+        if initializer_equals(s) {
           let initial = expression(expect(s, "="), depth: depth + 1)
           fallback = initial.value
           s = initial.cursor
@@ -2902,7 +2902,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         if let .NamePattern(bound_name) = target { s = note_parameter_name(s, bound_name, input.target) }
       }
       var fallback: model.ValueExpression? = null
-      if s.text == "=" and kind != .ThisParameter and !spelled(s, "=>") {
+      if initializer_equals(s) and kind != .ThisParameter {
         if kind == .RestParameter { s = postpone(s, name_start, name_end, "TS1048", "A rest parameter cannot have an initializer.") }
         if kind == .OptionalParameter { s = postpone(s, name_start, name_end, "TS1015", "Parameter cannot have question mark and initializer.") }
         let initial = expression(expect(s, "="), depth: depth + 1)
@@ -3269,7 +3269,7 @@ pure arrow_follows(state: scanner.Cursor, annotated: Bool, generic = false) -> B
   let typed_first = !generic and (first_param.kind == .Word and (identifier(first_param.text) or first_param.text == "this")) and (after_first.text == ":" or (after_first.text == "?" and scanner.scan(after_first).text in [":", ",", "=", ")"]))
   if !generic and first_param.kind == .Word and (identifier(first_param.text) or first_param.text == "this") {
     let modifier_first = first_param.text in ["abstract", "accessor", "const", "declare", "default", "export", "in", "out", "override", "private", "protected", "public", "readonly", "static"]
-    let listed = after_first.text in [",", "=", ")"] or (modifier_first and after_first.kind == .Word and identifier(after_first.text) and after_first.text != "as")
+    let listed = after_first.text in [",", ")"] or initializer_equals(after_first) or (modifier_first and after_first.kind == .Word and identifier(after_first.text) and after_first.text != "as")
     let queried = after_first.text == "?" and scanner.scan(after_first).text in [":", ",", "=", ")"]
     return false unless listed or queried or after_first.text == ":"
   }
