@@ -3542,3 +3542,13 @@ assert type_default_double_equals.diagnostics[0].code == "TS1005" and type_defau
 let arrow_expression_double_equals = parse("const f = (a == 1) => a;\nexport {};\n")
 assert arrow_expression_double_equals.diagnostics[0].code == "TS1005" and arrow_expression_double_equals.diagnostics[0].span == model.Span(start: 19, end: 20)
 assert parse("const f = (a: number = 1) => a;\nexport {};\n").diagnostics.is_empty()
+
+## A function expression whose body brace is missing reports TS1005 for the brace at that token, while a namespace default function reports TS1144, as tsc reports them.
+let function_expression_no_body = parse("const inst = (function f<T>(x: T)T : { return x; });\nexport {};\n")
+assert function_expression_no_body.statements.is_empty() and function_expression_no_body.diagnostics.len() == 1
+assert function_expression_no_body.diagnostics[0].code == "TS1005" and function_expression_no_body.diagnostics[0].message == "'{' expected."
+assert function_expression_no_body.diagnostics[0].span == model.Span(start: 33, end: 34)
+let function_expression_brace = parse("const f = function g(a: number) T;\nexport {};\n")
+assert function_expression_brace.diagnostics[0].code == "TS1005" and function_expression_brace.diagnostics[0].span == model.Span(start: 32, end: 33)
+let namespace_default_body = parse("namespace N { export default function f(): void x }\n")
+assert namespace_default_body.diagnostics[0].code == "TS1144" and namespace_default_body.diagnostics[0].span == model.Span(start: 48, end: 49)

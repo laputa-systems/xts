@@ -3214,7 +3214,8 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
     absent = true
     for property in inputs.properties { s = postpone(s, property.span.start, property.span.end, "TS2369", "A parameter property is only allowed in a constructor implementation.") }
   } else {
-    let block = function_block(s, depth + 1)
+    let opened = if s.text == "{" or !s.diagnostics.is_empty() { s } else if form == .ExpressionForm { fail_token(s, "TS1005", "'{' expected.") } else { fail_token(s, "TS1144", "'{' or ';' expected.") }
+    let block = function_block(opened, depth + 1)
     body = .ArrowBlock(suite(block))
     s = expect(block.cursor, "}")
   }

@@ -699,6 +699,10 @@ for row in [
   Rejection(source: "let { a: b == 1 } = o;\nexport {};\n", code: "TS1005", start: 11),
   Rejection(source: "const o = { m(a == 1) {} };\nexport {};\n", code: "TS1005", start: 16),
   Rejection(source: "class C { m(a == 1) {} }\nexport {};\n", code: "TS1005", start: 14),
+  Rejection(source: "const inst = (function f<T>(x: T)T : { return x; });\nexport {};\n", code: "TS1005", start: 33),
+  Rejection(source: "const f = function g(a: number) T;\nexport {};\n", code: "TS1005", start: 32),
+  Rejection(source: "const f = function (): number T {};\nexport {};\n", code: "TS1005", start: 30),
+  Rejection(source: "namespace N { export default function f(): void x }\n", code: "TS1144", start: 48),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
