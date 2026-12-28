@@ -1497,6 +1497,34 @@ awaited_root.close()
 assert entry_awaited_clean, "conditional infer resolves through declared Promise instances"
 assert entry_awaited_code == "TS2322", entry_awaited_code
 assert entry_awaited_message == "Type '(string | null)[]' is not assignable to type 'number[]'.", entry_awaited_message
+# Declared interface index signatures resolve entry indexing through the interface instance, including inherited signatures.
+let indexed_root = fs.tempdir_in(p".work/tmp")?
+let indexed_lib = fp"{indexed_root.host_path()?}/lib"
+indexed_lib.mkdir()
+let indexed_source = "interface Bytes { [index: number]: number }\ninterface NamedBytes extends Bytes { name: string }\n"
+let _ = fp"{indexed_lib}/lib.es5.d.ts".write_atomic(indexed_source)
+let indexed_project = fp"{indexed_root.host_path()?}/project"
+indexed_project.mkdir()
+let _ = fp"{indexed_project}/ambient.d.ts".write_atomic("")
+let _ = fp"{indexed_project}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]}}\n")
+let _ = fp"{indexed_project}/main.ts".write_atomic("function f(b: NamedBytes): number { const n: number = b[0]; return n; }\n")
+var entry_indexed_clean = false
+var entry_indexed_code = ""
+var entry_indexed_message = ""
+env ({XTS_LIB_DIR: f"{indexed_lib}"}) {
+  let indexed_ok = program.directory(indexed_project, .Check)?
+  entry_indexed_clean = indexed_ok.diagnostics.is_empty()
+  let _ = fp"{indexed_project}/main.ts".write_atomic("function f(b: Bytes): string { const s: string = b[0]; return \"x\"; }\n")
+  let indexed_bad = program.directory(indexed_project, .Check)?
+  if indexed_bad.diagnostics.len() == 1 {
+    entry_indexed_code = indexed_bad.diagnostics[0].code
+    entry_indexed_message = indexed_bad.diagnostics[0].message
+  }
+}
+indexed_root.close()
+assert entry_indexed_clean, "declared interface index signatures resolve indexed reads"
+assert entry_indexed_code == "TS2322", entry_indexed_code
+assert entry_indexed_message == "Type 'number' is not assignable to type 'string'.", entry_indexed_message
 # Promise static combinators check their argument and yield Promise results: all and allSettled yield arrays and race yields any.
 assert entry_diag("function f(): Promise<number[]> { return Promise.all([1, 2]); }\n").is_empty()
 assert entry_diag("async function f(): Promise<number> { const xs = await Promise.all([1, 2]); return xs[0]; }\n").is_empty()

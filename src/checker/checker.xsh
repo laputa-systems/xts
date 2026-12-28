@@ -4628,6 +4628,44 @@ pure indexed_value(base: model.SignatureType, index: model.SignatureType) -> mod
   null
 }
 
+# The value type an interface instance's index signature names for a key type, or null when no index signature accepts the key.
+pure instance_index_type(instance: InterfaceInstance, key: model.SignatureType, shapes: Shapes, depth: Int) -> model.SignatureType? {
+  return null when depth > 8
+  for member in instance.template.members {
+    let plain = plain_member(member)
+    if let .TypedIndex(_, key_type, value_type) = plain {
+      let expected = substitute_bindings(key_type, instance.bindings)
+      if let ok = is_assignable(key, expected, shapes, 0) {
+        return substitute_bindings(value_type, instance.bindings) when ok
+      }
+    } else if let .IndexMember(signature) = plain {
+      let expected = substitute_bindings(typeref_type(signature.key), instance.bindings)
+      if let ok = is_assignable(key, expected, shapes, 0) {
+        if ok {
+          if let first = signature.targets.get(0) ?? null { return substitute_bindings(typeref_type(first), instance.bindings) }
+        }
+      }
+    }
+  }
+  for base in instance.template.bases {
+    if let .NamedType(path, arguments) = base {
+      continue unless path.len() == 1
+      if let Ok(parent) = instance.types.interfaces.get(path[0]) {
+        let bindings = collect {
+          for i in range(arguments.len()) {
+            break when i >= parent.parameters.len()
+            yield TypeBinding(parent.parameters[i].name, substitute_bindings(arguments[i], instance.bindings))
+          }
+        }
+        let inherited = InterfaceInstance(declaration: path[0], bindings:, template: parent, types: instance.types)
+        let found = instance_index_type(inherited, key, shapes, depth + 1)
+        return found when found != null
+      }
+    }
+  }
+  null
+}
+
 pure entry_index(view: EntryEnv, base: model.ValueExpression, index: model.ValueExpression, span: model.Span, depth: Int) -> ExprOutcome {
   let receiver = entry_expression(view, base, span, depth + 1)
   return receiver when receiver.reason != ""
@@ -4643,6 +4681,21 @@ pure entry_index(view: EntryEnv, base: model.ValueExpression, index: model.Value
   }
   if let indexed = indexed_value(expanded, key_type) {
     return ExprOutcome(reason: "", diagnostics:, type: indexed, types: receiver.types)
+  }
+  if let instance = receiver.instance {
+    if let indexed = instance_index_type(instance, key_type, view.shapes, 0) {
+      return ExprOutcome(reason: "", diagnostics:, type: indexed, types: receiver.types)
+    }
+  }
+  if let .NamedType(path, arguments) = expanded {
+    if path.len() == 1 {
+      let declared = global_type_name(path[0], arguments)
+      if let instance = global_instance_or_none(view, declared, arguments) {
+        if let indexed = instance_index_type(instance, key_type, view.shapes, 0) {
+          return ExprOutcome(reason: "", diagnostics:, type: indexed, types: instance.types)
+        }
+      }
+    }
   }
   ExprOutcome(reason: "entry expression", at: span, diagnostics:)
 }
