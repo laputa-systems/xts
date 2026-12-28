@@ -657,6 +657,15 @@ export type ConstEnumSite = {span: Span}
 ## A named class member with its kind and containing class start.
 export type MemberSite = {span: Span, name: Str, kind: Str, static: Bool, owner: Int}
 
+## One member a class declaration declares, named as written: fields, methods, accessors, constructor parameter properties and private `#` names.
+export type ClassMemberName = {name: Str, static: Bool}
+
+## A class declaration's name, written base text, type parameter names and declared member names for entry member lookup.
+export type ClassSite = {start: Int, name: Str, base: Str, base_text: Str, type_parameters: List[Str], members: List[ClassMemberName]}
+
+## A `this.<member>` or `super.<member>` property access inside a class member, with the class start and whether the member context is static.
+export type MemberAccessSite = {span: Span, owner: Int, static: Bool, from_super: Bool, member: Str}
+
 ## An ambient module name pattern holds at most one `*`: a specifier matches when it starts with the text before it and ends with the text after it. A pattern without `*` matches its exact name.
 export pure ambient_module_match(pattern: Str, specifier: Str) -> Bool {
   guard let star = pattern.find("*") else { return pattern == specifier }

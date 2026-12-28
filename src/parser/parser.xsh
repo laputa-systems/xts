@@ -5261,6 +5261,16 @@ pure narrow_annotation(targets: List[model.TypeRef]) -> model.SignatureType? {
   (.UnionType(parts))
 }
 
+pure note_member_access(state: scanner.Cursor, from_super: Bool, member: Str, span: model.Span) -> scanner.Cursor {
+  return state when !state.context.record_sites or state.context.class_owner < 0 or member == ""
+  let kind = state.context.super_kind
+  let in_class = kind in [super_base_member, super_derived_member, super_base_constructor, super_derived_constructor, super_null_constructor]
+  return state unless in_class
+  var s = state
+  s.context.member_accesses = s.context.member_accesses.push(model.MemberAccessSite(span:, owner: s.context.class_owner, static: s.context.member_static, from_super:, member:))
+  s
+}
+
 pure note_assign(state: scanner.Cursor, name: Str, span: model.Span) -> scanner.Cursor {
   return state when name == "" or !state.context.record_sites
   var s = state
@@ -6247,6 +6257,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       if s.text == "#" {
         let name = private_name(s)
         if value == .ReadName("super") { s = reject(s, false); break }
+        if s.context.record_sites and value == .ReadName("this") {
+          s = note_member_access(s, false, private_written(name), model.Span(start: s.start, end: name.end))
+        }
         value = .PropertyAccess(value, private_written(name))
         s = private_use(name)
         level += 1
@@ -6264,6 +6277,12 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         break
       }
       let keyword_escape = scanner.escaped_keyword_word(s)
+      if s.context.record_sites and s.kind == .Word and (value == .ReadName("this") or value == .ReadName("super")) {
+        let member_span = model.Span(start: s.start, end: s.end)
+        let from_super = value == .ReadName("super")
+        let member_written = written_word(s)
+        s = note_member_access(s, from_super, member_written, member_span)
+      }
       value = .PropertyAccess(value, written_word(s))
       s = scanner.scan(s)
       if keyword_escape and s.context.escaped_keywords > 0 { s.context.escaped_keywords -= 1 }
@@ -8466,7 +8485,7 @@ pure erase_type_arguments(state: scanner.Cursor, depth: Int) -> scanner.Cursor {
   expect(s, ">")
 }
 
-type Heritage = {cursor: scanner.Cursor, base: model.ValueExpression?, rest: List[model.HeritagePart]}
+type Heritage = {cursor: scanner.Cursor, base: model.ValueExpression?, rest: List[model.HeritagePart], base_text: Str = ""}
 
 pure optional_chain_ahead(state: scanner.Cursor) -> Bool {
   var s = state
@@ -8482,6 +8501,7 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
   var s = state
   var base: model.ValueExpression? = null
   var rest: List[model.HeritagePart] = []
+  var base_text = ""
   if s.text == "extends" {
     let keyword = s
     s = expect(s, "extends")
@@ -8491,9 +8511,11 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
     } else if s.text in ["void", "typeof", "delete", "+", "-", "!", "~", "++", "--"] {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else {
+      let base_start = s.start
       let parsed = expression(s, minimum: 100, depth: depth + 1)
       s = parsed.cursor
       if s.text == "<" { s = erase_type_arguments(s, depth) }
+      base_text = s.source.text.byte_slice(base_start, s.previous_end - base_start)
       while s.text == "," and s.diagnostics.is_empty() {
         let another = scanner.scan(s)
         if another.text == "implements" or (another.text == "{" and !heritage_object(another)) {
@@ -8564,7 +8586,7 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
       if base == null { base = parsed.value } else { rest += [model.HeritagePart(.Extends, parsed.value)] }
     }
   }
-  Heritage(s, base, rest)
+  Heritage(s, base, rest, base_text)
 }
 
 enum AccessorRole { Plain, Getter, Setter }
@@ -8704,6 +8726,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   s.context.private_uses = []
   s.context.class_depth += 1
   s.context.brace_lists += 1
+  s.context.class_owner = start
   var private_names: List[PrivateMember] = []
   var properties = []
   var unterminated = false
@@ -8822,6 +8845,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         }
       }
       break unless s.diagnostics.is_empty()
+      s.context.member_static = is_static
       if s.kind == .Word and s.text == "static" and scanner.scan(s).text == "{" {
         if ambient { s = reject(s, false); break }
         if !decorators.is_empty() { s = postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.") }
@@ -8836,6 +8860,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             super_kind: member_kind, super_key_call: false, super_key_property: false,
             async_context: await_static, yield_context: yield_none, static_block: true, module_level: false,
             function_depth: 0, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [],
+            member_static: true,
           },
         }
         let block = function_block(inside, depth + 1, var_scope: true)
@@ -8847,6 +8872,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
             static_block: outer.context.static_block, module_level: outer.context.module_level,
             function_depth: outer.context.function_depth, loop_depth: outer.context.loop_depth,
             switch_depth: outer.context.switch_depth, labels: outer.context.labels, loop_labels: outer.context.loop_labels,
+            member_static: outer.context.member_static,
           },
         }
         yield model.ClassElement(name: .WrittenName(""), static: true, kind: .StaticBlock(suite(block)))
@@ -9231,7 +9257,22 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       super_key_call: state.context.super_key_call,
       super_key_property: state.context.super_key_property,
       async_context: state.context.async_context,
+      class_owner: state.context.class_owner,
+      member_static: state.context.member_static,
     },
+  }
+  if s.context.record_sites and name != "" and !ambient and s.diagnostics.is_empty() {
+    var base_name = ""
+    if let given = heritage.base { if let .ReadName(written) = given { base_name = written } }
+    let members: List[model.ClassMemberName] = collect {
+      for element in elements {
+        if let .WrittenName(label) = element.name {
+          yield model.ClassMemberName(name: label, static: element.static) when label != ""
+        }
+      }
+    }
+    let declared_params = [parameter.name for parameter in generic.parameters]
+    s.context.class_sites = s.context.class_sites.push(model.ClassSite(start:, name:, base: base_name, base_text: heritage.base_text, type_parameters: declared_params, members:))
   }
   if name != "" and name not in s.context.class_names { s.context.class_names += [name] }
   if name != "" and state.context.function_depth == 0 and state.context.block_depth == 0 and state.context.class_depth == 0 {

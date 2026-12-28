@@ -5,6 +5,7 @@ use src.emit.printer
 use src.parser.parser
 
 ## The global names the entry-check rows reference as values or types.
+const member_globals = "interface Object { toString(): string; }\ninterface Function { apply(thisArg: any): any; }\n"
 const entry_globals = """
 declare var Array: any;
 declare var Object: any;
@@ -753,7 +754,7 @@ for source in [
   "function f() { const local = 1; return local; }\n",
   "function f() { return later; }\nlet later = 1;\n",
   "const x = 1;\n{ const x = 2; }\nx;\n",
-  "class A { m() { return this.x; } }\n",
+  "class A { x = 1; m() { return this.x; } }\n",
   "const x = Array;\n",
   "const x = Object.keys({});\n",
   "const x = JSON.stringify(1);\n",
@@ -1156,3 +1157,37 @@ assert module_type.len() == 1 and module_type[0].code == "TS2591" and module_typ
 assert entry_checks("let x: number = 1;\n").is_empty()
 
 print "expression statements pass"
+
+
+## A `this.<name>` or `super.<name>` access inside a class resolves against the class and its locally declared bases; a missing member reports TS2339 at the member name.
+type ClassMemberRow = {source: Str, start: Int, message: Str}
+for row in [
+  ClassMemberRow(source: "class C { m() { return this.missing; } }\n", start: 28, message: "Property 'missing' does not exist on type 'C'."),
+  ClassMemberRow(source: "class C { static s() { return this.missing; } }\n", start: 35, message: "Property 'missing' does not exist on type 'typeof C'."),
+  ClassMemberRow(source: "class B { m(): void {} }\nclass D extends B { n() { return super.nope(); } }\n", start: 64, message: "Property 'nope' does not exist on type 'B'."),
+  ClassMemberRow(source: "class B { static m() {} }\nclass D extends B { static n() { return super.nope; } }\n", start: 72, message: "Property 'nope' does not exist on type 'typeof B'."),
+  ClassMemberRow(source: "class G<T> { m() { return this.nope; } }\n", start: 31, message: "Property 'nope' does not exist on type 'G<T>'."),
+  ClassMemberRow(source: "class B<T> { v!: T; }\nclass D extends B<number> { n() { return super.nope; } }\n", start: 69, message: "Property 'nope' does not exist on type 'B<number>'."),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2339" and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "class C { x = 1; m(): number { return this.x; } }\n",
+  "class C { constructor(readonly id: number) {} m() { return this.id; } }\n",
+  "class C { #count = 0; m() { return this.#count; } }\n",
+  "class B { m(): void {} }\nclass D extends B { n() { return super.m(); } }\n",
+  "class A { m() {} }\nclass B extends A { n() { return this.m; } }\n",
+  "declare class Base {}\nclass D extends Base { m() { return this.nope; } }\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## Declared Object and Function members are allowed on class instances and constructors.
+let member_env = environment.from_parsed([parser.parse(model.Source(id: model.FileId(1), name: "globals.d.ts", text: member_globals))])
+let member_clean = parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text: "class C { m() { return this.toString(); } static s() { return this.apply; } }\n"), global_env: member_env).entry
+assert member_clean.is_empty(), "declared Object and Function members resolve on class instances and constructors"
+let member_missing = parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text: "class C { m() { return this.nope; } }\n"), global_env: member_env).entry
+assert member_missing.len() == 1 and member_missing[0].code == "TS2339"
+
