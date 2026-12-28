@@ -1547,6 +1547,19 @@ assert entry_diag("class Plain { value = 1; }\nfunction f(): number { return new
 let entry_class_unknown = entry_diag("class Bad extends Missing {}\nfunction f(): number { return 1; }\n")
 assert entry_class_unknown.len() == 1 and entry_class_unknown[0].code == "TS2304" and entry_class_unknown[0].span == model.Span(start: 18, end: 25)
 assert entry_class_unknown[0].message == "Cannot find name 'Missing'."
+# Top-level generic function declarations bind their type parameters for annotation checks and bodies; calls substitute supplied type arguments into the parameters and result, and unbound parameters become any.
+assert entry_diag("async function cj<T>(env: any, op: string, body?: unknown): Promise<T> { return null as any; }\nasync function f(): Promise<number> { const n = await cj<number>(1, \"x\"); return n; }\n").is_empty()
+assert entry_diag("async function cj<T>(env: any, op: string): Promise<T> { const x = env as Promise<T>; return x; }\n").is_empty()
+assert entry_diag("async function cj<T>(env: any): Promise<T> { return null as any; }\nasync function f(): Promise<number> { const cur = await cj<{ revision: number }>(1); const r: number = cur.revision; return r; }\n").is_empty()
+let entry_generic_arity = entry_diag("async function cj<T>(env: any, op: string): Promise<T> { return null as any; }\nfunction f(): any { return cj<number>(1); }\n")
+assert entry_generic_arity.len() == 1 and entry_generic_arity[0].code == "TS2554" and entry_generic_arity[0].span == model.Span(start: 106, end: 108)
+assert entry_generic_arity[0].message == "Expected 2 arguments, but got 1."
+let entry_generic_result = entry_diag("async function cj<T>(env: any): Promise<T> { return null as any; }\nasync function f(): Promise<number> { const cur = await cj<number>(1); const bad: string = cur; return 1; }\n")
+assert entry_generic_result.len() == 1 and entry_generic_result[0].code == "TS2322" and entry_generic_result[0].span == model.Span(start: 144, end: 147)
+assert entry_generic_result[0].message == "Type 'number' is not assignable to type 'string'."
+let entry_generic_member = entry_diag("async function cj<T>(env: any): Promise<T> { return null as any; }\nasync function f(): Promise<number> { const cur = await cj<{ revision: number }>(1); const r: string = cur.revision; return 1; }\n")
+assert entry_generic_member.len() == 1 and entry_generic_member[0].code == "TS2322" and entry_generic_member[0].span == model.Span(start: 158, end: 159)
+assert entry_generic_member[0].message == "Type 'number' is not assignable to type 'string'."
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)

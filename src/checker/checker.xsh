@@ -745,7 +745,7 @@ type TypeBinding = {name: Str, target: model.SignatureType}
 
 type InterfaceInstance = {declaration: Str, bindings: List[TypeBinding], template: model.InterfaceTemplate, types: LibraryTypes}
 
-type EntryFunction = {parameters: List[DefaultParameter], result: model.SignatureType?}
+type EntryFunction = {parameters: List[DefaultParameter], result: model.SignatureType?, type_parameters: List[model.TypeParameter] = []}
 
 enum ArgumentVerdict { ArgumentOk, ArgumentUnmodeled, ArgumentMismatch(Str) }
 
@@ -2426,7 +2426,7 @@ pure handler_type(handler: EntryFunction) -> model.SignatureType {
   let parameters = [model.Parameter(parameter.name, handler_parameter_kind(parameter), parameter.target) for parameter in handler.parameters]
   var result: model.SignatureType = .NamedType(["void"], [])
   if let value = handler.result { result = value }
-  let signature: model.SignatureType = .FunctionType([], parameters, result)
+  let signature: model.SignatureType = .FunctionType(handler.type_parameters, parameters, result)
   signature
 }
 
@@ -3822,6 +3822,11 @@ pure entry_argument(view: EntryEnv, argument: model.ValueExpression, target: mod
 }
 
 # Check a call against a function type: arity, then each argument against its parameter.
+# A model scope with extra type parameters bound alongside the existing ones.
+pure with_type_parameters(scope: ModelScope, parameters: List[model.TypeParameter]) -> ModelScope {
+  ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + parameters, values: scope.values, env: scope.env)
+}
+
 pure entry_function_check(
   view: EntryEnv,
   function_type: model.SignatureType,
@@ -3830,6 +3835,7 @@ pure entry_function_check(
   argument_spans: List[model.Span],
   span: model.Span,
   depth: Int,
+  supplied: List[model.CallTypeArgument] = [],
 ) -> ExprOutcome {
   return ExprOutcome(reason: "entry expression", at: span, diagnostics: []) when depth > 48
   if let .ParenthesizedType(inner) = function_type { return entry_function_check(view, inner, callee_at, arguments, argument_spans, span, depth + 1) }
@@ -3843,8 +3849,22 @@ pure entry_function_check(
     return ExprOutcome(reason: "", diagnostics:, type: .NamedType(["any"], []))
   }
   if let .FunctionType(type_parameters, parameters, result) = function_type {
-    guard type_parameters.is_empty() else { return ExprOutcome(reason: "entry expression", at: span, diagnostics: []) }
-    return entry_parameter_call(view, parameters, result, callee_at, arguments, argument_spans, span, depth + 1)
+    return entry_parameter_call(view, parameters, result, callee_at, arguments, argument_spans, span, depth + 1) when type_parameters.is_empty()
+    var bindings: List[TypeBinding] = []
+    for i in range(type_parameters.len()) {
+      let parameter = type_parameters[i]
+      if i < supplied.len() {
+        bindings += [TypeBinding(parameter.name, supplied[i].target)]
+        continue
+      }
+      if let constraint = parameter.constraint {
+        bindings += [TypeBinding(parameter.name, substitute_bindings(constraint, bindings))]
+        continue
+      }
+      bindings += [TypeBinding(parameter.name, .NamedType(["any"], []))]
+    }
+    let bound = [model.Parameter(item.name, item.kind, substitute_bindings(item.target, bindings)) for item in parameters]
+    return entry_parameter_call(view, bound, substitute_bindings(result, bindings), callee_at, arguments, argument_spans, span, depth + 1)
   }
   ExprOutcome(reason: "entry expression", at: span, diagnostics: [])
 }
@@ -4269,7 +4289,9 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
       }
       if let .FunctionType(_, _, _) = callable {
         let spans = call_argument_spans(view, span, callee_at)
-        let call = entry_function_check(view, callable, callee_at, arguments, spans, span, depth + 1)
+        var supplied: List[model.CallTypeArgument] = []
+        if let site = entry_span_site(view.entry, span, callee_at) { supplied = site.type_arguments }
+        let call = entry_function_check(view, callable, callee_at, arguments, spans, span, depth + 1, supplied)
         return ExprOutcome(reason: call.reason, at: call.at, diagnostics: [@callee_value.diagnostics, @call.diagnostics], type: call.type)
       }
     }
@@ -4846,7 +4868,9 @@ pure entry_named_call(view: EntryEnv, name: Str, arguments: List[model.ValueExpr
     }
     if let .FunctionType(_, _, _) = local.type {
       let spans = call_argument_spans(view, span, at)
-      return entry_function_check(view, local.type, at, arguments, spans, span, depth + 1)
+      var supplied: List[model.CallTypeArgument] = []
+      if let site = entry_span_site(view.entry, span, at) { supplied = site.type_arguments }
+      return entry_function_check(view, local.type, at, arguments, spans, span, depth + 1, supplied)
     }
     if local.type == .NamedType(["any"], []) or local.type == .NamedType(["unknown"], []) {
       var diagnostics: List[model.Diagnostic] = []
@@ -4860,7 +4884,9 @@ pure entry_named_call(view: EntryEnv, name: Str, arguments: List[model.ValueExpr
   }
   if let Ok(handler) = view.handlers.get(name) {
     let spans = call_argument_spans(view, span, at)
-    return entry_function_check(view, handler_type(handler), at, arguments, spans, span, depth + 1)
+    var supplied: List[model.CallTypeArgument] = []
+    if let site = entry_span_site(view.entry, span, at) { supplied = site.type_arguments }
+    return entry_function_check(view, handler_type(handler), at, arguments, spans, span, depth + 1, supplied)
   }
   if let declared = declared_instance(view, name) {
     let call_signatures = instance_call_signatures(declared, 0)
@@ -5658,7 +5684,7 @@ pure entry_local_function(view: EntryEnv, function: model.FunctionValue, span: m
     if ! walked.types.is_empty() { result = make_union(walked.types) }
     if function.asynchronous { result = .NamedType(["Promise"], [result]) }
   }
-  let value = handler_type(EntryFunction(parameters: binding_parameters(function.parameters), result:))
+  let value = handler_type(EntryFunction(parameters: binding_parameters(function.parameters), result:, type_parameters: function.type_parameters))
   var locals = view.locals
   if function.name != "" { locals[function.name] = LocalBinding(value) }
   BodyOutcome(reason: "", diagnostics: walked.diagnostics, env: with_locals(view, locals))
@@ -5666,9 +5692,9 @@ pure entry_local_function(view: EntryEnv, function: model.FunctionValue, span: m
 
 # The callable binding a local function's value type describes, for handler bookkeeping at the entry's top level.
 pure entry_handler_of(target: model.SignatureType) -> EntryFunction? {
-  if let .FunctionType(_, parameters, result) = target {
+  if let .FunctionType(type_parameters, parameters, result) = target {
     let args = [DefaultParameter(name: p.name, optional: p.kind == .OptionalParameter, rest: p.kind == .RestParameter, target: p.target) for p in parameters]
-    return EntryFunction(parameters: args, result:)
+    return EntryFunction(parameters: args, result:, type_parameters:)
   }
   null
 }
@@ -7946,14 +7972,15 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
   # Top-level function declarations are hoisted: register each annotated signature before walking bodies so calls may precede the declaration.
   for stmt in entry.statements {
     if let .ModuleStatement(_, .LocalFunction(function)) = stmt.kind {
+      let generic_scope = with_type_parameters(entry_scope, function.type_parameters)
       var valid = true
       for parameter in function.parameters {
         if let annotation = parameter.annotation {
-          if annotation_problem(annotation, entry_scope, 0) != null { valid = false }
+          if annotation_problem(annotation, generic_scope, 0) != null { valid = false }
         }
       }
       if let annotation = function.result {
-        if annotation_problem(annotation, entry_scope, 0) != null { valid = false }
+        if annotation_problem(annotation, generic_scope, 0) != null { valid = false }
       }
       continue when !valid
       var declared_result: model.SignatureType = .NamedType(["any"], [])
@@ -7962,7 +7989,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       } else if function.asynchronous {
         declared_result = .NamedType(["Promise"], [.NamedType(["any"], [])])
       }
-      handlers[stmt.name] = EntryFunction(parameters: binding_parameters(function.parameters), result: declared_result)
+      handlers[stmt.name] = EntryFunction(parameters: binding_parameters(function.parameters), result: declared_result, type_parameters: function.type_parameters)
     }
   }
   # Top-level variables are visible to functions declared before them: bind each declaration's annotated or inferred type before walking bodies.
@@ -8354,21 +8381,22 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         }
       }
       if let .ModuleStatement(_, .LocalFunction(function)) = stmt.kind {
+        let generic_scope = with_type_parameters(entry_scope, function.type_parameters)
         for parameter in function.parameters {
           if let annotation = parameter.annotation {
-            if let reason = annotation_problem(annotation, entry_scope, 0) {
+            if let reason = annotation_problem(annotation, generic_scope, 0) {
               return unsupported(file, span, f"Unsupported function declaration: {reason}")
             }
           }
         }
         if let result = function.result {
-          if let reason = annotation_problem(result, entry_scope, 0) {
+          if let reason = annotation_problem(result, generic_scope, 0) {
             return unsupported(file, span, f"Unsupported function declaration: {reason}")
           }
         }
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
-          export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
+          export_names: library_export_names, exports:, types: type_models, entry_types:, scope: generic_scope, ids:, shapes: entry_shapes,
           handlers:, locals: entry_locals, ambient_values:, env: global_env, declarations:,
         )
         let walked = entry_local_function(view, function, span, 0)
