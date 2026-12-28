@@ -3867,14 +3867,15 @@ pure entry_parameter_call(
   }
   let maximum = if rest { parameters.len() - 1 } else { parameters.len() }
   let got = arguments.len()
+  let expected = if !rest and maximum > minimum { f"{minimum}-{maximum}" } else { f"{minimum}" }
   if got < minimum {
-    let message = f"Expected {minimum} arguments, but got {got}."
+    let message = f"Expected {expected} arguments, but got {got}."
     return ExprOutcome(reason: "", diagnostics: [problem(view.file, callee_at, "TS2554", message)])
   }
   if !rest and got > maximum {
     var at = callee_at
     if maximum < argument_spans.len() { at = argument_spans[maximum] }
-    let message = f"Expected {minimum} arguments, but got {got}."
+    let message = f"Expected {expected} arguments, but got {got}."
     return ExprOutcome(reason: "", diagnostics: [problem(view.file, at, "TS2554", message)])
   }
   var diagnostics: List[model.Diagnostic] = []

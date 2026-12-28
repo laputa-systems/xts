@@ -1491,6 +1491,13 @@ assert entry_diag("const BASE = 8;\nconst DOUBLE = BASE;\nfunction f(): number {
 let entry_const_mismatch = entry_diag("const CACHE = \"no-store\";\nfunction f(): number { const n: number = CACHE; return 1; }\n")
 assert entry_const_mismatch.len() == 1 and entry_const_mismatch[0].code == "TS2322" and entry_const_mismatch[0].span == model.Span(start: 55, end: 56)
 assert entry_const_mismatch[0].message == "Type 'string' is not assignable to type 'number'."
+# Entry parameter calls report the accepted argument range when optional parameters widen it.
+let entry_call_range = entry_diag("function f(): any { const xs = [1, 2]; return xs.map(); }\n")
+assert entry_call_range.len() == 1 and entry_call_range[0].code == "TS2554" and entry_call_range[0].span == model.Span(start: 49, end: 52)
+assert entry_call_range[0].message == "Expected 1-2 arguments, but got 0."
+let entry_call_range_extra = entry_diag("function f(): any { const xs = [1, 2]; return xs.slice(0, 1, 2); }\n")
+assert entry_call_range_extra.len() == 1 and entry_call_range_extra[0].code == "TS2554" and entry_call_range_extra[0].span == model.Span(start: 61, end: 62)
+assert entry_call_range_extra[0].message == "Expected 0-2 arguments, but got 3."
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
