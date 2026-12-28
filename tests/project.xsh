@@ -1509,6 +1509,13 @@ assert entry_string_conversion[0].message == "Type 'string' is not assignable to
 let entry_number_conversion_arity = entry_diag("function f(x: any): number { return Number(x, x); }\n")
 assert entry_number_conversion_arity.len() == 1 and entry_number_conversion_arity[0].code == "TS2554" and entry_number_conversion_arity[0].span == model.Span(start: 46, end: 47)
 assert entry_number_conversion_arity[0].message == "Expected 0-1 arguments, but got 2."
+# Entry expressions evaluate optional calls and optional indexing: `any` evaluates arguments, nullable callables strip null, and optional indexing strips null from the receiver.
+assert entry_diag("function f(req: any): any { const reader = req.body?.getReader(); return reader; }\n").is_empty()
+assert entry_diag("function f(obj: { fn?: () => number }): number { return obj.fn?.() ?? 0; }\n").is_empty()
+assert entry_diag("function f(xs: number[] | null): any { return xs?.[0]; }\n").is_empty()
+let entry_optional_call = entry_diag("function f(obj: { fn?: (n: number) => number }): number { return obj.fn?.(missing) ?? 0; }\n")
+assert entry_optional_call.len() == 1 and entry_optional_call[0].category == .Unsupported and entry_optional_call[0].message == "unknown value 'missing'"
+assert entry_optional_call[0].span == model.Span(start: 74, end: 81)
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)

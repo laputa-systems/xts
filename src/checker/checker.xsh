@@ -3974,6 +3974,28 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
   }
   if let .Indexed(base, index) = expression { return entry_index(view, base, index, span, depth + 1) }
   if let .OptionalAccess(inner, member) = expression { return entry_optional_access(view, inner, member, span, depth + 1) }
+  if let .OptionalIndex(inner, key) = expression {
+    let receiver = entry_expression(view, inner, span, depth + 1)
+    return receiver when receiver.reason != ""
+    let index = entry_expression(view, key, span, depth + 1)
+    return index when index.reason != ""
+    let diagnostics = [@receiver.diagnostics, @index.diagnostics]
+    guard let value = receiver.type else { return ExprOutcome(reason: "entry expression", at: span, diagnostics:) }
+    let stripped = strip_nullable(value)
+    var key_type: model.SignatureType = .NamedType(["any"], [])
+    if let known = index.type { key_type = known }
+    var expanded = stripped
+    if let context = receiver.types {
+      if let evaluated = eval_type(stripped, [], context, view.shapes, 0) { expanded = evaluated }
+    }
+    if let indexed = indexed_value(expanded, key_type) {
+      return ExprOutcome(reason: "", diagnostics:, type: indexed, types: receiver.types)
+    }
+    return ExprOutcome(reason: "entry expression", at: span, diagnostics:)
+  }
+  if let .OptionalCall(callee, arguments) = expression {
+    return entry_optional_call(view, callee, arguments, span, depth + 1)
+  }
   if let .Ternary(condition, when_true, when_false) = expression {
     let checked = entry_expression(view, condition, span, depth + 1)
     return checked when checked.reason != ""
@@ -4235,18 +4257,19 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
       }
     }
     if let member = callee_value.type {
-      if member == .NamedType(["any"], []) {
+      let callable = strip_nullable(member)
+      if callable == .NamedType(["any"], []) {
         var diagnostics = callee_value.diagnostics
         for argument in arguments {
           let outcome = entry_expression(view, argument, span, depth + 1)
           diagnostics = [@diagnostics, @outcome.diagnostics]
           if outcome.reason != "" { return ExprOutcome(reason: outcome.reason, at: outcome.at, diagnostics:) }
         }
-        return ExprOutcome(reason: "", diagnostics:, type: member)
+        return ExprOutcome(reason: "", diagnostics:, type: callable)
       }
-      if let .FunctionType(_, _, _) = member {
+      if let .FunctionType(_, _, _) = callable {
         let spans = call_argument_spans(view, span, callee_at)
-        let call = entry_function_check(view, member, callee_at, arguments, spans, span, depth + 1)
+        let call = entry_function_check(view, callable, callee_at, arguments, spans, span, depth + 1)
         return ExprOutcome(reason: call.reason, at: call.at, diagnostics: [@callee_value.diagnostics, @call.diagnostics], type: call.type)
       }
     }
@@ -4390,6 +4413,44 @@ pure strip_nullable(target: model.SignatureType) -> model.SignatureType {
     return make_union(kept)
   }
   target
+}
+
+# An optional call: `any` accepts arguments and yields any, a callable type checks its arguments, and a nullable callable strips the nullable before the call.
+pure entry_optional_call(view: EntryEnv, callee: model.ValueExpression, arguments: List[model.ValueExpression], span: model.Span, depth: Int) -> ExprOutcome {
+  let callee_value = entry_expression(view, callee, span, depth + 1)
+  if callee_value.reason != "" { return ExprOutcome(reason: callee_value.reason, at: callee_value.at, diagnostics: callee_value.diagnostics) }
+  let anchor = expression_anchor(callee)
+  let callee_at = if anchor == "" { span } else { name_token(view.text, span, "", anchor, false) ?? span }
+  if let instance = callee_value.instance {
+    let call_signatures = instance_call_signatures(instance, 0)
+    if !call_signatures.is_empty() {
+      let spans = call_argument_spans(view, span, callee_at)
+      let call = entry_overload_call(view, callee_at, call_signatures, instance.types, arguments, spans, [], span, depth + 1)
+      if call.reason != "" {
+        var at = callee_at
+        if let given = call.at { at = given }
+        return ExprOutcome(reason: call.reason, at:, diagnostics: [@callee_value.diagnostics, @call.diagnostics])
+      }
+      return ExprOutcome(reason: "", diagnostics: [@callee_value.diagnostics, @call.diagnostics], type: call.type, instance: chained_instance(instance.types, view.ids, call.type))
+    }
+  }
+  guard let member = callee_value.type else { return ExprOutcome(reason: "entry expression", at: span, diagnostics: callee_value.diagnostics) }
+  let stripped = strip_nullable(member)
+  if stripped == .NamedType(["any"], []) or stripped == .NamedType(["unknown"], []) {
+    var diagnostics = callee_value.diagnostics
+    for argument in arguments {
+      let outcome = entry_expression(view, argument, span, depth + 1)
+      diagnostics = [@diagnostics, @outcome.diagnostics]
+      if outcome.reason != "" { return ExprOutcome(reason: outcome.reason, at: outcome.at, diagnostics:) }
+    }
+    return ExprOutcome(reason: "", diagnostics:, type: .NamedType(["any"], []))
+  }
+  if let .FunctionType(_, _, _) = stripped {
+    let spans = call_argument_spans(view, span, callee_at)
+    let call = entry_function_check(view, stripped, callee_at, arguments, spans, span, depth + 1)
+    return ExprOutcome(reason: call.reason, at: call.at, diagnostics: [@callee_value.diagnostics, @call.diagnostics], type: call.type)
+  }
+  ExprOutcome(reason: "entry expression", at: span, diagnostics: callee_value.diagnostics)
 }
 
 pure entry_optional_access(view: EntryEnv, inner: model.ValueExpression, member: Str, span: model.Span, depth: Int) -> ExprOutcome {
