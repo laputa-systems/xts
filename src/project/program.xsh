@@ -52,7 +52,15 @@ pure parse_entry(files: Map[Str], index: Int, checking: Bool, prior: List[model.
   let source = model.Source(id: model.FileId(index:), name: "main.ts", text: files.get("main.ts") ?? "")
   return EntryParse(prior[index], prior_diagnostics) when index < prior.len() and prior[index].source == source
   return EntryParse(parser.parse(source), []) unless checking
-  let outcome = parser.parse_checked(source, global_env:)
+  var templates: List[model.AmbientTemplateSite] = []
+  var aliases_list: List[model.AmbientAliasSite] = []
+  for name in files.keys() |> sort() {
+    continue when name == "main.ts" or "/" in name or !name.ends_with(".d.ts")
+    let declaration = parser.parse(model.Source(id: model.FileId(index), name:, text: files.get(name) ?? ""))
+    templates = templates + declaration.ambient_templates
+    aliases_list = aliases_list + declaration.ambient_aliases
+  }
+  let outcome = parser.parse_checked(source, global_env:, templates:, aliases: aliases_list)
   EntryParse(outcome.parsed, outcome.entry)
 }
 

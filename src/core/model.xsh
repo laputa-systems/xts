@@ -434,7 +434,7 @@ export type AmbientModuleRecord = {name: Str, exports: List[AmbientExport], span
 export type AmbientFunction = {name: Str, signature: Signature, span: Span}
 
 ## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit. Import types lists bare import type nodes without a qualifier, in source order. Ambient modules lists the `declare module` bodies of a declaration file with their exported shapes.
-export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = [], directives: List[Directive] = [], calls: List[CallSite] = [], body_calls: List[CallSite] = [], ambient_modules: List[AmbientModuleRecord] = [], ambient_functions: List[AmbientFunction] = []}
+export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = [], directives: List[Directive] = [], calls: List[CallSite] = [], body_calls: List[CallSite] = [], ambient_modules: List[AmbientModuleRecord] = [], ambient_functions: List[AmbientFunction] = [], ambient_templates: List[AmbientTemplateSite] = [], ambient_aliases: List[AmbientAliasSite] = []}
 
 ## Program-local symbol slot.
 export nominal type SymbolId = {generation: Int, index: Int}
@@ -661,7 +661,10 @@ export type MemberSite = {span: Span, name: Str, kind: Str, static: Bool, owner:
 export type ClassMemberName = {name: Str, static: Bool}
 
 ## A class declaration's name, written base text, type parameter names and declared member names for entry member lookup.
-export type ClassSite = {start: Int, name: Str, base: Str, base_text: Str, type_parameters: List[Str], members: List[ClassMemberName]}
+export type ClassSite = {start: Int, name: Str, base: Str, base_text: Str, type_parameters: List[Str], members: List[ClassMemberName], fields: List[ClassFieldType] = []}
+
+## A class field with a written type annotation: its name, whether it is static and its declared type.
+export type ClassFieldType = {name: Str, static: Bool, target: SignatureType, parameters: List[Str]}
 
 ## A `this.<member>` or `super.<member>` property access inside a class member, with the class start and whether the member context is static.
 export type MemberAccessSite = {span: Span, owner: Int, static: Bool, from_super: Bool, member: Str}
@@ -671,6 +674,21 @@ export type NameMemberSite = {span: Span, name: Str, member: Str, scopes: List[I
 
 ## A destructuring pattern assigned from an object literal whose shape is known at parse time.
 export type LiteralPatternSite = {pattern: Pattern, shape: SignatureType}
+
+## A `this.<field>.<member>` property access inside a class member, with the class start, the field name and whether the member context is static.
+export type MemberChainSite = {span: Span, owner: Int, static: Bool, field: Str, member: Str}
+
+## One JSX attribute on an opening element: the name span, whether it is a spread, its value kind (none, string, expression, element or spread), the string spelling for a string value and the value expression for the other kinds.
+export type JsxAttributeSite = {spread: Bool, name: Str, name_span: Span, kind: Str, text: Str, expression: ValueExpression?}
+
+## One JSX opening element recorded for entry attribute checking: the `<` offset, the tag name span, whether the tag names an intrinsic element, its attributes, its child count and the lexical scope chain of the element.
+export type JsxElementSite = {open: Int, name_start: Int, name_end: Int, name: Str, intrinsic: Bool, attributes: List[JsxAttributeSite], children: Int, scopes: List[Int]}
+
+## An interface template declared in an ambient namespace, with the namespace path from the declaration and its name.
+export type AmbientTemplateSite = {path: List[Str], name: Str, template: InterfaceTemplate}
+
+## A type alias declared in an ambient namespace, with the namespace path from the declaration and its name.
+export type AmbientAliasSite = {path: List[Str], name: Str, alias: AliasDeclaration}
 
 ## An ambient module name pattern holds at most one `*`: a specifier matches when it starts with the text before it and ends with the text after it. A pattern without `*` matches its exact name.
 export pure ambient_module_match(pattern: Str, specifier: Str) -> Bool {
