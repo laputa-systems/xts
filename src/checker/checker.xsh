@@ -7941,6 +7941,47 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       handlers[stmt.name] = EntryFunction(parameters: binding_parameters(function.parameters), result: declared_result)
     }
   }
+  # Top-level variables are visible to functions declared before them: bind each declaration's annotated or inferred type before walking bodies.
+  for stmt in entry.statements {
+    if let .ModuleStatement(_, .Declaration(kind, declarators)) = stmt.kind {
+      var locals = entry_locals
+      var pre = EntryEnv(
+        file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
+        export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
+        handlers:, locals:, ambient_values:, env: global_env, declarations:,
+      )
+      for declarator in declarators {
+        if let .NamePattern(name) = declarator.target {
+          if let annotation = declarator.annotation {
+            locals[name] = LocalBinding(expand_annotation(pre, annotation))
+            pre = with_locals(pre, locals)
+          } else if let initializer = declarator.initializer {
+            let outcome = entry_expression(pre, initializer, stmt.span, 0)
+            if let known = outcome.type {
+              var bound = known
+              if kind != .Const { bound = widened_type(known) }
+              if initializer is .ObjectLiteral(_, _) or initializer is .ArrayLiteral(_, _) { bound = widen_stored(bound) }
+              locals[name] = LocalBinding(type: bound, instance: outcome.instance)
+              pre = with_locals(pre, locals)
+            }
+          }
+        }
+      }
+      entry_locals = locals
+    } else if let .Constant(call) = stmt.kind {
+      if stmt.name not in entry_locals {
+        var constant_type: model.SignatureType = .NamedType(["any"], [])
+        if call.argument == .QuotedArgument {
+          constant_type = .LiteralTypeNode(.StringLiteral(stmt.value))
+        } else if call.argument == .NumericArgument {
+          constant_type = .LiteralTypeNode(.NumberLiteral(stmt.value))
+        } else if call.argument == .EmptyObject {
+          constant_type = .ObjectType([])
+        }
+        entry_locals[stmt.name] = LocalBinding(constant_type)
+      }
+    }
+  }
   var decisions: Map[edits.Decision] = {}
   var hits = 0
   for annotation in annotations {

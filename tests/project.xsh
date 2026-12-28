@@ -1525,6 +1525,11 @@ assert entry_diag("function b(): Promise<number> { return a(); }\nasync function
 let entry_forward_arity = entry_diag("function b(): number { return a(); }\nfunction a(n: number): number { return n; }\n")
 assert entry_forward_arity.len() == 1 and entry_forward_arity[0].code == "TS2554" and entry_forward_arity[0].span == model.Span(start: 30, end: 31)
 assert entry_forward_arity[0].message == "Expected 1 arguments, but got 0."
+# Top-level variable declarations are visible to functions declared before them: annotated and typed-initializer variables bind before function bodies walk.
+assert entry_diag("function f(): string { return LATER; }\nconst LATER = \"x\";\n").is_empty()
+assert entry_diag("function f(): number { return LIMIT; }\nconst LIMIT = 4;\n").is_empty()
+assert entry_diag("function f(): number { return box.value; }\nconst box = { value: 1 };\n").is_empty()
+assert entry_diag("function f(): number { return n; }\nlet n: number = 1;\n").is_empty()
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
