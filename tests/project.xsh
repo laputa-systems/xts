@@ -926,8 +926,6 @@ for row in [
   AliasProblem(source: "export type B = Box<string>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Box'", span: model.Span(start: 0, end: 28)),
   AliasProblem(source: "export interface Bag { items: Array<Missing> }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Missing'", span: model.Span(start: 0, end: 46)),
   AliasProblem(source: "export interface Box<T> { value: Missing }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Missing'", span: model.Span(start: 0, end: 42)),
-  AliasProblem(source: "export interface Box<T> { item: { a: number } }\nexport default 42;\n", code: "Unsupported exported interface: object type", span: model.Span(start: 0, end: 47)),
-  AliasProblem(source: "export interface Box<T> { method(): { a: number } }\nexport default 42;\n", code: "Unsupported exported interface: object type", span: model.Span(start: 0, end: 51)),
   AliasProblem(source: "export interface Box<T> extends Base { value: T }\nexport default 42;\n", code: "Unsupported exported interface: named type reference 'Base'", span: model.Span(start: 0, end: 49)),
   AliasProblem(source: "export interface Box<T> { list<U extends Record<unknown, string>>(x: U): void }\nexport default 42;\n", code: "Unsupported exported interface: Record key type", span: model.Span(start: 0, end: 79)),
   AliasProblem(source: "export interface Box<T> { value: T }\nexport type Boxed = Box<string, number>;\nexport default 42;\n", code: "Unsupported exported type alias: generic type reference 'Box'", span: model.Span(start: 37, end: 77)),
@@ -940,6 +938,13 @@ for row in [
   assert container_result.diagnostics[0].category == .Unsupported and container_result.diagnostics[0].message == row.code, row.source
   assert container_result.diagnostics[0].file == model.FileId(1) and container_result.diagnostics[0].span == row.span, row.source
 }
+# Interface members may hold nested object type literals and their arrays; unknown names inside still report.
+assert exported_function_diags("export interface Box<T> { item: { a: number } }\n").is_empty()
+assert exported_function_diags("export interface Box<T> { method(): { a: number } }\n").is_empty()
+assert exported_function_diags("export interface Box<T> { items: { key: string; size: number }[] }\n").is_empty()
+let interface_nested_missing = exported_function_diags("export interface Box<T> { item: { a: Missing } }\n")
+assert interface_nested_missing.len() == 1 and interface_nested_missing[0].message == "Unsupported exported interface: named type reference 'Missing'"
+assert interface_nested_missing[0].span == model.Span(start: 0, end: 48)
 
 
 # keyof and indexed access over type parameters, exported interfaces and key unions check in library aliases: the mitt alias prefix validates.
@@ -1928,12 +1933,23 @@ let class_constraint = exported_class_diags("export class C<T extends Missing> {
 assert class_constraint.len() == 1 and class_constraint[0].message == "Unsupported exported class: named type reference 'Missing'" and class_constraint[0].span == model.Span(start: 0, end: 60)
 let class_constructor = exported_class_diags("export class C { constructor() { y() } }\n")
 assert class_constructor.len() == 1 and class_constructor[0].message == "Unsupported exported class: unknown value 'y'" and class_constructor[0].span == model.Span(start: 0, end: 40)
+# Class members accept object type literals in method parameters and results, fields and nested object members; unknown names inside still report.
+assert exported_class_diags("export class C { m(cb: { a: { b: number } }): void {} }\n").is_empty()
+assert exported_class_diags("export class C { m(): { a: number } { return { a: 1 } } }\n").is_empty()
+assert exported_class_diags("export class C { m(): Promise<{ identity: string; objects: { key: string; size: number; etag: string }[] }> { return null as any } }\n").is_empty()
+assert exported_class_diags("export class C { field?: { a: number; b: { c: string } }; m(): Promise<{ identity: string; objects: { key: string; size: number; etag: string }[] }> { return null as any } }\n").is_empty()
+let class_result_missing = exported_class_diags("export class C { m(): Promise<{ a: Missing }> { return null as any } }\n")
+assert class_result_missing.len() == 1 and class_result_missing[0].message == "Unsupported exported class: named type reference 'Missing'"
+assert class_result_missing[0].span == model.Span(start: 0, end: 70)
+let class_nested_param_missing = exported_class_diags("export class C { m(cb: { a: { b: Missing } }): void {} }\n")
+assert class_nested_param_missing.len() == 1 and class_nested_param_missing[0].message == "Unsupported exported class: named type reference 'Missing'"
+assert class_nested_param_missing[0].span == model.Span(start: 0, end: 56)
 let class_import = check_compile({"main.ts": "import { Counter } from './m';\n", "m.ts": "export class Other { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 assert class_import.len() == 1 and class_import[0].code == "TS2305" and class_import[0].span == model.Span(start: 9, end: 16)
 assert check_compile({"main.ts": "import C from './m';\n", "m.ts": "export default class Counter { count: number = 0 }\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
 
 
-# Callable and constructable object type literals in parameter annotations: `{ (...args): R }` and `{ new (...args): R }` validate in exported function, arrow-let and class-member parameters, including inside unions; plain object types stay unsupported there.
+# Callable, constructable and nested object type literals in parameter annotations: `{ (...args): R }`, `{ new (...args): R }` and nested `{ a: { b: T } }` validate in exported function, arrow-let and class-member parameters, including inside unions.
 assert exported_function_diags("export function f(cb: { (...args: number[]): string }): void {}\n").is_empty()
 assert exported_function_diags("export function f(cb: { new (a: number, b: string): number }): void {}\n").is_empty()
 assert exported_function_diags("export function f(cb: { new <T extends string>(...args: T[]): T }): void {}\n").is_empty()
@@ -1952,15 +1968,19 @@ assert object_param_constraint[0].span == model.Span(start: 0, end: 76)
 assert exported_function_diags("export function f(cb: { a: number }): void {}\n").is_empty()
 assert exported_function_diags("export function f(cb: { getter: string } | { setter: string }): void {}\n").is_empty()
 assert exported_class_diags("export class C { m(cb: { getter: string }): void {} }\n").is_empty()
-let nested_object_param = exported_function_diags("export function f(cb: { a: { b: number } }): void {}\n")
-assert nested_object_param.len() == 1 and nested_object_param[0].message == "Unsupported exported function: object type"
-assert nested_object_param[0].span == model.Span(start: 0, end: 52)
-let object_result_type = exported_function_diags("export function f(cb: { new (...args: any[]): { a: number } }): void {}\n")
-assert object_result_type.len() == 1 and object_result_type[0].message == "Unsupported exported function: object type"
-assert object_result_type[0].span == model.Span(start: 0, end: 71)
+assert exported_function_diags("export function f(cb: { a: { b: number } }): void {}\n").is_empty()
+let nested_object_missing = exported_function_diags("export function f(cb: { a: { b: Missing } }): void {}\n")
+assert nested_object_missing.len() == 1 and nested_object_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert nested_object_missing[0].span == model.Span(start: 0, end: 53)
+assert exported_function_diags("export function f(cb: { new (...args: any[]): { a: number } }): void {}\n").is_empty()
+let object_result_missing = exported_function_diags("export function f(cb: { new (...args: any[]): { a: Missing } }): void {}\n")
+assert object_result_missing.len() == 1 and object_result_missing[0].message == "Unsupported exported function: named type reference 'Missing'"
+assert object_result_missing[0].span == model.Span(start: 0, end: 72)
 assert exported_function_diags("export type X = { new (...args: any[]): number };\n").is_empty()
-let object_property_boundary = exported_function_diags("export interface I { x: { new (...args: any[]): number } }\n")
-assert object_property_boundary.len() == 1 and object_property_boundary[0].message == "Unsupported exported interface: object type"
+assert exported_function_diags("export interface I { x: { new (...args: any[]): number } }\n").is_empty()
+let object_property_missing = exported_function_diags("export interface I { x: { new (a: Missing): number } }\n")
+assert object_property_missing.len() == 1 and object_property_missing[0].message == "Unsupported exported interface: named type reference 'Missing'"
+assert object_property_missing[0].span == model.Span(start: 0, end: 54)
 let object_missing_return = check_compile({"main.ts": "import { thing } from './m';\n", "m.ts": "export function f(cb: { new (...args: any[]): }): void {}\nexport const thing: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 assert object_missing_return.len() == 1 and object_missing_return[0].code == "TS1110" and object_missing_return[0].span == model.Span(start: 46, end: 47)
 
