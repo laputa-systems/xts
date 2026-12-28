@@ -3919,7 +3919,7 @@ pure declared_function_signatures(view: EntryEnv, name: Str) -> List[DefaultSign
 
 # The declaration library reachable from declared function signatures: the templates and aliases their type parameters, parameters and results name.
 pure declared_function_types(view: EntryEnv, signatures: List[DefaultSignature]) -> LibraryTypes {
-  var roots: List[Str] = []
+  var roots = []
   for signature in signatures {
     for parameter in signature.type_parameters {
       if let constraint = parameter.constraint { roots = heads_in_type(constraint, roots) }
