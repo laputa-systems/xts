@@ -416,8 +416,15 @@ pure shorthand_unknown(file: model.FileId, span: model.Span, name: Str, written 
   model.Diagnostic(category: .Semantic, code: "TS18004", message: f"No value exists in scope for the shorthand property '{shown}'. Either declare one or provide an initializer.", file:, span:)
 }
 
+# Node's global names tsc reports with its install-@types/node message instead of plain TS2304, per its cannot-find-name diagnostic table.
+const node_globals = ["process", "require", "Buffer", "module", "NodeJS"]
+
 pure unknown_name(file: model.FileId, span: model.Span, name: Str, candidates: List[Str], written = "") -> model.Diagnostic {
   let shown = if written == "" { name } else { written }
+  if name in node_globals {
+    let message = f"Cannot find name '{shown}'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig."
+    return model.Diagnostic(category: .Semantic, code: "TS2591", message:, file:, span:)
+  }
   if let suggestion = suggest.closest(name, candidates) {
     return model.Diagnostic(category: .Semantic, code: "TS2552", message: f"Cannot find name '{shown}'. Did you mean '{suggestion}'?", file:, span:)
   }

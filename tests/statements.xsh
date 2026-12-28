@@ -1145,4 +1145,14 @@ assert jump_after[1].message == "Jump target cannot cross function boundary."
 assert jump_after[1].span.start == 35
 assert entry_checks("while (1) { break; }\n").is_empty()
 
+## Unresolved node globals report tsc's install-@types/node diagnostic; other unresolved names keep TS2304 or TS2552.
+let require_bad = entry_checks("const b = require;\n")
+assert require_bad.len() == 1 and require_bad[0].code == "TS2591" and require_bad[0].span.start == 10
+assert require_bad[0].message == "Cannot find name 'require'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig."
+let process_bad = entry_checks("process.exit(1);\n")
+assert process_bad.len() == 1 and process_bad[0].code == "TS2591" and process_bad[0].span.start == 0
+let module_type = entry_checks("let m: module;\n")
+assert module_type.len() == 1 and module_type[0].code == "TS2591" and module_type[0].span.start == 7
+assert entry_checks("let x: number = 1;\n").is_empty()
+
 print "expression statements pass"
