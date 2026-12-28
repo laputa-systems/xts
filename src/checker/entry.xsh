@@ -5,6 +5,9 @@ use src.core.constants
 use src.core.model
 use src.scanner.scanner
 
+# Node's global names tsc reports with its install-@types/node message instead of plain TS2304, per its cannot-find-name diagnostic table.
+const node_globals = ["process", "require", "Buffer", "module", "NodeJS"]
+
 enum Primitive { LitNumber(Str), LitString(Str), LitBoolean(Bool) }
 
 type EntryIndex = {
@@ -334,9 +337,18 @@ pure value_candidates(index: EntryIndex, global_env: environment.Environment) ->
   ]
 }
 
+# Lowercase primitive aliases tsc suggests only beside their declared wrapper interface (String, Number, ...), as symbols in the global type table.
+pure primitive_type_candidates(global_env: environment.Environment) -> List[Str] {
+  collect {
+    for entry in [["string", "String"], ["number", "Number"], ["boolean", "Boolean"], ["object", "Object"], ["bigint", "BigInt"], ["symbol", "Symbol"]] {
+      yield entry[0] when environment.type_known(global_env, entry[1])
+    }
+  }
+}
+
 pure type_candidates(index: EntryIndex, global_env: environment.Environment) -> List[Str] {
   [
-    "any", "unknown", "never", "void", "null", "undefined", "number", "string", "boolean", "symbol", "bigint", "object",
+    @primitive_type_candidates(global_env),
     @[name for name in global_env.types.keys()],
     @[name for {key: name, value: _} in index.types],
     @[name for {key: name, value: _} in index.bindings],
@@ -402,8 +414,17 @@ pure written_name_text(text: Str, span: model.Span, name: Str) -> Str {
   name
 }
 
+pure shorthand_unknown(file: model.FileId, span: model.Span, name: Str, written = "") -> model.Diagnostic {
+  let shown = if written == "" { name } else { written }
+  model.Diagnostic(category: .Semantic, code: "TS18004", message: f"No value exists in scope for the shorthand property '{shown}'. Either declare one or provide an initializer.", file:, span:)
+}
+
 pure unknown_name(file: model.FileId, span: model.Span, name: Str, candidates: List[Str], written = "") -> model.Diagnostic {
   let shown = if written == "" { name } else { written }
+  if name in node_globals {
+    let message = f"Cannot find name '{shown}'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig."
+    return model.Diagnostic(category: .Semantic, code: "TS2591", message:, file:, span:)
+  }
   if let suggestion = suggest.closest(name, candidates) {
     return model.Diagnostic(category: .Semantic, code: "TS2552", message: f"Cannot find name '{shown}'. Did you mean '{suggestion}'?", file:, span:)
   }
@@ -436,6 +457,7 @@ pure type_rank(name: Str) -> Int {
 
 pure format_type(target: model.SignatureType) -> Str? {
   let inner = unwrap_type(target)
+  return "this" when inner is .ThisType
   if let .NamedType(path, args) = inner {
     return path[0] when path.len() == 1 and args.is_empty()
     return null
@@ -562,10 +584,17 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
       continue when primitives_overlap(left, right)
       yield model.Diagnostic(category: .Semantic, code: "TS2367", message: comparison_message(left, right), file: source.id, span: site.span)
     }
+    for site in context.const_enum_sites {
+      yield model.Diagnostic(category: .Semantic, code: "TS2474", message: "const enum member initializers must be constant expressions.", file: source.id, span: site.span)
+    }
     for site in context.value_refs {
       continue when known_value_name(site.name, site.scopes, site.nested, index, global_env)
       if type_only_name(site.name, site.param, index, global_env) {
         yield type_only_diagnostic(source.id, site.span, written_name_text(source.text, site.span, site.name))
+        continue
+      }
+      if site.shorthand {
+        yield shorthand_unknown(source.id, site.span, site.name, written_name_text(source.text, site.span, site.name))
         continue
       }
       yield unknown_name(source.id, site.span, site.name, values, written_name_text(source.text, site.span, site.name))
@@ -584,6 +613,16 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
     }
     for site in context.field_sites {
       yield model.Diagnostic(category: .Semantic, code: "TS7008", message: f"Member '{site.name}' implicitly has an 'any' type.", file: source.id, span: site.span)
+    }
+    for site in context.jump_sites {
+      yield model.Diagnostic(category: .Semantic, code: "TS1107", message: "Jump target cannot cross function boundary.", file: source.id, span: site.span)
+    }
+    for site in context.implicit_any_sites {
+      if site.kind == "variable" {
+        yield model.Diagnostic(category: .Semantic, code: "TS7005", message: f"Variable '{site.name}' implicitly has an 'any' type.", file: source.id, span: site.span)
+      } else {
+        yield model.Diagnostic(category: .Semantic, code: "TS7006", message: f"Parameter '{site.name}' implicitly has an 'any' type.", file: source.id, span: site.span)
+      }
     }
     for site in context.member_sites {
       let matches = [other for other in context.member_sites if other.name == site.name and other.static == site.static and other.owner == site.owner]

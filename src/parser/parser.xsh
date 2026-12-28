@@ -2808,7 +2808,7 @@ pure rest_position(state: scanner.Cursor, comma: scanner.Cursor, start: Int) -> 
   if state.text == ")" { postpone(state, comma.start, comma.end, "TS1013", "A rest parameter or binding pattern may not have a trailing comma.") } else { postpone(state, start, start + 3, "TS1014", "A rest parameter must be last in a parameter list.") }
 }
 
-pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constructing = false, based = false) -> BindingParameters {
+pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constructing = false, based = false, implicit_any = false) -> BindingParameters {
   var properties = []
   var starts = []
   var s = expect_token(state, "(")
@@ -2922,6 +2922,13 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         let initial = expression(expect(s, "="), depth: depth + 1)
         fallback = initial.value
         s = initial.cursor
+      }
+      if implicit_any and s.context.record_sites and annotation == null and fallback == null and kind != .ThisParameter {
+        if let .NamePattern(bound_name) = target {
+          s.context.implicit_any_sites = s.context.implicit_any_sites.push(
+            model.ImplicitAnySite(span: model.Span(start: name_start, end: name_end), name: bound_name, kind: "parameter"),
+          )
+        }
       }
       if kind == .OptionalParameter {
         optional = true
@@ -3174,7 +3181,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
       return_annotation: null, return_generator: generator,
     },
   }
-  let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm, constructing:, based: super_kind == super_derived_constructor)
+  let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm, constructing:, based: super_kind == super_derived_constructor, implicit_any: form == .MethodForm and super_kind != super_object_member)
   var s = inputs.cursor
   let body_async = if asynchronous { await_body } else { await_none }
   let body_yield = if generator { yield_body } else { yield_none }
@@ -5677,6 +5684,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
             fallback = initial.value
             s = initial.cursor
           }
+          if s.context.record_sites and key != "" and identifier(key) {
+            s.context.value_refs = s.context.value_refs.push(
+              model.ValueRefSite(
+                span: model.Span(start: key_token.start, end: key_token.end), name: key, scopes: current_scopes(s),
+                nested: current_function_scope(s).len() > 1, shorthand: true,
+              ),
+            )
+          }
           elements += [model.ObjectElement(name: key, initializer: null, fallback:, written: written_key)]
         }
         break when s.text != ","
@@ -6917,7 +6932,7 @@ pure binding_start(state: scanner.Cursor) -> Bool {
   (state.kind == .Word and state.text not in reserved_words) or state.text in ["{", "[", "#"]
 }
 
-pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
+pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> Block {
   let declared = declaration_binding(state)
   let binding = declared.binding
   var s = declared.cursor
@@ -6987,6 +7002,13 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
         s = postpone(s, start, target.cursor.previous_end, "TS1155", if binding == .Using { "'using' declarations must be initialized." } else { "'await using' declarations must be initialized." })
       } else if binding == .Const {
         s = postpone(s, start, target.cursor.previous_end, "TS1155", "'const' declarations must be initialized.")
+      }
+      if exported and s.context.record_sites and annotation == null and initializer == null and binding in [model.Let, model.Var] {
+        if let .NamePattern(bound_name) = target.pattern {
+          s.context.implicit_any_sites = s.context.implicit_any_sites.push(
+            model.ImplicitAnySite(span: model.Span(start:, end: start + bound_name.byte_len()), name: bound_name, kind: "variable"),
+          )
+        }
       }
       declarators += [model.Declarator(target: target.pattern, annotation:, initializer:)]
       break when s.text != ","
@@ -7099,7 +7121,11 @@ pure jump_statement(state: scanner.Cursor) -> Block {
   }
   let unreached = if target != "" { target not in state.context.labels } else { state.context.loop_depth == 0 and (keyword == "continue" or state.context.switch_depth == 0) }
   if unreached and !state.context.module_level {
-    s = postpone(s, state.start, s.previous_end, "TS1107", "Jump target cannot cross function boundary.")
+    if s.context.record_sites {
+      s.context.jump_sites = s.context.jump_sites.push(model.JumpSite(span: model.Span(start: state.start, end: s.previous_end)))
+    } else {
+      s = postpone(s, state.start, s.previous_end, "TS1107", "Jump target cannot cross function boundary.")
+    }
   } else if unreached and target == "" {
     s = if keyword == "continue" { postpone(s, state.start, s.previous_end, "TS1104", "A 'continue' statement can only be used within an enclosing iteration statement.") } else { postpone(s, state.start, s.previous_end, "TS1105", "A 'break' statement can only be used within an enclosing iteration or switch statement.") }
   } else if unreached and keyword == "break" {
@@ -7598,6 +7624,7 @@ pure decorator_list(state: scanner.Cursor, depth: Int) -> Decorated {
 type ParsedEnum = {cursor: scanner.Cursor, name: Str, members: List[model.EnumMember]}
 
 pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> ParsedEnum {
+  let constant_enum = state.text == "const"
   var s = if state.text == "const" { scanner.scan(state) } else { state }
   s = expect(s, "enum")
   let name = s.text
@@ -7656,6 +7683,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
         var entry = expect(s, "=")
         let context = entry.context.async_context
         entry.context.async_context = await_none
+        let initial_start = entry.start
         let initial = expression(entry, depth: depth + 1)
         s = initial.cursor
         if s.diagnostics.len() == 1 and s.diagnostics[0].category == .Unsupported and s.diagnostics[0].span.start == s.start and s.text == "[" {
@@ -7670,6 +7698,28 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
         if !ambient and value.beyond { s = unsupported_span(s, at.start, s.previous_end, "enum constant that is not a small integer or a plain string") }
         if ambient and value == constants.unfolded {
           s = postpone(s, entry.start, entry.start, "TS1066", "In ambient enum declarations member initializer must be constant expression.")
+        }
+        if constant_enum and !ambient and s.context.record_sites and value == constants.unfolded {
+          let member_path = constants.dotted(initial.value)
+          var non_constant = !constants.constant_form(initial.value)
+          if !non_constant and member_path != "" and !("." in member_path) and !(member_path in known) {
+            var constant_binding = false
+            let here = current_scopes(s)
+            for declaration in s.context.immutable_decls {
+              continue when declaration.name != member_path or declaration.kind != "const"
+              if declaration.scopes.len() <= here.len() {
+                var visible = true
+                for i in range(declaration.scopes.len()) {
+                  if declaration.scopes[i] != here[i] { visible = false }
+                }
+                if visible { constant_binding = true }
+              }
+            }
+            non_constant = !constant_binding
+          }
+          if non_constant {
+            s.context.const_enum_sites = s.context.const_enum_sites.push(model.ConstEnumSite(span: model.Span(start: initial_start, end: s.previous_end)))
+          }
         }
         if value == constants.unfolded { initializer = initial.value }
       } else if next == null and settled and !ambient {
@@ -8143,7 +8193,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     return Block(expect(named.cursor, "}"), [.LocalClass(named.name, declaration)])
   }
   if (exported and s.kind == .Word and s.text in ["let", "const", "var"]) or lexical_or_var(s) or using_follows(s) {
-    let declaration = variable_statement(s, depth)
+    let declaration = variable_statement(s, depth, exported:)
     s = declaration.cursor
     return Block(expect(s, ";"), declaration.statements) when s.text == ";"
     return Block(s, declaration.statements) when s.newline or s.text == "}" or (s.kind == .End and s.context.function_depth == 0)

@@ -317,7 +317,13 @@ assert second_clean, "a warm check hits the artifact and reports no diagnostics"
 assert corrupt_healed, "a corrupt artifact misses, rescans and is rewritten"
 assert stale_healed, "a version-mismatched artifact misses, rescans and is rewritten"
 assert v2_healed, "a v2 environment artifact on disk misses and is rewritten as v3"
-assert !environment_cache.declarations_path(project_cache, project_key).exists()?, "project checks read only the environment artifact"
+let project_declarations = environment_cache.declarations_path(project_cache, project_key)
+assert project_declarations.exists()?, "a cold check also writes the declarations artifact"
+if let project_decl = environment_cache.decode_declarations(project_declarations.read_text()?, project_key) {
+  assert environment_cache.value_named(project_decl, "Error") != null, "decoded project declarations carry the lib globals"
+} else {
+  assert false, "the project declarations artifact decodes"
+}
 assert no_lib_code == "unsupported", "without XTS_LIB_DIR the cached artifact supplies no lib names"
 project_dir.close()
 
@@ -332,68 +338,80 @@ let typed_project = fp"{typed_root}/project"
 typed_project.mkdir()
 let _ = fp"{typed_project}/ambient.d.ts".write_atomic(typed_stubs)
 let _ = fp"{typed_project}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]}}\n")
-let typed_cache = fp"{typed_root}/cache"
+let typed_warm_cache = fp"{typed_root}/warm-cache"
+let typed_cold_cache = fp"{typed_root}/cold-cache"
 let typed_source = model.Source(id: model.FileId(0), name: "lib.es5.d.ts", text: typed_lib_text)
-var cold_unsupported = ""
-var typed_hit_clean = false
-var typed_member_code = ""
-var typed_nonmember_code = ""
-var typed_nonmember_message = ""
-var typed_push_code = ""
-var typed_json_code = ""
-var typed_error_code = ""
-var typed_promise_code = ""
-var typed_map_code = ""
-var typed_unchecked_code = ""
-env ({XTS_LIB_DIR: f"{typed_lib}", XTS_ENV_CACHE: f"{typed_cache}"}) {
-  let _ = fp"{typed_project}/main.ts".write_atomic(typed_clean)
-  let cold = program.directory(typed_project, .Check)?
-  if cold.diagnostics.len() == 1 {
-    let item = cold.diagnostics[0]
-    if item.category == .Unsupported { cold_unsupported = item.message }
+let typed_key = environment_cache.key([typed_source])
+let typed_expected_env = environment.scan([typed_source])
+let warmed_decls = environment_cache.cached_declarations(typed_warm_cache, [typed_source])?
+assert environment_cache.type_named(warmed_decls, "String") and environment_cache.value_named(warmed_decls, "JSON") != null
+let typed_artifact = environment_cache.declarations_path(typed_warm_cache, typed_key)
+assert typed_artifact.exists()?, "the warm cache holds the declarations artifact"
+let typed_warm_text = typed_artifact.read_text()?
+
+## Run one typed project check with XTS_LIB_DIR set and the declarations cache in the named mode: warm hit (prewarmed directory), cold miss (fresh directory) or disabled (empty XTS_ENV_CACHE so no artifact is read or written).
+proc typed_diagnostics(lib_dir: Path, directory: Path, cache_dir: Path, main_text: Str, mode: Str) -> List[model.Diagnostic] {
+  let _ = fp"{directory}/main.ts".write_atomic(main_text)
+  var diagnostics: List[model.Diagnostic] = []
+  if mode == "disabled" {
+    env ({XTS_LIB_DIR: f"{lib_dir}", XTS_ENV_CACHE: ""}) {
+      let result = program.directory(directory, .Check)?
+      diagnostics = result.diagnostics
+    }
+  } else {
+    env ({XTS_LIB_DIR: f"{lib_dir}", XTS_ENV_CACHE: f"{cache_dir}"}) {
+      let result = program.directory(directory, .Check)?
+      diagnostics = result.diagnostics
+    }
   }
-  let warmed_decls = environment_cache.cached_declarations(typed_cache, [typed_source])?
-  assert environment_cache.type_named(warmed_decls, "String") and environment_cache.value_named(warmed_decls, "JSON") != null
-  let warm = program.directory(typed_project, .Check)?
-  typed_hit_clean = warm.diagnostics.is_empty()
-  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_member)
-  let member = program.directory(typed_project, .Check)?
-  if member.diagnostics.len() == 1 { typed_member_code = member.diagnostics[0].code }
-  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_nonmember)
-  let nonmember = program.directory(typed_project, .Check)?
-  if nonmember.diagnostics.len() == 1 {
-    typed_nonmember_code = nonmember.diagnostics[0].code
-    typed_nonmember_message = nonmember.diagnostics[0].message
-  }
-  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_push)
-  let push = program.directory(typed_project, .Check)?
-  if push.diagnostics.len() == 1 { typed_push_code = push.diagnostics[0].code }
-  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_json)
-  let json_bad = program.directory(typed_project, .Check)?
-  if json_bad.diagnostics.len() == 1 { typed_json_code = json_bad.diagnostics[0].code }
-  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_error)
-  let err_bad = program.directory(typed_project, .Check)?
-  if err_bad.diagnostics.len() == 1 { typed_error_code = err_bad.diagnostics[0].code }
-  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_promise)
-  let promise_bad = program.directory(typed_project, .Check)?
-  if promise_bad.diagnostics.len() == 1 { typed_promise_code = promise_bad.diagnostics[0].code }
-  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_map)
-  let map_bad = program.directory(typed_project, .Check)?
-  if map_bad.diagnostics.len() == 1 { typed_map_code = map_bad.diagnostics[0].code }
-  let _ = fp"{typed_project}/main.ts".write_atomic(typed_unchecked)
-  let unchecked = program.directory(typed_project, .Check)?
-  if unchecked.diagnostics.len() == 1 { typed_unchecked_code = unchecked.diagnostics[0].code }
+  diagnostics
 }
-assert cold_unsupported == "entry expression", "without the declarations artifact the clean body is unsupported"
-assert typed_hit_clean, "with the declarations artifact the clean body reports no diagnostics"
-assert typed_member_code == "TS2322", "String.normalize resolves its declared result type"
-assert typed_nonmember_code == "TS2339" and typed_nonmember_message == "Property 'nope' does not exist on type 'string'.", "a string non-member reports TS2339"
-assert typed_push_code == "TS2345", "Array.push checks its parameter against the element type"
-assert typed_json_code == "TS2345", "JSON.parse checks its text parameter"
-assert typed_error_code == "TS2322", "Error.message resolves its declared string type"
-assert typed_promise_code == "TS2322", "Promise.then infers its declared result type"
-assert typed_map_code == "TS2345", "Map.get checks its key parameter"
-assert typed_unchecked_code == "TS2322", "Map.get returns the optional value type"
+
+pure typed_keys(items: List[model.Diagnostic]) -> List[Str] {
+  [f"{item.code}@{item.span.start}:{item.message}" for item in items]
+}
+
+## Each typed program reports the same diagnostics under a warm hit, a cold miss and with the cache disabled: the artifact accelerates checking and never decides what the checker understands.
+type TypedProgram = {label: Str, text: Str, expected: List[Str]}
+let typed_programs = [
+  TypedProgram(label: "clean", text: typed_clean, expected: []),
+  TypedProgram(label: "member", text: typed_bad_member, expected: ["TS2322"]),
+  TypedProgram(label: "nonmember", text: typed_bad_nonmember, expected: ["TS2339"]),
+  TypedProgram(label: "push", text: typed_bad_push, expected: ["TS2345"]),
+  TypedProgram(label: "json", text: typed_bad_json, expected: ["TS2345"]),
+  TypedProgram(label: "error", text: typed_bad_error, expected: ["TS2322"]),
+  TypedProgram(label: "promise", text: typed_bad_promise, expected: ["TS2322"]),
+  TypedProgram(label: "map", text: typed_bad_map, expected: ["TS2345"]),
+  TypedProgram(label: "unchecked", text: typed_unchecked, expected: ["TS2322"]),
+]
+var cold_artifact_matches = true
+for program in typed_programs {
+  let cold_entry = environment_cache.declarations_path(typed_cold_cache, typed_key)
+  if cold_entry.exists() { cold_entry.remove() }
+  let cold_env_entry = environment_cache.entry_path(typed_cold_cache, typed_key)
+  if cold_env_entry.exists() { cold_env_entry.remove() }
+  let warm = typed_keys(typed_diagnostics(typed_lib, typed_project, typed_warm_cache, program.text, "warm"))
+  let cold = typed_keys(typed_diagnostics(typed_lib, typed_project, typed_cold_cache, program.text, "cold"))
+  let disabled = typed_keys(typed_diagnostics(typed_lib, typed_project, typed_cold_cache, program.text, "disabled"))
+  assert warm == cold and warm == disabled, f"{program.label}: warm {warm.join(" | ")} cold {cold.join(" | ")} disabled {disabled.join(" | ")}"
+  assert [item.split("@")[0] for item in warm] == program.expected, f"{program.label}: {warm.join(" | ")}"
+  if cold_entry.exists() {
+    cold_artifact_matches = cold_artifact_matches and cold_entry.read_text()? == typed_warm_text
+  } else {
+    cold_artifact_matches = false
+  }
+  if program.label == "nonmember" {
+    assert warm.len() == 1 and warm[0].ends_with(":Property 'nope' does not exist on type 'string'."), "a string non-member reports TS2339"
+  }
+}
+assert cold_artifact_matches, "a cold miss writes the same declarations artifact a warm cache holds"
+let warm_env_text = environment_cache.entry_path(typed_warm_cache, typed_key).read_text()?
+let cold_env_text = environment_cache.entry_path(typed_cold_cache, typed_key).read_text()?
+assert warm_env_text == cold_env_text, "warm and cold runs write identical environment artifacts"
+guard let warm_env = environment_cache.decode(warm_env_text, typed_key) else { assert false, "the warm environment artifact decodes"; exit 1 }
+assert (warm_env.values.keys() |> sort()) == (typed_expected_env.values.keys() |> sort()), "warm environment names equal the scan"
+assert (warm_env.types.keys() |> sort()) == (typed_expected_env.types.keys() |> sort()), "warm environment types equal the scan"
+assert typed_artifact.read_text()? == typed_warm_text, "warm runs leave the declarations artifact untouched"
 typed_dir.close()
 
 print "environment cache tests passed"

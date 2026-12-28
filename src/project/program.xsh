@@ -127,16 +127,15 @@ proc library_environment(sources: List[model.Source]) -> environment.Environment
   environment.scan(sources)
 }
 
-# The declaration index of the selected library sources: read from the XTS_ENV_CACHE declarations artifact when the variable names one and the artifact exists, else empty so checks keep the built-in shapes.
+# The declaration index of the selected library sources: a valid XTS_ENV_CACHE artifact when the variable names one, else the same model parsed from the sources. A cache hit only accelerates the check; hit, miss and disabled runs resolve the same declarations.
 proc library_declarations(sources: List[model.Source]) -> environment_cache.Declarations {
   return environment_cache.empty_declarations() when sources.is_empty()
   var cache_directory = ""
   if let Ok(found) = e"XTS_ENV_CACHE" { cache_directory = found }
-  return environment_cache.empty_declarations() when cache_directory == ""
-  let path = environment_cache.declarations_path(fp"{cache_directory}", environment_cache.key(sources))
-  return environment_cache.empty_declarations() unless path.exists() and ! path.is_symlink() and path.is_file()
-  if let Ok(found) = environment_cache.cached_declarations(fp"{cache_directory}", sources) { return found }
-  environment_cache.empty_declarations()
+  if cache_directory != "" {
+    if let Ok(found) = environment_cache.cached_declarations(fp"{cache_directory}", sources) { return found }
+  }
+  environment_cache.parsed_declarations(sources)
 }
 
 # The standard library sources XTS_LIB_DIR names when the project's library options select libs. An absent variable, a missing configuration or noLib select nothing.

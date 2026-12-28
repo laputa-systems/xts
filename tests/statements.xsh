@@ -14,8 +14,14 @@ declare var console: any;
 declare var window: any;
 declare var undefined: undefined;
 declare var Error: any;
+declare var Symbol: any;
 declare var eval: any;
 interface String {}
+interface Number {}
+interface Boolean {}
+interface Symbol {}
+interface Object {}
+interface BigInt {}
 interface Function {}
 interface Report {}
 interface Generator<T> {}
@@ -742,7 +748,7 @@ for row in [
 assert entry_checks("const r = missing;\n")[0].message == "Cannot find name 'missing'."
 assert entry_checks("type T = Missing;\n")[0].message == "Cannot find name 'Missing'."
 for source in [
-  "const o = { missing };\n",
+  "const missing = 1;\nconst o = { missing };\n",
   "const o = { missing: 1 };\n",
   "function f() { const local = 1; return local; }\n",
   "function f() { return later; }\nlet later = 1;\n",
@@ -885,6 +891,9 @@ for row in [
   SuggestionRow(source: "let x: function;\n", code: "TS2552", start: 7, message: "Cannot find name 'function'. Did you mean 'Function'?"),
   SuggestionRow(source: "let x: export;\n", code: "TS2552", start: 7, message: "Cannot find name 'export'. Did you mean 'Report'?"),
   SuggestionRow(source: "declare const g: numberof;\n", code: "TS2552", start: 17, message: "Cannot find name 'numberof'. Did you mean 'number'?"),
+  SuggestionRow(source: "let x: unknownout;\n", code: "TS2304", start: 7, message: "Cannot find name 'unknownout'."),
+  SuggestionRow(source: "let x: unknow;\n", code: "TS2304", start: 7, message: "Cannot find name 'unknow'."),
+  SuggestionRow(source: "let x: anyy;\n", code: "TS2304", start: 7, message: "Cannot find name 'anyy'."),
 ] {
   let found = entry_checks(row.source)
   assert found.len() == 1, row.source
@@ -934,6 +943,8 @@ for row in [
   ReturnRow(source: "function f(): number | null { return; }\n", start: 30, message: "Type 'undefined' is not assignable to type 'number | null'."),
   ReturnRow(source: "function f(): never { return; }\n", start: 22, message: "Type 'undefined' is not assignable to type 'never'."),
   ReturnRow(source: "class C { m(): number { return; } }\n", start: 24, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "class C { m(): this { return; } }\n", start: 22, message: "Type 'undefined' is not assignable to type 'this'."),
+  ReturnRow(source: "class C { m(): this { return\n this; } }\n", start: 22, message: "Type 'undefined' is not assignable to type 'this'."),
   ReturnRow(source: "const f = (): number => { return; };\n", start: 26, message: "Type 'undefined' is not assignable to type 'number'."),
   ReturnRow(source: "function* g(): Generator<number> { yield; }\n", start: 35, message: "Type 'undefined' is not assignable to type 'number'."),
   ReturnRow(source: "function* g(): Generator<number> { yield\n1; }\n", start: 35, message: "Type 'undefined' is not assignable to type 'number'."),
@@ -1060,5 +1071,88 @@ for source in [
 ] {
   assert entry_checks(source).is_empty(), source
 }
+
+
+## An exported variable declaration or class method parameter without a type annotation or initializer reports TS7005 or TS7006 at its name; contextual and annotated forms stay clean.
+type ImplicitRow = {source: Str, code: Str, start: Int, name: Str}
+for row in [
+  ImplicitRow(source: "export let counter;\n", code: "TS7005", start: 11, name: "counter"),
+  ImplicitRow(source: "export var v;\n", code: "TS7005", start: 11, name: "v"),
+  ImplicitRow(source: "class C { m(x) { return x; } }\n", code: "TS7006", start: 12, name: "x"),
+  ImplicitRow(source: "class C { constructor(x) {} }\n", code: "TS7006", start: 22, name: "x"),
+  ImplicitRow(source: "class C { set v(x) {} }\n", code: "TS7006", start: 16, name: "x"),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start, row.source
+  let label = if row.code == "TS7005" { "Variable" } else { "Parameter" }
+  assert found[0].message == f"{label} '{row.name}' implicitly has an 'any' type.", row.source
+}
+let pair = entry_checks("export let a, b;\n")
+assert pair.len() == 2 and pair[0].code == "TS7005" and pair[0].span.start == 11 and pair[1].span.start == 14, "each untyped exported declarator reports TS7005"
+for source in [
+  "let counter;\n",
+  "export let typed: any;\n",
+  "export let typed: number = 1;\n",
+  "export let started = 1;\n",
+  "export const fixed = 1;\n",
+  "class C { m(x: number): number { return x; } }\n",
+  "class C { m(x = 1) { return x; } }\n",
+  "class C { m() { const xs = [1]; return xs.map((x) => x + 1); } }\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+
+## A const enum member initializer that is not a constant expression reports TS2474 at the initializer, before any unresolved-name diagnostic at the same position.
+let enum_bad = entry_checks("const enum E { A = symbol }\n")
+assert enum_bad.len() == 2 and enum_bad[0].code == "TS2474" and enum_bad[0].span.start == 19, "the const enum member reports TS2474"
+assert enum_bad[0].message == "const enum member initializers must be constant expressions."
+assert enum_bad[1].code == "TS2552" and enum_bad[1].span.start == 19
+for source in [
+  "const enum E { A = 1 << 2, B = A + 1, C = \"s\" }\n",
+  "const X = 1;\nconst enum E { A = X }\n",
+  "enum E { A = symbol }\n",
+] {
+  let found = entry_checks(source)
+  assert [item for item in found if item.code == "TS2474"].is_empty(), source
+}
+
+## An unresolved shorthand property reports TS18004; a resolved shorthand stays clean.
+type ShorthandRow = {source: Str, start: Int, name: Str}
+for row in [
+  ShorthandRow(source: "const o = { a };\n", start: 12, name: "a"),
+  ShorthandRow(source: "let o = {};\n({ a } = o);\n", start: 15, name: "a"),
+  ShorthandRow(source: "for ({ a, b } of [{ a: 1, b: 2 }]) {}\n", start: 7, name: "a"),
+  ShorthandRow(source: "for ({ a, b } of [{ a: 1, b: 2 }]) {}\n", start: 10, name: "b"),
+] {
+  let found = [item for item in entry_checks(row.source) if item.span.start == row.start]
+  assert found.len() == 1 and found[0].code == "TS18004", row.source
+  assert found[0].message == f"No value exists in scope for the shorthand property '{row.name}'. Either declare one or provide an initializer.", row.source
+}
+for source in [
+  "const a = 1;\nconst o = { a };\n",
+  "const { a } = { a: 1 };\n",
+  "const o = { a: 1 };\n",
+] {
+  assert [item for item in entry_checks(source) if item.code == "TS18004"].is_empty(), source
+}
+
+## A break that crosses a function boundary is an entry check diagnostic sorted with other entry checks.
+let jump_after = entry_checks("function flow(x: from): number {\n  break;\n  return x;\n}\n")
+assert jump_after.len() == 2 and jump_after[0].code == "TS2304" and jump_after[1].code == "TS1107", "earlier entry diagnostics sort before TS1107"
+assert jump_after[1].message == "Jump target cannot cross function boundary."
+assert jump_after[1].span.start == 35
+assert entry_checks("while (1) { break; }\n").is_empty()
+
+## Unresolved node globals report tsc's install-@types/node diagnostic; other unresolved names keep TS2304 or TS2552.
+let require_bad = entry_checks("const b = require;\n")
+assert require_bad.len() == 1 and require_bad[0].code == "TS2591" and require_bad[0].span.start == 10
+assert require_bad[0].message == "Cannot find name 'require'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig."
+let process_bad = entry_checks("process.exit(1);\n")
+assert process_bad.len() == 1 and process_bad[0].code == "TS2591" and process_bad[0].span.start == 0
+let module_type = entry_checks("let m: module;\n")
+assert module_type.len() == 1 and module_type[0].code == "TS2591" and module_type[0].span.start == 7
+assert entry_checks("let x: number = 1;\n").is_empty()
 
 print "expression statements pass"
