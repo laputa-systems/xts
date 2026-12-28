@@ -2094,6 +2094,12 @@ assert check_compile({"main.ts": "import data from './asset.wasm';\nprint(data);
 let ambient_wildcard_unknown = check_compile({"main.ts": "import data from './asset.wasm';\nprint(nope);\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ambient_wildcard}, .Check).diagnostics
 assert ambient_wildcard_unknown.len() == 1 and ambient_wildcard_unknown[0].code == "TS2304" and ambient_wildcard_unknown[0].span == model.Span(start: 39, end: 43)
 
+# Entry type aliases beyond the relation arena validate their referenced names, allowing nested object type literals.
+assert check_compile({"main.ts": "type Listing = { key: string } | { items: { k: number }[]; done: true };\nconst x: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+let entry_alias_unknown = check_compile({"main.ts": "type Listing = { key: Missing };\nconst x: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
+assert entry_alias_unknown.len() == 1 and entry_alias_unknown[0].category == .Unsupported and entry_alias_unknown[0].message == "Unsupported statement in entry module"
+assert entry_alias_unknown[0].span == model.Span(start: 0, end: 32)
+
 
 # Intersection types validate every part in constraints, aliases and annotations; unmodeled parts still report.
 assert exported_function_diags("export function f<T extends object, K extends string & keyof T>(obj: T, key: K): void {}\n").is_empty()

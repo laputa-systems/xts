@@ -5363,6 +5363,52 @@ pure annotation_problem(target: model.SignatureType, scope: ModelScope, depth: I
   alias_target_problem(target, scope, depth)
 }
 
+# Entry type aliases outside the relation arena validate their named references, allowing object type literals at any depth.
+pure entry_alias_problem(target: model.SignatureType, scope: ModelScope, depth: Int) -> Str? {
+  return "recursive type alias" when depth > 12
+  if let .ParenthesizedType(inner) = target { return entry_alias_problem(inner, scope, depth + 1) }
+  if let .ArrayType(inner) = target { return entry_alias_problem(inner, scope, depth + 1) }
+  if let .ReadonlyType(inner) = target { return entry_alias_problem(inner, scope, depth + 1) }
+  if let .UnionType(parts) = target {
+    for part in parts {
+      if let reason = entry_alias_problem(part, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  if let .IntersectionType(parts) = target {
+    for part in parts {
+      if let reason = entry_alias_problem(part, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  if let .ObjectType(members) = target {
+    for member in members {
+      if let reason = entry_member_problem(member, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  if let .TupleType(elements) = target {
+    for element in elements {
+      if let reason = entry_alias_problem(element.target, scope, depth + 1) { return reason }
+    }
+    return null
+  }
+  return "type expression" when target is .ConstructorType(_, _, _, _)
+  alias_target_problem(target, scope, depth)
+}
+
+pure entry_member_problem(member: model.InterfaceMember, scope: ModelScope, depth: Int) -> Str? {
+  return "nested interface member" when depth > 8
+  if let .RequiredProperty(field) = member { return entry_alias_problem(typeref_type(field.target), scope, depth + 1) }
+  if let .OptionalProperty(field) = member { return entry_alias_problem(typeref_type(field.target), scope, depth + 1) }
+  if let .TypedProperty(_, _, target) = member { return entry_alias_problem(target, scope, depth + 1) }
+  if let .LiteralProperty(_, _, _) = member { return null }
+  if let .MethodSignature(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
+  if let .OptionalMethod(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
+  if let .ReadonlyMember(inner) = member { return entry_member_problem(inner, scope, depth + 1) }
+  null
+}
+
 pure signature_problem(signature: model.Signature, scope: ModelScope, depth: Int) -> Str? {
   let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + signature.type_parameters, values: scope.values, env: scope.env)
   if let reason = generic_parameter_problem(signature.type_parameters, inner, depth) { return reason }
@@ -7371,6 +7417,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       }
     } else if let .TypeAlias(alias) = stmt.kind {
       continue when simple_type_alias(alias) or alias_slot(alias.target, ids, nodes, labels, stmt.name, 0).node >= 0
+      continue when entry_alias_problem(alias.target, entry_scope, 0) == null
       return unsupported(file, span, "Unsupported statement in entry module")
     } else if let .LocalExport = stmt.kind {
       let local_name = if stmt.value != "" { stmt.value } else { stmt.name }
