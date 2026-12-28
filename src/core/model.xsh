@@ -621,8 +621,8 @@ export type CompareSite = {span: Span, left: ValueExpression, right: ValueExpres
 ## An identifier read in a value position with its scope chain and whether it sits inside a function.
 export type ValueRefSite = {span: Span, name: Str, scopes: List[Int], nested: Bool, param: Bool = false, shorthand: Bool = false}
 
-## A type name reference with its span.
-export type TypeRefSite = {span: Span, name: Str, param: Bool = false}
+## A type name reference with its span; argument_count is the number of written type arguments, or -1 when the reference writes no argument list.
+export type TypeRefSite = {span: Span, name: Str, param: Bool = false, argument_count: Int = -1}
 
 ## A comma expression's left operand with its span and scope chain.
 export type CommaSite = {span: Span, left: ValueExpression, scopes: List[Int]}
@@ -636,8 +636,8 @@ export type TypeDeclSite = {span: Span, name: Str, kind: Str, scopes: List[Int]}
 ## A delete expression over a named property with its operand span and scope chain.
 export type DeleteSite = {span: Span, base: ValueExpression, property: Str, scopes: List[Int]}
 
-## A return or yield statement in a function with a declared return annotation.
-export type ReturnSite = {span: Span, owner: Int, annotation: SignatureType?, generator: Bool, kind: Str}
+## A return or yield statement in a function with a declared return annotation; a returned value keeps its expression, scope chain and enclosing class member context.
+export type ReturnSite = {span: Span, owner: Int, annotation: SignatureType?, generator: Bool, kind: Str, value: ValueExpression? = null, scopes: List[Int] = [], class_owner: Int = -1, member_static: Bool = false}
 
 ## A function with a declared return annotation and its body start.
 export type FunctionSite = {span: Span, body_start: Int, result: SignatureType}
@@ -683,6 +683,9 @@ export type LiteralPatternSite = {pattern: Pattern, shape: SignatureType}
 
 ## A `this.<field>.<member>` property access inside a class member, with the class start, the field name and whether the member context is static.
 export type MemberChainSite = {span: Span, owner: Int, static: Bool, field: Str, member: Str}
+
+## A `base[index]` or `base?.[index]` element access expression with the receiver expression and its span, the index expression and its span, and the lexical scope chain.
+export type IndexedAccessSite = {receiver_span: Span, receiver: ValueExpression, index_span: Span, index: ValueExpression, scopes: List[Int]}
 
 ## One JSX attribute on an opening element: the name span, whether it is a spread, its value kind (none, string, expression, element or spread), the string spelling for a string value and the value expression for the other kinds.
 export type JsxAttributeSite = {spread: Bool, name: Str, name_span: Span, kind: Str, text: Str, expression: ValueExpression?}

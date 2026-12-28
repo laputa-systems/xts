@@ -139,6 +139,48 @@ pure string_value(raw: Str) -> Str {
   constants.decoded_string(raw) ?? raw
 }
 
+# A double-quoted literal spelling that decodes back to text.
+pure quoted_raw(text: Str) -> Str {
+  "\"" + constants.escaped_text(text) + "\""
+}
+
+# A fresh literal's type widened for a mutable position: scalar literals become their primitive and object fields and array items widen recursively.
+pure widened_literal(target: model.SignatureType) -> model.SignatureType {
+  if let .LiteralTypeNode(literal) = target {
+    if let .NumberLiteral(_) = literal { return .NamedType(["number"], []) }
+    if let .StringLiteral(_) = literal { return .NamedType(["string"], []) }
+    if let .BooleanLiteral(_) = literal { return .NamedType(["boolean"], []) }
+    return target
+  }
+  if let .UnionType(parts) = target {
+    var out: List[model.SignatureType] = []
+    for part in parts {
+      let mapped = widened_literal(part)
+      var duplicate = false
+      for existing in out {
+        if existing == mapped { duplicate = true }
+      }
+      if !duplicate { out += [mapped] }
+    }
+    return out[0] when out.len() == 1
+    return .UnionType(out)
+  }
+  if let .ArrayType(inner) = target { return .ArrayType(widened_literal(inner)) }
+  if let .ObjectType(members) = target {
+    let out: model.TypeMembers = collect {
+      for member in members {
+        if let .TypedProperty(name, optional, field) = member {
+          yield .TypedProperty(name, optional, widened_literal(field))
+        } else {
+          yield member
+        }
+      }
+    }
+    return .ObjectType(out)
+  }
+  target
+}
+
 pure literal_primitive(literal: model.LiteralType) -> Primitive? {
   if let .NumberLiteral(raw) = literal {
     return .LitNumber(raw) when decimal_number(raw)
@@ -968,6 +1010,47 @@ pure declared_scope(context: scanner.CursorContext, templates: List[model.Ambien
   DeclaredScope(interfaces:, aliases:)
 }
 
+# The written type parameters of a declared generic type, displayed as tsc writes them inside angle brackets; null when the name is not generic here, and a local declaration shadows a global generic.
+type GenericArity = {display: Str, total: Int, required: Int}
+
+pure generic_arity_of(scope: DeclaredScope, global_env: environment.Environment, name: Str) -> GenericArity? {
+  if let Ok(template) = scope.interfaces.get(name) {
+    return null when template.parameters.is_empty()
+    var required = 0
+    for parameter in template.parameters { required += 1 when parameter.fallback == null }
+    return GenericArity(display: [parameter.name for parameter in template.parameters].join(", "), total: template.parameters.len(), required:)
+  }
+  if let Ok(alias) = scope.aliases.get(name) {
+    return null when alias.type_parameters.is_empty()
+    var required = 0
+    for parameter in alias.type_parameters { required += 1 when parameter.fallback == null }
+    return GenericArity(display: [parameter.name for parameter in alias.type_parameters].join(", "), total: alias.type_parameters.len(), required:)
+  }
+  if let Ok(found) = global_env.type_generics.get(name) {
+    return null when found == ""
+    let total = found.split(", ").len()
+    return GenericArity(display: found, total:, required: global_env.type_required.get(name) ?? total)
+  }
+  null
+}
+
+pure generic_arity_diagnostics(source: model.Source, context: scanner.CursorContext, scope: DeclaredScope, global_env: environment.Environment) -> List[model.Diagnostic] {
+  collect {
+    for site in context.type_refs {
+      continue when site.param
+      guard let arity = generic_arity_of(scope, global_env, site.name) else { continue }
+      let provided = if site.argument_count < 0 { 0 } else { site.argument_count }
+      if arity.required == arity.total {
+        continue when provided == arity.total
+        yield model.Diagnostic(category: .Semantic, code: "TS2314", message: f"Generic type '{site.name}<{arity.display}>' requires {arity.total} type argument(s).", file: source.id, span: site.span)
+        continue
+      }
+      continue when provided >= arity.required and provided <= arity.total
+      yield model.Diagnostic(category: .Semantic, code: "TS2707", message: f"Generic type '{site.name}<{arity.display}>' requires between {arity.required} and {arity.total} type arguments.", file: source.id, span: site.span)
+    }
+  }
+}
+
 pure scope_template(scope: DeclaredScope, name: Str) -> model.InterfaceTemplate? {
   if let Ok(found) = scope.interfaces.get(name) { return found }
   null
@@ -1100,7 +1183,7 @@ pure declared_normalize(target: model.SignatureType, scope: DeclaredScope, depth
   return any_signature() when depth > 10
   if let .ParenthesizedType(inner) = target { return declared_normalize(inner, scope, depth + 1) }
   if let .ReadonlyType(inner) = target { return declared_normalize(inner, scope, depth + 1) }
-  return target when target is .LiteralTypeNode(_)
+  return target when target is .LiteralTypeNode(_) or target is .ThisType
   if let .ArrayType(inner) = target { return .ArrayType(declared_normalize(inner, scope, depth + 1)) }
   if let .UnionType(parts) = target {
     let out = [declared_normalize(part, scope, depth + 1) for part in parts]
@@ -1205,6 +1288,8 @@ pure declared_function_assignable(source_parameters: List[model.Parameter], sour
 
 pure declared_assignable(source: model.SignatureType, target: model.SignatureType, scope: DeclaredScope, depth: Int) -> Bool {
   return true when depth > 16
+  return source is .ThisType when target is .ThisType
+  return false when source is .ThisType
   let tw = declared_word(target)
   let sw = declared_word(source)
   if tw == "any" or tw == "unknown" or sw == "never" or sw == "any" or sw == "unknown" { return true }
@@ -1304,6 +1389,16 @@ pure entry_typed_scope(context: scanner.CursorContext, name: Str, scopes: List[I
   found
 }
 
+pure number_like(target: model.SignatureType) -> Bool {
+  if let .LiteralTypeNode(.NumberLiteral(_)) = target { return true }
+  declared_word(target) == "number"
+}
+
+pure string_like(target: model.SignatureType) -> Bool {
+  if let .LiteralTypeNode(.StringLiteral(_)) = target { return true }
+  declared_word(target) == "string"
+}
+
 pure jsx_value_type(expression: model.ValueExpression, context: scanner.CursorContext, scopes: List[Int], index: EntryIndex, scope: DeclaredScope, depth: Int) -> model.SignatureType? {
   return null when depth > 16
   if let .ParenthesizedValue(inner) = expression { return jsx_value_type(inner, context, scopes, index, scope, depth + 1) }
@@ -1316,11 +1411,19 @@ pure jsx_value_type(expression: model.ValueExpression, context: scanner.CursorCo
     return declared_normalize(target, scope, 0)
   }
   if let .Scalar(literal) = expression { return .LiteralTypeNode(literal) }
-  if let .Negate(.Scalar(.NumberLiteral(raw))) = expression {
-    return .LiteralTypeNode(.NumberLiteral("-" + raw)) when decimal_number(raw)
-    return null
+  if let .Negate(_) = expression { return .NamedType(["boolean"], []) }
+  if let .Unary(operator, _) = expression {
+    return .NamedType(["undefined"], []) when operator == .VoidOperator
+    if let found = literal_expression(expression) {
+      if let .LitNumber(text) = found { return .LiteralTypeNode(.NumberLiteral(text)) }
+    }
+    return .NamedType(["number"], [])
   }
   return .NamedType(["string"], []) when expression is .TypeOfValue(_)
+  if let .TemplateValue(text, spans) = expression {
+    return .NamedType(["string"], []) when !spans.is_empty()
+    return .LiteralTypeNode(.StringLiteral(quoted_raw(text.cooked)))
+  }
   if let .Sequence(_, right) = expression { return jsx_value_type(right, context, scopes, index, scope, depth + 1) }
   if let .ReadName(name) = expression {
     return .NamedType(["undefined"], []) when name == "undefined"
@@ -1330,8 +1433,14 @@ pure jsx_value_type(expression: model.ValueExpression, context: scanner.CursorCo
       if let initializer = declaration.initializer {
         if let found = literal_expression(initializer) {
           if let .LitNumber(text) = found { return .LiteralTypeNode(.NumberLiteral(text)) }
-          if let .LitString(text) = found { return .LiteralTypeNode(.StringLiteral(text)) }
+          if let .LitString(text) = found { return .LiteralTypeNode(.StringLiteral(quoted_raw(text))) }
           if let .LitBoolean(flag) = found { return .LiteralTypeNode(.BooleanLiteral(flag)) }
+        }
+        if let found = jsx_value_type(initializer, context, scopes, index, scope, depth + 1) {
+          if let .AsExpression(_, target) = initializer {
+            return found when const_assertion(target)
+          }
+          return widened_literal(found)
         }
       }
     }
@@ -1342,8 +1451,19 @@ pure jsx_value_type(expression: model.ValueExpression, context: scanner.CursorCo
     if let found = jsx_member_type(inner, member, context, scopes, index, scope, depth + 1) { return union_with_undefined(found) }
     return null
   }
-  if let .Binary(_, operator, _) = expression {
+  if let .Indexed(base, key) = expression { return jsx_index_result(base, key, context, scopes, index, scope, depth + 1) }
+  if let .OptionalIndex(base, key) = expression {
+    if let found = jsx_index_result(base, key, context, scopes, index, scope, depth + 1) { return union_with_undefined(found) }
+    return null
+  }
+  if let .Binary(left, operator, right) = expression {
     if operator in [model.StrictEqual, model.NotEqual, model.StrictNotEqual, model.LooseEqual, model.InstanceOf, model.InOperator, model.Less, model.Greater, model.LessEqual, model.GreaterEqual] { return .NamedType(["boolean"], []) }
+    if operator in [model.Add, model.Subtract, model.Multiply, model.Divide, model.Remainder, model.Exponent, model.BitwiseAnd, model.BitwiseOr, model.BitwiseXor, model.ShiftLeft, model.ShiftRight, model.UnsignedShiftRight] {
+      guard let a = jsx_value_type(left, context, scopes, index, scope, depth + 1) else { return null }
+      guard let b = jsx_value_type(right, context, scopes, index, scope, depth + 1) else { return null }
+      return .NamedType(["number"], []) when number_like(a) and number_like(b)
+      if operator == .Add { return .NamedType(["string"], []) when string_like(a) or string_like(b) }
+    }
     return null
   }
   if let .Ternary(_, yes, no) = expression {
@@ -1385,6 +1505,29 @@ pure jsx_member_type(inner: model.ValueExpression, member: Str, context: scanner
   guard let fields = declared_fields(normalized, scope, 0) else { return null }
   guard let found = field_lookup(fields, member) else { return null }
   field_effective_target(found, scope)
+}
+
+pure index_key_text(key: model.SignatureType) -> Str {
+  if let .LiteralTypeNode(.StringLiteral(raw)) = key { return string_value(raw) }
+  if let .LiteralTypeNode(.NumberLiteral(raw)) = key { return raw }
+  ""
+}
+
+pure jsx_index_result(base: model.ValueExpression, key: model.ValueExpression, context: scanner.CursorContext, scopes: List[Int], index: EntryIndex, scope: DeclaredScope, depth: Int) -> model.SignatureType? {
+  guard let receiver = jsx_value_type(base, context, scopes, index, scope, depth + 1) else { return null }
+  guard let index_raw = jsx_value_type(key, context, scopes, index, scope, depth + 1) else { return null }
+  let normalized = strip_nullish(widened_literal(declared_normalize(receiver, scope, 0)))
+  let key_type = declared_normalize(index_raw, scope, 0)
+  let numbered = number_like(key_type) or decimal_number(index_key_text(key_type))
+  if let .ArrayType(item) = normalized { return item when numbered }
+  if declared_word(normalized) == "string" { return normalized when numbered }
+  let key_text = index_key_text(key_type)
+  if key_text != "" {
+    guard let fields = declared_fields(normalized, scope, 0) else { return null }
+    guard let found = field_lookup(fields, key_text) else { return null }
+    return field_effective_target(found, scope)
+  }
+  null
 }
 
 pure jsx_object_literal(elements: List[model.ObjectElement], context: scanner.CursorContext, scopes: List[Int], index: EntryIndex, scope: DeclaredScope, depth: Int) -> model.SignatureType? {
@@ -1477,6 +1620,290 @@ pure component_props(name: Str, statements: List[model.Statement]) -> model.Sign
     }
   }
   null
+}
+
+pure declared_type_text(target: model.SignatureType, scope: DeclaredScope, depth: Int) -> Str {
+  return "any" when depth > 10
+  if let .ParenthesizedType(inner) = target { return declared_type_text(inner, scope, depth + 1) }
+  if let .ReadonlyType(inner) = target {
+    if let .ArrayType(item) = inner {
+      let inner_text = declared_type_text(item, scope, depth + 1)
+      return "readonly (" + inner_text + ")[]" when " | " in inner_text
+      return "readonly " + inner_text + "[]"
+    }
+    return declared_type_text(inner, scope, depth + 1)
+  }
+  if let .ArrayType(inner) = target {
+    let text = declared_type_text(inner, scope, depth + 1)
+    return "(" + text + ")[]" when " | " in text
+    return text + "[]"
+  }
+  if let .UnionType(parts) = target { return [declared_type_text(part, scope, depth + 1) for part in parts].join(" | ") }
+  if let .IntersectionType(parts) = target { return [declared_type_text(part, scope, depth + 1) for part in parts].join(" & ") }
+  if let .LiteralTypeNode(literal) = target {
+    if let .StringLiteral(raw) = literal { return "\"" + string_value(raw) + "\"" }
+    if let .NumberLiteral(raw) = literal { return raw }
+    if let .BooleanLiteral(flag) = literal { return if flag { "true" } else { "false" } }
+    return "null"
+  }
+  if let .NamedType(path, arguments) = target {
+    let name = if path.is_empty() { "any" } else { path.join(".") }
+    return name when arguments.is_empty()
+    return name + "<" + [declared_type_text(argument, scope, depth + 1) for argument in arguments].join(", ") + ">"
+  }
+  return "this" when target is .ThisType
+  if let .FunctionType(_, parameters, result) = target {
+    let parts: List[Str] = collect {
+      for parameter in parameters {
+        continue when parameter.kind == .ThisParameter
+        let type_text = declared_type_text(parameter.target, scope, depth + 1)
+        if parameter.kind == .RestParameter { yield "..." + parameter.name + ": " + type_text } else if parameter.kind == .OptionalParameter { yield parameter.name + "?: " + type_text } else { yield parameter.name + ": " + type_text }
+      }
+    }
+    return "(" + parts.join(", ") + ") => " + declared_type_text(result, scope, depth + 1)
+  }
+  if let .ObjectType(_) = target {
+    guard let fields = declared_fields(target, scope, depth + 1) else { return "object" }
+    return "{}" when fields.is_empty()
+    let parts: List[Str] = collect {
+      for field in fields {
+        let text = declared_type_text(field.target, scope, depth + 1)
+        if field.optional { yield field.name + "?: " + text + " | undefined;" } else { yield field.name + ": " + text + ";" }
+      }
+    }
+    return "{ " + parts.join(" ") + " }"
+  }
+  if let .TupleType(elements) = target {
+    let parts: List[Str] = collect {
+      for element in elements {
+        let text = declared_type_text(element.target, scope, depth + 1)
+        if element.marker == .RestElement { yield "..." + text } else if element.marker == .OptionalElement { yield text + "?" } else { yield text }
+      }
+    }
+    return "[" + parts.join(", ") + "]"
+  }
+  "any"
+}
+
+pure literal_index_key(index_type: model.SignatureType) -> Str? {
+  if let .LiteralTypeNode(.StringLiteral(raw)) = index_type { return string_value(raw) }
+  if let .LiteralTypeNode(.NumberLiteral(raw)) = index_type { return raw }
+  null
+}
+
+pure numeric_index_ok(key: Str) -> Bool {
+  return true when key == "length"
+  decimal_number(key)
+}
+
+pure ts7053_property(file: model.FileId, span: model.Span, shown: Str, display: Str, key: Str) -> model.Diagnostic {
+  model.Diagnostic(category: .Semantic, code: "TS7053", message: f"Element implicitly has an 'any' type because expression of type '{shown}' can't be used to index type '{display}'.\n  Property '{key}' does not exist on type '{display}'.", file:, span:)
+}
+
+pure ts7053_signature(file: model.FileId, span: model.Span, word: Str, display: Str) -> model.Diagnostic {
+  model.Diagnostic(category: .Semantic, code: "TS7053", message: f"Element implicitly has an 'any' type because expression of type '{word}' can't be used to index type '{display}'.\n  No index signature with a parameter of type '{word}' was found on type '{display}'.", file:, span:)
+}
+
+pure ts7015(file: model.FileId, span: model.Span) -> model.Diagnostic {
+  model.Diagnostic(category: .Semantic, code: "TS7015", message: "Element implicitly has an 'any' type because index expression is not of type 'number'.", file:, span:)
+}
+
+pure ts2538(file: model.FileId, span: model.Span, shown: Str) -> model.Diagnostic {
+  model.Diagnostic(category: .Semantic, code: "TS2538", message: f"Type '{shown}' cannot be used as an index type.", file:, span:)
+}
+
+pure objectless_index(file: model.FileId, scope: DeclaredScope, site: model.IndexedAccessSite, display: Str, index_type: model.SignatureType) -> List[model.Diagnostic] {
+  if let key = literal_index_key(index_type) {
+    return [ts7053_property(file, site.receiver_span, declared_type_text(index_type, scope, 0), display, key)]
+  }
+  let word = declared_word(index_type)
+  if word == "string" or word == "number" { return [ts7053_signature(file, site.receiver_span, word, display)] }
+  []
+}
+
+pure sequence_index(file: model.FileId, site: model.IndexedAccessSite, index_type: model.SignatureType) -> List[model.Diagnostic] {
+  if let key = literal_index_key(index_type) {
+    return [] when numeric_index_ok(key)
+    return [ts7015(file, site.index_span)]
+  }
+  return [] when declared_word(index_type) == "number"
+  return [ts7015(file, site.index_span)] when declared_word(index_type) == "string"
+  []
+}
+
+pure object_index(file: model.FileId, scope: DeclaredScope, site: model.IndexedAccessSite, fields: List[DeclaredField], display: Str, index_type: model.SignatureType) -> List[model.Diagnostic] {
+  if let key = literal_index_key(index_type) {
+    guard field_lookup(fields, key) == null else { return [] }
+    return [ts7053_property(file, site.receiver_span, declared_type_text(index_type, scope, 0), display, key)]
+  }
+  if let .UnionType(parts) = index_type {
+    var missing = ""
+    var all_literals = true
+    for part in parts {
+      if let key = literal_index_key(part) {
+        if field_lookup(fields, key) == null and missing == "" { missing = key }
+      } else {
+        all_literals = false
+        break
+      }
+    }
+    if all_literals {
+      return [] when missing == ""
+      return [ts7053_property(file, site.receiver_span, declared_type_text(index_type, scope, 0), display, missing)]
+    }
+    return []
+  }
+  let word = declared_word(index_type)
+  if word == "string" or word == "number" { return [ts7053_signature(file, site.receiver_span, word, display)] }
+  []
+}
+
+pure class_index(file: model.FileId, context: scanner.CursorContext, scope: DeclaredScope, site: model.IndexedAccessSite, class_site: model.ClassSite, index_type: model.SignatureType) -> List[model.Diagnostic] {
+  let display = class_display(class_site)
+  if let key = literal_index_key(index_type) {
+    return [] when class_member_lookup(class_site, key, false, context, 0) == true or class_site_field(class_site, key, false, context, 0) != null
+    return [ts7053_property(file, site.receiver_span, declared_type_text(index_type, scope, 0), display, key)]
+  }
+  let word = declared_word(index_type)
+  if word == "string" or word == "number" { return [ts7053_signature(file, site.receiver_span, word, display)] }
+  []
+}
+
+pure indexed_access_diagnostics(source: model.Source, context: scanner.CursorContext, scope: DeclaredScope, index: EntryIndex, site: model.IndexedAccessSite) -> List[model.Diagnostic] {
+  guard let index_raw = jsx_value_type(site.index, context, site.scopes, index, scope, 0) else { return [] }
+  let index_type = declared_normalize(index_raw, scope, 0)
+  if let .LiteralTypeNode(literal) = index_type {
+    if let .BooleanLiteral(flag) = literal { return [ts2538(source.id, site.index_span, if flag { "true" } else { "false" })] }
+    return [ts2538(source.id, site.index_span, "null")] when literal is .NullLiteral
+  }
+  let word = declared_word(index_type)
+  if word == "boolean" or word == "undefined" { return [ts2538(source.id, site.index_span, word)] }
+  if let .Construct(target, _) = unwrap_parenthesized(site.receiver) {
+    if let .ReadName(name) = target {
+      if let class_site = class_site_named(context, name, site.receiver_span.start) {
+        return class_index(source.id, context, scope, site, class_site, index_type)
+      }
+    }
+  }
+  guard let receiver_raw = jsx_value_type(site.receiver, context, site.scopes, index, scope, 0) else { return [] }
+  let receiver = strip_nullish(widened_literal(declared_normalize(receiver_raw, scope, 0)))
+  return sequence_index(source.id, site, index_type) when receiver is .ArrayType(_)
+  let rword = declared_word(receiver)
+  return sequence_index(source.id, site, index_type) when rword == "string"
+  if rword == "number" { return objectless_index(source.id, scope, site, "Number", index_type) }
+  if rword == "boolean" { return objectless_index(source.id, scope, site, "Boolean", index_type) }
+  if receiver is .ObjectType(_) {
+    guard let fields = declared_fields(receiver, scope, 0) else { return [] }
+    return object_index(source.id, scope, site, fields, declared_type_text(receiver, scope, 0), index_type)
+  }
+  []
+}
+
+pure return_target_text(annotation: model.SignatureType, scope: DeclaredScope) -> Str {
+  if let formatted = format_type(annotation) { return formatted }
+  declared_type_text(declared_normalize(annotation, scope, 0), scope, 0)
+}
+
+pure target_literal_union(target: model.SignatureType) -> Bool {
+  let normalized = unwrap_type(target)
+  return true when normalized is .LiteralTypeNode(_)
+  if let .UnionType(parts) = normalized {
+    for part in parts { return false unless unwrap_type(part) is .LiteralTypeNode(_) }
+    return true
+  }
+  false
+}
+
+pure class_derives(context: scanner.CursorContext, site: model.ClassSite, name: Str, depth: Int) -> Bool {
+  return false when depth > 8 or site.base == ""
+  return true when site.base == name
+  guard let parent = class_site_named(context, site.base, site.start) else { return false }
+  class_derives(context, parent, name, depth + 1)
+}
+
+pure target_allows_this(target: model.SignatureType, context: scanner.CursorContext, site: model.ClassSite, scope: DeclaredScope, depth: Int) -> Bool {
+  return true when depth > 8
+  let normalized = declared_normalize(target, scope, 0)
+  let word = declared_word(normalized)
+  return true when word in ["any", "unknown", "object"]
+  return true when normalized is .ThisType
+  if let .NamedType(path, args) = normalized {
+    if path.len() == 1 and args.is_empty() { return true when path[0] == site.name or class_derives(context, site, path[0], 0) }
+    return false
+  }
+  if let .UnionType(parts) = normalized {
+    for part in parts { return true when target_allows_this(part, context, site, scope, depth + 1) }
+    return false
+  }
+  if normalized is .ObjectType(_) {
+    guard let fields = declared_fields(normalized, scope, 0) else { return true }
+    for field in fields {
+      if !field.optional and class_member_lookup(site, field.name, false, context, 0) != true and class_site_field(site, field.name, false, context, 0) == null { return false }
+    }
+    return true
+  }
+  return true when normalized is .IntersectionType(_)
+  false
+}
+
+pure return_this_diagnostics(source: model.Source, context: scanner.CursorContext, scope: DeclaredScope, site: model.ReturnSite, annotation: model.SignatureType) -> List[model.Diagnostic] {
+  guard let class_site = class_site_for(context, site.class_owner) else { return [] }
+  return [] when target_allows_this(annotation, context, class_site, scope, 0)
+  let target_text = return_target_text(annotation, scope)
+  if site.member_static {
+    let shown = "typeof " + class_site.name
+    return [model.Diagnostic(category: .Semantic, code: "TS2322", message: f"Type '{shown}' is not assignable to type '{target_text}'.", file: source.id, span: site.span)]
+  }
+  let shown = class_display(class_site)
+  [model.Diagnostic(category: .Semantic, code: "TS2322", message: f"Type 'this' is not assignable to type '{target_text}'.\n  Type '{shown}' is not assignable to type '{target_text}'.", file: source.id, span: site.span)]
+}
+
+pure declared_nullable(target: model.SignatureType) -> Bool {
+  return true when target is .LiteralTypeNode(.NullLiteral)
+  if let .UnionType(parts) = target {
+    for part in parts {
+      let word = declared_word(part)
+      return true when word == "undefined" or word == "null" or part is .LiteralTypeNode(.NullLiteral)
+    }
+  }
+  false
+}
+
+pure return_assignability(source: model.Source, scope: DeclaredScope, site: model.ReturnSite, found: model.SignatureType, annotation: model.SignatureType) -> List[model.Diagnostic] {
+  let target = declared_normalize(annotation, scope, 0)
+  let value_type = declared_normalize(found, scope, 0)
+  return [] when declared_assignable(value_type, target, scope, 0)
+  let target_text = return_target_text(annotation, scope)
+  let shown = if target_literal_union(annotation) { declared_type_text(value_type, scope, 0) } else { declared_type_text(widened_literal(value_type), scope, 0) }
+  [model.Diagnostic(category: .Semantic, code: "TS2322", message: f"Type '{shown}' is not assignable to type '{target_text}'.", file: source.id, span: site.span)]
+}
+
+pure return_value_diagnostics(source: model.Source, context: scanner.CursorContext, scope: DeclaredScope, index: EntryIndex, site: model.ReturnSite, annotation: model.SignatureType) -> List[model.Diagnostic] {
+  guard let given = site.value else { return [] }
+  var value = given
+  while true {
+    if let .ParenthesizedValue(inner) = value {
+      value = inner
+      continue
+    }
+    break
+  }
+  if value == .ReadName("this") { return return_this_diagnostics(source, context, scope, site, annotation) }
+  if let .PropertyAccess(.ReadName("this"), member) = value {
+    if site.class_owner >= 0 {
+      if let class_site = class_site_for(context, site.class_owner) {
+        if let field = class_site_field(class_site, member, site.member_static, context, 0) {
+          return return_assignability(source, scope, site, field.target, annotation)
+        }
+      }
+    }
+    return []
+  }
+  guard let found = jsx_value_type(value, context, site.scopes, index, scope, 0) else { return [] }
+  let normalized = declared_normalize(found, scope, 0)
+  let narrowable = value is .ReadName(_) or value is .PropertyAccess(_, _) or value is .OptionalAccess(_, _) or value is .Indexed(_, _) or value is .OptionalIndex(_, _)
+  return [] when narrowable and declared_nullable(normalized)
+  return_assignability(source, scope, site, found, annotation)
 }
 
 pure jsx_diag(file: model.FileId, span: model.Span, code: Str, message: Str) -> model.Diagnostic {
@@ -1588,6 +2015,7 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
   let index = index_context(context)
   let values = value_candidates(index, global_env)
   let types = type_candidates(index, global_env)
+  let scope = declared_scope(context, templates, aliases_list)
   let found = collect {
     for site in context.assign_sites {
       if let resolved = resolved_immutable(site.name, site.scopes, index) {
@@ -1631,6 +2059,7 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
       continue when known_type_name(site, index, global_env)
       yield unknown_name(source.id, site.span, site.name, types)
     }
+    for item in generic_arity_diagnostics(source, context, scope, global_env) { yield item }
     for span in context.overload_errors {
       yield model.Diagnostic(category: .Semantic, code: "TS2394", message: "This overload signature is not compatible with its implementation signature.", file: source.id, span:)
     }
@@ -1752,6 +2181,11 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
     }
     for site in context.return_sites {
       guard let annotation = site.annotation else { continue }
+      if site.kind == "value" {
+        continue when site.generator
+        for item in return_value_diagnostics(source, context, scope, index, site, annotation) { yield item }
+        continue
+      }
       guard let target = if site.kind == "yield" { yield_target(annotation) } else if site.kind == "return" and !site.generator { annotation } else { null } else { continue }
       continue when allows_undefined(target)
       guard let display = format_type(target) else { continue }
@@ -1775,6 +2209,9 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
       let code = type_duplicate_code(site, context.type_decls)
       continue when code == ""
       yield model.Diagnostic(category: .Semantic, code:, message: duplicate_message(code, site.name), file: source.id, span: site.span)
+    }
+    for site in context.indexed_accesses {
+      for item in indexed_access_diagnostics(source, context, scope, index, site) { yield item }
     }
     for item in jsx_diagnostics(source, context, statements, templates, aliases_list) { yield item }
   }

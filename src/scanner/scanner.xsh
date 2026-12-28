@@ -176,6 +176,7 @@ export type CursorContext = {
   name_members: List[model.NameMemberSite] = [],
   literal_patterns: List[model.LiteralPatternSite] = [],
   member_chains: List[model.MemberChainSite] = [],
+  indexed_accesses: List[model.IndexedAccessSite] = [],
   jsx_sites: List[model.JsxElementSite] = [],
   ambient_templates: List[model.AmbientTemplateSite] = [],
   ambient_aliases: List[model.AmbientAliasSite] = [],
