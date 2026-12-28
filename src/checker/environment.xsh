@@ -2,7 +2,7 @@
 use src.core.model
 
 ## Names a program's declaration files make visible as global values and global types, plus each declared global interface's own member names and written base interface names keyed by interface name.
-export type Environment = {values: Map[Bool], types: Map[Bool], type_members: Map[List[Str]] = {}, type_bases: Map[List[Str]] = {}}
+export type Environment = {values: Map[Bool], types: Map[Bool], type_members: Map[List[Str]] = {}, type_bases: Map[List[Str]] = {}, type_generics: Map[Str] = {}, type_required: Map[Int] = {}}
 
 ## No global names.
 export pure empty() -> Environment {
@@ -37,12 +37,16 @@ export pure merge(a: Environment, b: Environment) -> Environment {
       type_bases[name] = incoming
     }
   }
-  Environment(values:, types:, type_members:, type_bases:)
+  var type_generics = a.type_generics
+  for name in b.type_generics.keys() { type_generics[name] = b.type_generics[name] }
+  var type_required = a.type_required
+  for name in b.type_required.keys() { type_required[name] = b.type_required[name] }
+  Environment(values:, types:, type_members:, type_bases:, type_generics:, type_required:)
 }
 
 ## An environment from global value and type names and interface member and base lists; repeated names collapse.
-export pure from_lists(values: List[Str], types: List[Str], type_members: Map[List[Str]] = {}, type_bases: Map[List[Str]] = {}) -> Environment {
-  Environment(values: {name: true for name in values}, types: {name: true for name in types}, type_members:, type_bases:)
+export pure from_lists(values: List[Str], types: List[Str], type_members: Map[List[Str]] = {}, type_bases: Map[List[Str]] = {}, type_generics: Map[Str] = {}, type_required: Map[Int] = {}) -> Environment {
+  Environment(values: {name: true for name in values}, types: {name: true for name in types}, type_members:, type_bases:, type_generics:, type_required:)
 }
 
 ## Whether a declared global interface of this name is indexed, and its member names; an empty list when the declarations do not name it.
@@ -90,7 +94,45 @@ pure declare(known: Environment, name: Str, value: Bool, as_type: Bool) -> Envir
   var types = known.types
   if value { values[name] = true }
   if as_type { types[name] = true }
-  Environment(values:, types:, type_members: known.type_members, type_bases: known.type_bases)
+  Environment(values:, types:, type_members: known.type_members, type_bases: known.type_bases, type_generics: known.type_generics, type_required: known.type_required)
+}
+
+# Record a declared generic's written type parameter names, displayed as tsc writes them inside angle brackets.
+pure declared_generic(known: Environment, name: Str, parameters: List[Str], required: Int) -> Environment {
+  var type_generics = known.type_generics
+  if name not in type_generics { type_generics[name] = parameters.join(", ") }
+  var type_required = known.type_required
+  var needed = required
+  if let Ok(existing) = type_required.get(name) { needed = if existing < required { existing } else { required } }
+  type_required[name] = needed
+  Environment(values: known.values, types: known.types, type_members: known.type_members, type_bases: known.type_bases, type_generics:, type_required:)
+}
+
+# How many of a generic declaration's type parameters have no default.
+pure required_parameters(parameters: List[model.TypeParameter]) -> Int {
+  var count = 0
+  for parameter in parameters { count += 1 when parameter.fallback == null }
+  count
+}
+
+# Record the type parameters an interface declaration writes after its name when the compact declaration model carries none.
+pure source_generic(known: Environment, text: Str, span: model.Span, name: Str) -> Environment {
+  var index = span.start
+  while index < span.end {
+    if name_start(byte(text, index)) {
+      let end = word_end(text, index)
+      if text.byte_slice(index, end - index) == name {
+        let brace = skip_to_brace(text, end)
+        let header = generic_parameters(text, end, if brace < span.end { brace } else { span.end })
+        return declared_generic(known, name, header.names, header.required) when !header.names.is_empty()
+        return known
+      }
+      index = end
+      continue
+    }
+    index += 1
+  }
+  known
 }
 
 pure interface_member_name(member: model.InterfaceMember) -> Str {
@@ -127,7 +169,7 @@ pure declared_members(known: Environment, name: Str, members: List[Str], bases: 
     for base in bases { if base not in combined_bases { combined_bases += [base] } }
     type_bases[name] = combined_bases
   }
-  Environment(values: known.values, types: known.types, type_members:, type_bases:)
+  Environment(values: known.values, types: known.types, type_members:, type_bases:, type_generics: known.type_generics, type_required: known.type_required)
 }
 
 pure signature_base_names(bases: List[model.SignatureType]) -> List[Str] {
@@ -160,7 +202,15 @@ export pure from_parsed(roots: List[model.Parsed]) -> Environment {
           let bases: List[Str] = if let base = declaration.base { [base.name] } else { [] }
           known = declared_members(known, name, interface_member_names(declaration.properties), bases)
         }
-        if let .TemplateInterface(template) = kind { known = declared_members(known, name, interface_member_names(template.members), signature_base_names(template.bases)) }
+        if let .TemplateInterface(template) = kind {
+          if !template.parameters.is_empty() { known = declared_generic(known, name, [parameter.name for parameter in template.parameters], required_parameters(template.parameters)) } else { known = source_generic(known, root.source.text, stmt.span, name) }
+          known = declared_members(known, name, interface_member_names(template.members), signature_base_names(template.bases))
+        } else {
+          known = source_generic(known, root.source.text, stmt.span, name)
+        }
+        if let .TypeAlias(alias) = kind {
+          if !alias.type_parameters.is_empty() { known = declared_generic(known, name, [parameter.name for parameter in alias.type_parameters], required_parameters(alias.type_parameters)) }
+        }
         if let .Interface(shape) = kind { known = declared_members(known, name, [property.name for property in shape.properties]) }
         if let .Generic(shape) = kind { known = declared_members(known, name, [property.name for property in shape.properties]) }
       } else if kind is .AmbientClass(_) or kind is .ClassDeclared(_) {
@@ -175,6 +225,7 @@ export pure from_parsed(roots: List[model.Parsed]) -> Environment {
         } else if let .LocalInterface(declared, template) = inner {
           let label = if declared != "" { declared } else { name }
           known = declare(known, label, value: false, as_type: true)
+          if !template.parameters.is_empty() { known = declared_generic(known, label, [parameter.name for parameter in template.parameters], required_parameters(template.parameters)) }
           known = declared_members(known, label, interface_member_names(template.members), signature_base_names(template.bases))
         } else if let .EnumDeclaration(declared, _, _) = inner {
           let label = if declared != "" { declared } else { name }
@@ -554,6 +605,46 @@ pure interface_base_names(text: Str, from: Int, stop: Int) -> List[Str] {
   }
 }
 
+# The written parameter names of a generic declaration header between its name and its body brace: modifiers such as `in`, `out` and `const` are skipped and commas nested inside constraints do not separate parameters.
+type GenericParameters = {names: List[Str], required: Int}
+
+pure generic_parameters(text: Str, from: Int, stop: Int) -> GenericParameters {
+  var at = skip_blanks(text, from)
+  return GenericParameters([], 0) when at >= stop or byte(text, at) != 60
+  var index = at + 1
+  var angles = 1
+  var tails = 0
+  var expecting = true
+  var defaults = 0
+  let names: List[Str] = collect {
+    while index < stop and angles > 0 {
+      let c = byte(text, index)
+      if c == 60 { angles += 1; index += 1; expecting = false; continue }
+      if c == 62 { angles -= 1; index += 1; continue }
+      if c == 40 or c == 91 or c == 123 { tails += 1; index += 1; continue }
+      if c == 41 or c == 93 or c == 125 { tails -= 1; index += 1; continue }
+      if angles == 1 and tails == 0 {
+        if c == 44 { expecting = true; index += 1; continue }
+        if c == 61 { defaults += 1; expecting = false; index += 1; continue }
+        if expecting and name_start(c) {
+          let end = word_end(text, index)
+          let written = text.byte_slice(index, end - index)
+          let following = skip_blanks(text, end)
+          let modifier = written in ["in", "out", "const"] and following < stop and name_start(byte(text, following))
+          if !modifier {
+            yield written
+            expecting = false
+          }
+          index = end
+          continue
+        }
+      }
+      index += 1
+    }
+  }
+  GenericParameters(names:, required: names.len() - defaults)
+}
+
 pure interface_declaration(known: Environment, text: Str, pos: Int) -> ScanStep {
   let at = skip_blanks(text, pos)
   return ScanStep(known, at) unless name_start(byte(text, at))
@@ -562,6 +653,8 @@ pure interface_declaration(known: Environment, text: Str, pos: Int) -> ScanStep 
   var recorded = declare(known, name, value: false, as_type: true)
   let brace = skip_to_brace(text, stop)
   if byte(text, brace) == 123 {
+    let header = generic_parameters(text, stop, brace)
+    if !header.names.is_empty() { recorded = declared_generic(recorded, name, header.names, header.required) }
     recorded = declared_members(recorded, name, interface_member_words(text, brace), interface_base_names(text, stop, brace))
     return ScanStep(recorded, skip_block(text, brace))
   }

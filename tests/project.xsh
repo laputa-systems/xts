@@ -1647,8 +1647,10 @@ let entry_bitwise_any = entry_diag("function f(x: any, y: any): number { let s: 
 assert entry_bitwise_any.len() == 1 and entry_bitwise_any[0].code == "TS2322" and entry_bitwise_any[0].span == model.Span(start: 41, end: 42)
 assert entry_bitwise_any[0].message == "Type 'number' is not assignable to type 'string'."
 let entry_bitwise_literal = entry_diag("function f(): string { let n: string = 1 ^ 2; return 1; }\n")
-assert entry_bitwise_literal.len() == 1 and entry_bitwise_literal[0].code == "TS2322" and entry_bitwise_literal[0].span == model.Span(start: 27, end: 28)
+assert entry_bitwise_literal.len() == 2 and entry_bitwise_literal[0].code == "TS2322" and entry_bitwise_literal[0].span == model.Span(start: 27, end: 28)
 assert entry_bitwise_literal[0].message == "Type 'number' is not assignable to type 'string'."
+assert entry_bitwise_literal[1].code == "TS2322" and entry_bitwise_literal[1].span == model.Span(start: 46, end: 52)
+assert entry_bitwise_literal[1].message == "Type 'number' is not assignable to type 'string'."
 # Array callbacks check through the modeled array API: map yields an array, some and every return boolean, and the callback body checks in its own scope.
 assert entry_diag("function f(): number { const xs = [1, 2]; return xs.map((x) => x).length; }\n").is_empty()
 assert entry_diag("function f(): boolean { const xs = [1, 2]; return xs.some((x) => x === 2); }\n").is_empty()
