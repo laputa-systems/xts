@@ -2498,6 +2498,11 @@ let entry_reexport_alias = reexport_check({"main.ts": "export { Absent as other 
 assert entry_reexport_alias.len() == 1 and entry_reexport_alias[0].code == "TS2305" and entry_reexport_alias[0].span == model.Span(start: 9, end: 15)
 let entry_reexport_type = reexport_check({"main.ts": "export type { Shape } from './lib';\n", "lib.ts": "export interface Item { a: number }\n"})
 assert entry_reexport_type.len() == 1 and entry_reexport_type[0].code == "TS2305" and entry_reexport_type[0].span == model.Span(start: 14, end: 19)
+# A value import that names no export reports TS2305 at the import name only: using the unresolved binding in a const initializer adds no TS2304.
+let entry_import_missing_used = reexport_check({"main.ts": "import { missing } from './lib';\nexport const v = missing;\n", "lib.ts": "export const value: number = 1;\n"})
+assert entry_import_missing_used.len() == 1 and entry_import_missing_used[0].code == "TS2305"
+assert entry_import_missing_used[0].message == "Module '\"./lib\"' has no exported member 'missing'."
+assert entry_import_missing_used[0].span == model.Span(start: 9, end: 16)
 
 # Ambient value imports (a default export of a wildcard ambient module) resolve as values in entry expressions.
 proc wildcard_diags(source: Str) -> List[model.Diagnostic] {
