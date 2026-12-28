@@ -3670,3 +3670,15 @@ let enum_known_name = parser.parse(model.Source(id: model.FileId(0), name: "test
 assert enum_known_name.diagnostics.is_empty() and enum_known_name.checks.is_empty()
 let class_known_name = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class Known {}\nexport {};\n"), checking: true)
 assert class_known_name.diagnostics.is_empty() and class_known_name.checks.is_empty()
+
+## A repeated declaration modifier defers TS1030 at the repeated token, and an abstract modifier on a non-class declaration reports TS1242, as tsc reports them.
+let repeated_abstract_class = parser.parse(model.Source(id: model.FileId(0), name: "parser.ts", text: "abstract abstract class C { abstract m(): void; }\nexport {};\n"), checking: true)
+assert repeated_abstract_class.diagnostics.is_empty() and repeated_abstract_class.checks.len() == 1
+assert repeated_abstract_class.checks[0].code == "TS1030" and repeated_abstract_class.checks[0].span == model.Span(start: 9, end: 17)
+let repeated_declare_class = parser.parse(model.Source(id: model.FileId(0), name: "parser.ts", text: "declare declare class C {}\nexport {};\n"), checking: true)
+assert repeated_declare_class.diagnostics.is_empty() and repeated_declare_class.checks.len() == 1
+assert repeated_declare_class.checks[0].code == "TS1030" and repeated_declare_class.checks[0].span == model.Span(start: 8, end: 15)
+let misordered_abstract_declare = parse("abstract declare declare class C {}\nexport {};\n")
+assert misordered_abstract_declare.diagnostics[0].code == "TS1029" and misordered_abstract_declare.diagnostics[0].span == model.Span(start: 9, end: 16)
+let abstract_interface_duplicate = parse("abstract abstract interface I {}\nexport {};\n")
+assert abstract_interface_duplicate.diagnostics[0].code == "TS1242" and abstract_interface_duplicate.diagnostics[0].span == model.Span(start: 0, end: 8)

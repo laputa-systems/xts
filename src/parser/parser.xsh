@@ -10771,6 +10771,38 @@ pure ambient_clause(state: scanner.Cursor, depth: Int, space: Space) -> scanner.
   if quoted { s } else { postpone(s, source.start, source.end, "TS1147", "Import declarations in a namespace cannot reference a module.") }
 }
 
+type ModificationRun = {modifiers: List[scanner.Cursor], head: scanner.Cursor}
+type ModificationFault = {code: Str, message: Str, start: Int, end: Int}
+
+pure declaration_modifier_run(state: scanner.Cursor) -> ModificationRun? {
+  return null unless state.kind == .Word and state.text in ["declare", "abstract"]
+  var modifiers: List[scanner.Cursor] = [state]
+  var cursor = scanner.scan(state)
+  while cursor.kind == .Word and cursor.text in ["declare", "abstract"] and !cursor.newline {
+    modifiers += [cursor]
+    cursor = scanner.scan(cursor)
+  }
+  return null unless cursor.kind == .Word and !cursor.newline and declaration_ahead(cursor)
+  ModificationRun(modifiers:, head: cursor)
+}
+
+pure modifier_run_fault(group: ModificationRun) -> ModificationFault? {
+  var declared = false
+  var abstracted = false
+  for token in group.modifiers {
+    if token.text == "declare" {
+      if declared { return ModificationFault(code: "TS1030", message: "'declare' modifier already seen.", start: token.start, end: token.end) }
+      if abstracted { return ModificationFault(code: "TS1029", message: "'declare' modifier must precede 'abstract' modifier.", start: token.start, end: token.end) }
+      declared = true
+    } else {
+      if abstracted { return ModificationFault(code: "TS1030", message: "'abstract' modifier already seen.", start: token.start, end: token.end) }
+      if group.head.text != "class" { return ModificationFault(code: "TS1242", message: "'abstract' modifier can only appear on a class, method, or property declaration.", start: token.start, end: token.end) }
+      abstracted = true
+    }
+  }
+  null
+}
+
 pure declaration_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.diagnostics.is_empty()
   let next = scanner.scan(state)
@@ -12111,6 +12143,55 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       var extra_exports = 0
       var phase = ""
       if exporting { s = expect(s, "export") }
+      if let group = declaration_modifier_run(s) {
+        if let fault = modifier_run_fault(group) {
+          var declared_ambient = false
+          var abstract_modifier = false
+          var last_abstract: scanner.Cursor? = null
+          for token in group.modifiers {
+            if token.text == "declare" {
+              declared_ambient = true
+            } else {
+              abstract_modifier = true
+              last_abstract = token
+            }
+          }
+          if declared_ambient and group.head.text == "class" and fault.code != "TS1242" {
+            let declared = class_declaration(group.head, start, exporting, false, 0, abstract: abstract_modifier, ambient: true)
+            var ending = expect_token(declared.cursor, "}")
+            if ending.context.ambient_recording and declared.name != "" and ending.diagnostics.is_empty() {
+              let span = model.Span(start:, end: ending.previous_end)
+              let shape = class_shape(declared.declaration)
+              if shape != null {
+                ending.context.ambient_exports += [model.AmbientExport(name: declared.name, kind: .AmbientShape(shape), span:)]
+              } else {
+                ending.context.ambient_exports += [model.AmbientExport(name: declared.name, kind: .AmbientUnknown, span:)]
+              }
+            }
+            break unless ending.diagnostics.is_empty()
+            let item = model.Statement(kind: .ModuleStatement(exporting, .Erased([declared.name], .Named)), span: model.Span(start:, end: ending.previous_end), name: declared.name, annotation: "", value: "", specifier: "")
+            s = postpone_at(ending, 0, fault.start, fault.end, fault.code, fault.message)
+            statements += [item]
+            s = remember_values(s, item)
+            continue
+          }
+          if declared_ambient {
+            let parsed = ambient_declaration(group.head, 0)
+            s = parsed.cursor
+            break unless s.diagnostics.is_empty()
+            var item = model.Statement(kind: .ModuleStatement(exporting, parsed.statements[0]), span: model.Span(start:, end: s.previous_end), name: declared_name(group.head), annotation: "", value: "", specifier: "")
+            if let .Erased(names, _) = parsed.statements[0] {
+              if !names.is_empty() { item.name = names[0] }
+            }
+            s = postpone_at(s, 0, fault.start, fault.end, fault.code, fault.message)
+            statements += [item]
+            s = remember_values(s, item)
+            continue
+          }
+          let marked = if fault.code == "TS1242" { group.head } else { if let last = last_abstract { last } else { group.head } }
+          s = postpone_at(marked, 0, fault.start, fault.end, fault.code, fault.message)
+        }
+      }
       if exporting and s.kind == .Word and s.text == "abstract" and scanner.scan(s).text == "@" {
         s = fail_span(s, start, start + 6, "TS1128", "Declaration or statement expected.")
       }
