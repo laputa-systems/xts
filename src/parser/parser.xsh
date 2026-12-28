@@ -8035,6 +8035,11 @@ pure statement_ends_block(statement: model.FunctionStatement) -> Bool {
   block_statement(statement)
 }
 
+pure interface_statement_error(state: scanner.Cursor) -> scanner.Cursor {
+  if state.text == "{" { return fail_token(state, "TS1438", "Interface must be given a name.") }
+  fail_token(state, "TS2427", f"Interface name cannot be '{state.text}'.")
+}
+
 pure function_statement(state: scanner.Cursor, depth: Int, exported = false, list_element = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   if merge_marker(state) {
@@ -8215,7 +8220,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let alias = type_alias(s, false)
     s = alias.cursor
     statement = .LocalType(alias.name, alias.declaration)
-  } else if s.text == "interface" and scanner.scan(s).kind == .Word and ! scanner.scan(s).newline {
+  } else if s.text == "interface" and scanner.scan(s).kind == .Word and identifier(scanner.scan(s).text) and !scanner.scan(s).newline {
     let named_interface = scanner.scan(s)
     let name = named_interface.text
     if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
@@ -8282,6 +8287,8 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       fail_token(s, "TS1005", "';' expected.")
     } else if s.text == "=" and s.previous_end > 0 and (s.source.text.byte_at(s.previous_end - 1) ?? -1) == 125 and statement_ends_block(statement) {
       fail_token(s, "TS2809", "Declaration or statement expected. This '=' follows a block of statements, so if you intended to write a destructuring assignment, you might need to wrap the whole assignment in parentheses.")
+    } else if bare and state.text == "interface" {
+      interface_statement_error(s)
     } else if bare and s.kind in [scanner.Integer, scanner.Numeric] {
       leading_number_error(state, s)
     } else if bare and state.text == "is" {
@@ -10352,7 +10359,7 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   return after.text in ["(", ".", "<"] or import_equals_ahead(s) when s.text == "import"
   return false when s.text == "class"
   return false when s.text == "abstract" and !after.newline
-  return false when s.text == "interface" and !after.newline
+  return false when s.text == "interface" and after.kind == .Word and identifier(after.text) and !after.newline
   return false when s.text == "namespace" and after.kind == .Quoted and !after.newline
   return false when s.text == "module" and after.kind == .Quoted and !after.newline and scanner.scan(after).text != "{" and scanner.scan(after).text != ";"
   return false when s.text == "type" and after.kind == .Word and !after.newline
@@ -11737,7 +11744,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           s = note_immutable(s, name, "const", current_scopes(s), annotated, initializer)
           s = note_declared_site(s, name, binding, "const", current_scopes(s))
         }
-      } else if s.text == "interface" and !scanner.scan(s).newline {
+      } else if s.text == "interface" and scanner.scan(s).kind == .Word and identifier(scanner.scan(s).text) and !scanner.scan(s).newline {
         s = expect(s, "interface")
         if s.kind != .Word { s = fail_token(s, "TS1438", "Interface must be given a name."); break }
         name = s.text

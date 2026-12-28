@@ -3552,3 +3552,14 @@ let function_expression_brace = parse("const f = function g(a: number) T;\nexpor
 assert function_expression_brace.diagnostics[0].code == "TS1005" and function_expression_brace.diagnostics[0].span == model.Span(start: 32, end: 33)
 let namespace_default_body = parse("namespace N { export default function f(): void x }\n")
 assert namespace_default_body.diagnostics[0].code == "TS1144" and namespace_default_body.diagnostics[0].span == model.Span(start: 48, end: 49)
+
+## An `interface` keyword whose next token is not an identifier on the same line is an expression statement: `interface <T>` compares, so a following word reports TS1005, and a missing name reports TS2427 or TS1438 as tsc reports them.
+let interface_comparison = parse("interface <Sourceout T> {\n  get():\nexport {};\n")
+assert interface_comparison.statements.is_empty() and interface_comparison.diagnostics.len() == 1
+assert interface_comparison.diagnostics[0].code == "TS1005" and interface_comparison.diagnostics[0].message == "';' expected."
+assert interface_comparison.diagnostics[0].span == model.Span(start: 21, end: 22)
+let interface_numeric_name = parse("interface 1;\nexport {};\n")
+assert interface_numeric_name.diagnostics[0].code == "TS2427" and interface_numeric_name.diagnostics[0].message == "Interface name cannot be '1'."
+assert interface_numeric_name.diagnostics[0].span == model.Span(start: 10, end: 11)
+let interface_angle_expression = parse("interface <T> {}\nexport {};\n")
+assert interface_angle_expression.diagnostics[0].code == "TS1214" and interface_angle_expression.diagnostics[0].span == model.Span(start: 0, end: 9)

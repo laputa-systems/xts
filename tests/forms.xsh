@@ -703,6 +703,8 @@ for row in [
   Rejection(source: "const f = function g(a: number) T;\nexport {};\n", code: "TS1005", start: 32),
   Rejection(source: "const f = function (): number T {};\nexport {};\n", code: "TS1005", start: 30),
   Rejection(source: "namespace N { export default function f(): void x }\n", code: "TS1144", start: 48),
+  Rejection(source: "interface <Sourceout T> {\n  get():\nexport {};\n", code: "TS1005", start: 21),
+  Rejection(source: "interface 1;\nexport {};\n", code: "TS2427", start: 10),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
