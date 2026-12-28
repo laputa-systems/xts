@@ -1622,7 +1622,7 @@ assert entry_diag("function f(xs: number[]): number { let n = 0; for (const x of
 assert entry_diag("function f(xs: number[]): number { for (const x of xs) { return x; } return 0; }\n").is_empty()
 let entry_loop_unknown = entry_diag("function f(n: number): number { let total = 0; for (let i = 0; i < n; i += 1) { total += missing; } return total; }\n")
 assert entry_loop_unknown.len() == 1 and entry_loop_unknown[0].category == .Unsupported and entry_loop_unknown[0].message == "unknown value 'missing'"
-assert entry_loop_unknown[0].span == model.Span(start: 41, end: 80)
+assert entry_loop_unknown[0].span == model.Span(start: 56, end: 80)
 # Bitwise operators yield number for numeric and any operands alike, and compound assignments keep their modeled result type.
 assert entry_diag("function f(x: any, y: any): number { return x ^ y; }\n").is_empty()
 assert entry_diag("function f(x: any, y: any): number { return x & y; }\n").is_empty()
@@ -1719,6 +1719,23 @@ assert entry_generic_result[0].message == "Type 'number' is not assignable to ty
 let entry_generic_member = entry_diag("async function cj<T>(env: any): Promise<T> { return null as any; }\nasync function f(): Promise<number> { const cur = await cj<{ revision: number }>(1); const r: string = cur.revision; return 1; }\n")
 assert entry_generic_member.len() == 1 and entry_generic_member[0].code == "TS2322" and entry_generic_member[0].span == model.Span(start: 158, end: 159)
 assert entry_generic_member[0].message == "Type 'number' is not assignable to type 'string'."
+# Flow guards narrow locals and object members: nullish comparisons, typeof strings, optional-chain truthiness, early-exit conditionals and assignments.
+assert entry_diag("function f(x: string | undefined): string { if (x === undefined) { return \"\"; } return x; }\n").is_empty()
+assert entry_diag("function f(d: unknown): void { if (typeof d !== \"string\") throw new Error(\"x\"); const s: string = d; }\n").is_empty()
+assert entry_diag("function f(o: { d?: unknown }): void { if (typeof o.d !== \"string\") throw new Error(\"x\"); const s: string = o.d; }\n").is_empty()
+assert entry_diag("function f(o: { n?: string }): void { if (o.n?.startsWith(\"a\")) { const s: string = o.n; } }\n").is_empty()
+assert entry_diag("function f(): string { let x: string | undefined; x = \"a\"; return x; }\n").is_empty()
+assert entry_diag("function f(): void { let x: string | undefined; x = \"a\"; x = undefined; }\n").is_empty()
+let entry_guard_bad = entry_diag("function f(x: string | undefined): void { const s: string = x; }\n")
+assert entry_guard_bad.len() == 1 and entry_guard_bad[0].code == "TS2322" and entry_guard_bad[0].span == model.Span(start: 48, end: 49)
+assert entry_guard_bad[0].message == "Type 'string | undefined' is not assignable to type 'string'."
+# Object types with literal-valued properties expand through aliases and read their literal types over unions.
+assert entry_diag("type L = { a: number; t: true } | { a: number; t: false };\nfunction f(l: L): void { const x = l.a; }\n").is_empty()
+assert entry_diag("type L = { a: number; t: true };\nfunction f(l: L): boolean { const b: boolean = l.t; return b; }\n").is_empty()
+# An entry module's default export object checks its methods, optional parameters accept undefined, and an object literal satisfies an interface parameter.
+assert entry_diag("export default { async fetch(x: number): Promise<number> { return x; } };\n").is_empty()
+assert entry_diag("function g(x?: number): void {}\nfunction f(): void { g(undefined); }\n").is_empty()
+assert entry_diag("interface Opt { kind: string; value?: number }\nfunction g(o: Opt): void {}\nfunction f(): void { g({ kind: \"a\", value: 1 }); }\n").is_empty()
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
