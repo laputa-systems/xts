@@ -1441,6 +1441,12 @@ assert entry_diag("let xs: readonly number[] = [1, 2];\n").is_empty()
 let entry_readonly_array = entry_diag("let xs: readonly number[] = [\"a\"];\n")
 assert entry_readonly_array.len() == 1 and entry_readonly_array[0].code == "TS2322" and entry_readonly_array[0].span == model.Span(start: 4, end: 6)
 assert entry_readonly_array[0].message == "Type '\"a\"[]' is not assignable to type 'readonly number[]'."
+# Homomorphic mapped types over array type arguments evaluate per element: the generic call binds T to the array type and its mapped result yields the element-indexed array type.
+let mapped_library = "export default function id<T extends readonly unknown[] | []>(values: T): { [P in keyof T]: T[P] } { return null as any }\n"
+assert default_call_diags("import id from './m';\nconst xs: number[] = id([1, 2]);\n", mapped_library).is_empty()
+let entry_mapped_result = default_call_diags("import id from './m';\nconst xs: number[] = id([\"a\"]);\n", mapped_library)
+assert entry_mapped_result.len() == 1 and entry_mapped_result[0].code == "TS2322"
+assert entry_mapped_result[0].message == "Type '\"a\"[]' is not assignable to type 'number[]'."
 # Promise static combinators check their argument and yield Promise results: all and allSettled yield arrays and race yields any.
 assert entry_diag("function f(): Promise<number[]> { return Promise.all([1, 2]); }\n").is_empty()
 assert entry_diag("async function f(): Promise<number> { const xs = await Promise.all([1, 2]); return xs[0]; }\n").is_empty()

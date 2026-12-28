@@ -1599,6 +1599,30 @@ pure indexed_lookup(base: model.SignatureType, key: Str, shapes: Shapes) -> mode
 pure indexed_type(base: model.SignatureType, index: model.SignatureType, shapes: Shapes) -> model.SignatureType? {
   return .NamedType(["any"], []) when base == .NamedType(["any"], [])
   return .NamedType(["never"], []) when index == .NamedType(["never"], [])
+  if let .ArrayType(item) = base {
+    return item when index == .NamedType(["number"], [])
+    if let .LiteralTypeNode(.NumberLiteral(raw)) = index {
+      return item when raw.parse_int() is Ok(_)
+    }
+  }
+  if let .TupleType(elements) = base {
+    if let .LiteralTypeNode(.NumberLiteral(raw)) = index {
+      if let Ok(position) = raw.parse_int() {
+        return elements[position].target when position >= 0 and position < elements.len()
+        return .NamedType(["undefined"], [])
+      }
+    }
+    if index == .NamedType(["number"], []) {
+      let parts: List[model.SignatureType] = collect {
+        for element in elements {
+          if element.marker == .RestElement {
+            if let .ArrayType(inner) = element.target { yield inner }
+          } else { yield element.target }
+        }
+      }
+      return make_union(parts)
+    }
+  }
   if index is .LiteralTypeNode(.StringLiteral(_)) {
     if let .LiteralTypeNode(.StringLiteral(raw)) = index {
       return indexed_lookup(base, unquoted_literal(raw), shapes)
@@ -2006,6 +2030,32 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
   }
   if let .MappedType(mapping) = target {
     return null unless mapping.rename == null
+    if let .KeyOf(inner) = mapping.keys {
+      guard let key_base = eval_type(inner, bindings, types, shapes, depth + 1) else { return null }
+      if let .ArrayType(_) = key_base {
+        let scoped = [TypeBinding(mapping.name, .NamedType(["number"], [])), @bindings]
+        var element: model.SignatureType = .NamedType(["any"], [])
+        if let body = mapping.target {
+          guard let value = eval_type(body, scoped, types, shapes, depth + 1) else { return null }
+          element = value
+        }
+        return .ArrayType(element)
+      }
+      if let .TupleType(elements) = key_base {
+        let mapped: List[model.TupleElement] = collect {
+          for i in range(elements.len()) {
+            let scoped = [TypeBinding(mapping.name, .LiteralTypeNode(.NumberLiteral(f"{i}"))), @bindings]
+            var field: model.SignatureType = elements[i].target
+            if let body = mapping.target {
+              guard let value = eval_type(body, scoped, types, shapes, depth + 1) else { return null }
+              field = value
+            }
+            yield model.TupleElement(label: elements[i].label, marker: elements[i].marker, target: field)
+          }
+        }
+        return .TupleType(mapped)
+      }
+    }
     guard let key_value = eval_type(mapping.keys, bindings, types, shapes, depth + 1) else { return null }
     guard let keys = key_literals(key_value) else {
       return .NamedType(["any"], []) when key_value == .NamedType(["any"], []) or key_value is .UnionType(_)
