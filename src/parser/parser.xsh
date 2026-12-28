@@ -8466,11 +8466,16 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
     if implemented { s = postpone(s, s.start, s.end, "TS1175", "'implements' clause already seen.") }
     implemented = true
     s = expect(s, "implements")
-    if s.text == "{" {
+    if s.text == "{" and !heritage_object(s) {
       s = postpone(s, keyword.end, keyword.end, "TS1097", "'implements' list cannot be empty.")
     } else {
       while s.diagnostics.is_empty() {
-        if optional_chain_ahead(s) {
+        if s.text == "{" {
+          let start = s.start
+          let parsed = expression(s, minimum: 100, depth: depth + 1)
+          s = parsed.cursor
+          if s.diagnostics.is_empty() { s = postpone(s, start, s.previous_end, "TS2500", "A class can only implement an identifier/qualified-name with optional type arguments.") }
+        } else if optional_chain_ahead(s) {
           let start = s.start
           let parsed = expression(s, minimum: 100, depth: depth + 1)
           s = parsed.cursor
@@ -8480,7 +8485,10 @@ pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
           let parsed = signature_type(s, depth + 1, conditional: false, dotted: false)
           s = parsed.cursor
         }
-        break when s.text != ","
+        if s.text != "," {
+          if s.diagnostics.is_empty() and s.text not in ["{", "extends", "implements"] and s.kind != .End { s = fail_token(s, "TS1005", "',' expected.") }
+          break
+        }
         if scanner.scan(s).text in ["{", "extends"] {
           s = scanner.scan(postpone(s, s.start, s.end, "TS1009", "Trailing comma not allowed."))
           break

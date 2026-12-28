@@ -3593,3 +3593,17 @@ let interface_yield_reference = parse("interface I { m(): yield; }\nexport {};\n
 assert interface_yield_reference.diagnostics[0].code == "TS1214" and interface_yield_reference.diagnostics[0].span == model.Span(start: 19, end: 24)
 let namespace_yield_reference = parse("namespace N { type A = yield; }\nexport {};\n")
 assert namespace_yield_reference.diagnostics[0].code == "TS1214" and namespace_yield_reference.diagnostics[0].span == model.Span(start: 23, end: 28)
+
+## An implements clause whose element starts with an object literal is parsed as an expression, as tsc parses it: malformed literals report the inner comma error first.
+let implements_object = parse("class C implements { Named\n  name(): string { return \"c\"; }\n}\nexport {};\n")
+assert implements_object.statements.is_empty() and implements_object.diagnostics.len() == 1
+assert implements_object.diagnostics[0].code == "TS1005" and implements_object.diagnostics[0].message == "',' expected."
+assert implements_object.diagnostics[0].span == model.Span(start: 29, end: 33)
+let implements_object_then_more = parse("class C implements { a }\nexport {};\n")
+assert implements_object_then_more.statements.is_empty() and implements_object_then_more.diagnostics[0].code == "TS1005"
+assert implements_object_then_more.diagnostics[0].span == model.Span(start: 25, end: 31)
+let implements_extra = parse("class C implements A B {}\nexport {};\n")
+assert implements_extra.diagnostics[0].code == "TS1005" and implements_extra.diagnostics[0].span == model.Span(start: 21, end: 22)
+let implements_well_formed_object = parser.parse(model.Source(id: model.FileId(0), name: "o.ts", text: "class C implements { Named } {}\nexport {};\n"), checking: true)
+assert implements_well_formed_object.diagnostics.is_empty() and implements_well_formed_object.checks.len() == 1
+assert implements_well_formed_object.checks[0].code == "TS2500" and implements_well_formed_object.checks[0].span == model.Span(start: 19, end: 28)

@@ -708,6 +708,9 @@ for row in [
   Rejection(source: "const sat = { a: 1 } satisfies Record<\nexport {};\n", code: "TS1005", start: 39),
   Rejection(source: "type A = Record<\nexport {};\n", code: "TS1005", start: 17),
   Rejection(source: "type A = [export];\nexport {};\n", code: "TS1110", start: 10),
+  Rejection(source: "class C implements { Named\n  name(): string { return \"c\"; }\n}\nexport {};\n", code: "TS1005", start: 29),
+  Rejection(source: "class C implements { a }\nexport {};\n", code: "TS1005", start: 25),
+  Rejection(source: "class C implements A B {}\nexport {};\n", code: "TS1005", start: 21),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
