@@ -1398,6 +1398,19 @@ assert entry_conditional.len() == 1 and entry_conditional[0].code == "TS2322" an
 assert entry_conditional[0].message == "Type 'string' is not assignable to type 'number'."
 let entry_conditional_unknown = entry_diag("function f(x: number): void { if (x > 0) { missing(); } }\n")
 assert entry_conditional_unknown.len() == 1 and entry_conditional_unknown[0].category == .Unsupported and entry_conditional_unknown[0].message == "unknown value 'missing'"
+# Entry top-level `let` declarations check their annotations and initializers through the entry expression engine and stay visible to later statements and functions.
+assert entry_diag("let x = 1;\n").is_empty()
+assert entry_diag("let x: number = 1;\n").is_empty()
+let entry_let_mismatch = entry_diag("let x: number = \"a\";\n")
+assert entry_let_mismatch.len() == 1 and entry_let_mismatch[0].code == "TS2322" and entry_let_mismatch[0].span == model.Span(start: 4, end: 5)
+assert entry_let_mismatch[0].message == "Type 'string' is not assignable to type 'number'."
+let entry_let_unknown = entry_diag("let x = missing();\n")
+assert entry_let_unknown.len() == 1 and entry_let_unknown[0].code == "TS2304" and entry_let_unknown[0].span == model.Span(start: 8, end: 15)
+assert entry_let_unknown[0].message == "Cannot find name 'missing'."
+assert entry_diag("let seed = 1;\nfunction f(): number { return seed; }\n").is_empty()
+# A `const` assertion in an entry expression keeps the asserted value's type.
+assert entry_diag("let xs = [\"a\", \"b\"] as const;\n").is_empty()
+assert entry_diag("function f() { const xs = [1, 2] as const; }\n").is_empty()
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)

@@ -4382,6 +4382,7 @@ pure normalize_object_type(target: model.SignatureType) -> model.SignatureType {
 pure entry_assertion(view: EntryEnv, inner: model.ValueExpression, written: model.SignatureType, span: model.Span, depth: Int) -> ExprOutcome {
   let outcome = entry_expression(view, inner, span, depth + 1)
   return outcome when outcome.reason != ""
+  if written == .NamedType(["const"], []) { return outcome }
   if annotation_problem(written, view.scope, 0) != null {
     return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics)
   }
@@ -5033,7 +5034,7 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
     if let .NamePattern(written) = declarator.target { name = written }
     if name == "" { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
     if let written = declarator.annotation {
-      guard alias_target_problem(written, view.scope, 0) == null else {
+      guard annotation_problem(written, view.scope, 0) == null else {
         return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
       }
       let annotation = resolve_annotation(view, written)
@@ -7506,6 +7507,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
   var interface_values: Map[InterfaceInstance] = {}
   var handlers: Map[EntryFunction] = {}
   var returned_handlers: Map[EntryFunction] = {}
+  var entry_locals: Map[LocalBinding] = {}
   var locals: Map[Int] = {}
   let prior = previous?.arena
   var retained = edits.empty_snapshot()
@@ -7874,7 +7876,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: {}, ambient_values:, env: global_env, declarations:,
+          handlers:, locals: entry_locals, ambient_values:, env: global_env, declarations:,
         )
         let outcome = entry_expression(view, expression, span, 0)
         if outcome.reason != "" {
@@ -7971,7 +7973,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: {}, ambient_values:, env: global_env,
+          handlers:, locals: entry_locals, ambient_values:, env: global_env, declarations:,
         )
         let walked = entry_local_function(view, function, span, 0)
         if walked.reason != "" {
@@ -7980,6 +7982,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           return unsupported(file, at, walked.reason)
         }
         diagnostics += walked.diagnostics
+        entry_locals = walked.env.locals
         if let Ok(binding) = walked.env.locals.get(stmt.name) {
           if let handler = entry_handler_of(binding.type) { handlers[stmt.name] = handler }
         }
@@ -8001,6 +8004,24 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         continue when decided
       }
       continue when covered
+      if let .ModuleStatement(_, inner) = stmt.kind {
+        if let .Declaration(_, _) = inner {
+          let view = EntryEnv(
+            file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
+            export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
+            handlers:, locals: entry_locals, ambient_values:, env: global_env, declarations:,
+          )
+          let outcome = entry_statement(view, inner, span, 0)
+          if outcome.reason != "" {
+            var at = span
+            if let given = outcome.at { at = given }
+            return unsupported(file, at, outcome.reason)
+          }
+          diagnostics += outcome.diagnostics
+          entry_locals = outcome.env.locals
+          continue
+        }
+      }
       return unsupported(file, span, "Unsupported statement in entry module")
     }
   }
