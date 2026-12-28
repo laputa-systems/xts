@@ -3527,3 +3527,103 @@ assert tsx_object_missing.diagnostics[0].code == "TS1109" and tsx_object_missing
 let spread_recovery = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const x = <div id=\"app\"><span title=\"t\">text<*span>\n<span>x</span>\n<div {...o} />\n</div>;\n"))
 assert spread_recovery.statements.is_empty() and spread_recovery.diagnostics.len() == 3
 assert spread_recovery.diagnostics[0].code == "TS17008" and spread_recovery.diagnostics[0].span == model.Span(start: 25, end: 26)
+
+## Only a plain `=` initializes a binding element, parameter or type parameter; `==` and `=>` leave the list expecting a comma, as tsc reports them.
+let binding_double_equals = parse("const [p, q == 2] = x;\nexport {};\n")
+assert binding_double_equals.statements.is_empty() and binding_double_equals.diagnostics.len() == 1
+assert binding_double_equals.diagnostics[0].code == "TS1005" and binding_double_equals.diagnostics[0].message == "',' expected."
+assert binding_double_equals.diagnostics[0].span == model.Span(start: 12, end: 13)
+let object_double_equals = parse("const { a == 1 } = o;\nexport {};\n")
+assert object_double_equals.diagnostics[0].code == "TS1005" and object_double_equals.diagnostics[0].span == model.Span(start: 10, end: 11)
+let parameter_double_equals = parse("function f(a == 1) {}\nexport {};\n")
+assert parameter_double_equals.diagnostics[0].code == "TS1005" and parameter_double_equals.diagnostics[0].span == model.Span(start: 13, end: 14)
+let type_default_double_equals = parse("type A<T == number> = T;\nexport {};\n")
+assert type_default_double_equals.diagnostics[0].code == "TS1005" and type_default_double_equals.diagnostics[0].span == model.Span(start: 9, end: 10)
+let arrow_expression_double_equals = parse("const f = (a == 1) => a;\nexport {};\n")
+assert arrow_expression_double_equals.diagnostics[0].code == "TS1005" and arrow_expression_double_equals.diagnostics[0].span == model.Span(start: 19, end: 20)
+assert parse("const f = (a: number = 1) => a;\nexport {};\n").diagnostics.is_empty()
+
+## A function expression whose body brace is missing reports TS1005 for the brace at that token, while a namespace default function reports TS1144, as tsc reports them.
+let function_expression_no_body = parse("const inst = (function f<T>(x: T)T : { return x; });\nexport {};\n")
+assert function_expression_no_body.statements.is_empty() and function_expression_no_body.diagnostics.len() == 1
+assert function_expression_no_body.diagnostics[0].code == "TS1005" and function_expression_no_body.diagnostics[0].message == "'{' expected."
+assert function_expression_no_body.diagnostics[0].span == model.Span(start: 33, end: 34)
+let function_expression_brace = parse("const f = function g(a: number) T;\nexport {};\n")
+assert function_expression_brace.diagnostics[0].code == "TS1005" and function_expression_brace.diagnostics[0].span == model.Span(start: 32, end: 33)
+let namespace_default_body = parse("namespace N { export default function f(): void x }\n")
+assert namespace_default_body.diagnostics[0].code == "TS1144" and namespace_default_body.diagnostics[0].span == model.Span(start: 48, end: 49)
+
+## An `interface` keyword whose next token is not an identifier on the same line is an expression statement: `interface <T>` compares, so a following word reports TS1005, and a missing name reports TS2427 or TS1438 as tsc reports them.
+let interface_comparison = parse("interface <Sourceout T> {\n  get():\nexport {};\n")
+assert interface_comparison.statements.is_empty() and interface_comparison.diagnostics.len() == 1
+assert interface_comparison.diagnostics[0].code == "TS1005" and interface_comparison.diagnostics[0].message == "';' expected."
+assert interface_comparison.diagnostics[0].span == model.Span(start: 21, end: 22)
+let interface_numeric_name = parse("interface 1;\nexport {};\n")
+assert interface_numeric_name.diagnostics[0].code == "TS2427" and interface_numeric_name.diagnostics[0].message == "Interface name cannot be '1'."
+assert interface_numeric_name.diagnostics[0].span == model.Span(start: 10, end: 11)
+let interface_angle_expression = parse("interface <T> {}\nexport {};\n")
+assert interface_angle_expression.diagnostics[0].code == "TS1214" and interface_angle_expression.diagnostics[0].span == model.Span(start: 0, end: 9)
+
+## A type argument list or tuple stops at a token that cannot start a type: type arguments report TS1005 for the closing angle and tuples report TS1110, as tsc reports them.
+let satisfies_missing_angle = parse("const sat = { a: 1 } satisfies Record<\nexport {};\n")
+assert satisfies_missing_angle.statements.is_empty() and satisfies_missing_angle.diagnostics.len() == 1
+assert satisfies_missing_angle.diagnostics[0].code == "TS1005" and satisfies_missing_angle.diagnostics[0].message == "'>' expected."
+assert satisfies_missing_angle.diagnostics[0].span == model.Span(start: 39, end: 45)
+let alias_missing_angle = parse("type A = Record<\nexport {};\n")
+assert alias_missing_angle.diagnostics[0].code == "TS1005" and alias_missing_angle.diagnostics[0].span == model.Span(start: 17, end: 23)
+let tuple_reserved_element = parse("type A = [export];\nexport {};\n")
+assert tuple_reserved_element.diagnostics[0].code == "TS1110" and tuple_reserved_element.diagnostics[0].message == "Type expected."
+assert tuple_reserved_element.diagnostics[0].span == model.Span(start: 10, end: 16)
+assert parse("type A = [x: export];\nexport {};\n").diagnostics.is_empty()
+assert parse("type B = Foo<keyof T, typeof x, new () => void, readonly string[], \"a\" | 1, { a: 1 }, [1, 2], true, -1>;\nexport {};\n").diagnostics.is_empty()
+
+## Ambient declarations do not report strict-mode reserved word diagnostics for their names or type references, as tsc reports none there.
+for declare_text in [
+  "declare var yield: number;\nexport {};\n",
+  "declare class yield {}\nexport {};\n",
+  "declare function f(await: number): void;\nexport {};\n",
+  "declare function amb(x: number): yield;\nexport {};\n",
+  "declare interface yield {}\nexport {};\n",
+  "declare type yield = number;\nexport {};\n",
+] {
+  let ambient = parse(declare_text)
+  assert ambient.diagnostics.is_empty() and ambient.checks.is_empty(), declare_text
+}
+let interface_yield_reference = parse("interface I { m(): yield; }\nexport {};\n")
+assert interface_yield_reference.diagnostics[0].code == "TS1214" and interface_yield_reference.diagnostics[0].span == model.Span(start: 19, end: 24)
+let namespace_yield_reference = parse("namespace N { type A = yield; }\nexport {};\n")
+assert namespace_yield_reference.diagnostics[0].code == "TS1214" and namespace_yield_reference.diagnostics[0].span == model.Span(start: 23, end: 28)
+
+## An implements clause whose element starts with an object literal is parsed as an expression, as tsc parses it: malformed literals report the inner comma error first.
+let implements_object = parse("class C implements { Named\n  name(): string { return \"c\"; }\n}\nexport {};\n")
+assert implements_object.statements.is_empty() and implements_object.diagnostics.len() == 1
+assert implements_object.diagnostics[0].code == "TS1005" and implements_object.diagnostics[0].message == "',' expected."
+assert implements_object.diagnostics[0].span == model.Span(start: 29, end: 33)
+let implements_object_then_more = parse("class C implements { a }\nexport {};\n")
+assert implements_object_then_more.statements.is_empty() and implements_object_then_more.diagnostics[0].code == "TS1005"
+assert implements_object_then_more.diagnostics[0].span == model.Span(start: 25, end: 31)
+let implements_extra = parse("class C implements A B {}\nexport {};\n")
+assert implements_extra.diagnostics[0].code == "TS1005" and implements_extra.diagnostics[0].span == model.Span(start: 21, end: 22)
+let implements_well_formed_object = parser.parse(model.Source(id: model.FileId(0), name: "o.ts", text: "class C implements { Named } {}\nexport {};\n"), checking: true)
+assert implements_well_formed_object.diagnostics.is_empty() and implements_well_formed_object.checks.len() == 1
+assert implements_well_formed_object.checks[0].code == "TS2500" and implements_well_formed_object.checks[0].span == model.Span(start: 19, end: 28)
+
+## An async function whose return type names an unknown type reports the unresolved name instead of TS1064, and an empty type argument list on it stays hidden behind that name, as tsc does.
+let unresolved_async = parser.parse_checked(model.Source(id: model.FileId(0), name: "async.ts", text: "async function f(): NotPromise {}\nexport {};\n"))
+assert unresolved_async.parsed.checks.is_empty() and unresolved_async.entry[0].code == "TS2304"
+assert unresolved_async.entry[0].span == model.Span(start: 20, end: 30)
+let unresolved_generic_async = parser.parse_checked(model.Source(id: model.FileId(0), name: "async.ts", text: "async function f(): Promisenumber<> {}\nexport {};\n"))
+assert unresolved_generic_async.parsed.checks.is_empty() and unresolved_generic_async.entry[0].code == "TS2304"
+assert unresolved_generic_async.entry[0].span == model.Span(start: 20, end: 33)
+let known_async = parser.parse_checked(model.Source(id: model.FileId(0), name: "async.ts", text: "interface T { then(): void; }\nasync function f(): T {}\nexport {};\n"))
+assert known_async.parsed.checks.len() == 1 and known_async.parsed.checks[0].code == "TS1064"
+
+## In modular code an await in a type parameter constraint parses as an await expression, reporting TS1109 at the token that cannot start its operand, as tsc reports it.
+let await_constraint_module = parse("interface Shape<T extends await = {}> {}\nexport {};\n")
+assert await_constraint_module.statements.is_empty() and await_constraint_module.diagnostics.len() == 1
+assert await_constraint_module.diagnostics[0].code == "TS1109" and await_constraint_module.diagnostics[0].span == model.Span(start: 32, end: 33)
+let await_constraint_type = parse("type S<T extends await = {}> = T;\nexport {};\n")
+assert await_constraint_type.diagnostics[0].code == "TS1109" and await_constraint_type.diagnostics[0].span == model.Span(start: 23, end: 24)
+let await_constraint_class = parse("class C<T extends await = {}> {}\nexport {};\n")
+assert await_constraint_class.diagnostics[0].code == "TS1109" and await_constraint_class.diagnostics[0].span == model.Span(start: 24, end: 25)
+assert parse("interface S<T extends await = {}> {}\n").diagnostics.is_empty()
