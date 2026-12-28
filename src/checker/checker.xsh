@@ -4985,6 +4985,38 @@ pure entry_returns(view: EntryEnv, statement: model.FunctionStatement, span: mod
     let walked = entry_suite_returns(view, body, span, depth + 1, found)
     return ReturnOutcome(reason: walked.reason, at: walked.at, diagnostics: [@checked.diagnostics, @walked.diagnostics], types: walked.types, env: walked.env)
   }
+  if let .While(condition, body) = statement {
+    let checked = entry_expression(view, condition, span, depth + 1)
+    if checked.reason != "" { return ReturnOutcome(reason: checked.reason, at: checked.at, diagnostics: checked.diagnostics, types: found, env: view) }
+    let walked = entry_suite_returns(view, body, span, depth + 1, found)
+    return ReturnOutcome(reason: walked.reason, at: walked.at, diagnostics: [@checked.diagnostics, @walked.diagnostics], types: walked.types, env: walked.env)
+  }
+  if let .ForLoop(init, condition, update, body) = statement {
+    let started = entry_loop_init(view, init, span, depth + 1)
+    if started.reason != "" { return ReturnOutcome(reason: started.reason, at: started.at, diagnostics: started.diagnostics, types: found, env: started.env) }
+    var diagnostics = started.diagnostics
+    if let test = condition {
+      let checked = entry_expression(started.env, test, span, depth + 1)
+      diagnostics = [@diagnostics, @checked.diagnostics]
+      if checked.reason != "" { return ReturnOutcome(reason: checked.reason, at: checked.at, diagnostics:, types: found, env: started.env) }
+    }
+    if let step = update {
+      let checked = entry_expression(started.env, step, span, depth + 1)
+      diagnostics = [@diagnostics, @checked.diagnostics]
+      if checked.reason != "" { return ReturnOutcome(reason: checked.reason, at: checked.at, diagnostics:, types: found, env: started.env) }
+    }
+    let walked = entry_suite_returns(started.env, body, span, depth + 1, found)
+    return ReturnOutcome(reason: walked.reason, at: walked.at, diagnostics: [@diagnostics, @walked.diagnostics], types: walked.types, env: walked.env)
+  }
+  if let .ForEach(_, target, iterable, body) = statement {
+    let source = entry_expression(view, iterable, span, depth + 1)
+    if source.reason != "" { return ReturnOutcome(reason: source.reason, at: source.at, diagnostics: source.diagnostics, types: found, env: view) }
+    let item = destructured_type(source.type ?? .NamedType(["any"], []), 0)
+    let bound = entry_loop_target(view, target, item, span, depth + 1)
+    if bound.reason != "" { return ReturnOutcome(reason: bound.reason, at: bound.at, diagnostics: [@source.diagnostics, @bound.diagnostics], types: found, env: view) }
+    let walked = entry_suite_returns(bound.env, body, span, depth + 1, found)
+    return ReturnOutcome(reason: walked.reason, at: walked.at, diagnostics: [@source.diagnostics, @bound.diagnostics, @walked.diagnostics], types: walked.types, env: walked.env)
+  }
   if let .NestedBlock(suite) = statement { return entry_suite_returns(view, suite, span, depth + 1, found) }
   let part = entry_statement(view, statement, span, depth + 1)
   if part.reason != "" { return ReturnOutcome(reason: part.reason, at: part.at, diagnostics: part.diagnostics, types: found, env: view) }
@@ -5153,6 +5185,59 @@ pure destructured_type(source: model.SignatureType, index: Int) -> model.Signatu
   .NamedType(["any"], [])
 }
 
+# The initializer part of a `for` loop: a declaration binds its names for the condition, update and body; an expression evaluates.
+pure entry_loop_init(view: EntryEnv, init: model.ForInit?, span: model.Span, depth: Int) -> BodyOutcome {
+  if let start = init {
+    if let .InitDeclaration(kind, declarators) = start {
+      var state = view
+      var diagnostics: List[model.Diagnostic] = []
+      for declarator in declarators {
+        let outcome = entry_declarator(state, kind, declarator, span, depth + 1)
+        diagnostics = [@diagnostics, @outcome.diagnostics]
+        if outcome.reason != "" { return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics:, env: state) }
+        state = outcome.env
+      }
+      return BodyOutcome(reason: "", diagnostics:, env: state)
+    }
+    if let .InitExpression(expression) = start {
+      let outcome = entry_expression(view, expression, span, depth + 1)
+      return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view)
+    }
+  }
+  BodyOutcome(reason: "", diagnostics: [], env: view)
+}
+
+# Bind a loop target pattern to the iterated element type: names bind directly and array patterns destructure.
+pure entry_loop_target(view: EntryEnv, target: model.ForEachTarget, item: model.SignatureType, span: model.Span, depth: Int) -> BodyOutcome {
+  if let .Declared(_, declarators) = target {
+    var locals = view.locals
+    for declarator in declarators {
+      if let .NamePattern(name) = declarator.target {
+        locals[name] = LocalBinding(item)
+      } else if let .ArrayPattern(elements, _) = declarator.target {
+        for i in range(elements.len()) {
+          let element = elements[i]
+          if let inner = element.target {
+            if let .NamePattern(name) = inner {
+              locals[name] = LocalBinding(destructured_type(item, i))
+            } else {
+              return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
+            }
+          }
+        }
+      } else {
+        return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
+      }
+    }
+    return BodyOutcome(reason: "", diagnostics: [], env: with_locals(view, locals))
+  }
+  if let .Existing(expression) = target {
+    let outcome = entry_expression(view, expression, span, depth + 1)
+    return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view)
+  }
+  BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
+}
+
 # Check one statement of an entry function body: expression statements, const and let declarations, reassignments, returns, throws, conditionals and blocks.
 pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: model.Span, depth: Int) -> BodyOutcome {
   if let .Evaluate(expression) = statement {
@@ -5210,6 +5295,51 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
     if walked.reason != "" { return BodyOutcome(reason: walked.reason, at: walked.at, diagnostics: [@checked.diagnostics, @walked.diagnostics], env: walked.env) }
     return BodyOutcome(reason: "", diagnostics: [@checked.diagnostics, @walked.diagnostics], env: walked.env)
   }
+  if let .While(condition, body) = statement {
+    let checked = entry_expression(view, condition, span, depth + 1)
+    if checked.reason != "" { return BodyOutcome(reason: checked.reason, at: checked.at, diagnostics: checked.diagnostics, env: view) }
+    let walked = entry_suite(view, body, span, depth + 1)
+    if walked.reason != "" { return BodyOutcome(reason: walked.reason, at: walked.at, diagnostics: [@checked.diagnostics, @walked.diagnostics], env: view) }
+    return BodyOutcome(reason: "", diagnostics: [@checked.diagnostics, @walked.diagnostics], env: walked.env)
+  }
+  if let .DoWhile(body, condition) = statement {
+    let walked = entry_suite(view, body, span, depth + 1)
+    if walked.reason != "" { return BodyOutcome(reason: walked.reason, at: walked.at, diagnostics: walked.diagnostics, env: view) }
+    let checked = entry_expression(walked.env, condition, span, depth + 1)
+    if checked.reason != "" { return BodyOutcome(reason: checked.reason, at: checked.at, diagnostics: [@walked.diagnostics, @checked.diagnostics], env: view) }
+    return BodyOutcome(reason: "", diagnostics: [@walked.diagnostics, @checked.diagnostics], env: walked.env)
+  }
+  if let .ForLoop(init, condition, update, body) = statement {
+    let started = entry_loop_init(view, init, span, depth + 1)
+    if started.reason != "" { return BodyOutcome(reason: started.reason, at: started.at, diagnostics: started.diagnostics, env: started.env) }
+    var diagnostics = started.diagnostics
+    var state = started.env
+    if let test = condition {
+      let checked = entry_expression(state, test, span, depth + 1)
+      diagnostics = [@diagnostics, @checked.diagnostics]
+      if checked.reason != "" { return BodyOutcome(reason: checked.reason, at: checked.at, diagnostics:, env: state) }
+    }
+    if let step = update {
+      let checked = entry_expression(state, step, span, depth + 1)
+      diagnostics = [@diagnostics, @checked.diagnostics]
+      if checked.reason != "" { return BodyOutcome(reason: checked.reason, at: checked.at, diagnostics:, env: state) }
+    }
+    let walked = entry_suite(state, body, span, depth + 1)
+    diagnostics = [@diagnostics, @walked.diagnostics]
+    if walked.reason != "" { return BodyOutcome(reason: walked.reason, at: walked.at, diagnostics:, env: state) }
+    return BodyOutcome(reason: "", diagnostics:, env: walked.env)
+  }
+  if let .ForEach(_, target, iterable, body) = statement {
+    let source = entry_expression(view, iterable, span, depth + 1)
+    if source.reason != "" { return BodyOutcome(reason: source.reason, at: source.at, diagnostics: source.diagnostics, env: view) }
+    let item = destructured_type(source.type ?? .NamedType(["any"], []), 0)
+    let bound = entry_loop_target(view, target, item, span, depth + 1)
+    if bound.reason != "" { return BodyOutcome(reason: bound.reason, at: bound.at, diagnostics: [@source.diagnostics, @bound.diagnostics], env: view) }
+    let walked = entry_suite(bound.env, body, span, depth + 1)
+    if walked.reason != "" { return BodyOutcome(reason: walked.reason, at: walked.at, diagnostics: [@source.diagnostics, @bound.diagnostics, @walked.diagnostics], env: walked.env) }
+    return BodyOutcome(reason: "", diagnostics: [@source.diagnostics, @bound.diagnostics, @walked.diagnostics], env: walked.env)
+  }
+  if statement is .Break or statement is .Continue { return BodyOutcome(reason: "", diagnostics: [], env: view) }
   if let .NestedBlock(suite) = statement { return entry_suite(view, suite, span, depth + 1) }
   if let .LocalClass(name, implementation) = statement { return entry_local_class(view, name, implementation, span, depth + 1) }
   if let .LocalFunction(function) = statement { return entry_local_function(view, function, span, depth + 1) }

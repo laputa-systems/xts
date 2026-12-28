@@ -1452,6 +1452,18 @@ assert entry_diag("function f(xs: string[]): string { const [a] = xs; const s: s
 let entry_destructure = entry_diag("function f(xs: string[]): number { const [a] = xs; const n: number = a; return 1; }\n")
 assert entry_destructure.len() == 1 and entry_destructure[0].code == "TS2322" and entry_destructure[0].span == model.Span(start: 57, end: 58)
 assert entry_destructure[0].message == "Type 'string' is not assignable to type 'number'."
+# Entry bodies evaluate loops: while, do-while, for and for-of check conditions, updates, iterables and bodies in sequence.
+assert entry_diag("function f(xs: number[]): number { let n = 0; while (n < xs.length) { n += 1; } return n; }\n").is_empty()
+assert entry_diag("function f(n: number): number { let total = 0; for (let i = 0; i < n; i += 1) { total += i; } return total; }\n").is_empty()
+assert entry_diag("function f(xs: number[]): number { let n = 0; for (const x of xs) { n += x; } return n; }\n").is_empty()
+assert entry_diag("function f(): void { do { const x = 1 } while (false); }\n").is_empty()
+assert entry_diag("function f(): void { while (true) { break; } }\n").is_empty()
+assert entry_diag("function f(xs: string[]): string { let out = \"\"; for (const x of xs) { out = x; } return out; }\n").is_empty()
+assert entry_diag("function f(xs: number[]): number { let n = 0; for (const x of xs) { if (x > 0) { break; } n += 1; } return n; }\n").is_empty()
+assert entry_diag("function f(xs: number[]): number { for (const x of xs) { return x; } return 0; }\n").is_empty()
+let entry_loop_unknown = entry_diag("function f(n: number): number { let total = 0; for (let i = 0; i < n; i += 1) { total += missing; } return total; }\n")
+assert entry_loop_unknown.len() == 1 and entry_loop_unknown[0].category == .Unsupported and entry_loop_unknown[0].message == "unknown value 'missing'"
+assert entry_loop_unknown[0].span == model.Span(start: 41, end: 80)
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
