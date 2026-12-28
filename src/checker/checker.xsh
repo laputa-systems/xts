@@ -2166,6 +2166,25 @@ pure is_assignable(source: model.SignatureType, target: model.SignatureType, sha
     }
     return false
   }
+  if let .NamedType(record_path, record_arguments) = target {
+    if record_path.len() == 1 and record_path[0] == "Record" and record_arguments.len() == 2 {
+      let kinds = key_kinds(record_arguments[0], {}, 0) ?? []
+      if "string" in kinds {
+        if let .ObjectType(record_members) = source {
+          var incomplete = false
+          for member in record_members {
+            if let .TypedProperty(_, _, field) = member {
+              let one = is_assignable(field, record_arguments[1], shapes, depth + 1)
+              return false when one == false
+              if one == null { incomplete = true }
+            }
+          }
+          return null when incomplete
+          return true
+        }
+      }
+    }
+  }
   if let .ObjectType(_) = source {
     if let .NamedType(target_path, target_arguments) = target {
       if target_path.len() == 1 and target_arguments.is_empty() {
@@ -3320,6 +3339,12 @@ pure entry_member(view: EntryEnv, receiver: ExprOutcome, member: Str, span: mode
       return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
     }
     if let .NamedType(path, arguments) = target {
+      if path.len() == 1 {
+        let expanded_member = expand_annotation(view, target)
+        if expanded_member != target {
+          return entry_member(view, ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: expanded_member, types: receiver.types), member, span)
+        }
+      }
       if path.len() == 1 and arguments.is_empty() {
         if path[0] == "never" { return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: target) }
         if let known = primitive_member_type(path[0], member) {
@@ -3342,6 +3367,9 @@ pure entry_member(view: EntryEnv, receiver: ExprOutcome, member: Str, span: mode
           let callback_finally = model.Parameter("onfinally", .OptionalParameter, .FunctionType([], [], any))
           return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: .FunctionType([], [callback_finally], promise))
         }
+      }
+      if path.len() == 1 and environment.type_known(view.env, path[0]) {
+        return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: .NamedType(["any"], []))
       }
     }
     if let .UnionType(parts) = target {
@@ -3627,7 +3655,7 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     let at = name_token(view.text, span, "", name, false) ?? span
     if environment.value_known(view.env, name) {
       if let known = global_value_type(name) { return expr_type(known) }
-      return ExprOutcome(reason: f"Unsupported global value '{name}'", at:, diagnostics: [])
+      return expr_type(.NamedType(["any"], []))
     }
     return ExprOutcome(reason: f"unknown value '{name}'", at:, diagnostics: [])
   }
@@ -3901,6 +3929,7 @@ pure indexed_value(base: model.SignatureType, index: model.SignatureType) -> mod
       return .NamedType(["never"], []) when path[0] == "never"
       return .NamedType(["string"], []) when path[0] == "string"
     }
+    if path.len() == 1 and path[0] == "Record" and arguments.len() == 2 { return arguments[1] }
   }
   if let .ArrayType(item) = base { return item }
   if let .TupleType(elements) = base {
@@ -4017,6 +4046,7 @@ pure normalize_object_type(target: model.SignatureType) -> model.SignatureType {
 pure entry_assertion(view: EntryEnv, inner: model.ValueExpression, written: model.SignatureType, span: model.Span, depth: Int) -> ExprOutcome {
   let outcome = entry_expression(view, inner, span, depth + 1)
   return outcome when outcome.reason != ""
+  if written == .NamedType(["const"], []) { return outcome }
   if annotation_problem(written, view.scope, 0) != null {
     return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics)
   }
@@ -4180,6 +4210,9 @@ pure promise_constructor_type() -> model.SignatureType {
   let members: List[model.InterfaceMember] = [
     .TypedProperty("resolve", false, .FunctionType([], [model.Parameter("value", .OptionalParameter, any)], promise)),
     .TypedProperty("reject", false, .FunctionType([], [model.Parameter("reason", .OptionalParameter, any)], promise)),
+    .TypedProperty("all", false, .FunctionType([], [model.Parameter("values", .RequiredParameter, any)], .NamedType(["Promise"], [.ArrayType(any)]))),
+    .TypedProperty("allSettled", false, .FunctionType([], [model.Parameter("values", .RequiredParameter, any)], .NamedType(["Promise"], [.ArrayType(any)]))),
+    .TypedProperty("race", false, .FunctionType([], [model.Parameter("values", .RequiredParameter, any)], .NamedType(["Promise"], [any]))),
   ]
   (.ObjectType(members))
 }
@@ -4614,20 +4647,30 @@ pure entry_function_result(view: EntryEnv, function: model.FunctionValue, span: 
   ReturnOutcome(reason: "", diagnostics: walked.diagnostics, types: widened, env: inner)
 }
 
-# Check one statement of an entry function body: expression statements, const and let declarations, reassignments, returns, throws, conditionals and blocks.
-pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: model.Span, depth: Int) -> BodyOutcome {
-  if let .Evaluate(expression) = statement {
-    let outcome = entry_expression(view, expression, span, depth + 1)
-    return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view)
+pure entry_declarator(view: EntryEnv, kind: model.VariableKind, declarator: model.Declarator, span: model.Span, depth: Int) -> BodyOutcome {
+  if let .ArrayPattern(elements, _) = declarator.target {
+    if declarator.annotation != null { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
+    guard let initializer = declarator.initializer else { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
+    let outcome = entry_expression(view, initializer, span, depth + 1)
+    if outcome.reason != "" { return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view) }
+    let source = outcome.type ?? .NamedType(["any"], [])
+    var locals = view.locals
+    for i in range(elements.len()) {
+      let element = elements[i]
+      guard let target = element.target else { continue }
+      if let .NamePattern(name) = target {
+        locals[name] = LocalBinding(destructured_type(source, i))
+      } else {
+        return BodyOutcome(reason: "entry declaration", at: span, diagnostics: outcome.diagnostics, env: view)
+      }
+    }
+    return BodyOutcome(reason: "", diagnostics: outcome.diagnostics, env: with_locals(view, locals))
   }
-  if let .Declaration(kind, declarators) = statement {
-    guard declarators.len() == 1 else { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
-    let declarator = declarators[0]
-    var name = ""
-    if let .NamePattern(written) = declarator.target { name = written }
-    if name == "" { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
+  var name = ""
+  if let .NamePattern(written) = declarator.target { name = written }
+  if name == "" { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
     if let written = declarator.annotation {
-      guard alias_target_problem(written, view.scope, 0) == null else {
+      guard annotation_problem(written, view.scope, 0) == null else {
         return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
       }
       let annotation = resolve_annotation(view, written)
@@ -4682,7 +4725,46 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
       locals[name] = LocalBinding(type: known, instance: outcome.instance)
       return BodyOutcome(reason: "", diagnostics: outcome.diagnostics, env: with_locals(view, locals))
     }
-    return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
+  return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
+}
+
+# The bound type of one element of an array or tuple pattern over a source type; opaque and any sources bind any.
+pure destructured_type(source: model.SignatureType, index: Int) -> model.SignatureType {
+  if let .ArrayType(item) = source { return item }
+  if let .TupleType(elements) = source {
+    if index >= 0 and index < elements.len() { return elements[index].target }
+    return .NamedType(["undefined"], [])
+  }
+  if let .UnionType(parts) = source {
+    let found: List[model.SignatureType] = collect {
+      for part in parts {
+        continue when nullable_part(part)
+        yield destructured_type(part, index)
+      }
+    }
+    return make_union(found) when !found.is_empty()
+  }
+  .NamedType(["any"], [])
+}
+
+# Check one statement of an entry function body: expression statements, const and let declarations, reassignments, returns, throws, conditionals and blocks.
+pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: model.Span, depth: Int) -> BodyOutcome {
+  if let .Evaluate(expression) = statement {
+    let outcome = entry_expression(view, expression, span, depth + 1)
+    return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view)
+  }
+  if let .Declaration(kind, declarators) = statement {
+    var state = view
+    var diagnostics: List[model.Diagnostic] = []
+    for declarator in declarators {
+      let outcome = entry_declarator(state, kind, declarator, span, depth + 1)
+      diagnostics = [@diagnostics, @outcome.diagnostics]
+      if outcome.reason != "" {
+        return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics:, env: outcome.env)
+      }
+      state = outcome.env
+    }
+    return BodyOutcome(reason: "", diagnostics:, env: state)
   }
   if let .Reassign(name, expression) = statement {
     guard let current = view.locals.get(name) else { return BodyOutcome(reason: "entry assignment", at: span, diagnostics: [], env: view) }
@@ -7100,6 +7182,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
   var interface_values: Map[InterfaceInstance] = {}
   var handlers: Map[EntryFunction] = {}
   var returned_handlers: Map[EntryFunction] = {}
+  var entry_locals: Map[LocalBinding] = {}
   var locals: Map[Int] = {}
   let prior = previous?.arena
   var retained = edits.empty_snapshot()
@@ -7468,7 +7551,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: {}, ambient_values:, env: global_env,
+          handlers:, locals: entry_locals, ambient_values:, env: global_env,
         )
         let outcome = entry_expression(view, expression, span, 0)
         if outcome.reason != "" {
@@ -7565,7 +7648,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: {}, ambient_values:, env: global_env,
+          handlers:, locals: entry_locals, ambient_values:, env: global_env,
         )
         let walked = entry_local_function(view, function, span, 0)
         if walked.reason != "" {
@@ -7574,6 +7657,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           return unsupported(file, at, walked.reason)
         }
         diagnostics += walked.diagnostics
+        entry_locals = walked.env.locals
         if let Ok(binding) = walked.env.locals.get(stmt.name) {
           if let handler = entry_handler_of(binding.type) { handlers[stmt.name] = handler }
         }
@@ -7595,6 +7679,24 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         continue when decided
       }
       continue when covered
+      if let .ModuleStatement(_, inner) = stmt.kind {
+        if let .Declaration(_, _) = inner {
+          let view = EntryEnv(
+            file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
+            export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
+            handlers:, locals: entry_locals, ambient_values:, env: global_env,
+          )
+          let outcome = entry_statement(view, inner, span, 0)
+          if outcome.reason != "" {
+            var at = span
+            if let given = outcome.at { at = given }
+            return unsupported(file, at, outcome.reason)
+          }
+          diagnostics += outcome.diagnostics
+          entry_locals = outcome.env.locals
+          continue
+        }
+      }
       return unsupported(file, span, "Unsupported statement in entry module")
     }
   }
