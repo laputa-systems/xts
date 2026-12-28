@@ -4190,7 +4190,7 @@ type JsxContainer = {cursor: scanner.Cursor, expression: model.ValueExpression?,
 
 type JsxNode = {cursor: scanner.Cursor, value: model.ValueExpression?, after: Int, ok: Bool, eof: Bool = false, parent_closed: Bool = false}
 
-type JsxOpening = {cursor: scanner.Cursor, name: Str, attributes: List[model.JsxAttribute], after: Int, self_closing: Bool, ok: Bool, start: Int = 0, name_start: Int = 0}
+type JsxOpening = {cursor: scanner.Cursor, name: Str, attributes: List[model.JsxAttribute], after: Int, self_closing: Bool, ok: Bool, start: Int = 0, name_start: Int = 0, sites: List[model.JsxAttributeSite] = []}
 
 type JsxValue = {cursor: scanner.Cursor, value: model.JsxAttributeValue?, at: Int, ok: Bool, abandoned: Bool = false}
 
@@ -4525,6 +4525,7 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     pos = args.cursor.previous_end
   }
   var attributes: List[model.JsxAttribute] = []
+  var sites: List[model.JsxAttributeSite] = []
   var self_closing = false
   var after = at
   while true {
@@ -4546,7 +4547,7 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
         return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       if gt.kind != .Punctuation or gt.text != ">" {
-        return JsxOpening(cursor: jsx_add(cursor, gt.start, gt.end, "TS1005", "'>' expected."), name: named.name, attributes:, after: gt.start, self_closing: true, ok: true, start: at, name_start: named.start)
+        return JsxOpening(cursor: jsx_add(cursor, gt.start, gt.end, "TS1005", "'>' expected."), name: named.name, attributes:, sites:, after: gt.start, self_closing: true, ok: true, start: at, name_start: named.start)
       }
       cursor = gt
       after = gt.end
@@ -4575,6 +4576,7 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       }
       if let .SpreadValue(inner) = spread.value {
         attributes += [.JsxSpread(inner)]
+        sites += [model.JsxAttributeSite(spread: true, name: "", name_span: model.Span(start: token.start, end: spread.cursor.end), kind: "spread", text: "", expression: inner)]
         cursor = spread_cursor
         pos = spread.cursor.end
         continue
@@ -4583,10 +4585,10 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     }
     if token.kind == .Punctuation and token.text == "<" {
       if (state.source.text.byte_at(token.end) ?? -1) == 47 {
-        return JsxOpening(cursor: jsx_add(cursor, token.start, token.end + 1, "TS1003", "Identifier expected."), name: named.name, attributes:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
+        return JsxOpening(cursor: jsx_add(cursor, token.start, token.end + 1, "TS1003", "Identifier expected."), name: named.name, attributes:, sites:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
       }
       if !cursor.diagnostics.is_empty() {
-        return JsxOpening(cursor:, name: named.name, attributes:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
+        return JsxOpening(cursor:, name: named.name, attributes:, sites:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
       }
       return JsxOpening(cursor: jsx_add(cursor, at, at + 1, "TS2657", "JSX expressions must have one parent element."), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
@@ -4621,18 +4623,35 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       }
       if value.abandoned {
         let finish = scanner.scan(jsx_at(value.cursor, value.at))
-        return JsxOpening(cursor: finish, name: named.name, attributes:, after: value.at, self_closing: true, ok: true, start: at, name_start: named.start)
+        return JsxOpening(cursor: finish, name: named.name, attributes:, sites:, after: value.at, self_closing: true, ok: true, start: at, name_start: named.start)
       }
       attributes += [.JsxNamed(attribute.name, value.value)]
+      var attribute_kind = "unknown"
+      var attribute_text = ""
+      var attribute_expression: model.ValueExpression? = null
+      if let given = value.value {
+        if let .JsxString(raw) = given {
+          attribute_kind = "string"
+          attribute_text = raw
+        } else if let .JsxAttributeExpression(inner) = given {
+          attribute_kind = "expression"
+          attribute_expression = inner
+        } else if let .JsxAttributeElement(inner) = given {
+          attribute_kind = "element"
+          attribute_expression = inner
+        }
+      }
+      sites += [model.JsxAttributeSite(spread: false, name: attribute.name, name_span: model.Span(start: attribute.start, end: attribute.start + attribute.name.byte_len()), kind: attribute_kind, text: attribute_text, expression: attribute_expression)]
       cursor = value.cursor
       pos = value.at
       continue
     }
     attributes += [.JsxNamed(attribute.name, null)]
+    sites += [model.JsxAttributeSite(spread: false, name: attribute.name, name_span: model.Span(start: attribute.start, end: attribute.start + attribute.name.byte_len()), kind: "none", text: "", expression: null)]
     cursor = attribute.cursor
     pos = attribute.at
   }
-  JsxOpening(cursor:, name: named.name, attributes:, after:, self_closing:, ok: true, start: at, name_start: named.start)
+  JsxOpening(cursor:, name: named.name, attributes:, sites:, after:, self_closing:, ok: true, start: at, name_start: named.start)
 }
 
 pure jsx_name_end(text: Str, pos: Int) -> Int {
@@ -4863,6 +4882,21 @@ pure jsx_children_inner(state: scanner.Cursor, from: Int, depth: Int, tag: Str, 
   }
 }
 
+pure jsx_record_site(state: scanner.Cursor, cursor: scanner.Cursor, opening: JsxOpening, children: Int) -> scanner.Cursor {
+  return cursor when !cursor.context.record_sites or !opening.ok or opening.name == ""
+  let first = opening.name.byte_at(0) ?? 0
+  let dotted = "." in opening.name
+  let namespaced = ":" in opening.name
+  let capitalized = first >= 65 and first <= 90
+  let intrinsic = !dotted and (namespaced or !capitalized)
+  var s = cursor
+  s.context.jsx_sites = s.context.jsx_sites.push(model.JsxElementSite(
+    open: opening.start, name_start: opening.name_start, name_end: opening.name_start + opening.name.byte_len(),
+    name: opening.name, intrinsic:, attributes: opening.sites, children:, scopes: current_scopes(state),
+  ))
+  s
+}
+
 pure jsx_node(state: scanner.Cursor, at: Int, depth: Int, parent = "") -> JsxNode {
   if depth >= 48 {
     return JsxNode(cursor: jsx_refuse(state, at), value: null, after: at, ok: false)
@@ -4888,7 +4922,8 @@ pure jsx_node(state: scanner.Cursor, at: Int, depth: Int, parent = "") -> JsxNod
     }
   }
   if opening.self_closing {
-    return JsxNode(cursor:, value: .JsxSelfClosing(opening.name, opening.attributes), after: opening.after, ok: true)
+    let recorded = jsx_record_site(state, cursor, opening, 0)
+    return JsxNode(cursor: recorded, value: .JsxSelfClosing(opening.name, opening.attributes), after: opening.after, ok: true)
   }
   let fragment = opening.name == ""
   let children = jsx_children(cursor, opening.after, depth, opening.name, fragment, opening.start, opening.name_start, parent)
@@ -4897,7 +4932,8 @@ pure jsx_node(state: scanner.Cursor, at: Int, depth: Int, parent = "") -> JsxNod
   }
   var value: model.ValueExpression = .JsxFragment(children.children)
   if !fragment { value = .JsxElement(opening.name, opening.attributes, children.children) }
-  JsxNode(cursor: children.cursor, value:, after: children.after, ok: true, parent_closed: children.parent_closed)
+  let recorded = jsx_record_site(state, children.cursor, opening, children.children.len())
+  JsxNode(cursor: recorded, value:, after: children.after, ok: true, parent_closed: children.parent_closed)
 }
 
 pure void_annotation(target: model.SignatureType?) -> Bool {
@@ -6556,6 +6592,13 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           } else if receiver != "" {
             s.context.name_members += [model.NameMemberSite(span: member_span, name: receiver, member: member_written, scopes: current_scopes(s))]
           }
+        }
+      }
+      if s.context.record_sites and s.kind == .Word and s.context.class_owner >= 0 {
+        if let .PropertyAccess(.ReadName("this"), field) = value {
+          let member_span = model.Span(start: s.start, end: s.end)
+          let member_written = written_word(s)
+          s.context.member_chains = s.context.member_chains.push(model.MemberChainSite(span: member_span, owner: s.context.class_owner, static: s.context.member_static, field:, member: member_written))
         }
       }
       value = .PropertyAccess(value, written_word(s))
@@ -9143,6 +9186,34 @@ pure member_name_text(written: Str) -> Str {
   constants.decoded_string(written) ?? written
 }
 
+pure class_field_types(elements: List[model.ClassElement], properties: List[Str]) -> List[model.ClassFieldType] {
+  var field_types: List[model.ClassFieldType] = []
+  var constructor_types: List[model.ParameterBinding] = []
+  for element in elements {
+    if let .ConstructorBody(function) = element.kind { constructor_types = function.parameters }
+  }
+  for element in elements {
+    if let .WrittenName(label) = element.name {
+      continue when label == "" or label.starts_with("#")
+      if let given = element.field_type {
+        field_types += [model.ClassFieldType(name: label, static: element.static, target: given, parameters: [])]
+      }
+    }
+  }
+  for property_name in properties {
+    var target: model.SignatureType = .NamedType(["any"], [])
+    for parameter in constructor_types {
+      if let .NamePattern(bound) = parameter.target {
+        if bound == property_name {
+          if let annotation = parameter.annotation { target = annotation }
+        }
+      }
+    }
+    field_types += [model.ClassFieldType(name: property_name, static: false, target:, parameters: [])]
+  }
+  field_types
+}
+
 pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, default_export: Bool, depth: Int, abstract = false, ambient = false) -> ParsedClass {
   var s = expect(state, "class")
   var name = ""
@@ -9730,7 +9801,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       }
     }
     let declared_params = [parameter.name for parameter in generic.parameters]
-    s.context.class_sites = s.context.class_sites.push(model.ClassSite(start:, name:, base: base_name, base_text: heritage.base_text, type_parameters: declared_params, members:))
+    s.context.class_sites = s.context.class_sites.push(model.ClassSite(start:, name:, base: base_name, base_text: heritage.base_text, type_parameters: declared_params, members:, fields: class_field_types(elements, properties)))
   }
   if name != "" and name not in s.context.class_names { s.context.class_names += [name] }
   if name != "" and state.context.function_depth == 0 and state.context.block_depth == 0 and state.context.class_depth == 0 {
@@ -10305,15 +10376,20 @@ pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
   if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
   if name != "" { s = note_immutable(s, name, "namespace", current_scopes(s)) }
   s = name_token(s)
+  var path: List[Str] = [name]
   while s.text == "." and s.diagnostics.is_empty() {
     let after = expect(s, ".")
     s = if after.kind == .Word { scanner.scan(after) } else { name_token(after) }
+    path += [s.text]
   }
   var entered = s
   entered.context.ambient_recording = false
+  entered.context.ambient_path = s.context.ambient_path + path
   let body = ambient_members(entered, depth, .Inner)
   var ending = body.cursor
   ending.context.ambient_recording = s.context.ambient_recording
+  ending.context.ambient_path = s.context.ambient_path
+  ending = record_ambient_templates(ending, body.statements, s.context.ambient_path + path)
   Block(ending, [.Erased(if body.values { [name] } else { [] }, if body.const_enum_only { .ConstEnumSpace } else { .Space })])
 }
 
@@ -10372,6 +10448,46 @@ pure namespace_declaration_follows(head: scanner.Cursor) -> Bool {
     return false
   }
   false
+}
+
+pure ambient_ref_type(ref: model.TypeRef) -> model.SignatureType {
+  if ref.argument != "" { return .NamedType([ref.name], [.NamedType([ref.argument], [])]) }
+  .NamedType([ref.name], [])
+}
+
+pure shape_template(shape: model.Shape) -> model.InterfaceTemplate {
+  model.InterfaceTemplate(exported: shape.exported, parameters: [], bases: [], members: [.RequiredProperty(property) for property in shape.properties])
+}
+
+pure kind_template(kind: model.Kind) -> model.InterfaceTemplate? {
+  if let .AmbientInterface(declaration) = kind {
+    return model.InterfaceTemplate(exported: declaration.exported, parameters: [], bases: [ambient_ref_type(base) for base in declaration.bases], members: declaration.members)
+  }
+  if let .TemplateInterface(template) = kind { return template }
+  if let .GenericInterface(declaration) = kind {
+    var bases: List[model.SignatureType] = []
+    if let base = declaration.base { bases = [ambient_ref_type(base)] }
+    return model.InterfaceTemplate(exported: declaration.exported, parameters: [], bases:, members: declaration.properties)
+  }
+  if let .Interface(shape) = kind { return shape_template(shape) }
+  if let .Generic(shape) = kind { return shape_template(shape) }
+  null
+}
+
+# Record the interface templates and type aliases an ambient namespace body declares, so entry attribute checks resolve them by namespace path.
+pure record_ambient_templates(state: scanner.Cursor, statements: List[model.FunctionStatement], path: List[Str]) -> scanner.Cursor {
+  var s = state
+  for statement in statements {
+    var inner = statement
+    if let .Exported(wrapped) = inner { inner = wrapped }
+    if let .Prefixed(_, wrapped) = inner { inner = wrapped }
+    if let .LocalInterface(name, template) = inner {
+      s.context.ambient_templates = s.context.ambient_templates.push(model.AmbientTemplateSite(path:, name:, template:))
+    } else if let .LocalType(name, alias) = inner {
+      s.context.ambient_aliases = s.context.ambient_aliases.push(model.AmbientAliasSite(path:, name:, alias:))
+    }
+  }
+  s
 }
 
 pure ambient_member_export(statement: model.FunctionStatement, start: Int, end: Int) -> model.AmbientExport? {
@@ -10682,6 +10798,7 @@ pure ambient_statement(state: scanner.Cursor, depth: Int) -> Block {
     let body = ambient_members(entered, depth, .Global)
     var closing = postpone(body.cursor, state.start, state.end, (if depth == 0 { in_script } else { "" }) + "TS2669", "Augmentations for the global scope can only be directly nested in external modules or ambient module declarations.")
     closing.context.ambient_recording = state.context.ambient_recording
+    closing = record_ambient_templates(closing, body.statements, state.context.ambient_path)
     return Block(closing, [.AmbientGlobal(body.statements)])
   }
   return entity_import(state, true) when state.text == "import"
@@ -11780,10 +11897,10 @@ pure unresolved_check_covered(spans: List[model.Span], code: Str, start: Int, te
   false
 }
 
-pure parse_outcome(source: model.Source, checking: Bool, known: Map[model.Folded], entry_checks: Bool, global_env: environment.Environment = environment.empty()) -> ParseOutcome {
-  let assumed = parse_as(source, false, checking, known, entry_checks, global_env)
+pure parse_outcome(source: model.Source, checking: Bool, known: Map[model.Folded], entry_checks: Bool, global_env: environment.Environment = environment.empty(), templates: List[model.AmbientTemplateSite] = [], aliases: List[model.AmbientAliasSite] = []) -> ParseOutcome {
+  let assumed = parse_as(source, false, checking, known, entry_checks, global_env, templates, aliases)
   return assumed when "await" not in source.text or (assumed.parsed.diagnostics.is_empty() and assumed.parsed.checks.is_empty() and !assumed.parsed.module_await) or is_module(source, assumed.parsed.statements)
-  let script = parse_as(source, true, checking, known, entry_checks, global_env)
+  let script = parse_as(source, true, checking, known, entry_checks, global_env, templates, aliases)
   let both_failed = (!script.parsed.diagnostics.is_empty() or !script.parsed.checks.is_empty()) and (!assumed.parsed.diagnostics.is_empty() or !assumed.parsed.checks.is_empty())
   if is_module(source, script.parsed.statements) or (both_failed and module_text(source)) { assumed } else { script }
 }
@@ -11794,8 +11911,8 @@ export pure parse(source: model.Source, checking = false, known: Map[model.Folde
 }
 
 ## Parse an entry module and return the semantic diagnostics decided by the entry checker alongside it.
-export pure parse_checked(source: model.Source, known: Map[model.Folded] = {}, global_env: environment.Environment = environment.empty()) -> ParseOutcome {
-  parse_outcome(source, true, known, true, global_env)
+export pure parse_checked(source: model.Source, known: Map[model.Folded] = {}, global_env: environment.Environment = environment.empty(), templates: List[model.AmbientTemplateSite] = [], aliases: List[model.AmbientAliasSite] = []) -> ParseOutcome {
+  parse_outcome(source, true, known, true, global_env, templates, aliases)
 }
 
 pure module_text(source: model.Source) -> Bool {
@@ -11844,7 +11961,7 @@ pure function_declaration_name(stmt: model.Statement, source: model.Source) -> m
   model.Span(start: at, end: at + stmt.name.byte_len())
 }
 
-pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[model.Folded] = {}, entry_checks = false, global_env: environment.Environment = environment.empty()) -> ParseOutcome {
+pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[model.Folded] = {}, entry_checks = false, global_env: environment.Environment = environment.empty(), templates: List[model.AmbientTemplateSite] = [], aliases: List[model.AmbientAliasSite] = []) -> ParseOutcome {
   if let binary = binary_diagnostic(source) { return ParseOutcome(parsed: model.Parsed(source:, statements: [], diagnostics: [binary]), entry: []) }
   var statements: List[model.Statement] = []
   var s = self_references(scanner.first(source))
@@ -12944,9 +13061,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   let elsewhere = if is_module(source, statements) { in_script } else { in_module }
   s.deferred = [item for item in s.deferred if !item.code.starts_with(elsewhere)]
   if diagnostics.is_empty() and !s.deferred.is_empty() and !model.declaration_file(source.name) {
-    let aliases = promise_aliases(statements)
-    if !aliases.is_empty() {
-      s.deferred = [item for item in s.deferred if item.code != "TS1064" or !alias_head_is_promise(source.text, item.span.start, aliases)]
+    let promised = promise_aliases(statements)
+    if !promised.is_empty() {
+      s.deferred = [item for item in s.deferred if item.code != "TS1064" or !alias_head_is_promise(source.text, item.span.start, promised)]
     }
   }
   if diagnostics.is_empty() and !s.deferred.is_empty() {
@@ -13000,10 +13117,22 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     }
   }
   if !diagnostics.is_empty() { statements = [] }
-  let parsed = model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls, body_calls: s.context.body_calls, ambient_modules: s.context.ambient_modules, ambient_functions: s.context.ambient_functions)
+  if s.context.record_sites or model.declaration_file(source.name) {
+    for stmt in statements {
+      continue when stmt.name == ""
+      if let .TypeAlias(alias) = stmt.kind {
+        s.context.ambient_aliases = s.context.ambient_aliases.push(model.AmbientAliasSite(path: [], name: stmt.name, alias:))
+        continue
+      }
+      if let template = kind_template(stmt.kind) {
+        s.context.ambient_templates = s.context.ambient_templates.push(model.AmbientTemplateSite(path: [], name: stmt.name, template:))
+      }
+    }
+  }
+  let parsed = model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls, body_calls: s.context.body_calls, ambient_modules: s.context.ambient_modules, ambient_functions: s.context.ambient_functions, ambient_templates: s.context.ambient_templates, ambient_aliases: s.context.ambient_aliases)
   var entry_diags: List[model.Diagnostic] = []
   if entry_checks and checking and diagnostics.is_empty() and !model.declaration_file(source.name) {
-    entry_diags = entry.checks(source, s.context, global_env)
+    entry_diags = entry.checks(source, s.context, global_env, statements, templates, aliases)
   }
   ParseOutcome(parsed:, entry: entry_diags)
 }

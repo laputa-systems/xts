@@ -39,6 +39,32 @@ interface Report {}
 interface Generator<T> {}
 interface Promise<T> {}
 """
+const jsx_attribute_globals = """
+declare global {
+  namespace JSX {
+    interface Element {}
+    interface IntrinsicElements {
+      div: { id?: string; className?: string; children?: unknown };
+      req: { must: string; opt?: number };
+      lit: { kind?: "a" | "b" };
+      button: { onClick?: () => void; disabled?: boolean };
+      items: { items: string[] };
+    }
+  }
+}
+interface CardProps { title?: string; count: number }
+"""
+const jsx_component_prefix = """
+declare global {
+  namespace JSX {
+    interface Element {}
+    interface IntrinsicElements {
+      div: { id?: string; className?: string; children?: unknown };
+    }
+  }
+}
+function Card(props: CardProps) { return <div />; }
+"""
 
 pure parse(text: Str) -> model.Parsed {
   parser.parse(model.Source(id: model.FileId(0), name: "statements.ts", text:))
@@ -697,6 +723,66 @@ for source in [
   assert tsx_checks(source).is_empty(), source
 }
 
+## JSX attributes check against the declared JSX.IntrinsicElements member types and component props from the same declaration model: literal values, booleans, required props, excess and duplicate attributes report at the attribute or tag name.
+pure jsx_checks(text: Str, prefix = "") -> List[model.Diagnostic] {
+  let globals = parser.parse(model.Source(id: model.FileId(1), name: "globals.d.ts", text: entry_globals + jsx_attribute_globals))
+  let source = model.Source(id: model.FileId(0), name: "entry.tsx", text: prefix + text)
+  parser.parse_checked(source, global_env: environment.from_parsed([globals]), templates: globals.ambient_templates, aliases: globals.ambient_aliases).entry
+}
+type JsxAttributeRow = {source: Str, code: Str, start: Int, ends: Int, message: Str}
+for row in [
+  JsxAttributeRow(source: "const a = <div id={1} />;\n", code: "TS2322", start: 15, ends: 17, message: "Type '1' is not assignable to type 'string | undefined'."),
+  JsxAttributeRow(source: "const a = <div id={null} />;\n", code: "TS2322", start: 15, ends: 17, message: "Type 'null' is not assignable to type 'string | undefined'."),
+  JsxAttributeRow(source: "const a = <div className />;\n", code: "TS2322", start: 15, ends: 24, message: "Type 'true' is not assignable to type 'string | undefined'."),
+  JsxAttributeRow(source: "const a = <req must={1} />;\n", code: "TS2322", start: 15, ends: 19, message: "Type '1' is not assignable to type 'string'."),
+  JsxAttributeRow(source: "const a = <lit kind=\"c\" />;\n", code: "TS2322", start: 15, ends: 19, message: "Type '\"c\"' is not assignable to type '\"a\" | \"b\" | undefined'."),
+  JsxAttributeRow(source: "const a = <button onClick=\"x\" />;\n", code: "TS2322", start: 18, ends: 25, message: "Type '\"x\"' is not assignable to type 'function | undefined'."),
+  JsxAttributeRow(source: "const a = <button onClick={(e: number) => {}} />;\n", code: "TS2322", start: 18, ends: 25, message: "Type 'function' is not assignable to type 'function | undefined'."),
+  JsxAttributeRow(source: "const a = <button onClick={() => {}} disabled=\"yes\" />;\n", code: "TS2322", start: 37, ends: 45, message: "Type '\"yes\"' is not assignable to type 'boolean | undefined'."),
+  JsxAttributeRow(source: "const a = <req />;\n", code: "TS2741", start: 11, ends: 14, message: "Property 'must' is missing in type '{}' but required in type '{ ... }'."),
+  JsxAttributeRow(source: "const a = <req opt={1} />;\n", code: "TS2741", start: 11, ends: 14, message: "Property 'must' is missing in type '{}' but required in type '{ ... }'."),
+  JsxAttributeRow(source: "const a = <req extra=\"y\" must=\"x\" />;\n", code: "TS2322", start: 15, ends: 20, message: "Type '{ ... }' is not assignable to the declared attribute type."),
+  JsxAttributeRow(source: "const a = <req must=\"x\" extra=\"y\" />;\n", code: "TS2322", start: 24, ends: 29, message: "Type '{ ... }' is not assignable to the declared attribute type."),
+  JsxAttributeRow(source: "const a = <req must=\"x\" opt={1} extra=\"y\" />;\n", code: "TS2322", start: 32, ends: 37, message: "Type '{ ... }' is not assignable to the declared attribute type."),
+  JsxAttributeRow(source: "const a = <items items={[1]} />;\n", code: "TS2322", start: 17, ends: 22, message: "Type '1[]' is not assignable to type 'string[]'."),
+  JsxAttributeRow(source: "const a = <items />;\n", code: "TS2741", start: 11, ends: 16, message: "Property 'items' is missing in type '{}' but required in type '{ ... }'."),
+  JsxAttributeRow(source: "const a = <div {...{ id: 1 }} />;\n", code: "TS2322", start: 15, ends: 29, message: "Type '{{ ... }}' is not assignable to the declared attributes."),
+  JsxAttributeRow(source: "const a = <div id=\"a\" id=\"b\" />;\n", code: "TS17001", start: 22, ends: 24, message: "JSX elements cannot have multiple attributes with the same name."),
+  JsxAttributeRow(source: "const a = <unknown />;\n", code: "TS2339", start: 10, ends: 11, message: "Property 'unknown' does not exist on type 'JSX.IntrinsicElements'."),
+] {
+  let found = jsx_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start and found[0].span.end == row.ends and found[0].message == row.message, row.source
+}
+let jsx_duplicate = jsx_checks("const a = <div id id={1} />;\n")
+assert jsx_duplicate.len() == 3 and [item.code for item in jsx_duplicate] == ["TS2322", "TS2322", "TS17001"], "duplicate attribute checks report the value error on each attribute before the duplicate name"
+for source in [
+  "const a = <div id={undefined} />;\n",
+  "const a = <lit kind=\"a\" />;\n",
+  "const a = <button onClick={() => {}} disabled />;\n",
+  "const a = <req must=\"x\" />;\n",
+  "const a = <req must=\"x\" opt={1} />;\n",
+  "const a = <items items={[\"a\"]} />;\n",
+  "const a = <div {...{ id: \"a\" }} />;\n",
+  "const a = <div>{1}</div>;\n",
+  "const a = <req must=\"x\"><div /></req>;\n",
+] {
+  assert jsx_checks(source).is_empty(), source
+}
+## A component tag checks its attributes against the declared parameter type of the component function.
+for row in [
+  JsxAttributeRow(source: "const a = <Card title={1} count={1} />;\n", code: "TS2322", start: 241, ends: 246, message: "Type '1' is not assignable to type 'string | undefined'."),
+  JsxAttributeRow(source: "const a = <Card title=\"ok\" />;\n", code: "TS2741", start: 236, ends: 240, message: "Property 'count' is missing in type '{}' but required in type '{ ... }'."),
+  JsxAttributeRow(source: "const a = <Card noSuch=\"x\" count={1} />;\n", code: "TS2322", start: 241, ends: 247, message: "Type '{ ... }' is not assignable to the declared attribute type."),
+  JsxAttributeRow(source: "const a = <Card count=\"x\" />;\n", code: "TS2322", start: 241, ends: 246, message: "Type '\"x\"' is not assignable to type 'number'."),
+] {
+  let found = jsx_checks(row.source, prefix: jsx_component_prefix)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start and found[0].span.end == row.ends and found[0].message == row.message, row.source
+}
+assert jsx_checks("const a = <Card title=\"ok\" count={1} />;\n", prefix: jsx_component_prefix).is_empty()
+
+
 ## A comparison of two non-overlapping literal primitive values reports TS2367 at the left operand start.
 for row in [
   ImmutableAssignment(source: "const x = 1; const y = 2;\nconst r = x === y;\n", code: "TS2367", start: 36),
@@ -1199,6 +1285,24 @@ for source in [
 ] {
   assert entry_checks(source).is_empty(), source
 }
+
+## A missing class member with a close declared name suggests it as TS2551; a nested this.<field>.<member> access checks against the declared field type, resolving array interface members and their suggestions from the declaration environment.
+type MemberSuggestionRow = {source: Str, code: Str, start: Int, message: Str}
+for row in [
+  MemberSuggestionRow(source: "class C { count = 1; m() { return this.coun; } }\n", code: "TS2551", start: 39, message: "Property 'coun' does not exist on type 'C'. Did you mean 'count'?"),
+  MemberSuggestionRow(source: "class Counter {\n  #count = 0;\n  bump(): number {\n    this.count += 1;\n    return this.#count;\n  }\n}\n", code: "TS2551", start: 58, message: "Property 'count' does not exist on type 'Counter'. Did you mean '#count'?"),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+let array_globals = parser.parse(model.Source(id: model.FileId(1), name: "globals.d.ts", text: entry_globals + "interface Array<T> { length: number; with(index: number, value: T): Array<T>; }\n"))
+let array_env = environment.from_parsed([array_globals])
+let chain_wrong = parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text: "class Store<T> {\n  private items: T[] = [];\n  add(item: T): this {\n    this.items.switch(item);\n    return this;\n  }\n}\n"), global_env: array_env).entry
+assert chain_wrong.len() == 1 and chain_wrong[0].code == "TS2551" and chain_wrong[0].span.start == 82 and chain_wrong[0].span.end == 88, "nested receiver member checks against the declared array interface"
+assert chain_wrong[0].message == "Property 'switch' does not exist on type 'T[]'. Did you mean 'with'?"
+let chain_ok = parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text: "class Store<T> {\n  private items: T[] = [];\n  add(item: T): this {\n    this.items.with(0, item);\n    return this;\n  }\n}\n"), global_env: array_env).entry
+assert chain_ok.is_empty()
 
 ## Declared Object and Function members are allowed on class instances and constructors.
 let member_env = environment.from_parsed([parser.parse(model.Source(id: model.FileId(1), name: "globals.d.ts", text: member_globals))])
