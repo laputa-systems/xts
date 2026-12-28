@@ -4605,6 +4605,10 @@ pure global_value_type(name: Str) -> model.SignatureType? {
   return object_constructor_type() when name == "Object"
   return promise_constructor_type() when name == "Promise"
   return symbol_constructor_type() when name == "Symbol"
+  let value = model.Parameter("value", .OptionalParameter, .NamedType(["any"], []))
+  return .FunctionType([], [value], .NamedType(["string"], [])) when name == "String"
+  return .FunctionType([], [value], .NamedType(["number"], [])) when name == "Number"
+  return .FunctionType([], [value], .NamedType(["boolean"], [])) when name == "Boolean"
   return .NamedType(["any"], []) when error_constructor(name)
   null
 }

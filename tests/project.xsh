@@ -1498,6 +1498,17 @@ assert entry_call_range[0].message == "Expected 1-2 arguments, but got 0."
 let entry_call_range_extra = entry_diag("function f(): any { const xs = [1, 2]; return xs.slice(0, 1, 2); }\n")
 assert entry_call_range_extra.len() == 1 and entry_call_range_extra[0].code == "TS2554" and entry_call_range_extra[0].span == model.Span(start: 61, end: 62)
 assert entry_call_range_extra[0].message == "Expected 0-2 arguments, but got 3."
+# The global conversion functions String, Number and Boolean take one optional value and yield their primitive type.
+assert entry_diag("function f(x: any): string { return String(x); }\n").is_empty()
+assert entry_diag("function f(x: any): number { return Number(x); }\n").is_empty()
+assert entry_diag("function f(x: any): boolean { return Boolean(x); }\n").is_empty()
+assert entry_diag("function f(x: any): string { return String(); }\n").is_empty()
+let entry_string_conversion = entry_diag("function f(x: any): number { const n: number = String(x); return 1; }\n")
+assert entry_string_conversion.len() == 1 and entry_string_conversion[0].code == "TS2322" and entry_string_conversion[0].span == model.Span(start: 35, end: 36)
+assert entry_string_conversion[0].message == "Type 'string' is not assignable to type 'number'."
+let entry_number_conversion_arity = entry_diag("function f(x: any): number { return Number(x, x); }\n")
+assert entry_number_conversion_arity.len() == 1 and entry_number_conversion_arity[0].code == "TS2554" and entry_number_conversion_arity[0].span == model.Span(start: 46, end: 47)
+assert entry_number_conversion_arity[0].message == "Expected 0-1 arguments, but got 2."
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
