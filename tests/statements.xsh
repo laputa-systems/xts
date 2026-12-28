@@ -615,6 +615,13 @@ for source in [
   assert entry_checks(source).is_empty(), source
 }
 
+## An entry diagnostic before a deferred grammar check is reported first: parse_checked merges both into one position-ordered entry list and leaves parsed.checks empty.
+let ordered_checks = parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text: "function f(): number {\n  return;\n}\narguments = 2;\nexport {};\n"), global_env: entry_environment())
+assert ordered_checks.parsed.checks.is_empty() and ordered_checks.entry.len() == 3, "entry checks precede a later grammar check"
+assert ordered_checks.entry[0].code == "TS2322" and ordered_checks.entry[0].span.start == 25 and ordered_checks.entry[1].code == "TS1215" and ordered_checks.entry[1].span.start == 35 and ordered_checks.entry[2].code == "TS2304", "grammar check stays ahead of an entry diagnostic at the same position"
+let later_grammar = parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text: "function g() { arguments = 1; }\nexport {};\n"), global_env: entry_environment())
+assert later_grammar.parsed.checks.len() == 1 and later_grammar.parsed.checks[0].code == "TS1215" and later_grammar.entry.is_empty(), "a grammar check before any entry diagnostic stays in parsed.checks"
+
 ## Duplicate type declarations report TS2300 at each name; an enum sharing a name with another type declaration reports TS2567.
 type TypeDeclRow = {source: Str, code: Str, starts: List[Int]}
 for row in [
@@ -1068,7 +1075,6 @@ for source in [
   "function f(): unknown { return; }\n",
   "function f(): number { return 1; }\n",
   "function* g(): Generator<number | undefined> { yield; }\n",
-  "function* g(): Generator { yield; }\n",
   "function f(): number { function g(): 1 { return 1; } return 1; }\n",
 ] {
   assert entry_checks(source).is_empty(), source
@@ -1501,4 +1507,130 @@ for source in [
 ] {
   let found = entry_checks(source)
   for item in found { assert item.code != "TS2378", source }
+}
+
+## An element access whose index type cannot name a member reports TS7053 at the receiver with the receiver display; arrays and strings report TS7015 at a non-numeric index and unusable index types report TS2538.
+type ElementAccessRow = {source: Str, code: Str, start: Int, message: Str}
+for row in [
+  ElementAccessRow(source: "const o = { a: 1, b: \"s\" };\nconst r = o[\"z\"];\n", code: "TS7053", start: 38, message: "Element implicitly has an 'any' type because expression of type '\"z\"' can't be used to index type '{ a: number; b: string; }'.\n  Property 'z' does not exist on type '{ a: number; b: string; }'."),
+  ElementAccessRow(source: "const o = { a: 1 };\nconst r = o[0];\n", code: "TS7053", start: 30, message: "Element implicitly has an 'any' type because expression of type '0' can't be used to index type '{ a: number; }'.\n  Property '0' does not exist on type '{ a: number; }'."),
+  ElementAccessRow(source: "const o = { a: 1 };\nconst x = 1;\nconst r = o[x];\n", code: "TS7053", start: 43, message: "Element implicitly has an 'any' type because expression of type '1' can't be used to index type '{ a: number; }'.\n  Property '1' does not exist on type '{ a: number; }'."),
+  ElementAccessRow(source: "function f(o: { a: number }) { return o[\"z\"]; }\n", code: "TS7053", start: 38, message: "Element implicitly has an 'any' type because expression of type '\"z\"' can't be used to index type '{ a: number; }'.\n  Property 'z' does not exist on type '{ a: number; }'."),
+  ElementAccessRow(source: "function f(o: { a: number }, k: string) { return o[k]; }\n", code: "TS7053", start: 49, message: "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type '{ a: number; }'.\n  No index signature with a parameter of type 'string' was found on type '{ a: number; }'."),
+  ElementAccessRow(source: "function f(o: { a: number }, k: number) { return o[k]; }\n", code: "TS7053", start: 49, message: "Element implicitly has an 'any' type because expression of type 'number' can't be used to index type '{ a: number; }'.\n  No index signature with a parameter of type 'number' was found on type '{ a: number; }'."),
+  ElementAccessRow(source: "const o = { a: 1 };\nconst r = o?.[\"z\"];\n", code: "TS7053", start: 30, message: "Element implicitly has an 'any' type because expression of type '\"z\"' can't be used to index type '{ a: number; }'.\n  Property 'z' does not exist on type '{ a: number; }'."),
+  ElementAccessRow(source: "const n = 1;\nconst r = n[\"x\"];\n", code: "TS7053", start: 23, message: "Element implicitly has an 'any' type because expression of type '\"x\"' can't be used to index type 'Number'.\n  Property 'x' does not exist on type 'Number'."),
+  ElementAccessRow(source: "const b = true;\nconst r = b[0];\n", code: "TS7053", start: 26, message: "Element implicitly has an 'any' type because expression of type '0' can't be used to index type 'Boolean'.\n  Property '0' does not exist on type 'Boolean'."),
+  ElementAccessRow(source: "class Box { constructor(public v: number) {} }\nconst r = new Box(1)[\"w\"];\n", code: "TS7053", start: 57, message: "Element implicitly has an 'any' type because expression of type '\"w\"' can't be used to index type 'Box'.\n  Property 'w' does not exist on type 'Box'."),
+  ElementAccessRow(source: "const a = [1, 2, 3];\nconst r = a[\"x\"];\n", code: "TS7015", start: 33, message: "Element implicitly has an 'any' type because index expression is not of type 'number'."),
+  ElementAccessRow(source: "const s = \"abc\";\nconst r = s[\"x\"];\n", code: "TS7015", start: 29, message: "Element implicitly has an 'any' type because index expression is not of type 'number'."),
+  ElementAccessRow(source: "const a = [1, 2, 3];\nlet k: string = \"x\";\nconst r = a[k];\n", code: "TS7015", start: 54, message: "Element implicitly has an 'any' type because index expression is not of type 'number'."),
+  ElementAccessRow(source: "const o = { a: 1 };\nconst r = o[true];\n", code: "TS2538", start: 32, message: "Type 'true' cannot be used as an index type."),
+  ElementAccessRow(source: "const o = { a: 1 };\nconst r = o[null];\n", code: "TS2538", start: 32, message: "Type 'null' cannot be used as an index type."),
+  ElementAccessRow(source: "function f(o: { a: number }, k: boolean) { return o[k]; }\n", code: "TS2538", start: 52, message: "Type 'boolean' cannot be used as an index type."),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "const o = { a: 1 };\nconst r = o[\"a\"];\n",
+  "const o = { a: 1, b: 2 };\nconst r = o[\"a\" as \"a\" | \"b\"];\n",
+  "const a = [1, 2, 3];\nconst r = a[0];\n",
+  "const a = [1, 2, 3];\nconst r = a[\"0\"];\n",
+  "const a = [1, 2, 3];\nconst r = a[\"length\"];\n",
+  "const s = \"abc\";\nconst r = s[0];\n",
+  "const s = \"abc\";\nconst r = s[\"length\"];\n",
+  "const s = \"abc\";\nconst r = s[\"0\"];\n",
+  "const o = { a: 1 };\nconst r = o?.[\"a\"];\n",
+  "const a = [1, 2];\nconst r = a?.[1];\n",
+  "class Box { v: number = 1; }\nconst r = new Box()[\"v\"];\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## A return value whose widened type is not assignable to the declared return annotation reports TS2322 at the return keyword; `this` returns use the enclosing class display.
+type ReturnValueRow = {source: Str, start: Int, message: Str}
+for row in [
+  ReturnValueRow(source: "class W { m(): string { return this; } }\n", start: 24, message: "Type 'this' is not assignable to type 'string'.\n  Type 'W' is not assignable to type 'string'."),
+  ReturnValueRow(source: "class W3<T> { m(): string { return this; } }\n", start: 28, message: "Type 'this' is not assignable to type 'string'.\n  Type 'W3<T>' is not assignable to type 'string'."),
+  ReturnValueRow(source: "class W2 { static m(): string { return this; } }\n", start: 32, message: "Type 'typeof W2' is not assignable to type 'string'."),
+  ReturnValueRow(source: "function f(): string { return 1; }\n", start: 23, message: "Type 'number' is not assignable to type 'string'."),
+  ReturnValueRow(source: "function f(): 1 { return 2; }\n", start: 18, message: "Type '2' is not assignable to type '1'."),
+  ReturnValueRow(source: "function f(): \"a\" | \"b\" { return \"c\"; }\n", start: 26, message: "Type '\"c\"' is not assignable to type '\"a\" | \"b\"'."),
+  ReturnValueRow(source: "function f(): number { return null; }\n", start: 23, message: "Type 'null' is not assignable to type 'number'."),
+  ReturnValueRow(source: "function f(): boolean | number { return \"s\"; }\n", start: 33, message: "Type 'string' is not assignable to type 'number | boolean'."),
+  ReturnValueRow(source: "const x = 1;\nfunction f(): string { return x; }\n", start: 36, message: "Type 'number' is not assignable to type 'string'."),
+  ReturnValueRow(source: "function f(): void { return 1; }\n", start: 21, message: "Type 'number' is not assignable to type 'void'."),
+  ReturnValueRow(source: "class C { v: number = 1; m(): string { return this.v; } }\n", start: 39, message: "Type 'number' is not assignable to type 'string'."),
+  ReturnValueRow(source: "function f(): number { return `x`; }\n", start: 23, message: "Type 'string' is not assignable to type 'number'."),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2322" and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "class W { constructor(public name: string) {} m(): string { return this.name; } }\n",
+  "class C { v: number = 1; m(): number { return this.v; } }\n",
+  "class W { m(): this { return this; } }\n",
+  "class W { static m(): object { return this; } }\n",
+  "function f(): string { return \"ok\"; }\n",
+  "function f(): number { return 1 + 2; }\n",
+  "function f(): string { return `x\${1}`; }\n",
+  "function f(): number | string { const v: number | string = 1; return v; }\n",
+  "function f(): string { const s = \"v\"; return s; }\n",
+  "function f(): boolean { const ok = true; return ok; }\n",
+  "function f(n: number): number { return n; }\n",
+  "function* g(): Generator<number> { return 1; }\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+## A named generic type reference with the wrong number of written type arguments reports TS2314 at the type name; an empty argument list also keeps its TS1099 which sorts after it.
+type GenericArityRow = {source: Str, code: Str, start: Int, ends: Int, message: Str}
+for row in [
+  GenericArityRow(source: "let a: Promise;", code: "TS2314", start: 7, ends: 14, message: "Generic type 'Promise<T>' requires 1 type argument(s)."),
+  GenericArityRow(source: "let a: Promise<number>;", code: "", start: 0, ends: 0, message: ""),
+  GenericArityRow(source: "function* g(): Generator<number> { yield 1; }\nlet x: Generator;\n", code: "TS2314", start: 53, ends: 62, message: "Generic type 'Generator<T>' requires 1 type argument(s)."),
+  GenericArityRow(source: "interface Store<K, V> { k: K; v: V }\nlet s: Store<number>;\n", code: "TS2314", start: 44, ends: 49, message: "Generic type 'Store<K, V>' requires 2 type argument(s)."),
+  GenericArityRow(source: "interface Store<K, V> { k: K; v: V }\nlet s: Store<number, string>;\n", code: "", start: 0, ends: 0, message: ""),
+  GenericArityRow(source: "interface Plain { x: number }\nlet p: Plain;\n", code: "", start: 0, ends: 0, message: ""),
+  GenericArityRow(source: "interface Box<K extends Promise<number>, V> { k: K; v: V }\nlet b: Box<Promise<number>>;\n", code: "TS2314", start: 66, ends: 69, message: "Generic type 'Box<K, V>' requires 2 type argument(s)."),
+  GenericArityRow(source: "function g<Promise>(x: Promise): Promise { return x; }\n", code: "", start: 0, ends: 0, message: ""),
+  GenericArityRow(source: "interface Promise {}\nlet p: Promise;\n", code: "", start: 0, ends: 0, message: ""),
+] {
+  let found = entry_checks(row.source)
+  if row.code == "" { assert found.is_empty(), row.source } else {
+    assert found.len() == 1, row.source
+    assert found[0].code == row.code and found[0].span.start == row.start and found[0].span.end == row.ends and found[0].message == row.message, row.source
+  }
+}
+let arity_empty = entry_checks("function f(): Promise<> { throw 1; }\n")
+assert arity_empty.len() == 2 and arity_empty[0].code == "TS2314" and arity_empty[1].code == "TS1099" and arity_empty[1].span.start == 21, "an empty type argument list keeps TS2314 first, then TS1099"
+let arity_globals = parser.parse(model.Source(id: model.FileId(1), name: "globals.d.ts", text: "interface Promise<T> {}\ninterface Box<T> { value: T }\ninterface Plain { x: number }\n"))
+let arity_env = environment.from_parsed([arity_globals])
+assert arity_env.type_generics.get("Promise") == Ok("T") and arity_env.type_generics.get("Box") == Ok("T"), "from_parsed records generic interface parameter names"
+var arity_plain_missing = false
+if let Err(_) = arity_env.type_generics.get("Plain") { arity_plain_missing = true }
+assert arity_plain_missing, "a non-generic declaration has no generic display"
+let arity_scan = environment.scan([model.Source(id: model.FileId(2), name: "lib.d.ts", text: "interface Map<K, V> { get(k: K): V; }\ninterface Box<in T> { value: T; }\ninterface Plain {}\n")])
+var plain_missing = false
+if let Err(_) = arity_scan.type_generics.get("Plain") { plain_missing = true }
+assert arity_scan.type_generics.get("Map") == Ok("K, V") and arity_scan.type_generics.get("Box") == Ok("T") and plain_missing, "scan reads generic parameter names from declaration text"
+assert arity_scan.type_required.get("Map") == Ok(2) and arity_scan.type_required.get("Box") == Ok(1), "scan counts required type parameters"
+let opt_globals = parser.parse(model.Source(id: model.FileId(3), name: "opt.d.ts", text: "interface Def<T, U = string> { t: T; u: U }\ninterface AllOpt<T = number> { t: T }\n"))
+let opt_env = environment.from_parsed([opt_globals])
+assert opt_env.type_required.get("Def") == Ok(1) and opt_env.type_required.get("AllOpt") == Ok(0), "from_parsed counts required type parameters"
+let opt_bare = parser.parse_checked(model.Source(id: model.FileId(0), name: "entry.ts", text: "let a: Def;\n"), global_env: opt_env).entry
+assert opt_bare.len() == 1 and opt_bare[0].code == "TS2707" and opt_bare[0].span == model.Span(start: 7, end: 10), "a generic with a default requires between its required and total type arguments"
+assert opt_bare[0].message == "Generic type 'Def<T, U>' requires between 1 and 2 type arguments."
+let opt_many = parser.parse_checked(model.Source(id: model.FileId(0), name: "entry.ts", text: "let a: Def<string, number, boolean>;\n"), global_env: opt_env).entry
+assert opt_many.len() == 1 and opt_many[0].code == "TS2707" and opt_many[0].message == "Generic type 'Def<T, U>' requires between 1 and 2 type arguments.", "too many type arguments for a partial generic report TS2707"
+for source in [
+  "let a: Def<string>;\n",
+  "let a: Def<string, number>;\n",
+  "let a: AllOpt;\n",
+  "let a: AllOpt<number>;\n",
+] {
+  assert parser.parse_checked(model.Source(id: model.FileId(0), name: "entry.ts", text: source), global_env: opt_env).entry.is_empty(), source
 }

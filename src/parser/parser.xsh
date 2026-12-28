@@ -1596,11 +1596,9 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
     path += [s.text]
     s = module_export_name(s)
   }
-  if let site = type_site {
-    if path.len() == 1 { s.context.type_refs = s.context.type_refs.push(site) }
-  }
+  let writes_arguments = s.text == "<" and !s.newline and !(path.len() == 1 and path[0] in predefined_types)
   let arguments = collect {
-    if s.text == "<" and !s.newline and !(path.len() == 1 and path[0] in predefined_types) {
+    if writes_arguments {
       let open = s
       s = expect(s, "<")
       if s.text == ">" { s = postpone(s, open.start, s.end, "TS1099", "Type argument list cannot be empty.") }
@@ -1616,6 +1614,12 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
       }
       if s.diagnostics.is_empty() and s.kind == .End { s = fail_token(s, "TS1005", "'>' expected.") }
       s = expect_token(s, ">")
+    }
+  }
+  if let site = type_site {
+    if path.len() == 1 {
+      let counted = if writes_arguments { arguments.len() } else { -1 }
+      s.context.type_refs = s.context.type_refs.push(model.TypeRefSite(span: site.span, name: site.name, param: site.param, argument_count: counted))
     }
   }
   ParsedType(s, .NamedType(path, arguments))
@@ -6506,11 +6510,17 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         value = .OptionalCall(value, inputs.items)
         s = inputs.cursor
       } else if s.text == "[" {
+        let open = s.start
         s = expect(s, "[")
         if s.text == "]" { s = fail_token(s, "TS1011", "An element access expression should take an argument."); break }
+        let index_first = s.start
+        let receiver = value
         let index = expression(s, depth: level)
         value = .OptionalIndex(value, index.value)
         s = expect_token(index.cursor, "]")
+        if s.context.record_sites and s.diagnostics.is_empty() and index.cursor.diagnostics.is_empty() {
+          s.context.indexed_accesses = s.context.indexed_accesses.push(model.IndexedAccessSite(receiver_span: model.Span(start: state.start, end: open), receiver:, index_span: model.Span(start: index_first, end: index.cursor.previous_end), index: index.value, scopes: current_scopes(s)))
+        }
       } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
         s = postpone(s, s.start, s.end, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
         let template = template_value(s, level + 1, tagged: true)
@@ -6653,14 +6663,19 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         if s.context.function_depth == 0 { s.context.calls += [site] } else { s.context.body_calls += [site] }
         value = .Apply(value, inputs.items)
       } else {
+        let open = s.start
         let bracket = expect(s, "[")
         if bracket.text == "]" {
           s = fail_token(bracket, "TS1011", "An element access expression should take an argument.")
           break
         }
+        let receiver = value
         let index = sequence(bracket, depth: level)
         value = .Indexed(value, index.value)
         s = expect_token(index.cursor, "]")
+        if s.context.record_sites and s.diagnostics.is_empty() and index.cursor.diagnostics.is_empty() {
+          s.context.indexed_accesses = s.context.indexed_accesses.push(model.IndexedAccessSite(receiver_span: model.Span(start: state.start, end: open), receiver:, index_span: model.Span(start: bracket.start, end: index.cursor.previous_end), index: index.value, scopes: current_scopes(s)))
+        }
       }
       continue
     }
@@ -8890,7 +8905,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       s = result.cursor
       statement = if keyword == "throw" { .ThrowValue(result.value) } else { .ReturnValue(result.value) }
       if keyword == "return" and s.context.record_sites {
-        s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword_token.start, end: keyword_token.end), owner: keyword_token.context.return_owner, annotation: keyword_token.context.return_annotation, generator: keyword_token.context.return_generator, kind: "value"))
+        s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword_token.start, end: keyword_token.end), owner: keyword_token.context.return_owner, annotation: keyword_token.context.return_annotation, generator: keyword_token.context.return_generator, kind: "value", value: result.value, scopes: current_scopes(s), class_owner: keyword_token.context.class_owner, member_static: keyword_token.context.member_static))
       }
     }
   } else if s.kind == .Word and identifier(s.text) and scanner.assignment_follows(s) {
@@ -12011,7 +12026,10 @@ export pure parse(source: model.Source, checking = false, known: Map[model.Folde
 
 ## Parse an entry module and return the semantic diagnostics decided by the entry checker alongside it.
 export pure parse_checked(source: model.Source, known: Map[model.Folded] = {}, global_env: environment.Environment = environment.empty(), templates: List[model.AmbientTemplateSite] = [], aliases: List[model.AmbientAliasSite] = []) -> ParseOutcome {
-  parse_outcome(source, true, known, true, global_env, templates, aliases)
+  let outcome = parse_outcome(source, true, known, true, global_env, templates, aliases)
+  return outcome when outcome.parsed.checks.is_empty() or outcome.entry.is_empty()
+  return outcome when outcome.entry[0].span.start >= outcome.parsed.checks[0].span.start
+  ParseOutcome(parsed: {...outcome.parsed, checks: []}, entry: entry.merge_checks(outcome.parsed.checks, outcome.entry))
 }
 
 pure module_text(source: model.Source) -> Bool {
