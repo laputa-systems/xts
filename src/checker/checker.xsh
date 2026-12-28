@@ -8049,6 +8049,21 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       }
 
       if name not in locals { locals[name] = target }
+      if name not in entry_locals {
+        var constant_type: model.SignatureType = .NamedType(["any"], [])
+        if call.argument == .QuotedArgument {
+          constant_type = .LiteralTypeNode(.StringLiteral(stmt.value))
+        } else if call.argument == .NumericArgument {
+          constant_type = .LiteralTypeNode(.NumberLiteral(stmt.value))
+        } else if call.argument == .EmptyObject {
+          constant_type = .ObjectType([])
+        } else if let .Access(root, members) = call.argument {
+          if members.is_empty() {
+            if let Ok(found) = entry_locals.get(root) { constant_type = found.type }
+          }
+        }
+        entry_locals[name] = LocalBinding(constant_type)
+      }
     } else if let primitive = primitive_export(file, stmt) {
       if primitive.error != null { diagnostics += [primitive.error] }
       if name not in locals { locals[name] = primitive.target }

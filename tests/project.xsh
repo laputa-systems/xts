@@ -1483,6 +1483,14 @@ assert entry_diag("function f(): boolean { const xs = [1, 2]; return xs.every((x
 let entry_array_callback = entry_diag("function f(): any { const xs = [1, 2]; return xs.map((x) => missing); }\n")
 assert entry_array_callback.len() == 1 and entry_array_callback[0].category == .Unsupported and entry_array_callback[0].message == "unknown value 'missing'"
 assert entry_array_callback[0].span == model.Span(start: 60, end: 67)
+# Top-level literal constants bind in the entry scope with their literal types and stay visible inside functions; a copy constant keeps the source constant's type.
+assert entry_diag("const CACHE = \"no-store\";\nfunction f(): string { return CACHE; }\n").is_empty()
+assert entry_diag("const COUNT = 64;\nfunction f(n: number): number { return n + COUNT; }\n").is_empty()
+assert entry_diag("const LIMIT = 4;\nfunction f(xs: number[]): boolean { return xs.length >= LIMIT; }\n").is_empty()
+assert entry_diag("const BASE = 8;\nconst DOUBLE = BASE;\nfunction f(): number { return DOUBLE; }\n").is_empty()
+let entry_const_mismatch = entry_diag("const CACHE = \"no-store\";\nfunction f(): number { const n: number = CACHE; return 1; }\n")
+assert entry_const_mismatch.len() == 1 and entry_const_mismatch[0].code == "TS2322" and entry_const_mismatch[0].span == model.Span(start: 55, end: 56)
+assert entry_const_mismatch[0].message == "Type 'string' is not assignable to type 'number'."
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
