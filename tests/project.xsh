@@ -1529,7 +1529,7 @@ assert entry_indexed_message == "Type 'number' is not assignable to type 'string
 let declared_root = fs.tempdir_in(p".work/tmp")?
 let declared_lib = fp"{declared_root.host_path()?}/lib"
 declared_lib.mkdir()
-let declared_source = "interface Function {\n  apply(this: Function, thisArg: any, argArray?: any): any;\n  call(this: Function, thisArg: any, ...argArray: any[]): any;\n  bind(this: Function, thisArg: any, ...argArray: any[]): any;\n  toString(): string;\n  prototype: any;\n  readonly length: number;\n  readonly name: string;\n  arguments: any;\n  caller: Function;\n  [Symbol.hasInstance](value: any): boolean;\n}\ninterface VoidFn { (): void }\ndeclare function start(handler: string | Function, timeout?: number, ...rest: any[]): number;\ndeclare function micro(callback: VoidFn): void;\ndeclare function stop(id: number): void;\n"
+let declared_source = "interface Function {\n  apply(this: Function, thisArg: any, argArray?: any): any;\n  call(this: Function, thisArg: any, ...argArray: any[]): any;\n  bind(this: Function, thisArg: any, ...argArray: any[]): any;\n  toString(): string;\n  prototype: any;\n  readonly length: number;\n  readonly name: string;\n  arguments: any;\n  caller: Function;\n  [Symbol.hasInstance](value: any): boolean;\n}\ninterface VoidFn { (): void }\ninterface RegExp { test(text: string): boolean }\ndeclare function start(handler: string | Function, timeout?: number, ...rest: any[]): number;\ndeclare function micro(callback: VoidFn): void;\ndeclare function stop(id: number): void;\n"
 let _ = fp"{declared_lib}/lib.es5.d.ts".write_atomic(declared_source)
 let declared_project = fp"{declared_root.host_path()?}/project"
 declared_project.mkdir()
@@ -1543,6 +1543,8 @@ var entry_declared_arity = ""
 var entry_declared_callback = ""
 var entry_declared_plain = ""
 var entry_declared_stop = ""
+var entry_declared_regex = ""
+var entry_declared_regex_bad = ""
 env ({XTS_LIB_DIR: f"{declared_lib}"}) {
   let declared_ok = program.directory(declared_project, .Check)?
   entry_declared_clean = declared_ok.diagnostics.is_empty()
@@ -1564,6 +1566,12 @@ env ({XTS_LIB_DIR: f"{declared_lib}"}) {
   let _ = fp"{declared_project}/main.ts".write_atomic("function f(): void { stop(\"x\"); }\n")
   let declared_stop = program.directory(declared_project, .Check)?
   if declared_stop.diagnostics.len() == 1 { entry_declared_stop = declared_stop.diagnostics[0].message }
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(s: string): boolean { return /^a$/.test(s); }\n")
+  let declared_regex = program.directory(declared_project, .Check)?
+  entry_declared_regex = if declared_regex.diagnostics.is_empty() { "clean" } else { declared_regex.diagnostics[0].message }
+  let _ = fp"{declared_project}/main.ts".write_atomic("function f(): boolean { return /^a$/.test(1); }\n")
+  let declared_regex_bad = program.directory(declared_project, .Check)?
+  if declared_regex_bad.diagnostics.len() == 1 { entry_declared_regex_bad = declared_regex_bad.diagnostics[0].message }
 }
 declared_root.close()
 assert entry_declared_clean, "a declared global function accepts a string-or-Function handler and optional timeout"
@@ -1573,6 +1581,20 @@ assert entry_declared_arity == "Expected at least 1 arguments, but got 0.", entr
 assert entry_declared_callback == "Argument of type '(x: number) => void' is not assignable to parameter of type 'VoidFn'.", entry_declared_callback
 assert entry_declared_plain == "clean", entry_declared_plain
 assert entry_declared_stop == "Argument of type 'string' is not assignable to parameter of type 'number'.", entry_declared_stop
+assert entry_declared_regex == "clean", entry_declared_regex
+assert entry_declared_regex_bad == "Argument of type 'number' is not assignable to parameter of type 'string'.", entry_declared_regex_bad
+# Regular expression literals carry the RegExp interface type when the declaration environment names it, and array literals spread arrays, tuples and strings into their element types; unary numeric operators yield number.
+assert entry_diag("function f(): number { return /a/; }\n").is_empty()
+assert entry_diag("function f(xs: number[]): number[] { return [...xs, 1]; }\n").is_empty()
+assert entry_diag("function f(p: [number, string]): (number | string)[] { return [...p]; }\n").is_empty()
+assert entry_diag("function f(s: string): string[] { return [...s]; }\n").is_empty()
+let entry_spread_bad = entry_diag("function f(xs: number[]): void { const bad: string[] = [...xs]; }\n")
+assert entry_spread_bad.len() == 1 and entry_spread_bad[0].code == "TS2322" and entry_spread_bad[0].span == model.Span(start: 39, end: 42)
+assert entry_spread_bad[0].message == "Type 'number[]' is not assignable to type 'string[]'."
+assert entry_diag("function f(x: any): number { const n: number = -x; return n; }\n").is_empty()
+let entry_unary_bad = entry_diag("function f(x: any): void { const bad: string = -x; }\n")
+assert entry_unary_bad.len() == 1 and entry_unary_bad[0].code == "TS2322" and entry_unary_bad[0].span == model.Span(start: 33, end: 36)
+assert entry_unary_bad[0].message == "Type 'number' is not assignable to type 'string'."
 # Promise static combinators check their argument and yield Promise results: all and allSettled yield arrays and race yields any.
 assert entry_diag("function f(): Promise<number[]> { return Promise.all([1, 2]); }\n").is_empty()
 assert entry_diag("async function f(): Promise<number> { const xs = await Promise.all([1, 2]); return xs[0]; }\n").is_empty()

@@ -4331,7 +4331,17 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
   if let .AwaitValue(inner) = expression { return entry_await(view, inner, span, depth + 1) }
   if let .TemplateValue(_, _) = expression { return expr_type(.NamedType(["string"], [])) }
   if let .TypeOfValue(_) = expression { return expr_type(.NamedType(["string"], [])) }
-  if let .Unary(_, _) = expression { return expr_type(.NamedType(["boolean"], [])) }
+  if let .Unary(operator, inner) = expression {
+    let outcome = entry_expression(view, inner, span, depth + 1)
+    return outcome when outcome.reason != ""
+    guard let result = unary_result(operator, outcome.type) else { return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics) }
+    return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: result)
+  }
+  # A regular expression literal has the declared RegExp interface type when the declaration environment names it.
+  if let .RegularExpression(_) = expression {
+    return expr_type(.NamedType(["RegExp"], [])) when environment.type_known(view.env, "RegExp")
+    return expr_type(.NamedType(["any"], []))
+  }
   if let .Negate(inner) = expression {
     let outcome = entry_expression(view, inner, span, depth + 1)
     if outcome.reason != "" { return ExprOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, type: .NamedType(["boolean"], [])) }
@@ -4488,6 +4498,15 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     var parts: List[model.SignatureType] = []
     var diagnostics: List[model.Diagnostic] = []
     for element in elements {
+      if let .SpreadValue(inner) = element {
+        let spread = entry_expression(view, inner, span, depth + 1)
+        diagnostics = [@diagnostics, @spread.diagnostics]
+        if spread.reason != "" { return ExprOutcome(reason: spread.reason, at: spread.at, diagnostics:) }
+        var item: model.SignatureType = .NamedType(["any"], [])
+        if let known = spread.type { item = spread_item_type(known) }
+        if item not in parts { parts += [item] }
+        continue
+      }
       let outcome = entry_expression(view, element, span, depth + 1)
       diagnostics = [@diagnostics, @outcome.diagnostics]
       if outcome.reason != "" { return ExprOutcome(reason: outcome.reason, at: outcome.at, diagnostics:) }
@@ -4744,6 +4763,25 @@ pure indexed_value(base: model.SignatureType, index: model.SignatureType) -> mod
   null
 }
 
+# The element type a spread copy contributes to an array literal: arrays, tuples and strings spread their items, and other values spread as any.
+pure spread_item_type(known: model.SignatureType) -> model.SignatureType {
+  if let .ParenthesizedType(inner) = known { return spread_item_type(inner) }
+  if let .ReadonlyType(inner) = known { return spread_item_type(inner) }
+  if let .ArrayType(item) = known { return item }
+  if let .TupleType(elements) = known {
+    var parts: List[model.SignatureType] = []
+    for element in elements {
+      if element.marker == .RestElement {
+        if let .ArrayType(inner) = element.target { parts += [inner] }
+      } else { parts += [element.target] }
+    }
+    return make_union(parts)
+  }
+  if let .UnionType(parts) = known { return make_union([spread_item_type(part) for part in parts]) }
+  if known == .NamedType(["string"], []) { return .NamedType(["string"], []) }
+  .NamedType(["any"], [])
+}
+
 # The value type an interface instance's index signature names for a key type, or null when no index signature accepts the key.
 pure instance_index_type(instance: InterfaceInstance, key: model.SignatureType, shapes: Shapes, depth: Int) -> model.SignatureType? {
   return null when depth > 8
@@ -4951,6 +4989,14 @@ pure string_type(target: model.SignatureType?) -> Bool {
 pure any_type(target: model.SignatureType?) -> Bool {
   return true when target == null
   target == .NamedType(["any"], [])
+}
+
+# The result type of a unary operator: numeric operators over numbers, strings or any yield number, and `void` discards its operand.
+pure unary_result(operator: model.UnaryOperator, operand: model.SignatureType?) -> model.SignatureType? {
+  let number: model.SignatureType = .NamedType(["number"], [])
+  return .NamedType(["undefined"], []) when operator == .VoidOperator
+  return number when numeric_type(operand) or string_type(operand) or any_type(operand)
+  null
 }
 
 pure binary_result(left: model.SignatureType?, operator: model.BinaryOperator, right: model.SignatureType?) -> model.SignatureType? {
