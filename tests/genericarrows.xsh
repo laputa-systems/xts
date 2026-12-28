@@ -211,27 +211,39 @@ for row in [
   assert emitted(row.source) == "emit error", row.source
 }
 
+type SyntaxRejection = {source: Str, column: Int}
+
 ## Forms the grammar accepts or rejects but this slice cannot decide stay Unsupported.
 for source in [
-  "const f = <T>(x: T);\nexport {};\n",
-  "const f = <T>(x: T) + 1;\nexport {};\n",
   "const f = <T extends>(x: T) => x;\nexport {};\n",
   "const f = <T,,>(x: T) => x;\nexport {};\n",
   "const f = <T U>(x: T) => x;\nexport {};\n",
   "const f = <in T>(x: T) => x;\nexport {};\n",
-  "const f = <const>(x: T) => x;\nexport {};\n",
-  "const f = <T>(x: T): => x;\nexport {};\n",
-  "const f = <T>(x: T => x;\nexport {};\n",
-  "const f = a || <T>(x: T) => x;\nexport {};\n",
   "const f = <T extends U ? 1 : 2, U>(x: T) => x;\nexport {};\n",
-  "a ?? <T>(x: T) => x;\nexport {};\n",
   "const f = <T>(super: T) => 1;\nexport {};\n",
 ] {
   assert first_error(source).category == .Unsupported, source
   assert emitted(source) == "emit error", source
 }
-type SyntaxRejection = {source: Str, column: Int}
 
+## An unclosed or malformed paren in a generic-arrow or type-assertion form reports TS1005 at the token tsc names.
+for row in [
+  SyntaxRejection("const f = <T>(x: T);\nexport {};\n", 16),
+  SyntaxRejection("const f = <T>(x: T) + 1;\nexport {};\n", 16),
+  SyntaxRejection("const f = <T>(x: T): => x;\nexport {};\n", 16),
+  SyntaxRejection("const f = <T>(x: T => x;\nexport {};\n", 16),
+  SyntaxRejection("const f = a || <T>(x: T) => x;\nexport {};\n", 21),
+  SyntaxRejection("a ?? <T>(x: T) => x;\nexport {};\n", 11),
+] {
+  let failure = first_error(row.source)
+  assert failure.code == "TS1005" and failure.span.start == row.column - 1, row.source
+  assert failure.category == .Syntax, row.source
+  assert emitted(row.source) == "emit error", row.source
+}
+let constant_assertion_arrow = first_error("const f = <const>(x: T) => x;\nexport {};\n")
+assert constant_assertion_arrow.code == "TS1005" and constant_assertion_arrow.category == .Syntax
+assert constant_assertion_arrow.span.start == 19
+assert emitted("const f = <const>(x: T) => x;\nexport {};\n") == "emit error"
 ## A generic arrow after a line terminator prints as tsc prints it while the checker reports TS1200.
 let late_generic_arrow = parser.parse(model.Source(id: model.FileId(0), name: "arrows.ts", text: "const f = <T>(x: T)\n=> x;\nexport {};\n"), checking: true)
 assert late_generic_arrow.diagnostics.is_empty() and late_generic_arrow.checks.len() == 1 and late_generic_arrow.checks[0].code == "TS1200"

@@ -92,7 +92,6 @@ pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIn
   return true when environment.value_known(global_env, name)
   return true when name == "undefined"
   return true when name == "arguments" and nested
-  return true when name in index.types
   let bindings = index.bindings.get(name) ?? []
   for binding in bindings { return true when chain_visible(binding.scopes, scopes) }
   let declarations = index.immutables.get(name) ?? []
@@ -100,11 +99,12 @@ pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIn
   false
 }
 
-pure known_type_name(name: Str, index: EntryIndex, global_env: environment.Environment) -> Bool {
-  return true when environment.type_known(global_env, name)
-  return true when name in index.types
-  if let Ok(_) = index.bindings.get(name) { return true }
-  if let Ok(_) = index.immutables.get(name) { return true }
+pure known_type_name(site: model.TypeRefSite, index: EntryIndex, global_env: environment.Environment) -> Bool {
+  return true when site.param
+  return true when environment.type_known(global_env, site.name)
+  return true when site.name in index.types
+  if let Ok(_) = index.bindings.get(site.name) { return true }
+  if let Ok(_) = index.immutables.get(site.name) { return true }
   false
 }
 
@@ -252,22 +252,77 @@ pure pure_expression(value: model.ValueExpression) -> Bool {
 }
 
 pure duplicate_code(site: model.ValueDeclSite, sites: List[model.ValueDeclSite]) -> Str {
-  var total = 0
+  var block = 0
   var classes = 0
+  var implementations = 0
+  var overloads = 0
   for other in sites {
-    continue unless other.name == site.name and other.kind in ["let", "const", "class"]
+    continue unless other.name == site.name and other.kind in ["let", "const", "class", "function", "overload"]
     continue unless same_scopes(other.scopes, site.scopes)
-    total += 1
-    if other.kind == "class" { classes += 1 }
+    if other.kind == "function" {
+      implementations += 1
+    } else if other.kind == "overload" {
+      overloads += 1
+    } else {
+      block += 1
+      if other.kind == "class" { classes += 1 }
+    }
   }
-  return "" when total < 2
-  return "TS2300" when classes == total
+  let functions = implementations + overloads
+  if site.kind == "function" or site.kind == "overload" {
+    return "" when block == 0 and implementations < 2
+    return "TS2393" when block == 0
+    return "TS2300" when classes == 0
+    return ""
+  }
+  return "" when block < 2 and functions == 0
+  return "" when classes > 0 and functions > 0
+  return "TS2300" when functions > 0 or classes == block
   "TS2451"
 }
 
 pure duplicate_message(code: Str, name: Str) -> Str {
+  return "Duplicate function implementation." when code == "TS2393"
   return f"Duplicate identifier '{name}'." when code == "TS2300"
+  return "Enum declarations can only merge with namespace or other enum declarations." when code == "TS2567"
   f"Cannot redeclare block-scoped variable '{name}'."
+}
+
+pure type_duplicate_code(site: model.TypeDeclSite, sites: List[model.TypeDeclSite]) -> Str {
+  var types = 0
+  var interfaces = 0
+  var classes = 0
+  var enums = 0
+  for other in sites {
+    continue unless other.name == site.name
+    continue unless same_scopes(other.scopes, site.scopes)
+    if other.kind == "type" {
+      types += 1
+    } else if other.kind == "interface" {
+      interfaces += 1
+    } else if other.kind == "class" {
+      classes += 1
+    } else if other.kind == "enum" {
+      enums += 1
+    }
+  }
+  if site.kind == "enum" {
+    return "TS2567" when types + interfaces + classes > 0
+    return ""
+  }
+  if site.kind == "class" {
+    return "TS2567" when enums > 0
+    return "TS2300" when types > 0
+    return ""
+  }
+  if site.kind == "interface" {
+    return "TS2567" when enums > 0
+    return "TS2300" when types > 0
+    return ""
+  }
+  return "TS2567" when enums > 0
+  return "TS2300" when types > 1 or interfaces > 0 or classes > 0
+  ""
 }
 
 pure value_candidates(index: EntryIndex, global_env: environment.Environment) -> List[Str] {
@@ -330,11 +385,29 @@ pure delete_required(site: model.DeleteSite, index: EntryIndex) -> Bool {
   false
 }
 
-pure unknown_name(file: model.FileId, span: model.Span, name: Str, candidates: List[Str]) -> model.Diagnostic {
+pure type_only_name(name: Str, param: Bool, index: EntryIndex, global_env: environment.Environment) -> Bool {
+  return true when param
+  return true when name in ["any", "unknown", "never", "number", "string", "boolean"]
+  return true when environment.type_known(global_env, name)
+  name in index.types
+}
+
+pure type_only_diagnostic(file: model.FileId, span: model.Span, shown: Str) -> model.Diagnostic {
+  model.Diagnostic(category: .Semantic, code: "TS2693", message: f"'{shown}' only refers to a type, but is being used as a value here.", file:, span:)
+}
+
+pure written_name_text(text: Str, span: model.Span, name: Str) -> Str {
+  let raw = text.byte_slice(span.start, span.end - span.start)
+  return raw when raw != "" and raw != name
+  name
+}
+
+pure unknown_name(file: model.FileId, span: model.Span, name: Str, candidates: List[Str], written = "") -> model.Diagnostic {
+  let shown = if written == "" { name } else { written }
   if let suggestion = suggest.closest(name, candidates) {
-    return model.Diagnostic(category: .Semantic, code: "TS2552", message: f"Cannot find name '{name}'. Did you mean '{suggestion}'?", file:, span:)
+    return model.Diagnostic(category: .Semantic, code: "TS2552", message: f"Cannot find name '{shown}'. Did you mean '{suggestion}'?", file:, span:)
   }
-  model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{name}'.", file:, span:)
+  model.Diagnostic(category: .Semantic, code: "TS2304", message: f"Cannot find name '{shown}'.", file:, span:)
 }
 
 pure unwrap_type(target: model.SignatureType) -> model.SignatureType {
@@ -354,10 +427,6 @@ pure allows_undefined(target: model.SignatureType) -> Bool {
   false
 }
 
-pure displayable_type(name: Str) -> Bool {
-  name in ["number", "string", "boolean", "null", "never"]
-}
-
 pure type_rank(name: Str) -> Int {
   return 0 when name == "string"
   return 1 when name == "number"
@@ -368,7 +437,7 @@ pure type_rank(name: Str) -> Int {
 pure format_type(target: model.SignatureType) -> Str? {
   let inner = unwrap_type(target)
   if let .NamedType(path, args) = inner {
-    return path[0] when path.len() == 1 and args.is_empty() and displayable_type(path[0])
+    return path[0] when path.len() == 1 and args.is_empty()
     return null
   }
   if let .LiteralTypeNode(literal) = inner {
@@ -471,10 +540,21 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
   let types = type_candidates(index, global_env)
   let found = collect {
     for site in context.assign_sites {
-      guard let resolved = resolved_immutable(site.name, site.scopes, index) else { continue }
-      let code = immutable_code(resolved.kind)
-      continue when code == ""
-      yield model.Diagnostic(category: .Semantic, code:, message: immutable_message(site.name, resolved.kind), file: source.id, span: site.span)
+      if let resolved = resolved_immutable(site.name, site.scopes, index) {
+        let code = immutable_code(resolved.kind)
+        if code != "" { yield model.Diagnostic(category: .Semantic, code:, message: immutable_message(site.name, resolved.kind), file: source.id, span: site.span) }
+        continue
+      }
+      continue when site.name in ["this", "super"]
+      var covered = false
+      for ref in context.value_refs { if ref.span.start == site.span.start { covered = true } }
+      continue when covered
+      continue when known_value_name(site.name, site.scopes, site.nested, index, global_env)
+      if type_only_name(site.name, false, index, global_env) {
+        yield type_only_diagnostic(source.id, site.span, written_name_text(source.text, site.span, site.name))
+        continue
+      }
+      yield unknown_name(source.id, site.span, site.name, values, written_name_text(source.text, site.span, site.name))
     }
     for site in context.compare_sites {
       guard let left = expression_primitive(site.left, site.scopes, index) else { continue }
@@ -484,10 +564,14 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
     }
     for site in context.value_refs {
       continue when known_value_name(site.name, site.scopes, site.nested, index, global_env)
-      yield unknown_name(source.id, site.span, site.name, values)
+      if type_only_name(site.name, site.param, index, global_env) {
+        yield type_only_diagnostic(source.id, site.span, written_name_text(source.text, site.span, site.name))
+        continue
+      }
+      yield unknown_name(source.id, site.span, site.name, values, written_name_text(source.text, site.span, site.name))
     }
     for site in context.type_refs {
-      continue when known_type_name(site.name, index, global_env)
+      continue when known_type_name(site, index, global_env)
       yield unknown_name(source.id, site.span, site.name, types)
     }
     for site in context.comma_sites {
@@ -527,6 +611,11 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
     }
     for site in context.value_decls {
       let code = duplicate_code(site, index.decls.get(site.name) ?? [])
+      continue when code == ""
+      yield model.Diagnostic(category: .Semantic, code:, message: duplicate_message(code, site.name), file: source.id, span: site.span)
+    }
+    for site in context.type_decls {
+      let code = type_duplicate_code(site, context.type_decls)
       continue when code == ""
       yield model.Diagnostic(category: .Semantic, code:, message: duplicate_message(code, site.name), file: source.id, span: site.span)
     }

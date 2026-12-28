@@ -122,6 +122,7 @@ export type CursorContext = {
   infers: Bool = false,
   bound: List[Str],
   type_params: List[Str] = [],
+  active_type_params: List[Str] = [],
   type_aliases: List[Str] = [],
   enum_names: List[Str] = [],
   value_names: List[Str] = [],
@@ -160,6 +161,7 @@ export type CursorContext = {
   type_refs: List[model.TypeRefSite] = [],
   comma_sites: List[model.CommaSite] = [],
   value_decls: List[model.ValueDeclSite] = [],
+  type_decls: List[model.TypeDeclSite] = [],
   delete_sites: List[model.DeleteSite] = [],
   field_sites: List[model.FieldSite] = [],
   member_sites: List[model.MemberSite] = [],
@@ -172,6 +174,7 @@ export type CursorContext = {
   record_sites: Bool = false,
   ambient_exports: List[model.AmbientExport] = [],
   ambient_modules: List[model.AmbientModuleRecord] = [],
+  ambient_functions: List[model.AmbientFunction] = [],
   ambient_recording: Bool = false
 }
 

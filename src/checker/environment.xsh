@@ -18,6 +18,11 @@ export pure merge(a: Environment, b: Environment) -> Environment {
   Environment(values:, types:)
 }
 
+## An environment from global value and type names; repeated names collapse.
+export pure from_lists(values: List[Str], types: List[Str]) -> Environment {
+  Environment(values: {name: true for name in values}, types: {name: true for name in types})
+}
+
 ## Whether a declaration file declares the name as a global value.
 export pure value_known(known: Environment, name: Str) -> Bool {
   name in known.values

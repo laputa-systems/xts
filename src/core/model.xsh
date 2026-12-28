@@ -341,7 +341,7 @@ export enum ElementKind { InitializedField(ValueExpression?), InstanceMethod(Fun
 export type DecoratorSite = {at: Int, start: Int}
 
 ## Type annotations are erased with the modifiers and overload signatures, so an emitted element keeps only what JavaScript runs; annotation keeps the written type of a field of an ambient class, which is parsed for checking. Modifiers lists the printable words static, async, accessor and export in written order; export is kept where the checker reports TS1031 or TS1039. Decorator sites parallel decorators in source order.
-export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], modifiers: List[Str] = [], decorator_sites: List[DecoratorSite] = [], annotation: SignatureType? = null}
+export type ClassElement = {name: ElementName, static: Bool, kind: ElementKind, decorators: List[ValueExpression] = [], modifiers: List[Str] = [], decorator_sites: List[DecoratorSite] = [], annotation: SignatureType? = null, field_type: SignatureType? = null}
 
 ## A later base is written after a comma or as another extends clause.
 export enum HeritageKind { Extends, Comma }
@@ -430,8 +430,11 @@ export type AmbientExport = {name: Str, kind: AmbientExportKind, span: Span}
 ## An ambient module declaration: its external module name, exported members in source order and the span of its declaration.
 export type AmbientModuleRecord = {name: Str, exports: List[AmbientExport], span: Span}
 
+## An ambient function declaration of a declaration file outside an ambient module body.
+export type AmbientFunction = {name: Str, signature: Signature, span: Span}
+
 ## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit. Import types lists bare import type nodes without a qualifier, in source order. Ambient modules lists the `declare module` bodies of a declaration file with their exported shapes.
-export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = [], directives: List[Directive] = [], calls: List[CallSite] = [], body_calls: List[CallSite] = [], ambient_modules: List[AmbientModuleRecord] = []}
+export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = [], directives: List[Directive] = [], calls: List[CallSite] = [], body_calls: List[CallSite] = [], ambient_modules: List[AmbientModuleRecord] = [], ambient_functions: List[AmbientFunction] = []}
 
 ## Program-local symbol slot.
 export nominal type SymbolId = {generation: Int, index: Int}
@@ -609,23 +612,26 @@ export pure pattern_names(pattern: Pattern) -> List[Str] {
 ## One immutable value declaration with its scope chain and const initializer information. Kind is one of const, function, class, enum, namespace or import.
 export type ImmutableDeclaration = {name: Str, kind: Str, scopes: List[Int], annotation: SignatureType?, initializer: ValueExpression?}
 
-## An assignment or update target identifier with its scope chain.
-export type AssignSite = {span: Span, name: Str, scopes: List[Int]}
+## An assignment or update target identifier with its scope chain and whether it sits inside a function.
+export type AssignSite = {span: Span, name: Str, scopes: List[Int], nested: Bool = false}
 
 ## A comparison expression with its left operand start, operands and scope chain.
 export type CompareSite = {span: Span, left: ValueExpression, right: ValueExpression, scopes: List[Int]}
 
 ## An identifier read in a value position with its scope chain and whether it sits inside a function.
-export type ValueRefSite = {span: Span, name: Str, scopes: List[Int], nested: Bool}
+export type ValueRefSite = {span: Span, name: Str, scopes: List[Int], nested: Bool, param: Bool = false}
 
 ## A type name reference with its span.
-export type TypeRefSite = {span: Span, name: Str}
+export type TypeRefSite = {span: Span, name: Str, param: Bool = false}
 
 ## A comma expression's left operand with its span and scope chain.
 export type CommaSite = {span: Span, left: ValueExpression, scopes: List[Int]}
 
-## A block-scoped value declaration name with its span, scope chain and kind: let, const or class.
+## A block-scoped value declaration name with its span, scope chain and kind: let, const, class or function.
 export type ValueDeclSite = {span: Span, name: Str, scopes: List[Int], kind: Str}
+
+## A type-space declaration name with its span, scope chain and kind: type, interface, class or enum.
+export type TypeDeclSite = {span: Span, name: Str, kind: Str, scopes: List[Int]}
 
 ## A delete expression over a named property with its operand span and scope chain.
 export type DeleteSite = {span: Span, base: ValueExpression, property: Str, scopes: List[Int]}
@@ -641,3 +647,13 @@ export type FieldSite = {span: Span, name: Str}
 
 ## A named class member with its kind and containing class start.
 export type MemberSite = {span: Span, name: Str, kind: Str, static: Bool, owner: Int}
+
+## An ambient module name pattern holds at most one `*`: a specifier matches when it starts with the text before it and ends with the text after it. A pattern without `*` matches its exact name.
+export pure ambient_module_match(pattern: Str, specifier: Str) -> Bool {
+  guard let star = pattern.find("*") else { return pattern == specifier }
+  let prefix = pattern.byte_slice(0, star)
+  let suffix = pattern.byte_slice(star + 1, pattern.byte_len() - star - 1)
+  return false when "*" in suffix
+  return false unless specifier.starts_with(prefix) and specifier.ends_with(suffix)
+  specifier.byte_len() >= prefix.byte_len() + suffix.byte_len()
+}

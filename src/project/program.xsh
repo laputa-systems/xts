@@ -4,6 +4,7 @@ use src.build.modules
 use src.checker.checker
 use src.checker.edits
 use src.checker.environment
+use src.checker.environment_cache
 use src.checker.globals
 use src.checker.standard
 use src.core.model
@@ -77,6 +78,15 @@ pure ambient_file_names(files: Map[Str], settings: resolver.ProjectSettings?) ->
   }
 }
 
+# Whether a written specifier names a declared ambient module, exactly or through a wildcard pattern.
+pure ambient_matches(names: Set[Str], specifier: Str) -> Bool {
+  return true when specifier in names
+  for name in names {
+    return true when model.ambient_module_match(name, specifier)
+  }
+  false
+}
+
 # The ambient module names the project's declaration files declare, read before a bare specifier resolves.
 pure ambient_module_names(files: Map[Str], settings: resolver.ProjectSettings?) -> Set[Str] {
   var names: Set[Str] = set.empty()
@@ -98,13 +108,23 @@ pure declaration_file_names(files: Map[Str], settings: resolver.ProjectSettings?
   ambient_file_names(files, settings)
 }
 
-# The global names a checked project's declaration files and library sources declare.
-pure project_environment(files: Map[Str], settings: resolver.ProjectSettings?, libraries: List[model.Parsed], lib_sources: List[model.Source]) -> environment.Environment {
+# The global names a checked project's declaration files and library environment declare.
+pure project_environment(files: Map[Str], settings: resolver.ProjectSettings?, libraries: List[model.Parsed], lib_env: environment.Environment) -> environment.Environment {
   var declared = environment.from_parsed(libraries)
   let names = declaration_file_names(files, settings)
   let roots = [model.Source(id: model.FileId(0), name:, text: files.get(name) ?? "") for name in names]
   declared = environment.merge(declared, environment.scan(roots))
-  environment.merge(declared, environment.scan(lib_sources))
+  environment.merge(declared, lib_env)
+}
+
+# The environment of the selected library sources, read from the XTS_ENV_CACHE artifact directory when the variable names one.
+proc library_environment(sources: List[model.Source]) -> environment.Environment {
+  return environment.empty() when sources.is_empty()
+  var cache_directory = ""
+  if let Ok(found) = e"XTS_ENV_CACHE" { cache_directory = found }
+  return environment.scan(sources) when cache_directory == ""
+  if let Ok(found) = environment_cache.cached(fp"{cache_directory}", sources) { return found }
+  environment.scan(sources)
 }
 
 # The standard library sources XTS_LIB_DIR names when the project's library options select libs. An absent variable, a missing configuration or noLib select nothing.
@@ -218,15 +238,15 @@ export proc directory(root: Path, operation: Operation, libraries: List[model.So
       files[name] = path.read_text()?
     }
   }
-  var lib_sources: List[model.Source] = stdlib
+  var global_env = environment.empty()
   if checks(operation) {
     match standard_sources(files) {
       Err(result) => { return result }
-      Ok(items) => { lib_sources = lib_sources + items }
+      Ok(items) => {
+        global_env = project_environment(files, settings, parsed, library_environment(stdlib + items))
+      }
     }
   }
-  var global_env = environment.empty()
-  if checks(operation) { global_env = project_environment(files, settings, parsed, lib_sources) }
   var snapshot = resolver.Snapshot(files, files.keys())
   var graph = begin(files, [], parsed.len(), checks(operation), [], settings, global_env)
   while graph.cursor < graph.sources.len() {
@@ -289,9 +309,11 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       file.statements = [stmt for stmt in file.statements if ! (stmt.kind is .TypeOnly(_) or stmt.kind is .TypeAlias(_))]
       graph.sources[i] = file
     }
+    let library = i > 0
+    let declaration_module = library and checks(operation) and file.source.name.ends_with(".d.ts")
     for stmt in file.statements {
       continue when stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientInterface(_)
-      if (stmt.kind is .AmbientVariable(_, _, _) or stmt.kind is .ModuleStatement(_, .Erased(_, _)) or stmt.kind is .ModuleStatement(_, .AmbientModule(_, _))) and operation != .Emit and operation != .Bundle {
+      if (stmt.kind is .AmbientVariable(_, _, _) or stmt.kind is .ModuleStatement(_, .Erased(_, _)) or stmt.kind is .ModuleStatement(_, .AmbientModule(_, _))) and operation != .Emit and operation != .Bundle and !declaration_module {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Ambient declarations are not checked"))
       }
       if stmt.phase != "" and operation != .Emit {
@@ -300,9 +322,8 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       if stmt.attributes != "" and operation != .Emit {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Import attributes are not linked"))
       }
-      let library = i > 0
       if stmt.kind is .TypeOnly(_) {
-        let resolved = library and checks(operation) and operation != .CheckedBundle
+        let resolved = checks(operation) and operation != .CheckedBundle
         return Err(problem(file.source.id, stmt.span, "unsupported", "Type-only binding resolution is unsupported")) unless resolved
       }
       if operation != .Bundle and (stmt.kind == .ModuleMarker or stmt.kind == .SideEffectImport) {
@@ -319,11 +340,12 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
       let specifier = if operation == .Check { check_specifier(file.source.name, stmt.specifier) } else { stmt.specifier }
       let resolution = resolver.resolve_configured(settings, files, file.source.name, specifier, mode: resolution_mode(operation))
       let name = resolution.name
+      let usable = resolution.status == .Found and name.ends_with(".ts") and (! name.ends_with(".d.ts") or checks(operation))
+      continue when ! usable and ambient_matches(graph.ambient, stmt.specifier)
       if resolution.status == .Missing {
-        continue when stmt.specifier in graph.ambient
         return Err(problem(file.source.id, stmt.span, "TS2307", f"Cannot find module '{stmt.specifier}' or its corresponding type declarations."))
       }
-      if resolution.status != .Found or name.ends_with(".d.ts") or ! name.ends_with(".ts") {
+      if ! usable {
         return Err(problem(file.source.id, stmt.span, "unsupported", "Unsupported module resolution"))
       }
       graph.edges[key] = name
@@ -368,7 +390,7 @@ export pure compile(files: Map[Str], operation: Operation, libraries: List[model
   }
   let settings = project_settings(files)
   var global_env = environment.empty()
-  if checks(operation) { global_env = project_environment(files, settings, parsed, lib_sources) }
+  if checks(operation) { global_env = project_environment(files, settings, parsed, environment.scan(lib_sources)) }
   match load(files, operation, [], parsed.len(), settings:, global_env:) {
     Ok(graph) => finish(files, graph, operation, parsed, settings:, global_env:)
     Err(result) => result
@@ -381,13 +403,13 @@ pure entry_import_links(graph: Graph) -> Result[Map[Str], ResultSet] {
   let entry = graph.sources[0]
   var links: Map[Str] = {}
   for stmt in entry.statements {
-    continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport
+    continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind is .TypeOnly(.NamedImport)
     let key = modules.edge_key(entry.source.name, stmt.specifier)
     if key in graph.edges {
       if let Ok(name) = graph.edges.get(key) { links[stmt.specifier] = name }
       continue
     }
-    continue when stmt.specifier in graph.ambient
+    continue when ambient_matches(graph.ambient, stmt.specifier)
     return Err(problem(entry.source.id, stmt.span, "unsupported", "Unresolved import"))
   }
   Ok(links)
@@ -502,7 +524,7 @@ export type Update = {snapshot: Snapshot, diagnostics: List[model.Diagnostic], h
 export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.Source] = [], lib_sources: List[model.Source] = []) -> Result[Update, ResultSet] {
   let parsed = parse_libraries(libraries, previous.sources)?
   let settings = project_settings(files)
-  let global_env = project_environment(files, settings, parsed, lib_sources)
+  let global_env = project_environment(files, settings, parsed, environment.scan(lib_sources))
   let graph = load(files, .Check, previous.sources, parsed.len(), previous.entry_diagnostics, settings:, global_env:)?
   let linked = linked_modules(graph)?
   let ambients = declarations(files, graph, ! linked.libraries.is_empty(), previous.sources, parsed, settings:)?
