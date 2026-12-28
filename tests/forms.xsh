@@ -1758,6 +1758,10 @@ for row in [
   Refusal(source: "abstract declare declare class C {}\nexport {};\n", code: "TS1029", start: 9),
   Refusal(source: "declare abstract declare class C {}\nexport {};\n", code: "TS1030", start: 17),
   Refusal(source: "abstract abstract interface I {}\nexport {};\n", code: "TS1242", start: 0),
+  Refusal(source: "declare defer AmbientEnum {}\nexport {};\n", code: "TS1146", start: 7),
+  Refusal(source: "export declare defer X {}\nexport {};\n", code: "TS1146", start: 14),
+  Refusal(source: "declare defer class C {}\nexport {};\n", code: "TS1434", start: 8),
+  Refusal(source: "declare defer\nX {}\nexport {};\n", code: "TS1434", start: 14),
 ] {
   let parsed = parse(row.source)
   assert !parsed.diagnostics.is_empty(), row.source
