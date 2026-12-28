@@ -5429,8 +5429,21 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
 
 # A local class declaration: its instance fields, methods and accessors build an object type whose members resolve, and the class name binds a construct signature whose result is that instance type.
 pure entry_local_class(view: EntryEnv, name: Str, implementation: model.ClassImplementation, span: model.Span, depth: Int) -> BodyOutcome {
-  return BodyOutcome(reason: "local class", at: span, diagnostics: [], env: view) when !implementation.type_parameters.is_empty() or implementation.base != null
+  return BodyOutcome(reason: "local class", at: span, diagnostics: [], env: view) when !implementation.type_parameters.is_empty()
   var members: List[model.InterfaceMember] = []
+  var base_parameters: List[model.Parameter] = []
+  if let base = implementation.base {
+    if let .ReadName(base_name) = base {
+      if error_constructor(base_name) and environment.value_known(view.env, base_name) {
+        if let .ObjectType(items) = error_instance_type() { members = items }
+        base_parameters = [model.Parameter("message", .OptionalParameter, .NamedType(["string"], []))]
+      } else {
+        return BodyOutcome(reason: "local class", at: span, diagnostics: [], env: view)
+      }
+    } else {
+      return BodyOutcome(reason: "local class", at: span, diagnostics: [], env: view)
+    }
+  }
   var diagnostics: List[model.Diagnostic] = []
   var methods: List[model.ClassElement] = []
   var constructor: model.FunctionValue? = null
@@ -5528,7 +5541,7 @@ pure entry_local_class(view: EntryEnv, name: Str, implementation: model.ClassImp
     if previous < 0 { members += [.TypedProperty(label, false, value)] } else { members[previous] = .TypedProperty(label, false, value) }
   }
   let instance: model.SignatureType = .ObjectType(members)
-  var parameters: List[model.Parameter] = []
+  var parameters: List[model.Parameter] = base_parameters
   if let function = constructor {
     parameters = [model.Parameter(parameter.name, handler_parameter_kind(parameter), parameter.target) for parameter in binding_parameters(function.parameters)]
   }
@@ -5572,6 +5585,11 @@ pure resolve_annotation(view: EntryEnv, target: model.SignatureType) -> model.Si
   if let .NamedType(path, arguments) = target {
     if path.len() == 1 and arguments.is_empty() and error_constructor(path[0]) and environment.value_known(view.env, path[0]) {
       return error_instance_type()
+    }
+    if path.len() == 1 and arguments.is_empty() {
+      if let Ok(binding) = view.locals.get(path[0]) {
+        if let .ConstructorType(_, _, instance, _) = binding.type { return instance }
+      }
     }
     if !arguments.is_empty() {
       return .NamedType(path, [resolve_annotation(view, argument) for argument in arguments])
@@ -7844,6 +7862,8 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
     } else if let .Generic(_) = stmt.kind {
       entry_interfaces[stmt.name] = 1
       entry_names[stmt.name] = true
+    } else if let .ClassDeclared(_) = stmt.kind {
+      entry_names[stmt.name] = true
     } else if let .TypeAlias(alias) = stmt.kind {
       entry_names[stmt.name] = true
       entry_aliases[stmt.name] = alias
@@ -8397,6 +8417,22 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           entry_locals = outcome.env.locals
           continue
         }
+      }
+      if let .ClassDeclared(implementation) = stmt.kind {
+        let view = EntryEnv(
+          file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
+          export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
+          handlers:, locals: entry_locals, ambient_values:, env: global_env, declarations:,
+        )
+        let outcome = entry_local_class(view, stmt.name, implementation, span, 0)
+        if outcome.reason != "" {
+          var at = span
+          if let given = outcome.at { at = given }
+          return unsupported(file, at, outcome.reason)
+        }
+        diagnostics += outcome.diagnostics
+        entry_locals = outcome.env.locals
+        continue
       }
       return unsupported(file, span, "Unsupported statement in entry module")
     }

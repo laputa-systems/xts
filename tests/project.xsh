@@ -1538,6 +1538,15 @@ assert entry_diag("interface NS { id(name: string): unknown }\nfunction f(ns: NS
 let entry_ambient_missing = entry_diag("interface Opt { kind: string; value?: number }\nfunction f(o: Opt): any { return o.nope; }\n")
 assert entry_ambient_missing.len() == 1 and entry_ambient_missing[0].code == "TS2339" and entry_ambient_missing[0].span == model.Span(start: 82, end: 86)
 assert entry_ambient_missing[0].message == "Property 'nope' does not exist on type '{ kind: string; value?: number; }'."
+# Entry class declarations bind constructor types: subclasses of Error inherit name, message and stack members, accept the base constructor arguments, and resolve in annotations.
+assert entry_diag("class Conf extends Error {}\nfunction f(): string { const e = new Conf(\"x\"); return e.message; }\n").is_empty()
+assert entry_diag("class Conf extends Error {}\nfunction f(): Conf { return new Conf(); }\n").is_empty()
+assert entry_diag("class Conf extends Error {}\nfunction f(e: unknown): boolean { return e instanceof Conf; }\n").is_empty()
+assert entry_diag("class Conf extends Error { code = 1; describe(): string { return this.message; } }\nfunction f(): string { return new Conf(\"x\").describe(); }\n").is_empty()
+assert entry_diag("class Plain { value = 1; }\nfunction f(): number { return new Plain().value; }\n").is_empty()
+let entry_class_unknown = entry_diag("class Bad extends Missing {}\nfunction f(): number { return 1; }\n")
+assert entry_class_unknown.len() == 1 and entry_class_unknown[0].code == "TS2304" and entry_class_unknown[0].span == model.Span(start: 18, end: 25)
+assert entry_class_unknown[0].message == "Cannot find name 'Missing'."
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
