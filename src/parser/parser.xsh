@@ -1852,9 +1852,19 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
         s = type_name(s, "TS2368", "Type parameter")
         var constraint: model.SignatureType? = null
         if s.text == "extends" {
-          let bound = signature_type(expect(s, "extends"), depth)
-          constraint = bound.target
-          s = bound.cursor
+          let keyword = expect(s, "extends")
+          s = keyword
+          if s.text == "await" and (s.context.async_context not in [await_none, await_script] or !s.context.script) {
+            var lead = keyword
+            if lead.context.async_context in [await_none, await_script] { lead.context.async_context = await_module }
+            let parsed = expression(lead, minimum: unary_precedence, depth: depth + 1)
+            s = parsed.cursor
+            s.context.async_context = keyword.context.async_context
+          } else {
+            let bound = signature_type(keyword, depth)
+            constraint = bound.target
+            s = bound.cursor
+          }
         }
         var fallback: model.SignatureType? = null
         if initializer_equals(s) {

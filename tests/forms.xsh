@@ -711,6 +711,10 @@ for row in [
   Rejection(source: "class C implements { Named\n  name(): string { return \"c\"; }\n}\nexport {};\n", code: "TS1005", start: 29),
   Rejection(source: "class C implements { a }\nexport {};\n", code: "TS1005", start: 25),
   Rejection(source: "class C implements A B {}\nexport {};\n", code: "TS1005", start: 21),
+  Rejection(source: "interface Shape<T extends await = {}> {}\nexport {};\n", code: "TS1109", start: 32),
+  Rejection(source: "interface S<T extends await> {}\nexport {};\n", code: "TS1109", start: 27),
+  Rejection(source: "type S<T extends await = {}> = T;\nexport {};\n", code: "TS1109", start: 23),
+  Rejection(source: "class C<T extends await = {}> {}\nexport {};\n", code: "TS1109", start: 24),
 ] {
   let failure = parse(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source

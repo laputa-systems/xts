@@ -3617,3 +3617,13 @@ assert unresolved_generic_async.parsed.checks.is_empty() and unresolved_generic_
 assert unresolved_generic_async.entry[0].span == model.Span(start: 20, end: 33)
 let known_async = parser.parse_checked(model.Source(id: model.FileId(0), name: "async.ts", text: "interface T { then(): void; }\nasync function f(): T {}\nexport {};\n"))
 assert known_async.parsed.checks.len() == 1 and known_async.parsed.checks[0].code == "TS1064"
+
+## In modular code an await in a type parameter constraint parses as an await expression, reporting TS1109 at the token that cannot start its operand, as tsc reports it.
+let await_constraint_module = parse("interface Shape<T extends await = {}> {}\nexport {};\n")
+assert await_constraint_module.statements.is_empty() and await_constraint_module.diagnostics.len() == 1
+assert await_constraint_module.diagnostics[0].code == "TS1109" and await_constraint_module.diagnostics[0].span == model.Span(start: 32, end: 33)
+let await_constraint_type = parse("type S<T extends await = {}> = T;\nexport {};\n")
+assert await_constraint_type.diagnostics[0].code == "TS1109" and await_constraint_type.diagnostics[0].span == model.Span(start: 23, end: 24)
+let await_constraint_class = parse("class C<T extends await = {}> {}\nexport {};\n")
+assert await_constraint_class.diagnostics[0].code == "TS1109" and await_constraint_class.diagnostics[0].span == model.Span(start: 24, end: 25)
+assert parse("interface S<T extends await = {}> {}\n").diagnostics.is_empty()
