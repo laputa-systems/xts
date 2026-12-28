@@ -3911,7 +3911,7 @@ pure declared_function_signatures(view: EntryEnv, name: Str) -> List[DefaultSign
             yield DefaultParameter(name: parameter.name, optional:, rest: parameter.kind == .RestParameter, target: parameter.target)
           }
         }
-        yield DefaultSignature(type_parameters:, parameters: mapped, result: result)
+        yield DefaultSignature(type_parameters:, parameters: mapped, result:)
       }
     }
   }
@@ -4828,11 +4828,12 @@ pure spread_item_type(known: model.SignatureType) -> model.SignatureType {
   if let .ReadonlyType(inner) = known { return spread_item_type(inner) }
   if let .ArrayType(item) = known { return item }
   if let .TupleType(elements) = known {
-    var parts: List[model.SignatureType] = []
-    for element in elements {
-      if element.marker == .RestElement {
-        if let .ArrayType(inner) = element.target { parts += [inner] }
-      } else { parts += [element.target] }
+    let parts: List[model.SignatureType] = collect {
+      for element in elements {
+        if element.marker == .RestElement {
+          if let .ArrayType(inner) = element.target { yield inner }
+        } else { yield element.target }
+      }
     }
     return make_union(parts)
   }
@@ -4927,15 +4928,11 @@ pure entry_index(view: EntryEnv, base: model.ValueExpression, index: model.Value
     }
   }
   if let .UnionType(parts) = expanded {
-    var kept: List[model.SignatureType] = []
     var complete = true
-    for part in parts {
-      continue when nullable_part(part)
-      if let one = index_type_of(view, part, key_type) {
-        kept += [one]
-      } else {
-        complete = false
-        break
+    let kept: List[model.SignatureType] = collect {
+      for part in parts {
+        continue when nullable_part(part)
+        if let one = index_type_of(view, part, key_type) { yield one } else { complete = false; break }
       }
     }
     if complete and !kept.is_empty() { return ExprOutcome(reason: "", diagnostics:, type: make_union(kept)) }
@@ -5569,10 +5566,12 @@ pure statement_anchor(statement: model.FunctionStatement) -> Str {
     }
   }
   if let .Try(tried, _, _) = statement {
-    if !tried.statements.is_empty() { return statement_anchor(tried.statements[0]) }
+    guard !tried.statements.is_empty() else { return "" }
+    return statement_anchor(tried.statements[0])
   }
   if let .NestedBlock(suite) = statement {
-    if !suite.statements.is_empty() { return statement_anchor(suite.statements[0]) }
+    guard !suite.statements.is_empty() else { return "" }
+    return statement_anchor(suite.statements[0])
   }
   ""
 }
