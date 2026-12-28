@@ -182,6 +182,7 @@ assert broken_row != shaped_types and environment_cache.decode_types(broken_row,
 let broken_field = shaped_types.replace("\"p\":[\"Base\"]", with: "\"p\":7")
 assert broken_field != shaped_types and environment_cache.decode_types(broken_field, shaped_key) == null, "a malformed field is a miss"
 
+p".work/tmp".mkdir()
 let dir = fs.tempdir_in(p".work/tmp")?
 let root = dir.host_path()?
 let cache = fp"{root}/cache"

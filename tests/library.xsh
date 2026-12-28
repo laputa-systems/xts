@@ -91,6 +91,7 @@ for names in [["src/index.d.ts"], ["src/index.js"], ["missing.ts"]] {
   assert rejected.units == [] and rejected.diagnostics[0].category == .Unsupported, names[0]
 }
 
+p".work/tmp".mkdir()
 let workspace = fs.tempdir_in(p".work/tmp")?
 let out = workspace.host_path()?
 let written = library.write_units(out, both.units)?
