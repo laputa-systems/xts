@@ -12026,10 +12026,7 @@ export pure parse(source: model.Source, checking = false, known: Map[model.Folde
 
 ## Parse an entry module and return the semantic diagnostics decided by the entry checker alongside it.
 export pure parse_checked(source: model.Source, known: Map[model.Folded] = {}, global_env: environment.Environment = environment.empty(), templates: List[model.AmbientTemplateSite] = [], aliases: List[model.AmbientAliasSite] = []) -> ParseOutcome {
-  let outcome = parse_outcome(source, true, known, true, global_env, templates, aliases)
-  return outcome when outcome.parsed.checks.is_empty() or outcome.entry.is_empty()
-  return outcome when outcome.entry[0].span.start >= outcome.parsed.checks[0].span.start
-  ParseOutcome(parsed: {...outcome.parsed, checks: []}, entry: entry.merge_checks(outcome.parsed.checks, outcome.entry))
+  parse_outcome(source, true, known, true, global_env, templates, aliases)
 }
 
 pure module_text(source: model.Source) -> Bool {

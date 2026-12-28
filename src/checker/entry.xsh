@@ -982,29 +982,6 @@ pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
   sorted
 }
 
-## Grammar checks and entry diagnostics in one position-ordered list, a grammar check ahead of an entry diagnostic at the same position; a grammar check that repeats an entry diagnostic at the same position is dropped so the entry list keeps its order.
-export pure merge_checks(grammar: List[model.Diagnostic], entry: List[model.Diagnostic]) -> List[model.Diagnostic] {
-  var out = sort_diagnostics(entry)
-  for item in grammar {
-    var seen = false
-    for existing in out {
-      if existing.code == item.code and existing.span.start == item.span.start { seen = true }
-    }
-    continue when seen
-    var at = out.len()
-    var index = 0
-    while index < out.len() {
-      guard item.span.start > out[index].span.start else {
-        at = index
-        break
-      }
-      index += 1
-    }
-    out = out[..at] + [item] + out[at..out.len()]
-  }
-  out
-}
-
 # ---------- declared interface model for entry attribute checks ----------
 
 type DeclaredScope = {interfaces: Map[model.InterfaceTemplate], aliases: Map[model.AliasDeclaration]}

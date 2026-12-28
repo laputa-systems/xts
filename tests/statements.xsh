@@ -615,13 +615,6 @@ for source in [
   assert entry_checks(source).is_empty(), source
 }
 
-## An entry diagnostic before a deferred grammar check is reported first: parse_checked merges both into one position-ordered entry list and leaves parsed.checks empty.
-let ordered_checks = parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text: "function f(): number {\n  return;\n}\narguments = 2;\nexport {};\n"), global_env: entry_environment())
-assert ordered_checks.parsed.checks.is_empty() and ordered_checks.entry.len() == 3, "entry checks precede a later grammar check"
-assert ordered_checks.entry[0].code == "TS2322" and ordered_checks.entry[0].span.start == 25 and ordered_checks.entry[1].code == "TS1215" and ordered_checks.entry[1].span.start == 35 and ordered_checks.entry[2].code == "TS2304", "grammar check stays ahead of an entry diagnostic at the same position"
-let later_grammar = parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text: "function g() { arguments = 1; }\nexport {};\n"), global_env: entry_environment())
-assert later_grammar.parsed.checks.len() == 1 and later_grammar.parsed.checks[0].code == "TS1215" and later_grammar.entry.is_empty(), "a grammar check before any entry diagnostic stays in parsed.checks"
-
 ## Duplicate type declarations report TS2300 at each name; an enum sharing a name with another type declaration reports TS2567.
 type TypeDeclRow = {source: Str, code: Str, starts: List[Int]}
 for row in [
