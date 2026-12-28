@@ -2,6 +2,7 @@
 use src.checker.binder
 use src.checker.edits
 use src.checker.environment
+use src.checker.environment_cache
 use src.checker.relations
 use src.checker.suggest
 use src.core.model
@@ -468,8 +469,8 @@ pure detail(arena: edits.Arena, source: Int, target: Int, ancestors: List[relati
 }
 
 ## Check the entry module against linked libraries and ambient declarations. Extra entry diagnostics merge with the checker's own before directives apply.
-export pure check(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty()) -> List[model.Diagnostic] {
-  evaluate(entry, linked, ambients, null, extra, global_env).diagnostics
+export pure check(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations()) -> List[model.Diagnostic] {
+  evaluate(entry, linked, ambients, null, extra, global_env, declarations).diagnostics
 }
 
 ## Assignments served by a previous snapshot count as hits.
@@ -481,8 +482,8 @@ pure unsupported(file: model.FileId, span: model.Span, message: Str) -> Checked 
 }
 
 ## Supply an empty snapshot or an intact prior result. Refresh diagnostic spans and explanations even on hits.
-export pure recheck(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty()) -> Checked {
-  evaluate(entry, linked, ambients, previous, extra, global_env)
+export pure recheck(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations()) -> Checked {
+  evaluate(entry, linked, ambients, previous, extra, global_env, declarations)
 }
 
 pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.Statement]?) -> Result[edits.Arena, Checked] {
@@ -2954,6 +2955,7 @@ type EntryEnv = {
   locals: Map[LocalBinding],
   ambient_values: List[Str] = [],
   env: environment.Environment,
+  declarations: environment_cache.Declarations,
 }
 
 type LocalBinding = {type: model.SignatureType, instance: InterfaceInstance? = null}
@@ -2981,6 +2983,7 @@ pure with_locals(view: EntryEnv, locals: Map[LocalBinding]) -> EntryEnv {
     file: view.file, entry: view.entry, text: view.text, objects: view.objects, overloads: view.overloads,
     functions: view.functions, export_names: view.export_names, exports: view.exports, types: view.types,
     entry_types: view.entry_types, scope: view.scope, ids: view.ids, shapes: view.shapes, handlers: view.handlers, locals:, ambient_values: view.ambient_values, env: view.env,
+    declarations: view.declarations,
   )
 }
 
@@ -3249,6 +3252,264 @@ pure array_member_type(item: model.SignatureType, member: Str) -> model.Signatur
   null
 }
 
+# The names of types a signature type mentions, for collecting the templates a global member lookup can reach.
+pure heads_in_type(target: model.SignatureType, names0: List[Str]) -> List[Str] {
+  var names = names0
+  if let .NamedType(path, arguments) = target {
+    if path.len() == 1 and path[0] not in names { names += [path[0]] }
+    for argument in arguments { names = heads_in_type(argument, names) }
+    return names
+  }
+  if let .UnionType(parts) = target {
+    for part in parts { names = heads_in_type(part, names) }
+    return names
+  }
+  if let .IntersectionType(parts) = target {
+    for part in parts { names = heads_in_type(part, names) }
+    return names
+  }
+  if let .ParenthesizedType(inner) = target { return heads_in_type(inner, names) }
+  if let .ArrayType(inner) = target { return heads_in_type(inner, names) }
+  if let .ReadonlyType(inner) = target { return heads_in_type(inner, names) }
+  if let .KeyOf(inner) = target { return heads_in_type(inner, names) }
+  if let .IndexedAccess(base, index) = target {
+    names = heads_in_type(base, names)
+    return heads_in_type(index, names)
+  }
+  if let .FunctionType(_, parameters, result) = target {
+    for parameter in parameters { names = heads_in_type(parameter.target, names) }
+    return heads_in_type(result, names)
+  }
+  if let .ConstructorType(_, parameters, result, _) = target {
+    for parameter in parameters { names = heads_in_type(parameter.target, names) }
+    return heads_in_type(result, names)
+  }
+  if let .ObjectType(members) = target { return heads_in_members(members, names) }
+  if let .TupleType(elements) = target {
+    for element in elements { names = heads_in_type(element.target, names) }
+    return names
+  }
+  if let .ConditionalType(subject, against, yes, no) = target {
+    names = heads_in_type(subject, names)
+    names = heads_in_type(against, names)
+    names = heads_in_type(yes, names)
+    return heads_in_type(no, names)
+  }
+  if let .MappedType(mapping) = target {
+    names = heads_in_type(mapping.keys, names)
+    if let body = mapping.target { names = heads_in_type(body, names) }
+    if let rename = mapping.rename { names = heads_in_type(rename, names) }
+    return names
+  }
+  if let .TemplateType(_, spans) = target {
+    for span in spans { names = heads_in_type(span.target, names) }
+    return names
+  }
+  if let .TypeQuery(_, arguments) = target {
+    for argument in arguments { names = heads_in_type(argument, names) }
+    return names
+  }
+  if let .TypeOfImport(_, _, arguments) = target {
+    for argument in arguments { names = heads_in_type(argument, names) }
+    return names
+  }
+  if let .ImportedType(_, _, arguments) = target {
+    for argument in arguments { names = heads_in_type(argument, names) }
+    return names
+  }
+  if let .InferType(_, constraint) = target { if let bound = constraint { return heads_in_type(bound, names) } return names }
+  if let .TypePredicate(_, inner) = target { return heads_in_type(inner, names) }
+  if let .Assertion(_, inner) = target { if let bound = inner { return heads_in_type(bound, names) } return names }
+  names
+}
+
+pure heads_in_signature(signature: model.Signature, names0: List[Str]) -> List[Str] {
+  var names = names0
+  for parameter in signature.type_parameters {
+    if let constraint = parameter.constraint { names = heads_in_type(constraint, names) }
+    if let fallback = parameter.fallback { names = heads_in_type(fallback, names) }
+  }
+  for parameter in signature.parameters { names = heads_in_type(parameter.target, names) }
+  heads_in_type(signature.result, names)
+}
+
+pure heads_in_members(members: List[model.InterfaceMember], names0: List[Str]) -> List[Str] {
+  var names = names0
+  for member in members {
+    if let .RequiredProperty(property) = member { names = heads_in_type(typeref_type(property.target), names); continue }
+    if let .OptionalProperty(property) = member { names = heads_in_type(typeref_type(property.target), names); continue }
+    if let .TypedProperty(_, _, target) = member { names = heads_in_type(target, names); continue }
+    if let .MethodSignature(_, signature) = member { names = heads_in_signature(signature, names); continue }
+    if let .OptionalMethod(_, signature) = member { names = heads_in_signature(signature, names); continue }
+    if let .CallSignature(signature) = member { names = heads_in_signature(signature, names); continue }
+    if let .ConstructSignature(signature) = member { names = heads_in_signature(signature, names); continue }
+    if let .Accessor(_, _, signature) = member { names = heads_in_signature(signature, names); continue }
+    if let .ComputedMethod(_, _, signature) = member { names = heads_in_signature(signature, names); continue }
+    if let .ComputedProperty(_, _, target) = member { names = heads_in_type(target, names); continue }
+    if let .TypedIndex(_, key, target) = member {
+      names = heads_in_type(key, names)
+      names = heads_in_type(target, names)
+      continue
+    }
+    if let .IndexMember(_) = member { continue }
+    if let .LiteralProperty(_, _, _) = member { continue }
+    if let .ReadonlyMember(inner) = member { names = heads_in_members([inner], names); continue }
+  }
+  names
+}
+
+# A declared member with its readonly modifier stripped, since member lookup resolves plain properties.
+pure plain_member(member: model.InterfaceMember) -> model.InterfaceMember {
+  if let .ReadonlyMember(inner) = member { return inner }
+  member
+}
+
+pure plain_template(template: model.InterfaceTemplate) -> model.InterfaceTemplate {
+  model.InterfaceTemplate(exported: template.exported, parameters: template.parameters, bases: template.bases, members: [plain_member(member) for member in template.members])
+}
+
+# The declaration library reachable from these global names: their templates and aliases decoded from the declarations index, following base interfaces and the names their members mention.
+pure global_library(decls: environment_cache.Declarations, roots: List[Str]) -> LibraryTypes {
+  return LibraryTypes(interfaces: {}, aliases: {}) when decls.files.is_empty()
+  var interfaces: Map[model.InterfaceTemplate] = {}
+  var aliases: Map[model.AliasDeclaration] = {}
+  var seen: Set[Str] = set.empty()
+  var pending = roots
+  while !pending.is_empty() and seen.len() < 192 {
+    let name = pending[0]
+    pending = pending[1..]
+    continue when name in seen
+    seen = seen.add(name)
+    if let template = environment_cache.interface_named(decls, name) {
+      interfaces[name] = plain_template(template)
+      var next = []
+      for base in template.bases { next = heads_in_type(base, next) }
+      next = heads_in_members(template.members, next)
+      for head in next { if head not in seen and head not in pending { pending += [head] } }
+      continue
+    }
+    if let alias = environment_cache.alias_named(decls, name) {
+      aliases[name] = alias
+      var next = []
+      for parameter in alias.type_parameters {
+        if let constraint = parameter.constraint { next = heads_in_type(constraint, next) }
+        if let fallback = parameter.fallback { next = heads_in_type(fallback, next) }
+      }
+      next = heads_in_type(alias.target, next)
+      for head in next { if head not in seen and head not in pending { pending += [head] } }
+    }
+  }
+  LibraryTypes(interfaces:, aliases:)
+}
+
+# The interface instance of a global declared type under a name with its type arguments bound; null when the declarations do not name it or too many arguments are given.
+pure global_instance(view: EntryEnv, name: Str, arguments: List[model.SignatureType]) -> InterfaceInstance? {
+  return null when view.declarations.files.is_empty()
+  guard let template = environment_cache.interface_named(view.declarations, name) else { return null }
+  return null when arguments.len() > template.parameters.len()
+  let flattened = plain_template(template)
+  let bindings: List[TypeBinding] = collect {
+    for i in range(template.parameters.len()) {
+      guard i >= arguments.len() else {
+        yield TypeBinding(template.parameters[i].name, arguments[i])
+        continue
+      }
+      if let fallback = template.parameters[i].fallback {
+        yield TypeBinding(template.parameters[i].name, fallback)
+        continue
+      }
+      yield TypeBinding(template.parameters[i].name, .NamedType(["unknown"], []))
+    }
+  }
+  InterfaceInstance(declaration: name, bindings:, template: flattened, types: global_library(view.declarations, [name]))
+}
+
+# The interface that declares the members of a primitive type: its wrapper interface name, or the name itself when it is not a primitive.
+pure global_type_name(name: Str, arguments: List[model.SignatureType]) -> Str {
+  return "String" when name == "string" and arguments.is_empty()
+  return "Number" when name == "number" and arguments.is_empty()
+  return "Boolean" when name == "boolean" and arguments.is_empty()
+  return "Symbol" when name == "symbol" and arguments.is_empty()
+  return "BigInt" when name == "bigint" and arguments.is_empty()
+  name
+}
+
+# The members of a declaration-backed global interface: resolution through the template, else a missing-property diagnostic naming the receiver type as written.
+pure global_member(view: EntryEnv, receiver: ExprOutcome, instance: InterfaceInstance, member: Str, span: model.Span, shown: model.SignatureType) -> ExprOutcome {
+  if let found = interface_member_lookup(instance, member, 0) {
+    if let value = member_value_type(instance, found) {
+      return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: value, types: instance.types)
+    }
+  }
+  if callable_instance(instance, 0) {
+    if let known = function_member_type(member) {
+      return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: known, types: instance.types)
+    }
+  }
+  let at = name_token(view.text, span, "", member, false) ?? span
+  let diagnostic = missing_property(view.file, at, member, type_display(shown, false, 0))
+  ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
+}
+
+# Whether the declarations name the interface backing a primitive's or array's members.
+pure global_instance_or_none(view: EntryEnv, name: Str, arguments: List[model.SignatureType]) -> InterfaceInstance? {
+  global_instance(view, name, arguments)
+}
+
+# The interface instance of a declared global value under a name: its declared type when that is a named interface, with any type arguments bound.
+pure declared_instance(view: EntryEnv, name: Str) -> InterfaceInstance? {
+  guard let target = environment_cache.value_named(view.declarations, name) else { return null }
+  if let .NamedType(path, arguments) = target {
+    return null unless path.len() == 1
+    return global_instance(view, path[0], arguments)
+  }
+  null
+}
+
+# The construct signatures of an interface instance, including those inherited from its bases.
+pure instance_construct_signatures(instance: InterfaceInstance, depth: Int) -> List[DefaultSignature] {
+  return [] when depth > 8
+  var found: List[DefaultSignature] = []
+  for member in instance.template.members {
+    if let .ConstructSignature(signature) = member {
+      found += [instance_signature(signature, instance.bindings)]
+    }
+  }
+  for base in instance.template.bases {
+    if let .NamedType(path, arguments) = base {
+      continue unless path.len() == 1
+      if let Ok(parent) = instance.types.interfaces.get(path[0]) {
+        let bindings = collect {
+          for i in range(arguments.len()) {
+            break when i >= parent.parameters.len()
+            yield TypeBinding(parent.parameters[i].name, substitute_bindings(arguments[i], instance.bindings))
+          }
+        }
+        let inherited = InterfaceInstance(declaration: path[0], bindings:, template: parent, types: instance.types)
+        found += instance_construct_signatures(inherited, depth + 1)
+      }
+    }
+  }
+  found
+}
+
+# Check a call to a function type: generic signatures resolve through the overload path with type arguments inferred from the arguments, plain signatures check arity and arguments directly.
+pure entry_function_call(view: EntryEnv, function_type: model.SignatureType, callee_at: model.Span, arguments: List[model.ValueExpression], argument_spans: List[model.Span], span: model.Span, depth: Int) -> ExprOutcome {
+  if let .FunctionType(type_parameters, parameters, result) = function_type {
+    if !type_parameters.is_empty() and !view.declarations.files.is_empty() {
+      let signature = DefaultSignature(type_parameters:, parameters: signature_parameters(parameters), result:)
+      let outcome = entry_overload_call(view, callee_at, [signature], LibraryTypes(interfaces: {}, aliases: {}), arguments, argument_spans, [], span, depth + 1)
+      if outcome.reason != "" {
+        var at = callee_at
+        if let given = outcome.at { at = given }
+        return ExprOutcome(reason: outcome.reason, at:, diagnostics: outcome.diagnostics)
+      }
+      return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: outcome.type, instance: outcome.instance)
+    }
+  }
+  entry_function_check(view, function_type, callee_at, arguments, argument_spans, span, depth + 1)
+}
+
 # The outcome of reading one property of an expression: a member's type, a missing-member diagnostic, or an unmodeled receiver.
 pure entry_member(view: EntryEnv, receiver: ExprOutcome, member: Str, span: model.Span) -> ExprOutcome {
   return receiver when receiver.reason != ""
@@ -3291,7 +3552,17 @@ pure entry_member(view: EntryEnv, receiver: ExprOutcome, member: Str, span: mode
       return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
     }
     if target == .NamedType(["any"], []) { return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: target) }
+    if let .LiteralTypeNode(literal) = target {
+      if !view.declarations.files.is_empty() {
+        if let instance = global_instance_or_none(view, global_type_name(literal_kind(literal), []), []) {
+          return global_member(view, receiver, instance, member, span, target)
+        }
+      }
+    }
     if let .ArrayType(item) = target {
+      if let instance = global_instance_or_none(view, "Array", [item]) {
+        return global_member(view, receiver, instance, member, span, target)
+      }
       if let known = array_member_type(item, member) {
         return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: known)
       }
@@ -3306,8 +3577,16 @@ pure entry_member(view: EntryEnv, receiver: ExprOutcome, member: Str, span: mode
       return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
     }
     if let .NamedType(path, arguments) = target {
+      if path.len() == 1 and path[0] == "never" and arguments.is_empty() {
+        return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: target)
+      }
+      if path.len() == 1 {
+        let declared = global_type_name(path[0], arguments)
+        if let instance = global_instance_or_none(view, declared, arguments) {
+          return global_member(view, receiver, instance, member, span, target)
+        }
+      }
       if path.len() == 1 and arguments.is_empty() {
-        if path[0] == "never" { return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: target) }
         if let known = primitive_member_type(path[0], member) {
           return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: known)
         }
@@ -3607,6 +3886,7 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     return expr_type(.NamedType(["any"], [])) when name in view.ambient_values
     let at = name_token(view.text, span, "", name, false) ?? span
     if environment.value_known(view.env, name) {
+      if let declared = environment_cache.value_named(view.declarations, name) { return expr_type(declared) }
       if let known = global_value_type(name) { return expr_type(known) }
       return ExprOutcome(reason: f"Unsupported global value '{name}'", at:, diagnostics: [])
     }
@@ -3783,7 +4063,7 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
           if let .FunctionType(_, _, _) = member_type {
             let callee_span = name_token(view.text, span, "", member, false) ?? span
             let spans = call_argument_spans(view, span, callee_span)
-            let call = entry_function_check(view, member_type, callee_span, arguments, spans, span, depth + 1)
+            let call = entry_function_call(view, member_type, callee_span, arguments, spans, span, depth + 1)
             return ExprOutcome(reason: call.reason, at: call.at, diagnostics: [@accessed.diagnostics, @call.diagnostics], type: call.type)
           }
         }
@@ -4191,6 +4471,27 @@ pure entry_construct(view: EntryEnv, callee: model.ValueExpression, arguments: L
         return entry_parameter_call(view, parameters, result, at, items, spans, span, depth + 1)
       }
     }
+    if let instance = declared_instance(view, name) {
+      let constructors = instance_construct_signatures(instance, 0)
+      if !constructors.is_empty() {
+        let items = arguments ?? []
+        let at = name_token(view.text, span, "", name, false) ?? span
+        let site = entry_span_site(view.entry, span, at)
+        var argument_spans: List[model.Span] = []
+        var supplied: List[model.CallTypeArgument] = []
+        if let found = site {
+          argument_spans = found.arguments
+          supplied = found.type_arguments
+        }
+        let outcome = entry_overload_call(view, at, constructors, instance.types, items, argument_spans, supplied, span, depth + 1)
+        if outcome.reason != "" {
+          var failed = at
+          if let given = outcome.at { failed = given }
+          return ExprOutcome(reason: outcome.reason, at: failed, diagnostics: outcome.diagnostics)
+        }
+        return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: outcome.type, instance: outcome.instance)
+      }
+    }
     if name == "Promise" and environment.value_known(view.env, name) {
       let items = arguments ?? []
       let at = name_token(view.text, span, "", name, false) ?? span
@@ -4332,6 +4633,26 @@ pure entry_named_call(view: EntryEnv, name: Str, arguments: List[model.ValueExpr
   if let Ok(handler) = view.handlers.get(name) {
     let spans = call_argument_spans(view, span, at)
     return entry_function_check(view, handler_type(handler), at, arguments, spans, span, depth + 1)
+  }
+  if let declared = declared_instance(view, name) {
+    let call_signatures = instance_call_signatures(declared, 0)
+    if !call_signatures.is_empty() {
+      let site = entry_span_site(view.entry, span, at)
+      var argument_spans: List[model.Span] = []
+      var supplied: List[model.CallTypeArgument] = []
+      if let found = site {
+        argument_spans = found.arguments
+        supplied = found.type_arguments
+      }
+      let outcome = entry_overload_call(view, at, call_signatures, declared.types, arguments, argument_spans, supplied, span, depth + 1)
+      if outcome.reason != "" {
+        var failed = at
+        if let given = outcome.at { failed = given }
+        return ExprOutcome(reason: outcome.reason, at: failed, diagnostics: outcome.diagnostics)
+      }
+      let chained = chained_instance(declared.types, view.ids, outcome.type)
+      return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: outcome.type, instance: chained)
+    }
   }
   if environment.value_known(view.env, name) {
     if let known = global_value_type(name) {
@@ -6524,7 +6845,7 @@ pure resolve_declaration(
   ResolvedDecl(false, [])
 }
 
-pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot?, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty()) -> Checked {
+pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot?, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations()) -> Checked {
   let {libraries, entry: entry_links, ..} = linked
   let file = entry.source.id
   let start = model.Span(start: 0, end: 0)
@@ -7422,7 +7743,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: {}, ambient_values:, env: global_env,
+          handlers:, locals: {}, ambient_values:, env: global_env, declarations:,
         )
         let outcome = entry_expression(view, expression, span, 0)
         if outcome.reason != "" {

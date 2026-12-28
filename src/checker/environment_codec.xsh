@@ -4,11 +4,26 @@
 ##! fields their variant uses. Decoding rejects unknown tags or malformed fields, so an artifact can
 ##! never produce a partially decoded declaration. Decoded values are the model's own
 ##! InterfaceTemplate and AliasDeclaration records, usable wherever the parsed model is.
+##!
+##! A declaration file contributes every top-level type declaration in source order (an interface can
+##! be declared more than once in one file and merges across files), its type aliases, and the types
+##! of its global value declarations (`declare var JSON: JSON`). Interface forms the parser keeps as
+##! GenericInterface or Generic normalize to one-parameter InterfaceTemplates whose parameter is the
+##! statement's annotation.
 use src.core.model
 use src.parser.parser
 
-## One declaration file's modeled type declarations, keyed by name in source order.
-export type TemplateFile = {name: Str, interfaces: Map[model.InterfaceTemplate], aliases: Map[model.AliasDeclaration]}
+## A declared interface template under its name.
+export type NamedTemplate = {name: Str, template: model.InterfaceTemplate}
+
+## A declared type alias under its name.
+export type NamedAlias = {name: Str, alias: model.AliasDeclaration}
+
+## A declared global value under its name with its declared type.
+export type NamedValue = {name: Str, value: model.SignatureType}
+
+## One declaration file's modeled declarations in source order.
+export type TemplateFile = {name: Str, interfaces: List[NamedTemplate], aliases: List[NamedAlias], values: List[NamedValue]}
 
 pure map_of(value: Any) -> Map[Any]? {
   guard let found = value.require(Map[Any]) else { return null }
@@ -670,7 +685,8 @@ pure decode_parameter_lists(m: Map[Any], depth: Int) -> List[model.Parameter]? {
   decode_parameters(items, depth + 1)
 }
 
-pure decode_type(value: Any, depth: Int) -> model.SignatureType? {
+## Decode one encoded type node; null on any malformed field.
+export pure decode_type(value: Any, depth: Int) -> model.SignatureType? {
   return null when depth > 64
   guard let m = map_of(value) else { return null }
   guard let kind = text_field(m, "k") else { return null }
@@ -831,7 +847,8 @@ pure encode_template(template: model.InterfaceTemplate) -> Map[Any] {
   m
 }
 
-pure decode_template(value: Any, depth: Int) -> model.InterfaceTemplate? {
+## Decode one encoded interface template; null on any malformed field.
+export pure decode_template(value: Any, depth: Int) -> model.InterfaceTemplate? {
   return null when depth > 64
   guard let m = map_of(value) else { return null }
   var exported = false
@@ -870,7 +887,8 @@ pure encode_alias(alias: model.AliasDeclaration) -> Map[Any] {
   m
 }
 
-pure decode_alias(value: Any, depth: Int) -> model.AliasDeclaration? {
+## Decode one encoded type alias; null on any malformed field.
+export pure decode_alias(value: Any, depth: Int) -> model.AliasDeclaration? {
   return null when depth > 64
   guard let m = map_of(value) else { return null }
   var exported = false
@@ -883,55 +901,90 @@ pure decode_alias(value: Any, depth: Int) -> model.AliasDeclaration? {
   model.AliasDeclaration(exported:, type_parameters: parameters, target:)
 }
 
+pure encode_named_templates(items: List[NamedTemplate]) -> List[Any] {
+  collect {
+    for item in items {
+      var row: Map[Any] = {}
+      row["n"] = item.name
+      row["v"] = encode_template(item.template)
+      yield row
+    }
+  }
+}
+
+pure encode_named_aliases(items: List[NamedAlias]) -> List[Any] {
+  collect {
+    for item in items {
+      var row: Map[Any] = {}
+      row["n"] = item.name
+      row["v"] = encode_alias(item.alias)
+      yield row
+    }
+  }
+}
+
+pure encode_named_values(items: List[NamedValue]) -> List[Any] {
+  collect {
+    for item in items {
+      var row: Map[Any] = {}
+      row["n"] = item.name
+      row["v"] = encode_type(item.value)
+      yield row
+    }
+  }
+}
+
 pure encode_file(file: TemplateFile) -> Map[Any] {
   var entry: Map[Any] = {}
   entry["n"] = file.name
-  if !file.interfaces.is_empty() {
-    entry["t"] = collect {
-      for name in file.interfaces.keys() |> sort {
-        var item: Map[Any] = {}
-        item["n"] = name
-        guard let template = file.interfaces.get(name) else { continue }
-        item["v"] = encode_template(template)
-        yield item
-      }
-    }
-  }
-  if !file.aliases.is_empty() {
-    entry["a"] = collect {
-      for name in file.aliases.keys() |> sort {
-        var item: Map[Any] = {}
-        item["n"] = name
-        guard let alias = file.aliases.get(name) else { continue }
-        item["v"] = encode_alias(alias)
-        yield item
-      }
-    }
-  }
+  if !file.interfaces.is_empty() { entry["t"] = encode_named_templates(file.interfaces) }
+  if !file.aliases.is_empty() { entry["a"] = encode_named_aliases(file.aliases) }
+  if !file.values.is_empty() { entry["d"] = encode_named_values(file.values) }
   entry
 }
 
-pure decode_named_templates(value: Any) -> Map[model.InterfaceTemplate]? {
+pure decode_named_templates(value: Any) -> List[NamedTemplate]? {
   guard let listed = value.require(List[Any]) else { return null }
-  var found: Map[model.InterfaceTemplate] = {}
-  for pair in listed {
-    guard let row = map_of(pair) else { return null }
-    guard let declared = text_field(row, "n") else { return null }
-    guard let template = decode_template(row.get("v") ?? null, 0) else { return null }
-    found[declared] = template
+  var ok = true
+  let found: List[NamedTemplate] = collect {
+    for pair in listed {
+      guard let row = map_of(pair) else { ok = false; break }
+      guard let declared = text_field(row, "n") else { ok = false; break }
+      guard let template = decode_template(row.get("v") ?? null, 0) else { ok = false; break }
+      yield NamedTemplate(declared, template)
+    }
   }
+  return null unless ok
   found
 }
 
-pure decode_named_aliases(value: Any) -> Map[model.AliasDeclaration]? {
+pure decode_named_aliases(value: Any) -> List[NamedAlias]? {
   guard let listed = value.require(List[Any]) else { return null }
-  var found: Map[model.AliasDeclaration] = {}
-  for pair in listed {
-    guard let row = map_of(pair) else { return null }
-    guard let declared = text_field(row, "n") else { return null }
-    guard let alias = decode_alias(row.get("v") ?? null, 0) else { return null }
-    found[declared] = alias
+  var ok = true
+  let found: List[NamedAlias] = collect {
+    for pair in listed {
+      guard let row = map_of(pair) else { ok = false; break }
+      guard let declared = text_field(row, "n") else { ok = false; break }
+      guard let alias = decode_alias(row.get("v") ?? null, 0) else { ok = false; break }
+      yield NamedAlias(declared, alias)
+    }
   }
+  return null unless ok
+  found
+}
+
+pure decode_named_values(value: Any) -> List[NamedValue]? {
+  guard let listed = value.require(List[Any]) else { return null }
+  var ok = true
+  let found: List[NamedValue] = collect {
+    for pair in listed {
+      guard let row = map_of(pair) else { ok = false; break }
+      guard let declared = text_field(row, "n") else { ok = false; break }
+      guard let declared_type = decode_type(row.get("v") ?? null, 0) else { ok = false; break }
+      yield NamedValue(declared, declared_type)
+    }
+  }
+  return null unless ok
   found
 }
 
@@ -949,17 +1002,22 @@ export pure decode_files(items: List[Any]) -> List[TemplateFile]? {
     for item in items {
       guard let entry = map_of(item) else { ok = false; break }
       guard let name = text_field(entry, "n") else { ok = false; break }
-      var interfaces: Map[model.InterfaceTemplate] = {}
+      var interfaces: List[NamedTemplate] = []
       if "t" in entry {
         guard let found = decode_named_templates(entry.get("t") ?? null) else { ok = false; break }
         interfaces = found
       }
-      var aliases: Map[model.AliasDeclaration] = {}
+      var aliases: List[NamedAlias] = []
       if "a" in entry {
         guard let found = decode_named_aliases(entry.get("a") ?? null) else { ok = false; break }
         aliases = found
       }
-      yield TemplateFile(name:, interfaces:, aliases:)
+      var values: List[NamedValue] = []
+      if "d" in entry {
+        guard let found = decode_named_values(entry.get("d") ?? null) else { ok = false; break }
+        values = found
+      }
+      yield TemplateFile(name:, interfaces:, aliases:, values:)
     }
   }
   return null unless ok
@@ -971,6 +1029,19 @@ pure typeref_ref(base: model.TypeRef) -> model.SignatureType {
   (.NamedType([base.name], [.NamedType([base.argument], [])]))
 }
 
+pure variance_modifiers(variance: model.Variance) -> List[Str] {
+  return ["in"] when variance == .In
+  return ["out"] when variance == .Out
+  return ["in", "out"] when variance == .InOut
+  []
+}
+
+pure parameterized_template(exported: Bool, annotation: Str, variance: model.Variance, bases: List[model.SignatureType], members: model.TypeMembers) -> model.InterfaceTemplate {
+  let parameters = if annotation == "" { [] } else { [model.TypeParameter(name: annotation, constraint: null, fallback: null, modifiers: variance_modifiers(variance))] }
+  model.InterfaceTemplate(exported:, parameters:, bases:, members:)
+}
+
+# The shared type model's interface template for a top-level statement, or null when the statement declares no interface. Interface, AmbientInterface, TemplateInterface and local interfaces keep their members; GenericInterface and Generic interfaces carry the statement annotation as their one type parameter.
 pure top_level_template(statement: model.Statement) -> model.InterfaceTemplate? {
   if let .Interface(shape) = statement.kind {
     return model.InterfaceTemplate(exported: shape.exported, parameters: [], bases: [], members: [.RequiredProperty(property) for property in shape.properties])
@@ -979,29 +1050,61 @@ pure top_level_template(statement: model.Statement) -> model.InterfaceTemplate? 
     return model.InterfaceTemplate(exported: declaration.exported, parameters: [], bases: [typeref_ref(base) for base in declaration.bases], members: declaration.members)
   }
   if let .TemplateInterface(template) = statement.kind { return template }
+  if let .GenericInterface(declaration) = statement.kind {
+    let bases: List[model.SignatureType] = if let base = declaration.base { [typeref_ref(base)] } else { [] }
+    return parameterized_template(declaration.exported, statement.annotation, declaration.variance, bases, declaration.properties)
+  }
+  if let .Generic(shape) = statement.kind {
+    return parameterized_template(shape.exported, statement.annotation, .Unspecified, [], [.RequiredProperty(property) for property in shape.properties])
+  }
   if let .ModuleStatement(_, inner) = statement.kind {
-    if let .LocalInterface(_, template) = inner { return template }
+    if let .LocalInterface(declared, template) = inner {
+      return template when declared == "" or declared == statement.name
+      return template
+    }
   }
   null
 }
 
-## Parse each library source and collect the interface templates and type aliases the checker's shared type model represents at top level. Generic interfaces the parser keeps as GenericInterface or Generic carry no template, and are omitted.
+# The declared type of a global value statement whose type is a plain named type, union of named types or other modeled signature type; null for other statements.
+pure value_declaration(stmt: model.Statement) -> model.SignatureType? {
+  if let .Ambient(variable) = stmt.kind {
+    return null when variable.targets.is_empty()
+    return make_declared_union([typeref_ref(target) for target in variable.targets])
+  }
+  if let .AmbientTyped(_, _, target) = stmt.kind { return target }
+  if let .AmbientVariable(_, _, target) = stmt.kind { return target }
+  null
+}
+
+pure make_declared_union(parts: List[model.SignatureType]) -> model.SignatureType {
+  return .NamedType(["any"], []) when parts.is_empty()
+  return parts[0] when parts.len() == 1
+  (.UnionType(parts))
+}
+
+## Parse each library source and collect every top-level type declaration, type alias and typed global value in source order.
 export pure files(sources: List[model.Source]) -> List[TemplateFile] {
   collect {
     for source in sources {
       let parsed = parser.parse(source)
-      var interfaces: Map[model.InterfaceTemplate] = {}
-      var aliases: Map[model.AliasDeclaration] = {}
+      var interfaces: List[NamedTemplate] = []
+      var aliases: List[NamedAlias] = []
+      var values: List[NamedValue] = []
       for stmt in parsed.statements {
         continue when stmt.name == ""
         if let template = top_level_template(stmt) {
-          interfaces[stmt.name] = template
+          interfaces += [NamedTemplate(stmt.name, template)]
           continue
         }
-        if let .TypeAlias(alias) = stmt.kind { aliases[stmt.name] = alias }
+        if let .TypeAlias(alias) = stmt.kind {
+          aliases += [NamedAlias(stmt.name, alias)]
+          continue
+        }
+        if let value = value_declaration(stmt) { values += [NamedValue(stmt.name, value)] }
       }
-      continue when interfaces.is_empty() and aliases.is_empty()
-      yield TemplateFile(name: source.name, interfaces:, aliases:)
+      continue when interfaces.is_empty() and aliases.is_empty() and values.is_empty()
+      yield TemplateFile(name: source.name, interfaces:, aliases:, values:)
     }
   }
 }

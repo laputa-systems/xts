@@ -127,6 +127,18 @@ proc library_environment(sources: List[model.Source]) -> environment.Environment
   environment.scan(sources)
 }
 
+# The declaration index of the selected library sources: read from the XTS_ENV_CACHE declarations artifact when the variable names one and the artifact exists, else empty so checks keep the built-in shapes.
+proc library_declarations(sources: List[model.Source]) -> environment_cache.Declarations {
+  return environment_cache.empty_declarations() when sources.is_empty()
+  var cache_directory = ""
+  if let Ok(found) = e"XTS_ENV_CACHE" { cache_directory = found }
+  return environment_cache.empty_declarations() when cache_directory == ""
+  let path = environment_cache.declarations_path(fp"{cache_directory}", environment_cache.key(sources))
+  return environment_cache.empty_declarations() unless path.exists() and ! path.is_symlink() and path.is_file()
+  if let Ok(found) = environment_cache.cached_declarations(fp"{cache_directory}", sources) { return found }
+  environment_cache.empty_declarations()
+}
+
 # The standard library sources XTS_LIB_DIR names when the project's library options select libs. An absent variable, a missing configuration or noLib select nothing.
 proc standard_sources(files: Map[Str]) [fs, env, error] -> Result[List[model.Source], ResultSet] {
   var lib_directory = ""
@@ -239,11 +251,13 @@ export proc directory(root: Path, operation: Operation, libraries: List[model.So
     }
   }
   var global_env = environment.empty()
+  var std_declarations = environment_cache.empty_declarations()
   if checks(operation) {
     match standard_sources(files) {
       Err(result) => { return result }
       Ok(items) => {
         global_env = project_environment(files, settings, parsed, library_environment(stdlib + items))
+        std_declarations = library_declarations(stdlib + items)
       }
     }
   }
@@ -267,7 +281,7 @@ export proc directory(root: Path, operation: Operation, libraries: List[model.So
       Err(result) => return result
     }
   }
-  finish(snapshot.files, graph, operation, parsed, settings:, global_env:)
+  finish(snapshot.files, graph, operation, parsed, settings:, global_env:, std_declarations:)
 }
 
 type Graph = {
@@ -468,7 +482,7 @@ pure linked_modules(graph: Graph) -> Result[checker.LinkedModules, ResultSet] {
   Ok(checker.LinkedModules(entry: links, libraries:))
 }
 
-pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[model.Parsed], libraries: List[model.Parsed] = [], settings: resolver.ProjectSettings? = null) -> Result[List[model.Parsed], ResultSet] {
+pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[model.Parsed], libraries: List[model.Parsed] = [], settings: resolver.ProjectSettings? = null, std_declarations: environment_cache.Declarations = environment_cache.empty_declarations()) -> Result[List[model.Parsed], ResultSet] {
   let index = graph.base + graph.sources.len()
   let start = model.Span(start: 0, end: 0)
   if "tsconfig.json" in files {
@@ -486,13 +500,13 @@ pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[mod
         return Err(failed(item.diagnostics)) unless item.diagnostics.is_empty()
         environment += [item]
       }
-      if ! globals.supported(libraries + environment, graph.sources[0]) {
+      if std_declarations.files.is_empty() and ! globals.supported(libraries + environment, graph.sources[0]) {
         return Err(problem(model.FileId(0), start, "unsupported", "Unsupported global interface environment"))
       }
       return Ok([])
     }
   }
-  if ! libraries.is_empty() and ! globals.supported(libraries, graph.sources[0]) {
+  if std_declarations.files.is_empty() and ! libraries.is_empty() and ! globals.supported(libraries, graph.sources[0]) {
     return Err(problem(model.FileId(0), start, "unsupported", "Unsupported global interface environment"))
   }
   if "ambient.d.ts" not in files and required {
@@ -537,7 +551,7 @@ export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.S
   Ok(Update(snapshot, checked.diagnostics, checked.hits))
 }
 
-pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_libraries: List[model.Parsed] = [], settings: resolver.ProjectSettings? = null, global_env: environment.Environment = environment.empty()) -> ResultSet {
+pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_libraries: List[model.Parsed] = [], settings: resolver.ProjectSettings? = null, global_env: environment.Environment = environment.empty(), std_declarations: environment_cache.Declarations = environment_cache.empty_declarations()) -> ResultSet {
   let start = model.Span(start: 0, end: 0)
   let sources = graph.sources
   let entry = sources[0]
@@ -567,10 +581,10 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
     }
   }
   if checks(operation) {
-    match declarations(files, graph, ! linked.libraries.is_empty(), [], parsed_libraries, settings:) {
+    match declarations(files, graph, ! linked.libraries.is_empty(), [], parsed_libraries, settings:, std_declarations:) {
       Err(result) => return result
       Ok(ambients) => {
-        let diagnostics = checker.check(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics), global_env)
+        let diagnostics = checker.check(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics), global_env, std_declarations)
         if ! diagnostics.is_empty() or operation == .Check {
           return ResultSet(diagnostics:, artifacts: [], bundle: "", sources: [source.source.name for source in sources])
         }

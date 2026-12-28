@@ -8,6 +8,57 @@ const lib_text = "declare var alpha: number;\ninterface Beta {}\ntype Gamma = st
 const project_lib_text = "declare var Error: any;\n"
 const project_stubs = "declare module 'v' {\n  export function run(fn: () => void): void;\n}\n"
 const project_main = "import { run } from 'v';\nrun(() => {\n  const e = new Error('x');\n  const m: string = e.message;\n});\n"
+const typed_lib_text = r"""interface String {
+  length: number;
+  slice(start?: number, end?: number): string;
+  normalize(form?: string): string;
+}
+interface Array<T> {
+  length: number;
+  push(...items: T[]): number;
+  map<U>(callbackfn: (value: T, index: number, array: T[]) => U): U[];
+}
+interface Promise<T> {
+  then<TResult1 = T>(onfulfilled?: (value: T) => TResult1): Promise<TResult1>;
+}
+interface PromiseConstructor {
+  resolve<T>(value: T): Promise<T>;
+}
+interface JSON {
+  parse(text: string): any;
+}
+interface Error {
+  name: string;
+  message: string;
+  stack?: string;
+}
+interface ErrorConstructor {
+  new (message?: string): Error;
+  (message?: string): Error;
+}
+interface Map<K, V> {
+  get(key: K): V | undefined;
+  set(key: K, value: V): this;
+}
+interface MapConstructor {
+  new <K, V>(): Map<K, V>;
+}
+declare var JSON: JSON;
+declare var Error: ErrorConstructor;
+declare var Promise: PromiseConstructor;
+declare var Map: MapConstructor;
+"""
+const typed_stubs = "declare module 'v' {\n  export function run(fn: () => void): void;\n}\n"
+const typed_clean = "import { run } from 'v';\nrun(() => {\n  let s = 'abc';\n  const part: string = s.normalize();\n  const xs: number[] = [];\n  xs.push(1);\n  const ys: string[] = xs.map((v: number): string => 'x');\n  JSON.parse('{}');\n  const e = new Error('x');\n  const m: string = e.message;\n  const p: Promise<string> = Promise.resolve('x');\n  const q: Promise<number> = p.then((v: string): number => v.length);\n  const m2 = new Map<string, number>();\n  const got: number | undefined = m2.get('a');\n});\n"
+const typed_bad_member = "import { run } from 'v';\nrun(() => {\n  let s = 'abc';\n  const n: number = s.normalize();\n});\n"
+const typed_bad_nonmember = "import { run } from 'v';\nrun(() => {\n  let s = 'abc';\n  s.nope;\n});\n"
+const typed_bad_push = "import { run } from 'v';\nrun(() => {\n  const xs: number[] = [];\n  xs.push('x');\n});\n"
+const typed_bad_json = "import { run } from 'v';\nrun(() => {\n  JSON.parse(1);\n});\n"
+const typed_bad_error = "import { run } from 'v';\nrun(() => {\n  const e = new Error('x');\n  const m: number = e.message;\n});\n"
+const typed_bad_promise = "import { run } from 'v';\nrun(() => {\n  const p: Promise<string> = Promise.resolve('x');\n  const q: Promise<number> = p.then((v: string): string => v);\n});\n"
+const typed_bad_map = "import { run } from 'v';\nrun(() => {\n  const m = new Map<string, number>();\n  m.get(1);\n});\n"
+const typed_unchecked = "import { run } from 'v';\nrun(() => {\n  const m = new Map<string, number>();\n  const z: number = m.get('a');\n});\n"
+
 const shaped_lib_text = r"""interface Base<T> { tag: T }
 interface Box<T extends number> extends Base<T> {
   value: T;
@@ -66,6 +117,8 @@ assert environment_cache.decode("{}", key_a) == null
 assert environment_cache.decode("{\"format\":1,\"key\":\"" + key_a + "\",\"values\":[\"alpha\"]}", key_a) == null
 let current_format = f"\"format\":{environment_cache.format_version}"
 let stale_format = encoded.replace(current_format, with: "\"format\":999")
+let previous_format = encoded.replace(current_format, with: "\"format\":2")
+assert previous_format != encoded and environment_cache.decode(previous_format, key_a) == null, "a v2 environment artifact on disk is a miss"
 assert stale_format != encoded
 assert environment_cache.decode(stale_format, key_a) == null, "a differently versioned artifact is a miss"
 let wrong_key = encoded.replace(key_a, with: environment_cache.key(lib_changed))
@@ -74,7 +127,7 @@ assert environment_cache.decode(wrong_key, key_a) == null
 
 ## The declarations artifact holds the parsed interface templates and type aliases and decodes back to equal model values.
 let shaped_files = environment_codec.files(lib_shaped)
-assert shaped_files.len() == 1 and shaped_files[0].interfaces.keys().len() == 2 and shaped_files[0].aliases.keys().len() == 6
+assert shaped_files.len() == 1 and shaped_files[0].interfaces.len() == 3 and shaped_files[0].aliases.len() == 6
 let shaped_key = environment_cache.key(lib_shaped)
 let shaped_types = environment_cache.encode_types(shaped_files, shaped_key)?
 assert !shaped_types.is_empty()
@@ -83,13 +136,35 @@ if let back = environment_cache.decode_types(shaped_types, shaped_key) {
   assert environment_cache.template_of(back, "Box") == environment_cache.template_of(shaped_files, "Box")
   assert environment_cache.alias_of(back, "Cond") == environment_cache.alias_of(shaped_files, "Cond")
   assert environment_cache.template_of(back, "Missing") == null and environment_cache.alias_of(back, "Missing") == null
-  assert environment_cache.interfaces(back).keys().len() == 2 and environment_cache.aliases(back).keys().len() == 6
-  assert environment_cache.interfaces(back).get("Window") == shaped_files[0].interfaces.get("Window")
+  assert environment_cache.interfaces(back).keys().len() == 3 and environment_cache.aliases(back).keys().len() == 6
+  assert environment_cache.template_of(back, "Window") == environment_cache.template_of(shaped_files, "Window")
 } else {
   assert false, "a declarations artifact decodes under its own key"
 }
 assert environment_cache.encode_types(shaped_files, shaped_key)? == shaped_types, "identical declarations encode identically"
 assert environment_cache.decode_types(shaped_types, key_a) == null, "a declarations artifact under another key is a miss"
+assert environment_cache.decode_types(shaped_types.replace(current_format, with: "\"format\":2"), shaped_key) == null, "a v2 declarations artifact on disk is a miss"
+if let decls = environment_cache.index_files(environment_codec.encode_files(shaped_files)) {
+  assert environment_cache.interface_named(decls, "Box") == environment_cache.template_of(shaped_files, "Box")
+  assert environment_cache.alias_named(decls, "Cond") == environment_cache.alias_of(shaped_files, "Cond")
+  assert environment_cache.type_named(decls, "Window") and !environment_cache.type_named(decls, "Missing")
+  assert environment_cache.interface_named(decls, "Missing") == null and environment_cache.alias_named(decls, "Missing") == null and environment_cache.value_named(decls, "Missing") == null
+} else {
+  assert false, "the encoded declarations index by name"
+}
+let shaped_artifact = environment_cache.encode_types(shaped_files, shaped_key)?
+if let decoded_decls = environment_cache.decode_declarations(shaped_artifact, shaped_key) {
+  assert environment_cache.interface_named(decoded_decls, "Box") == environment_cache.template_of(shaped_files, "Box"), "a decoded declarations index reproduces the parsed template"
+  assert environment_cache.alias_named(decoded_decls, "Cond") == environment_cache.alias_of(shaped_files, "Cond")
+} else {
+  assert false, "the declarations artifact decodes into an index"
+}
+assert environment_cache.decode_declarations(shaped_artifact, key_a) == null, "the declarations index enforces the key"
+assert environment_cache.decode_declarations(shaped_artifact.replace("\"kind\":\"types\"", with: "\"kind\":\"env\""), shaped_key) == null
+assert environment_cache.decode_declarations("not json", shaped_key) == null
+assert environment_cache.decode_declarations(shaped_artifact.replace("\"k\":\"N\"", with: "\"k\":\"?\""), shaped_key) != null, "the index reads only row names"
+assert environment_cache.decode_types(shaped_artifact.replace("\"k\":\"N\"", with: "\"k\":\"?\""), shaped_key) == null, "a malformed row invalidates full decoding"
+assert environment_cache.decode_declarations(shaped_artifact.replace("\"n\":\"Box\"", with: "\"n\":7"), shaped_key) == null, "a row without a name invalidates the index"
 assert environment_cache.decode_types(shaped_types, environment_cache.key(lib_changed)) == null
 assert environment_cache.decode_types("not json", shaped_key) == null
 assert environment_cache.decode_types("{}", shaped_key) == null
@@ -138,7 +213,7 @@ assert rewritten != stale and environment_cache.decode(rewritten, key_a) != null
 ## The declarations cache writes its own artifact on a miss, serves hits without rewriting and heals corrupt or differently versioned files.
 let types_entry = environment_cache.declarations_path(cache, key_a)
 let first_types = environment_cache.cached_types(cache, lib_a)?
-assert first_types.len() == 1 and first_types[0].interfaces.keys().len() == 1 and first_types[0].aliases.keys().len() == 1
+assert first_types.len() == 1 and first_types[0].interfaces.len() == 1 and first_types[0].aliases.len() == 1
 assert types_entry.exists()? and types_entry.is_file()?, "a declarations miss stores the artifact"
 assert types_entry != entry
 let stored_types = types_entry.read_text()?
@@ -146,16 +221,18 @@ assert environment_cache.decode_types(stored_types, key_a) != null
 let second_types = environment_cache.cached_types(cache, lib_a)?
 assert second_types.len() == 1 and second_types[0] == first_types[0], "a declarations hit returns the decoded model"
 assert types_entry.read_text()? == stored_types, "a declarations hit leaves the artifact untouched"
-let _ = types_entry.write_atomic("{\"format\":2")
+let _ = types_entry.write_atomic("{\"format\":3")
 let third_types = environment_cache.cached_types(cache, lib_a)?
 assert third_types.len() == 1 and environment_cache.template_of(third_types, "Beta") != null, "a corrupt declarations artifact misses and parses"
 let healed_types = types_entry.read_text()?
-assert healed_types != "{\"format\":2" and environment_cache.decode_types(healed_types, key_a) != null, "a corrupt declarations artifact is rewritten"
-let _ = types_entry.write_atomic("{\"format\":1,\"key\":\"" + key_a + "\",\"declarations\":[]}")
+assert healed_types != "{\"format\":3" and environment_cache.decode_types(healed_types, key_a) != null, "a corrupt declarations artifact is rewritten"
+let v2_declarations = "{\"format\":2,\"key\":\"" + key_a + "\",\"kind\":\"types\",\"values\":[],\"types\":[],\"declarations\":[]}"
+let _ = types_entry.write_atomic(v2_declarations)
 let fourth_types = environment_cache.cached_types(cache, lib_a)?
-assert fourth_types.len() == 1 and environment_cache.template_of(fourth_types, "Beta") != null, "a v1 declarations artifact misses and parses"
+assert fourth_types.len() == 1 and environment_cache.template_of(fourth_types, "Beta") != null, "a v2 declarations artifact misses and parses"
 let rewritten_types = types_entry.read_text()?
-assert rewritten_types != "{\"format\":1,\"key\":\"" + key_a + "\",\"declarations\":[]}" and environment_cache.decode_types(rewritten_types, key_a) != null, "a v1 declarations artifact is rewritten as v2"
+assert rewritten_types != v2_declarations and environment_cache.decode_types(rewritten_types, key_a) != null, "a v2 declarations artifact is rewritten as v3"
+assert rewritten_types.find(f"\"format\":{environment_cache.format_version}") != null
 let stored_env = json.decode(entry.read_text()?)?.require(Map[Any])?
 assert environment_cache.decode(entry.read_text()?, key_a) != null and (stored_env.get("declarations") ?? null) == null, "the environment artifact carries no declarations"
 
@@ -169,6 +246,30 @@ assert other_types_entry.exists()? and other_types_entry != types_entry and envi
 assert environment.value_known(other, "alpha") and !environment.type_known(other, "Beta") and environment.type_known(other, "Delta")
 assert entry.read_text()? == stored
 dir.close()
+
+## Cached declarations serve an index of lazily decoded templates and heal stale formats.
+let warm_cache = fp"{root}/warm-cache"
+let warm_entry = environment_cache.declarations_path(warm_cache, shaped_key)
+assert !warm_entry.exists()?, "no declarations artifact before a warm run"
+let warm_first = environment_cache.cached_declarations(warm_cache, lib_shaped)?
+assert warm_entry.exists()? and warm_entry.is_file()?, "a declarations miss writes the artifact"
+assert environment_cache.interface_named(warm_first, "Box") == environment_cache.template_of(shaped_files, "Box")
+let warm_stored = warm_entry.read_text()?
+assert warm_stored.split("\n")[0].find("\"kind\":\"types-index\"") != null and warm_stored.find("\n---\n") != null, "the declarations artifact is line-indexed with chunks after the separator"
+assert environment_cache.decode_declarations(warm_stored, key_a) == null, "a chunked declarations artifact under another key is a miss"
+assert environment_cache.decode_declarations(warm_stored.replace("\"kind\":\"types-index\"", with: "\"kind\":\"other\""), shaped_key) == null
+if let indexed = environment_cache.decode_declarations(warm_stored, shaped_key) {
+  assert environment_cache.interface_named(indexed, "Box") == environment_cache.template_of(shaped_files, "Box"), "a chunked artifact decodes the requested template only"
+  assert environment_cache.alias_named(indexed, "Cond") == environment_cache.alias_of(shaped_files, "Cond")
+} else {
+  assert false, "the chunked declarations artifact parses its index"
+}
+let warm_second = environment_cache.cached_declarations(warm_cache, lib_shaped)?
+assert environment_cache.interface_named(warm_second, "Box") == environment_cache.interface_named(warm_first, "Box"), "a declarations hit decodes the same templates"
+assert warm_entry.read_text()? == warm_stored, "a declarations hit leaves the artifact untouched"
+let _ = warm_entry.write_atomic("{\"format\":2,\"key\":\"" + shaped_key + "\",\"kind\":\"types\",\"values\":[],\"types\":[],\"declarations\":[]}")
+let warm_third = environment_cache.cached_declarations(warm_cache, lib_shaped)?
+assert environment_cache.interface_named(warm_third, "Box") == environment_cache.interface_named(warm_first, "Box"), "a v2 declarations artifact misses and rebuilds"
 
 let project_dir = fs.tempdir_in(p".work/tmp")?
 let project_root = project_dir.host_path()?
@@ -189,7 +290,7 @@ var second_clean = false
 var corrupt_healed = false
 var stale_healed = false
 var no_lib_code = ""
-var v1_healed = false
+var v2_healed = false
 env ({XTS_LIB_DIR: f"{lib_folder}", XTS_ENV_CACHE: f"{project_cache}"}) {
   let first_check = program.directory(project, .Check)?
   first_clean = first_check.diagnostics.is_empty() and project_entry.exists()? and project_entry.is_file()?
@@ -202,9 +303,9 @@ env ({XTS_LIB_DIR: f"{lib_folder}", XTS_ENV_CACHE: f"{project_cache}"}) {
   let _ = project_entry.write_atomic("{\"format\":999,\"key\":\"" + project_key + "\",\"values\":[],\"types\":[]}")
   let fourth_check = program.directory(project, .Check)?
   stale_healed = fourth_check.diagnostics.is_empty() and environment_cache.decode(project_entry.read_text()?, project_key) != null
-  let _ = project_entry.write_atomic("{\"format\":1,\"key\":\"" + project_key + "\",\"values\":[\"Error\"],\"types\":[]}")
+  let _ = project_entry.write_atomic("{\"format\":2,\"key\":\"" + project_key + "\",\"kind\":\"env\",\"values\":[\"Error\"],\"types\":[]}")
   let fifth_check = program.directory(project, .Check)?
-  v1_healed = fifth_check.diagnostics.is_empty() and environment_cache.decode(project_entry.read_text()?, project_key) != null and project_entry.read_text()?.find("\"format\":2") != null
+  v2_healed = fifth_check.diagnostics.is_empty() and environment_cache.decode(project_entry.read_text()?, project_key) != null and project_entry.read_text()?.find(f"\"format\":{environment_cache.format_version}") != null
 }
 env ({XTS_LIB_DIR: "", XTS_ENV_CACHE: f"{project_cache}"}) {
   let unchecked = program.directory(project, .Check)?
@@ -214,9 +315,84 @@ assert first_clean, "a cold check scans the lib closure and writes its artifact"
 assert second_clean, "a warm check hits the artifact and reports no diagnostics"
 assert corrupt_healed, "a corrupt artifact misses, rescans and is rewritten"
 assert stale_healed, "a version-mismatched artifact misses, rescans and is rewritten"
-assert v1_healed, "a v1 environment artifact on disk misses and is rewritten as v2"
+assert v2_healed, "a v2 environment artifact on disk misses and is rewritten as v3"
 assert !environment_cache.declarations_path(project_cache, project_key).exists()?, "project checks read only the environment artifact"
 assert no_lib_code == "unsupported", "without XTS_LIB_DIR the cached artifact supplies no lib names"
 project_dir.close()
+
+
+## A warmed declarations artifact makes the decoded templates authoritative for a lib-enabled project check: standard-library global members, constructors and non-member diagnostics resolve from the templates the parser would produce.
+let typed_dir = fs.tempdir_in(p".work/tmp")?
+let typed_root = typed_dir.host_path()?
+let typed_lib = fp"{typed_root}/lib"
+typed_lib.mkdir()
+let _ = fp"{typed_lib}/lib.es5.d.ts".write_atomic(typed_lib_text)
+let typed_project = fp"{typed_root}/project"
+typed_project.mkdir()
+let _ = fp"{typed_project}/ambient.d.ts".write_atomic(typed_stubs)
+let _ = fp"{typed_project}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]}}\n")
+let typed_cache = fp"{typed_root}/cache"
+let typed_source = model.Source(id: model.FileId(0), name: "lib.es5.d.ts", text: typed_lib_text)
+var cold_unsupported = ""
+var typed_hit_clean = false
+var typed_member_code = ""
+var typed_nonmember_code = ""
+var typed_nonmember_message = ""
+var typed_push_code = ""
+var typed_json_code = ""
+var typed_error_code = ""
+var typed_promise_code = ""
+var typed_map_code = ""
+var typed_unchecked_code = ""
+env ({XTS_LIB_DIR: f"{typed_lib}", XTS_ENV_CACHE: f"{typed_cache}"}) {
+  let _ = fp"{typed_project}/main.ts".write_atomic(typed_clean)
+  let cold = program.directory(typed_project, .Check)?
+  if cold.diagnostics.len() == 1 {
+    let item = cold.diagnostics[0]
+    if item.category == .Unsupported { cold_unsupported = item.message }
+  }
+  let warmed_decls = environment_cache.cached_declarations(typed_cache, [typed_source])?
+  assert environment_cache.type_named(warmed_decls, "String") and environment_cache.value_named(warmed_decls, "JSON") != null
+  let warm = program.directory(typed_project, .Check)?
+  typed_hit_clean = warm.diagnostics.is_empty()
+  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_member)
+  let member = program.directory(typed_project, .Check)?
+  if member.diagnostics.len() == 1 { typed_member_code = member.diagnostics[0].code }
+  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_nonmember)
+  let nonmember = program.directory(typed_project, .Check)?
+  if nonmember.diagnostics.len() == 1 {
+    typed_nonmember_code = nonmember.diagnostics[0].code
+    typed_nonmember_message = nonmember.diagnostics[0].message
+  }
+  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_push)
+  let push = program.directory(typed_project, .Check)?
+  if push.diagnostics.len() == 1 { typed_push_code = push.diagnostics[0].code }
+  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_json)
+  let json_bad = program.directory(typed_project, .Check)?
+  if json_bad.diagnostics.len() == 1 { typed_json_code = json_bad.diagnostics[0].code }
+  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_error)
+  let err_bad = program.directory(typed_project, .Check)?
+  if err_bad.diagnostics.len() == 1 { typed_error_code = err_bad.diagnostics[0].code }
+  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_promise)
+  let promise_bad = program.directory(typed_project, .Check)?
+  if promise_bad.diagnostics.len() == 1 { typed_promise_code = promise_bad.diagnostics[0].code }
+  let _ = fp"{typed_project}/main.ts".write_atomic(typed_bad_map)
+  let map_bad = program.directory(typed_project, .Check)?
+  if map_bad.diagnostics.len() == 1 { typed_map_code = map_bad.diagnostics[0].code }
+  let _ = fp"{typed_project}/main.ts".write_atomic(typed_unchecked)
+  let unchecked = program.directory(typed_project, .Check)?
+  if unchecked.diagnostics.len() == 1 { typed_unchecked_code = unchecked.diagnostics[0].code }
+}
+assert cold_unsupported == "entry expression", "without the declarations artifact the clean body is unsupported"
+assert typed_hit_clean, "with the declarations artifact the clean body reports no diagnostics"
+assert typed_member_code == "TS2322", "String.normalize resolves its declared result type"
+assert typed_nonmember_code == "TS2339" and typed_nonmember_message == "Property 'nope' does not exist on type 'string'.", "a string non-member reports TS2339"
+assert typed_push_code == "TS2345", "Array.push checks its parameter against the element type"
+assert typed_json_code == "TS2345", "JSON.parse checks its text parameter"
+assert typed_error_code == "TS2322", "Error.message resolves its declared string type"
+assert typed_promise_code == "TS2322", "Promise.then infers its declared result type"
+assert typed_map_code == "TS2345", "Map.get checks its key parameter"
+assert typed_unchecked_code == "TS2322", "Map.get returns the optional value type"
+typed_dir.close()
 
 print "environment cache tests passed"
