@@ -1420,6 +1420,15 @@ assert entry_diag("let r: Record<string, string> = { a: \"b\" };\nlet s: string 
 let entry_record_index = entry_diag("let r: Record<string, string> = { a: \"b\" };\nlet s: number = r[\"a\"];\n")
 assert entry_record_index.len() == 1 and entry_record_index[0].code == "TS2322" and entry_record_index[0].span == model.Span(start: 48, end: 49)
 assert entry_record_index[0].message == "Type 'string' is not assignable to type 'number'."
+# Interface-typed receivers resolve nested interface types through the entry declaration templates when their members are read or called.
+assert entry_diag("interface Inner { run(): number }\ninterface Outer { inner: Inner }\nfunction f(o: Outer): number { return o.inner.run(); }\n").is_empty()
+assert entry_diag("interface Inner { value: number }\ninterface Outer { inner: Inner }\nfunction f(o: Outer): number { return o.inner.value; }\n").is_empty()
+let entry_nested_interface = entry_diag("interface Inner { value: number }\ninterface Outer { inner: Inner }\nfunction f(o: Outer): number { return o.inner.nope; }\n")
+assert entry_nested_interface.len() == 1 and entry_nested_interface[0].code == "TS2339" and entry_nested_interface[0].span == model.Span(start: 113, end: 117)
+assert entry_nested_interface[0].message == "Property 'nope' does not exist on type '{ value: number; }'."
+let entry_nested_interface_arg = entry_diag("interface Inner { run(n: number): number }\ninterface Outer { inner: Inner }\nfunction f(o: Outer): number { return o.inner.run(\"x\"); }\n")
+assert entry_nested_interface_arg.len() == 1 and entry_nested_interface_arg[0].code == "TS2345" and entry_nested_interface_arg[0].span == model.Span(start: 126, end: 129)
+assert entry_nested_interface_arg[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)

@@ -3663,6 +3663,12 @@ pure entry_member(view: EntryEnv, receiver: ExprOutcome, member: Str, span: mode
       return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
     }
     if let .NamedType(path, arguments) = target {
+      if path.len() == 1 {
+        let expanded_member = expand_annotation(view, target)
+        if expanded_member != target {
+          return entry_member(view, ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: expanded_member, types: receiver.types), member, span)
+        }
+      }
       if path.len() == 1 and path[0] == "never" and arguments.is_empty() {
         return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: target)
       }
