@@ -2169,6 +2169,25 @@ pure is_assignable(source: model.SignatureType, target: model.SignatureType, sha
     }
     return false
   }
+  if let .NamedType(record_path, record_arguments) = target {
+    if record_path.len() == 1 and record_path[0] == "Record" and record_arguments.len() == 2 {
+      let kinds = key_kinds(record_arguments[0], {}, 0) ?? []
+      if "string" in kinds {
+        if let .ObjectType(record_members) = source {
+          var incomplete = false
+          for member in record_members {
+            if let .TypedProperty(_, _, field) = member {
+              let one = is_assignable(field, record_arguments[1], shapes, depth + 1)
+              return false when one == false
+              if one == null { incomplete = true }
+            }
+          }
+          return null when incomplete
+          return true
+        }
+      }
+    }
+  }
   if let .ObjectType(_) = source {
     if let .NamedType(target_path, target_arguments) = target {
       if target_path.len() == 1 and target_arguments.is_empty() {
@@ -4266,6 +4285,7 @@ pure indexed_value(base: model.SignatureType, index: model.SignatureType) -> mod
       return .NamedType(["never"], []) when path[0] == "never"
       return .NamedType(["string"], []) when path[0] == "string"
     }
+    if path.len() == 1 and path[0] == "Record" and arguments.len() == 2 { return arguments[1] }
   }
   if let .ArrayType(item) = base { return item }
   if let .TupleType(elements) = base {

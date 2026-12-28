@@ -1411,6 +1411,15 @@ assert entry_diag("let seed = 1;\nfunction f(): number { return seed; }\n").is_e
 # A `const` assertion in an entry expression keeps the asserted value's type.
 assert entry_diag("let xs = [\"a\", \"b\"] as const;\n").is_empty()
 assert entry_diag("function f() { const xs = [1, 2] as const; }\n").is_empty()
+# `Record<string, V>` accepts object literals whose property types assign to V, and indexing a Record yields V.
+assert entry_diag("let r: Record<string, string> = { a: \"b\" };\n").is_empty()
+let entry_record_mismatch = entry_diag("let r: Record<string, number> = { a: \"b\" };\n")
+assert entry_record_mismatch.len() == 1 and entry_record_mismatch[0].code == "TS2322" and entry_record_mismatch[0].span == model.Span(start: 4, end: 5)
+assert entry_record_mismatch[0].message == "Type '{ a: \"b\"; }' is not assignable to type 'Record<string, number>'."
+assert entry_diag("let r: Record<string, string> = { a: \"b\" };\nlet s: string = r[\"a\"];\n").is_empty()
+let entry_record_index = entry_diag("let r: Record<string, string> = { a: \"b\" };\nlet s: number = r[\"a\"];\n")
+assert entry_record_index.len() == 1 and entry_record_index[0].code == "TS2322" and entry_record_index[0].span == model.Span(start: 48, end: 49)
+assert entry_record_index[0].message == "Type 'string' is not assignable to type 'number'."
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
