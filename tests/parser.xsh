@@ -3578,7 +3578,7 @@ assert parse("type A = [x: export];\nexport {};\n").diagnostics.is_empty()
 assert parse("type B = Foo<keyof T, typeof x, new () => void, readonly string[], \"a\" | 1, { a: 1 }, [1, 2], true, -1>;\nexport {};\n").diagnostics.is_empty()
 
 ## Ambient declarations do not report strict-mode reserved word diagnostics for their names or type references, as tsc reports none there.
-for source in [
+for declare_text in [
   "declare var yield: number;\nexport {};\n",
   "declare class yield {}\nexport {};\n",
   "declare function f(await: number): void;\nexport {};\n",
@@ -3586,8 +3586,8 @@ for source in [
   "declare interface yield {}\nexport {};\n",
   "declare type yield = number;\nexport {};\n",
 ] {
-  let ambient = parse(source)
-  assert ambient.diagnostics.is_empty() and ambient.checks.is_empty(), source
+  let ambient = parse(declare_text)
+  assert ambient.diagnostics.is_empty() and ambient.checks.is_empty(), declare_text
 }
 let interface_yield_reference = parse("interface I { m(): yield; }\nexport {};\n")
 assert interface_yield_reference.diagnostics[0].code == "TS1214" and interface_yield_reference.diagnostics[0].span == model.Span(start: 19, end: 24)

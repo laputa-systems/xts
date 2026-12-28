@@ -11216,7 +11216,7 @@ pure unresolved_type_sites(context: scanner.CursorContext, global_env: environme
 
 pure unresolved_check_covered(spans: List[model.Span], code: Str, start: Int, text: Str) -> Bool {
   for span in spans {
-    if code == "TS1064" and span.start == start { return true }
+    return true when code == "TS1064" and span.start == start
     if code == "TS1099" and span.end <= start {
       var only_space = true
       var at = span.end
@@ -11225,7 +11225,7 @@ pure unresolved_check_covered(spans: List[model.Span], code: Str, start: Int, te
         if byte != 32 and byte != 9 { only_space = false; break }
         at += 1
       }
-      if only_space { return true }
+      return true when only_space
     }
   }
   false
