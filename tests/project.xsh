@@ -1476,6 +1476,13 @@ assert entry_bitwise_any[0].message == "Type 'number' is not assignable to type 
 let entry_bitwise_literal = entry_diag("function f(): string { let n: string = 1 ^ 2; return 1; }\n")
 assert entry_bitwise_literal.len() == 1 and entry_bitwise_literal[0].code == "TS2322" and entry_bitwise_literal[0].span == model.Span(start: 27, end: 28)
 assert entry_bitwise_literal[0].message == "Type 'number' is not assignable to type 'string'."
+# Array callbacks check through the modeled array API: map yields an array, some and every return boolean, and the callback body checks in its own scope.
+assert entry_diag("function f(): number { const xs = [1, 2]; return xs.map((x) => x).length; }\n").is_empty()
+assert entry_diag("function f(): boolean { const xs = [1, 2]; return xs.some((x) => x === 2); }\n").is_empty()
+assert entry_diag("function f(): boolean { const xs = [1, 2]; return xs.every((x) => x === 2); }\n").is_empty()
+let entry_array_callback = entry_diag("function f(): any { const xs = [1, 2]; return xs.map((x) => missing); }\n")
+assert entry_array_callback.len() == 1 and entry_array_callback[0].category == .Unsupported and entry_array_callback[0].message == "unknown value 'missing'"
+assert entry_array_callback[0].span == model.Span(start: 60, end: 67)
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)

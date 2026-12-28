@@ -3322,6 +3322,18 @@ pure array_member_type(item: model.SignatureType, member: Str) -> model.Signatur
     let end = model.Parameter("end", .OptionalParameter, number)
     return .FunctionType([], [start, end], .ArrayType(item))
   }
+  let any: model.SignatureType = .NamedType(["any"], [])
+  let index = model.Parameter("index", .OptionalParameter, number)
+  let array = model.Parameter("array", .OptionalParameter, .ArrayType(item))
+  let this_arg = model.Parameter("thisArg", .OptionalParameter, any)
+  if member == "map" {
+    let callback = model.Parameter("callbackfn", .RequiredParameter, .FunctionType([], [value, index, array], any))
+    return .FunctionType([], [callback, this_arg], .ArrayType(any))
+  }
+  if member == "some" or member == "every" {
+    let callback = model.Parameter("predicate", .RequiredParameter, .FunctionType([], [value, index, array], boolean))
+    return .FunctionType([], [callback, this_arg], boolean)
+  }
   null
 }
 
