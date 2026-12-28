@@ -2827,9 +2827,11 @@ pure entry_overload_call(
   var argument_index = -1
   var argument_type: model.SignatureType = .NamedType(["any"], [])
   var argument_parameter: model.SignatureType = .NamedType(["any"], [])
+  var unmodeled = 0
   for signature in candidates {
     guard let result = overload_candidate(signature, argument_types, supplied, types, view.shapes) else {
-      return OverloadOutcome(reason: "Unsupported call to imported function", at: callee_span, diagnostics:)
+      unmodeled += 1
+      continue
     }
     if result.status == "applicable" {
       var evaluated: model.SignatureType = .NamedType(["any"], [])
@@ -2848,6 +2850,9 @@ pure entry_overload_call(
       argument_type = result.argument_type
       argument_parameter = result.parameter_type
     }
+  }
+  if argument_index < 0 and unmodeled == candidates.len() {
+    return OverloadOutcome(reason: "Unsupported call to imported function", at: callee_span, diagnostics:)
   }
   if argument_index < 0 {
     let got = argument_types.len()

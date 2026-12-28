@@ -1447,6 +1447,28 @@ assert default_call_diags("import id from './m';\nconst xs: number[] = id([1, 2]
 let entry_mapped_result = default_call_diags("import id from './m';\nconst xs: number[] = id([\"a\"]);\n", mapped_library)
 assert entry_mapped_result.len() == 1 and entry_mapped_result[0].code == "TS2322"
 assert entry_mapped_result[0].message == "Type '\"a\"[]' is not assignable to type 'number[]'."
+# A declared overload candidate whose parameter type cannot be evaluated is skipped so a modeled candidate still applies.
+let overload_root = fs.tempdir_in(p".work/tmp")?
+let overload_lib = fp"{overload_root.host_path()?}/lib"
+overload_lib.mkdir()
+let _ = fp"{overload_lib}/lib.es5.d.ts".write_atomic("interface ArrayBufferTypes { ArrayBuffer: number }\ninterface Thing { fix(x: ArrayBufferTypes[keyof ArrayBufferTypes]): string; fix(x: number): number }\ndeclare var thing: Thing;\n")
+let overload_project = fp"{overload_root.host_path()?}/project"
+overload_project.mkdir()
+let _ = fp"{overload_project}/ambient.d.ts".write_atomic("")
+let _ = fp"{overload_project}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]}}\n")
+let _ = fp"{overload_project}/main.ts".write_atomic("const n: number = thing.fix(1);\n")
+var entry_overload_clean = false
+var entry_overload_code = ""
+env ({XTS_LIB_DIR: f"{overload_lib}"}) {
+  let overload_ok = program.directory(overload_project, .Check)?
+  entry_overload_clean = overload_ok.diagnostics.is_empty()
+  let _ = fp"{overload_project}/main.ts".write_atomic("const s: string = thing.fix(\"x\");\n")
+  let bad = program.directory(overload_project, .Check)?
+  if bad.diagnostics.len() == 1 { entry_overload_code = bad.diagnostics[0].code }
+}
+overload_root.close()
+assert entry_overload_clean, "the modeled overload applies past an unmodeled candidate"
+assert entry_overload_code == "TS2769", entry_overload_code
 # Promise static combinators check their argument and yield Promise results: all and allSettled yield arrays and race yields any.
 assert entry_diag("function f(): Promise<number[]> { return Promise.all([1, 2]); }\n").is_empty()
 assert entry_diag("async function f(): Promise<number> { const xs = await Promise.all([1, 2]); return xs[0]; }\n").is_empty()
