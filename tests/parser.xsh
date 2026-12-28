@@ -3627,3 +3627,5 @@ assert await_constraint_type.diagnostics[0].code == "TS1109" and await_constrain
 let await_constraint_class = parse("class C<T extends await = {}> {}\nexport {};\n")
 assert await_constraint_class.diagnostics[0].code == "TS1109" and await_constraint_class.diagnostics[0].span == model.Span(start: 24, end: 25)
 assert parse("interface S<T extends await = {}> {}\n").diagnostics.is_empty()
+
+

@@ -186,7 +186,7 @@ export enum BinaryOperator {
 export type ObjectElement = {name: Str, initializer: ValueExpression?, computed: ValueExpression? = null, fallback: ValueExpression? = null, at: Int = 0, written: Str = ""}
 
 ## A shorthand property binds the key itself; a rename binds the pattern after the colon, which may repeat the key. The key is its spelling, quotes included, or empty when a computed key holds the expression; a name key written with Unicode escapes keeps the written spelling in written. A rest property is written with a leading `...`, and its key is the name written before a colon in `{ ...name: target }`, otherwise empty.
-export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpression?, computed: ValueExpression? = null, renamed: Bool = false, rest: Bool = false, written: Str = ""}
+export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpression?, computed: ValueExpression? = null, renamed: Bool = false, rest: Bool = false, written: Str = "", span: Span? = null}
 
 ## An elision has no target. A default applies when the source element is undefined, and a rest element is written with a leading `...`.
 export type PatternElement = {target: Pattern?, fallback: ValueExpression?, rest: Bool = false}
@@ -665,6 +665,12 @@ export type ClassSite = {start: Int, name: Str, base: Str, base_text: Str, type_
 
 ## A `this.<member>` or `super.<member>` property access inside a class member, with the class start and whether the member context is static.
 export type MemberAccessSite = {span: Span, owner: Int, static: Bool, from_super: Bool, member: Str}
+
+## A `name.member` property access on a plain identifier other than `this` and `super`, with the scope chain where it is written.
+export type NameMemberSite = {span: Span, name: Str, member: Str, scopes: List[Int]}
+
+## A destructuring pattern assigned from an object literal whose shape is known at parse time.
+export type LiteralPatternSite = {pattern: Pattern, shape: SignatureType}
 
 ## An ambient module name pattern holds at most one `*`: a specifier matches when it starts with the text before it and ends with the text after it. A pattern without `*` matches its exact name.
 export pure ambient_module_match(pattern: Str, specifier: Str) -> Bool {

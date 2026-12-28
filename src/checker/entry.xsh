@@ -8,6 +8,9 @@ use src.scanner.scanner
 # Node's global names tsc reports with its install-@types/node message instead of plain TS2304, per its cannot-find-name diagnostic table.
 const node_globals = ["process", "require", "Buffer", "module", "NodeJS"]
 
+# A lowercase primitive alias and the declared wrapper interface whose members it reads.
+const wrapper_interfaces = [["string", "String"], ["number", "Number"], ["boolean", "Boolean"], ["object", "Object"], ["bigint", "BigInt"], ["symbol", "Symbol"]]
+
 enum Primitive { LitNumber(Str), LitString(Str), LitBoolean(Bool) }
 
 type EntryIndex = {
@@ -340,7 +343,7 @@ pure value_candidates(index: EntryIndex, global_env: environment.Environment) ->
 # Lowercase primitive aliases tsc suggests only beside their declared wrapper interface (String, Number, ...), as symbols in the global type table.
 pure primitive_type_candidates(global_env: environment.Environment) -> List[Str] {
   collect {
-    for entry in [["string", "String"], ["number", "Number"], ["boolean", "Boolean"], ["object", "Object"], ["bigint", "BigInt"], ["symbol", "Symbol"]] {
+    for entry in wrapper_interfaces {
       yield entry[0] when environment.type_known(global_env, entry[1])
     }
   }
@@ -538,6 +541,142 @@ pure member_duplicate_code(matches: List[model.MemberSite]) -> Str {
   "TS2300"
 }
 
+type MemberTable = {members: List[Str], display: Str}
+
+pure member_type_display(target: model.SignatureType, depth: Int) -> Str? {
+  return null when depth > 8
+  if let .ParenthesizedType(inner) = target { return member_type_display(inner, depth + 1) }
+  if let .ArrayType(item) = target {
+    guard let text = member_type_display(item, depth + 1) else { return null }
+    return "(" + text + ")[]" when " | " in text
+    return text + "[]"
+  }
+  if let .ReadonlyType(inner) = target {
+    if let .ArrayType(item) = inner {
+      guard let text = member_type_display(item, depth + 1) else { return null }
+      return "readonly (" + text + ")[]" when " | " in text
+      return "readonly " + text + "[]"
+    }
+    if let .TupleType(elements) = inner {
+      guard let text = member_type_display(.TupleType(elements), depth + 1) else { return null }
+      return "readonly " + text
+    }
+    return null
+  }
+  if let .TupleType(elements) = target {
+    let parts: List[Str] = collect {
+      for element in elements {
+        guard let item = member_type_display(element.target, depth + 1) else { return null }
+        var piece = item
+        if element.marker == .RestElement { piece = "..." + piece } else if element.marker == .OptionalElement { piece = piece + "?" }
+        yield piece
+      }
+    }
+    return "[" + parts.join(", ") + "]"
+  }
+  if let .NamedType(path, args) = target {
+    return null when path.len() != 1
+    return path[0] when args.is_empty()
+    if args.len() == 1 and (path[0] == "Array" or path[0] == "ReadonlyArray") {
+      guard let text = member_type_display(args[0], depth + 1) else { return null }
+      return "readonly " + text + "[]" when path[0] == "ReadonlyArray" and !(" | " in text)
+      return text + "[]" when path[0] == "Array" and !(" | " in text)
+    }
+    let parts: List[Str] = collect {
+      for argument in args {
+        guard let text = member_type_display(argument, depth + 1) else { return null }
+        yield text
+      }
+    }
+    return path[0] + "<" + parts.join(", ") + ">"
+  }
+  null
+}
+
+# The declared interface whose members a receiver type exposes and the type text tsc shows for it: array and tuple receivers read Array (ReadonlyArray when readonly), primitive aliases read their wrapper interface, and named types read the interface of the same name.
+pure member_table(global_env: environment.Environment, target: model.SignatureType) -> MemberTable? {
+  let inner = unwrap_type(target)
+  if inner is .ArrayType(_) or inner is .TupleType(_) or inner is .ReadonlyType(_) {
+    let interface = if inner is .ReadonlyType(_) { "ReadonlyArray" } else { "Array" }
+    guard let members = environment.complete_members(global_env, interface) else { return null }
+    guard let display = member_type_display(target, 0) else { return null }
+    return MemberTable(members:, display:)
+  }
+  if let .NamedType(path, _) = inner {
+    return null when path.len() != 1
+    var interface = path[0]
+    for entry in wrapper_interfaces { if entry[0] == path[0] { interface = entry[1] } }
+    guard let members = environment.complete_members(global_env, interface) else { return null }
+    guard let display = member_type_display(inner, 0) else { return null }
+    return MemberTable(members:, display:)
+  }
+  null
+}
+
+pure typed_name_type(context: scanner.CursorContext, name: Str, scopes: List[Int]) -> model.SignatureType? {
+  var best = -1
+  var found: model.SignatureType? = null
+  for entry in context.typed_names {
+    continue when entry.name != name
+    continue unless chain_visible(entry.scopes, scopes)
+    if entry.scopes.len() >= best { best = entry.scopes.len(); found = entry.target }
+  }
+  found
+}
+
+pure literal_type_display(target: model.SignatureType, depth: Int) -> Str? {
+  return null when depth > 8
+  if let .NamedType(path, args) = target {
+    if path.len() == 1 and args.is_empty() and path[0] in ["number", "string", "boolean"] { return path[0] }
+  }
+  if let .ObjectType(members) = target {
+    let parts: List[Str] = collect {
+      for member in members {
+        if let .TypedProperty(name, _, field) = member {
+          guard let text = literal_type_display(field, depth + 1) else { return null }
+          yield f"{name}: {text};"
+        }
+      }
+    }
+    return null when parts.is_empty()
+    return "{ " + parts.join(" ") + " }"
+  }
+  null
+}
+
+pure literal_destructure_checks(pattern: model.Pattern, shape: model.SignatureType, file: model.FileId, out: List[model.Diagnostic], depth: Int) -> List[model.Diagnostic] {
+  return out when depth > 8
+  if let .ParenthesizedType(inner) = shape { return literal_destructure_checks(pattern, inner, file, out, depth + 1) }
+  if let .ObjectPattern(properties, _) = pattern {
+    guard shape is .ObjectType(_) else { return out }
+    let members: List[model.InterfaceMember] = if let .ObjectType(found) = shape { found } else { [] }
+    var result = out
+    for property in properties {
+      continue when property.rest or property.computed != null
+      var key = property.key
+      if key.starts_with("\"") or key.starts_with("'") {
+        if key.byte_len() >= 2 { key = key.byte_slice(1, key.byte_len() - 2) }
+      }
+      var present = false
+      var field: model.SignatureType? = null
+      for member in members {
+        if let .TypedProperty(name, _, target) = member {
+          if name == key { present = true; field = target }
+        }
+      }
+      if !present {
+        guard let at = property.span else { continue }
+        guard let display = literal_type_display(shape, 0) else { continue }
+        result = [@result, model.Diagnostic(category: .Semantic, code: "TS2339", message: f"Property '{key}' does not exist on type '{display}'.", file:, span: at)]
+        continue
+      }
+      if let known = field { result = literal_destructure_checks(property.target, known, file, result, depth + 1) }
+    }
+    return result
+  }
+  out
+}
+
 pure class_site_for(context: scanner.CursorContext, start: Int) -> model.ClassSite? {
   for site in context.class_sites { return site when site.start == start }
   null
@@ -562,6 +701,29 @@ pure class_member_lookup(site: model.ClassSite, member: Str, static: Bool, conte
   return null when site.base == ""
   guard let parent = class_site_named(context, site.base, site.start) else { return null }
   class_member_lookup(parent, member, static, context, depth + 1)
+}
+
+# The member names a class exposes on the named side, including those of locally declared bases.
+pure class_member_names(site: model.ClassSite, static: Bool, context: scanner.CursorContext, depth: Int) -> List[Str] {
+  return [] when depth > 8
+  var names: List[Str] = collect {
+    for item in site.members {
+      yield item.name when item.static == static
+    }
+  }
+  return names when site.base == "" or site.base_text == ""
+  guard let parent = class_site_named(context, site.base, site.start) else { return names }
+  for name in class_member_names(parent, static, context, depth + 1) {
+    if name not in names { names += [name] }
+  }
+  names
+}
+
+pure missing_member(file: model.FileId, span: model.Span, member: Str, display: Str, candidates: List[Str]) -> model.Diagnostic {
+  if let suggestion = suggest.closest(member, candidates) {
+    return model.Diagnostic(category: .Semantic, code: "TS2551", message: f"Property '{member}' does not exist on type '{display}'. Did you mean '{suggestion}'?", file:, span:)
+  }
+  model.Diagnostic(category: .Semantic, code: "TS2339", message: f"Property '{member}' does not exist on type '{display}'.", file:, span:)
 }
 
 pure class_display(site: model.ClassSite) -> Str {
@@ -676,8 +838,8 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
       }
       guard let known = class_member_lookup(receiver, site.member, site.static, context, 0) else { continue }
       continue when known
-      continue when !site.static and site.member in global_env.object_members
-      continue when site.static and site.member in global_env.function_members
+      continue when !site.static and environment.member_known(global_env, "Object", site.member)
+      continue when site.static and environment.member_known(global_env, "Function", site.member)
       let display = if site.from_super {
         if site.static { "typeof " + receiver.name } else { owner.base_text }
       } else if site.static {
@@ -685,7 +847,21 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
       } else {
         class_display(owner)
       }
-      yield model.Diagnostic(category: .Semantic, code: "TS2339", message: f"Property '{site.member}' does not exist on type '{display}'.", file: source.id, span: site.span)
+      yield missing_member(source.id, site.span, site.member, display, class_member_names(receiver, site.static, context, 0))
+    }
+    for site in context.literal_patterns {
+      for item in literal_destructure_checks(site.pattern, site.shape, source.id, [], 0) { yield item }
+    }
+    for site in context.name_members {
+      guard let receiver = typed_name_type(context, site.name, site.scopes) else { continue }
+      guard let table = member_table(global_env, receiver) else { continue }
+      continue when site.member in table.members
+      continue when environment.member_known(global_env, "Object", site.member)
+      var candidates = table.members
+      for name in environment.members_of(global_env, "Object") ?? [] {
+        if name not in candidates { candidates += [name] }
+      }
+      yield missing_member(source.id, site.span, site.member, table.display, candidates)
     }
     for site in context.return_sites {
       guard let annotation = site.annotation else { continue }

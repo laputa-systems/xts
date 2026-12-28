@@ -2622,9 +2622,11 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         }
         var key = s.text
         let key_token = s
+        var property_span: model.Span? = model.Span(start: key_token.start, end: key_token.end)
         var computed: model.ValueExpression? = null
         var written_key = ""
         if key == "[" {
+          property_span = null
           let inner = sequence(expect(s, "["), depth + 1)
           s = inner.cursor
           if inner.value is .Sequence(_, _) { s = unsupported_span(s, key_token.start, s.end, "comma expression in a destructuring key") }
@@ -2671,7 +2673,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           fallback = initial.value
           s = initial.cursor
         }
-        properties += [model.PatternProperty(key:, target:, fallback:, computed:, renamed:, written: written_key)]
+        properties += [model.PatternProperty(key:, target:, fallback:, computed:, renamed:, written: written_key, span: property_span)]
         if s.kind != .End and s.text not in [",", "}"] { s = fail_token(s, "TS1005", "',' expected.") }
         break when s.text != ","
         s = expect(s, ",")
@@ -2913,7 +2915,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         let input = signature_type(expect(s, ":"), depth)
         annotation = input.target
         s = input.cursor
-        if let .NamePattern(bound_name) = target { s = note_parameter_name(s, bound_name, input.target) }
+        if let .NamePattern(bound_name) = target { s = note_parameter_name(s, bound_name, input.target) } else { s = note_pattern_typed_names(s, target, input.target) }
       }
       var fallback: model.ValueExpression? = null
       if initializer_equals(s) and kind != .ThisParameter {
@@ -5261,6 +5263,160 @@ pure narrow_annotation(targets: List[model.TypeRef]) -> model.SignatureType? {
   (.UnionType(parts))
 }
 
+pure array_element_type(target: model.SignatureType) -> model.SignatureType? {
+  if let .ReadonlyType(inner) = target { return array_element_type(inner) }
+  if let .ArrayType(item) = target { return item }
+  if let .NamedType(path, args) = target {
+    if path.len() == 1 and args.len() == 1 and (path[0] == "Array" or path[0] == "ReadonlyArray") { return args[0] }
+  }
+  null
+}
+
+pure tuple_elements_of(target: model.SignatureType) -> List[model.TupleElement]? {
+  if let .ReadonlyType(inner) = target { return tuple_elements_of(inner) }
+  if let .TupleType(elements) = target { return elements }
+  null
+}
+
+pure typed_member_type(members: model.TypeMembers, name: Str) -> model.SignatureType? {
+  for member in members {
+    if let .TypedProperty(field, _, target) = member { return target when field == name }
+    if let .RequiredProperty(property) = member {
+      return type_ref_signature(property.target) when property.name == name
+    }
+    if let .OptionalProperty(property) = member {
+      if property.name == name { return .UnionType([type_ref_signature(property.target), .NamedType(["undefined"], [])]) }
+    }
+  }
+  null
+}
+
+# The bound names a destructuring pattern introduces, each with the type its annotation gives the
+# element or property it reads: array patterns take the element type (or the tuple position type),
+# rest elements take the array type (or the remaining tuple), and object patterns take the member
+# type of an object annotation.
+pure pattern_bound_types(pattern: model.Pattern, target: model.SignatureType, scopes: List[Int], out: List[scanner.TypedName], depth: Int) -> List[scanner.TypedName] {
+  return out when depth > 8
+  if let .ParenthesizedType(inner) = target { return pattern_bound_types(pattern, inner, scopes, out, depth + 1) }
+  if let .NamePattern(name) = pattern {
+    return out when name == "" or name == "this"
+    return [@out, scanner.TypedName(name:, target:, scopes:)]
+  }
+  if let .ArrayPattern(elements, _) = pattern {
+    var current = out
+    let item_type = array_element_type(target)
+    let items = tuple_elements_of(target)
+    for index in range(elements.len()) {
+      let element = elements[index]
+      guard let sub = element.target else { continue }
+      if element.rest {
+        if let item = item_type { current = pattern_bound_types(sub, .ArrayType(item), scopes, current, depth + 1); continue }
+        if let tuple = items {
+          if index < tuple.len() { current = pattern_bound_types(sub, .TupleType(tuple[index..tuple.len()]), scopes, current, depth + 1) }
+        }
+        continue
+      }
+      if let item = item_type { current = pattern_bound_types(sub, item, scopes, current, depth + 1); continue }
+      if let tuple = items {
+        if index < tuple.len() { current = pattern_bound_types(sub, tuple[index].target, scopes, current, depth + 1) }
+      }
+    }
+    return current
+  }
+  if let .ObjectPattern(properties, _) = pattern {
+    var current = out
+    if let .ObjectType(members) = target {
+      for property in properties {
+        continue when property.rest or property.computed != null
+        var key = property.key
+        if key.starts_with("\"") or key.starts_with("'") {
+          if key.byte_len() >= 2 { key = key.byte_slice(1, key.byte_len() - 2) }
+        }
+        if let found = typed_member_type(members, key) { current = pattern_bound_types(property.target, found, scopes, current, depth + 1) }
+      }
+    }
+    return current
+  }
+  out
+}
+
+pure note_pattern_typed_names(state: scanner.Cursor, pattern: model.Pattern, target: model.SignatureType) -> scanner.Cursor {
+  let scopes = current_scopes(state)
+  let found = pattern_bound_types(pattern, target, scopes, [], 0)
+  return state when found.is_empty()
+  var s = state
+  for entry in found { s.context.typed_names += [entry] }
+  s
+}
+
+pure literal_scalar_type(value: model.ValueExpression) -> model.SignatureType? {
+  if let .ParenthesizedValue(inner) = value { return literal_scalar_type(inner) }
+  if let .Scalar(literal) = value {
+    return .NamedType(["string"], []) when literal is .StringLiteral(_)
+    return .NamedType(["number"], []) when literal is .NumberLiteral(_)
+    return .NamedType(["boolean"], []) when literal is .BooleanLiteral(_)
+  }
+  if let .Negate(inner) = value {
+    if let .Scalar(literal) = inner { return .NamedType(["number"], []) when literal is .NumberLiteral(_) }
+  }
+  null
+}
+
+# The object type a plain object literal spells: named properties whose initializers are scalar literals or nested plain object literals.
+pure literal_object_shape(value: model.ValueExpression) -> model.SignatureType? {
+  if let .ParenthesizedValue(inner) = value { return literal_object_shape(inner) }
+  guard value is .ObjectLiteral(_, _) else { return null }
+  let elements = if let .ObjectLiteral(found, _) = value { found } else { [] }
+  let members: List[model.InterfaceMember] = collect {
+    for element in elements {
+      continue when element.computed != null
+      let name = element.name
+      return null when name == "" or name.starts_with("\"") or name.starts_with("'")
+      guard let initializer = element.initializer else { return null }
+      if let scalar = literal_scalar_type(initializer) { yield .TypedProperty(name, false, scalar); continue }
+      guard let nested = literal_object_shape(initializer) else { return null }
+      yield .TypedProperty(name, false, nested)
+    }
+  }
+  let shape: model.SignatureType = .ObjectType(members)
+  shape
+}
+
+pure record_literal_pattern(state: scanner.Cursor, pattern: model.Pattern, annotation: model.SignatureType?, initializer: model.ValueExpression?) -> scanner.Cursor {
+  return state when !state.context.record_sites or annotation != null
+  return state when pattern is .NamePattern(_)
+  guard let given = initializer else { return state }
+  guard let shape = literal_object_shape(given) else { return state }
+  var s = state
+  s.context.literal_patterns += [model.LiteralPatternSite(pattern:, shape:)]
+  s
+}
+
+pure record_for_each_literal_pattern(state: scanner.Cursor, target: model.ForEachTarget, source: model.ValueExpression) -> scanner.Cursor {
+  return state when !state.context.record_sites
+  if let .Declared(_, declarators) = target {
+    if declarators.len() == 1 {
+      let declarator = declarators[0]
+      if declarator.annotation == null and !(declarator.target is .NamePattern(_)) {
+        if let .ArrayLiteral(elements, _) = source {
+          if !elements.is_empty() {
+            if let shape = literal_object_shape(elements[0]) {
+              var same = true
+              for element in elements { if literal_object_shape(element) != shape { same = false } }
+              if same {
+                var s = state
+                s.context.literal_patterns += [model.LiteralPatternSite(pattern: declarator.target, shape:)]
+                return s
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  state
+}
+
 pure note_member_access(state: scanner.Cursor, from_super: Bool, member: Str, span: model.Span) -> scanner.Cursor {
   return state when !state.context.record_sites or state.context.class_owner < 0 or member == ""
   let kind = state.context.super_kind
@@ -6277,11 +6433,16 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         break
       }
       let keyword_escape = scanner.escaped_keyword_word(s)
-      if s.context.record_sites and s.kind == .Word and (value == .ReadName("this") or value == .ReadName("super")) {
+      if s.context.record_sites and s.kind == .Word {
         let member_span = model.Span(start: s.start, end: s.end)
-        let from_super = value == .ReadName("super")
         let member_written = written_word(s)
-        s = note_member_access(s, from_super, member_written, member_span)
+        if let .ReadName(receiver) = value {
+          if receiver == "this" or receiver == "super" {
+            s = note_member_access(s, receiver == "super", member_written, member_span)
+          } else if receiver != "" {
+            s.context.name_members += [model.NameMemberSite(span: member_span, name: receiver, member: member_written, scopes: current_scopes(s))]
+          }
+        }
       }
       value = .PropertyAccess(value, written_word(s))
       s = scanner.scan(s)
@@ -6996,7 +7157,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
         annotation = typed.target
         s = typed.cursor
         if target.pattern is .NamePattern(_) { s = unique_binding(s, mark, typed.target, binding, start, target.cursor.previous_end) }
-        if let .NamePattern(bound_name) = target.pattern { s = if binding == .Var { note_var_typed_name(s, bound_name, typed.target) } else { note_typed_name(s, bound_name, typed.target) } }
+        if let .NamePattern(bound_name) = target.pattern { s = if binding == .Var { note_var_typed_name(s, bound_name, typed.target) } else { note_typed_name(s, bound_name, typed.target) } } else { s = note_pattern_typed_names(s, target.pattern, typed.target) }
         if void_annotation(typed.target) {
           if let .NamePattern(bound_name) = target.pattern { s = note_void_name(s, bound_name) }
         }
@@ -7063,6 +7224,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
       if let initializer = declarator.initializer { if let .ReadName(given) = initializer { destructured_source = given } }
       if destructured_source != "" { s.context.destructured_sites += [scanner.DestructuredSite(pattern: declarator.target, source: destructured_source, scopes: current_scopes(s))] }
     }
+    s = record_literal_pattern(s, declarator.target, declarator.annotation, declarator.initializer)
     if let .NamePattern(bound_name) = declarator.target {
       if let initializer = declarator.initializer {
         if initializer is .FunctionExpression(_) or initializer is .ClassExpression(_, _) {
@@ -7384,6 +7546,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
     let source = if kind == "in" { sequence(expect(s, kind), depth + 1) } else { expression(expect(s, kind), depth: depth + 1) }
     let body = loop_body(expect_token(source.cursor, ")"), depth)
     s = body.cursor
+    if kind == "of" { s = record_for_each_literal_pattern(s, target, source.value) }
     s.context.scopes = loop_scopes
     return Block(s, [.ForEach(each, target, source.value, suite(body))])
   }

@@ -6,7 +6,8 @@ use src.parser.parser
 use src.project.program
 
 const lib_text = "declare var alpha: number;\ninterface Beta {}\ntype Gamma = string;\n"
-const member_text = "interface Object {\n  toString(): string;\n  hasOwnProperty(v: string): boolean;\n}\ninterface Function {\n  apply(thisArg: any): any;\n  readonly name: string;\n}\n"
+const heritage_text = "interface Base { base(): void; }\ninterface Derived extends Base { extra: number; }\ninterface Loose extends Missing { own: number; }\n"
+const member_text = "interface Object {\n  toString(): string;\n  hasOwnProperty(v: string): boolean;\n}\ninterface Function {\n  apply(thisArg: any): any;\n  readonly name: string;\n}\ninterface Box<T> {\n  value: T;\n  label?: string;\n  get(key: string): T;\n  put(item: T): void;\n  readonly items: T[];\n  [key: string]: T;\n  (item: T): void;\n  new (item: T): Box<T>;\n  map<U>(fn: (value: T) => U): Box<U>;\n  readonly: string;\n}\n"
 const project_lib_text = "declare var Error: any;\n"
 const project_stubs = "declare module 'v' {\n  export function run(fn: () => void): void;\n}\n"
 const project_main = "import { run } from 'v';\nrun(() => {\n  const e = new Error('x');\n  const m: string = e.message;\n});\n"
@@ -84,6 +85,10 @@ interface Window { readonly self: Window }
 pure sourced(name: Str, text: Str) -> model.Source {
   model.Source(id: model.FileId(0), name:, text:)
 }
+
+pure sorted_members(env: environment.Environment, name: Str) -> List[Str] {
+  environment.members_of(env, name) ?? [] |> sort()
+}
 let lib_shaped = [sourced("lib.a.d.ts", shaped_lib_text)]
 let lib_a = [sourced("lib.a.d.ts", lib_text)]
 let lib_same = [sourced("lib.a.d.ts", lib_text)]
@@ -123,25 +128,49 @@ let previous_format = encoded.replace(current_format, with: "\"format\":2")
 assert previous_format != encoded and environment_cache.decode(previous_format, key_a) == null, "a v2 environment artifact on disk is a miss"
 let v3_format = encoded.replace(current_format, with: "\"format\":3")
 assert v3_format != encoded and environment_cache.decode(v3_format, key_a) == null, "a v3 environment artifact on disk is a miss"
+let v4_format = encoded.replace(current_format, with: "\"format\":4")
+assert v4_format != encoded and environment_cache.decode(v4_format, key_a) == null, "a v4 environment artifact on disk is a miss"
+let v5_format = encoded.replace(current_format, with: "\"format\":5")
+assert v5_format != encoded and environment_cache.decode(v5_format, key_a) == null, "a v5 environment artifact on disk is a miss"
 
-## The environment records the declared Object and Function interface members that classes inherit; a scan and a parsed model agree and the artifact round-trips them.
+## The environment indexes every declared interface's member names; a scan and a parsed model agree and the artifact round-trips them.
 let member_lib = [sourced("lib.members.d.ts", member_text)]
 let member_env = environment.scan(member_lib)
-assert "toString" in member_env.object_members and "hasOwnProperty" in member_env.object_members, "Object interface members are scanned"
-assert "apply" in member_env.function_members and "name" in member_env.function_members, "Function interface members are scanned"
+assert sorted_members(member_env, "Object") == ["hasOwnProperty", "toString"], "Object interface members are scanned"
+assert sorted_members(member_env, "Function") == ["apply", "name"], "Function interface members are scanned"
+assert sorted_members(member_env, "Box") == ["get", "items", "label", "map", "put", "readonly", "value"], "generic interface members skip modifiers and nested signatures"
+assert environment.members_of(member_env, "Absent") == null, "an undeclared interface has no member table"
 let member_key = environment_cache.key(member_lib)
 let member_encoded = environment_cache.encode(member_env, member_key)?
 let member_back = environment_cache.decode(member_encoded, member_key)
 if let restored = member_back {
-  assert (restored.object_members.keys() |> sort()) == (member_env.object_members.keys() |> sort()), "the artifact round-trips the Object member set"
-  assert (restored.function_members.keys() |> sort()) == (member_env.function_members.keys() |> sort()), "the artifact round-trips the Function member set"
+  assert (restored.type_members.keys() |> sort()) == (member_env.type_members.keys() |> sort()), "the artifact round-trips the indexed interface names"
+  assert (environment.members_of(restored, "Box") ?? []) == (environment.members_of(member_env, "Box") ?? []), "the artifact round-trips interface member lists"
 } else {
-  assert false, "an environment with prototype members decodes"
+  assert false, "an environment with interface members decodes"
 }
 let parsed_member_roots = [parser.parse(sourced("lib.members.d.ts", member_text))]
 let parsed_member_env = environment.from_parsed(parsed_member_roots)
-assert (parsed_member_env.object_members.keys() |> sort()) == (member_env.object_members.keys() |> sort()), "parsed declarations and text scanning agree on Object members"
-assert (parsed_member_env.function_members.keys() |> sort()) == (member_env.function_members.keys() |> sort()), "parsed declarations and text scanning agree on Function members"
+assert sorted_members(parsed_member_env, "Object") == sorted_members(member_env, "Object"), "parsed declarations and text scanning agree on Object members"
+assert sorted_members(parsed_member_env, "Box") == sorted_members(member_env, "Box"), "parsed declarations and text scanning agree on interface members"
+
+## Interface heritage: complete_members walks declared base interfaces and refuses an interface whose base is not indexed.
+let heritage_env = environment.scan([sourced("lib.heritage.d.ts", heritage_text)])
+let heritage_members = environment.complete_members(heritage_env, "Derived")
+if let found = heritage_members {
+  assert "base" in found and "extra" in found, "complete_members walks declared base interfaces"
+} else {
+  assert false, "a declared base interface resolves"
+}
+assert environment.complete_members(heritage_env, "Loose") == null, "an interface over an unindexed base is incomplete"
+let heritage_parsed = environment.from_parsed([parser.parse(sourced("lib.heritage.d.ts", heritage_text))])
+let parsed_derived = environment.complete_members(heritage_parsed, "Derived")
+if let found = parsed_derived {
+  assert "base" in found and "extra" in found, "parsed declarations walk base interfaces"
+} else {
+  assert false, "parsed declarations resolve a declared base interface"
+}
+assert environment.complete_members(heritage_parsed, "Loose") == null, "parsed declarations refuse an unindexed base"
 assert stale_format != encoded
 assert environment_cache.decode(stale_format, key_a) == null, "a differently versioned artifact is a miss"
 let wrong_key = encoded.replace(key_a, with: environment_cache.key(lib_changed))
