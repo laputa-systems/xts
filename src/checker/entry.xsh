@@ -411,6 +411,11 @@ pure written_name_text(text: Str, span: model.Span, name: Str) -> Str {
   name
 }
 
+pure shorthand_unknown(file: model.FileId, span: model.Span, name: Str, written = "") -> model.Diagnostic {
+  let shown = if written == "" { name } else { written }
+  model.Diagnostic(category: .Semantic, code: "TS18004", message: f"No value exists in scope for the shorthand property '{shown}'. Either declare one or provide an initializer.", file:, span:)
+}
+
 pure unknown_name(file: model.FileId, span: model.Span, name: Str, candidates: List[Str], written = "") -> model.Diagnostic {
   let shown = if written == "" { name } else { written }
   if let suggestion = suggest.closest(name, candidates) {
@@ -572,10 +577,17 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
       continue when primitives_overlap(left, right)
       yield model.Diagnostic(category: .Semantic, code: "TS2367", message: comparison_message(left, right), file: source.id, span: site.span)
     }
+    for site in context.const_enum_sites {
+      yield model.Diagnostic(category: .Semantic, code: "TS2474", message: "const enum member initializers must be constant expressions.", file: source.id, span: site.span)
+    }
     for site in context.value_refs {
       continue when known_value_name(site.name, site.scopes, site.nested, index, global_env)
       if type_only_name(site.name, site.param, index, global_env) {
         yield type_only_diagnostic(source.id, site.span, written_name_text(source.text, site.span, site.name))
+        continue
+      }
+      if site.shorthand {
+        yield shorthand_unknown(source.id, site.span, site.name, written_name_text(source.text, site.span, site.name))
         continue
       }
       yield unknown_name(source.id, site.span, site.name, values, written_name_text(source.text, site.span, site.name))
@@ -594,6 +606,9 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
     }
     for site in context.field_sites {
       yield model.Diagnostic(category: .Semantic, code: "TS7008", message: f"Member '{site.name}' implicitly has an 'any' type.", file: source.id, span: site.span)
+    }
+    for site in context.jump_sites {
+      yield model.Diagnostic(category: .Semantic, code: "TS1107", message: "Jump target cannot cross function boundary.", file: source.id, span: site.span)
     }
     for site in context.implicit_any_sites {
       if site.kind == "variable" {

@@ -619,7 +619,7 @@ export type AssignSite = {span: Span, name: Str, scopes: List[Int], nested: Bool
 export type CompareSite = {span: Span, left: ValueExpression, right: ValueExpression, scopes: List[Int]}
 
 ## An identifier read in a value position with its scope chain and whether it sits inside a function.
-export type ValueRefSite = {span: Span, name: Str, scopes: List[Int], nested: Bool, param: Bool = false}
+export type ValueRefSite = {span: Span, name: Str, scopes: List[Int], nested: Bool, param: Bool = false, shorthand: Bool = false}
 
 ## A type name reference with its span.
 export type TypeRefSite = {span: Span, name: Str, param: Bool = false}
@@ -647,6 +647,12 @@ export type FieldSite = {span: Span, name: Str}
 
 ## An exported variable declaration or class method parameter with no type annotation or initializer.
 export type ImplicitAnySite = {span: Span, name: Str, kind: Str}
+
+## A break or continue statement that would jump across a function boundary.
+export type JumpSite = {span: Span}
+
+## A const enum member initializer that is not a constant expression.
+export type ConstEnumSite = {span: Span}
 
 ## A named class member with its kind and containing class start.
 export type MemberSite = {span: Span, name: Str, kind: Str, static: Bool, owner: Int}

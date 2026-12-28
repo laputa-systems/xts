@@ -14,6 +14,7 @@ declare var console: any;
 declare var window: any;
 declare var undefined: undefined;
 declare var Error: any;
+declare var Symbol: any;
 declare var eval: any;
 interface String {}
 interface Number {}
@@ -747,7 +748,7 @@ for row in [
 assert entry_checks("const r = missing;\n")[0].message == "Cannot find name 'missing'."
 assert entry_checks("type T = Missing;\n")[0].message == "Cannot find name 'Missing'."
 for source in [
-  "const o = { missing };\n",
+  "const missing = 1;\nconst o = { missing };\n",
   "const o = { missing: 1 };\n",
   "function f() { const local = 1; return local; }\n",
   "function f() { return later; }\nlet later = 1;\n",
@@ -1101,5 +1102,47 @@ for source in [
 ] {
   assert entry_checks(source).is_empty(), source
 }
+
+
+## A const enum member initializer that is not a constant expression reports TS2474 at the initializer, before any unresolved-name diagnostic at the same position.
+let enum_bad = entry_checks("const enum E { A = symbol }\n")
+assert enum_bad.len() == 2 and enum_bad[0].code == "TS2474" and enum_bad[0].span.start == 19, "the const enum member reports TS2474"
+assert enum_bad[0].message == "const enum member initializers must be constant expressions."
+assert enum_bad[1].code == "TS2552" and enum_bad[1].span.start == 19
+for source in [
+  "const enum E { A = 1 << 2, B = A + 1, C = \"s\" }\n",
+  "const X = 1;\nconst enum E { A = X }\n",
+  "enum E { A = symbol }\n",
+] {
+  let found = entry_checks(source)
+  assert [item for item in found if item.code == "TS2474"].is_empty(), source
+}
+
+## An unresolved shorthand property reports TS18004; a resolved shorthand stays clean.
+type ShorthandRow = {source: Str, start: Int, name: Str}
+for row in [
+  ShorthandRow(source: "const o = { a };\n", start: 12, name: "a"),
+  ShorthandRow(source: "let o = {};\n({ a } = o);\n", start: 15, name: "a"),
+  ShorthandRow(source: "for ({ a, b } of [{ a: 1, b: 2 }]) {}\n", start: 7, name: "a"),
+  ShorthandRow(source: "for ({ a, b } of [{ a: 1, b: 2 }]) {}\n", start: 10, name: "b"),
+] {
+  let found = [item for item in entry_checks(row.source) if item.span.start == row.start]
+  assert found.len() == 1 and found[0].code == "TS18004", row.source
+  assert found[0].message == f"No value exists in scope for the shorthand property '{row.name}'. Either declare one or provide an initializer.", row.source
+}
+for source in [
+  "const a = 1;\nconst o = { a };\n",
+  "const { a } = { a: 1 };\n",
+  "const o = { a: 1 };\n",
+] {
+  assert [item for item in entry_checks(source) if item.code == "TS18004"].is_empty(), source
+}
+
+## A break that crosses a function boundary is an entry check diagnostic sorted with other entry checks.
+let jump_after = entry_checks("function flow(x: from): number {\n  break;\n  return x;\n}\n")
+assert jump_after.len() == 2 and jump_after[0].code == "TS2304" and jump_after[1].code == "TS1107", "earlier entry diagnostics sort before TS1107"
+assert jump_after[1].message == "Jump target cannot cross function boundary."
+assert jump_after[1].span.start == 35
+assert entry_checks("while (1) { break; }\n").is_empty()
 
 print "expression statements pass"
