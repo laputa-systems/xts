@@ -2411,8 +2411,6 @@ for row in [
   Rejection(source: "const a = <span className=\"a\", id=\"b\" />;", code: "TS1003", start: 29),
   Rejection(source: "const a = <div #b />;", code: "TS1003", start: 15),
   Rejection(source: "const a = <div></div><div></div>;", code: "TS2657", start: 10),
-  Rejection(source: "const a = <X a=<b/><c/> />;", code: "TS2657", start: 10),
-  Rejection(source: "const a = <div attr=<span /><span /> />;", code: "TS2657", start: 10),
   Rejection(source: "const a = <:a />;", code: "TS1109", start: 10),
   Rejection(source: "const a = <.a></.a>;", code: "TS1109", start: 10),
   Rejection(source: "const a = </div>;", code: "TS1109", start: 10),
@@ -2428,6 +2426,42 @@ for row in [
   let failure = parse_tsx(row.source)
   assert failure.statements.is_empty() and failure.diagnostics.len() == 1, row.source
   assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span.start == row.start, row.source
+}
+
+## A JSX element with two attributes of the same name reports TS17001 at the repeated name and the tag still parses; names are case-sensitive and spread attributes do not repeat a name.
+type JsxDuplicate = {source: Str, start: Int}
+for row in [
+  JsxDuplicate("const a = <div id id=\"x\" />;\n", 18),
+  JsxDuplicate("const a = <div id=\"x\" id=\"y\" />;\n", 22),
+  JsxDuplicate("const a = <div a:b=\"1\" a:b=\"2\" />;\n", 23),
+  JsxDuplicate("const a = <div id=\"1\" id=\"2\" id=\"3\" />;\n", 22),
+  JsxDuplicate("const a = <div title title=\"c\"><span /></div>;\n", 21),
+] {
+  let repeated = parser.parse(model.Source(id: model.FileId(0), name: "forms.tsx", text: row.source), checking: true)
+  assert repeated.statements.len() == 1 and repeated.diagnostics.is_empty() and repeated.checks.len() == 1, row.source
+  assert repeated.checks[0].code == "TS17001" and repeated.checks[0].span.start == row.start, row.source
+  assert repeated.checks[0].message == "JSX elements cannot have multiple attributes with the same name.", row.source
+}
+for source in [
+  "const a = <div id=\"x\" />;\n",
+  "const a = <div ID=\"1\" id=\"2\" />;\n",
+  "const a = <div {...p} id=\"x\" />;\n",
+] {
+  let single = parser.parse(model.Source(id: model.FileId(0), name: "forms.tsx", text: source), checking: true)
+  assert single.statements.len() == 1 and single.diagnostics.is_empty() and single.checks.is_empty(), source
+}
+
+## A tag opener in attribute position reports TS1003 there and leaves the tag opener for the enclosing parse: in expression context the next tag reports TS2657 at the element start, as tsc reports them.
+type JsxRecovery = {source: Str, codes: List[Str], starts: List[Int]}
+for row in [
+  JsxRecovery(source: "const a = <X a=<b/><c/> />;\n", codes: ["TS2657", "TS1003"], starts: [10, 19]),
+  JsxRecovery(source: "const a = <div attr=<span /><span /> />;\n", codes: ["TS2657", "TS1003"], starts: [10, 28]),
+] {
+  let failure = parse_tsx(row.source)
+  assert failure.statements.is_empty() and failure.diagnostics.len() == row.codes.len(), row.source
+  for index in range(row.codes.len()) {
+    assert failure.diagnostics[index].code == row.codes[index] and failure.diagnostics[index].span.start == row.starts[index], row.source
+  }
 }
 
 ## A numeric JSX tag name reports TS1003 and recovers as a self-closing missing name, and JSX text keeps scanning past `>` and `}` as tsc recovers.

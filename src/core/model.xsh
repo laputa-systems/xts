@@ -666,6 +666,12 @@ export type ClassSite = {start: Int, name: Str, base: Str, base_text: Str, type_
 ## A class field with a written type annotation: its name, whether it is static and its declared type.
 export type ClassFieldType = {name: Str, static: Bool, target: SignatureType, parameters: List[Str]}
 
+## A class member with an `override` modifier: the member name's span, the class start, the member name and whether static.
+export type OverrideSite = {span: Span, owner: Int, name: Str, static: Bool}
+
+## A get accessor's name span and body start, for the must-return-a-value check.
+export type AccessorSite = {span: Span, body_start: Int}
+
 ## A `this.<member>` or `super.<member>` property access inside a class member, with the class start and whether the member context is static.
 export type MemberAccessSite = {span: Span, owner: Int, static: Bool, from_super: Bool, member: Str}
 
@@ -689,6 +695,11 @@ export type AmbientTemplateSite = {path: List[Str], name: Str, template: Interfa
 
 ## A type alias declared in an ambient namespace, with the namespace path from the declaration and its name.
 export type AmbientAliasSite = {path: List[Str], name: Str, alias: AliasDeclaration}
+## A destructuring declaration or parameter with an array pattern, its written array-pattern openers in parse order, and the annotation or initializer that types it.
+export type IterableSite = {pattern: Pattern, starts: List[Int], annotation: SignatureType?, initializer: ValueExpression?, scopes: List[Int]}
+
+## An indexed access type `object[index]` whose index is a `keyof` type, with the index expression's span.
+export type IndexedTypeSite = {span: Span, object: SignatureType, index: SignatureType}
 
 ## An ambient module name pattern holds at most one `*`: a specifier matches when it starts with the text before it and ends with the text after it. A pattern without `*` matches its exact name.
 export pure ambient_module_match(pattern: Str, specifier: Str) -> Bool {

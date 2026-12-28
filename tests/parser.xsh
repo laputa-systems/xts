@@ -3656,3 +3656,17 @@ for row in [
 }
 let jsx_self_closing_only = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const m = <div><span /><span /></div>;\n"))
 assert jsx_self_closing_only.diagnostics.is_empty(), "self-closing same-tag children never make an element unclosed"
+
+## A class or enum named `unknown` reports tsc's name restriction checks at the declared name; other names stay clean.
+let enum_unknown_name = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum unknown { A }\nexport {};\n"), checking: true)
+assert enum_unknown_name.statements.len() == 2 and enum_unknown_name.diagnostics.is_empty() and enum_unknown_name.checks.len() == 1
+assert enum_unknown_name.checks[0].code == "TS2431" and enum_unknown_name.checks[0].message == "Enum name cannot be 'unknown'."
+assert enum_unknown_name.checks[0].span == model.Span(start: 5, end: 12)
+let class_unknown_name = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class unknown {}\nexport {};\n"), checking: true)
+assert class_unknown_name.statements.len() == 2 and class_unknown_name.diagnostics.is_empty() and class_unknown_name.checks.len() == 1
+assert class_unknown_name.checks[0].code == "TS2414" and class_unknown_name.checks[0].message == "Class name cannot be 'unknown'."
+assert class_unknown_name.checks[0].span == model.Span(start: 6, end: 13)
+let enum_known_name = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "enum Known { A }\nexport {};\n"), checking: true)
+assert enum_known_name.diagnostics.is_empty() and enum_known_name.checks.is_empty()
+let class_known_name = parser.parse(model.Source(id: model.FileId(0), name: "test.ts", text: "class Known {}\nexport {};\n"), checking: true)
+assert class_known_name.diagnostics.is_empty() and class_known_name.checks.is_empty()
