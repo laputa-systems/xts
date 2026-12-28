@@ -177,6 +177,27 @@ The XTS side builds a scratch check project from the unmodified entry bytes as `
 
 XTS is blocked at `main.ts:2:1` (`import type { ExecutionContext } from "./src/runtime-types.js";`, a type-only binding in the entry that `advance` refuses), reported as `blocked: XTS check unsupported at main.ts:2:1` with exit 1.
 
+# Voxl web type-check qualification
+
+[voxl-types.xsh](voxl-types.xsh) qualifies the native checker on Voxl's web TypeScript projects (`web/` at voxl `11102c1`, the page, worker and worklet tsconfigs) against Microsoft tsc 7.1.2. It reads the pinned sources from the sibling `../voxl` checkout (or `VOXL_DIR`), checks the twenty-four fixture SHA-256s (`web/src/**/*.ts` and `web/tsconfig*.json`) and the checker binary's SHA-256 (`e3da09cd5f0df936cc6d15af4ec891be4cddcfe1787d4657afd576847cf45d29` darwin-arm64 or `0adaee78a80a98212ef25e0d85ebcb73ab94e18384decb7a57a79608006d2502`), records the checkout's git revision in the receipt, and runs only when `tsc --version` prints 7.1.2.
+
+```sh
+(ulimit -t 600 && xsh dev/external/voxl-types.xsh -- .work/tmp/climb/package/lib/tsc)
+```
+
+The page selects lib ES2022, DOM and DOM.Iterable (59 declaration files, sha256 `e386a0cbffce5eba1f2c914635ebe65898a3f9061ca8dc01caf3cc5926019edc`); the worker and worklet select ES2022 and WebWorker (58 files, sha256 `b3ec77a13c2f901519906339d20853f6890394c386830a74b92eb9dd54c6b605`). Both closures are loaded from the lib directory beside TSC and recorded on the receipt. The copied web tree is run through each project's own tsconfig for the tsc oracle; the tsc oracle requires:
+
+- clean: exit 0 and no output for all three projects;
+- page control (an intentional `export const voxlTypeControl: number = "x";` appended to `src/client/app.ts`): exit 2 and exactly one diagnostic, TS2322 at `src/client/app.ts` (32,14);
+- worker control (the same line appended to `src/worker.ts`): TS2322 at `src/worker.ts` (402,14);
+- worklet control (the same line appended to `src/worklets/audio.ts`): TS2322 at `src/worklets/audio.ts` (67,14).
+
+Any oracle or control mismatch exits 1. `--tamper` replaces the page control's expected code (TS2322) with TS2345 and must exit 1 at the oracle guard.
+
+The XTS side builds one scratch check project per project as a copy of the web tree with a root `main.ts` importing the project's entry modules (`./src/client/main` for the page, `./src/worker` for the worker, `./src/worklets/audio` and `./src/worklets/mic` for the worklet), a root copy of the project's ambient declaration file (`dom-extra.d.ts` for the page, `worklet.d.ts` for the worklet), and a check `tsconfig.json` whose `files` are `main.ts` and those declaration roots with the project's lib. XTS must match tsc's diagnostics (path, line, column and code) and CLI exit on the clean and control projects.
+
+Qualification (round 14): all three projects check clean against tsc 7.1.2 — the page, worker and worklet each report zero diagnostics on the clean tree and their control diagnostic at the appended line, with matching CLI exit codes. The baseline run at voxl `11102c1` blocked first at `src/client/clipboard.ts:5:1` (page) and `src/protocol.ts:7:1` (worker, worklet); the checker took `export const ... as const` in exported variable inference, hoisted local function declarations, empty named import lists, module-level expression and invocation statements in linked modules, and `switch` clauses in exported function bodies.
+
 # Voxl web bundles
 
 [voxl-web.xsh](voxl-web.xsh) takes the four bundles of voxl's web build (`client/main.ts`, `worker.ts`, `worklets/audio.ts`, `worklets/mic.ts`, the entries `build.rs` gives esbuild) through `xts bundle-library --iife` and requires that each leaves the same trace as `bun build --format=iife --target=browser` of the same entry under Node. Run it with `xsh dev/external/voxl-web.xsh -- BUN NODE VOXL`: BUN is Bun 1.5.0 (linux-x64-musl, executable SHA-256 `f3566d9efae4ec00f41bf7d827fb062b160d25ae25200d47ecd5ec0beaabb916`, or the darwin-arm64 pin), NODE any Node 26, and VOXL a voxl checkout. Nothing in voxl changes; its build stays esbuild, and switching it is the owner's decision.

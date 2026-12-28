@@ -7405,7 +7405,9 @@ pure export_inference(expression: model.ValueExpression, scope: ModelScope, valu
   return ExportInference(null, "nested initializer") when depth > 8
   if let .ParenthesizedValue(inner) = expression { return export_inference(inner, scope, values, depth + 1) }
   if let .AsExpression(inner, target) = expression {
-    if let reason = alias_target_problem(target, scope, 0) { return ExportInference(null, reason) }
+    if target != .NamedType(["const"], []) {
+      if let reason = alias_target_problem(target, scope, 0) { return ExportInference(null, reason) }
+    }
     return export_inference(inner, scope, values, depth + 1)
   }
   if let .Scalar(literal) = expression {
@@ -7698,6 +7700,12 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
   return "nested statements" when depth > 32
   var values = values0
   var scope = scope0
+  # Function declarations hoist within their enclosing function body, so later declarations are callable from earlier statements.
+  for statement in suite.statements {
+    if let .LocalFunction(function) = statement {
+      if function.name != "" and function.name not in values { values += [function.name] }
+    }
+  }
   for statement in suite.statements {
     if let .LocalType(name, alias) = statement {
       let inner = ModelScope(names: scope.names, interfaces: scope.interfaces, aliases: scope.aliases, parameters: scope.parameters + alias.type_parameters, values: scope.values, env: scope.env)
@@ -7844,6 +7852,32 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
         if let reason = value_problem(expression, inner_values, scope, depth + 1) { return reason }
       }
       if let reason = suite_problem(body, inner_values, scope, depth + 1, loop_depth + 1) { return reason }
+      continue
+    }
+    if let .Switch(subject, clauses) = statement {
+      if let reason = value_problem(subject, values, scope, depth + 1) { return reason }
+      var group: List[model.FunctionStatement] = []
+      for clause in clauses {
+        if let .Case(test) = clause {
+          if !group.is_empty() {
+            if let reason = suite_problem(model.Suite(statements: group, bare: false, multiline: false), values, scope, depth + 1, loop_depth + 1) { return reason }
+            group = []
+          }
+          if let reason = value_problem(test, values, scope, depth + 1) { return reason }
+          continue
+        }
+        if clause == .DefaultCase {
+          if !group.is_empty() {
+            if let reason = suite_problem(model.Suite(statements: group, bare: false, multiline: false), values, scope, depth + 1, loop_depth + 1) { return reason }
+            group = []
+          }
+          continue
+        }
+        group += [clause]
+      }
+      if !group.is_empty() {
+        if let reason = suite_problem(model.Suite(statements: group, bare: false, multiline: false), values, scope, depth + 1, loop_depth + 1) { return reason }
+      }
       continue
     }
     continue when loop_depth > 0 and (statement == .Break or statement == .Continue)
@@ -8519,6 +8553,19 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           names[stmt.name] = .DefaultFunction(DefaultSignature(type_parameters: function.type_parameters, parameters: binding_parameters(function.parameters), result: function.result))
           continue
         }
+        if let .ModuleStatement(_, .Evaluate(expression)) = stmt.kind {
+          let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
+          if let reason = value_problem(expression, module_values, scope, 0) {
+            return unsupported(library.source.id, stmt.span, f"Unsupported module statement: {reason}")
+          }
+          continue
+        }
+        if let .Invoke(_) = stmt.kind {
+          guard value_known(stmt.name, module_values, global_env) else {
+            return unsupported(library.source.id, stmt.span, f"Unsupported module statement: unknown value '{stmt.name}'")
+          }
+          continue
+        }
         if let .AmbientInterface(declaration) = stmt.kind {
           let template = ambient_template(declaration)
           let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
@@ -8740,6 +8787,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       }
     }
     if let .TypeOnly(.NamedImport) = stmt.kind {
+      continue when stmt.name == "" and stmt.value == ""
       type_candidates += [stmt.name]
       known_types = known_types.add(stmt.name)
       entry_names[stmt.name] = true
@@ -8916,6 +8964,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         imports += [name]
       }
     } else if let .TypeOnly(.NamedImport) = stmt.kind {
+      continue when stmt.name == "" and stmt.value == ""
       let members = module_members(exports, entry_links, stmt.specifier)
       var exported = name
       if stmt.value != "" { exported = stmt.value }
