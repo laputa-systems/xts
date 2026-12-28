@@ -7837,6 +7837,10 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       entry_interfaces[stmt.name] = template.parameters.len()
       entry_templates[stmt.name] = template
       entry_names[stmt.name] = true
+    } else if let .AmbientInterface(declaration) = stmt.kind {
+      entry_interfaces[stmt.name] = 0
+      entry_templates[stmt.name] = ambient_template(declaration)
+      entry_names[stmt.name] = true
     } else if let .Generic(_) = stmt.kind {
       entry_interfaces[stmt.name] = 1
       entry_names[stmt.name] = true

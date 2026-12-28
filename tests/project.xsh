@@ -1530,6 +1530,14 @@ assert entry_diag("function f(): string { return LATER; }\nconst LATER = \"x\";\
 assert entry_diag("function f(): number { return LIMIT; }\nconst LIMIT = 4;\n").is_empty()
 assert entry_diag("function f(): number { return box.value; }\nconst box = { value: 1 };\n").is_empty()
 assert entry_diag("function f(): number { return n; }\nlet n: number = 1;\n").is_empty()
+# Entry interfaces with optional or method members model as ambient templates: optional and method members resolve, assertions accept them, and missing members report TS2339.
+assert entry_diag("interface Opt { kind: string; value?: number }\nfunction f(o: Opt): string { return o.kind; }\n").is_empty()
+assert entry_diag("interface Opt { kind: string; value?: number }\nfunction f(o: Opt): any { return o.value; }\n").is_empty()
+assert entry_diag("interface Opt { kind: string; value?: number }\nfunction f(x: any): string { const o = x as Opt; return o.kind; }\n").is_empty()
+assert entry_diag("interface NS { id(name: string): unknown }\nfunction f(ns: NS): any { return ns.id(\"x\"); }\n").is_empty()
+let entry_ambient_missing = entry_diag("interface Opt { kind: string; value?: number }\nfunction f(o: Opt): any { return o.nope; }\n")
+assert entry_ambient_missing.len() == 1 and entry_ambient_missing[0].code == "TS2339" and entry_ambient_missing[0].span == model.Span(start: 82, end: 86)
+assert entry_ambient_missing[0].message == "Property 'nope' does not exist on type '{ kind: string; value?: number; }'."
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
