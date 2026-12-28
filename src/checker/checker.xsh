@@ -99,7 +99,7 @@ pure member_slot(target: model.SignatureType, ids: Map[Int], nodes0: List[relati
   if let .UnionType(parts) = target {
     var nodes = nodes0
     var labels = labels0
-    var members: List[Int] = []
+    var members = []
     for part in parts {
       let slot = member_slot(part, ids, nodes, labels, depth + 1)
       return missing when slot.node < 0
@@ -632,10 +632,10 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
       field_names[stmt.name] = names
       nodes[ids[stmt.name]] = .Object(members)
     }
-    if let .Interface(shape) = stmt.kind {
+    if let .Interface(plain) = stmt.kind {
       var members: Map[Int] = {}
       let names = collect {
-        for member in shape.properties {
+        for member in plain.properties {
           let key = type_name(member.target)
           guard let target = ids.get(key) else {
             return Err(unsupported(file, stmt.span, "Unknown property type"))
@@ -3604,7 +3604,7 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     }
     if let Ok(handler) = view.handlers.get(name) { return expr_type(handler_type(handler)) }
     if let Ok(shape) = view.objects.get(name) { return ExprOutcome(reason: "", diagnostics: [], ambient: shape) }
-    if name in view.ambient_values { return expr_type(.NamedType(["any"], [])) }
+    return expr_type(.NamedType(["any"], [])) when name in view.ambient_values
     let at = name_token(view.text, span, "", name, false) ?? span
     if environment.value_known(view.env, name) {
       if let known = global_value_type(name) { return expr_type(known) }
@@ -5281,7 +5281,7 @@ pure alias_target_problem(target: model.SignatureType, scope: ModelScope, depth:
     return null
   }
   if let .TypeQuery(path, arguments) = target {
-    if path.len() != 1 { return "type query" }
+    guard path.len() == 1 else { return "type query" }
     let name = path[0]
     if ! environment.value_known(scope.env, name) and name not in scope.names and name not in scope.values { return f"unknown value '{name}'" }
     for argument in arguments {
@@ -6111,7 +6111,7 @@ pure function_initializer(expression: model.ValueExpression) -> Bool {
   expression is .FunctionExpression(_)
 }
 
-pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, depth: Int, loop_depth: Int = 0) -> Str? {
+pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, depth: Int, loop_depth = 0) -> Str? {
   return "nested statements" when depth > 32
   var values = values0
   var scope = scope0
@@ -6263,7 +6263,7 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
       if let reason = suite_problem(body, inner_values, scope, depth + 1, loop_depth + 1) { return reason }
       continue
     }
-    if loop_depth > 0 and (statement == .Break or statement == .Continue) { continue }
+    continue when loop_depth > 0 and (statement == .Break or statement == .Continue)
     if let .LocalFunction(function) = statement {
       if let reason = function_value_problem(function, values, scope, depth + 1) { return reason }
       if function.name != "" and function.name not in values { values += [function.name] }

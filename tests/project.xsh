@@ -2089,9 +2089,11 @@ let entry_reexport_type = reexport_check({"main.ts": "export type { Shape } from
 assert entry_reexport_type.len() == 1 and entry_reexport_type[0].code == "TS2305" and entry_reexport_type[0].span == model.Span(start: 14, end: 19)
 
 # Ambient value imports (a default export of a wildcard ambient module) resolve as values in entry expressions.
-let ambient_wildcard = "declare function print(x: number): void;\ndeclare module '*.wasm' {\n  const value: number;\n  export default value;\n}\n"
-assert check_compile({"main.ts": "import data from './asset.wasm';\nprint(data);\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ambient_wildcard}, .Check).diagnostics.is_empty()
-let ambient_wildcard_unknown = check_compile({"main.ts": "import data from './asset.wasm';\nprint(nope);\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ambient_wildcard}, .Check).diagnostics
+proc wildcard_diags(source: Str) -> List[model.Diagnostic] {
+  check_compile({"main.ts": source, "tsconfig.json": union_tsconfig, "ambient.d.ts": "declare function print(x: number): void;\ndeclare module '*.wasm' {\n  const value: number;\n  export default value;\n}\n"}, .Check).diagnostics
+}
+assert wildcard_diags("import data from './asset.wasm';\nprint(data);\n").is_empty()
+let ambient_wildcard_unknown = wildcard_diags("import data from './asset.wasm';\nprint(nope);\n")
 assert ambient_wildcard_unknown.len() == 1 and ambient_wildcard_unknown[0].code == "TS2304" and ambient_wildcard_unknown[0].span == model.Span(start: 39, end: 43)
 
 # Entry type aliases beyond the relation arena validate their referenced names, allowing nested object type literals.
