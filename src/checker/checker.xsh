@@ -2952,6 +2952,7 @@ type EntryEnv = {
   shapes: Shapes,
   handlers: Map[EntryFunction],
   locals: Map[LocalBinding],
+  ambient_values: List[Str] = [],
   env: environment.Environment,
 }
 
@@ -2979,7 +2980,7 @@ pure with_locals(view: EntryEnv, locals: Map[LocalBinding]) -> EntryEnv {
   EntryEnv(
     file: view.file, entry: view.entry, text: view.text, objects: view.objects, overloads: view.overloads,
     functions: view.functions, export_names: view.export_names, exports: view.exports, types: view.types,
-    entry_types: view.entry_types, scope: view.scope, ids: view.ids, shapes: view.shapes, handlers: view.handlers, locals:, env: view.env,
+    entry_types: view.entry_types, scope: view.scope, ids: view.ids, shapes: view.shapes, handlers: view.handlers, locals:, ambient_values: view.ambient_values, env: view.env,
   )
 }
 
@@ -3603,6 +3604,7 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     }
     if let Ok(handler) = view.handlers.get(name) { return expr_type(handler_type(handler)) }
     if let Ok(shape) = view.objects.get(name) { return ExprOutcome(reason: "", diagnostics: [], ambient: shape) }
+    if name in view.ambient_values { return expr_type(.NamedType(["any"], [])) }
     let at = name_token(view.text, span, "", name, false) ?? span
     if environment.value_known(view.env, name) {
       if let known = global_value_type(name) { return expr_type(known) }
@@ -7019,6 +7021,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
   var default_functions: Map[Str] = {}
   var function_exports: Map[Str] = {}
   var ambient_imports = []
+  var ambient_values = []
   var ambient_objects: Map[AmbientCallableSet] = {}
   var library_overloads: Map[List[DefaultSignature]] = {}
   var library_functions: Map[Str] = {}
@@ -7227,6 +7230,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         ambient_objects[name] = AmbientCallableSet(calls: [], members: {})
       } else if members[exported] == .AmbientValue {
         ambient_imports += [name]
+        ambient_values += [name]
       } else {
         imports += [name]
       }
@@ -7391,7 +7395,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: {}, env: global_env,
+          handlers:, locals: {}, ambient_values:, env: global_env,
         )
         let outcome = entry_expression(view, expression, span, 0)
         if outcome.reason != "" {
