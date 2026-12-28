@@ -3629,3 +3629,30 @@ assert await_constraint_class.diagnostics[0].code == "TS1109" and await_constrai
 assert parse("interface S<T extends await = {}> {}\n").diagnostics.is_empty()
 
 
+## An unclosed JSX element reports TS17008 at its opening tag name when a same-tag opening before the children's closing tag claims that tag; a self-closing sibling does not, and a malformed inner tag keeps its own diagnostic first.
+type JsxUnclosed = {source: Str, codes: List[Str], starts: List[Int]}
+for row in [
+  JsxUnclosed(source: "const b = <div><span>t</div>;\n", codes: ["TS17008"], starts: [16]),
+  JsxUnclosed(source: "const a = <div><span>t<</div>;\n", codes: ["TS17008", "TS1003"], starts: [16, 23]),
+  JsxUnclosed(source: "const g = <div><span>t<</div>;\n", codes: ["TS17008", "TS1003"], starts: [16, 23]),
+  JsxUnclosed(source: "const j = <div><div id=\"x\" className=\"y\">hi<</div>;\n", codes: ["TS17008", "TS1003"], starts: [11, 44]),
+  JsxUnclosed(source: "const k = <div><span>t</div>\nconst z = 1;\n", codes: ["TS17008"], starts: [16]),
+] {
+  let parsed_jsx = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: row.source))
+  assert parsed_jsx.statements.is_empty() and parsed_jsx.diagnostics.len() == row.codes.len(), row.source
+  for index in range(row.codes.len()) {
+    assert parsed_jsx.diagnostics[index].code == row.codes[index] and parsed_jsx.diagnostics[index].span.start == row.starts[index], row.source
+  }
+}
+for row in [
+  JsxUnclosed(source: "const a = <div><span>t</span</div>;\n", codes: ["TS1005"], starts: [28]),
+  JsxUnclosed(source: "const b = <div><>t</\n</div>;\n", codes: ["TS17015"], starts: [21]),
+] {
+  let parsed_jsx = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: row.source))
+  assert parsed_jsx.statements.is_empty() and parsed_jsx.diagnostics.len() == row.codes.len(), row.source
+  for index in range(row.codes.len()) {
+    assert parsed_jsx.diagnostics[index].code == row.codes[index] and parsed_jsx.diagnostics[index].span.start == row.starts[index], row.source
+  }
+}
+let jsx_self_closing_only = parser.parse(model.Source(id: model.FileId(0), name: "test.tsx", text: "const m = <div><span /><span /></div>;\n"))
+assert jsx_self_closing_only.diagnostics.is_empty(), "self-closing same-tag children never make an element unclosed"

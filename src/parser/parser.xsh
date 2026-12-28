@@ -4610,6 +4610,13 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     if equal.kind == .Punctuation and equal.text == "=" and (equal.source.text.byte_at(equal.end) ?? -1) not in [61, 62] {
       let value = jsx_attribute_value(equal, equal.end, depth)
       if !value.ok {
+        let fresh = value.cursor.diagnostics.len() == equal.diagnostics.len() + 1 and value.cursor.diagnostics[equal.diagnostics.len()].code == "TS1145"
+        if fresh {
+          # tsc reports TS1145 and leaves the offending token in place: the attribute list reads it as the next attribute or stops at `/` or `>`.
+          cursor = value.cursor
+          pos = value.cursor.diagnostics[equal.diagnostics.len()].span.start
+          continue
+        }
         return JsxOpening(cursor: jsx_failure(value.cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       if value.abandoned {
@@ -4626,6 +4633,111 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     pos = attribute.at
   }
   JsxOpening(cursor:, name: named.name, attributes:, after:, self_closing:, ok: true, start: at, name_start: named.start)
+}
+
+pure jsx_name_end(text: Str, pos: Int) -> Int {
+  var i = pos
+  while i < text.byte_len() {
+    let c = text.byte_at(i) ?? -1
+    if c == 36 or c == 45 or c == 95 or (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c >= 128 { i += 1; continue }
+    break
+  }
+  i
+}
+
+# Whether the opening tag whose name ends at `from` closes with `/>`: the scan ends at the first `>` outside quoted strings, or at the end of a line whose braces never balance.
+pure jsx_tag_self_closing(text: Str, from: Int) -> Bool {
+  var i = from
+  var last = -1
+  var braces = 0
+  while i < text.byte_len() {
+    let c = text.byte_at(i) ?? -1
+    if c == 34 or c == 39 {
+      i += 1
+      while i < text.byte_len() {
+        let q = text.byte_at(i) ?? -1
+        if q == 92 { i += 2; continue }
+        i += 1
+        break when q == c
+      }
+      last = c
+      continue
+    }
+    if c == 123 { braces += 1; i += 1; last = c; continue }
+    if c == 125 { if braces > 0 { braces -= 1 }; i += 1; last = c; continue }
+    return false when c == 10 and braces > 0
+    return last == 47 when c == 62
+    if c != 32 and c != 9 and c != 10 and c != 13 { last = c }
+    i += 1
+  }
+  false
+}
+
+# Whether this element's children text closes it: from the children start to the end of the source, the first closing tag of the element's tag at depth zero pairs with it; same-tag openings before it (self-closing tags excepted) are nested elements that claim the closing tags that follow.
+pure jsx_closing_ahead(text: Str, from: Int, tag: Str) -> Bool {
+  var depth = 0
+  let end = text.byte_len()
+  var i = from
+  while i < end {
+    guard (text.byte_at(i) ?? -1) == 60 else { i += 1; continue }
+    let next = text.byte_at(i + 1) ?? -1
+    if next == 47 {
+      var j = i + 2
+      while j < end and jsx_space_byte(text.byte_at(j) ?? -1) { j += 1 }
+      if tag == "" {
+        if (text.byte_at(j) ?? -1) == 62 {
+          return true when depth == 0
+          depth -= 1
+          i = j + 1
+          continue
+        }
+        i += 1
+        continue
+      }
+      let stop = jsx_name_end(text, j)
+      if stop == j {
+        i += 1
+        continue
+      }
+      if text.byte_slice(j, stop - j) == tag {
+        return true when depth == 0
+        depth -= 1
+        i = stop
+        continue
+      }
+      i = stop
+      continue
+    }
+    if tag == "" {
+      if next == 62 {
+        depth += 1
+        i += 2
+        continue
+      }
+      i += 1
+      continue
+    }
+    if next == 36 or next == 45 or next == 95 or (next >= 48 and next <= 57) or (next >= 65 and next <= 90) or (next >= 97 and next <= 122) or next >= 128 {
+      let stop = jsx_name_end(text, i + 1)
+      if text.byte_slice(i + 1, stop - i - 1) == tag {
+        if !jsx_tag_self_closing(text, stop) { depth += 1 }
+        i = stop
+        continue
+      }
+      i = stop
+      continue
+    }
+    i += 1
+  }
+  false
+}
+
+pure jsx_unclosed_tag(cursor: scanner.Cursor, text: Str, from: Int, fragment: Bool, tag: Str, start: Int, name_start: Int) -> scanner.Cursor {
+  return cursor when jsx_closing_ahead(text, from, if fragment { "" } else { tag })
+  if fragment {
+    return jsx_add(cursor, start, start + 1, "TS17014", "JSX fragment has no corresponding closing tag.")
+  }
+  jsx_add(cursor, name_start, name_start + 1, "TS17008", f"JSX element '{tag}' has no corresponding closing tag.")
 }
 
 pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragment: Bool, start: Int, name_start: Int, parent: Str) -> JsxChildren {
@@ -4697,7 +4809,8 @@ pure jsx_children_inner(state: scanner.Cursor, from: Int, depth: Int, tag: Str, 
           let added = jsx_add(child.cursor, name_start, name_start + 1, "TS17008", f"JSX element '{tag}' has no corresponding closing tag.")
           return JsxChildren(cursor: added, children: [], after: from, ok: false, eof: true)
         }
-        return JsxChildren(cursor: jsx_failure(child.cursor, from), children: [], after: from, ok: false)
+        let marked = jsx_unclosed_tag(child.cursor, text, from, fragment, tag, start, name_start)
+        return JsxChildren(cursor: jsx_failure(marked, from), children: [], after: from, ok: false)
       }
       guard let parsed = child.value else {
         return JsxChildren(cursor: jsx_refuse(cursor, from), children: [], after: from, ok: false)
@@ -4712,7 +4825,8 @@ pure jsx_children_inner(state: scanner.Cursor, from: Int, depth: Int, tag: Str, 
     if b == 123 {
       let container = jsx_container(cursor, pos, depth + 1, false)
       if !container.ok {
-        return JsxChildren(cursor: jsx_failure(container.cursor, from), children: [], after: from, ok: false)
+        let marked = jsx_unclosed_tag(container.cursor, text, from, fragment, tag, start, name_start)
+        return JsxChildren(cursor: jsx_failure(marked, from), children: [], after: from, ok: false)
       }
       children += [.JsxChildExpression(container.expression)]
       cursor = container.cursor
