@@ -1441,6 +1441,17 @@ assert entry_diag("function f(): Promise<number[]> { return Promise.all([1, 2]);
 assert entry_diag("async function f(): Promise<number> { const xs = await Promise.all([1, 2]); return xs[0]; }\n").is_empty()
 assert entry_diag("function f(): any { return Promise.allSettled([1]); }\n").is_empty()
 assert entry_diag("function f(): any { return Promise.race([1, 2]); }\n").is_empty()
+# Entry declarations with several declarators check each in order, and array patterns destructure array and tuple sources.
+assert entry_diag("function f(): number { let a = 1, b = 2; return a + b; }\n").is_empty()
+let entry_multi_decl = entry_diag("function f(): number { let a: number = \"x\", b = 2; return b; }\n")
+assert entry_multi_decl.len() == 1 and entry_multi_decl[0].code == "TS2322" and entry_multi_decl[0].span == model.Span(start: 27, end: 28)
+assert entry_multi_decl[0].message == "Type 'string' is not assignable to type 'number'."
+assert entry_diag("function f(xs: number[]): number { const [a, b] = xs; return a + b; }\n").is_empty()
+assert entry_diag("function f(pair: [number, string]): number { const [a, b] = pair; return a; }\n").is_empty()
+assert entry_diag("function f(xs: string[]): string { const [a] = xs; const s: string = a; return s; }\n").is_empty()
+let entry_destructure = entry_diag("function f(xs: string[]): number { const [a] = xs; const n: number = a; return 1; }\n")
+assert entry_destructure.len() == 1 and entry_destructure[0].code == "TS2322" and entry_destructure[0].span == model.Span(start: 57, end: 58)
+assert entry_destructure[0].message == "Type 'string' is not assignable to type 'number'."
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)

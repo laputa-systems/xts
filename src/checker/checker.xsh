@@ -5053,18 +5053,28 @@ pure entry_function_result(view: EntryEnv, function: model.FunctionValue, span: 
   ReturnOutcome(reason: "", diagnostics: walked.diagnostics, types: widened, env: inner)
 }
 
-# Check one statement of an entry function body: expression statements, const and let declarations, reassignments, returns, throws, conditionals and blocks.
-pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: model.Span, depth: Int) -> BodyOutcome {
-  if let .Evaluate(expression) = statement {
-    let outcome = entry_expression(view, expression, span, depth + 1)
-    return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view)
+pure entry_declarator(view: EntryEnv, kind: model.VariableKind, declarator: model.Declarator, span: model.Span, depth: Int) -> BodyOutcome {
+  if let .ArrayPattern(elements, _) = declarator.target {
+    if declarator.annotation != null { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
+    guard let initializer = declarator.initializer else { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
+    let outcome = entry_expression(view, initializer, span, depth + 1)
+    if outcome.reason != "" { return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view) }
+    let source = outcome.type ?? .NamedType(["any"], [])
+    var locals = view.locals
+    for i in range(elements.len()) {
+      let element = elements[i]
+      guard let target = element.target else { continue }
+      if let .NamePattern(name) = target {
+        locals[name] = LocalBinding(destructured_type(source, i))
+      } else {
+        return BodyOutcome(reason: "entry declaration", at: span, diagnostics: outcome.diagnostics, env: view)
+      }
+    }
+    return BodyOutcome(reason: "", diagnostics: outcome.diagnostics, env: with_locals(view, locals))
   }
-  if let .Declaration(kind, declarators) = statement {
-    guard declarators.len() == 1 else { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
-    let declarator = declarators[0]
-    var name = ""
-    if let .NamePattern(written) = declarator.target { name = written }
-    if name == "" { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
+  var name = ""
+  if let .NamePattern(written) = declarator.target { name = written }
+  if name == "" { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
     if let written = declarator.annotation {
       guard annotation_problem(written, view.scope, 0) == null else {
         return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
@@ -5121,7 +5131,46 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
       locals[name] = LocalBinding(type: known, instance: outcome.instance)
       return BodyOutcome(reason: "", diagnostics: outcome.diagnostics, env: with_locals(view, locals))
     }
-    return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
+  return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
+}
+
+# The bound type of one element of an array or tuple pattern over a source type; opaque and any sources bind any.
+pure destructured_type(source: model.SignatureType, index: Int) -> model.SignatureType {
+  if let .ArrayType(item) = source { return item }
+  if let .TupleType(elements) = source {
+    if index >= 0 and index < elements.len() { return elements[index].target }
+    return .NamedType(["undefined"], [])
+  }
+  if let .UnionType(parts) = source {
+    let found: List[model.SignatureType] = collect {
+      for part in parts {
+        continue when nullable_part(part)
+        yield destructured_type(part, index)
+      }
+    }
+    return make_union(found) when !found.is_empty()
+  }
+  .NamedType(["any"], [])
+}
+
+# Check one statement of an entry function body: expression statements, const and let declarations, reassignments, returns, throws, conditionals and blocks.
+pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: model.Span, depth: Int) -> BodyOutcome {
+  if let .Evaluate(expression) = statement {
+    let outcome = entry_expression(view, expression, span, depth + 1)
+    return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view)
+  }
+  if let .Declaration(kind, declarators) = statement {
+    var state = view
+    var diagnostics: List[model.Diagnostic] = []
+    for declarator in declarators {
+      let outcome = entry_declarator(state, kind, declarator, span, depth + 1)
+      diagnostics = [@diagnostics, @outcome.diagnostics]
+      if outcome.reason != "" {
+        return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics:, env: outcome.env)
+      }
+      state = outcome.env
+    }
+    return BodyOutcome(reason: "", diagnostics:, env: state)
   }
   if let .Reassign(name, expression) = statement {
     guard let current = view.locals.get(name) else { return BodyOutcome(reason: "entry assignment", at: span, diagnostics: [], env: view) }
