@@ -3700,6 +3700,9 @@ pure entry_member(view: EntryEnv, receiver: ExprOutcome, member: Str, span: mode
           return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: .FunctionType([], [callback_finally], promise))
         }
       }
+      if path.len() == 1 and environment.type_known(view.env, path[0]) {
+        return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: .NamedType(["any"], []))
+      }
     }
     if let .UnionType(parts) = target {
       let found: List[model.SignatureType] = collect {
@@ -3985,7 +3988,7 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     if environment.value_known(view.env, name) {
       if let declared = environment_cache.value_named(view.declarations, name) { return expr_type(declared) }
       if let known = global_value_type(name) { return expr_type(known) }
-      return ExprOutcome(reason: f"Unsupported global value '{name}'", at:, diagnostics: [])
+      return expr_type(.NamedType(["any"], []))
     }
     return ExprOutcome(reason: f"unknown value '{name}'", at:, diagnostics: [])
   }

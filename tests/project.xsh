@@ -1429,6 +1429,13 @@ assert entry_nested_interface[0].message == "Property 'nope' does not exist on t
 let entry_nested_interface_arg = entry_diag("interface Inner { run(n: number): number }\ninterface Outer { inner: Inner }\nfunction f(o: Outer): number { return o.inner.run(\"x\"); }\n")
 assert entry_nested_interface_arg.len() == 1 and entry_nested_interface_arg[0].code == "TS2345" and entry_nested_interface_arg[0].span == model.Span(start: 126, end: 129)
 assert entry_nested_interface_arg[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
+# Declared global values and types without modeled checker support evaluate as `any` in entry expressions: member reads and constructors check their operands and yield `any`.
+assert entry_diag("function f(): string { return JSON.stringify(1); }\n").is_empty()
+assert entry_diag("function f(u: URL): string { return u.pathname; }\n").is_empty()
+assert entry_diag("function f(): any { return new URL(\"https://x\"); }\n").is_empty()
+let entry_global_call = entry_diag("function f(): any { return JSON(); }\n")
+assert entry_global_call.len() == 1 and entry_global_call[0].category == .Unsupported and entry_global_call[0].message == "Unsupported global value 'JSON'"
+assert entry_global_call[0].span == model.Span(start: 27, end: 31)
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
