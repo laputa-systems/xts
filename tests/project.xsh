@@ -1516,6 +1516,9 @@ assert entry_diag("function f(xs: number[] | null): any { return xs?.[0]; }\n").
 let entry_optional_call = entry_diag("function f(obj: { fn?: (n: number) => number }): number { return obj.fn?.(missing) ?? 0; }\n")
 assert entry_optional_call.len() == 1 and entry_optional_call[0].category == .Unsupported and entry_optional_call[0].message == "unknown value 'missing'"
 assert entry_optional_call[0].span == model.Span(start: 74, end: 81)
+# An async entry function with a result annotation keeps the annotated promise type instead of wrapping it twice; unannotated async results still wrap.
+assert entry_diag("async function f(): Promise<number> { return 1; }\nasync function g(): Promise<number> { const n = await f(); const m: number = n; return m; }\n").is_empty()
+assert entry_diag("async function f() { return 1; }\nasync function g(): Promise<number> { const n = await f(); const m: number = n; return m; }\n").is_empty()
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)

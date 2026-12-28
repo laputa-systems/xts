@@ -5634,8 +5634,12 @@ pure entry_local_function(view: EntryEnv, function: model.FunctionValue, span: m
     return BodyOutcome(reason: walked.reason, at:, diagnostics: walked.diagnostics, env: view)
   }
   var result: model.SignatureType = .NamedType(["void"], [])
-  if let annotation = function.result { result = annotation } else if ! walked.types.is_empty() { result = make_union(walked.types) }
-  if function.asynchronous { result = .NamedType(["Promise"], [result]) }
+  if let annotation = function.result {
+    result = annotation
+  } else {
+    if ! walked.types.is_empty() { result = make_union(walked.types) }
+    if function.asynchronous { result = .NamedType(["Promise"], [result]) }
+  }
   let value = handler_type(EntryFunction(parameters: binding_parameters(function.parameters), result:))
   var locals = view.locals
   if function.name != "" { locals[function.name] = LocalBinding(value) }
