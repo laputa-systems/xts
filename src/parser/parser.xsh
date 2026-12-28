@@ -11193,6 +11193,34 @@ pure prefixed(prefix: Str, stmt: model.Statement) -> model.Statement {
 ## A parsed file with the entry checker diagnostics decided for its statements.
 export type ParseOutcome = {parsed: model.Parsed, entry: List[model.Diagnostic]}
 
+pure unresolved_type_sites(context: scanner.CursorContext, global_env: environment.Environment) -> List[model.Span] {
+  collect {
+    for site in context.type_refs {
+      continue when site.param
+      continue when environment.type_known(global_env, site.name)
+      continue when site.name in context.declared_types or site.name in context.type_params or site.name in context.active_type_params
+      yield site.span
+    }
+  }
+}
+
+pure unresolved_check_covered(spans: List[model.Span], code: Str, start: Int, text: Str) -> Bool {
+  for span in spans {
+    if code == "TS1064" and span.start == start { return true }
+    if code == "TS1099" and span.end <= start {
+      var only_space = true
+      var at = span.end
+      while at < start {
+        let byte = text.byte_at(at) ?? -1
+        if byte != 32 and byte != 9 { only_space = false; break }
+        at += 1
+      }
+      if only_space { return true }
+    }
+  }
+  false
+}
+
 pure parse_outcome(source: model.Source, checking: Bool, known: Map[model.Folded], entry_checks: Bool, global_env: environment.Environment = environment.empty()) -> ParseOutcome {
   let assumed = parse_as(source, false, checking, known, entry_checks, global_env)
   return assumed when "await" not in source.text or (assumed.parsed.diagnostics.is_empty() and assumed.parsed.checks.is_empty() and !assumed.parsed.module_await) or is_module(source, assumed.parsed.statements)
@@ -12362,6 +12390,12 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     let allowed = any_aliases(statements)
     if !allowed.is_empty() {
       s.deferred = [item for item in s.deferred if item.code != "TS1196" or !annotation_alias(source.text, item.span.start, item.span.end, allowed)]
+    }
+  }
+  if diagnostics.is_empty() and entry_checks and checking and !model.declaration_file(source.name) and !s.context.type_refs.is_empty() {
+    let unresolved = unresolved_type_sites(s.context, global_env)
+    if !unresolved.is_empty() {
+      s.deferred = [item for item in s.deferred if item.code not in ["TS1064", "TS1099"] or !unresolved_check_covered(unresolved, item.code, item.span.start, source.text)]
     }
   }
   if diagnostics.is_empty() and !s.deferred.is_empty() and !model.declaration_file(source.name) {

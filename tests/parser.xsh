@@ -3607,3 +3607,13 @@ assert implements_extra.diagnostics[0].code == "TS1005" and implements_extra.dia
 let implements_well_formed_object = parser.parse(model.Source(id: model.FileId(0), name: "o.ts", text: "class C implements { Named } {}\nexport {};\n"), checking: true)
 assert implements_well_formed_object.diagnostics.is_empty() and implements_well_formed_object.checks.len() == 1
 assert implements_well_formed_object.checks[0].code == "TS2500" and implements_well_formed_object.checks[0].span == model.Span(start: 19, end: 28)
+
+## An async function whose return type names an unknown type reports the unresolved name instead of TS1064, and an empty type argument list on it stays hidden behind that name, as tsc does.
+let unresolved_async = parser.parse_checked(model.Source(id: model.FileId(0), name: "async.ts", text: "async function f(): NotPromise {}\nexport {};\n"))
+assert unresolved_async.parsed.checks.is_empty() and unresolved_async.entry[0].code == "TS2304"
+assert unresolved_async.entry[0].span == model.Span(start: 20, end: 30)
+let unresolved_generic_async = parser.parse_checked(model.Source(id: model.FileId(0), name: "async.ts", text: "async function f(): Promisenumber<> {}\nexport {};\n"))
+assert unresolved_generic_async.parsed.checks.is_empty() and unresolved_generic_async.entry[0].code == "TS2304"
+assert unresolved_generic_async.entry[0].span == model.Span(start: 20, end: 33)
+let known_async = parser.parse_checked(model.Source(id: model.FileId(0), name: "async.ts", text: "interface T { then(): void; }\nasync function f(): T {}\nexport {};\n"))
+assert known_async.parsed.checks.len() == 1 and known_async.parsed.checks[0].code == "TS1064"
