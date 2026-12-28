@@ -2575,7 +2575,7 @@ pure library_interface_assignable(source: model.SignatureType, template: model.I
     }
   }
   return true when members > 0 or template.members.is_empty()
-  return null
+  null
 }
 
 pure parameters_assignable(source_params: List[model.Parameter], target_params: List[model.Parameter], shapes: Shapes, depth: Int) -> Bool? {

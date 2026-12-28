@@ -343,6 +343,11 @@ const spy_result_library = "interface SpyBase { called: boolean }\nexport interf
 const promise_pattern_library = "export function wrap<T>(x: T): Promise<T> { return null as any }\nexport function unwrap<R extends Promise<any>>(x: R): R extends Promise<infer V> ? V : never { return null as any }\n"
 const callable_instance_library = "type Procedure = (...args: any[]) => any\ntype Methods<T> = { [K in keyof T]: T[K] extends Procedure ? K : never }[keyof T]\ntype Getters<T> = { [K in keyof T]: T[K] extends Procedure ? never : K }[keyof T]\ninterface SpyBase { called: boolean }\nexport interface SpyResult<A extends any[] = any[], R = any> extends SpyBase { }\nexport interface SpyFn<A extends any[] = any[], R = any> extends SpyBase { (...args: A): R }\nexport function spyOn<T, S extends Getters<Required<T>>>(obj: T, methodName: { setter: S }, mock?: (arg: T[S]) => void): SpyResult<[T[S]], void>\nexport function spyOn<T, G extends Getters<Required<T>>>(obj: T, methodName: { getter: G }, mock?: () => T[G]): SpyResult<[], T[G]>\nexport function spyOn<T, M extends Methods<Required<T>>>(obj: T, methodName: M, mock?: T[M]): Required<T>[M] extends (...args: infer A) => infer R ? SpyResult<A, R> : never\nexport function spyOn<T>(obj: T, methodName: any, mock?: any): any { return null as any }\nexport function spy<A extends any[], R>(cb?: (...args: A) => R): SpyFn<A, R> { return null as any }\n"
 
+const mapped_library = "export default function id<T extends readonly unknown[] | []>(values: T): { [P in keyof T]: T[P] } { return null as any }\n"
+const awaited_source = "interface PromiseLike<T> {\n  then<TResult1 = T>(onfulfilled: (value: T) => TResult1): PromiseLike<TResult1>;\n}\ninterface Promise<T> {\n  then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | undefined | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null): Promise<TResult1 | TResult2>;\n}\ninterface PromiseConstructor {\n  all<T extends readonly unknown[] | []>(values: T): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }>;\n}\ndeclare var Promise: PromiseConstructor;\ntype Awaited<T> = T extends null | undefined ? T : T extends object & { then(onfulfilled: infer F, ...args: infer _): any } ? F extends ((value: infer V, ...args: infer _) => any) ? Awaited<V> : never : T;\n"
+const indexed_source = "interface Bytes { [index: number]: number }\ninterface NamedBytes extends Bytes { name: string }\n"
+const declared_source = "interface Function {\n  apply(this: Function, thisArg: any, argArray?: any): any;\n  call(this: Function, thisArg: any, ...argArray: any[]): any;\n  bind(this: Function, thisArg: any, ...argArray: any[]): any;\n  toString(): string;\n  prototype: any;\n  readonly length: number;\n  readonly name: string;\n  arguments: any;\n  caller: Function;\n  [Symbol.hasInstance](value: any): boolean;\n}\ninterface VoidFn { (): void }\ninterface RegExp { test(text: string): boolean }\ndeclare function start(handler: string | Function, timeout?: number, ...rest: any[]): number;\ndeclare function micro(callback: VoidFn): void;\ndeclare function stop(id: number): void;\n"
+
 let globals_text = p"tests/globals.d.ts".read_text()?
 var explicit: Map[Str] = {
   "main.ts": "import { count as n } from './values'; const total: number = n;",
@@ -1442,7 +1447,6 @@ let entry_readonly_array = entry_diag("let xs: readonly number[] = [\"a\"];\n")
 assert entry_readonly_array.len() == 1 and entry_readonly_array[0].code == "TS2322" and entry_readonly_array[0].span == model.Span(start: 4, end: 6)
 assert entry_readonly_array[0].message == "Type '\"a\"[]' is not assignable to type 'readonly number[]'."
 # Homomorphic mapped types over array type arguments evaluate per element: the generic call binds T to the array type and its mapped result yields the element-indexed array type.
-let mapped_library = "export default function id<T extends readonly unknown[] | []>(values: T): { [P in keyof T]: T[P] } { return null as any }\n"
 assert default_call_diags("import id from './m';\nconst xs: number[] = id([1, 2]);\n", mapped_library).is_empty()
 let entry_mapped_result = default_call_diags("import id from './m';\nconst xs: number[] = id([\"a\"]);\n", mapped_library)
 assert entry_mapped_result.len() == 1 and entry_mapped_result[0].code == "TS2322"
@@ -1473,7 +1477,6 @@ assert entry_overload_code == "TS2769", entry_overload_code
 let awaited_root = fs.tempdir_in(p".work/tmp")?
 let awaited_lib = fp"{awaited_root.host_path()?}/lib"
 awaited_lib.mkdir()
-let awaited_source = "interface PromiseLike<T> {\n  then<TResult1 = T>(onfulfilled: (value: T) => TResult1): PromiseLike<TResult1>;\n}\ninterface Promise<T> {\n  then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | undefined | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null): Promise<TResult1 | TResult2>;\n}\ninterface PromiseConstructor {\n  all<T extends readonly unknown[] | []>(values: T): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }>;\n}\ndeclare var Promise: PromiseConstructor;\ntype Awaited<T> = T extends null | undefined ? T : T extends object & { then(onfulfilled: infer F, ...args: infer _): any } ? F extends ((value: infer V, ...args: infer _) => any) ? Awaited<V> : never : T;\n"
 let _ = fp"{awaited_lib}/lib.es5.d.ts".write_atomic(awaited_source)
 let awaited_project = fp"{awaited_root.host_path()?}/project"
 awaited_project.mkdir()
@@ -1501,7 +1504,6 @@ assert entry_awaited_message == "Type '(string | null)[]' is not assignable to t
 let indexed_root = fs.tempdir_in(p".work/tmp")?
 let indexed_lib = fp"{indexed_root.host_path()?}/lib"
 indexed_lib.mkdir()
-let indexed_source = "interface Bytes { [index: number]: number }\ninterface NamedBytes extends Bytes { name: string }\n"
 let _ = fp"{indexed_lib}/lib.es5.d.ts".write_atomic(indexed_source)
 let indexed_project = fp"{indexed_root.host_path()?}/project"
 indexed_project.mkdir()
@@ -1529,7 +1531,6 @@ assert entry_indexed_message == "Type 'number' is not assignable to type 'string
 let declared_root = fs.tempdir_in(p".work/tmp")?
 let declared_lib = fp"{declared_root.host_path()?}/lib"
 declared_lib.mkdir()
-let declared_source = "interface Function {\n  apply(this: Function, thisArg: any, argArray?: any): any;\n  call(this: Function, thisArg: any, ...argArray: any[]): any;\n  bind(this: Function, thisArg: any, ...argArray: any[]): any;\n  toString(): string;\n  prototype: any;\n  readonly length: number;\n  readonly name: string;\n  arguments: any;\n  caller: Function;\n  [Symbol.hasInstance](value: any): boolean;\n}\ninterface VoidFn { (): void }\ninterface RegExp { test(text: string): boolean }\ndeclare function start(handler: string | Function, timeout?: number, ...rest: any[]): number;\ndeclare function micro(callback: VoidFn): void;\ndeclare function stop(id: number): void;\n"
 let _ = fp"{declared_lib}/lib.es5.d.ts".write_atomic(declared_source)
 let declared_project = fp"{declared_root.host_path()?}/project"
 declared_project.mkdir()
