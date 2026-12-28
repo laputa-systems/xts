@@ -1524,6 +1524,13 @@ pure make_union(parts: List[model.SignatureType]) -> model.SignatureType {
     continue when part == never
     if part not in items { items += [part] }
   }
+  let true_literal: model.SignatureType = .LiteralTypeNode(.BooleanLiteral(true))
+  let false_literal: model.SignatureType = .LiteralTypeNode(.BooleanLiteral(false))
+  if true_literal in items and false_literal in items {
+    let kept = [item for item in items if item != true_literal and item != false_literal]
+    let boolean: model.SignatureType = .NamedType(["boolean"], [])
+    items = if boolean in kept { kept } else { [@kept, boolean] }
+  }
   return never when items.is_empty()
   return items[0] when items.len() == 1
   let union: model.SignatureType = .UnionType(items)
@@ -3587,6 +3594,11 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
   if let .TemplateValue(_, _) = expression { return expr_type(.NamedType(["string"], [])) }
   if let .TypeOfValue(_) = expression { return expr_type(.NamedType(["string"], [])) }
   if let .Unary(_, _) = expression { return expr_type(.NamedType(["boolean"], [])) }
+  if let .Negate(inner) = expression {
+    let outcome = entry_expression(view, inner, span, depth + 1)
+    if outcome.reason != "" { return ExprOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, type: .NamedType(["boolean"], [])) }
+    return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: .NamedType(["boolean"], []))
+  }
   if let .Indexed(base, index) = expression { return entry_index(view, base, index, span, depth + 1) }
   if let .OptionalAccess(inner, member) = expression { return entry_optional_access(view, inner, member, span, depth + 1) }
   if let .Ternary(condition, when_true, when_false) = expression {
@@ -4073,6 +4085,18 @@ pure binary_result(left: model.SignatureType?, operator: model.BinaryOperator, r
   if operator in [model.BitwiseAnd, model.BitwiseOr, model.BitwiseXor, model.ShiftLeft, model.ShiftRight, model.UnsignedShiftRight] {
     return number when numeric_type(left) and numeric_type(right)
     return null
+  }
+  if operator in [model.LogicalOr, model.NullishCoalescing] {
+    return .NamedType(["any"], []) when any_type(left) or any_type(right)
+    guard let lhs = left else { return null }
+    guard let rhs = right else { return null }
+    return make_union([strip_nullable(lhs), rhs])
+  }
+  if operator == model.LogicalAnd {
+    return .NamedType(["any"], []) when any_type(left) or any_type(right)
+    guard let lhs = left else { return null }
+    guard let rhs = right else { return null }
+    return make_union([lhs, rhs])
   }
   return .NamedType(["any"], []) when any_type(left) or any_type(right)
   null
