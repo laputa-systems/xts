@@ -1382,6 +1382,15 @@ assert entry_function_arity[0].message == "Expected 1 arguments, but got 0."
 assert entry_diag("interface Box { a: number }\nfunction f(x: Box): number { return x.a; }\n").is_empty()
 assert entry_diag("interface Box { readonly a: number }\nfunction f(x: Box): number { return x.a; }\n").is_empty()
 assert entry_diag("interface Box { readonly a: number; run(x: number): void }\nfunction f(x: Box): void { x.run(1); }\n").is_empty()
+# Entry expressions evaluate logical `||`, `&&` and `??` by combining operand types (dropping nullability from the left side) and `!` yields boolean.
+assert entry_diag("function f(x: any): boolean { return !x; }\n").is_empty()
+assert entry_diag("function f(a: number, b: number): boolean { return a > b || a < b; }\n").is_empty()
+assert entry_diag("function f(x: number): number { const v: number = x || 0; return v; }\n").is_empty()
+assert entry_diag("function f(x: string | undefined): string { const v: string = x ?? \"d\"; return v; }\n").is_empty()
+assert entry_diag("function f(x: any): boolean { return !!x && typeof x === \"string\"; }\n").is_empty()
+let entry_logical = entry_diag("function f(): void { const v: number = true || false; }\n")
+assert entry_logical.len() == 1 and entry_logical[0].code == "TS2322" and entry_logical[0].span == model.Span(start: 27, end: 28)
+assert entry_logical[0].message == "Type 'boolean' is not assignable to type 'number'."
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
