@@ -1583,8 +1583,10 @@ assert entry_declared_plain == "clean", entry_declared_plain
 assert entry_declared_stop == "Argument of type 'string' is not assignable to parameter of type 'number'.", entry_declared_stop
 assert entry_declared_regex == "clean", entry_declared_regex
 assert entry_declared_regex_bad == "Argument of type 'number' is not assignable to parameter of type 'string'.", entry_declared_regex_bad
-# Regular expression literals carry the RegExp interface type when the declaration environment names it, and array literals spread arrays, tuples and strings into their element types; unary numeric operators yield number.
-assert entry_diag("function f(): number { return /a/; }\n").is_empty()
+# Regular expression literals carry the RegExp interface type when the declaration environment names it (and stay unsupported in projects without that declaration, as tests/regex.xsh covers), and array literals spread arrays, tuples and strings into their element types; unary numeric operators yield number.
+assert entry_diag("function f(): RegExp { const r: RegExp = /a/; return r; }\n").is_empty()
+let entry_regex_typed = entry_diag("function f(): void { const n: number = /a/; }\n")
+assert entry_regex_typed.len() == 1 and entry_regex_typed[0].code == "TS2322" and entry_regex_typed[0].message == "Type 'RegExp' is not assignable to type 'number'."
 assert entry_diag("function f(xs: number[]): number[] { return [...xs, 1]; }\n").is_empty()
 assert entry_diag("function f(p: [number, string]): (number | string)[] { return [...p]; }\n").is_empty()
 assert entry_diag("function f(s: string): string[] { return [...s]; }\n").is_empty()

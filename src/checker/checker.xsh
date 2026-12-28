@@ -4391,10 +4391,10 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     guard let result = unary_result(operator, outcome.type) else { return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics) }
     return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: result)
   }
-  # A regular expression literal has the declared RegExp interface type when the declaration environment names it.
+  # A regular expression literal has the declared RegExp interface type when the declaration environment names it; without that declaration the expression stays unmodeled.
   if let .RegularExpression(_) = expression {
     return expr_type(.NamedType(["RegExp"], [])) when environment.type_known(view.env, "RegExp")
-    return expr_type(.NamedType(["any"], []))
+    return ExprOutcome(reason: "entry expression", at: span, diagnostics: [])
   }
   if let .Negate(inner) = expression {
     let outcome = entry_expression(view, inner, span, depth + 1)
