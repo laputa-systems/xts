@@ -1,8 +1,8 @@
 ##! Global declaration-name environment from parsed or scanned declaration files.
 use src.core.model
 
-## Names a program's declaration files make visible as global values and global types.
-export type Environment = {values: Map[Bool], types: Map[Bool]}
+## Names a program's declaration files make visible as global values and global types, plus the member names the declared standard `Object` and `Function` interfaces give every class instance and constructor.
+export type Environment = {values: Map[Bool], types: Map[Bool], object_members: Map[Bool] = {}, function_members: Map[Bool] = {}}
 
 ## No global names.
 export pure empty() -> Environment {
@@ -15,12 +15,21 @@ export pure merge(a: Environment, b: Environment) -> Environment {
   for name in b.values.keys() { values[name] = true }
   var types = a.types
   for name in b.types.keys() { types[name] = true }
-  Environment(values:, types:)
+  var object_members = a.object_members
+  for name in b.object_members.keys() { object_members[name] = true }
+  var function_members = a.function_members
+  for name in b.function_members.keys() { function_members[name] = true }
+  Environment(values:, types:, object_members:, function_members:)
 }
 
 ## An environment from global value and type names; repeated names collapse.
-export pure from_lists(values: List[Str], types: List[Str]) -> Environment {
-  Environment(values: {name: true for name in values}, types: {name: true for name in types})
+export pure from_lists(values: List[Str], types: List[Str], object_members: List[Str] = [], function_members: List[Str] = []) -> Environment {
+  Environment(
+    values: {name: true for name in values},
+    types: {name: true for name in types},
+    object_members: {name: true for name in object_members},
+    function_members: {name: true for name in function_members},
+  )
 }
 
 ## Whether a declaration file declares the name as a global value.
@@ -38,7 +47,42 @@ pure declare(known: Environment, name: Str, value: Bool, as_type: Bool) -> Envir
   var types = known.types
   if value { values[name] = true }
   if as_type { types[name] = true }
-  Environment(values:, types:)
+  Environment(values:, types:, object_members: known.object_members, function_members: known.function_members)
+}
+
+pure interface_member_name(member: model.InterfaceMember) -> Str {
+  match member {
+    model.RequiredProperty(property) => property.name
+    model.OptionalProperty(property) => property.name
+    model.LiteralProperty(name, _, _) => name
+    model.TypedProperty(name, _, _) => name
+    model.MethodSignature(name, _) => name
+    model.OptionalMethod(name, _) => name
+    model.Accessor(name, _, _) => name
+    model.ReadonlyMember(inner) => interface_member_name(inner)
+    else => ""
+  }
+}
+
+pure interface_member_names(members: model.TypeMembers) -> List[Str] {
+  collect {
+    for member in members {
+      let name = interface_member_name(member)
+      yield name when name != ""
+    }
+  }
+}
+
+pure declared_members(known: Environment, name: Str, members: List[Str]) -> Environment {
+  return known unless name == "Object" or name == "Function"
+  if name == "Object" {
+    var object_members = known.object_members
+    for member in members { object_members[member] = true }
+    return Environment(values: known.values, types: known.types, object_members:, function_members: known.function_members)
+  }
+  var function_members = known.function_members
+  for member in members { function_members[member] = true }
+  Environment(values: known.values, types: known.types, object_members: known.object_members, function_members:)
 }
 
 ## Collect the global names declared at top level of parsed declaration files: variables,
@@ -56,6 +100,11 @@ export pure from_parsed(roots: List[model.Parsed]) -> Environment {
       let kind = stmt.kind
       if kind is .AmbientInterface(_) or kind is .GenericInterface(_) or kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .TypeAlias(_) {
         known = declare(known, name, value: false, as_type: true)
+        if let .AmbientInterface(declaration) = kind { known = declared_members(known, name, interface_member_names(declaration.members)) }
+        if let .GenericInterface(declaration) = kind { known = declared_members(known, name, interface_member_names(declaration.properties)) }
+        if let .TemplateInterface(template) = kind { known = declared_members(known, name, interface_member_names(template.members)) }
+        if let .Interface(shape) = kind { known = declared_members(known, name, [property.name for property in shape.properties]) }
+        if let .Generic(shape) = kind { known = declared_members(known, name, [property.name for property in shape.properties]) }
       } else if kind is .AmbientClass(_) or kind is .ClassDeclared(_) {
         known = declare(known, name, value: true, as_type: true)
       } else if kind is .AmbientNamespace(_) or kind is .Declare(_) or kind is .Ambient(_) or kind is .AmbientTyped(_, _, _) or kind is .AmbientVariable(_, _, _) or kind is .AmbientLiteral(_, _, _) or kind is .AmbientInitializer(_, _) {
@@ -346,6 +395,78 @@ pure skip_region(text: Str, pos: Int, mode: Int) -> Int {
   end
 }
 
+# The member names an interface body declares at its top brace level, skipping nested object types and computed keys.
+pure interface_member_words(text: Str, brace: Int) -> List[Str] {
+  var names: Set[Str] = set.empty()
+  let end = skip_block(text, brace)
+  var i = brace + 1
+  var boundary = true
+  while i < end - 1 {
+    i = skip_blanks(text, i)
+    break when i >= end - 1
+    let value = byte(text, i)
+    if value == 59 { boundary = true; i += 1; continue }
+    if value == 123 { i = skip_block(text, i); boundary = false; continue }
+    if value == 34 or value == 39 { i = skip_string(text, i); boundary = false; continue }
+    if value == 96 { i = skip_template(text, i); boundary = false; continue }
+    if value == 91 {
+      var depth = 1
+      i += 1
+      while i < end - 1 and depth > 0 {
+        let inside = byte(text, i)
+        if inside == 91 { depth += 1 }
+        if inside == 93 { depth -= 1 }
+        if inside == 34 or inside == 39 { i = skip_string(text, i); continue }
+        i += 1
+      }
+      boundary = false
+      continue
+    }
+    if name_start(value) {
+      let stop = word_end(text, i)
+      let word = text.byte_slice(i, stop - i)
+      if boundary and word == "readonly" {
+        i = stop
+        continue
+      }
+      if boundary { names = names.add(word) }
+      boundary = false
+      i = stop
+      continue
+    }
+    if value == 40 or value == 60 {
+      var depth = 0
+      i += 1
+      depth = 1
+      while i < end - 1 and depth > 0 {
+        let inside = byte(text, i)
+        if inside == value { depth += 1 }
+        if inside == 41 or inside == 62 { depth -= 1 }
+        if inside == 34 or inside == 39 { i = skip_string(text, i); continue }
+        i += 1
+      }
+      continue
+    }
+    boundary = false
+    i += 1
+  }
+  names.to_list()
+}
+
+pure interface_declaration(known: Environment, text: Str, pos: Int) -> ScanStep {
+  let at = skip_blanks(text, pos)
+  return ScanStep(known, at) unless name_start(byte(text, at))
+  let stop = word_end(text, at)
+  let name = text.byte_slice(at, stop - at)
+  var recorded = declare(known, name, value: false, as_type: true)
+  let brace = skip_to_brace(text, stop)
+  if byte(text, brace) == 123 {
+    if name == "Object" or name == "Function" { recorded = declared_members(recorded, name, interface_member_words(text, brace)) }
+    return ScanStep(recorded, skip_block(text, brace))
+  }
+  ScanStep(recorded, brace)
+}
+
 # A braced declaration: read the identifier after `pos`, record it, then skip its body.
 pure braced_declaration(known: Environment, text: Str, pos: Int, value: Bool, as_type: Bool) -> ScanStep {
   let at = skip_blanks(text, pos)
@@ -413,14 +534,14 @@ pure scan_after_declare(known: Environment, text: Str, pos: Int) -> ScanStep {
     let head = if word == "abstract" { skip_blanks(text, after) |> word_end(text, _) } else { after }
     return braced_declaration(known, text, head, value: true, as_type: true)
   }
-  return braced_declaration(known, text, after, value: false, as_type: true) when word == "interface"
+  return interface_declaration(known, text, after) when word == "interface"
   return declared_name(known, text, after, value: false, as_type: true) when word == "type"
   return braced_declaration(known, text, after, value: true, as_type: true) when word == "enum"
   ScanStep(known, at)
 }
 
 pure scan_keyword(known: Environment, text: Str, word: Str, pos: Int) -> ScanStep {
-  return braced_declaration(known, text, pos, value: false, as_type: true) when word == "interface"
+  return interface_declaration(known, text, pos) when word == "interface"
   return declared_name(known, text, pos, value: false, as_type: true) when word == "type"
   if word == "class" or word == "abstract" {
     let head = if word == "abstract" {

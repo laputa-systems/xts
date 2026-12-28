@@ -538,6 +538,37 @@ pure member_duplicate_code(matches: List[model.MemberSite]) -> Str {
   "TS2300"
 }
 
+pure class_site_for(context: scanner.CursorContext, start: Int) -> model.ClassSite? {
+  for site in context.class_sites { return site when site.start == start }
+  null
+}
+
+pure class_site_named(context: scanner.CursorContext, name: Str, before: Int) -> model.ClassSite? {
+  var found: model.ClassSite? = null
+  var best = -1
+  for site in context.class_sites {
+    if site.name == name and site.start < before and site.start > best { best = site.start; found = site }
+  }
+  found
+}
+
+# Whether a class or one of its locally declared bases declares the member on the named side; null when the heritage chain leaves the file.
+pure class_member_lookup(site: model.ClassSite, member: Str, static: Bool, context: scanner.CursorContext, depth: Int) -> Bool? {
+  return null when depth > 8
+  for item in site.members {
+    return true when item.name == member and item.static == static
+  }
+  return false when member.starts_with("#") or site.base_text == ""
+  return null when site.base == ""
+  guard let parent = class_site_named(context, site.base, site.start) else { return null }
+  class_member_lookup(parent, member, static, context, depth + 1)
+}
+
+pure class_display(site: model.ClassSite) -> Str {
+  return site.name when site.type_parameters.is_empty()
+  site.name + "<" + site.type_parameters.join(", ") + ">"
+}
+
 pure sort_diagnostics(items: List[model.Diagnostic]) -> List[model.Diagnostic] {
   var sorted: List[model.Diagnostic] = []
   for item in items {
@@ -603,6 +634,9 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
       continue when known_type_name(site, index, global_env)
       yield unknown_name(source.id, site.span, site.name, types)
     }
+    for span in context.overload_errors {
+      yield model.Diagnostic(category: .Semantic, code: "TS2394", message: "This overload signature is not compatible with its implementation signature.", file: source.id, span:)
+    }
     for site in context.comma_sites {
       continue unless pure_expression(site.left)
       yield model.Diagnostic(category: .Semantic, code: "TS2695", message: "Left side of comma operator is unused and has no side effects.", file: source.id, span: site.span)
@@ -631,6 +665,27 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
       continue when code == ""
       let message = if code == "TS2393" { "Duplicate function implementation." } else { f"Duplicate identifier '{site.name}'." }
       yield model.Diagnostic(category: .Semantic, code:, message:, file: source.id, span: site.span)
+    }
+    for site in context.member_accesses {
+      guard let owner = class_site_for(context, site.owner) else { continue }
+      var receiver = owner
+      if site.from_super {
+        continue when owner.base == ""
+        guard let parent = class_site_named(context, owner.base, owner.start) else { continue }
+        receiver = parent
+      }
+      guard let known = class_member_lookup(receiver, site.member, site.static, context, 0) else { continue }
+      continue when known
+      continue when !site.static and site.member in global_env.object_members
+      continue when site.static and site.member in global_env.function_members
+      let display = if site.from_super {
+        if site.static { "typeof " + receiver.name } else { owner.base_text }
+      } else if site.static {
+        "typeof " + owner.name
+      } else {
+        class_display(owner)
+      }
+      yield model.Diagnostic(category: .Semantic, code: "TS2339", message: f"Property '{site.member}' does not exist on type '{display}'.", file: source.id, span: site.span)
     }
     for site in context.return_sites {
       guard let annotation = site.annotation else { continue }

@@ -2,9 +2,11 @@ use src.checker.environment
 use src.checker.environment_cache
 use src.checker.environment_codec
 use src.core.model
+use src.parser.parser
 use src.project.program
 
 const lib_text = "declare var alpha: number;\ninterface Beta {}\ntype Gamma = string;\n"
+const member_text = "interface Object {\n  toString(): string;\n  hasOwnProperty(v: string): boolean;\n}\ninterface Function {\n  apply(thisArg: any): any;\n  readonly name: string;\n}\n"
 const project_lib_text = "declare var Error: any;\n"
 const project_stubs = "declare module 'v' {\n  export function run(fn: () => void): void;\n}\n"
 const project_main = "import { run } from 'v';\nrun(() => {\n  const e = new Error('x');\n  const m: string = e.message;\n});\n"
@@ -119,6 +121,27 @@ let current_format = f"\"format\":{environment_cache.format_version}"
 let stale_format = encoded.replace(current_format, with: "\"format\":999")
 let previous_format = encoded.replace(current_format, with: "\"format\":2")
 assert previous_format != encoded and environment_cache.decode(previous_format, key_a) == null, "a v2 environment artifact on disk is a miss"
+let v3_format = encoded.replace(current_format, with: "\"format\":3")
+assert v3_format != encoded and environment_cache.decode(v3_format, key_a) == null, "a v3 environment artifact on disk is a miss"
+
+## The environment records the declared Object and Function interface members that classes inherit; a scan and a parsed model agree and the artifact round-trips them.
+let member_lib = [sourced("lib.members.d.ts", member_text)]
+let member_env = environment.scan(member_lib)
+assert "toString" in member_env.object_members and "hasOwnProperty" in member_env.object_members, "Object interface members are scanned"
+assert "apply" in member_env.function_members and "name" in member_env.function_members, "Function interface members are scanned"
+let member_key = environment_cache.key(member_lib)
+let member_encoded = environment_cache.encode(member_env, member_key)?
+let member_back = environment_cache.decode(member_encoded, member_key)
+if let restored = member_back {
+  assert (restored.object_members.keys() |> sort()) == (member_env.object_members.keys() |> sort()), "the artifact round-trips the Object member set"
+  assert (restored.function_members.keys() |> sort()) == (member_env.function_members.keys() |> sort()), "the artifact round-trips the Function member set"
+} else {
+  assert false, "an environment with prototype members decodes"
+}
+let parsed_member_roots = [parser.parse(sourced("lib.members.d.ts", member_text))]
+let parsed_member_env = environment.from_parsed(parsed_member_roots)
+assert (parsed_member_env.object_members.keys() |> sort()) == (member_env.object_members.keys() |> sort()), "parsed declarations and text scanning agree on Object members"
+assert (parsed_member_env.function_members.keys() |> sort()) == (member_env.function_members.keys() |> sort()), "parsed declarations and text scanning agree on Function members"
 assert stale_format != encoded
 assert environment_cache.decode(stale_format, key_a) == null, "a differently versioned artifact is a miss"
 let wrong_key = encoded.replace(key_a, with: environment_cache.key(lib_changed))

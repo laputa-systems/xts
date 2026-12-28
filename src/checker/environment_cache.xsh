@@ -13,10 +13,10 @@ use src.checker.environment_codec
 use src.core.model
 
 ## Artifact format version: bump when the payload schema or the scan semantics change.
-export const format_version = 3
+export const format_version = 4
 
 ## An artifact carries the key it was built for and its kind: an environment artifact holds the sorted global name sets, a declarations artifact holds the encoded per-file type declarations.
-export type Artifact = {format: Int, key: Str, kind: Str, values: List[Str], types: List[Str], declarations: List[Any]? = null}
+export type Artifact = {format: Int, key: Str, kind: Str, values: List[Str], types: List[Str], declarations: List[Any]? = null, object_members: List[Str]? = null, function_members: List[Str]? = null}
 
 ## The content-addressed key of a selected library closure: format version and each file's name with the SHA-256 of its text, in library order, hashed again.
 export pure key(sources: List[model.Source]) -> Str {
@@ -39,7 +39,7 @@ export pure declarations_path(directory: Path, cache_key: Str) -> Path {
 
 ## Serialize an environment as the environment artifact text for the key. Field and name order stay sorted so identical environments encode to identical bytes.
 export pure encode(known: environment.Environment, cache_key: Str) -> Result[Str, Error] {
-  let artifact = Artifact(format: format_version, key: cache_key, kind: "env", values: known.values.keys() |> sort(), types: known.types.keys() |> sort())
+  let artifact = Artifact(format: format_version, key: cache_key, kind: "env", values: known.values.keys() |> sort(), types: known.types.keys() |> sort(), object_members: known.object_members.keys() |> sort(), function_members: known.function_members.keys() |> sort())
   json.encode(artifact)
 }
 
@@ -48,7 +48,9 @@ export pure decode(text: Str, cache_key: Str) -> environment.Environment? {
   guard let value = json.decode(text) else { return null }
   guard let artifact = value.require(Artifact) else { return null }
   return null unless artifact.format == format_version and artifact.key == cache_key and artifact.kind == "env"
-  environment.from_lists(artifact.values, artifact.types)
+  guard let object_members = artifact.object_members else { return null }
+  guard let function_members = artifact.function_members else { return null }
+  environment.from_lists(artifact.values, artifact.types, object_members, function_members)
 }
 
 ## Serialize an already encoded declarations payload as the declarations artifact text for the key.
