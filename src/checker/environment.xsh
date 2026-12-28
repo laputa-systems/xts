@@ -1,8 +1,8 @@
 ##! Global declaration-name environment from parsed or scanned declaration files.
 use src.core.model
 
-## Names a program's declaration files make visible as global values and global types, plus the member names the declared standard `Object` and `Function` interfaces give every class instance and constructor.
-export type Environment = {values: Map[Bool], types: Map[Bool], object_members: Map[Bool] = {}, function_members: Map[Bool] = {}}
+## Names a program's declaration files make visible as global values and global types, plus each declared global interface's own member names and written base interface names keyed by interface name.
+export type Environment = {values: Map[Bool], types: Map[Bool], type_members: Map[List[Str]] = {}, type_bases: Map[List[Str]] = {}}
 
 ## No global names.
 export pure empty() -> Environment {
@@ -15,21 +15,64 @@ export pure merge(a: Environment, b: Environment) -> Environment {
   for name in b.values.keys() { values[name] = true }
   var types = a.types
   for name in b.types.keys() { types[name] = true }
-  var object_members = a.object_members
-  for name in b.object_members.keys() { object_members[name] = true }
-  var function_members = a.function_members
-  for name in b.function_members.keys() { function_members[name] = true }
-  Environment(values:, types:, object_members:, function_members:)
+  var type_members = a.type_members
+  for name in b.type_members.keys() {
+    let incoming = b.type_members[name]
+    if let Ok(existing) = type_members.get(name) {
+      var combined = existing
+      for member in incoming { if member not in combined { combined += [member] } }
+      type_members[name] = combined
+    } else {
+      type_members[name] = incoming
+    }
+  }
+  var type_bases = a.type_bases
+  for name in b.type_bases.keys() {
+    let incoming = b.type_bases[name]
+    if let Ok(existing) = type_bases.get(name) {
+      var combined = existing
+      for base in incoming { if base not in combined { combined += [base] } }
+      type_bases[name] = combined
+    } else {
+      type_bases[name] = incoming
+    }
+  }
+  Environment(values:, types:, type_members:, type_bases:)
 }
 
-## An environment from global value and type names; repeated names collapse.
-export pure from_lists(values: List[Str], types: List[Str], object_members: List[Str] = [], function_members: List[Str] = []) -> Environment {
-  Environment(
-    values: {name: true for name in values},
-    types: {name: true for name in types},
-    object_members: {name: true for name in object_members},
-    function_members: {name: true for name in function_members},
-  )
+## An environment from global value and type names and interface member and base lists; repeated names collapse.
+export pure from_lists(values: List[Str], types: List[Str], type_members: Map[List[Str]] = {}, type_bases: Map[List[Str]] = {}) -> Environment {
+  Environment(values: {name: true for name in values}, types: {name: true for name in types}, type_members:, type_bases:)
+}
+
+## Whether a declared global interface of this name is indexed, and its member names; an empty list when the declarations do not name it.
+export pure members_of(known: Environment, name: Str) -> List[Str]? {
+  if let Ok(found) = known.type_members.get(name) { return found }
+  null
+}
+
+## Whether the declared global interface of this name lists the member.
+export pure member_known(known: Environment, interface: Str, member: Str) -> Bool {
+  member in (known.type_members.get(interface) ?? [])
+}
+
+## Every member the declared interface of this name exposes, its own and those of the declared interfaces it extends; null when the declarations do not fully cover it, since a base that is not itself an indexed interface may contribute members the scan cannot see.
+export pure complete_members(known: Environment, name: Str) -> List[Str]? {
+  var pending = [name]
+  var seen: Set[Str] = set.empty()
+  var members = []
+  while !pending.is_empty() {
+    let current = pending[0]
+    pending = pending[1..]
+    continue when current in seen
+    seen = seen.add(current)
+    return null when current not in known.type_members
+    for member in known.type_members.get(current) ?? [] {
+      if member not in members { members += [member] }
+    }
+    for base in known.type_bases.get(current) ?? [] { pending += [base] }
+  }
+  members
 }
 
 ## Whether a declaration file declares the name as a global value.
@@ -47,7 +90,7 @@ pure declare(known: Environment, name: Str, value: Bool, as_type: Bool) -> Envir
   var types = known.types
   if value { values[name] = true }
   if as_type { types[name] = true }
-  Environment(values:, types:, object_members: known.object_members, function_members: known.function_members)
+  Environment(values:, types:, type_members: known.type_members, type_bases: known.type_bases)
 }
 
 pure interface_member_name(member: model.InterfaceMember) -> Str {
@@ -73,16 +116,28 @@ pure interface_member_names(members: model.TypeMembers) -> List[Str] {
   }
 }
 
-pure declared_members(known: Environment, name: Str, members: List[Str]) -> Environment {
-  return known unless name == "Object" or name == "Function"
-  if name == "Object" {
-    var object_members = known.object_members
-    for member in members { object_members[member] = true }
-    return Environment(values: known.values, types: known.types, object_members:, function_members: known.function_members)
+pure declared_members(known: Environment, name: Str, members: List[Str], bases: List[Str] = []) -> Environment {
+  var type_members = known.type_members
+  var combined = type_members.get(name) ?? []
+  for member in members { if member not in combined { combined += [member] } }
+  type_members[name] = combined
+  var type_bases = known.type_bases
+  if !bases.is_empty() {
+    var combined_bases = type_bases.get(name) ?? []
+    for base in bases { if base not in combined_bases { combined_bases += [base] } }
+    type_bases[name] = combined_bases
   }
-  var function_members = known.function_members
-  for member in members { function_members[member] = true }
-  Environment(values: known.values, types: known.types, object_members: known.object_members, function_members:)
+  Environment(values: known.values, types: known.types, type_members:, type_bases:)
+}
+
+pure signature_base_names(bases: List[model.SignatureType]) -> List[Str] {
+  collect {
+    for base in bases {
+      var inner = base
+      if let .ParenthesizedType(found) = inner { inner = found }
+      if let .NamedType(path, _) = inner { yield path.join(".") }
+    }
+  }
 }
 
 ## Collect the global names declared at top level of parsed declaration files: variables,
@@ -100,9 +155,12 @@ export pure from_parsed(roots: List[model.Parsed]) -> Environment {
       let kind = stmt.kind
       if kind is .AmbientInterface(_) or kind is .GenericInterface(_) or kind is .Interface(_) or kind is .Generic(_) or kind is .TemplateInterface(_) or kind is .TypeAlias(_) {
         known = declare(known, name, value: false, as_type: true)
-        if let .AmbientInterface(declaration) = kind { known = declared_members(known, name, interface_member_names(declaration.members)) }
-        if let .GenericInterface(declaration) = kind { known = declared_members(known, name, interface_member_names(declaration.properties)) }
-        if let .TemplateInterface(template) = kind { known = declared_members(known, name, interface_member_names(template.members)) }
+        if let .AmbientInterface(declaration) = kind { known = declared_members(known, name, interface_member_names(declaration.members), [ref.name for ref in declaration.bases]) }
+        if let .GenericInterface(declaration) = kind {
+          let bases: List[Str] = if let base = declaration.base { [base.name] } else { [] }
+          known = declared_members(known, name, interface_member_names(declaration.properties), bases)
+        }
+        if let .TemplateInterface(template) = kind { known = declared_members(known, name, interface_member_names(template.members), signature_base_names(template.bases)) }
         if let .Interface(shape) = kind { known = declared_members(known, name, [property.name for property in shape.properties]) }
         if let .Generic(shape) = kind { known = declared_members(known, name, [property.name for property in shape.properties]) }
       } else if kind is .AmbientClass(_) or kind is .ClassDeclared(_) {
@@ -114,9 +172,10 @@ export pure from_parsed(roots: List[model.Parsed]) -> Environment {
           for written in names {
             known = declare(known, written, value: true, as_type: erasure == .Named)
           }
-        } else if let .LocalInterface(declared, _) = inner {
+        } else if let .LocalInterface(declared, template) = inner {
           let label = if declared != "" { declared } else { name }
           known = declare(known, label, value: false, as_type: true)
+          known = declared_members(known, label, interface_member_names(template.members), signature_base_names(template.bases))
         } else if let .EnumDeclaration(declared, _, _) = inner {
           let label = if declared != "" { declared } else { name }
           known = declare(known, label, value: true, as_type: true)
@@ -395,62 +454,104 @@ pure skip_region(text: Str, pos: Int, mode: Int) -> Int {
   end
 }
 
-# The member names an interface body declares at its top brace level, skipping nested object types and computed keys.
+# The member names an interface body declares at its top brace level: a bare, keyword-led or
+# quoted property or method name after `{`, `;`, `,` or a line break at depth zero. Index,
+# call and construct signatures, modifiers and nested object types contribute no name.
 pure interface_member_words(text: Str, brace: Int) -> List[Str] {
   var names: Set[Str] = set.empty()
   let end = skip_block(text, brace)
   var i = brace + 1
-  var boundary = true
+  var leading = true
+  var round = 0
+  var square = 0
+  var angle = 0
   while i < end - 1 {
-    i = skip_blanks(text, i)
-    break when i >= end - 1
     let value = byte(text, i)
-    if value == 59 { boundary = true; i += 1; continue }
-    if value == 123 { i = skip_block(text, i); boundary = false; continue }
-    if value == 34 or value == 39 { i = skip_string(text, i); boundary = false; continue }
-    if value == 96 { i = skip_template(text, i); boundary = false; continue }
-    if value == 91 {
-      var depth = 1
+    if value == 10 or value == 13 {
+      if round <= 0 and square <= 0 and angle <= 0 { leading = true }
       i += 1
-      while i < end - 1 and depth > 0 {
-        let inside = byte(text, i)
-        if inside == 91 { depth += 1 }
-        if inside == 93 { depth -= 1 }
-        if inside == 34 or inside == 39 { i = skip_string(text, i); continue }
-        i += 1
-      }
-      boundary = false
       continue
     }
-    if name_start(value) {
-      let stop = word_end(text, i)
-      let word = text.byte_slice(i, stop - i)
-      if boundary and word == "readonly" {
-        i = stop
-        continue
+    if blank(value) { i += 1; continue }
+    if value == 47 and byte(text, i + 1) == 47 { i = skip_line_comment(text, i); continue }
+    if value == 47 and byte(text, i + 1) == 42 { i = skip_block_comment(text, i); continue }
+    if value == 59 and round <= 0 and square <= 0 and angle <= 0 { leading = true; i += 1; continue }
+    if value == 44 and round <= 0 and square <= 0 and angle <= 0 { leading = true; i += 1; continue }
+    if value == 123 { i = skip_block(text, i); leading = false; continue }
+    if value == 40 { round += 1; i += 1; leading = false; continue }
+    if value == 41 { round -= 1; i += 1; continue }
+    if value == 91 { square += 1; i += 1; leading = false; continue }
+    if value == 93 { square -= 1; i += 1; continue }
+    if value == 60 { angle += 1; i += 1; continue }
+    if value == 62 { if angle > 0 { angle -= 1 }; i += 1; continue }
+    if value == 34 or value == 39 {
+      let stop = skip_string(text, i)
+      if leading and round <= 0 and square <= 0 and angle <= 0 {
+        let inner = text.byte_slice(i + 1, stop - i - 2)
+        if inner != "" { names = names.add(inner) }
+        leading = false
       }
-      if boundary { names = names.add(word) }
-      boundary = false
       i = stop
       continue
     }
-    if value == 40 or value == 60 {
-      var depth = 0
-      i += 1
-      depth = 1
-      while i < end - 1 and depth > 0 {
-        let inside = byte(text, i)
-        if inside == value { depth += 1 }
-        if inside == 41 or inside == 62 { depth -= 1 }
-        if inside == 34 or inside == 39 { i = skip_string(text, i); continue }
-        i += 1
+    if value == 96 { i = skip_template(text, i); continue }
+    if name_start(value) {
+      let stop = word_end(text, i)
+      let word = text.byte_slice(i, stop - i)
+      if leading and round <= 0 and square <= 0 and angle <= 0 {
+        let next = skip_blanks(text, stop) |> byte(text, _)
+        if word in ["readonly", "get", "set", "abstract", "declare", "static"] {
+          if next != 40 and next != 60 and next != 58 and next != 63 { i = stop; continue }
+        }
+        if word == "new" and (next == 40 or next == 60) { i = stop; leading = false; continue }
+        names = names.add(word)
+        leading = false
       }
+      i = stop
       continue
     }
-    boundary = false
+    leading = false
     i += 1
   }
   names.to_list()
+}
+
+# The base interface names an interface header writes after `extends`: dotted names are kept whole so a base the scan cannot index makes the interface incomplete.
+pure interface_base_names(text: Str, from: Int, stop: Int) -> List[Str] {
+  collect {
+    var i = from
+    var after_extends = false
+    var angle = 0
+    while i < stop {
+      let c = byte(text, i)
+      if c == 47 and byte(text, i + 1) == 47 { i = skip_line_comment(text, i); continue }
+      if c == 47 and byte(text, i + 1) == 42 { i = skip_block_comment(text, i); continue }
+      if c == 60 { angle += 1; i += 1; continue }
+      if c == 62 { if angle > 0 { angle -= 1 }; i += 1; continue }
+      if name_start(c) {
+        let stop_at = word_end(text, i)
+        let word = text.byte_slice(i, stop_at - i)
+        if word == "extends" and !after_extends { after_extends = true; i = stop_at; continue }
+        if after_extends and angle <= 0 {
+          var full = word
+          var next = skip_blanks(text, stop_at)
+          while byte(text, next) == 46 {
+            let following = skip_blanks(text, next + 1)
+            let end_at = word_end(text, following)
+            break when end_at <= following
+            full += "." + text.byte_slice(following, end_at - following)
+            next = skip_blanks(text, end_at)
+          }
+          yield full
+          i = next
+          continue
+        }
+        i = stop_at
+        continue
+      }
+      i += 1
+    }
+  }
 }
 
 pure interface_declaration(known: Environment, text: Str, pos: Int) -> ScanStep {
@@ -461,7 +562,7 @@ pure interface_declaration(known: Environment, text: Str, pos: Int) -> ScanStep 
   var recorded = declare(known, name, value: false, as_type: true)
   let brace = skip_to_brace(text, stop)
   if byte(text, brace) == 123 {
-    if name == "Object" or name == "Function" { recorded = declared_members(recorded, name, interface_member_words(text, brace)) }
+    recorded = declared_members(recorded, name, interface_member_words(text, brace), interface_base_names(text, stop, brace))
     return ScanStep(recorded, skip_block(text, brace))
   }
   ScanStep(recorded, brace)

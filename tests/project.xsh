@@ -159,7 +159,7 @@ declare var WebSocket: any;
 declare var Window: any;
 declare var Worker: any;
 declare var XMLHttpRequest: any;
-interface Array {}
+interface Array<T> { length: number; push(...items: T[]): number; }
 interface ArrayBuffer {}
 interface ArrayBufferView {}
 interface ArrayLike {}
@@ -188,14 +188,14 @@ interface Date {}
 interface DecoratorContext {}
 interface DecoratorMetadata {}
 interface DecoratorMetadataObject {}
-interface Error {}
+interface Error { name: string; message: string; stack?: string; }
 interface EvalError {}
 interface Exclude {}
 interface Extract {}
 interface FinalizationRegistry {}
 interface Float32Array {}
 interface Float64Array {}
-interface Function {}
+interface Function { apply(thisArg: any, argArray?: any): any; call(thisArg: any, ...argArray: any[]): any; bind(thisArg: any, ...argArray: any[]): any; toString(): string; name: string; length: number; prototype: any; }
 interface Generator {}
 interface GeneratorFunction {}
 interface IArguments {}
@@ -209,26 +209,26 @@ interface IterableIterator {}
 interface Iterator {}
 interface JSON {}
 interface Lowercase {}
-interface Map {}
+interface Map<K, V> { get(key: K): V | undefined; set(key: K, value: V): this; has(key: K): boolean; size: number; }
 interface Math {}
 interface MethodDecorator {}
 interface NewableFunction {}
 interface NonNullable {}
-interface Number {}
-interface Object {}
+interface Number { toFixed(digits?: number): string; toString(): string; valueOf(): number; }
+interface Object { toString(): string; hasOwnProperty(v: string): boolean; valueOf(): Object; }
 interface Omit {}
 interface OmitThisParameter {}
 interface Parameters {}
 interface Partial {}
 interface Pick {}
-interface Promise {}
+interface Promise<T> { then<TResult1 = T>(onfulfilled?: (value: T) => TResult1): Promise<TResult1>; catch<TResult = never>(onrejected?: (reason: any) => TResult): Promise<T | TResult>; }
 interface PromiseLike {}
 interface PropertyDecorator {}
 interface PropertyDescriptor {}
 interface PropertyDescriptorMap {}
 interface PropertyKey {}
 interface Readonly {}
-interface ReadonlyArray {}
+interface ReadonlyArray<T> { length: number; }
 interface ReadonlyMap {}
 interface ReadonlySet {}
 interface Record {}
@@ -237,9 +237,9 @@ interface RegExp {}
 interface Report {}
 interface Required {}
 interface ReturnType {}
-interface Set {}
+interface Set<T> { add(value: T): this; has(value: T): boolean; size: number; }
 interface SharedArrayBuffer {}
-interface String {}
+interface String { length: number; slice(start?: number, end?: number): string; normalize(form?: string): string; }
 interface Symbol {}
 interface SyntaxError {}
 interface TemplateStringsArray {}
@@ -318,7 +318,7 @@ interface Storage {}
 interface Text {}
 interface TextDecoder {}
 interface TextEncoder {}
-interface URL {}
+interface URL { pathname: string; href: string; origin: string; host: string; hostname: string; protocol: string; port: string; search: string; hash: string; toString(): string; }
 interface URLSearchParams {}
 interface WebSocket {}
 interface Window {}

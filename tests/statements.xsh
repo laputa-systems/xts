@@ -6,6 +6,17 @@ use src.parser.parser
 
 ## The global names the entry-check rows reference as values or types.
 const member_globals = "interface Object { toString(): string; }\ninterface Function { apply(thisArg: any): any; }\n"
+const typed_member_globals = """
+interface Object { toString(): string; hasOwnProperty(v: string): boolean; }
+interface Number { toFixed(digits?: number): string; }
+interface String { length: number; slice(start?: number, end?: number): string; }
+interface Boolean {}
+interface Array<T> { length: number; push(...items: T): number; }
+interface ReadonlyArray<T> { length: number; }
+interface Named { name: string; }
+interface Person extends Named { age: number; }
+interface Loose extends Missing { own: number; }
+"""
 const entry_globals = """
 declare var Array: any;
 declare var Object: any;
@@ -509,6 +520,11 @@ pure entry_checks(text: Str) -> List[model.Diagnostic] {
 
 pure tsx_checks(text: Str) -> List[model.Diagnostic] {
   parser.parse_checked(model.Source(id: model.FileId(0), name: "entry.tsx", text:), global_env: entry_environment()).entry
+}
+
+pure typed_checks(text: Str) -> List[model.Diagnostic] {
+  let globals = parser.parse(model.Source(id: model.FileId(1), name: "globals.d.ts", text: typed_member_globals))
+  parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text:), global_env: environment.from_parsed([globals])).entry
 }
 
 ## Assigning to a const, function, class, enum, namespace or import binding targets that identifier and reports its kind.
@@ -1213,4 +1229,90 @@ for source in [
   "function f(a: number): number;\nfunction f(a: string): stringreadonly;\nfunction f(a: number | string): number | string { return a; }\n",
 ] {
   assert [item for item in entry_checks(source) if item.code == "TS2394"].is_empty(), source
+}
+
+
+## Destructured parameter and variable patterns take their element and property types from the annotation, and member reads on typed receivers check the declared interface members.
+type PatternMemberRow = {source: Str, start: Int, message: Str}
+for row in [
+  PatternMemberRow(source: "function d([first, tail]: number[]): number { return first + tail.length; }\n", start: 66, message: "Property 'length' does not exist on type 'number'."),
+  PatternMemberRow(source: "function d({ p }: { p: number }) { return p.length; }\n", start: 44, message: "Property 'length' does not exist on type 'number'."),
+  PatternMemberRow(source: "function d([a, b]: [string, number]) { return b.length; }\n", start: 48, message: "Property 'length' does not exist on type 'number'."),
+  PatternMemberRow(source: "function d([a]: readonly number[]): number { return a.length; }\n", start: 54, message: "Property 'length' does not exist on type 'number'."),
+  PatternMemberRow(source: "function d([first, ...tail]: number[]): number { return tail.nope + first; }\n", start: 61, message: "Property 'nope' does not exist on type 'number[]'."),
+  PatternMemberRow(source: "function d({ s }: { s: string }) { return s.nope; }\n", start: 44, message: "Property 'nope' does not exist on type 'string'."),
+  PatternMemberRow(source: "function d(x: number) { return x.length; }\n", start: 33, message: "Property 'length' does not exist on type 'number'."),
+  PatternMemberRow(source: "function d(x: string) { return x.nope; }\n", start: 33, message: "Property 'nope' does not exist on type 'string'."),
+  PatternMemberRow(source: "function d(x: boolean) { return x.length; }\n", start: 34, message: "Property 'length' does not exist on type 'boolean'."),
+  PatternMemberRow(source: "function d(x: number[]) { return x.nope; }\n", start: 35, message: "Property 'nope' does not exist on type 'number[]'."),
+  PatternMemberRow(source: "function d(x: [number, string]) { return x.nope; }\n", start: 43, message: "Property 'nope' does not exist on type '[number, string]'."),
+  PatternMemberRow(source: "function d(x: readonly number[]) { return x.nope; }\n", start: 44, message: "Property 'nope' does not exist on type 'readonly number[]'."),
+  PatternMemberRow(source: "let y: number = 1;\ny.length;\n", start: 21, message: "Property 'length' does not exist on type 'number'."),
+  PatternMemberRow(source: "function d(x: Person) { return x.missing; }\n", start: 33, message: "Property 'missing' does not exist on type 'Person'."),
+  PatternMemberRow(source: "const { s }: { s: string } = { s: \"a\" };\ns.nope;\n", start: 43, message: "Property 'nope' does not exist on type 'string'."),
+] {
+  let found = typed_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2339" and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "function d([first, ...tail]: number[]): number { return tail.length + first; }\n",
+  "function d(x: number) { return x.toFixed(1); }\n",
+  "function d(x: number) { return x.toString(); }\n",
+  "function d(x: string) { return x.slice(1); }\n",
+  "function d(x: string) { return x.length; }\n",
+  "function d(x: number[]) { return x.length; }\n",
+  "function d(x: unknown) { return x.anything; }\n",
+  "function d(x: any) { return x.anything; }\n",
+  "function d(x: Person) { return x.age + x.name.length; }\n",
+  "function d(x: Loose) { return x.anything; }\n",
+  "declare class Base { m(): void; }\nclass D extends Base { n() { return this.anything; } }\n",
+] {
+  assert typed_checks(source).is_empty(), source
+}
+
+
+## Destructuring an object literal checks each pattern property against the literal's shape and recurses into nested patterns.
+type LiteralPatternRow = {source: Str, start: Int, message: Str}
+for row in [
+  LiteralPatternRow(source: "const { w } = { z: 1 };\n", start: 8, message: "Property 'w' does not exist on type '{ z: number; }'."),
+  LiteralPatternRow(source: "const { a: { accessor: deep } } = { a: { b: 1 } };\n", start: 13, message: "Property 'accessor' does not exist on type '{ b: number; }'."),
+  LiteralPatternRow(source: "for (const { a, b } of [{ a: 1, this: 2 }]) { const s = a + b; }\n", start: 16, message: "Property 'b' does not exist on type '{ a: number; this: number; }'."),
+  LiteralPatternRow(source: "const { a: { b: { c } } } = { a: { b: { d: \"x\" } } };\n", start: 18, message: "Property 'c' does not exist on type '{ d: string; }'."),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2339" and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "const { a } = { a: 1, b: \"s\" };\n",
+  "const { a: { b } } = { a: { b: 1 } };\n",
+  "const { a = 1 } = { a: 2 };\n",
+  "const value = 1;\nconst { a } = { a: value, b: 2 };\n",
+  "declare const source: { a: number };\nconst { a } = source;\n",
+  "for (const { a } of [{ a: 1 }]) {}\n",
+  "const [x] = [1, 2];\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+
+## A missing class or typed-receiver member within tsc's spelling distance reports TS2551 with the suggestion, including private `#` names.
+type SuggestionMemberRow = {source: Str, start: Int, message: Str}
+for row in [
+  SuggestionMemberRow(source: "class C { #count = 0; m() { return this.count; } }\n", start: 40, message: "Property 'count' does not exist on type 'C'. Did you mean '#count'?"),
+  SuggestionMemberRow(source: "class D { value = 1; m() { return this.valeu; } }\n", start: 39, message: "Property 'valeu' does not exist on type 'D'. Did you mean 'value'?"),
+  SuggestionMemberRow(source: "class E { static value = 1; static m() { return this.valeu; } }\n", start: 53, message: "Property 'valeu' does not exist on type 'typeof E'. Did you mean 'value'?"),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2551" and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for row in [
+  SuggestionMemberRow(source: "function d(x: number) { return x.toFixe(1); }\n", start: 33, message: "Property 'toFixe' does not exist on type 'number'. Did you mean 'toFixed'?"),
+  SuggestionMemberRow(source: "function d(x: string) { return x.slic(1); }\n", start: 33, message: "Property 'slic' does not exist on type 'string'. Did you mean 'slice'?"),
+] {
+  let found = typed_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2551" and found[0].span.start == row.start and found[0].message == row.message, row.source
 }
