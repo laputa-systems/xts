@@ -1599,7 +1599,9 @@ for row in [
   }
 }
 let arity_empty = entry_checks("function f(): Promise<> { throw 1; }\n")
-assert arity_empty.len() == 2 and arity_empty[0].code == "TS2314" and arity_empty[1].code == "TS1099" and arity_empty[1].span.start == 21, "an empty type argument list keeps TS2314 first, then TS1099"
+assert arity_empty.len() == 1 and arity_empty[0].code == "TS2314" and arity_empty[0].span.start == 14, "a generic reference with an empty type argument list reports TS2314 at the name while TS1099 stays the deferred grammar check"
+let arity_empty_parsed = parser.parse_checked(model.Source(id: model.FileId(0), name: "statements.ts", text: "function f(): Promise<> { throw 1; }\n"), global_env: entry_environment())
+assert arity_empty_parsed.parsed.checks.len() == 1 and arity_empty_parsed.parsed.checks[0].code == "TS1099" and arity_empty_parsed.parsed.checks[0].span.start == 21, "the empty type argument list remains the deferred TS1099 grammar check"
 let arity_globals = parser.parse(model.Source(id: model.FileId(1), name: "globals.d.ts", text: "interface Promise<T> {}\ninterface Box<T> { value: T }\ninterface Plain { x: number }\n"))
 let arity_env = environment.from_parsed([arity_globals])
 assert arity_env.type_generics.get("Promise") == Ok("T") and arity_env.type_generics.get("Box") == Ok("T"), "from_parsed records generic interface parameter names"
