@@ -236,6 +236,7 @@ pure arrow_statement_word(state: scanner.Cursor) -> Bool {
 }
 
 pure reserved_use(state: scanner.Cursor, token: scanner.Cursor) -> scanner.Cursor {
+  return state when token.context.ambient_depth > 0
   let text = token.text
   if text in strict_reserved {
     return postpone(state, token.start, token.end, "TS1213", f"Identifier expected. '{text}' is a reserved word in strict mode. Class definitions are automatically in strict mode.") when token.context.class_depth > 0
@@ -11489,7 +11490,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       let declare_next = scanner.scan(s)
       if (s.text == "declare" and !declare_next.newline and (declaration_ahead(declare_next) or declare_next.text in ["export", "using"] or (declare_next.text == "await" and using_follows(declare_next)) or (declare_next.kind == .Word and declare_next.text == "let" and scanner.scan(declare_next).text == "#"))) or ambient_variable {
         let {start: declare_start, end: declare_end, ..} = s
-        if ! ambient_variable { s = expect(s, "declare") }
+        if ! ambient_variable {
+          s = expect(s, "declare")
+          s.context.ambient_depth += 1
+          declared_ambient = true
+        }
         if s.text in ["const", "let", "var"] {
           var binding = model.Const
           if s.text == "let" { binding = .Let }
@@ -11612,6 +11617,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             statements += [wrapped]
             s = remember_values(s, wrapped)
           }
+          s.context.ambient_depth -= 1
+          declared_ambient = false
           continue
         } else {
           s = reject(s, false)
