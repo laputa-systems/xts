@@ -2070,6 +2070,11 @@ assert reexport_check({"main.ts": "import type { Shape } from './lib/m.js';\ncon
 # An ambient module wildcard `declare module '*.wasm'` matches a relative specifier by its prefix and suffix and binds its default export.
 assert reexport_check({"main.ts": "import wasm from './asset.wasm';\n", "ambient.d.ts": "declare module '*.wasm' {\n  const module: number;\n  export default module;\n}\n"}).is_empty()
 
+# Entry interface declarations model their members: readonly, optional, array and method members check, and declarations resolve their properties through the relation arena.
+assert check_compile({"main.ts": "interface Shape { readonly a: number; b?: string; c?: number[]; run(x: number): void }\nconst x: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+assert check_compile({"main.ts": "interface Box { item: number }\ndeclare const box: Box;\nconst x: number = box.item;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+assert check_compile({"main.ts": "interface NS { id(name: string): unknown; get(id: unknown): { fetch(request: number): number } }\nconst x: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
+
 
 # Intersection types validate every part in constraints, aliases and annotations; unmodeled parts still report.
 assert exported_function_diags("export function f<T extends object, K extends string & keyof T>(obj: T, key: K): void {}\n").is_empty()

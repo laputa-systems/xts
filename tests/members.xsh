@@ -500,19 +500,27 @@ for row in [
 assert first_error("export interface A { a: number b: string }").category == .Syntax
 assert first_error("export interface A { m(x y): void }").code == "TS1005"
 
-## Checking, linking and bundling decide none of them: each reports Unsupported for a module that declares one.
+## Entry interface declarations with method, readonly or variance members check in checked operations, while bundling still refuses them and an interface declared inside a function body stays unsupported.
 let config = p"tests/project/tsconfig.json".read_text()?
 for text in [
   "export interface A { m(): void }\nexport const n = 1;",
   "interface A { readonly a: number }\nexport const n = 1;",
   "export interface A<in T> { a: T }\nexport const n = 1;",
-  "export function f() { interface L { a: number } return 1; }\nexport const n = f();",
 ] {
-  for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+  for operation in [program.Check, program.CheckedEmit] {
+    let result = program.compile({"main.ts": text, "tsconfig.json": config, "ambient.d.ts": ""}, operation)
+    assert result.diagnostics.is_empty(), text
+  }
+  for operation in [program.Bundle, program.CheckedBundle] {
     let result = program.compile({"main.ts": text, "tsconfig.json": config, "ambient.d.ts": ""}, operation)
     assert result.artifacts.is_empty() and result.bundle == "", text
     assert result.diagnostics[0].category == .Unsupported, text
   }
+}
+for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
+  let result = program.compile({"main.ts": "export function f() { interface L { a: number } return 1; }\nexport const n = f();", "tsconfig.json": config, "ambient.d.ts": ""}, operation)
+  assert result.artifacts.is_empty() and result.bundle == "", "local interface"
+  assert result.diagnostics[0].category == .Unsupported, "local interface"
 }
 
 ## Forms the grammar accepts but this slice cannot print or decide stay Unsupported.

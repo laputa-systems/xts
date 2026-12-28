@@ -80,6 +80,44 @@ pure literal_display(literal: model.LiteralType) -> Str {
   "null"
 }
 
+type MemberSlot = {node: Int, nodes: List[relations.Node], labels: List[Str]}
+
+# Anchor an interface member type in the relation arena: known names, literals and unions of them resolve; any other type leaves the member unmodeled.
+pure member_slot(target: model.SignatureType, ids: Map[Int], nodes0: List[relations.Node], labels0: List[Str], depth: Int) -> MemberSlot {
+  let missing = MemberSlot(node: -1, nodes: nodes0, labels: labels0)
+  return missing when depth > 8
+  if let .ParenthesizedType(inner) = target { return member_slot(inner, ids, nodes0, labels0, depth + 1) }
+  if let .NamedType(path, arguments) = target {
+    return missing unless path.len() == 1 and arguments.is_empty()
+    if let Ok(id) = ids.get(path[0]) { return MemberSlot(node: id, nodes: nodes0, labels: labels0) }
+    return missing
+  }
+  if let .LiteralTypeNode(literal) = target {
+    let slot = literal_slot(nodes0, labels0, literal)
+    return MemberSlot(...slot)
+  }
+  if let .UnionType(parts) = target {
+    var nodes = nodes0
+    var labels = labels0
+    var members: List[Int] = []
+    for part in parts {
+      let slot = member_slot(part, ids, nodes, labels, depth + 1)
+      return missing when slot.node < 0
+      nodes = slot.nodes
+      labels = slot.labels
+      if slot.node not in members { members += [slot.node] }
+    }
+    return missing when members.is_empty()
+    return MemberSlot(node: members[0], nodes:, labels:) when members.len() == 1
+    let ordered = ordered_members(members)
+    let index = nodes.len()
+    nodes += [.Union(ordered)]
+    labels += [[labels[part] for part in ordered].join(" | ")]
+    return MemberSlot(node: index, nodes:, labels:)
+  }
+  missing
+}
+
 pure literal_slot(nodes0: List[relations.Node], labels0: List[Str], literal: model.LiteralType) -> LiteralSlot {
   return LiteralSlot(node: 4, nodes: nodes0, labels: labels0) when literal == .NullLiteral
   var kind = 0
@@ -481,7 +519,7 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
           ids[label] = index
           field_names[label] = [member.name for member in fields.properties]
         }
-      } else if stmt.kind is .Interface(_) or stmt.kind is .AmbientInterface(_) {
+      } else if stmt.kind is .Interface(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .TemplateInterface(_) {
         return Err(unsupported(file, stmt.span, "Duplicate type")) when stmt.name in ids
         ids[stmt.name] = nodes.len()
         labels += [stmt.name]
@@ -499,35 +537,77 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
 
   var optional_types: Map[Int] = {}
   for stmt in interfaces {
-    if let .AmbientInterface(shape) = stmt.kind {
+    var derived = false
+    var ambient_like = true
+    let shape: model.InterfaceDeclaration = match stmt.kind {
+      model.AmbientInterface(declaration) => {
+        derived = ! declaration.bases.is_empty()
+        declaration
+      }
+      model.TemplateInterface(template) => {
+        if ! template.bases.is_empty() { ambient_like = false }
+        model.InterfaceDeclaration(exported: template.exported, bases: [], members: template.members)
+      }
+      else => {
+        ambient_like = false
+        model.InterfaceDeclaration(exported: false, bases: [], members: [])
+      }
+    }
+    if ambient_like {
       var members: Map[Int] = {}
       let names = collect {
         for element in shape.members {
-          if let .TypedProperty(name, optional, target) = element {
+          let inner = if let .ReadonlyMember(inner) = element { inner } else { element }
+          let undefined_index = ids["undefined"]
+          if let .TypedProperty(name, optional, target) = inner {
+            return Err(unsupported(file, stmt.span, "Duplicate member")) when name in members
             let parts = primitive_union(target, ids)
-            if optional or parts.is_empty() or name in members {
-              return Err(unsupported(file, stmt.span, "Unsupported member type"))
+            var index = -1
+            if !parts.is_empty() {
+              if parts.len() > 1 {
+                index = nodes.len()
+                nodes += [.Union(parts)]
+                labels += [[labels[part] for part in parts].join(" | ")]
+              } else { index = parts[0] }
+            } else {
+              let slot = member_slot(target, ids, nodes, labels, 0)
+              nodes = slot.nodes
+              labels = slot.labels
+              index = slot.node
             }
-            if parts.len() > 1 {
+            continue when index < 0
+            if optional {
+              var value = index
+              if index != undefined_index {
+                value = nodes.len()
+                nodes += [.Union([index, undefined_index])]
+                labels += [labels[index] + " | undefined"]
+              }
               members[name] = nodes.len()
-              nodes += [.Union(parts)]
-              labels += [[labels[part] for part in parts].join(" | ")]
-            } else { members[name] = parts[0] }
+              nodes += [.Optional(value)]
+              labels += [labels[value]]
+            } else {
+              members[name] = index
+            }
             yield name
             continue
           }
-          let member = match element {
+          let member = match inner {
             model.RequiredProperty(field) => field
             model.OptionalProperty(field) => field
-            else => { return Err(unsupported(file, stmt.span, "Unsupported interface member")) }
-          }
-          guard let index = ids.get(type_name(member.target)) else {
-            return Err(unsupported(file, stmt.span, "Unknown property type"))
+            else => { continue }
           }
           return Err(unsupported(file, stmt.span, "Duplicate member")) when member.name in members
-          if element is .OptionalProperty(_) {
+          var index = ids.get(type_name(member.target)) ?? -1
+          if index < 0 {
+            let slot = member_slot(typeref_type(member.target), ids, nodes, labels, 0)
+            nodes = slot.nodes
+            labels = slot.labels
+            index = slot.node
+          }
+          continue when index < 0
+          if inner is .OptionalProperty(_) {
             let key = type_name(member.target)
-            let undefined_index = ids["undefined"]
             if key not in optional_types {
               var value = index
               if index != undefined_index {
@@ -546,7 +626,7 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
           yield member.name
         }
       }
-      if names.is_empty() or ! shape.bases.is_empty() {
+      if derived {
         return Err(unsupported(file, stmt.span, "Unsupported empty or derived interface"))
       }
       field_names[stmt.name] = names
@@ -594,7 +674,7 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
     }
     for i in range(entry.statements.len()) {
       let stmt = entry.statements[i]
-      continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_) or stmt.kind is .AmbientInterface(_)
+      continue when stmt.kind is .Generic(_) or stmt.kind is .Interface(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .TemplateInterface(_)
       var targets: List[model.TypeRef] = []
       if let .Ambient(variable) = stmt.kind {
         targets = variable.targets
