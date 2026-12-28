@@ -1637,6 +1637,13 @@ pure normalize_members(members: List[model.InterfaceMember]) -> List[model.Inter
         yield .TypedProperty(name, false, .FunctionType(signature.type_parameters, signature.parameters, signature.result))
       } else if let .OptionalMethod(name, signature) = member {
         yield .TypedProperty(name, true, .FunctionType(signature.type_parameters, signature.parameters, signature.result))
+      } else if let .ReadonlyMember(inner) = member {
+        guard let unwrapped = normalize_members([inner]) else { return null }
+        for item in unwrapped { yield item }
+      } else if let .TypedIndex(_, _, _) = member {
+        continue
+      } else if let .IndexMember(_) = member {
+        continue
       } else {
         return null
       }
@@ -4950,7 +4957,7 @@ pure entry_function_result(view: EntryEnv, function: model.FunctionValue, span: 
   }
   for parameter in function.parameters {
     var target: model.SignatureType = .NamedType(["any"], [])
-    if let annotation = parameter.annotation { target = annotation }
+    if let annotation = parameter.annotation { target = expand_annotation(view, annotation) }
     if let .NamePattern(name) = parameter.target {
       if name not in locals { locals[name] = LocalBinding(target) }
     }
@@ -5301,6 +5308,15 @@ pure entry_local_function(view: EntryEnv, function: model.FunctionValue, span: m
   var locals = view.locals
   if function.name != "" { locals[function.name] = LocalBinding(value) }
   BodyOutcome(reason: "", diagnostics: walked.diagnostics, env: with_locals(view, locals))
+}
+
+# The callable binding a local function's value type describes, for handler bookkeeping at the entry's top level.
+pure entry_handler_of(target: model.SignatureType) -> EntryFunction? {
+  if let .FunctionType(_, parameters, result) = target {
+    let args = [DefaultParameter(name: p.name, optional: p.kind == .OptionalParameter, rest: p.kind == .RestParameter, target: p.target) for p in parameters]
+    return EntryFunction(parameters: args, result:)
+  }
+  null
 }
 
 # A try statement walks the try block, then the catch block with its binding typed any, then finally; a failure inside keeps the outer environment.
@@ -7479,6 +7495,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       entry_interfaces[stmt.name] = 0
       entry_names[stmt.name] = true
       entry_shapes[stmt.name] = shape
+      entry_templates[stmt.name] = model.InterfaceTemplate(exported: shape.exported, parameters: [], bases: [], members: [.RequiredProperty(property) for property in shape.properties])
     } else if let .TemplateInterface(template) = stmt.kind {
       entry_interfaces[stmt.name] = template.parameters.len()
       entry_templates[stmt.name] = template
@@ -7896,6 +7913,36 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
             }
           }
         }
+      }
+      if let .ModuleStatement(_, .LocalFunction(function)) = stmt.kind {
+        for parameter in function.parameters {
+          if let annotation = parameter.annotation {
+            if let reason = annotation_problem(annotation, entry_scope, 0) {
+              return unsupported(file, span, f"Unsupported function declaration: {reason}")
+            }
+          }
+        }
+        if let result = function.result {
+          if let reason = annotation_problem(result, entry_scope, 0) {
+            return unsupported(file, span, f"Unsupported function declaration: {reason}")
+          }
+        }
+        let view = EntryEnv(
+          file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
+          export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
+          handlers:, locals: {}, ambient_values:, env: global_env,
+        )
+        let walked = entry_local_function(view, function, span, 0)
+        if walked.reason != "" {
+          var at = span
+          if let given = walked.at { at = given }
+          return unsupported(file, at, walked.reason)
+        }
+        diagnostics += walked.diagnostics
+        if let Ok(binding) = walked.env.locals.get(stmt.name) {
+          if let handler = entry_handler_of(binding.type) { handlers[stmt.name] = handler }
+        }
+        continue
       }
       let resolved = resolve_declaration(file, text, stmt, known_types, type_candidates, value_candidates)
       if resolved.decided {

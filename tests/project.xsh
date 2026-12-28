@@ -1366,6 +1366,22 @@ let entry_comma = entry_diag("const r = (1, 2);\n")
 assert entry_comma.len() == 1 and entry_comma[0].code == "TS2695" and entry_comma[0].span == model.Span(start: 11, end: 12)
 assert entry_diag("const x = 1;\n// @ts-expect-error\nx = 2;\n").is_empty()
 assert entry_diag("// @ts-expect-error\nlet x = 1; let x = 2;\n").is_empty()
+# Entry top-level function declarations model their parameters, result annotations and bodies through the entry expression engine, and later functions call them by name.
+assert entry_diag("function add(a: number, b: number): number { return a + b; }\n").is_empty()
+assert entry_diag("function helper(a: number): number { return a; }\nfunction caller(): number { return helper(1); }\n").is_empty()
+let entry_function_missing = entry_diag("function add(a: Missing, b: number): number { return a + b; }\n")
+assert entry_function_missing.len() == 1 and entry_function_missing[0].category == .Unsupported and entry_function_missing[0].message == "Unsupported function declaration: named type reference 'Missing'"
+assert entry_function_missing[0].span == model.Span(start: 0, end: 61)
+let entry_function_unknown = entry_diag("function add(a: number): number { return y; }\n")
+assert entry_function_unknown.len() == 1 and entry_function_unknown[0].category == .Unsupported and entry_function_unknown[0].message == "unknown value 'y'"
+assert entry_function_unknown[0].span == model.Span(start: 41, end: 42)
+let entry_function_arity = entry_diag("function helper(a: number): number { return a; }\nfunction caller(): number { return helper(); }\n")
+assert entry_function_arity.len() == 1 and entry_function_arity[0].code == "TS2554" and entry_function_arity[0].span == model.Span(start: 84, end: 90)
+assert entry_function_arity[0].message == "Expected 1 arguments, but got 0."
+# Interface-typed parameters expand through the entry's interface declarations: readonly members unwrap and method members resolve.
+assert entry_diag("interface Box { a: number }\nfunction f(x: Box): number { return x.a; }\n").is_empty()
+assert entry_diag("interface Box { readonly a: number }\nfunction f(x: Box): number { return x.a; }\n").is_empty()
+assert entry_diag("interface Box { readonly a: number; run(x: number): void }\nfunction f(x: Box): void { x.run(1); }\n").is_empty()
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
