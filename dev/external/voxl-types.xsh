@@ -210,7 +210,7 @@ for file in fixtures {
 }
 
 var oracle: Map[Any] = {}
-var oracle_control: List[Str] = []
+var control_at: Map[Str] = {}
 var control_lines_at: Map[Int] = {}
 for spec in projects {
   let clean_run = run.capture --text sh -c "cd \"$1\" && shift && exec \"$@\"" sh $web $tsc -p $spec.config
@@ -252,9 +252,10 @@ for spec in projects {
   }
   oracle[spec.label] = {clean: 0, control: 1, control_at: f"{spec.control_file}({control_lines + 1},14) {control_code}"}
   control_lines_at[spec.label] = control_lines + 1
-  oracle_control += [f"{spec.label} {control_code} at {spec.control_file}({control_lines + 1},14)"]
+  control_at[spec.label] = f"{spec.label} {control_code} at {spec.control_file}({control_lines + 1},14)"
 }
 receipt["oracle"] = oracle
+let oracle_control: List[Str] = collect { for spec in projects { yield control_at.get(spec.label) ?? "" } }
 let oracle_line = oracle_control.join("; ")
 print f"oracle: clean 0 diagnostics in {projects.len()} projects; controls {oracle_line}, as Microsoft 7.1.2 reports"
 
@@ -290,7 +291,7 @@ for spec in projects {
     receipt["derived"] = derived
     if mode == "control" {
       let target = fp"{directory}/{spec.control_file}"
-      target.write((target.read_text()?) + control_tail)
+      target.write(target.read_text()? + control_tail)
     }
     let spec_expected = if mode == "clean" { clean_expected } else { control_expected }
     let cli = run.capture --text xsh src/xts.xsh check $directory
