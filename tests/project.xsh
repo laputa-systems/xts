@@ -1391,6 +1391,13 @@ assert entry_diag("function f(x: any): boolean { return !!x && typeof x === \"st
 let entry_logical = entry_diag("function f(): void { const v: number = true || false; }\n")
 assert entry_logical.len() == 1 and entry_logical[0].code == "TS2322" and entry_logical[0].span == model.Span(start: 27, end: 28)
 assert entry_logical[0].message == "Type 'boolean' is not assignable to type 'number'."
+# Entry bodies handle `if` without an else branch: the condition checks and the branch runs in the enclosing scope.
+assert entry_diag("function f(x: number): number { if (x > 0) { return 1; } return 0; }\n").is_empty()
+let entry_conditional = entry_diag("function f(x: number): void { if (x > 0) { const y: number = \"a\"; } }\n")
+assert entry_conditional.len() == 1 and entry_conditional[0].code == "TS2322" and entry_conditional[0].span == model.Span(start: 49, end: 50)
+assert entry_conditional[0].message == "Type 'string' is not assignable to type 'number'."
+let entry_conditional_unknown = entry_diag("function f(x: number): void { if (x > 0) { missing(); } }\n")
+assert entry_conditional_unknown.len() == 1 and entry_conditional_unknown[0].category == .Unsupported and entry_conditional_unknown[0].message == "unknown value 'missing'"
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)

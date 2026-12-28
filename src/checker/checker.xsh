@@ -4942,6 +4942,16 @@ pure entry_returns(view: EntryEnv, statement: model.FunctionStatement, span: mod
     let no = entry_suite_returns(yes.env, else_suite, span, depth + 1, yes.types)
     return ReturnOutcome(reason: no.reason, at: no.at, diagnostics: [@checked.diagnostics, @yes.diagnostics, @no.diagnostics], types: no.types, env: no.env)
   }
+  if let .Conditional(condition, body) = statement {
+    let checked = entry_expression(view, condition, span, depth + 1)
+    if checked.reason != "" {
+      var at = span
+      if let given = checked.at { at = given }
+      return ReturnOutcome(reason: checked.reason, at:, diagnostics: checked.diagnostics, types: found, env: view)
+    }
+    let walked = entry_suite_returns(view, body, span, depth + 1, found)
+    return ReturnOutcome(reason: walked.reason, at: walked.at, diagnostics: [@checked.diagnostics, @walked.diagnostics], types: walked.types, env: walked.env)
+  }
   if let .NestedBlock(suite) = statement { return entry_suite_returns(view, suite, span, depth + 1, found) }
   let part = entry_statement(view, statement, span, depth + 1)
   if part.reason != "" { return ReturnOutcome(reason: part.reason, at: part.at, diagnostics: part.diagnostics, types: found, env: view) }
@@ -5110,6 +5120,13 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
     if yes.reason != "" { return BodyOutcome(reason: yes.reason, at: yes.at, diagnostics: [@checked.diagnostics, @yes.diagnostics], env: view) }
     let no = entry_suite(view, else_suite, span, depth + 1)
     return BodyOutcome(reason: no.reason, at: no.at, diagnostics: [@checked.diagnostics, @yes.diagnostics, @no.diagnostics], env: no.env)
+  }
+  if let .Conditional(condition, body) = statement {
+    let checked = entry_expression(view, condition, span, depth + 1)
+    if checked.reason != "" { return BodyOutcome(reason: checked.reason, at: checked.at, diagnostics: checked.diagnostics, env: view) }
+    let walked = entry_suite(view, body, span, depth + 1)
+    if walked.reason != "" { return BodyOutcome(reason: walked.reason, at: walked.at, diagnostics: [@checked.diagnostics, @walked.diagnostics], env: walked.env) }
+    return BodyOutcome(reason: "", diagnostics: [@checked.diagnostics, @walked.diagnostics], env: walked.env)
   }
   if let .NestedBlock(suite) = statement { return entry_suite(view, suite, span, depth + 1) }
   if let .LocalClass(name, implementation) = statement { return entry_local_class(view, name, implementation, span, depth + 1) }
