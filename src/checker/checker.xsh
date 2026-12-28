@@ -7375,6 +7375,17 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         return unsupported(file, span, "Unsupported statement in entry module")
       }
       diagnostics += [missing_name(file, at, local_name, value_candidates + type_candidates)]
+    } else if stmt.kind == .Reexport or stmt.kind is .TypeOnly(.NamedExport) {
+      let original = if stmt.value != "" { stmt.value } else { stmt.name }
+      let members = module_members(exports, entry_links, stmt.specifier)
+      if original not in members {
+        var at = span
+        for token in binder.identifiers(text, span.start, span.end) {
+          if text.byte_slice(token.start, token.end - token.start) == original { at = token; break }
+        }
+        diagnostics += [problem(file, at, "TS2305", f"Module '\"{stmt.specifier}\"' has no exported member '{original}'.")]
+      }
+      continue
     } else {
       if let .ModuleStatement(_, .Evaluate(expression)) = stmt.kind {
         let view = EntryEnv(

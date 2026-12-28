@@ -2075,6 +2075,19 @@ assert check_compile({"main.ts": "interface Shape { readonly a: number; b?: stri
 assert check_compile({"main.ts": "interface Box { item: number }\ndeclare const box: Box;\nconst x: number = box.item;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
 assert check_compile({"main.ts": "interface NS { id(name: string): unknown; get(id: unknown): { fetch(request: number): number } }\nconst x: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics.is_empty()
 
+# Entry re-exports check that the written name exists in the linked module; an unknown member reports TS2305 at the specifier.
+assert reexport_check({"main.ts": "export { value } from './lib';\n", "lib.ts": "export const value: number = 1;\n"}).is_empty()
+assert reexport_check({"main.ts": "export { value as other } from './lib';\n", "lib.ts": "export const value: number = 1;\n"}).is_empty()
+assert reexport_check({"main.ts": "export type { Shape } from './lib';\n", "lib.ts": "export interface Shape { a: number }\n"}).is_empty()
+let entry_reexport_missing = reexport_check({"main.ts": "export { Missing } from './lib';\n", "lib.ts": "export const value: number = 1;\n"})
+assert entry_reexport_missing.len() == 1 and entry_reexport_missing[0].code == "TS2305"
+assert entry_reexport_missing[0].message == "Module '\"./lib\"' has no exported member 'Missing'."
+assert entry_reexport_missing[0].span == model.Span(start: 9, end: 16)
+let entry_reexport_alias = reexport_check({"main.ts": "export { Absent as other } from './lib';\n", "lib.ts": "export const value: number = 1;\n"})
+assert entry_reexport_alias.len() == 1 and entry_reexport_alias[0].code == "TS2305" and entry_reexport_alias[0].span == model.Span(start: 9, end: 15)
+let entry_reexport_type = reexport_check({"main.ts": "export type { Shape } from './lib';\n", "lib.ts": "export interface Item { a: number }\n"})
+assert entry_reexport_type.len() == 1 and entry_reexport_type[0].code == "TS2305" and entry_reexport_type[0].span == model.Span(start: 14, end: 19)
+
 
 # Intersection types validate every part in constraints, aliases and annotations; unmodeled parts still report.
 assert exported_function_diags("export function f<T extends object, K extends string & keyof T>(obj: T, key: K): void {}\n").is_empty()
