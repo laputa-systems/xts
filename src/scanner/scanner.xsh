@@ -164,6 +164,7 @@ export type CursorContext = {
   type_decls: List[model.TypeDeclSite] = [],
   delete_sites: List[model.DeleteSite] = [],
   field_sites: List[model.FieldSite] = [],
+  implicit_any_sites: List[model.ImplicitAnySite] = [],
   member_sites: List[model.MemberSite] = [],
   return_annotation: model.SignatureType? = null,
   return_generator: Bool = false,

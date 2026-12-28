@@ -2808,7 +2808,7 @@ pure rest_position(state: scanner.Cursor, comma: scanner.Cursor, start: Int) -> 
   if state.text == ")" { postpone(state, comma.start, comma.end, "TS1013", "A rest parameter or binding pattern may not have a trailing comma.") } else { postpone(state, start, start + 3, "TS1014", "A rest parameter must be last in a parameter list.") }
 }
 
-pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constructing = false, based = false) -> BindingParameters {
+pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constructing = false, based = false, implicit_any = false) -> BindingParameters {
   var properties = []
   var starts = []
   var s = expect_token(state, "(")
@@ -2922,6 +2922,13 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         let initial = expression(expect(s, "="), depth: depth + 1)
         fallback = initial.value
         s = initial.cursor
+      }
+      if implicit_any and s.context.record_sites and annotation == null and fallback == null and kind != .ThisParameter {
+        if let .NamePattern(bound_name) = target {
+          s.context.implicit_any_sites = s.context.implicit_any_sites.push(
+            model.ImplicitAnySite(span: model.Span(start: name_start, end: name_end), name: bound_name, kind: "parameter"),
+          )
+        }
       }
       if kind == .OptionalParameter {
         optional = true
@@ -3174,7 +3181,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
       return_annotation: null, return_generator: generator,
     },
   }
-  let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm, constructing:, based: super_kind == super_derived_constructor)
+  let inputs = binding_parameters(entry, depth + 1, arrow: form == .ArrowForm, constructing:, based: super_kind == super_derived_constructor, implicit_any: form == .MethodForm and super_kind != super_object_member)
   var s = inputs.cursor
   let body_async = if asynchronous { await_body } else { await_none }
   let body_yield = if generator { yield_body } else { yield_none }
@@ -6917,7 +6924,7 @@ pure binding_start(state: scanner.Cursor) -> Bool {
   (state.kind == .Word and state.text not in reserved_words) or state.text in ["{", "[", "#"]
 }
 
-pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
+pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> Block {
   let declared = declaration_binding(state)
   let binding = declared.binding
   var s = declared.cursor
@@ -6987,6 +6994,13 @@ pure variable_statement(state: scanner.Cursor, depth: Int) -> Block {
         s = postpone(s, start, target.cursor.previous_end, "TS1155", if binding == .Using { "'using' declarations must be initialized." } else { "'await using' declarations must be initialized." })
       } else if binding == .Const {
         s = postpone(s, start, target.cursor.previous_end, "TS1155", "'const' declarations must be initialized.")
+      }
+      if exported and s.context.record_sites and annotation == null and initializer == null and binding in [model.Let, model.Var] {
+        if let .NamePattern(bound_name) = target.pattern {
+          s.context.implicit_any_sites = s.context.implicit_any_sites.push(
+            model.ImplicitAnySite(span: model.Span(start:, end: start + bound_name.byte_len()), name: bound_name, kind: "variable"),
+          )
+        }
       }
       declarators += [model.Declarator(target: target.pattern, annotation:, initializer:)]
       break when s.text != ","
@@ -8143,7 +8157,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     return Block(expect(named.cursor, "}"), [.LocalClass(named.name, declaration)])
   }
   if (exported and s.kind == .Word and s.text in ["let", "const", "var"]) or lexical_or_var(s) or using_follows(s) {
-    let declaration = variable_statement(s, depth)
+    let declaration = variable_statement(s, depth, exported:)
     s = declaration.cursor
     return Block(expect(s, ";"), declaration.statements) when s.text == ";"
     return Block(s, declaration.statements) when s.newline or s.text == "}" or (s.kind == .End and s.context.function_depth == 0)

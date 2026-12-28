@@ -942,6 +942,8 @@ for row in [
   ReturnRow(source: "function f(): number | null { return; }\n", start: 30, message: "Type 'undefined' is not assignable to type 'number | null'."),
   ReturnRow(source: "function f(): never { return; }\n", start: 22, message: "Type 'undefined' is not assignable to type 'never'."),
   ReturnRow(source: "class C { m(): number { return; } }\n", start: 24, message: "Type 'undefined' is not assignable to type 'number'."),
+  ReturnRow(source: "class C { m(): this { return; } }\n", start: 22, message: "Type 'undefined' is not assignable to type 'this'."),
+  ReturnRow(source: "class C { m(): this { return\n this; } }\n", start: 22, message: "Type 'undefined' is not assignable to type 'this'."),
   ReturnRow(source: "const f = (): number => { return; };\n", start: 26, message: "Type 'undefined' is not assignable to type 'number'."),
   ReturnRow(source: "function* g(): Generator<number> { yield; }\n", start: 35, message: "Type 'undefined' is not assignable to type 'number'."),
   ReturnRow(source: "function* g(): Generator<number> { yield\n1; }\n", start: 35, message: "Type 'undefined' is not assignable to type 'number'."),
@@ -1065,6 +1067,37 @@ for source in [
   "class C { static x = 1; x = 2; }\n",
   "class C { m(): void; m(): void; m(): void {} }\n",
   "class C { a = 1; b = 2; }\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+
+## An exported variable declaration or class method parameter without a type annotation or initializer reports TS7005 or TS7006 at its name; contextual and annotated forms stay clean.
+type ImplicitRow = {source: Str, code: Str, start: Int, name: Str}
+for row in [
+  ImplicitRow(source: "export let counter;\n", code: "TS7005", start: 11, name: "counter"),
+  ImplicitRow(source: "export var v;\n", code: "TS7005", start: 11, name: "v"),
+  ImplicitRow(source: "class C { m(x) { return x; } }\n", code: "TS7006", start: 12, name: "x"),
+  ImplicitRow(source: "class C { constructor(x) {} }\n", code: "TS7006", start: 22, name: "x"),
+  ImplicitRow(source: "class C { set v(x) {} }\n", code: "TS7006", start: 16, name: "x"),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == row.code and found[0].span.start == row.start, row.source
+  let label = if row.code == "TS7005" { "Variable" } else { "Parameter" }
+  assert found[0].message == f"{label} '{row.name}' implicitly has an 'any' type.", row.source
+}
+let pair = entry_checks("export let a, b;\n")
+assert pair.len() == 2 and pair[0].code == "TS7005" and pair[0].span.start == 11 and pair[1].span.start == 14, "each untyped exported declarator reports TS7005"
+for source in [
+  "let counter;\n",
+  "export let typed: any;\n",
+  "export let typed: number = 1;\n",
+  "export let started = 1;\n",
+  "export const fixed = 1;\n",
+  "class C { m(x: number): number { return x; } }\n",
+  "class C { m(x = 1) { return x; } }\n",
+  "class C { m() { const xs = [1]; return xs.map((x) => x + 1); } }\n",
 ] {
   assert entry_checks(source).is_empty(), source
 }

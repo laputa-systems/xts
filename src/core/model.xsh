@@ -645,6 +645,9 @@ export type FunctionSite = {span: Span, body_start: Int, result: SignatureType}
 ## A class field without a type annotation or initializer.
 export type FieldSite = {span: Span, name: Str}
 
+## An exported variable declaration or class method parameter with no type annotation or initializer.
+export type ImplicitAnySite = {span: Span, name: Str, kind: Str}
+
 ## A named class member with its kind and containing class start.
 export type MemberSite = {span: Span, name: Str, kind: Str, static: Bool, owner: Int}
 

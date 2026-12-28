@@ -595,6 +595,13 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
     for site in context.field_sites {
       yield model.Diagnostic(category: .Semantic, code: "TS7008", message: f"Member '{site.name}' implicitly has an 'any' type.", file: source.id, span: site.span)
     }
+    for site in context.implicit_any_sites {
+      if site.kind == "variable" {
+        yield model.Diagnostic(category: .Semantic, code: "TS7005", message: f"Variable '{site.name}' implicitly has an 'any' type.", file: source.id, span: site.span)
+      } else {
+        yield model.Diagnostic(category: .Semantic, code: "TS7006", message: f"Parameter '{site.name}' implicitly has an 'any' type.", file: source.id, span: site.span)
+      }
+    }
     for site in context.member_sites {
       let matches = [other for other in context.member_sites if other.name == site.name and other.static == site.static and other.owner == site.owner]
       continue when matches.len() < 2
