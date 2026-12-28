@@ -3627,3 +3627,15 @@ assert await_constraint_type.diagnostics[0].code == "TS1109" and await_constrain
 let await_constraint_class = parse("class C<T extends await = {}> {}\nexport {};\n")
 assert await_constraint_class.diagnostics[0].code == "TS1109" and await_constraint_class.diagnostics[0].span == model.Span(start: 24, end: 25)
 assert parse("interface S<T extends await = {}> {}\n").diagnostics.is_empty()
+
+## A repeated declaration modifier defers TS1030 at the repeated token, and an abstract modifier on a non-class declaration reports TS1242, as tsc reports them.
+let repeated_abstract_class = parser.parse(model.Source(id: model.FileId(0), name: "parser.ts", text: "abstract abstract class C { abstract m(): void; }\nexport {};\n"), checking: true)
+assert repeated_abstract_class.diagnostics.is_empty() and repeated_abstract_class.checks.len() == 1
+assert repeated_abstract_class.checks[0].code == "TS1030" and repeated_abstract_class.checks[0].span == model.Span(start: 9, end: 17)
+let repeated_declare_class = parser.parse(model.Source(id: model.FileId(0), name: "parser.ts", text: "declare declare class C {}\nexport {};\n"), checking: true)
+assert repeated_declare_class.diagnostics.is_empty() and repeated_declare_class.checks.len() == 1
+assert repeated_declare_class.checks[0].code == "TS1030" and repeated_declare_class.checks[0].span == model.Span(start: 8, end: 15)
+let misordered_abstract_declare = parse("abstract declare declare class C {}\nexport {};\n")
+assert misordered_abstract_declare.diagnostics[0].code == "TS1029" and misordered_abstract_declare.diagnostics[0].span == model.Span(start: 9, end: 16)
+let abstract_interface_duplicate = parse("abstract abstract interface I {}\nexport {};\n")
+assert abstract_interface_duplicate.diagnostics[0].code == "TS1242" and abstract_interface_duplicate.diagnostics[0].span == model.Span(start: 0, end: 8)
