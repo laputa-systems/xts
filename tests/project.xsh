@@ -1519,6 +1519,12 @@ assert entry_optional_call[0].span == model.Span(start: 74, end: 81)
 # An async entry function with a result annotation keeps the annotated promise type instead of wrapping it twice; unannotated async results still wrap.
 assert entry_diag("async function f(): Promise<number> { return 1; }\nasync function g(): Promise<number> { const n = await f(); const m: number = n; return m; }\n").is_empty()
 assert entry_diag("async function f() { return 1; }\nasync function g(): Promise<number> { const n = await f(); const m: number = n; return m; }\n").is_empty()
+# Top-level function declarations are hoisted: functions declared later in the module are callable by name from earlier ones.
+assert entry_diag("function b(): number { return a(); }\nfunction a(): number { return 1; }\n").is_empty()
+assert entry_diag("function b(): Promise<number> { return a(); }\nasync function a(): Promise<number> { return 1; }\n").is_empty()
+let entry_forward_arity = entry_diag("function b(): number { return a(); }\nfunction a(n: number): number { return n; }\n")
+assert entry_forward_arity.len() == 1 and entry_forward_arity[0].code == "TS2554" and entry_forward_arity[0].span == model.Span(start: 30, end: 31)
+assert entry_forward_arity[0].message == "Expected 1 arguments, but got 0."
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)

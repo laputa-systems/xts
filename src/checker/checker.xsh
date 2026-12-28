@@ -7919,6 +7919,28 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
   }
   let entry_scope = ModelScope(names: entry_names, interfaces: entry_interfaces, aliases: entry_aliases, parameters: [], env: global_env)
   let entry_types = LibraryTypes(interfaces: entry_templates, aliases: entry_aliases)
+  # Top-level function declarations are hoisted: register each annotated signature before walking bodies so calls may precede the declaration.
+  for stmt in entry.statements {
+    if let .ModuleStatement(_, .LocalFunction(function)) = stmt.kind {
+      var valid = true
+      for parameter in function.parameters {
+        if let annotation = parameter.annotation {
+          if annotation_problem(annotation, entry_scope, 0) != null { valid = false }
+        }
+      }
+      if let annotation = function.result {
+        if annotation_problem(annotation, entry_scope, 0) != null { valid = false }
+      }
+      continue when !valid
+      var declared_result: model.SignatureType = .NamedType(["any"], [])
+      if let annotation = function.result {
+        declared_result = annotation
+      } else if function.asynchronous {
+        declared_result = .NamedType(["Promise"], [.NamedType(["any"], [])])
+      }
+      handlers[stmt.name] = EntryFunction(parameters: binding_parameters(function.parameters), result: declared_result)
+    }
+  }
   var decisions: Map[edits.Decision] = {}
   var hits = 0
   for annotation in annotations {
