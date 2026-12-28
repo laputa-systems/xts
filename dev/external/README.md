@@ -196,7 +196,7 @@ Any oracle or control mismatch exits 1. `--tamper` replaces the page control's e
 
 The XTS side builds one scratch check project per project as a copy of the web tree with a root `main.ts` importing the project's entry modules (`./src/client/main` for the page, `./src/worker` for the worker, `./src/worklets/audio` and `./src/worklets/mic` for the worklet), a root copy of the project's ambient declaration file (`dom-extra.d.ts` for the page, `worklet.d.ts` for the worklet), and a check `tsconfig.json` whose `files` are `main.ts` and those declaration roots with the project's lib. XTS must match tsc's diagnostics (path, line, column and code) and CLI exit on the clean and control projects.
 
-Baseline at voxl `11102c1`: XTS is blocked in all three projects, reported as `blocked: XTS check unsupported at src/client/clipboard.ts:5:1` (page: `Unsupported exported function: unknown value 'write'`), at `src/protocol.ts:7:1` in the worker and worklet (`Unsupported exported variable: named type reference 'const'` on `export const Bin = { ... } as const`).
+Qualification (round 14): all three projects check clean against tsc 7.1.2 — the page, worker and worklet each report zero diagnostics on the clean tree and their control diagnostic at the appended line, with matching CLI exit codes. The baseline run at voxl `11102c1` blocked first at `src/client/clipboard.ts:5:1` (page) and `src/protocol.ts:7:1` (worker, worklet); the checker took `export const ... as const` in exported variable inference, hoisted local function declarations, empty named import lists, module-level expression and invocation statements in linked modules, and `switch` clauses in exported function bodies.
 
 # Voxl web bundles
 
