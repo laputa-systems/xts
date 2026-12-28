@@ -4479,6 +4479,7 @@ pure binary_result(left: model.SignatureType?, operator: model.BinaryOperator, r
   }
   if operator in [model.BitwiseAnd, model.BitwiseOr, model.BitwiseXor, model.ShiftLeft, model.ShiftRight, model.UnsignedShiftRight] {
     return number when numeric_type(left) and numeric_type(right)
+    return number when any_type(left) or any_type(right)
     return null
   }
   if operator in [model.LogicalOr, model.NullishCoalescing] {

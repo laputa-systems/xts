@@ -1464,6 +1464,18 @@ assert entry_diag("function f(xs: number[]): number { for (const x of xs) { retu
 let entry_loop_unknown = entry_diag("function f(n: number): number { let total = 0; for (let i = 0; i < n; i += 1) { total += missing; } return total; }\n")
 assert entry_loop_unknown.len() == 1 and entry_loop_unknown[0].category == .Unsupported and entry_loop_unknown[0].message == "unknown value 'missing'"
 assert entry_loop_unknown[0].span == model.Span(start: 41, end: 80)
+# Bitwise operators yield number for numeric and any operands alike, and compound assignments keep their modeled result type.
+assert entry_diag("function f(x: any, y: any): number { return x ^ y; }\n").is_empty()
+assert entry_diag("function f(x: any, y: any): number { return x & y; }\n").is_empty()
+assert entry_diag("function f(x: any, y: any): number { return x >> y; }\n").is_empty()
+assert entry_diag("function f(x: any, y: any): number { let d = 0; d |= x ^ y; return d; }\n").is_empty()
+assert entry_diag("function f(x: any): number { let d = 0; d += x; return d; }\n").is_empty()
+let entry_bitwise_any = entry_diag("function f(x: any, y: any): number { let s: string = x | y; return 1; }\n")
+assert entry_bitwise_any.len() == 1 and entry_bitwise_any[0].code == "TS2322" and entry_bitwise_any[0].span == model.Span(start: 41, end: 42)
+assert entry_bitwise_any[0].message == "Type 'number' is not assignable to type 'string'."
+let entry_bitwise_literal = entry_diag("function f(): string { let n: string = 1 ^ 2; return 1; }\n")
+assert entry_bitwise_literal.len() == 1 and entry_bitwise_literal[0].code == "TS2322" and entry_bitwise_literal[0].span == model.Span(start: 27, end: 28)
+assert entry_bitwise_literal[0].message == "Type 'number' is not assignable to type 'string'."
 let entry_disk = fs.tempdir_in(p".work/tmp")?
 entry_disk.write(p"main.ts", "const x = 1;\nx = 2;\n")
 entry_disk.write(p"tsconfig.json", union_tsconfig)
