@@ -334,9 +334,18 @@ pure value_candidates(index: EntryIndex, global_env: environment.Environment) ->
   ]
 }
 
+# Lowercase primitive aliases tsc suggests only beside their declared wrapper interface (String, Number, ...), as symbols in the global type table.
+pure primitive_type_candidates(global_env: environment.Environment) -> List[Str] {
+  collect {
+    for entry in [["string", "String"], ["number", "Number"], ["boolean", "Boolean"], ["object", "Object"], ["bigint", "BigInt"], ["symbol", "Symbol"]] {
+      yield entry[0] when environment.type_known(global_env, entry[1])
+    }
+  }
+}
+
 pure type_candidates(index: EntryIndex, global_env: environment.Environment) -> List[Str] {
   [
-    "any", "unknown", "never", "void", "null", "undefined", "number", "string", "boolean", "symbol", "bigint", "object",
+    @primitive_type_candidates(global_env),
     @[name for name in global_env.types.keys()],
     @[name for {key: name, value: _} in index.types],
     @[name for {key: name, value: _} in index.bindings],

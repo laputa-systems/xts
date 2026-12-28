@@ -16,6 +16,11 @@ declare var undefined: undefined;
 declare var Error: any;
 declare var eval: any;
 interface String {}
+interface Number {}
+interface Boolean {}
+interface Symbol {}
+interface Object {}
+interface BigInt {}
 interface Function {}
 interface Report {}
 interface Generator<T> {}
@@ -885,6 +890,9 @@ for row in [
   SuggestionRow(source: "let x: function;\n", code: "TS2552", start: 7, message: "Cannot find name 'function'. Did you mean 'Function'?"),
   SuggestionRow(source: "let x: export;\n", code: "TS2552", start: 7, message: "Cannot find name 'export'. Did you mean 'Report'?"),
   SuggestionRow(source: "declare const g: numberof;\n", code: "TS2552", start: 17, message: "Cannot find name 'numberof'. Did you mean 'number'?"),
+  SuggestionRow(source: "let x: unknownout;\n", code: "TS2304", start: 7, message: "Cannot find name 'unknownout'."),
+  SuggestionRow(source: "let x: unknow;\n", code: "TS2304", start: 7, message: "Cannot find name 'unknow'."),
+  SuggestionRow(source: "let x: anyy;\n", code: "TS2304", start: 7, message: "Cannot find name 'anyy'."),
 ] {
   let found = entry_checks(row.source)
   assert found.len() == 1, row.source
