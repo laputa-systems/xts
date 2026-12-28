@@ -1666,7 +1666,11 @@ pure operator_type(state: scanner.Cursor, depth: Int, conditional = true, dotted
       if inside.kind == .Punctuation and inside.text == "#" { return ParsedType(fail_token(inside, "TS1005", "']' expected."), parsed.target) }
       if !type_start(inside) { return ParsedType(fail_token(inside, "TS1005", "']' expected."), parsed.target) }
       let index = signature_type(inside, level)
-      parsed = ParsedType(expect_token(index.cursor, "]"), .IndexedAccess(parsed.target, index.target))
+      var closing = index.cursor
+      if index.target is .KeyOf(_) and parsed.target is .ObjectType(_) and closing.diagnostics.is_empty() {
+        closing.context.indexed_type_sites += [model.IndexedTypeSite(span: model.Span(start: inside.start, end: inside.end), object: parsed.target, index: index.target)]
+      }
+      parsed = ParsedType(expect_token(closing, "]"), .IndexedAccess(parsed.target, index.target))
     }
   }
   parsed
@@ -2684,6 +2688,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
     return ParsedPattern(expect(s, "}"), .ObjectPattern(properties, trailing_comma(s)))
   }
   if state.text == "[" {
+    s.context.array_pattern_starts += [state.start]
     s = expect(s, "[")
     let elements = collect {
       while s.diagnostics.is_empty() and s.kind != .End and s.text != "]" {
@@ -2858,6 +2863,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       }
       var target = model.NamePattern("this")
       let name_start = s.start
+      let parameter_mark = s.context.array_pattern_starts.len()
       if s.text == "this" and kind == .RequiredParameter {
         kind = .ThisParameter
         if s.diagnostics.is_empty() {
@@ -2916,6 +2922,12 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         annotation = input.target
         s = input.cursor
         if let .NamePattern(bound_name) = target { s = note_parameter_name(s, bound_name, input.target) } else { s = note_pattern_typed_names(s, target, input.target) }
+        if s.context.record_sites and target is .ArrayPattern(_, _) {
+          let nested = s.context.array_pattern_starts[parameter_mark..s.context.array_pattern_starts.len()]
+          if !nested.is_empty() {
+            s.context.iterable_sites += [model.IterableSite(pattern: target, starts: nested, annotation: input.target, initializer: null, scopes: current_scopes(s))]
+          }
+        }
       }
       var fallback: model.ValueExpression? = null
       if initializer_equals(s) and kind != .ThisParameter {
@@ -3150,6 +3162,11 @@ pure promise_type(target: model.SignatureType) -> Bool {
 
 pure throws_first(statements: List[model.FunctionStatement]) -> Bool {
   for statement in statements { return true when statement is .ThrowValue(_) }
+  false
+}
+
+pure throwing_body(body: model.ArrowBody) -> Bool {
+  if let .ArrowBlock(contents) = body { return throws_first(contents.statements) }
   false
 }
 
@@ -4443,6 +4460,10 @@ pure jsx_container(state: scanner.Cursor, from: Int, depth: Int, need_expression
   if s.kind == .Punctuation and s.text == "}" {
     return JsxContainer(cursor: s, expression: parsed.value, at: s.end, ok: true)
   }
+  # A failed expression container that stopped at a tag opener cannot continue the attribute list.
+  if !s.diagnostics.is_empty() and s.kind == .Punctuation and s.text == "<" {
+    return JsxContainer(cursor: s, expression: null, at: from, ok: false)
+  }
   s = jsx_add(s, s.start, s.end, "TS1005", "'}' expected.")
   JsxContainer(cursor: s, expression: parsed.value, at: s.start, ok: true)
 }
@@ -4526,6 +4547,8 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
   }
   var attributes: List[model.JsxAttribute] = []
   var sites: List[model.JsxAttributeSite] = []
+  var seen_names = []
+  var duplicate_reported = false
   var self_closing = false
   var after = at
   while true {
@@ -4584,13 +4607,9 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       return JsxOpening(cursor: jsx_refuse(spread_cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     if token.kind == .Punctuation and token.text == "<" {
-      if (state.source.text.byte_at(token.end) ?? -1) == 47 {
-        return JsxOpening(cursor: jsx_add(cursor, token.start, token.end + 1, "TS1003", "Identifier expected."), name: named.name, attributes:, sites:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
-      }
-      if !cursor.diagnostics.is_empty() {
-        return JsxOpening(cursor:, name: named.name, attributes:, sites:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
-      }
-      return JsxOpening(cursor: jsx_add(cursor, at, at + 1, "TS2657", "JSX expressions must have one parent element."), name: "", attributes: [], after: at, self_closing: false, ok: false)
+      # tsc reports TS1003 for a tag opener in attribute position and ends the attribute list there without consuming it.
+      let marked = jsx_add(cursor, token.start, token.end, "TS1003", "Identifier expected.")
+      return JsxOpening(cursor: marked, name: named.name, attributes:, sites:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
     }
     if token.kind != .Word and jsx_has_error_at(cursor, token.start) {
       return JsxOpening(cursor:, name: named.name, attributes:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
@@ -4625,6 +4644,12 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
         let finish = scanner.scan(jsx_at(value.cursor, value.at))
         return JsxOpening(cursor: finish, name: named.name, attributes:, sites:, after: value.at, self_closing: true, ok: true, start: at, name_start: named.start)
       }
+      var after_value = value.cursor
+      if !duplicate_reported and attribute.name in seen_names {
+        after_value = postpone(after_value, attribute.start, attribute.at, "TS17001", "JSX elements cannot have multiple attributes with the same name.")
+        duplicate_reported = true
+      }
+      if attribute.name not in seen_names { seen_names += [attribute.name] }
       attributes += [.JsxNamed(attribute.name, value.value)]
       var attribute_kind = "unknown"
       var attribute_text = ""
@@ -4642,13 +4667,19 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
         }
       }
       sites += [model.JsxAttributeSite(spread: false, name: attribute.name, name_span: model.Span(start: attribute.start, end: attribute.start + attribute.name.byte_len()), kind: attribute_kind, text: attribute_text, expression: attribute_expression)]
-      cursor = value.cursor
+      cursor = after_value
       pos = value.at
       continue
     }
+    var after_attribute = attribute.cursor
+    if !duplicate_reported and attribute.name in seen_names {
+      after_attribute = postpone(after_attribute, attribute.start, attribute.at, "TS17001", "JSX elements cannot have multiple attributes with the same name.")
+      duplicate_reported = true
+    }
+    if attribute.name not in seen_names { seen_names += [attribute.name] }
     attributes += [.JsxNamed(attribute.name, null)]
     sites += [model.JsxAttributeSite(spread: false, name: attribute.name, name_span: model.Span(start: attribute.start, end: attribute.start + attribute.name.byte_len()), kind: "none", text: "", expression: null)]
-    cursor = attribute.cursor
+    cursor = after_attribute
     pos = attribute.at
   }
   JsxOpening(cursor:, name: named.name, attributes:, sites:, after:, self_closing:, ok: true, start: at, name_start: named.start)
@@ -5932,6 +5963,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           let shaped = accessor.value
           s = accessor.cursor
           s = if accessor.bodiless { postpone(s, s.previous_end - 1, s.previous_end, "TS1005", "'{' expected.") } else { accessor_grammar(s, key_token, first_parameter(opening), shaped, accessor_form == .GetterForm) }
+          if s.context.record_sites and accessor_form == .GetterForm and !accessor.bodiless and !throwing_body(shaped.body) {
+            s.context.accessor_sites += [model.AccessorSite(span: model.Span(start: key_token.start, end: key_token.end), body_start: accessor.body_start)]
+          }
           elements += [model.ObjectElement(name: key, initializer: .FunctionExpression(model.FunctionValue(form: accessor_form, asynchronous: false, name: shaped.name, type_parameters: shaped.type_parameters, parameters: shaped.parameters, result: shaped.result, body: shaped.body)), computed:, at: key_token.start, written: written_key)]
         } else if s.text in ["(", "<"] {
           if known.name in used_keys {
@@ -6232,7 +6266,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           if let parsed = node.value {
             value = parsed
             s = scanner.scan(jsx_at(node.cursor, node.after))
-            if operator_text(s) == "<" {
+            if s.kind == .Punctuation and s.text == "<" {
               s = jsx_add(s, state.start, state.start + 1, "TS2657", "JSX expressions must have one parent element.")
             }
           } else {
@@ -7281,6 +7315,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
   var declarators: List[model.Declarator] = []
     while s.diagnostics.is_empty() {
       let start = s.start
+      let pattern_mark = s.context.array_pattern_starts.len()
       let target = if !s.newline and s.kind == .Word and s.text in reserved_words and s.text != "in" {
         ParsedPattern(fail_token(s, "TS1389", f"'{s.text}' is not allowed as a variable declaration name."), .NamePattern(""))
       } else if s.kind == .Punctuation and s.text == "#" and scanner.scan(s).kind == .Word {
@@ -7345,6 +7380,12 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
           s.context.implicit_any_sites = s.context.implicit_any_sites.push(
             model.ImplicitAnySite(span: model.Span(start:, end: start + bound_name.byte_len()), name: bound_name, kind: "variable"),
           )
+        }
+      }
+      if s.context.record_sites and target.pattern is .ArrayPattern(_, _) {
+        let nested = s.context.array_pattern_starts[pattern_mark..s.context.array_pattern_starts.len()]
+        if !nested.is_empty() {
+          s.context.iterable_sites += [model.IterableSite(pattern: target.pattern, starts: nested, annotation:, initializer:, scopes: current_scopes(s))]
         }
       }
       declarators += [model.Declarator(target: target.pattern, annotation:, initializer:)]
@@ -7651,6 +7692,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
     var target = model.Existing(.ReadName(""))
     let loop_scopes = current_scopes(s)
     if declares { s = push_scope(s) }
+    var head_pattern_mark = s.context.array_pattern_starts.len()
     if declares {
       let declared = head_declaration(s, kind, depth)
       s = declared.cursor
@@ -7704,6 +7746,19 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
     let body = loop_body(expect_token(source.cursor, ")"), depth)
     s = body.cursor
     if kind == "of" { s = record_for_each_literal_pattern(s, target, source.value) }
+    if kind == "of" and s.context.record_sites {
+      if let .Declared(_, declarators) = target {
+        if declarators.len() == 1 {
+          let declarator = declarators[0]
+          if declarator.annotation == null and declarator.target is .ArrayPattern(_, _) {
+            let nested = s.context.array_pattern_starts[head_pattern_mark..s.context.array_pattern_starts.len()]
+            if !nested.is_empty() {
+              s.context.iterable_sites += [model.IterableSite(pattern: declarator.target, starts: nested, annotation: null, initializer: source.value, scopes: current_scopes(s))]
+            }
+          }
+        }
+      }
+    }
     s.context.scopes = loop_scopes
     return Block(s, [.ForEach(each, target, source.value, suite(body))])
   }
@@ -7968,6 +8023,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
   s = expect(s, "enum")
   let name = s.text
   let enum_span = model.Span(start: s.start, end: s.end)
+  if name == "unknown" { s = postpone(s, enum_span.start, enum_span.end, "TS2431", "Enum name cannot be 'unknown'.") }
   s = note_binding(expect_token(binding_name(s), "{"), name)
   if name != "" { s = note_immutable(s, name, "enum", current_scopes(s)) }
   if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
@@ -9221,7 +9277,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   if s.kind == .Word and !heritage_first and s.text not in ["{", "<"] {
     name = s.text
     let named = s
-    if name in strict_reserved {
+    if name == "unknown" {
+      s = postpone(scanner.scan(s), named.start, named.end, "TS2414", "Class name cannot be 'unknown'.")
+    } else if name in strict_reserved {
       s = postpone(scanner.scan(s), named.start, named.end, "TS1213", f"Identifier expected. '{name}' is a reserved word in strict mode. Class definitions are automatically in strict mode.")
     } else if !identifier(name) {
       s = fail_token(named, "TS1005", "'{' expected.")
@@ -9486,6 +9544,8 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       let element_span = model.Span(start: at.start, end: s.previous_end)
       if overriding and heritage.base == null and name != "" {
         s = postpone(s, at.start, at.end, "TS4112", f"This member cannot have an 'override' modifier because its containing class '{name}' does not extend another class.")
+      } else if overriding and heritage.base != null and s.context.record_sites and identity != "" {
+        s.context.override_sites += [model.OverrideSite(span: model.Span(start: at.start, end: at.end), owner: start, name: identity, static: is_static)]
       }
       if written == "constructor" and s.text not in ["(", "<"] { s = fail_token(s, "TS1005", "'(' expected.") }
       var optional = false
@@ -9562,6 +9622,9 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         if role != .Plain {
           if !method.bodiless or abstract_at != null {
             s = accessor_grammar(s, at, first_parameter(opening), method.value, role == .Getter)
+            if s.context.record_sites and role == .Getter and !method.bodiless and !throwing_body(method.value.body) {
+              s.context.accessor_sites += [model.AccessorSite(span: model.Span(start: at.start, end: at.end), body_start: method.body_start)]
+            }
           } else if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline {
             s = fail_token(s, "TS1005", "'{' expected.")
           } else {

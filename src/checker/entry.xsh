@@ -593,6 +593,34 @@ pure member_type_display(target: model.SignatureType, depth: Int) -> Str? {
   null
 }
 
+# The written names of an object type literal's members in declaration order.
+pure object_member_names(members: model.TypeMembers) -> List[Str] {
+  collect {
+    for member in members {
+      if let .TypedProperty(name, _, _) = member { yield name }
+      if let .RequiredProperty(property) = member { yield property.name }
+      if let .OptionalProperty(property) = member { yield property.name }
+      if let .LiteralProperty(name, _, _) = member { yield name }
+      if let .MethodSignature(name, _) = member { yield name }
+      if let .OptionalMethod(name, _) = member { yield name }
+      if let .Accessor(name, _, _) = member { yield name }
+      if let .ReadonlyMember(inner) = member {
+        if let .TypedProperty(name, _, _) = inner { yield name }
+        if let .RequiredProperty(property) = inner { yield property.name }
+        if let .OptionalProperty(property) = inner { yield property.name }
+      }
+    }
+  }
+}
+
+# The property names a `keyof` operand names, and the object type an indexed access reads: both must be object type literals the entry checker can evaluate.
+pure keyed_source_keys(index: model.SignatureType) -> List[Str]? {
+  if let .KeyOf(operand) = unwrap_type(index) {
+    if let .ObjectType(members) = unwrap_type(operand) { return object_member_names(members) }
+  }
+  null
+}
+
 # The declared interface whose members a receiver type exposes and the type text tsc shows for it: array and tuple receivers read Array (ReadonlyArray when readonly), primitive aliases read their wrapper interface, and named types read the interface of the same name.
 pure member_table(global_env: environment.Environment, target: model.SignatureType) -> MemberTable? {
   let inner = unwrap_type(target)
@@ -635,12 +663,33 @@ pure literal_type_display(target: model.SignatureType, depth: Int) -> Str? {
         if let .TypedProperty(name, _, field) = member {
           guard let text = literal_type_display(field, depth + 1) else { return null }
           yield f"{name}: {text};"
+        } else if let .RequiredProperty(property) = member {
+          yield f"{property.name}: {type_ref_display(property.target)};"
+        } else if let .OptionalProperty(property) = member {
+          yield f"{property.name}?: {type_ref_display(property.target)};"
+        } else if let .LiteralProperty(name, optional, literal) = member {
+          guard let text = literal_primitive_display(literal) else { return null }
+          yield f"{name}{if optional { "?" } else { "" }}: {text};"
+        } else if let .ReadonlyMember(inner) = member {
+          if let .RequiredProperty(property) = inner { yield f"{property.name}: {type_ref_display(property.target)};" }
         }
       }
     }
     return null when parts.is_empty()
     return "{ " + parts.join(" ") + " }"
   }
+  null
+}
+
+pure type_ref_display(ref: model.TypeRef) -> Str {
+  return ref.name when ref.argument == ""
+  ref.name + "<" + ref.argument + ">"
+}
+
+pure literal_primitive_display(literal: model.LiteralType) -> Str? {
+  if let .StringLiteral(raw) = literal { return raw }
+  if let .NumberLiteral(raw) = literal { return raw }
+  if let .BooleanLiteral(flag) = literal { return if flag { "true" } else { "false" } }
   null
 }
 
@@ -675,6 +724,136 @@ pure literal_destructure_checks(pattern: model.Pattern, shape: model.SignatureTy
     return result
   }
   out
+}
+
+# Where a destructuring pattern's element type comes from: an initializer expression, an
+# annotation type, an expression whose scalar literals widen to their primitive type, a string's
+# character type, or an unknown source that suppresses further checks.
+enum DestructSource { UnknownSource, ExprSource(model.ValueExpression), WidenedSource(model.ValueExpression), TypeSource(model.SignatureType), CharSource }
+
+pure destruct_display(source: DestructSource, context: scanner.CursorContext, scopes: List[Int], depth: Int) -> Str? {
+  return null when depth > 8
+  if let .UnknownSource = source { return null }
+  if let .CharSource = source { return "string" }
+  if let .ExprSource(value) = source {
+    if let .ParenthesizedValue(inner) = value { return destruct_display(.ExprSource(inner), context, scopes, depth + 1) }
+    if let .Scalar(literal) = value {
+      if let .StringLiteral(_) = literal { return null }
+      if let .NumberLiteral(raw) = literal { return raw }
+      if let .BooleanLiteral(flag) = literal { return if flag { "true" } else { "false" } }
+      return "null"
+    }
+    if let .ReadName(name) = value {
+      return "undefined" when name == "undefined"
+      if let known = typed_name_type(context, name, scopes) { return destruct_display(.TypeSource(known), context, scopes, depth + 1) }
+    }
+    if let .ArrayLiteral(_, _) = value { return null }
+    if let .Indexed(base, index) = value {
+      let index_at = if let .Scalar(.NumberLiteral(raw)) = index { raw.parse_int() ?? 0 } else { 0 }
+      return destruct_display(destruct_element(.ExprSource(base), index_at, context, scopes, depth + 1), context, scopes, depth + 1)
+    }
+    return null
+  }
+  if let .WidenedSource(value) = source {
+    if let .ParenthesizedValue(inner) = value { return destruct_display(.WidenedSource(inner), context, scopes, depth + 1) }
+    if let .Scalar(literal) = value {
+      if let .StringLiteral(_) = literal { return null }
+      if let .NumberLiteral(_) = literal { return "number" }
+      if let .BooleanLiteral(_) = literal { return "boolean" }
+      return "null"
+    }
+    if let .ArrayLiteral(_, _) = value { return null }
+    return destruct_display(.ExprSource(value), context, scopes, depth + 1)
+  }
+  if let .TypeSource(target) = source {
+    if let .ParenthesizedType(inner) = target { return destruct_display(.TypeSource(inner), context, scopes, depth + 1) }
+    if let .ReadonlyType(inner) = target { return destruct_display(.TypeSource(inner), context, scopes, depth + 1) }
+    if let .ArrayType(_) = target { return null }
+    if let .TupleType(_) = target { return null }
+    if let .NamedType(path, args) = target {
+      return null when path.len() != 1
+      let name = path[0]
+      if name in ["number", "boolean", "bigint", "symbol", "object", "unknown", "null", "undefined"] { return name }
+      if name == "Array" or name == "ReadonlyArray" { return null when args.len() == 1 }
+      return null
+    }
+  }
+  null
+}
+
+pure destruct_element(source: DestructSource, index: Int, context: scanner.CursorContext, scopes: List[Int], depth: Int) -> DestructSource {
+  return .UnknownSource when depth > 8
+  if let .UnknownSource = source { return source }
+  if let .CharSource = source { return source }
+  if let .ExprSource(value) = source {
+    if let .ParenthesizedValue(inner) = value { return destruct_element(.ExprSource(inner), index, context, scopes, depth + 1) }
+    if let .ArrayLiteral(elements, _) = value {
+      return .WidenedSource(elements[index]) when index >= 0 and index < elements.len()
+      return .TypeSource(.NamedType(["undefined"], []))
+    }
+    if let .ReadName(name) = value {
+      if let known = typed_name_type(context, name, scopes) { return destruct_element(.TypeSource(known), index, context, scopes, depth + 1) }
+    }
+    return .UnknownSource
+  }
+  if let .WidenedSource(value) = source {
+    if let .ArrayLiteral(elements, _) = value {
+      return .WidenedSource(elements[index]) when index >= 0 and index < elements.len()
+      return .TypeSource(.NamedType(["undefined"], []))
+    }
+    return destruct_element(.ExprSource(value), index, context, scopes, depth + 1)
+  }
+  if let .TypeSource(target) = source {
+    if let .ParenthesizedType(inner) = target { return destruct_element(.TypeSource(inner), index, context, scopes, depth + 1) }
+    if let .ReadonlyType(inner) = target { return destruct_element(.TypeSource(inner), index, context, scopes, depth + 1) }
+    if let .ArrayType(item) = target { return .TypeSource(item) }
+    if let .TupleType(elements) = target {
+      return .TypeSource(elements[index].target) when index >= 0 and index < elements.len()
+      return .TypeSource(.NamedType(["undefined"], []))
+    }
+    if let .NamedType(path, args) = target {
+      return .UnknownSource when path.len() != 1
+      return .CharSource when path[0] == "string"
+      if (path[0] == "Array" or path[0] == "ReadonlyArray") and args.len() == 1 { return .TypeSource(args[0]) }
+    }
+  }
+  .UnknownSource
+}
+
+type IterableWalk = {at: Int, diagnostics: List[model.Diagnostic]}
+
+pure iterable_pattern_walk(pattern: model.Pattern, source: DestructSource, starts: List[Int], at: Int, file: model.FileId, context: scanner.CursorContext, scopes: List[Int], depth: Int) -> IterableWalk {
+  return IterableWalk(at:, diagnostics: []) when depth > 12
+  if let .ArrayPattern(elements, _) = pattern {
+    var pos = at
+    var start = -1
+    if pos < starts.len() { start = starts[pos]; pos += 1 }
+    var diagnostics: List[model.Diagnostic] = []
+    if start >= 0 {
+      if let display = destruct_display(source, context, scopes, 0) {
+        diagnostics += [model.Diagnostic(category: .Semantic, code: "TS2488", message: f"Type '{display}' must have a '[Symbol.iterator]()' method that returns an iterator.", file:, span: model.Span(start:, end: start + 1))]
+      }
+    }
+    for index in range(elements.len()) {
+      guard let sub = elements[index].target else { continue }
+      let element = destruct_element(source, index, context, scopes, 0)
+      let walked = iterable_pattern_walk(sub, element, starts, pos, file, context, scopes, depth + 1)
+      pos = walked.at
+      for item in walked.diagnostics { diagnostics += [item] }
+    }
+    return IterableWalk(at: pos, diagnostics:)
+  }
+  if let .ObjectPattern(properties, _) = pattern {
+    var pos = at
+    var diagnostics: List[model.Diagnostic] = []
+    for property in properties {
+      let walked = iterable_pattern_walk(property.target, .UnknownSource, starts, pos, file, context, scopes, depth + 1)
+      pos = walked.at
+      for item in walked.diagnostics { diagnostics += [item] }
+    }
+    return IterableWalk(at: pos, diagnostics:)
+  }
+  IterableWalk(at:, diagnostics: [])
 }
 
 pure class_site_for(context: scanner.CursorContext, start: Int) -> model.ClassSite? {
@@ -1504,6 +1683,46 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
         class_display(owner)
       }
       yield missing_member(source.id, site.span, site.member, display, class_member_names(receiver, site.static, context, 0))
+    }
+    for site in context.override_sites {
+      guard let owner = class_site_for(context, site.owner) else { continue }
+      continue when owner.base == ""
+      guard let parent = class_site_named(context, owner.base, owner.start) else { continue }
+      guard let known = class_member_lookup(parent, site.name, site.static, context, 0) else { continue }
+      continue when known
+      let base_name = if owner.base_text != "" { owner.base_text } else { parent.name }
+      yield model.Diagnostic(category: .Semantic, code: "TS4113", message: f"This member cannot have an 'override' modifier because it is not declared in the base class '{base_name}'.", file: source.id, span: site.span)
+    }
+    for site in context.accessor_sites {
+      var returned = false
+      for ret in context.return_sites {
+        if ret.kind in ["return", "value"] and ret.owner == site.body_start { returned = true }
+      }
+      continue when returned
+      yield model.Diagnostic(category: .Semantic, code: "TS2378", message: "A 'get' accessor must return a value.", file: source.id, span: site.span)
+    }
+    for site in context.indexed_type_sites {
+      guard let keys = keyed_source_keys(site.index) else { continue }
+      guard site.object is .ObjectType(_) else { continue }
+      let members = if let .ObjectType(found) = unwrap_type(site.object) { found } else { [] }
+      let present = object_member_names(members)
+      for key in keys {
+        continue when key in present
+        var display = null
+        if let .ObjectType(found) = unwrap_type(site.object) { display = literal_type_display(.ObjectType(found), 0) }
+        guard let shown = display else { break }
+        yield model.Diagnostic(category: .Semantic, code: "TS2339", message: f"Property '{key}' does not exist on type '{shown}'.", file: source.id, span: site.span)
+        break
+      }
+    }
+    for site in context.iterable_sites {
+      var origin: DestructSource = .UnknownSource
+      if let annotation = site.annotation {
+        origin = .TypeSource(annotation)
+      } else if let initializer = site.initializer {
+        origin = .ExprSource(initializer)
+      }
+      for item in iterable_pattern_walk(site.pattern, origin, site.starts, 0, source.id, context, site.scopes, 0).diagnostics { yield item }
     }
     for site in context.literal_patterns {
       for item in literal_destructure_checks(site.pattern, site.shape, source.id, [], 0) { yield item }

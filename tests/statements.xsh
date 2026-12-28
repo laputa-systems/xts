@@ -1420,3 +1420,85 @@ for row in [
   assert found.len() == 1, row.source
   assert found[0].code == "TS2551" and found[0].span.start == row.start and found[0].message == row.message, row.source
 }
+
+
+## Array destructuring over a source whose type is known to be non-iterable reports TS2488 at the array pattern, recursing into nested array patterns; iterable sources stay clean.
+type IterableRow = {source: Str, start: Int, message: Str}
+for row in [
+  IterableRow(source: "const [a] = 1;\n", start: 6, message: "Type '1' must have a '[Symbol.iterator]()' method that returns an iterator."),
+  IterableRow(source: "const [a] = true;\n", start: 6, message: "Type 'true' must have a '[Symbol.iterator]()' method that returns an iterator."),
+  IterableRow(source: "const [a] = undefined;\n", start: 6, message: "Type 'undefined' must have a '[Symbol.iterator]()' method that returns an iterator."),
+  IterableRow(source: "const [[a]] = [1];\n", start: 7, message: "Type 'number' must have a '[Symbol.iterator]()' method that returns an iterator."),
+  IterableRow(source: "function d([a]: number) { return a; }\n", start: 11, message: "Type 'number' must have a '[Symbol.iterator]()' method that returns an iterator."),
+  IterableRow(source: "function d([a]: unknown) { return a; }\n", start: 11, message: "Type 'unknown' must have a '[Symbol.iterator]()' method that returns an iterator."),
+  IterableRow(source: "function d([[a]]: number) { return a; }\n", start: 11, message: "Type 'number' must have a '[Symbol.iterator]()' method that returns an iterator."),
+  IterableRow(source: "function d([[a]]: number[]) { return a; }\n", start: 12, message: "Type 'number' must have a '[Symbol.iterator]()' method that returns an iterator."),
+  IterableRow(source: "for (const [x] of 1) {}\n", start: 11, message: "Type '1' must have a '[Symbol.iterator]()' method that returns an iterator."),
+  IterableRow(source: "function d([[a]]: readonly number[]) { return a; }\n", start: 12, message: "Type 'number' must have a '[Symbol.iterator]()' method that returns an iterator."),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS2488" and found[0].span.start == row.start and found[0].message == row.message, row.source
+}
+for source in [
+  "const [a] = \"ab\";\n",
+  "const [a] = [1, 2];\n",
+  "const [a, b] = [1, 2];\n",
+  "const [a] = [1] as unknown as number[];\n",
+  "function d([a]: string) { return a; }\n",
+  "function d([a]: number[]) { return a; }\n",
+  "function d([a]: any) { return a; }\n",
+  "function d([[a]]: number[][]) { return a; }\n",
+  "for (const [x] of [1]) {}\n",
+  "for (const [x] of \"ab\") {}\n",
+  "const { a } = { a: 1 };\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+
+
+## A member with an `override` modifier reports TS4113 at its name when the locally declared base class, its bases, or neither declares that member; external or unknown bases stay silent.
+type OverrideRow = {source: Str, start: Int}
+for row in [
+  OverrideRow("class Base { m(): void {} }\nclass D extends Base { override nope(): void {} }\n", 60),
+  OverrideRow("class Base { static t(): void {} }\nclass D extends Base { static override u(): void {} }\n", 74),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == 1, row.source
+  assert found[0].code == "TS4113" and found[0].span.start == row.start, row.source
+  assert found[0].message == "This member cannot have an 'override' modifier because it is not declared in the base class 'Base'.", row.source
+}
+for source in [
+  "class Base { m(): void {} }\nclass D extends Base { override m(): void {} }\n",
+  "class Base { m(): void {} }\nclass Mid extends Base { x = 1; }\nclass D extends Mid { override m(): void {} }\n",
+  "declare class Ext { m(): void; }\nclass D extends Ext { override m(): void {} }\n",
+] {
+  assert entry_checks(source).is_empty(), source
+}
+for item in entry_checks("class D extends Missing { override m(): void {} }\n") { assert item.code != "TS4113" }
+
+## A get accessor whose body has no return reports TS2378 at its name, in object literals and classes; a return or a throw keeps it quiet.
+type GetterRow = {source: Str, start: Int, needs: Bool}
+for row in [
+  GetterRow("const o = { get v(): number {} };\n", 16, true),
+  GetterRow("const o = { get v() {} };\n", 16, false),
+  GetterRow("class C { get v(): number {} }\n", 14, true),
+  GetterRow("const o = { get v(): number { 1; }, set v(x: number) {} };\n", 16, true),
+] {
+  let found = entry_checks(row.source)
+  assert found.len() == (if row.needs { 2 } else { 1 }), row.source
+  assert found[0].code == "TS2378" and found[0].span.start == row.start, row.source
+  assert found[0].message == "A 'get' accessor must return a value.", row.source
+  if row.needs { assert found[1].code == "TS2355", row.source }
+}
+for source in [
+  "const o = { get v(): number { return 1; } };\n",
+  "const o = { get v(): number { throw 1; } };\n",
+  "const o = { get v(): number { return; } };\n",
+  "class C { get v(): number { return 1; } }\n",
+  "class C { get v(): number { throw 1; } }\n",
+  "const o = { set v(x: number) {} };\n",
+] {
+  let found = entry_checks(source)
+  for item in found { assert item.code != "TS2378", source }
+}
