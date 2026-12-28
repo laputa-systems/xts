@@ -2099,6 +2099,11 @@ assert check_compile({"main.ts": "type Listing = { key: string } | { items: { k:
 let entry_alias_unknown = check_compile({"main.ts": "type Listing = { key: Missing };\nconst x: number = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check).diagnostics
 assert entry_alias_unknown.len() == 1 and entry_alias_unknown[0].category == .Unsupported and entry_alias_unknown[0].message == "Unsupported statement in entry module"
 assert entry_alias_unknown[0].span == model.Span(start: 0, end: 32)
+# Alias object members may hold nested object type literals and arrays of them; unknown names inside still report.
+assert exported_function_diags("export type ExportData = { schemaVersion: 1; registry: string; receipts: { key: string }[] };\n").is_empty()
+let alias_nested_missing = exported_function_diags("export type ExportData = { receipts: { key: Missing }[] };\n")
+assert alias_nested_missing.len() == 1 and alias_nested_missing[0].message == "Unsupported exported type alias: named type reference 'Missing'"
+assert alias_nested_missing[0].span == model.Span(start: 0, end: 58)
 
 
 # Intersection types validate every part in constraints, aliases and annotations; unmodeled parts still report.

@@ -5311,13 +5311,15 @@ pure alias_problem(alias: model.AliasDeclaration, modeled: Map[Bool], interfaces
   object_alias_problem(alias.target, scope, 0)
 }
 
-# A type alias target may be an object type literal, or an intersection or union of modeled types and object type literals; each literal's members validate like annotation members.
+# A type alias target may be an object type literal, an array or tuple of them, or an intersection or union of modeled types and object type literals; each literal's members validate recursively.
 pure object_alias_problem(target: model.SignatureType, scope: ModelScope, depth: Int) -> Str? {
   return "recursive type alias" when depth > 12
   if let .ParenthesizedType(inner) = target { return object_alias_problem(inner, scope, depth + 1) }
+  if let .ArrayType(inner) = target { return object_alias_problem(inner, scope, depth + 1) }
+  if let .ReadonlyType(inner) = target { return object_alias_problem(inner, scope, depth + 1) }
   if let .ObjectType(members) = target {
     for member in members {
-      if let reason = member_problem(member, scope, depth + 1) { return reason }
+      if let reason = object_member_problem(member, scope, depth + 1) { return reason }
     }
     return null
   }
@@ -5333,7 +5335,25 @@ pure object_alias_problem(target: model.SignatureType, scope: ModelScope, depth:
     }
     return null
   }
+  if let .TupleType(elements) = target {
+    for element in elements {
+      if let reason = object_alias_problem(element.target, scope, depth + 1) { return reason }
+    }
+    return null
+  }
   alias_target_problem(target, scope, depth)
+}
+
+pure object_member_problem(member: model.InterfaceMember, scope: ModelScope, depth: Int) -> Str? {
+  return "nested interface member" when depth > 8
+  if let .RequiredProperty(field) = member { return object_alias_problem(typeref_type(field.target), scope, depth + 1) }
+  if let .OptionalProperty(field) = member { return object_alias_problem(typeref_type(field.target), scope, depth + 1) }
+  if let .TypedProperty(_, _, target) = member { return object_alias_problem(target, scope, depth + 1) }
+  if let .LiteralProperty(_, _, _) = member { return null }
+  if let .MethodSignature(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
+  if let .OptionalMethod(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
+  if let .ReadonlyMember(inner) = member { return object_member_problem(inner, scope, depth + 1) }
+  null
 }
 
 # Parameter annotations accept object type literals whose members all validate, including inside unions.
@@ -5363,50 +5383,10 @@ pure annotation_problem(target: model.SignatureType, scope: ModelScope, depth: I
   alias_target_problem(target, scope, depth)
 }
 
-# Entry type aliases outside the relation arena validate their named references, allowing object type literals at any depth.
+# Entry type aliases outside the relation arena validate their named references like library alias targets; constructor types stay unsupported there.
 pure entry_alias_problem(target: model.SignatureType, scope: ModelScope, depth: Int) -> Str? {
-  return "recursive type alias" when depth > 12
-  if let .ParenthesizedType(inner) = target { return entry_alias_problem(inner, scope, depth + 1) }
-  if let .ArrayType(inner) = target { return entry_alias_problem(inner, scope, depth + 1) }
-  if let .ReadonlyType(inner) = target { return entry_alias_problem(inner, scope, depth + 1) }
-  if let .UnionType(parts) = target {
-    for part in parts {
-      if let reason = entry_alias_problem(part, scope, depth + 1) { return reason }
-    }
-    return null
-  }
-  if let .IntersectionType(parts) = target {
-    for part in parts {
-      if let reason = entry_alias_problem(part, scope, depth + 1) { return reason }
-    }
-    return null
-  }
-  if let .ObjectType(members) = target {
-    for member in members {
-      if let reason = entry_member_problem(member, scope, depth + 1) { return reason }
-    }
-    return null
-  }
-  if let .TupleType(elements) = target {
-    for element in elements {
-      if let reason = entry_alias_problem(element.target, scope, depth + 1) { return reason }
-    }
-    return null
-  }
   return "type expression" when target is .ConstructorType(_, _, _, _)
-  alias_target_problem(target, scope, depth)
-}
-
-pure entry_member_problem(member: model.InterfaceMember, scope: ModelScope, depth: Int) -> Str? {
-  return "nested interface member" when depth > 8
-  if let .RequiredProperty(field) = member { return entry_alias_problem(typeref_type(field.target), scope, depth + 1) }
-  if let .OptionalProperty(field) = member { return entry_alias_problem(typeref_type(field.target), scope, depth + 1) }
-  if let .TypedProperty(_, _, target) = member { return entry_alias_problem(target, scope, depth + 1) }
-  if let .LiteralProperty(_, _, _) = member { return null }
-  if let .MethodSignature(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
-  if let .OptionalMethod(_, signature) = member { return signature_problem(signature, scope, depth + 1) }
-  if let .ReadonlyMember(inner) = member { return entry_member_problem(inner, scope, depth + 1) }
-  null
+  object_alias_problem(target, scope, depth)
 }
 
 pure signature_problem(signature: model.Signature, scope: ModelScope, depth: Int) -> Str? {
