@@ -746,7 +746,7 @@ for row in [
   JsxAttributeRow(source: "const a = <req must=\"x\" opt={1} extra=\"y\" />;\n", code: "TS2322", start: 32, ends: 37, message: "Type '{ ... }' is not assignable to the declared attribute type."),
   JsxAttributeRow(source: "const a = <items items={[1]} />;\n", code: "TS2322", start: 17, ends: 22, message: "Type '1[]' is not assignable to type 'string[]'."),
   JsxAttributeRow(source: "const a = <items />;\n", code: "TS2741", start: 11, ends: 16, message: "Property 'items' is missing in type '{}' but required in type '{ ... }'."),
-  JsxAttributeRow(source: "const a = <div {...{ id: 1 }} />;\n", code: "TS2322", start: 15, ends: 29, message: "Type '{{ ... }}' is not assignable to the declared attributes."),
+  JsxAttributeRow(source: "const a = <div {...{ id: 1 }} />;\n", code: "TS2322", start: 11, ends: 14, message: "Type '{{ ... }}' is not assignable to the declared attributes."),
   JsxAttributeRow(source: "const a = <div id=\"a\" id=\"b\" />;\n", code: "TS17001", start: 22, ends: 24, message: "JSX elements cannot have multiple attributes with the same name."),
   JsxAttributeRow(source: "const a = <unknown />;\n", code: "TS2339", start: 10, ends: 11, message: "Property 'unknown' does not exist on type 'JSX.IntrinsicElements'."),
 ] {

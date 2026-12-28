@@ -1376,9 +1376,7 @@ pure jsx_element_diagnostics(source: model.Source, context: scanner.CursorContex
       }
       let missing = [field.name for field in props if !field.optional and !(field.name in covered) and !(field.name == "children" and site.children > 0)]
       if spread_mismatch {
-        var at = name_span
-        if !spreads.is_empty() { at = spreads[0].name_span }
-        diagnostics += [jsx_diag(source.id, at, "TS2322", "Type '{{ ... }}' is not assignable to the declared attributes.")]
+        diagnostics += [jsx_diag(source.id, name_span, "TS2322", "Type '{{ ... }}' is not assignable to the declared attributes.")]
       } else if !missing.is_empty() and !spread_unknown {
         diagnostics += [jsx_diag(source.id, name_span, "TS2741", f"Property '{missing[0]}' is missing in type '{{}}' but required in type '{{ ... }}'.")]
       }
