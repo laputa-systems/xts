@@ -873,6 +873,7 @@ pure substitute_bindings(target: model.SignatureType, bindings: List[TypeBinding
   }
   if let .UnionType(parts) = target { return .UnionType([substitute_bindings(part, bindings) for part in parts]) }
   if let .ArrayType(inner) = target { return .ArrayType(substitute_bindings(inner, bindings)) }
+  if let .ReadonlyType(inner) = target { return .ReadonlyType(substitute_bindings(inner, bindings)) }
   if let .ParenthesizedType(inner) = target { return .ParenthesizedType(substitute_bindings(inner, bindings)) }
   if let .KeyOf(inner) = target { return .KeyOf(substitute_bindings(inner, bindings)) }
   if let .IndexedAccess(base, index) = target { return .IndexedAccess(substitute_bindings(base, bindings), substitute_bindings(index, bindings)) }
@@ -1463,6 +1464,7 @@ pure type_display(target: model.SignatureType, drop_undefined: Bool, depth: Int)
     return "{}" when fields.is_empty()
     return "{ " + fields.join(" ") + " }"
   }
+  if let .ReadonlyType(inner) = target { return "readonly " + type_display(inner, false, depth + 1) }
   if let .ArrayType(inner) = target { return type_display(inner, false, depth + 1) + "[]" }
   if let .TupleType(elements) = target {
     let items = collect {
@@ -1944,6 +1946,10 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
     guard let value = eval_type(inner, bindings, types, shapes, depth + 1) else { return null }
     return .ArrayType(value)
   }
+  if let .ReadonlyType(inner) = target {
+    guard let value = eval_type(inner, bindings, types, shapes, depth + 1) else { return null }
+    return .ReadonlyType(value)
+  }
   if let .KeyOf(inner) = target {
     guard let value = eval_type(inner, bindings, types, shapes, depth + 1) else { return null }
     return .UnionType([.NamedType(["string"], []), .NamedType(["number"], []), .NamedType(["symbol"], [])]) when value == .NamedType(["any"], [])
@@ -2067,6 +2073,8 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
 pure is_assignable(source: model.SignatureType, target: model.SignatureType, shapes: Shapes, depth: Int) -> Bool? {
   return null when depth > 16
   return true when source == target
+  if let .ReadonlyType(inner) = target { return is_assignable(source, inner, shapes, depth + 1) }
+  if let .ReadonlyType(inner) = source { return is_assignable(inner, target, shapes, depth + 1) }
   if let .ParenthesizedType(inner) = target { return is_assignable(source, inner, shapes, depth + 1) }
   if let .ParenthesizedType(inner) = source { return is_assignable(inner, target, shapes, depth + 1) }
   return true when target == .NamedType(["any"], []) or target == .NamedType(["unknown"], [])

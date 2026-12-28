@@ -1436,6 +1436,11 @@ assert entry_diag("function f(): any { return new URL(\"https://x\"); }\n").is_e
 let entry_global_call = entry_diag("function f(): any { return JSON(); }\n")
 assert entry_global_call.len() == 1 and entry_global_call[0].category == .Unsupported and entry_global_call[0].message == "Unsupported global value 'JSON'"
 assert entry_global_call[0].span == model.Span(start: 27, end: 31)
+# Readonly array annotations evaluate and accept mutable array initializers; mismatches report the readonly type.
+assert entry_diag("let xs: readonly number[] = [1, 2];\n").is_empty()
+let entry_readonly_array = entry_diag("let xs: readonly number[] = [\"a\"];\n")
+assert entry_readonly_array.len() == 1 and entry_readonly_array[0].code == "TS2322" and entry_readonly_array[0].span == model.Span(start: 4, end: 6)
+assert entry_readonly_array[0].message == "Type '\"a\"[]' is not assignable to type 'readonly number[]'."
 # Promise static combinators check their argument and yield Promise results: all and allSettled yield arrays and race yields any.
 assert entry_diag("function f(): Promise<number[]> { return Promise.all([1, 2]); }\n").is_empty()
 assert entry_diag("async function f(): Promise<number> { const xs = await Promise.all([1, 2]); return xs[0]; }\n").is_empty()
