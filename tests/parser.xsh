@@ -3682,3 +3682,13 @@ let misordered_abstract_declare = parse("abstract declare declare class C {}\nex
 assert misordered_abstract_declare.diagnostics[0].code == "TS1029" and misordered_abstract_declare.diagnostics[0].span == model.Span(start: 9, end: 16)
 let abstract_interface_duplicate = parse("abstract abstract interface I {}\nexport {};\n")
 assert abstract_interface_duplicate.diagnostics[0].code == "TS1242" and abstract_interface_duplicate.diagnostics[0].span == model.Span(start: 0, end: 8)
+
+## A declare followed by a phase modifier name on the same line reports TS1146 at the end of declare, as tsc reports it.
+let phase_declaration = parse("declare defer AmbientEnum {}\nexport {};\n")
+assert phase_declaration.statements.is_empty() and phase_declaration.diagnostics.len() == 1
+assert phase_declaration.diagnostics[0].code == "TS1146" and phase_declaration.diagnostics[0].message == "Declaration expected."
+assert phase_declaration.diagnostics[0].span == model.Span(start: 7, end: 7)
+let exported_phase_declaration = parse("export declare defer X {}\nexport {};\n")
+assert exported_phase_declaration.diagnostics[0].code == "TS1146" and exported_phase_declaration.diagnostics[0].span == model.Span(start: 14, end: 14)
+assert parse("declare defer class C {}\nexport {};\n").diagnostics[0].code == "TS1434"
+assert parse("declare defer\nX {}\nexport {};\n").diagnostics[0].code == "TS1434"

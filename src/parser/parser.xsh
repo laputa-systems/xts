@@ -12349,6 +12349,14 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       }
       let ambient_variable = exporting and ambient_source(source.name) and s.text in ["const", "let", "var"]
       let declare_next = scanner.scan(s)
+      if s.text == "declare" and !declare_next.newline and declare_next.text in ["defer", "source"] {
+        let after = scanner.scan(declare_next)
+        if after.kind == .Word and !after.newline and after.text not in reserved_words {
+          s = fail_span(s, s.end, s.end, "TS1146", "Declaration expected.")
+          general_at = start
+          break
+        }
+      }
       if (s.text == "declare" and !declare_next.newline and (declaration_ahead(declare_next) or declare_next.text in ["export", "using"] or (declare_next.text == "await" and using_follows(declare_next)) or (declare_next.kind == .Word and declare_next.text == "let" and scanner.scan(declare_next).text == "#"))) or ambient_variable {
         let {start: declare_start, end: declare_end, ..} = s
         if ! ambient_variable {
