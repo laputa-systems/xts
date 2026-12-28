@@ -377,6 +377,11 @@ export proc cached_declarations(directory: Path, sources: List[model.Source]) [f
   Ok(declarations)
 }
 
+## The declarations index parsed directly from the library sources: the same model a decoded warm artifact yields, for when no cache directory is set or the artifact is absent.
+export pure parsed_declarations(sources: List[model.Source]) -> Declarations {
+  index_files(environment_codec.encode_files(environment_codec.files(sources))) ?? empty_declarations()
+}
+
 ## The merged interface template declared under a name across these declaration files, in file order.
 export pure template_of(files: List[environment_codec.TemplateFile], name: Str) -> model.InterfaceTemplate? {
   let found: List[model.InterfaceTemplate] = collect {
