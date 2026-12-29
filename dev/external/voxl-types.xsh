@@ -263,6 +263,7 @@ print f"oracle: clean 0 diagnostics in {projects.len()} projects; controls {orac
 var derived: Map[Any] = {}
 var xts_log: List[Map[Any]] = []
 var blockers: List[Str] = []
+var unresolved_ops = 0
 env ({XTS_LIB_DIR: f"{lib_dir}"}) {
 for spec in projects {
   let clean_expected: List[Expected] = []
@@ -300,6 +301,7 @@ for spec in projects {
     var diags: List[XtsDiag] = []
     var want = spec_expected
     if let Ok(result) = program.directory(directory, .Check) {
+      unresolved_ops += result.unresolved.len()
       let names = result.sources
       var texts: Map[Str] = {}
       for name in names {
@@ -367,10 +369,16 @@ for spec in projects {
 }
 }
 receipt["derived"] = derived
+receipt["unresolved"] = unresolved_ops
 workspace.close()
 if !blockers.is_empty() {
   print f"blocked: XTS check unsupported at {blockers[0]}"
   let code = finish(receipt, f"blocked: XTS check unsupported at {blockers[0]}", 1)
+  exit code
+}
+guard unresolved_ops == 0 else {
+  print f"unresolved: XTS check recorded {unresolved_ops} unresolved operations"
+  let code = finish(receipt, "unresolved: XTS check recorded unresolved operations", 1)
   exit code
 }
 let code = finish(receipt, "qualified", 0)

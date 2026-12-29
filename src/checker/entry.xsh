@@ -1220,6 +1220,95 @@ pure declared_normalize(target: model.SignatureType, scope: DeclaredScope, depth
   any_signature()
 }
 
+# The written form of a declared type for unresolved-op reasons: named types and arrays keep their spelling, other forms get a short kind word.
+pure declared_name_text(target: model.SignatureType) -> Str {
+  if let .NamedType(path, arguments) = target {
+    let head = path.join(".")
+    return head when arguments.is_empty()
+    return head + "<" + [declared_name_text(argument) for argument in arguments].join(", ") + ">"
+  }
+  if let .ParenthesizedType(inner) = target { return "(" + declared_name_text(inner) + ")" }
+  if let .ReadonlyType(inner) = target { return "readonly " + declared_name_text(inner) }
+  if let .ArrayType(inner) = target { return declared_name_text(inner) + "[]" }
+  if let .UnionType(parts) = target { return [declared_name_text(part) for part in parts].join(" | ") }
+  if let .IntersectionType(parts) = target { return [declared_name_text(part) for part in parts].join(" & ") }
+  if let .FunctionType(_, _, _) = target { return "function type" }
+  if let .ConstructorType(_, _, _, _) = target { return "constructor type" }
+  if let .ObjectType(_) = target { return "object type" }
+  if let .TupleType(_) = target { return "tuple type" }
+  if let .KeyOf(_) = target { return "keyof type" }
+  if let .IndexedAccess(_, _) = target { return "indexed access type" }
+  if let .MappedType(_) = target { return "mapped type" }
+  if let .ConditionalType(_, _, _, _) = target { return "conditional type" }
+  if let .TypeQuery(_, _) = target { return "typeof type" }
+  "type expression"
+}
+
+# The declared shapes declared_normalize would collapse to any: each reason names the type or member form the declared scope cannot model.
+pure declared_unmodeled(target: model.SignatureType, scope: DeclaredScope, depth: Int) -> List[Str] {
+  return ["recursion depth"] when depth > 10
+  if let .ParenthesizedType(inner) = target { return declared_unmodeled(inner, scope, depth + 1) }
+  if let .ReadonlyType(inner) = target { return declared_unmodeled(inner, scope, depth + 1) }
+  return [] when target is .LiteralTypeNode(_)
+  if let .ArrayType(inner) = target { return declared_unmodeled(inner, scope, depth + 1) }
+  if let .UnionType(parts) = target {
+    return collect {
+      for part in parts {
+        for reason in declared_unmodeled(part, scope, depth + 1) {
+          yield reason unless reason in ["recursion depth"]
+        }
+      }
+    }
+  }
+  if let .FunctionType(_, parameters, result) = target {
+    return collect {
+      for parameter in parameters {
+        for reason in declared_unmodeled(parameter.target, scope, depth + 1) {
+          yield reason unless reason in ["recursion depth"]
+        }
+      }
+      for reason in declared_unmodeled(result, scope, depth + 1) {
+        yield reason unless reason in ["recursion depth"]
+      }
+    }
+  }
+  if let .ObjectType(members) = target {
+    guard let fields = member_fields(members, depth + 1) else { return ["object member form"] }
+    return collect {
+      for field in fields {
+        for reason in declared_unmodeled(field.target, scope, depth + 1) {
+          yield reason unless reason in ["recursion depth"]
+        }
+      }
+    }
+  }
+  if let .NamedType(path, arguments) = target {
+    if path.len() == 1 {
+      let name = path[0]
+      if arguments.is_empty() and name in ["any", "unknown", "string", "number", "boolean", "symbol", "bigint", "object", "never", "void", "undefined", "null", "true", "false"] { return [] }
+      if name == "Array" or name == "ReadonlyArray" {
+        return declared_unmodeled(arguments[0], scope, depth + 1) when arguments.len() == 1
+        return [f"'{name}' with {arguments.len()} type arguments"]
+      }
+      if arguments.is_empty() {
+        if let Ok(alias) = scope.aliases.get(name) { return declared_unmodeled(alias.target, scope, depth + 1) }
+        if let Ok(template) = scope.interfaces.get(name) {
+          guard let fields = template_fields(template, scope, depth + 1) else { return [f"interface '{name}' with an unmodeled member"] }
+          return collect {
+            for field in fields {
+              for reason in declared_unmodeled(field.target, scope, depth + 1) {
+                yield reason unless reason in ["recursion depth"]
+              }
+            }
+          }
+        }
+      }
+    }
+    return [f"type '{declared_name_text(target)}'"]
+  }
+  [f"type form '{declared_name_text(target)}'"]
+}
+
 pure literal_equal(left: model.LiteralType, right: model.LiteralType) -> Bool {
   if let .StringLiteral(a) = left {
     if let .StringLiteral(b) = right { return (constants.decoded_string(a) ?? a) == (constants.decoded_string(b) ?? b) }
@@ -1572,7 +1661,8 @@ pure jsx_function_type(function: model.FunctionValue, context: scanner.CursorCon
   .FunctionType(function.type_parameters, parameters, result)
 }
 
-pure jsx_attribute_type(attribute: model.JsxAttributeSite, context: scanner.CursorContext, scopes: List[Int], index: EntryIndex, scope: DeclaredScope) -> model.SignatureType {
+# The type of a JSX attribute value, or null when its expression is not modeled: callers report that as an unresolved op rather than treating it as any.
+pure jsx_attribute_type(attribute: model.JsxAttributeSite, context: scanner.CursorContext, scopes: List[Int], index: EntryIndex, scope: DeclaredScope) -> model.SignatureType? {
   return .LiteralTypeNode(.BooleanLiteral(true)) when attribute.kind == "none"
   return .LiteralTypeNode(.StringLiteral(attribute.text)) when attribute.kind == "string"
   if attribute.kind == "spread" {
@@ -1585,7 +1675,7 @@ pure jsx_attribute_type(attribute: model.JsxAttributeSite, context: scanner.Curs
       if let found = jsx_value_type(expression, context, scopes, index, scope, 0) { return found }
     }
   }
-  any_signature()
+  null
 }
 
 pure function_props(parameters: List[model.ParameterBinding]) -> model.SignatureType? {
@@ -1910,21 +2000,36 @@ pure jsx_diag(file: model.FileId, span: model.Span, code: Str, message: Str) -> 
   model.Diagnostic(category: .Semantic, code:, message:, file:, span:)
 }
 
-pure jsx_element_diagnostics(source: model.Source, context: scanner.CursorContext, scope: DeclaredScope, index: EntryIndex, statements: List[model.Statement], site: model.JsxElementSite) -> List[model.Diagnostic] {
+type JsxAudit = {diagnostics: List[model.Diagnostic], unresolved: List[model.UnresolvedOp]}
+
+pure jsx_op(kind: Str, span: model.Span, reason: Str) -> model.UnresolvedOp {
+  model.UnresolvedOp(kind:, span:, reason:)
+}
+
+pure jsx_element_audit(source: model.Source, context: scanner.CursorContext, scope: DeclaredScope, index: EntryIndex, statements: List[model.Statement], site: model.JsxElementSite) -> JsxAudit {
   var fields: List[DeclaredField]? = null
+  let name_span = model.Span(start: site.name_start, end: site.name_end)
+  var unresolved: List[model.UnresolvedOp] = []
   if site.intrinsic {
-    guard let template = scope_template(scope, "JSX.IntrinsicElements") else { return [] }
-    guard let members = template_fields(template, scope, 0) else { return [] }
+    guard let template = scope_template(scope, "JSX.IntrinsicElements") else { return JsxAudit(diagnostics: [], unresolved: []) }
+    guard let members = template_fields(template, scope, 0) else {
+      return JsxAudit(diagnostics: [], unresolved: [jsx_op("jsx-intrinsic-elements", name_span, "JSX.IntrinsicElements has a member form the declared checker does not model")])
+    }
     guard let found = field_lookup(members, site.name) else {
-      return [jsx_diag(source.id, model.Span(start: site.open, end: site.open + 1), "TS2339", f"Property '{site.name}' does not exist on type 'JSX.IntrinsicElements'.")]
+      return JsxAudit(diagnostics: [jsx_diag(source.id, model.Span(start: site.open, end: site.open + 1), "TS2339", f"Property '{site.name}' does not exist on type 'JSX.IntrinsicElements'.")], unresolved: [])
+    }
+    for reason in declared_unmodeled(found.target, scope, 0) {
+      unresolved += [jsx_op("jsx-intrinsic-element", name_span, f"intrinsic element '{site.name}' has unmodeled type: {reason}")]
     }
     fields = declared_fields(found.target, scope, 0)
   } else {
-    guard let annotation = component_props(site.name, statements) else { return [] }
+    guard let annotation = component_props(site.name, statements) else { return JsxAudit(diagnostics: [], unresolved: []) }
+    for reason in declared_unmodeled(annotation, scope, 0) {
+      unresolved += [jsx_op("jsx-component-props", name_span, f"component '{site.name}' props have unmodeled type: {reason}")]
+    }
     fields = declared_fields(annotation, scope, 0)
   }
-  guard let props = fields else { return [] }
-  let name_span = model.Span(start: site.name_start, end: site.name_end)
+  guard let props = fields else { return JsxAudit(diagnostics: [], unresolved:) }
   var named: List[model.JsxAttributeSite] = []
   var spreads: List[model.JsxAttributeSite] = []
   for attribute in site.attributes {
@@ -1940,14 +2045,22 @@ pure jsx_element_diagnostics(source: model.Source, context: scanner.CursorContex
     last_index[attribute.name] = position
     position += 1
   }
-  let value_types: List[model.SignatureType] = [jsx_attribute_type(named[last_index.get(named[i].name) ?? i], context, site.scopes, index, scope) for i in range(named.len())]
+  let value_types: List[model.SignatureType?] = [jsx_attribute_type(named[last_index.get(named[i].name) ?? i], context, site.scopes, index, scope) for i in range(named.len())]
+  for i in range(named.len()) {
+    if value_types[i] == null {
+      unresolved += [jsx_op("jsx-attribute-value", named[i].name_span, f"attribute '{named[i].name}' has a value expression the declared checker does not model")]
+    }
+  }
   var diagnostics: List[model.Diagnostic] = []
   var type_errors = false
   position = 0
   for attribute in named {
     if let field = field_lookup(props, attribute.name) {
-      let value = value_types[position]
+      let value = value_types[position] ?? any_signature()
       let target = field_effective_target(field, scope)
+      for reason in declared_unmodeled(target, scope, 0) {
+        unresolved += [jsx_op("jsx-declared-type", attribute.name_span, f"attribute '{attribute.name}' has unmodeled declared type: {reason}")]
+      }
       if !declared_assignable(value, target, scope, 0) {
         diagnostics += [jsx_diag(source.id, attribute.name_span, "TS2322", f"Type '{declared_display(value)}' is not assignable to type '{declared_display(target)}'.")]
         type_errors = true
@@ -1961,14 +2074,22 @@ pure jsx_element_diagnostics(source: model.Source, context: scanner.CursorContex
       if field_lookup(props, attribute.name) == null and excess == null { excess = attribute }
     }
     if let extra = excess {
-      diagnostics += [jsx_diag(source.id, extra.name_span, "TS2322", f"Type '{{ ... }}' is not assignable to the declared attribute type.")]
+      diagnostics += [jsx_diag(source.id, extra.name_span, "TS2322", "Type '{ ... }' is not assignable to the declared attribute type.")]
     } else {
       var covered: Set[Str] = set.empty()
       for attribute in named { covered = covered.add(attribute.name) }
       var spread_unknown = false
       var spread_mismatch = false
       for spread in spreads {
-        let normalized = declared_normalize(jsx_attribute_type(spread, context, site.scopes, index, scope), scope, 0)
+        guard let spread_type = jsx_attribute_type(spread, context, site.scopes, index, scope) else {
+          unresolved += [jsx_op("jsx-attribute-spread", spread.name_span, "spread attribute has a value expression the declared checker does not model")]
+          spread_unknown = true
+          continue
+        }
+        for reason in declared_unmodeled(spread_type, scope, 0) {
+          unresolved += [jsx_op("jsx-attribute-spread", spread.name_span, f"spread attribute has unmodeled type: {reason}")]
+        }
+        let normalized = declared_normalize(spread_type, scope, 0)
         guard let provided = declared_fields(normalized, scope, 0) else {
           spread_unknown = true
           continue
@@ -1996,22 +2117,29 @@ pure jsx_element_diagnostics(source: model.Source, context: scanner.CursorContex
       diagnostics += [jsx_diag(source.id, attribute.name_span, "TS17001", "JSX elements cannot have multiple attributes with the same name.")]
     }
   }
-  diagnostics
+  JsxAudit(diagnostics:, unresolved:)
 }
 
-pure jsx_diagnostics(source: model.Source, context: scanner.CursorContext, statements: List[model.Statement], templates: List[model.AmbientTemplateSite], aliases_list: List[model.AmbientAliasSite]) -> List[model.Diagnostic] {
-  return [] when context.jsx_sites.is_empty()
+pure jsx_audit(source: model.Source, context: scanner.CursorContext, statements: List[model.Statement], templates: List[model.AmbientTemplateSite], aliases_list: List[model.AmbientAliasSite]) -> JsxAudit {
+  return JsxAudit(diagnostics: [], unresolved: []) when context.jsx_sites.is_empty()
   let scope = declared_scope(context, templates, aliases_list)
   let index = index_context(context)
-  collect {
-    for site in context.jsx_sites {
-      for item in jsx_element_diagnostics(source, context, scope, index, statements, site) { yield item }
-    }
+  var diagnostics: List[model.Diagnostic] = []
+  var unresolved: List[model.UnresolvedOp] = []
+  for site in context.jsx_sites {
+    let item = jsx_element_audit(source, context, scope, index, statements, site)
+    diagnostics = diagnostics + item.diagnostics
+    unresolved = unresolved + item.unresolved
   }
+  JsxAudit(diagnostics:, unresolved:)
 }
 
 ## Semantic diagnostics for one entry module decided after its statements are built.
-export pure checks(source: model.Source, context: scanner.CursorContext, global_env: environment.Environment, statements: List[model.Statement], templates: List[model.AmbientTemplateSite] = [], aliases_list: List[model.AmbientAliasSite] = []) -> List[model.Diagnostic] {
+## The outcome of entry-module semantic checks: diagnostics and the resolutions the declared checker could not model.
+export type EntryAudit = {diagnostics: List[model.Diagnostic], unresolved: List[model.UnresolvedOp]}
+
+## Entry-module semantic checks with the resolutions the declared checker could not model reported as unresolved ops.
+export pure audit(source: model.Source, context: scanner.CursorContext, global_env: environment.Environment, statements: List[model.Statement], templates: List[model.AmbientTemplateSite] = [], aliases_list: List[model.AmbientAliasSite] = []) -> EntryAudit {
   let index = index_context(context)
   let values = value_candidates(index, global_env)
   let types = type_candidates(index, global_env)
@@ -2213,7 +2341,9 @@ export pure checks(source: model.Source, context: scanner.CursorContext, global_
     for site in context.indexed_accesses {
       for item in indexed_access_diagnostics(source, context, scope, index, site) { yield item }
     }
-    for item in jsx_diagnostics(source, context, statements, templates, aliases_list) { yield item }
   }
-  sort_diagnostics(found)
+  let jsx = jsx_audit(source, context, statements, templates, aliases_list)
+  let unresolved = jsx.unresolved
+  let diagnostics = sort_diagnostics(found + jsx.diagnostics)
+  EntryAudit(diagnostics:, unresolved:)
 }
