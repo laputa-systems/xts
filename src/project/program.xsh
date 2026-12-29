@@ -309,8 +309,9 @@ pure resolution_mode(operation: Operation) -> resolver.ResolutionMode {
   if operation == .Check { .TypesImport } else { .Import }
 }
 
+# A check project places its relocated modules at the root, so a parent-relative specifier written by a root module names a sibling of the project root.
 pure check_specifier(importer: Str, specifier: Str) -> Str {
-  return specifier unless importer == "main.ts" and (specifier == ".." or specifier.starts_with("../"))
+  return specifier unless !("/" in importer) and (specifier == ".." or specifier.starts_with("../"))
   var rest = specifier
   while rest == ".." or rest.starts_with("../") {
     rest = if rest == ".." { "" } else { rest[3..] }
@@ -553,12 +554,16 @@ export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.S
   let linked = linked_modules(graph)?
   let ambients = declarations(files, graph, ! linked.libraries.is_empty(), previous.sources, parsed, settings:)?
   let entry = graph.sources[0]
-  let checked = checker.recheck(entry, linked, ambients, previous.relations, extra_diagnostics(entry, graph.entry_diagnostics), global_env)
-  for item in checked.diagnostics {
-    return Err(ResultSet(diagnostics: checked.diagnostics, artifacts: [], bundle: "", sources: [source.source.name for source in graph.sources], unresolved: checked.unresolved + graph.entry_unresolved)) when item.category == .Unsupported
+  let no_implicit_any = if let config = settings { config.no_implicit_any } else { true }
+  let checked = checker.recheck(entry, linked, ambients, previous.relations, extra_diagnostics(entry, graph.entry_diagnostics), global_env, no_implicit_any:, declaration_roots: root_declarations(files, settings))
+  let modules = module_audits(files, settings, linked, ambients, global_env, checked.diagnostics)
+  let diagnostics = checked.diagnostics + modules.diagnostics
+  let unresolved = checked.unresolved + graph.entry_unresolved + modules.unresolved
+  for item in diagnostics {
+    return Err(ResultSet(diagnostics:, artifacts: [], bundle: "", sources: [source.source.name for source in graph.sources], unresolved:)) when item.category == .Unsupported
   }
   let snapshot = Snapshot(sources: parsed + graph.sources + ambients, relations: checked.snapshot, entry_diagnostics: graph.entry_diagnostics, entry_unresolved: graph.entry_unresolved)
-  Ok(Update(snapshot, checked.diagnostics, checked.hits))
+  Ok(Update(snapshot, diagnostics, checked.hits))
 }
 
 # The global function values a parsed declaration file declares, added to the values already named.
@@ -585,8 +590,18 @@ pure ambient_values(files: Map[Str], settings: resolver.ProjectSettings?, ambien
   values
 }
 
-# Body diagnostics for every linked module: its semantic audit with the module's own declarations and the type and value bindings its imports and root ambient declarations provide, reported at that module's positions.
-pure module_diagnostics(files: Map[Str], settings: resolver.ProjectSettings?, linked: checker.LinkedModules, ambients: List[model.Parsed], global_env: environment.Environment) -> List[model.Diagnostic] {
+# The root declaration files (tsconfig files roots other than main.ts) parsed once for the entry and linked module audits.
+pure root_declarations(files: Map[Str], settings: resolver.ProjectSettings?) -> List[model.Parsed] {
+  collect {
+    for name in declaration_file_names(files, settings) {
+      continue when name == "main.ts" or !name.ends_with(".d.ts") or name not in files
+      yield parser.parse(model.Source(id: model.FileId(0), name:, text: files.get(name) ?? ""))
+    }
+  }
+}
+
+# Every linked module runs the entry semantic audit with the module's own declarations and the type and value bindings its imports and root ambient declarations provide, reported at that module's positions, and its unresolved ops roll up with the entry's.
+pure module_audits(files: Map[Str], settings: resolver.ProjectSettings?, linked: checker.LinkedModules, ambients: List[model.Parsed], global_env: environment.Environment, decided: List[model.Diagnostic] = []) -> entry.EntryAudit {
   var targets: Map[entry.ModuleDeclared] = {}
   var target_values: Map[Map[model.SignatureType]] = {}
   for {key: name, value: module} in linked.libraries {
@@ -595,13 +610,29 @@ pure module_diagnostics(files: Map[Str], settings: resolver.ProjectSettings?, li
     targets[name] = entry.module_declared(parsed)
     target_values[name] = entry.module_value_types(parsed, exported_only: true)
   }
+  var refused: Set[Int] = set.empty()
+  for item in decided {
+    if item.category == .Unsupported { refused = refused.add(item.file.index) }
+  }
   let ambient = ambient_values(files, settings, ambients)
+  var ambient_templates: List[model.AmbientTemplateSite] = []
+  var ambient_aliases: List[model.AmbientAliasSite] = []
+  for ambient_file in ambients {
+    ambient_templates = ambient_templates + ambient_file.ambient_templates
+    ambient_aliases = ambient_aliases + ambient_file.ambient_aliases
+  }
+  for declaration in root_declarations(files, settings) {
+    ambient_templates = ambient_templates + declaration.ambient_templates
+    ambient_aliases = ambient_aliases + declaration.ambient_aliases
+  }
   var diagnostics: List[model.Diagnostic] = []
+  var unresolved: List[model.UnresolvedOp] = []
   for {key: _, value: module} in linked.libraries {
     let parsed = module.parsed
     continue when model.declaration_file(parsed.source.name)
-    var templates: List[model.AmbientTemplateSite] = []
-    var aliases_list: List[model.AmbientAliasSite] = []
+    continue when parsed.source.id.index in refused
+    var templates: List[model.AmbientTemplateSite] = ambient_templates
+    var aliases_list: List[model.AmbientAliasSite] = ambient_aliases
     var values: Map[model.SignatureType] = ambient
     for {key: local, value: signature} in entry.module_value_types(parsed, exported_only: false) { values[local] = signature }
     for stmt in parsed.statements {
@@ -626,8 +657,9 @@ pure module_diagnostics(files: Map[Str], settings: resolver.ProjectSettings?, li
     }
     let outcome = parser.parse_module_checked(parsed.source, global_env:, templates:, aliases: aliases_list, values:)
     diagnostics = diagnostics + outcome.entry
+    unresolved = unresolved + outcome.unresolved
   }
-  diagnostics
+  entry.EntryAudit(diagnostics:, unresolved:)
 }
 
 pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_libraries: List[model.Parsed] = [], settings: resolver.ProjectSettings? = null, global_env: environment.Environment = environment.empty(), std_declarations: environment_cache.Declarations = environment_cache.empty_declarations()) -> ResultSet {
@@ -663,10 +695,12 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
     match declarations(files, graph, ! linked.libraries.is_empty(), [], parsed_libraries, settings:, std_declarations:) {
       Err(result) => return result
       Ok(ambients) => {
-        let checked = checker.audit(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics), global_env, std_declarations)
-        let diagnostics = checked.diagnostics + module_diagnostics(files, settings, linked, ambients, global_env)
+        let no_implicit_any = if let config = settings { config.no_implicit_any } else { true }
+        let checked = checker.audit(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics), global_env, std_declarations, no_implicit_any:, declaration_roots: root_declarations(files, settings))
+        let modules = module_audits(files, settings, linked, ambients, global_env, checked.diagnostics)
+        let diagnostics = checked.diagnostics + modules.diagnostics
         if ! diagnostics.is_empty() or operation == .Check {
-          return ResultSet(diagnostics:, artifacts: [], bundle: "", sources: [source.source.name for source in sources], unresolved: checked.unresolved + graph.entry_unresolved)
+          return ResultSet(diagnostics:, artifacts: [], bundle: "", sources: [source.source.name for source in sources], unresolved: checked.unresolved + graph.entry_unresolved + modules.unresolved)
         }
       }
     }

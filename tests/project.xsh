@@ -1376,6 +1376,10 @@ assert entry_assign[0].message == "Cannot assign to 'x' because it is a constant
 let entry_missing = entry_diag("missing();\n")
 assert entry_missing.len() == 1 and entry_missing[0].code == "TS2304" and entry_missing[0].span == model.Span(start: 0, end: 7)
 assert entry_missing[0].message == "Cannot find name 'missing'."
+# An exported function declaration in the entry module walks like a local function declaration.
+assert entry_diag("export function f(x: number): number { return x; }\n").is_empty()
+let entry_export_return = entry_diag("export function f(): number { return \"x\"; }\n")
+assert entry_export_return.len() == 1 and entry_export_return[0].code == "TS2322"
 let entry_dup = entry_diag("let x = 1;\nlet x = 2;\n")
 assert [item.code for item in entry_dup] == ["TS2451", "TS2451"] and [item.span.start for item in entry_dup] == [4, 15]
 let entry_comma = entry_diag("const r = (1, 2);\n")
@@ -1466,7 +1470,7 @@ assert entry_mapped_result[0].message == "Type '\"a\"[]' is not assignable to ty
 let overload_root = fs.tempdir_in(p".work/tmp")?
 let overload_lib = fp"{overload_root.host_path()?}/lib"
 overload_lib.mkdir()
-let _ = fp"{overload_lib}/lib.es5.d.ts".write_atomic("interface ArrayBufferTypes { ArrayBuffer: number }\ninterface Thing { fix(x: ArrayBufferTypes[keyof ArrayBufferTypes]): string; fix(x: number): number }\ndeclare var thing: Thing;\n")
+let _ = fp"{overload_lib}/lib.es5.d.ts".write_atomic("interface ArrayBufferTypes { ArrayBuffer: number }\ninterface Thing { fix(x: ArrayBufferTypes[keyof any]): string; fix(x: number): number }\ndeclare var thing: Thing;\n")
 let overload_project = fp"{overload_root.host_path()?}/project"
 overload_project.mkdir()
 let _ = fp"{overload_project}/ambient.d.ts".write_atomic("")
@@ -2081,7 +2085,12 @@ assert local_function[0].span == model.Span(start: 120, end: 121)
 let local_function_arity = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  function add(a: number, b: number) {\n    return a + b\n  }\n  add(1);\n});\n")
 assert local_function_arity.len() == 1 and local_function_arity[0].code == "TS2554" and local_function_arity[0].message == "Expected 2 arguments, but got 1."
 assert local_function_arity[0].span == model.Span(start: 114, end: 117)
-assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  function Names() {\n    this.array = []\n  }\n  const n = new Names();\n  n.array;\n});\n").is_empty()
+let constructed_function = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  function Names() {\n    this.array = []\n  }\n  const n = new Names();\n  n.array;\n});\n")
+assert constructed_function.len() == 1 and constructed_function[0].code == "TS7009" and constructed_function[0].message == "'new' expression, whose target lacks a construct signature, implicitly has an 'any' type."
+assert constructed_function[0].span == model.Span(start: 105, end: 124)
+let constructed_instance = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  class C {}\n  const c = new C();\n  new c();\n});\n")
+assert constructed_instance.len() == 1 and constructed_instance[0].code == "TS2351" and constructed_instance[0].message == "This expression is not constructable.\n  Type '{}' has no construct signatures."
+assert constructed_instance[0].span == model.Span(start: 92, end: 93)
 let arrow_result = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const f = (x: number) => x + 1;\n  const s: string = f(1);\n});\n")
 assert arrow_result.len() == 1 and arrow_result[0].code == "TS2322" and arrow_result[0].message == "Type 'number' is not assignable to type 'string'."
 assert arrow_result[0].span == model.Span(start: 94, end: 95)
@@ -2094,7 +2103,7 @@ assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  co
 assert ambient_check("import { test } from 'vitest';\nimport { Window } from 'happy-dom';\ntest('name', () => {\n  const w = new Window();\n  w.document.head.appendChild;\n});\n").is_empty()
 assert library_diags("import { test } from 'vitest';\nimport { spyOn } from './m';\ntest('a', () => {\n  const sym = Symbol();\n  const obj = { [sym]: () => {} };\n  const spy = spyOn(obj, sym);\n  spy.called;\n});\n", overload_library).is_empty()
 let computed_missing = library_diags("import { test } from 'vitest';\nimport { spyOn } from './m';\ntest('a', () => {\n  const sym = Symbol();\n  const obj = { [sym]: () => {} };\n  const spy = spyOn(obj, sym);\n  spy.missing;\n});\n", overload_library)
-assert computed_missing.len() == 1 and computed_missing[0].code == "TS2339" and computed_missing[0].message == "Property 'missing' does not exist on type 'SpyResult<unknown[], unknown>'."
+assert computed_missing.len() == 1 and computed_missing[0].code == "TS2339" and computed_missing[0].message == "Property 'missing' does not exist on type 'SpyResult<[], void>'."
 assert computed_missing[0].span == model.Span(start: 174, end: 181)
 let callable_instance_name = library_diags("import { test } from 'vitest';\nimport { spy } from './m';\ntest('a', () => {\n  const a = spy();\n  const s: number = a.name;\n  const n: number = a.length;\n});\n", callable_instance_library)
 assert callable_instance_name.len() == 1 and callable_instance_name[0].code == "TS2322" and callable_instance_name[0].message == "Type 'string' is not assignable to type 'number'."
@@ -2532,6 +2541,66 @@ assert linked_missing_type[0].span == model.Span(start: 14, end: 21)
 let linked_missing_value = linked_check({"m.ts": "import { nope } from './n';\nexport const thing: number = 1;\n", "n.ts": "export const n: number = 1;\n"})
 assert linked_missing_value.len() == 1 and linked_missing_value[0].code == "TS2305" and linked_missing_value[0].file == model.FileId(1)
 assert linked_missing_value[0].span == model.Span(start: 9, end: 13)
+# Every reachable module runs the same audit as the entry: parser-side checks report in linked modules and a two-hop leaf is reached.
+let linked_comma = linked_check({"m.ts": "export function f(): number { const x = (1, 2); return 1; }\nexport const thing: number = 1;\n"})
+assert linked_comma.len() == 1 and linked_comma[0].code == "TS2695" and linked_comma[0].file == model.FileId(1)
+let linked_leaf = linked_check({"m.ts": "export { leaf as thing } from './leaf';\n", "leaf.ts": "export function g(): number { return \"s\"; }\nexport const leaf: number = 1;\n"})
+assert linked_leaf.len() == 1 and linked_leaf[0].code == "TS2322" and linked_leaf[0].file == model.FileId(2)
+# A linked module's unresolved operations roll into the program result count.
+let leaf_refused = program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": "export const thing: Missing = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check, [], standard_library)
+assert !leaf_refused.diagnostics.is_empty() and leaf_refused.unresolved.len() == 1
+# Two linked modules with errors report both at their defining module positions.
+let linked_attribution = linked_check({"main.ts": "import { thing } from './m';\nimport { other } from './n';\n", "m.ts": "export function f(): number { return \"s\"; }\nexport const thing: number = 1;\n", "n.ts": "export const other: number = \"t\";\n"})
+assert linked_attribution.len() == 2
+let attributed_m = [item for item in linked_attribution if item.file == model.FileId(1)]
+let attributed_n = [item for item in linked_attribution if item.file == model.FileId(2)]
+assert attributed_m.len() == 1 and attributed_m[0].code == "TS2322" and attributed_m[0].span == model.Span(start: 30, end: 36)
+assert attributed_n.len() == 1 and attributed_n[0].code == "TS2322" and attributed_n[0].span == model.Span(start: 13, end: 18)
+
+# An entry argument expands a named type alias from the module's imported types before comparing members.
+var alias_argument_project: Map[Str] = {"tsconfig.json": union_tsconfig, "ambient.d.ts": "", "protocol.ts": "export type FromWorker = { t: 'status'; s: 'open' | 'closed' } | { t: 'log'; s: string };\n", "main.ts": "import type { FromWorker } from './protocol';\nfunction post(m: FromWorker) {}\npost({ t: 'status', s: 'open' });\n"}
+assert check_compile(alias_argument_project, .Check).diagnostics.is_empty()
+alias_argument_project["main.ts"] = "import type { FromWorker } from './protocol';\nfunction post(m: FromWorker) {}\npost({ t: 'status', s: 'nope' });\n"
+let alias_argument_bad = check_compile(alias_argument_project, .Check).diagnostics
+assert alias_argument_bad.len() == 1 and alias_argument_bad[0].code == "TS2345"
+
+# A local class may extend a declared ambient class from a root declaration file: it inherits the ambient instance members and its constructor calls super().
+let ambient_base_root = fs.tempdir_in(p".work/tmp")?
+let ambient_base_lib = fp"{ambient_base_root.host_path()?}/lib"
+ambient_base_lib.mkdir()
+let _ = fp"{ambient_base_lib}/lib.es5.d.ts".write_atomic("")
+let ambient_base_directory = fp"{ambient_base_root.host_path()?}/project"
+ambient_base_directory.mkdir()
+let _ = fp"{ambient_base_directory}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]},\"files\":[\"main.ts\",\"worklet.d.ts\"]}\n")
+let _ = fp"{ambient_base_directory}/worklet.d.ts".write_atomic("declare abstract class AudioWorkletProcessor {\n  readonly port: MessagePort;\n  constructor();\n}\ninterface MessagePort {\n  start(): void;\n}\ninterface Float32Array {}\n")
+let _ = fp"{ambient_base_directory}/main.ts".write_atomic("class PcmPlayer extends AudioWorkletProcessor {\n  private cap = 48000;\n  constructor() {\n    super();\n    this.port.start();\n  }\n  process(_: Float32Array[][], outputs: Float32Array[][]): boolean {\n    return true;\n  }\n}\n")
+var ambient_base_diags: List[model.Diagnostic] = []
+env ({XTS_LIB_DIR: f"{ambient_base_lib}"}) {
+  let checked = check_directory(ambient_base_directory, .Check)?
+  ambient_base_diags = checked.diagnostics
+}
+ambient_base_root.close()
+assert ambient_base_diags.is_empty()
+
+# A generic call's explicit type argument checks its constraint against declared global interfaces when the shapes table is unmodeled.
+# A generic call's explicit type argument checks its constraint against declared interfaces from a root declaration file when the shapes table is unmodeled.
+let constraint_root = fs.tempdir_in(p".work/tmp")?
+let constraint_lib = fp"{constraint_root.host_path()?}/lib"
+constraint_lib.mkdir()
+let _ = fp"{constraint_lib}/lib.es5.d.ts".write_atomic("")
+let constraint_directory = fp"{constraint_root.host_path()?}/project"
+constraint_directory.mkdir()
+let _ = fp"{constraint_directory}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]},\"files\":[\"main.ts\",\"dom.d.ts\"]}\n")
+let _ = fp"{constraint_directory}/dom.d.ts".write_atomic("interface HTMLElement { id: string; }\ninterface HTMLCanvasElement extends HTMLElement { width: number; }\n")
+let _ = fp"{constraint_directory}/app.ts".write_atomic("export function el<T extends HTMLElement = HTMLElement>(id: string): T { throw 1; }\n")
+let _ = fp"{constraint_directory}/main.ts".write_atomic("import { el } from './app';\nfunction main() {\n  const canvas = el<HTMLCanvasElement>('screen');\n}\n")
+var constraint_clean: List[model.Diagnostic] = []
+env ({XTS_LIB_DIR: f"{constraint_lib}"}) {
+  let checked = check_directory(constraint_directory, .Check)?
+  constraint_clean = checked.diagnostics
+}
+assert constraint_clean.is_empty()
+constraint_root.close()
 
 # Ambient value imports (a default export of a wildcard ambient module) resolve as values in entry expressions.
 proc wildcard_diags(source: Str) -> List[model.Diagnostic] {

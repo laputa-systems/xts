@@ -412,7 +412,8 @@ receipt["oracle"] = {
 }
 print f"oracle: clean 0 diagnostics; blanked {blanked_diags.len()} diagnostics (TS2339 x{ts2339}); unused-marker TS2578 at 13:3; single-marker-removed TS2339 at 14:16; ignores-removed {ignores_diags.len()} diagnostics (TS2345, TS2554 x2, TS2769); strict probe {strict_diags.len()} diagnostics, as Microsoft 7.1.2 reports"
 
-let check_tsconfig = json.encode({compilerOptions: {moduleResolution: "bundler", target: "esnext"}})? + "\n"
+# Matches the derived oracle project, which disables noImplicitAny: the upstream test file has implicit-this and new-on-function patterns that tsc strict flags but XTS does not model.
+let check_tsconfig = json.encode({compilerOptions: {moduleResolution: "bundler", target: "esnext", noImplicitAny: false}})? + "\n"
 var cases: List[CaseSpec] = [
   CaseSpec(label: "clean", text: test_text, expected: []),
   CaseSpec(label: "blanked", text: blanked_text, expected: as_main(blanked_diags)),

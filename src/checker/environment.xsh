@@ -789,7 +789,15 @@ pure scan_after_declare(known: Environment, text: Str, pos: Int) -> ScanStep {
   return declared_name(known, text, after, value: true, as_type: false) when word == "function"
   if word == "class" or word == "abstract" {
     let head = if word == "abstract" { skip_blanks(text, after) |> word_end(text, _) } else { after }
-    return braced_declaration(known, text, head, value: true, as_type: true)
+    let position = skip_blanks(text, head)
+    return braced_declaration(known, text, head, value: true, as_type: true) unless name_start(byte(text, position))
+    let stop = word_end(text, position)
+    let name = text.byte_slice(position, stop - position)
+    let recorded = declare(known, name, value: true, as_type: true)
+    let brace = skip_to_brace(text, stop)
+    return ScanStep(recorded, brace) when byte(text, brace) != 123
+    let members = declared_members(recorded, name, interface_member_words(text, brace), interface_base_names(text, stop, brace))
+    return ScanStep(members, skip_block(text, brace))
   }
   return interface_declaration(known, text, after) when word == "interface"
   return declared_name(known, text, after, value: false, as_type: true) when word == "type"

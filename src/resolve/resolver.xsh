@@ -14,7 +14,7 @@ const config_resolutions = ["bundler", "node", "node10", "node16", "nodenext"]
 export type Resolution = {name: Str, trace: List[Str], status: ResolutionStatus}
 
 ## A validated project configuration: whether bare specifiers resolve in bundler mode, and the explicit root files.
-export type ProjectSettings = {bundler: Bool, roots: List[Str]}
+export type ProjectSettings = {bundler: Bool, roots: List[Str], no_implicit_any: Bool = true}
 
 type Target = {name: Str, status: ResolutionStatus}
 
@@ -198,7 +198,7 @@ pure unique_fields(text: Str, object: Span) -> Bool {
   true
 }
 
-## Validate a project configuration: moduleResolution bundler and optional noLib, target and lib; null when its shape or options are unsupported.
+## Validate a project configuration: moduleResolution bundler and optional noLib, target, lib, strict and noImplicitAny; null when its shape or options are unsupported.
 export pure project_settings(text: Str) -> ProjectSettings? {
   let normalized = jsonc(text)
   guard let value = json.decode(normalized) else { return null }
@@ -212,7 +212,7 @@ export pure project_settings(text: Str) -> ProjectSettings? {
   let option_span = field(normalized, root, "compilerOptions")
   return null unless unique_fields(normalized, option_span)
   for key in options.keys() {
-    return null unless key in ["moduleResolution", "noLib", "target", "lib"]
+    return null unless key in ["moduleResolution", "noLib", "target", "lib", "strict", "noImplicitAny"]
   }
   if "noLib" in options {
     guard let _ = (options.get("noLib") ?? null).require(Bool) else { return null }
@@ -222,6 +222,16 @@ export pure project_settings(text: Str) -> ProjectSettings? {
   }
   if "lib" in options {
     guard let _ = (options.get("lib") ?? null).require(List[Str]) else { return null }
+  }
+  # tsc 7.1.2 enables noImplicitAny by default; strict sets it unless noImplicitAny names it directly.
+  var no_implicit_any = true
+  if "strict" in options {
+    guard let strict_value = (options.get("strict") ?? null).require(Bool) else { return null }
+    no_implicit_any = strict_value
+  }
+  if "noImplicitAny" in options {
+    guard let implicit_value = (options.get("noImplicitAny") ?? null).require(Bool) else { return null }
+    no_implicit_any = implicit_value
   }
   var bundler = false
   if "moduleResolution" in options {
@@ -235,7 +245,7 @@ export pure project_settings(text: Str) -> ProjectSettings? {
     return null when files.is_empty()
     roots = files
   }
-  ProjectSettings(bundler:, roots:)
+  ProjectSettings(bundler:, roots:, no_implicit_any:)
 }
 
 ## A configuration option TypeScript 7 has removed, with the byte range its diagnostic marks.
