@@ -2498,6 +2498,11 @@ let entry_reexport_alias = reexport_check({"main.ts": "export { Absent as other 
 assert entry_reexport_alias.len() == 1 and entry_reexport_alias[0].code == "TS2305" and entry_reexport_alias[0].span == model.Span(start: 9, end: 15)
 let entry_reexport_type = reexport_check({"main.ts": "export type { Shape } from './lib';\n", "lib.ts": "export interface Item { a: number }\n"})
 assert entry_reexport_type.len() == 1 and entry_reexport_type[0].code == "TS2305" and entry_reexport_type[0].span == model.Span(start: 14, end: 19)
+# A value import that names no export reports TS2305 at the import name only: using the unresolved binding in a const initializer adds no TS2304.
+let entry_import_missing_used = reexport_check({"main.ts": "import { missing } from './lib';\nexport const v = missing;\n", "lib.ts": "export const value: number = 1;\n"})
+assert entry_import_missing_used.len() == 1 and entry_import_missing_used[0].code == "TS2305"
+assert entry_import_missing_used[0].message == "Module '\"./lib\"' has no exported member 'missing'."
+assert entry_import_missing_used[0].span == model.Span(start: 9, end: 16)
 
 # Ambient value imports (a default export of a wildcard ambient module) resolve as values in entry expressions.
 proc wildcard_diags(source: Str) -> List[model.Diagnostic] {
@@ -2625,6 +2630,39 @@ assert handler_optional.len() == 1 and handler_optional[0].code == "TS2554" and 
 assert handler_optional[0].message == "Expected 1-2 arguments, but got 3."
 let handler_unknown_callee = checked_project("const x = missing('a');\n")
 assert handler_unknown_callee.len() == 1 and handler_unknown_callee[0].code == "TS2304" and handler_unknown_callee[0].message == "Cannot find name 'missing'."
+
+# A check records unresolved operations on its result: none for a clean modeled program, one unsupported refusal when the check refuses the program.
+let audit_root = fs.tempdir_in(p".work/tmp")?
+let audit_lib = fp"{audit_root.host_path()?}/lib"
+audit_lib.mkdir()
+let _ = fp"{audit_lib}/lib.es5.d.ts".write_atomic("interface Array<T> {}\ninterface ArrayConstructor {}\ndeclare var Array: ArrayConstructor;\n")
+let audit_project = fp"{audit_root.host_path()?}/project"
+audit_project.mkdir()
+let _ = fp"{audit_project}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]}}\n")
+let _ = fp"{audit_project}/ambient.d.ts".write_atomic("")
+let _ = fp"{audit_project}/main.ts".write_atomic("const ok: number = 1;\n")
+var audit_clean = -1
+var audit_refused = -1
+var audit_code = ""
+var audit_kind = ""
+var audit_message = ""
+env ({XTS_LIB_DIR: f"{audit_lib}"}) {
+  let audit_clean_run = check_directory(audit_project, .Check)?
+  audit_clean = audit_clean_run.unresolved.len() + audit_clean_run.diagnostics.len()
+  let _ = fp"{audit_project}/ambient.d.ts".write_atomic("declare const opaqueValue: number;\n")
+  let refused = check_directory(audit_project, .Check)?
+  audit_refused = refused.unresolved.len()
+  if !refused.diagnostics.is_empty() { audit_code = refused.diagnostics[0].code }
+  if !refused.unresolved.is_empty() {
+    audit_kind = refused.unresolved[0].kind
+    audit_message = refused.unresolved[0].reason
+  }
+}
+audit_root.close()
+assert audit_clean == 0, "a clean program records no unresolved ops"
+assert audit_refused == 1 and audit_kind == "check", f"expected one unresolved op, got {audit_refused} {audit_kind}"
+assert audit_code == "unsupported", audit_code
+assert audit_message == "Unsupported ambient declaration", audit_message
 
 print "project passed"
 

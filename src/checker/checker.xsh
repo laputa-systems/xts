@@ -473,12 +473,17 @@ export pure check(entry: model.Parsed, linked: LinkedModules, ambients: List[mod
   evaluate(entry, linked, ambients, null, extra, global_env, declarations).diagnostics
 }
 
+## Check the entry module and return the complete outcome, including the unresolved resolutions recorded while checking.
+export pure audit(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations()) -> Checked {
+  evaluate(entry, linked, ambients, null, extra, global_env, declarations)
+}
+
 ## Assignments served by a previous snapshot count as hits.
-export type Checked = {diagnostics: List[model.Diagnostic], snapshot: edits.Snapshot, hits: Int}
+export type Checked = {diagnostics: List[model.Diagnostic], snapshot: edits.Snapshot, hits: Int, unresolved: List[model.UnresolvedOp] = []}
 
 pure unsupported(file: model.FileId, span: model.Span, message: Str) -> Checked {
   let diagnostic = model.Diagnostic(category: .Unsupported, code: "unsupported", message:, file:, span:)
-  Checked([diagnostic], edits.empty_snapshot(), 0)
+  Checked(diagnostics: [diagnostic], snapshot: edits.empty_snapshot(), hits: 0, unresolved: [model.UnresolvedOp(kind: "check", span:, reason: message)])
 }
 
 ## Supply an empty snapshot or an intact prior result. Refresh diagnostic spans and explanations even on hits.
@@ -4103,6 +4108,7 @@ pure entry_member(view: EntryEnv, receiver: ExprOutcome, member: Str, span: mode
         }
       }
       if path.len() == 1 and environment.type_known(view.env, path[0]) {
+        # A declared global type whose template or alias the declaration index cannot resolve stays any (see the round-13 audit).
         return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: .NamedType(["any"], []))
       }
     }
@@ -4447,12 +4453,15 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     }
     if let Ok(handler) = view.handlers.get(name) { return expr_type(handler_type(handler)) }
     if let Ok(shape) = view.objects.get(name) { return ExprOutcome(reason: "", diagnostics: [], ambient: shape) }
-    return expr_type(.NamedType(["any"], [])) when name in view.ambient_values
     let at = name_token(view.text, span, "", name, false) ?? span
+    # An ambient module value import has no modeled type yet; the named-type ambient bindings stay any (see the round-13 audit).
+    return expr_type(.NamedType(["any"], [])) when name in view.ambient_values
     if environment.value_known(view.env, name) {
       if let declared = environment_cache.value_named(view.declarations, name) { return expr_type(declared) }
       if let known = global_value_type(name) { return expr_type(known) }
-      return expr_type(.NamedType(["any"], []))
+      # Without a declaration index the environment's names are opaque (the no-lib fixture declares globals as any); with one, an unresolved global is refused.
+      return expr_type(.NamedType(["any"], [])) when view.declarations.files.is_empty()
+      return ExprOutcome(reason: f"unresolved global value '{name}'", at:, diagnostics: [])
     }
     return ExprOutcome(reason: f"unknown value '{name}'", at:, diagnostics: [])
   }
@@ -8096,6 +8105,13 @@ pure extra_unreported(bound: List[model.Diagnostic], diagnostics: List[model.Dia
   }
 }
 
+pure initializer_unresolved(initializer: model.ValueExpression?, unresolved: List[Str]) -> Bool {
+  if let given = initializer {
+    if let .ReadName(name) = given { return name in unresolved }
+  }
+  false
+}
+
 pure resolve_declaration(
   file: model.FileId,
   text: Str,
@@ -8103,6 +8119,7 @@ pure resolve_declaration(
   known_types: Set[Str],
   type_candidates: List[Str],
   value_candidates: List[Str],
+  unresolved: List[Str],
 ) -> ResolvedDecl {
   if let .ModuleStatement(_, inner) = stmt.kind {
     if let .Declaration(_, declarators) = inner {
@@ -8110,6 +8127,7 @@ pure resolve_declaration(
         if let .NamePattern(_) = declarators[0].target {
           let decl = declarators[0]
           var safe = true
+          let unresolved_use = initializer_unresolved(decl.initializer, unresolved)
           let missing: List[model.Diagnostic] = collect {
             if let annotation = decl.annotation {
               if let .NamedType(path, arguments) = annotation {
@@ -8125,15 +8143,17 @@ pure resolve_declaration(
             }
             if let initializer = decl.initializer {
               if let .ReadName(name) = initializer {
-                if name not in value_candidates {
-                  if let at = name_token(text, stmt.span, stmt.name, name, true) {
-                    yield missing_name(file, at, name, value_candidates)
+                if name not in unresolved {
+                  if name not in value_candidates {
+                    if let at = name_token(text, stmt.span, stmt.name, name, true) {
+                      yield missing_name(file, at, name, value_candidates)
+                    } else { safe = false }
                   } else { safe = false }
-                } else { safe = false }
+                }
               } else if !(initializer is .Scalar(_)) { safe = false }
             }
           }
-          return ResolvedDecl(true, missing) when safe and ! missing.is_empty()
+          return ResolvedDecl(true, missing) when safe and (! missing.is_empty() or unresolved_use)
         }
       }
     }
@@ -9268,7 +9288,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         }
         continue
       }
-      let resolved = resolve_declaration(file, text, stmt, known_types, type_candidates, value_candidates)
+      let resolved = resolve_declaration(file, text, stmt, known_types, type_candidates, value_candidates, unresolved)
       if resolved.decided {
         diagnostics += resolved.diagnostics
         continue

@@ -110,7 +110,8 @@ if args.len() < 2 or args.len() > 3 or args[0] not in ["check", "emit", "bundle"
   exit 2
 }
 
-let checked = args.len() == 3
+let json_out = args.len() == 3 and args[0] == "check" and args[1] == "--json"
+let checked = args.len() == 3 and !json_out
 exit 2 when checked and (args[0] == "check" or args[1] != "--check")
 let root = fp"{args[-1]}"
 var operation = program.Check
@@ -124,6 +125,15 @@ if args[0] == "emit" {
 }
 
 let result = program.directory(root, operation)?
+
+if json_out {
+  let codes = [item.code for item in result.diagnostics]
+  print (json.encode({diagnostics: codes, unresolved: result.unresolved.len()})?)
+  exit 2 when !result.diagnostics.is_empty() and result.diagnostics[0].category == .Unsupported
+  exit 3 when !result.diagnostics.is_empty() and result.diagnostics[0].category == .Internal
+  exit 1 when !result.diagnostics.is_empty()
+  exit 0
+}
 
 if ! result.diagnostics.is_empty() {
   for item in result.diagnostics { print $item.code }

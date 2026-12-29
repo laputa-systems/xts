@@ -701,6 +701,9 @@ export type AmbientAliasSite = {path: List[Str], name: Str, alias: AliasDeclarat
 ## A destructuring declaration or parameter with an array pattern, its written array-pattern openers in parse order, and the annotation or initializer that types it.
 export type IterableSite = {pattern: Pattern, starts: List[Int], annotation: SignatureType?, initializer: ValueExpression?, scopes: List[Int]}
 
+## A resolution the checker could not model and covered with `any` instead of a verdict: the kind of lookup, the site needing it, and why it was unmodeled.
+export type UnresolvedOp = {kind: Str, span: Span, reason: Str}
+
 ## An indexed access type `object[index]` whose index is a `keyof` type, with the index expression's span.
 export type IndexedTypeSite = {span: Span, object: SignatureType, index: SignatureType}
 
