@@ -2818,6 +2818,30 @@ let root_call_bad = check_compile({
 }, .Check).diagnostics
 assert root_call_bad.len() == 1 and root_call_bad[0].code == "TS2345", "root declared function arguments check"
 
+# Contextual typing keeps tuple literal shapes under a declared array target, including ternary branches.
+var tuple_flow_project: Map[Str] = {
+  "tsconfig.json": roots_tsconfig,
+  "globals.d.ts": "declare function takeStripes(s: [number, number][]): void;\n",
+  "main.ts": "let layout: [number, number][] = [];\nfunction f(h: number, ok: boolean) {\n  layout = ok ? [[0, h]] : [[0, 1]];\n  takeStripes(layout);\n}\n",
+}
+assert check_compile(tuple_flow_project, .Check).diagnostics.is_empty(), "tuple literals check under a declared array target"
+
+# A typed object literal checks its method and arrow members, including an arrow default parameter against an optional member type.
+var typed_literal_project: Map[Str] = {
+  "tsconfig.json": roots_tsconfig,
+  "globals.d.ts": "declare function takeString(s: string): void;\ndeclare function takeNumber(n: number): void;\n",
+  "main.ts": "interface App { worker: number; send(command: string): void; post(m: string, t?: number): void; }\nconst app: App = { worker: 1, send: (d) => { takeString(d); }, post: (m, t = 0) => { takeString(m); takeNumber(t); } };\n",
+}
+assert check_compile(typed_literal_project, .Check).diagnostics.is_empty(), "typed object literal members check"
+
+# A top-level bare call parses as Invoke and still checks its arity against a declared root function.
+let invoke_arity = check_compile({
+  "tsconfig.json": roots_tsconfig,
+  "globals.d.ts": "declare function register(name: string, n: number): void;\n",
+  "main.ts": "register();\n",
+}, .Check).diagnostics
+assert invoke_arity.len() == 1 and invoke_arity[0].code == "TS2554", "root Invoke statement checks arity"
+
 print "project passed"
 
 pure check_compile(project_files: Map[Str], check_operation: program.Operation, check_libraries: List[model.Source] = []) -> program.ResultSet {
