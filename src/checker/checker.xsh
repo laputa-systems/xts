@@ -483,8 +483,8 @@ export pure check(entry: model.Parsed, linked: LinkedModules, ambients: List[mod
 }
 
 ## Check the entry module and return the complete outcome, including the unresolved resolutions recorded while checking.
-export pure audit(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any: Bool = true) -> Checked {
-  evaluate(entry, linked, ambients, null, extra, global_env, declarations, no_implicit_any)
+export pure audit(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any: Bool = true, declaration_roots: List[model.Parsed] = []) -> Checked {
+  evaluate(entry, linked, ambients, null, extra, global_env, declarations, no_implicit_any, declaration_roots)
 }
 
 ## Assignments served by a previous snapshot count as hits.
@@ -496,8 +496,8 @@ pure unsupported(file: model.FileId, span: model.Span, message: Str) -> Checked 
 }
 
 ## Supply an empty snapshot or an intact prior result. Refresh diagnostic spans and explanations even on hits.
-export pure recheck(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any: Bool = true) -> Checked {
-  evaluate(entry, linked, ambients, previous, extra, global_env, declarations, no_implicit_any)
+export pure recheck(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any: Bool = true, declaration_roots: List[model.Parsed] = []) -> Checked {
+  evaluate(entry, linked, ambients, previous, extra, global_env, declarations, no_implicit_any, declaration_roots)
 }
 
 pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.Statement]?) -> Result[edits.Arena, Checked] {
@@ -4018,6 +4018,15 @@ pure plain_member(member: model.InterfaceMember) -> model.InterfaceMember {
   member
 }
 
+# A root declaration interface merges with a library interface of the same name, keeping the library parameters, bases and members.
+pure merged_root_template(decls: environment_cache.Declarations, name: Str, addition: model.InterfaceTemplate) -> model.InterfaceTemplate {
+  if let existing = environment_cache.interface_named(decls, name) {
+    let base = plain_template(existing)
+    return model.InterfaceTemplate(exported: base.exported, parameters: base.parameters, bases: base.bases, members: [@base.members, @addition.members])
+  }
+  addition
+}
+
 pure plain_template(template: model.InterfaceTemplate) -> model.InterfaceTemplate {
   model.InterfaceTemplate(exported: template.exported, parameters: template.parameters, bases: template.bases, members: [plain_member(member) for member in template.members])
 }
@@ -6758,6 +6767,8 @@ pure entry_local_class(view: EntryEnv, name: Str, implementation: model.ClassImp
         base_parameters = [model.Parameter("message", .OptionalParameter, .NamedType(["string"], []))]
       } else if let Ok(shape) = view.classes.get(base_name) {
         members = ambient_class_members(shape)
+      } else if let declared_members = environment.complete_members(view.env, base_name) {
+        for name in declared_members { members += [.TypedProperty(name, false, .NamedType(["any"], []))] }
       } else {
         return BodyOutcome(reason: "local class", at: span, diagnostics: [], env: view)
       }
@@ -6777,7 +6788,9 @@ pure entry_local_class(view: EntryEnv, name: Str, implementation: model.ClassImp
         if let annotation = element.field_type {
           value = annotation
         } else if let expression = initial {
-          let outcome = entry_expression(view, expression, span, depth + 1)
+          var field_locals = view.locals
+          field_locals["this"] = LocalBinding(.ObjectType(members))
+          let outcome = entry_expression(with_locals(view, field_locals), expression, span, depth + 1)
           diagnostics = [@diagnostics, @outcome.diagnostics]
           if outcome.reason != "" {
             var at = span
@@ -8685,7 +8698,7 @@ pure resolve_declaration(
   ResolvedDecl(false, [])
 }
 
-pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot?, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any: Bool = true) -> Checked {
+pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot?, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any: Bool = true, declaration_roots: List[model.Parsed] = []) -> Checked {
   let {libraries, entry: entry_links, ..} = linked
   let file = entry.source.id
   let start = model.Span(start: 0, end: 0)
@@ -9321,6 +9334,51 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
   var entry_aliases: Map[model.AliasDeclaration] = {}
   var entry_names: Map[Bool] = {}
   var entry_shapes: Shapes = {}
+  # Root declaration files (tsconfig files roots) contribute their ambient classes and type templates to the entry's own model; an interface augmenting a library interface keeps the library members.
+  for declaration_root in declaration_roots {
+    for stmt in declaration_root.statements {
+      continue when stmt.name == ""
+      if let .AmbientClass(shape) = stmt.kind {
+        ambient_classes[stmt.name] = shape
+      } else if let .AmbientInterface(declaration) = stmt.kind {
+        let merged = merged_root_template(declarations, stmt.name, ambient_template(declaration))
+        entry_interfaces[stmt.name] = merged.parameters.len()
+        entry_templates[stmt.name] = merged
+        entry_names[stmt.name] = true
+      } else if let .TemplateInterface(template) = stmt.kind {
+        let merged = merged_root_template(declarations, stmt.name, template)
+        entry_interfaces[stmt.name] = merged.parameters.len()
+        entry_templates[stmt.name] = merged
+        entry_names[stmt.name] = true
+      } else if let .TypeAlias(alias) = stmt.kind {
+        entry_aliases[stmt.name] = alias
+        entry_names[stmt.name] = true
+      } else if let .Interface(shape) = stmt.kind {
+        let addition = model.InterfaceTemplate(exported: shape.exported, parameters: [], bases: [], members: [.RequiredProperty(property) for property in shape.properties])
+        let merged = merged_root_template(declarations, stmt.name, addition)
+        entry_interfaces[stmt.name] = merged.parameters.len()
+        entry_templates[stmt.name] = merged
+        entry_names[stmt.name] = true
+      }
+    }
+  }
+  # Library base interfaces of merged root declaration interfaces resolve inherited members through the entry's own templates.
+  for {key: _, value: template} in entry_templates {
+    var pending: List[model.SignatureType] = template.bases
+    while !pending.is_empty() {
+      let base = pending[0]
+      pending = pending[1..]
+      if let .NamedType(path, _) = base {
+        if path.len() == 1 and path[0] not in entry_templates {
+          if let found = environment_cache.interface_named(declarations, path[0]) {
+            let plain = plain_template(found)
+            entry_templates[path[0]] = plain
+            pending = [@pending, @plain.bases]
+          }
+        }
+      }
+    }
+  }
   for stmt in entry.statements {
     if let .Interface(shape) = stmt.kind {
       entry_interfaces[stmt.name] = 0

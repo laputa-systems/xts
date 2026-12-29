@@ -555,7 +555,7 @@ export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.S
   let ambients = declarations(files, graph, ! linked.libraries.is_empty(), previous.sources, parsed, settings:)?
   let entry = graph.sources[0]
   let no_implicit_any = if let config = settings { config.no_implicit_any } else { true }
-  let checked = checker.recheck(entry, linked, ambients, previous.relations, extra_diagnostics(entry, graph.entry_diagnostics), global_env, no_implicit_any:)
+  let checked = checker.recheck(entry, linked, ambients, previous.relations, extra_diagnostics(entry, graph.entry_diagnostics), global_env, no_implicit_any:, declaration_roots: root_declarations(files, settings))
   let modules = module_audits(files, settings, linked, ambients, global_env, checked.diagnostics)
   let diagnostics = checked.diagnostics + modules.diagnostics
   let unresolved = checked.unresolved + graph.entry_unresolved + modules.unresolved
@@ -590,6 +590,16 @@ pure ambient_values(files: Map[Str], settings: resolver.ProjectSettings?, ambien
   values
 }
 
+# The root declaration files (tsconfig files roots other than main.ts) parsed once for the entry and linked module audits.
+pure root_declarations(files: Map[Str], settings: resolver.ProjectSettings?) -> List[model.Parsed] {
+  collect {
+    for name in declaration_file_names(files, settings) {
+      continue when name == "main.ts" or !name.ends_with(".d.ts") or name not in files
+      yield parser.parse(model.Source(id: model.FileId(0), name:, text: files.get(name) ?? ""))
+    }
+  }
+}
+
 # Every linked module runs the entry semantic audit with the module's own declarations and the type and value bindings its imports and root ambient declarations provide, reported at that module's positions, and its unresolved ops roll up with the entry's.
 pure module_audits(files: Map[Str], settings: resolver.ProjectSettings?, linked: checker.LinkedModules, ambients: List[model.Parsed], global_env: environment.Environment, decided: List[model.Diagnostic] = []) -> entry.EntryAudit {
   var targets: Map[entry.ModuleDeclared] = {}
@@ -611,9 +621,7 @@ pure module_audits(files: Map[Str], settings: resolver.ProjectSettings?, linked:
     ambient_templates = ambient_templates + ambient_file.ambient_templates
     ambient_aliases = ambient_aliases + ambient_file.ambient_aliases
   }
-  for name in declaration_file_names(files, settings) {
-    continue when name == "main.ts" or !name.ends_with(".d.ts") or name not in files
-    let declaration = parser.parse(model.Source(id: model.FileId(0), name:, text: files.get(name) ?? ""))
+  for declaration in root_declarations(files, settings) {
     ambient_templates = ambient_templates + declaration.ambient_templates
     ambient_aliases = ambient_aliases + declaration.ambient_aliases
   }
@@ -688,7 +696,7 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
       Err(result) => return result
       Ok(ambients) => {
         let no_implicit_any = if let config = settings { config.no_implicit_any } else { true }
-        let checked = checker.audit(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics), global_env, std_declarations, no_implicit_any:)
+        let checked = checker.audit(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics), global_env, std_declarations, no_implicit_any:, declaration_roots: root_declarations(files, settings))
         let modules = module_audits(files, settings, linked, ambients, global_env, checked.diagnostics)
         let diagnostics = checked.diagnostics + modules.diagnostics
         if ! diagnostics.is_empty() or operation == .Check {

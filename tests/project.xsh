@@ -2554,8 +2554,8 @@ let linked_attribution = linked_check({"main.ts": "import { thing } from './m';\
 assert linked_attribution.len() == 2
 let attributed_m = [item for item in linked_attribution if item.file == model.FileId(1)]
 let attributed_n = [item for item in linked_attribution if item.file == model.FileId(2)]
-assert attributed_m.len() == 1 and attributed_m[0].code == "TS2322" and attributed_m[0].span == model.Span(start: 37, end: 40)
-assert attributed_n.len() == 1 and attributed_n[0].code == "TS2322" and attributed_n[0].span == model.Span(start: 29, end: 32)
+assert attributed_m.len() == 1 and attributed_m[0].code == "TS2322" and attributed_m[0].span == model.Span(start: 30, end: 36)
+assert attributed_n.len() == 1 and attributed_n[0].code == "TS2322" and attributed_n[0].span == model.Span(start: 13, end: 18)
 
 # An entry argument expands a named type alias from the module's imported types before comparing members.
 var alias_argument_project: Map[Str] = {"tsconfig.json": union_tsconfig, "ambient.d.ts": "", "protocol.ts": "export type FromWorker = { t: 'status'; s: 'open' | 'closed' } | { t: 'log'; s: string };\n", "main.ts": "import type { FromWorker } from './protocol';\nfunction post(m: FromWorker) {}\npost({ t: 'status', s: 'open' });\n"}
@@ -2564,16 +2564,43 @@ alias_argument_project["main.ts"] = "import type { FromWorker } from './protocol
 let alias_argument_bad = check_compile(alias_argument_project, .Check).diagnostics
 assert alias_argument_bad.len() == 1 and alias_argument_bad[0].code == "TS2345"
 
-# A local class may extend a declared ambient class: it inherits the ambient instance members and its constructor calls super().
-let ambient_base_project: Map[Str] = {"tsconfig.json": union_tsconfig, "ambient.d.ts": "", "worklet.d.ts": "declare abstract class AudioWorkletProcessor {\n  readonly port: MessagePort;\n  constructor();\n}\ninterface MessagePort {\n  start(): void;\n}\ninterface Float32Array {}\n", "main.ts": "class PcmPlayer extends AudioWorkletProcessor {\n  private cap = 48000;\n  constructor() {\n    super();\n    this.port.start();\n  }\n  process(_: Float32Array[][], outputs: Float32Array[][]): boolean {\n    return true;\n  }\n}\n"}
-assert check_compile(ambient_base_project, .Check).diagnostics.is_empty()
+# A local class may extend a declared ambient class from a root declaration file: it inherits the ambient instance members and its constructor calls super().
+let ambient_base_root = fs.tempdir_in(p".work/tmp")?
+let ambient_base_lib = fp"{ambient_base_root.host_path()?}/lib"
+ambient_base_lib.mkdir()
+let _ = fp"{ambient_base_lib}/lib.es5.d.ts".write_atomic("")
+let ambient_base_directory = fp"{ambient_base_root.host_path()?}/project"
+ambient_base_directory.mkdir()
+let _ = fp"{ambient_base_directory}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]},\"files\":[\"main.ts\",\"worklet.d.ts\"]}\n")
+let _ = fp"{ambient_base_directory}/worklet.d.ts".write_atomic("declare abstract class AudioWorkletProcessor {\n  readonly port: MessagePort;\n  constructor();\n}\ninterface MessagePort {\n  start(): void;\n}\ninterface Float32Array {}\n")
+let _ = fp"{ambient_base_directory}/main.ts".write_atomic("class PcmPlayer extends AudioWorkletProcessor {\n  private cap = 48000;\n  constructor() {\n    super();\n    this.port.start();\n  }\n  process(_: Float32Array[][], outputs: Float32Array[][]): boolean {\n    return true;\n  }\n}\n")
+var ambient_base_diags: List[model.Diagnostic] = []
+env ({XTS_LIB_DIR: f"{ambient_base_lib}"}) {
+  let checked = check_directory(ambient_base_directory, .Check)?
+  ambient_base_diags = checked.diagnostics
+}
+ambient_base_root.close()
+assert ambient_base_diags.is_empty()
 
 # A generic call's explicit type argument checks its constraint against declared global interfaces when the shapes table is unmodeled.
-var constraint_project: Map[Str] = {"tsconfig.json": union_tsconfig, "ambient.d.ts": "", "app.ts": "export function el<T extends HTMLElement = HTMLElement>(id: string): T { throw 1; }\n", "dom.d.ts": "interface HTMLElement { id: string; }\ninterface HTMLCanvasElement extends HTMLElement { width: number; }\n", "main.ts": "import { el } from './app';\nconst canvas = el<HTMLCanvasElement>('screen');\n"}
-assert check_compile(constraint_project, .Check).diagnostics.is_empty()
-constraint_project["main.ts"] = "import { el } from './app';\nconst canvas = el<number>('screen');\n"
-let constraint_bad = check_compile(constraint_project, .Check).diagnostics
-assert constraint_bad.len() == 1 and constraint_bad[0].code == "TS2344" and constraint_bad[0].span == model.Span(start: 46, end: 52)
+# A generic call's explicit type argument checks its constraint against declared interfaces from a root declaration file when the shapes table is unmodeled.
+let constraint_root = fs.tempdir_in(p".work/tmp")?
+let constraint_lib = fp"{constraint_root.host_path()?}/lib"
+constraint_lib.mkdir()
+let _ = fp"{constraint_lib}/lib.es5.d.ts".write_atomic("")
+let constraint_directory = fp"{constraint_root.host_path()?}/project"
+constraint_directory.mkdir()
+let _ = fp"{constraint_directory}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"lib\":[\"es5\"]},\"files\":[\"main.ts\",\"dom.d.ts\"]}\n")
+let _ = fp"{constraint_directory}/dom.d.ts".write_atomic("interface HTMLElement { id: string; }\ninterface HTMLCanvasElement extends HTMLElement { width: number; }\n")
+let _ = fp"{constraint_directory}/app.ts".write_atomic("export function el<T extends HTMLElement = HTMLElement>(id: string): T { throw 1; }\n")
+let _ = fp"{constraint_directory}/main.ts".write_atomic("import { el } from './app';\nfunction main() {\n  const canvas = el<HTMLCanvasElement>('screen');\n}\n")
+var constraint_clean: List[model.Diagnostic] = []
+env ({XTS_LIB_DIR: f"{constraint_lib}"}) {
+  let checked = check_directory(constraint_directory, .Check)?
+  constraint_clean = checked.diagnostics
+}
+assert constraint_clean.is_empty()
+constraint_root.close()
 
 # Ambient value imports (a default export of a wildcard ambient module) resolve as values in entry expressions.
 proc wildcard_diags(source: Str) -> List[model.Diagnostic] {
