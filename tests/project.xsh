@@ -2802,6 +2802,14 @@ var switch_case_project: Map[Str] = {
 }
 assert check_compile(switch_case_project, .Check).diagnostics.is_empty(), "switch clauses narrow the discriminated union local"
 
+# Early returns after discriminant comparisons narrow a union local for the following statements.
+let discriminant_flow = check_compile({
+  "tsconfig.json": roots_tsconfig,
+  "globals.d.ts": "declare function takePing(p: { t: 'ping'; s: number }): void;\ndeclare function takeRest(r: { t: 'hello'; w: number } | { t: 'clip'; d: string }): void;\n",
+  "main.ts": "type Msg = { t: 'ping'; s: number } | { t: 'hello'; w: number } | { t: 'clip'; d: string };\nfunction f(m: Msg) {\n  if (m.t === 'ping') { takePing(m); return; }\n  takeRest(m);\n}\n",
+}, .Check).diagnostics
+assert discriminant_flow.is_empty(), "discriminant early return narrows the union local"
+
 # A root declaration function's arguments check against its signature.
 let root_call_bad = check_compile({
   "tsconfig.json": roots_tsconfig,

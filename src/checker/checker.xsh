@@ -7086,6 +7086,50 @@ pure narrowed_switch_clause(view: EntryEnv, subject: model.ValueExpression, test
   null
 }
 
+# Narrow a local union by a discriminant comparison: `name.member === literal` keeps matching parts and `!==` drops them, matching tsc's narrowing on a literal-typed member.
+pure narrow_discriminant(view: EntryEnv, locals: Map[LocalBinding], left: model.ValueExpression, right: model.ValueExpression, equal: Bool) -> Map[LocalBinding] {
+  var bound_name = ""
+  var member_name = ""
+  var wanted: model.LiteralType? = null
+  if let .PropertyAccess(inner, member) = left {
+    if let .ReadName(name) = inner {
+      bound_name = name
+      member_name = member
+      if let .Scalar(.StringLiteral(raw)) = right { wanted = .StringLiteral(raw) }
+      if let .Scalar(.NumberLiteral(raw)) = right { wanted = .NumberLiteral(raw) }
+    }
+  }
+  if wanted == null {
+    if let .PropertyAccess(inner, member) = right {
+      if let .ReadName(name) = inner {
+        bound_name = name
+        member_name = member
+        if let .Scalar(.StringLiteral(raw)) = left { wanted = .StringLiteral(raw) }
+        if let .Scalar(.NumberLiteral(raw)) = left { wanted = .NumberLiteral(raw) }
+      }
+    }
+  }
+  if bound_name == "" or member_name == "" { return locals }
+  if let found = wanted {
+    if let Ok(local) = locals.get(bound_name) {
+      let expanded = expand_annotation(view, local.type)
+      if let .UnionType(parts) = expanded {
+        let kept = if equal {
+          [part for part in parts if switch_member_matches(part, member_name, found)]
+        } else {
+          [part for part in parts if !switch_member_matches(part, member_name, found)]
+        }
+        if !kept.is_empty() and kept.len() < parts.len() {
+          var next = locals
+          next[bound_name] = LocalBinding(type: make_union(kept), instance: local.instance, wide: local.wide ?? local.type)
+          return next
+        }
+      }
+    }
+  }
+  locals
+}
+
 # Narrow the locals a guard condition proves in its truthy or falsy direction; nullable guards, typeof strings and conjunctions are followed.
 pure narrowed_condition(view: EntryEnv, condition: model.ValueExpression, truthy: Bool) -> EntryEnv {
   with_locals(view, narrowed_locals(view, view.locals, condition, truthy))
@@ -7125,7 +7169,8 @@ pure narrowed_locals(view: EntryEnv, locals: Map[LocalBinding], condition: model
     return locals unless not_equal or strict_equal
     let equal_now = if not_equal { !truthy } else { truthy }
     let first = narrow_compared(view, locals, left, right, equal_now)
-    return narrow_compared(view, first, right, left, equal_now)
+    let second = narrow_compared(view, first, right, left, equal_now)
+    return narrow_discriminant(view, second, left, right, equal_now)
   }
   locals
 }
