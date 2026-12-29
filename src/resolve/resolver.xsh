@@ -226,12 +226,12 @@ export pure project_settings(text: Str) -> ProjectSettings? {
   # tsc 7.1.2 enables noImplicitAny by default; strict sets it unless noImplicitAny names it directly.
   var no_implicit_any = true
   if "strict" in options {
-    guard let value = (options.get("strict") ?? null).require(Bool) else { return null }
-    no_implicit_any = value
+    guard let strict_value = (options.get("strict") ?? null).require(Bool) else { return null }
+    no_implicit_any = strict_value
   }
   if "noImplicitAny" in options {
-    guard let value = (options.get("noImplicitAny") ?? null).require(Bool) else { return null }
-    no_implicit_any = value
+    guard let implicit_value = (options.get("noImplicitAny") ?? null).require(Bool) else { return null }
+    no_implicit_any = implicit_value
   }
   var bundler = false
   if "moduleResolution" in options {

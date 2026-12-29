@@ -483,7 +483,7 @@ export pure check(entry: model.Parsed, linked: LinkedModules, ambients: List[mod
 }
 
 ## Check the entry module and return the complete outcome, including the unresolved resolutions recorded while checking.
-export pure audit(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any: Bool = true, declaration_roots: List[model.Parsed] = []) -> Checked {
+export pure audit(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any = true, declaration_roots: List[model.Parsed] = []) -> Checked {
   evaluate(entry, linked, ambients, null, extra, global_env, declarations, no_implicit_any, declaration_roots)
 }
 
@@ -496,7 +496,7 @@ pure unsupported(file: model.FileId, span: model.Span, message: Str) -> Checked 
 }
 
 ## Supply an empty snapshot or an intact prior result. Refresh diagnostic spans and explanations even on hits.
-export pure recheck(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any: Bool = true, declaration_roots: List[model.Parsed] = []) -> Checked {
+export pure recheck(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any = true, declaration_roots: List[model.Parsed] = []) -> Checked {
   evaluate(entry, linked, ambients, previous, extra, global_env, declarations, no_implicit_any, declaration_roots)
 }
 
@@ -1746,7 +1746,7 @@ pure primitive_key_kinds(value: model.SignatureType) -> List[Str]? {
 pure key_literals(value: model.SignatureType) -> List[model.LiteralType]? {
   return [] when value == .NamedType(["never"], [])
   if let .LiteralTypeNode(literal) = value {
-    if literal is .StringLiteral(_) or literal is .NumberLiteral(_) { return [literal] }
+    return [literal] when literal is .StringLiteral(_) or literal is .NumberLiteral(_)
     return null
   }
   if let .UnionType(parts) = value {
@@ -6768,7 +6768,7 @@ pure entry_local_class(view: EntryEnv, name: Str, implementation: model.ClassImp
       } else if let Ok(shape) = view.classes.get(base_name) {
         members = ambient_class_members(shape)
       } else if let declared_members = environment.complete_members(view.env, base_name) {
-        for name in declared_members { members += [.TypedProperty(name, false, .NamedType(["any"], []))] }
+        for declared_member in declared_members { members += [.TypedProperty(declared_member, false, .NamedType(["any"], []))] }
       } else {
         return BodyOutcome(reason: "local class", at: span, diagnostics: [], env: view)
       }
@@ -8698,7 +8698,7 @@ pure resolve_declaration(
   ResolvedDecl(false, [])
 }
 
-pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot?, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any: Bool = true, declaration_roots: List[model.Parsed] = []) -> Checked {
+pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot?, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any = true, declaration_roots: List[model.Parsed] = []) -> Checked {
   let {libraries, entry: entry_links, ..} = linked
   let file = entry.source.id
   let start = model.Span(start: 0, end: 0)
