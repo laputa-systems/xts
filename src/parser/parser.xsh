@@ -1484,7 +1484,7 @@ pure mapped_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   ParsedType(s, .MappedType(model.Mapping(name: binding.text, keys: keys.target, target:, rename:, readonly:, optional:)))
 }
 
-pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true) -> ParsedType {
+pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true, head_site = true) -> ParsedType {
   return tuple_type(state, depth) when state.text == "["
   if state.text == "(" {
     let nested = signature_type(expect(state, "("), depth + 1)
@@ -1568,7 +1568,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
     return ParsedType(scanner.scan(escaped_keyword(state)), .NamedType([state.text], []))
   }
   var type_site: model.TypeRefSite? = null
-  if state.context.record_sites and state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
+  if state.context.record_sites and head_site and state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
     type_site = model.TypeRefSite(span: model.Span(start: state.start, end: state.end), name: state.text, param: state.text in state.context.active_type_params)
   }
   var path = [state.text]
@@ -12574,11 +12574,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           if escaped or name in ["arguments", "eval"] { s = reject(s, false); break }
           s = expect(s, "new")
           if s.kind != .Word or !identifier(s.text) or s.end - s.start != s.text.byte_len() { s = reject(s, false); break }
-          # A `new` expression names a constructor value, not a type application, so its path is not a type reference site.
-          let recorded = s.context.record_sites
-          if recorded { s.context.record_sites = false }
-          let constructor = primary_type(s, 0)
-          if recorded { s.context.record_sites = true }
+          # A `new` expression names a constructor value, not a type application, so its head path is not a type reference site; its type arguments still are.
+          let constructor = primary_type(s, 0, head_site: false)
           if let .NamedType(path, arguments) = constructor.target {
             kind = .ExportConstruction(path, arguments)
             s = expect(expect(constructor.cursor, "("), ")")
