@@ -1572,12 +1572,22 @@ pure shape_of(shapes: Shapes, name: Str) -> model.Shape? {
   null
 }
 
+pure number_property_name(name: Str) -> Bool {
+  return false when name == ""
+  guard let number = name.parse_int() else { return false }
+  f"{number}" == name
+}
+
 pure object_key_types(value: model.SignatureType, shapes: Shapes) -> List[model.SignatureType]? {
   if let .ObjectType(members) = value {
     let keys: List[model.SignatureType] = collect {
       for member in members {
         if let .TypedProperty(name, _, _) = member {
-          yield .LiteralTypeNode(.StringLiteral("\"" + name + "\""))
+          if number_property_name(name) {
+            yield .LiteralTypeNode(.NumberLiteral(name))
+          } else {
+            yield .LiteralTypeNode(.StringLiteral("\"" + name + "\""))
+          }
         } else if let .RequiredProperty(property) = member {
           yield .LiteralTypeNode(.StringLiteral("\"" + property.name + "\""))
         } else if let .OptionalProperty(property) = member {
@@ -1675,6 +1685,9 @@ pure indexed_type(base: model.SignatureType, index: model.SignatureType, shapes:
       return index_signature_value(base, index)
     }
   }
+  if let .LiteralTypeNode(.NumberLiteral(raw)) = index {
+    if let found = indexed_lookup(base, raw, shapes) { return found }
+  }
   if let .UnionType(parts) = index {
     let collected = collect {
       for part in parts {
@@ -1733,7 +1746,7 @@ pure primitive_key_kinds(value: model.SignatureType) -> List[Str]? {
 pure key_literals(value: model.SignatureType) -> List[model.LiteralType]? {
   return [] when value == .NamedType(["never"], [])
   if let .LiteralTypeNode(literal) = value {
-    if let .StringLiteral(_) = literal { return [literal] }
+    if literal is .StringLiteral(_) or literal is .NumberLiteral(_) { return [literal] }
     return null
   }
   if let .UnionType(parts) = value {
@@ -2270,6 +2283,12 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
     }
     let inferred_names = infer_names(against)
     if inferred_names.is_empty() {
+      # A conditional whose subject evaluates to any yields both branches, as tsc distributes any over a conditional.
+      if check_value == .NamedType(["any"], []) {
+        guard let true_branch = eval_type(when_true, bindings, types, shapes, depth + 1) else { return null }
+        guard let false_branch = eval_type(when_false, bindings, types, shapes, depth + 1) else { return null }
+        return make_union([true_branch, false_branch])
+      }
       guard let against_value = eval_type(against, bindings, types, shapes, depth + 1) else { return null }
       guard let holds = is_assignable(check_value, against_value, shapes, depth + 1) else { return null }
       return eval_type(when_true, bindings, types, shapes, depth + 1) when holds
@@ -2366,7 +2385,11 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
           guard let value = eval_type(body, scoped, types, shapes, depth + 1) else { return null }
           field = value
         }
-        let literal = if let .StringLiteral(raw) = key { unquoted_literal(raw) } else { "" }
+        let literal = match key {
+          model.StringLiteral(raw) => unquoted_literal(raw)
+          model.NumberLiteral(raw) => raw
+          else => ""
+        }
         yield .TypedProperty(literal, optional, field)
       }
     }
