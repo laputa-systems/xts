@@ -10805,11 +10805,8 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       var call_arguments: List[model.ValueExpression] = []
       if let given = argument { call_arguments = [.Scalar(.NumberLiteral(f"{given}"))] }
       let outcome = entry_named_call(view, stmt.name, call_arguments, span, 0)
-      if outcome.reason != "" {
-        var at = span
-        if let given = outcome.at { at = given }
-        return unsupported(file, at, outcome.reason)
-      }
+      # An unsupported top-level statement keeps the statement span the entry walker always reported.
+      if outcome.reason != "" { return unsupported(file, span, outcome.reason) }
       diagnostics += outcome.diagnostics
     } else if let .TypeAlias(alias) = stmt.kind {
       continue when simple_type_alias(alias) or alias_slot(alias.target, ids, nodes, labels, stmt.name, 0).node >= 0
