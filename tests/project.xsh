@@ -2762,6 +2762,87 @@ assert audit_refused == 1 and audit_kind == "check", f"expected one unresolved o
 assert audit_code == "unsupported", audit_code
 assert audit_message == "Unsupported ambient declaration", audit_message
 
+# An import-only synthetic main.ts (the shape the voxl harness used before real entries) stays clean with no unresolved operations.
+let synthetic_entry = check_compile({
+  "main.ts": "import {} from \"./a\";\nimport {} from \"./b\";\n",
+  "a.ts": "export const a: number = 1;\n",
+  "b.ts": "export function b(x: number): number { return x; }\n",
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+}, .Check)
+assert synthetic_entry.diagnostics.is_empty(), "synthetic import-only main stays clean"
+assert synthetic_entry.unresolved.is_empty(), "synthetic import-only main records no unresolved operations"
+
+# A typeof guard narrows a union parameter after an early return, and a typeof guard on a member narrows a declared interface property.
+var typeof_project: Map[Str] = {
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+  "main.ts": "interface Buffer { n: number; }\nfunction take(b: Buffer): void {}\nfunction f(e: string | Buffer) {\n  if (typeof e === 'string') return;\n  take(e);\n}\n",
+}
+assert check_compile(typeof_project, .Check).diagnostics.is_empty(), "typeof guard narrows a union parameter"
+typeof_project["main.ts"] = "interface MessageEvent<T> { data: T; }\ninterface Buffer { n: number; }\nfunction f(e: MessageEvent<string | Buffer>) {\n  if (typeof e.data === 'string') return;\n  const n: number = e.data.n;\n}\n"
+assert check_compile(typeof_project, .Check).diagnostics.is_empty(), "typeof guard narrows an interface property"
+typeof_project["main.ts"] = "interface Buffer { n: number; }\nfunction take(b: Buffer): void {}\nfunction f(e: string | Buffer) {\n  take(e);\n}\n"
+assert !check_compile(typeof_project, .Check).diagnostics.is_empty(), "an unnarrowed union argument is refused"
+
+# A destructured object parameter binds its properties with their annotation types.
+var destructure_project: Map[Str] = {
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+  "main.ts": "interface Small { length: number; }\ninterface Chunk { l: Small; r?: Small; }\nfunction push({ l, r }: Chunk) {\n  const a: number = l.length;\n  if (r) { const b: number = r.length; }\n}\n",
+}
+assert check_compile(destructure_project, .Check).diagnostics.is_empty(), "destructured parameter properties bind"
+
+# A switch on a discriminated union member narrows the local in each clause.
+var switch_case_project: Map[Str] = {
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+  "main.ts": "type Msg = { t: 'a'; n: number } | { t: 'b'; s: string };\nfunction f(m: Msg) {\n  switch (m.t) {\n    case 'a':\n      const n: number = m.n;\n      break;\n    case 'b':\n      const s: string = m.s;\n      break;\n  }\n}\n",
+}
+assert check_compile(switch_case_project, .Check).diagnostics.is_empty(), "switch clauses narrow the discriminated union local"
+
+# Early returns after discriminant comparisons narrow a union local for the following statements.
+let discriminant_flow = check_compile({
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+  "main.ts": "type Msg = { t: 'ping'; s: number } | { t: 'hello'; w: number } | { t: 'clip'; d: string };\nfunction f(m: Msg) {\n  if (m.t === 'ping') { const s: number = m.s; return; }\n  if (m.t === 'hello') { const w: number = m.w; return; }\n  const d: string = m.d;\n}\n",
+}, .Check).diagnostics
+assert discriminant_flow.is_empty(), "discriminant early return narrows the union local"
+
+# Contextual typing keeps tuple literal shapes under a declared array target, including ternary branches.
+var tuple_flow_project: Map[Str] = {
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+  "main.ts": "let layout: [number, number][] = [];\nfunction f(h: number, ok: boolean) {\n  layout = ok ? [[0, h]] : [[0, 1]];\n  const n: number = layout.length;\n}\n",
+}
+assert check_compile(tuple_flow_project, .Check).diagnostics.is_empty(), "tuple literals check under a declared array target"
+
+# A typed object literal checks its method and arrow members, including an arrow default parameter against an optional member type.
+var typed_literal_project: Map[Str] = {
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+  "main.ts": "interface App { worker: number; send(command: string): void; post(m: string, t?: number): void; }\nconst app: App = { worker: 1, send: (d: string) => { const n: number = 1; }, post: (m: string, t: number = 0) => { const s: string = m; const n: number = t; } };\n",
+}
+assert check_compile(typed_literal_project, .Check).diagnostics.is_empty(), "typed object literal members check"
+
+# Root declaration functions check their call arguments; a bare top-level call parses as Invoke and checks too.
+proc root_function_diags(source: Str) -> List[model.Diagnostic] {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let directory = fp"{root.host_path()?}/project"
+  directory.mkdir()
+  let _ = fp"{directory}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"noLib\":true},\"files\":[\"main.ts\",\"globals.d.ts\"]}\n")
+  let _ = fp"{directory}/globals.d.ts".write_atomic("declare function register(name: string, n: number): void;\n")
+  let _ = fp"{directory}/main.ts".write_atomic(source)
+  var found: List[model.Diagnostic] = []
+  if let Ok(checked) = check_directory(directory, .Check) { found = checked.diagnostics }
+  root.close()
+  found
+}
+let root_call_bad = root_function_diags("register('x', 'y');\n")
+assert root_call_bad.len() == 1 and root_call_bad[0].code == "TS2345", "root declared function arguments check"
+let invoke_arity = root_function_diags("register();\n")
+assert invoke_arity.len() == 1 and invoke_arity[0].code == "TS2554", "root Invoke statement checks arity"
+
 print "project passed"
 
 pure check_compile(project_files: Map[Str], check_operation: program.Operation, check_libraries: List[model.Source] = []) -> program.ResultSet {
