@@ -2826,13 +2826,13 @@ var typed_literal_project: Map[Str] = {
 assert check_compile(typed_literal_project, .Check).diagnostics.is_empty(), "typed object literal members check"
 
 # Root declaration functions check their call arguments; a bare top-level call parses as Invoke and checks too.
-proc root_function_diags(main: Str) -> List[model.Diagnostic] {
+proc root_function_diags(source: Str) -> List[model.Diagnostic] {
   let root = fs.tempdir_in(p".work/tmp")?
   let directory = fp"{root.host_path()?}/project"
   directory.mkdir()
   let _ = fp"{directory}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"noLib\":true},\"files\":[\"main.ts\",\"globals.d.ts\"]}\n")
   let _ = fp"{directory}/globals.d.ts".write_atomic("declare function register(name: string, n: number): void;\n")
-  let _ = fp"{directory}/main.ts".write_atomic(main)
+  let _ = fp"{directory}/main.ts".write_atomic(source)
   var found: List[model.Diagnostic] = []
   if let Ok(checked) = check_directory(directory, .Check) { found = checked.diagnostics }
   root.close()

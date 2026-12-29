@@ -121,7 +121,7 @@ pure mutation_apply(original: Str, find: Str, replace: Str) -> Str {
 
 # A relative module specifier written in the entry at `entry`, normalized against the project root.
 pure rooted_specifier(entry: Str, specifier: Str) -> Str {
-  var parts: List[Str] = []
+  var parts = []
   let segments = entry.split("/")
   for i in range(segments.len() - 1) { parts += [segments[i]] }
   for segment in specifier.split("/") {

@@ -1147,7 +1147,7 @@ pure argument_check(
   let head = resolve_head(target, library_types.aliases, 0)
   if value is .Scalar(.NullLiteral) {
     return ArgumentOk when head == .NamedType(["any"], []) or head == .NamedType(["unknown"], [])
-    if head is .LiteralTypeNode(.NullLiteral) { return ArgumentOk }
+    return ArgumentOk when head is .LiteralTypeNode(.NullLiteral)
     if let .UnionType(parts) = head {
       for part in parts {
         if part == .NamedType(["null"], []) or part == .NamedType(["any"], []) or part == .NamedType(["unknown"], []) or part is .LiteralTypeNode(.NullLiteral) { return ArgumentOk }
@@ -1790,7 +1790,7 @@ pure normalize_members(members: List[model.InterfaceMember]) -> List[model.Inter
       } else if member is .ComputedMethod(_, _, _) {
         continue
       } else if let .Accessor(field, getter, signature) = member {
-        if getter { yield .TypedProperty(field, false, signature.result) }
+        yield .TypedProperty(field, false, signature.result) when getter
       } else {
         return null
       }
@@ -2234,7 +2234,7 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
         for part in parts {
           let holds = is_assignable(part, against, shapes, depth + 1)
           if name == "Exclude" {
-            if holds == false or holds == null { yield part }
+            yield part when holds == false or holds == null
           } else if holds == true {
             yield part
           }
@@ -3159,7 +3159,7 @@ pure declared_member_assignable(source: model.SignatureType, target: model.Signa
     if let .ArrayType(target_item) = target { return declared_member_assignable(source_item, target_item, env) }
     return null
   }
-  if target is .ArrayType(_) { return null }
+  return null when target is .ArrayType(_)
   # A constructor value satisfies a constructor target when the instance it builds satisfies the target instance.
   if let .ConstructorType(_, _, source_result, _) = source {
     if let .ConstructorType(_, _, target_result, _) = target {
@@ -3167,7 +3167,7 @@ pure declared_member_assignable(source: model.SignatureType, target: model.Signa
     }
     return null
   }
-  if target is .ConstructorType(_, _, _, _) { return null }
+  return null when target is .ConstructorType(_, _, _, _)
   if let .NamedType(path, _) = target {
     return null unless path.len() == 1
     guard let needed = environment.complete_members(env, path[0]) else { return null }
@@ -3296,7 +3296,7 @@ pure deep_expand(value: model.SignatureType, types: LibraryTypes, shapes: Shapes
 # Whether a declared interface name extends another through the scanned declaration bases.
 pure environment_derives(known: environment.Environment, source: Str, target: Str, depth: Int) -> Bool {
   return false when depth > 16
-  if source == target { return true }
+  return true when source == target
   for base in known.type_bases.get(source) ?? [] {
     return true when environment_derives(known, base, target, depth + 1)
   }
@@ -3309,7 +3309,7 @@ pure declared_compare(view: EntryEnv, source: model.SignatureType, target: model
   let right_direct = deep_expand(target, view.entry_types, view.shapes, 0)
   if left_direct != source or right_direct != target {
     let expanded = is_assignable(left_direct, right_direct, view.shapes, 0)
-    if expanded != null { return expanded }
+    return expanded when expanded != null
   }
   let direct = is_assignable(source, target, view.shapes, 0)
   return direct when direct != null
@@ -3317,13 +3317,13 @@ pure declared_compare(view: EntryEnv, source: model.SignatureType, target: model
   let right_entry = deep_interface_object(target, view.entry_types, 0)
   if left_entry != source or right_entry != target {
     let entry_verdict = is_assignable(left_entry, right_entry, view.shapes, 0)
-    if entry_verdict != null { return entry_verdict }
+    return entry_verdict when entry_verdict != null
   }
   let left_deep = deep_expand(left_entry, view.entry_types, view.shapes, 0)
   let right_deep = deep_expand(right_entry, view.entry_types, view.shapes, 0)
   if left_deep != left_entry or right_deep != right_entry {
     let deep_verdict = is_assignable(left_deep, right_deep, view.shapes, 0)
-    if deep_verdict != null { return deep_verdict }
+    return deep_verdict when deep_verdict != null
   }
   if !view.declarations.files.is_empty() {
     var roots = heads_in_type(right_entry, [])
@@ -3335,29 +3335,29 @@ pure declared_compare(view: EntryEnv, source: model.SignatureType, target: model
       if let .NamedType(source_path, source_arguments) = left {
         if let .NamedType(target_path, target_arguments) = right {
           if source_path.len() == 1 and target_path.len() == 1 and source_arguments.is_empty() and target_arguments.is_empty() {
-            if environment_derives(view.env, source_path[0], target_path[0], 0) { return true }
+            return true when environment_derives(view.env, source_path[0], target_path[0], 0)
           }
         }
       }
       let again = is_assignable(left, right, view.shapes, 0)
-      if again != null { return again }
+      return again when again != null
       let expanded_left = deep_interface_object(left, types, 0)
       let expanded_right = deep_interface_object(right, types, 0)
       if expanded_left != left or expanded_right != right {
         # Expanded object forms confirm assignability; a failed comparison falls through to the declaration checks below.
         let expanded_verdict = is_assignable(expanded_left, expanded_right, view.shapes, 0)
-        if expanded_verdict == true { return true }
+        return true when expanded_verdict == true
       }
       let structural = declared_structural(view, left, right, 0)
-      if structural != null { return structural }
+      return structural when structural != null
       let declared = declared_member_assignable(left, right, view.env)
-      if declared != null { return declared }
+      return declared when declared != null
     }
     let structural = declared_structural(view, left_entry, right_entry, 0)
-    if structural != null { return structural }
+    return structural when structural != null
   }
   let fallback = declared_member_assignable(left_entry, right_entry, view.env)
-  if fallback != null { return fallback }
+  return fallback when fallback != null
   declared_member_assignable(source, expand_declared_aliases(view, target, 0), view.env)
 }
 
@@ -3977,7 +3977,7 @@ pure interface_member_type(instance: InterfaceInstance, name: Str, depth: Int) -
       }
     } else if let .Accessor(field, getter, signature) = member {
       if field == name {
-        if getter { return substitute_bindings(signature.result, instance.bindings) }
+        return substitute_bindings(signature.result, instance.bindings) when getter
         if !signature.parameters.is_empty() {
           return substitute_bindings(signature.parameters[0].target, instance.bindings)
         }
@@ -4935,24 +4935,25 @@ pure entry_ambient_call(view: EntryEnv, callee_span: model.Span, arguments: List
 # Check one entry expression: an imported function call, a member chain, an object or array literal, a local name, or a scalar.
 # The source span of each object literal member: it starts at the member's key identifier and runs to the next member's key, so a call written inside one member resolves its own call site.
 pure object_member_spans(text: Str, span: model.Span, elements: List[model.ObjectElement]) -> List[model.Span] {
-  var starts: List[Int] = []
   var cursor = span.start
-  for element in elements {
-    var start = -1
-    if element.computed == null and element.name != "" {
-      for token in binder.identifiers(text, cursor, span.end) {
-        let written = text.byte_slice(token.start, token.end - token.start)
-        if written == element.name {
-          start = token.start
-          cursor = token.end
-          break
+  let starts = collect {
+    for element in elements {
+      var start = -1
+      if element.computed == null and element.name != "" {
+        for token in binder.identifiers(text, cursor, span.end) {
+          let written = text.byte_slice(token.start, token.end - token.start)
+          if written == element.name {
+            start = token.start
+            cursor = token.end
+            break
+          }
         }
       }
+      if start < 0 {
+        if element.at > 0 { start = element.at } else { start = cursor }
+      }
+      yield start
     }
-    if start < 0 {
-      if element.at > 0 { start = element.at } else { start = cursor }
-    }
-    starts += [start]
   }
   collect {
     for i in range(starts.len()) {
@@ -5646,7 +5647,7 @@ pure indexed_target(view: EntryEnv, receiver: ExprOutcome, key_type: model.Signa
         if let one = index_type_of(view, part, key_type) { yield one } else { complete = false; break }
       }
     }
-    if complete and !kept.is_empty() { return make_union(kept) }
+    return make_union(kept) when complete and !kept.is_empty()
   }
   null
 }
@@ -5895,10 +5896,10 @@ pure contextual_type(view: EntryEnv, expression: model.ValueExpression, target: 
   }
   if let .ArrayLiteral(elements, _) = expression {
     if let .ArrayType(item) = wanted {
-      if elements.is_empty() { return .ArrayType(.NamedType(["any"], [])) }
+      return .ArrayType(.NamedType(["any"], [])) when elements.is_empty()
       let parts: List[model.SignatureType] = collect {
         for element in elements {
-          if element == .Omitted { return null }
+          return null when element == .Omitted
           if let .SpreadValue(inner) = element {
             guard let spread = contextual_plain_type(view, inner, span, depth + 1) else { return null }
             yield spread_item_type(spread)
@@ -5911,10 +5912,10 @@ pure contextual_type(view: EntryEnv, expression: model.ValueExpression, target: 
       return .ArrayType(make_union(parts))
     }
     if let .TupleType(target_elements) = wanted {
-      if elements.len() != target_elements.len() { return null }
+      guard elements.len() == target_elements.len() else { return null }
       let mapped: List[model.TupleElement] = collect {
         for i in range(elements.len()) {
-          if elements[i] == .Omitted or elements[i] is .SpreadValue(_) { return null }
+          return null when elements[i] == .Omitted or elements[i] is .SpreadValue(_)
           let expected = target_elements[i].target
           guard let known = contextual_or_plain(view, elements[i], expected, span, depth + 1) else { return null }
           yield model.TupleElement(label: target_elements[i].label, marker: target_elements[i].marker, target: known)
@@ -5926,25 +5927,24 @@ pure contextual_type(view: EntryEnv, expression: model.ValueExpression, target: 
   }
   if let .ObjectLiteral(elements, _) = expression {
     if let .ObjectType(target_members) = normalize_object_type(wanted) {
-      var members: List[model.InterfaceMember] = []
-      for element in elements {
-        if element.computed != null or element.name == "" { return null }
-        let field = unquoted_literal(element.name)
-        var expected: model.SignatureType? = null
-        for member in target_members {
-          if let .TypedProperty(name, _, field_type) = member {
-            if name == field { expected = field_type }
+      let members: List[model.InterfaceMember] = collect {
+        for element in elements {
+          return null when element.computed != null or element.name == ""
+          let field = unquoted_literal(element.name)
+          var expected: model.SignatureType? = null
+          for member in target_members {
+            if let .TypedProperty(name, _, field_type) = member {
+              if name == field { expected = field_type }
+            }
           }
-        }
-        if let initializer = element.initializer {
-          var typed: model.SignatureType? = null
-          if let found_type = expected { typed = contextual_type(view, initializer, found_type, span, depth + 1) }
-          if typed == null { typed = contextual_plain_type(view, initializer, span, depth + 1) }
-          guard let known = typed else { return null }
-          members += [.TypedProperty(field, false, known)]
-        } else {
-          if let Ok(local) = view.locals.get(field) {
-            members += [.TypedProperty(field, false, local.type)]
+          if let initializer = element.initializer {
+            var typed: model.SignatureType? = null
+            if let found_type = expected { typed = contextual_type(view, initializer, found_type, span, depth + 1) }
+            if typed == null { typed = contextual_plain_type(view, initializer, span, depth + 1) }
+            guard let known = typed else { return null }
+            yield .TypedProperty(field, false, known)
+          } else if let Ok(local) = view.locals.get(field) {
+            yield .TypedProperty(field, false, local.type)
           } else {
             return null
           }
@@ -6611,18 +6611,18 @@ type BindingOutcome = {reason: Str, at: model.Span? = null, locals: Map[LocalBin
 # The object type left after a destructuring pattern takes the named properties, for a rest binding.
 pure object_without_members(source: model.SignatureType, names: List[Str]) -> model.SignatureType {
   if let .ObjectType(members) = source {
-    var kept: List[model.InterfaceMember] = []
-    for member in members {
-      if let .TypedProperty(name, _, _) = member {
-        continue when name in names
-      } else if let .RequiredProperty(property) = member {
-        continue when property.name in names
-      } else if let .OptionalProperty(property) = member {
-        continue when property.name in names
+    return .ObjectType(collect {
+      for member in members {
+        if let .TypedProperty(name, _, _) = member {
+          continue when name in names
+        } else if let .RequiredProperty(property) = member {
+          continue when property.name in names
+        } else if let .OptionalProperty(property) = member {
+          continue when property.name in names
+        }
+        yield member
       }
-      kept += [member]
-    }
-    return .ObjectType(kept)
+    })
   }
   .NamedType(["any"], [])
 }
@@ -7110,10 +7110,10 @@ pure matches_typeof(kind: Str, part: model.SignatureType) -> Bool {
   if kind == "string" { return part == .NamedType(["string"], []) or part is .LiteralTypeNode(.StringLiteral(_)) or part is .TemplateType(_, _) }
   if kind == "number" { return part == .NamedType(["number"], []) or part is .LiteralTypeNode(.NumberLiteral(_)) }
   if kind == "boolean" { return part == .NamedType(["boolean"], []) or part is .LiteralTypeNode(.BooleanLiteral(_)) }
-  if kind == "symbol" { return part == .NamedType(["symbol"], []) or part is .UniqueSymbol }
-  if kind == "bigint" { return part == .NamedType(["bigint"], []) }
+  return part == .NamedType(["symbol"], []) or part is .UniqueSymbol when kind == "symbol"
+  return part == .NamedType(["bigint"], []) when kind == "bigint"
   if kind == "undefined" { return part == .NamedType(["undefined"], []) or part == .NamedType(["void"], []) }
-  if kind == "null" { return part == .NamedType(["null"], []) }
+  return part == .NamedType(["null"], []) when kind == "null"
   if kind == "function" { return part is .FunctionType(_, _, _) or part is .ConstructorType(_, _, _, _) }
   if part is .ObjectType(_) or part is .ArrayType(_) or part is .TupleType(_) or part == .NamedType(["null"], []) { return true }
   if let .NamedType(path, arguments) = part {
@@ -7357,7 +7357,7 @@ pure narrow_discriminant(view: EntryEnv, locals: Map[LocalBinding], left: model.
       }
     }
   }
-  if bound_name == "" or member_name == "" { return locals }
+  return locals when bound_name == "" or member_name == ""
   if let found = wanted {
     if let Ok(local) = locals.get(bound_name) {
       let expanded = expand_annotation(view, local.type)
@@ -8836,7 +8836,7 @@ pure concise_return_type(expression: model.ValueExpression, depth: Int) -> model
   if let .Ternary(_, yes, no) = expression {
     let first = concise_return_type(yes, depth + 1)
     let second = concise_return_type(no, depth + 1)
-    if first == second { return first }
+    return first when first == second
     return any
   }
   any
@@ -8858,7 +8858,7 @@ pure const_literal_type(expression: model.ValueExpression, depth: Int, asserted:
   if let .TemplateValue(_, _) = expression { return .NamedType(["string"], []) }
   if let .Unary(_, _) = expression { return .NamedType(["number"], []) }
   if let .FunctionExpression(function) = expression {
-    if !function.type_parameters.is_empty() { return null }
+    guard function.type_parameters.is_empty() else { return null }
     var result: model.SignatureType = .NamedType(["void"], [])
     if let annotated = function.result {
       result = annotated
@@ -8877,22 +8877,24 @@ pure const_literal_type(expression: model.ValueExpression, depth: Int, asserted:
     return handler_type(EntryFunction(parameters: binding_parameters(function.parameters), result:))
   }
   if let .ObjectLiteral(elements, _) = expression {
-    var members: List[model.InterfaceMember] = []
-    for element in elements {
-      if element.computed != null or element.name == "" { return null }
-      guard let initializer = element.initializer else { return null }
-      guard let value = const_literal_type(initializer, depth + 1, asserted) else { return null }
-      members += [.TypedProperty(unquoted_literal(element.name), false, value)]
+    let members: List[model.InterfaceMember] = collect {
+      for element in elements {
+        return null when element.computed != null or element.name == ""
+        guard let initializer = element.initializer else { return null }
+        guard let value = const_literal_type(initializer, depth + 1, asserted) else { return null }
+        yield .TypedProperty(unquoted_literal(element.name), false, value)
+      }
     }
     return .ObjectType(members)
   }
   if let .ArrayLiteral(elements, _) = expression {
-    if elements.is_empty() { return .ArrayType(.NamedType(["any"], [])) }
-    var parts: List[model.SignatureType] = []
-    for element in elements {
-      if element == .Omitted { return null }
-      guard let item = const_literal_type(element, depth + 1, asserted) else { return null }
-      if item not in parts { parts += [item] }
+    return .ArrayType(.NamedType(["any"], [])) when elements.is_empty()
+    let parts: List[model.SignatureType] = collect {
+      for element in elements {
+        return null when element == .Omitted
+        guard let item = const_literal_type(element, depth + 1, asserted) else { return null }
+        yield item
+      }
     }
     return .ArrayType(make_union(parts))
   }
@@ -8906,7 +8908,7 @@ pure export_inference(expression: model.ValueExpression, scope: ModelScope, valu
   if let .AsExpression(inner, target) = expression {
     if target == .NamedType(["const"], []) {
       let base = export_inference(inner, scope, values, depth + 1)
-      if base.reason != "" { return base }
+      return base when base.reason != ""
       if base.binding == .AmbientValue {
         if let typed = const_literal_type(inner, depth + 1, true) { return ExportInference(.AmbientTyped(typed), "") }
       }
@@ -10814,7 +10816,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       if let given = argument { call_arguments = [.Scalar(.NumberLiteral(f"{given}"))] }
       let outcome = entry_named_call(view, stmt.name, call_arguments, span, 0)
       # An unsupported top-level statement keeps the statement span the entry walker always reported.
-      if outcome.reason != "" { return unsupported(file, span, outcome.reason) }
+      return unsupported(file, span, outcome.reason) when outcome.reason != ""
       diagnostics += outcome.diagnostics
     } else if let .TypeAlias(alias) = stmt.kind {
       continue when simple_type_alias(alias) or alias_slot(alias.target, ids, nodes, labels, stmt.name, 0).node >= 0
