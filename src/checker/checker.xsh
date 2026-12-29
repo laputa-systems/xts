@@ -1147,9 +1147,10 @@ pure argument_check(
   let head = resolve_head(target, library_types.aliases, 0)
   if value is .Scalar(.NullLiteral) {
     return ArgumentOk when head == .NamedType(["any"], []) or head == .NamedType(["unknown"], [])
+    if head is .LiteralTypeNode(.NullLiteral) { return ArgumentOk }
     if let .UnionType(parts) = head {
       for part in parts {
-        return ArgumentOk when part == .NamedType(["null"], []) or part == .NamedType(["any"], []) or part == .NamedType(["unknown"], [])
+        if part == .NamedType(["null"], []) or part == .NamedType(["any"], []) or part == .NamedType(["unknown"], []) or part is .LiteralTypeNode(.NullLiteral) { return ArgumentOk }
       }
     }
     var text = type_text(target)
@@ -1788,8 +1789,8 @@ pure normalize_members(members: List[model.InterfaceMember]) -> List[model.Inter
         continue
       } else if member is .ComputedMethod(_, _, _) {
         continue
-      } else if member is .Accessor(_, _, _) {
-        continue
+      } else if let .Accessor(field, getter, signature) = member {
+        if getter { yield .TypedProperty(field, false, signature.result) }
       } else {
         return null
       }
@@ -2796,7 +2797,11 @@ pure parameters_assignable(source_params: List[model.Parameter], target_params: 
     if source.kind == .OptionalParameter or source.kind == .RestParameter {
       source_type = make_union([source_type, .NamedType(["undefined"], [])])
     }
-    guard let ok = is_assignable(targets[i].target, source_type, shapes, depth + 1) else { return null }
+    var target_type = targets[i].target
+    if targets[i].kind == .OptionalParameter or targets[i].kind == .RestParameter {
+      target_type = make_union([target_type, .NamedType(["undefined"], [])])
+    }
+    guard let ok = is_assignable(target_type, source_type, shapes, depth + 1) else { return null }
     return false when !ok
   }
   if let item = rest {
@@ -3281,8 +3286,31 @@ pure declared_structural(view: EntryEnv, source: model.SignatureType, target: mo
   null
 }
 
+# A type with interface templates expanded to object members and aliases evaluated through the same library models, so both sides of a comparison share one shape.
+pure deep_expand(value: model.SignatureType, types: LibraryTypes, shapes: Shapes, depth: Int) -> model.SignatureType {
+  let aliased = eval_type(value, [], types, shapes, depth) ?? value
+  let expanded = deep_interface_object(aliased, types, depth)
+  eval_type(expanded, [], types, shapes, depth) ?? expanded
+}
+
+# Whether a declared interface name extends another through the scanned declaration bases.
+pure environment_derives(known: environment.Environment, source: Str, target: Str, depth: Int) -> Bool {
+  return false when depth > 16
+  if source == target { return true }
+  for base in known.type_bases.get(source) ?? [] {
+    return true when environment_derives(known, base, target, depth + 1)
+  }
+  false
+}
+
 # Assignability with declaration-library aliases expanded on both sides: a union alias the shapes table cannot compare resolves through the closure of names the types mention.
 pure declared_compare(view: EntryEnv, source: model.SignatureType, target: model.SignatureType) -> Bool? {
+  let left_direct = deep_expand(source, view.entry_types, view.shapes, 0)
+  let right_direct = deep_expand(target, view.entry_types, view.shapes, 0)
+  if left_direct != source or right_direct != target {
+    let expanded = is_assignable(left_direct, right_direct, view.shapes, 0)
+    if expanded != null { return expanded }
+  }
   let direct = is_assignable(source, target, view.shapes, 0)
   return direct when direct != null
   let left_entry = deep_interface_object(source, view.entry_types, 0)
@@ -3291,6 +3319,12 @@ pure declared_compare(view: EntryEnv, source: model.SignatureType, target: model
     let entry_verdict = is_assignable(left_entry, right_entry, view.shapes, 0)
     if entry_verdict != null { return entry_verdict }
   }
+  let left_deep = deep_expand(left_entry, view.entry_types, view.shapes, 0)
+  let right_deep = deep_expand(right_entry, view.entry_types, view.shapes, 0)
+  if left_deep != left_entry or right_deep != right_entry {
+    let deep_verdict = is_assignable(left_deep, right_deep, view.shapes, 0)
+    if deep_verdict != null { return deep_verdict }
+  }
   if !view.declarations.files.is_empty() {
     var roots = heads_in_type(right_entry, [])
     roots = heads_in_type(left_entry, roots)
@@ -3298,8 +3332,21 @@ pure declared_compare(view: EntryEnv, source: model.SignatureType, target: model
       let types = global_library(view.declarations, roots)
       let left = eval_type(left_entry, [], types, view.shapes, 0) ?? left_entry
       let right = eval_type(right_entry, [], types, view.shapes, 0) ?? right_entry
+      if let .NamedType(source_path, source_arguments) = left {
+        if let .NamedType(target_path, target_arguments) = right {
+          if source_path.len() == 1 and target_path.len() == 1 and source_arguments.is_empty() and target_arguments.is_empty() {
+            if environment_derives(view.env, source_path[0], target_path[0], 0) { return true }
+          }
+        }
+      }
       let again = is_assignable(left, right, view.shapes, 0)
       if again != null { return again }
+      let expanded_left = deep_interface_object(left, types, 0)
+      let expanded_right = deep_interface_object(right, types, 0)
+      if expanded_left != left or expanded_right != right {
+        let expanded_verdict = is_assignable(expanded_left, expanded_right, view.shapes, 0)
+        if expanded_verdict != null { return expanded_verdict }
+      }
       let structural = declared_structural(view, left, right, 0)
       if structural != null { return structural }
       let declared = declared_member_assignable(left, right, view.env)
@@ -3447,6 +3494,14 @@ pure overload_candidate(
     let evaluated_argument = eval_type(argument_types[i], [], types, shapes, 0) ?? argument_types[i]
     let source_type = normalize_object_type(interface_object_value(evaluated_argument, types, 0) ?? evaluated_argument)
     var verdict = library_assignable(source_type, comparable, types, shapes, 0)
+    if verdict != true {
+      # Expand entry and imported aliases through both sides' members before refusing the comparison.
+      let deep_argument = deep_expand(evaluated_argument, types, shapes, 0)
+      let deep_parameter = deep_expand(comparable, types, shapes, 0)
+      var deep_verdict = is_assignable(deep_argument, deep_parameter, shapes, 0)
+      if deep_verdict == null { deep_verdict = library_assignable(deep_argument, deep_parameter, types, shapes, 0) }
+      if deep_verdict != null { verdict = deep_verdict }
+    }
     if verdict == null { verdict = declared_member_assignable(evaluated_argument, comparable, env) }
     if verdict == null { verdict = declared_member_assignable(argument_types[i], comparable, env) }
     guard let ok = verdict else { return null }
@@ -3917,6 +3972,13 @@ pure interface_member_type(instance: InterfaceInstance, name: Str, depth: Int) -
     } else if let .OptionalMethod(method, signature) = member {
       if method == name {
         return make_union([method_function_type(signature, instance), .NamedType(["undefined"], [])])
+      }
+    } else if let .Accessor(field, getter, signature) = member {
+      if field == name {
+        if getter { return substitute_bindings(signature.result, instance.bindings) }
+        if !signature.parameters.is_empty() {
+          return substitute_bindings(signature.parameters[0].target, instance.bindings)
+        }
       }
     }
   }
@@ -4449,7 +4511,7 @@ pure entry_member(view: EntryEnv, receiver: ExprOutcome, member: Str, span: mode
     if let .TemplateType(_, _) = target {
       return entry_member(view, ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: .NamedType(["string"], [])), member, span)
     }
-    if let .ObjectType(members) = target {
+    if let .ObjectType(members) = normalize_object_type(target) {
       for item in members {
         if let .LiteralProperty(name, optional, literal) = item {
           if name == member {
@@ -4869,6 +4931,36 @@ pure entry_ambient_call(view: EntryEnv, callee_span: model.Span, arguments: List
 }
 
 # Check one entry expression: an imported function call, a member chain, an object or array literal, a local name, or a scalar.
+# The source span of each object literal member: it starts at the member's key identifier and runs to the next member's key, so a call written inside one member resolves its own call site.
+pure object_member_spans(text: Str, span: model.Span, elements: List[model.ObjectElement]) -> List[model.Span] {
+  var starts: List[Int] = []
+  var cursor = span.start
+  for element in elements {
+    var start = -1
+    if element.computed == null and element.name != "" {
+      for token in binder.identifiers(text, cursor, span.end) {
+        let written = text.byte_slice(token.start, token.end - token.start)
+        if written == element.name {
+          start = token.start
+          cursor = token.end
+          break
+        }
+      }
+    }
+    if start < 0 {
+      if element.at > 0 { start = element.at } else { start = cursor }
+    }
+    starts += [start]
+  }
+  collect {
+    for i in range(starts.len()) {
+      var end = span.end
+      if i + 1 < starts.len() { end = starts[i + 1] }
+      yield model.Span(start: starts[i], end:)
+    }
+  }
+}
+
 pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: model.Span, depth: Int) -> ExprOutcome {
   return ExprOutcome(reason: "entry expression", at: span, diagnostics: []) when depth > 48
   if let .ParenthesizedValue(inner) = expression { return entry_expression(view, inner, span, depth + 1) }
@@ -4962,11 +5054,15 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     var members: List[model.InterfaceMember] = []
     var fields = []
     var diagnostics: List[model.Diagnostic] = []
-    for element in elements {
+    let member_spans = object_member_spans(view.text, span, elements)
+    for order in range(elements.len()) {
+      let element = elements[order]
+      var member_span = span
+      if order < member_spans.len() { member_span = member_spans[order] }
       var field = ""
       var index_kind = ""
       if let computed = element.computed {
-        let key = entry_expression(view, computed, span, depth + 1)
+        let key = entry_expression(view, computed, member_span, depth + 1)
         diagnostics = [@diagnostics, @key.diagnostics]
         return ExprOutcome(reason: key.reason, at: key.at, diagnostics:) when key.reason != ""
         let key_type = key.type ?? .NamedType(["any"], [])
@@ -4996,7 +5092,7 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
         if let .FunctionExpression(function) = initializer {
           return ExprOutcome(reason: "entry object literal", at: span, diagnostics: []) unless function.type_parameters.is_empty()
           if function.form == .GetterForm or function.form == .SetterForm or function.form == .MethodForm {
-            let walked = entry_function_result(view, function, span, depth + 1, .ObjectType(members))
+            let walked = entry_function_result(view, function, member_span, depth + 1, .ObjectType(members))
             diagnostics = [@diagnostics, @walked.diagnostics]
             if walked.reason != "" {
               var at = span
@@ -5023,7 +5119,7 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
             value = function_value_type(function)
           }
         } else {
-          let outcome = entry_expression(view, initializer, span, depth + 1)
+          let outcome = entry_expression(view, initializer, member_span, depth + 1)
           return outcome when outcome.reason != ""
           diagnostics = [@diagnostics, @outcome.diagnostics]
           value = outcome.type
@@ -5770,6 +5866,95 @@ pure binary_result(left: model.SignatureType?, operator: model.BinaryOperator, r
   null
 }
 
+# Contextual typing for literals under a declared target: a fresh array literal against an array or tuple target and a ternary keeps the branch shapes the target expects, so tuple elements check as tuples instead of widened arrays.
+pure contextual_plain_type(view: EntryEnv, expression: model.ValueExpression, span: model.Span, depth: Int) -> model.SignatureType? {
+  let outcome = entry_expression(view, expression, span, depth + 1)
+  outcome.type
+}
+
+pure contextual_or_plain(view: EntryEnv, expression: model.ValueExpression, target: model.SignatureType, span: model.Span, depth: Int) -> model.SignatureType? {
+  if let refined = contextual_type(view, expression, target, span, depth + 1) { return refined }
+  contextual_plain_type(view, expression, span, depth + 1)
+}
+
+pure contextual_type(view: EntryEnv, expression: model.ValueExpression, target: model.SignatureType, span: model.Span, depth: Int) -> model.SignatureType? {
+  return null when depth > 32
+  if let .ParenthesizedValue(inner) = expression { return contextual_type(view, inner, target, span, depth + 1) }
+  if let .AsExpression(inner, asserted) = expression {
+    if asserted == .NamedType(["const"], []) { return contextual_type(view, inner, target, span, depth + 1) }
+  }
+  var wanted = target
+  if let .ParenthesizedType(inner) = wanted { wanted = inner }
+  if let .ReadonlyType(inner) = wanted { wanted = inner }
+  if let .Ternary(condition, yes, no) = expression {
+    guard let first = contextual_or_plain(narrowed_condition(view, condition, true), yes, wanted, span, depth + 1) else { return null }
+    guard let second = contextual_or_plain(narrowed_condition(view, condition, false), no, wanted, span, depth + 1) else { return null }
+    return make_union([first, second])
+  }
+  if let .ArrayLiteral(elements, _) = expression {
+    if let .ArrayType(item) = wanted {
+      if elements.is_empty() { return .ArrayType(.NamedType(["any"], [])) }
+      let parts: List[model.SignatureType] = collect {
+        for element in elements {
+          if element == .Omitted { return null }
+          if let .SpreadValue(inner) = element {
+            guard let spread = contextual_plain_type(view, inner, span, depth + 1) else { return null }
+            yield spread_item_type(spread)
+            continue
+          }
+          guard let known = contextual_or_plain(view, element, item, span, depth + 1) else { return null }
+          yield known
+        }
+      }
+      return .ArrayType(make_union(parts))
+    }
+    if let .TupleType(target_elements) = wanted {
+      if elements.len() != target_elements.len() { return null }
+      let mapped: List[model.TupleElement] = collect {
+        for i in range(elements.len()) {
+          if elements[i] == .Omitted or elements[i] is .SpreadValue(_) { return null }
+          let expected = target_elements[i].target
+          guard let known = contextual_or_plain(view, elements[i], expected, span, depth + 1) else { return null }
+          yield model.TupleElement(label: target_elements[i].label, marker: target_elements[i].marker, target: known)
+        }
+      }
+      return .TupleType(mapped)
+    }
+    return null
+  }
+  if let .ObjectLiteral(elements, _) = expression {
+    if let .ObjectType(target_members) = normalize_object_type(wanted) {
+      var members: List[model.InterfaceMember] = []
+      for element in elements {
+        if element.computed != null or element.name == "" { return null }
+        let field = unquoted_literal(element.name)
+        var expected: model.SignatureType? = null
+        for member in target_members {
+          if let .TypedProperty(name, _, field_type) = member {
+            if name == field { expected = field_type }
+          }
+        }
+        if let initializer = element.initializer {
+          var typed: model.SignatureType? = null
+          if let found_type = expected { typed = contextual_type(view, initializer, found_type, span, depth + 1) }
+          if typed == null { typed = contextual_plain_type(view, initializer, span, depth + 1) }
+          guard let known = typed else { return null }
+          members += [.TypedProperty(field, false, known)]
+        } else {
+          if let Ok(local) = view.locals.get(field) {
+            members += [.TypedProperty(field, false, local.type)]
+          } else {
+            return null
+          }
+        }
+      }
+      return .ObjectType(members)
+    }
+    return null
+  }
+  contextual_plain_type(view, expression, span, depth + 1)
+}
+
 # An assignment expression evaluates its right side and checks the left side accepts it; the expression's type is the assigned value's.
 pure entry_assignment(view: EntryEnv, left: model.ValueExpression, operator: model.AssignmentOperator, right: model.ValueExpression, span: model.Span, depth: Int) -> ExprOutcome {
   let outcome = entry_expression(view, right, span, depth + 1)
@@ -5808,15 +5993,25 @@ pure entry_assignment(view: EntryEnv, left: model.ValueExpression, operator: mod
   }
   if let .ReadName(name) = left {
     guard let current = view.locals.get(name) else { return ExprOutcome(reason: f"unknown value '{name}'", at: span, diagnostics: outcome.diagnostics) }
-    guard let ok = declared_compare(view, known, current.type) else {
+    var assigned = known
+    var ok = declared_compare(view, assigned, current.type)
+    if ok != true {
+      if let contextual = contextual_type(view, right, current.type, span, depth + 1) {
+        if declared_compare(view, contextual, current.type) == true {
+          assigned = contextual
+          ok = true
+        }
+      }
+    }
+    guard let accepted = ok else {
       return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics)
     }
-    if ! ok {
+    if ! accepted {
       let at = name_token(view.text, span, "", name, false) ?? span
       let message = f"Type '{assignment_display(known, current.type)}' is not assignable to type '{type_display(current.type, false, 0)}'."
       return ExprOutcome(reason: "", diagnostics: [@outcome.diagnostics, problem(view.file, at, "TS2322", message)], type: known)
     }
-    return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: known)
+    return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: assigned)
   }
   if let .PropertyAccess(inner, member) = left {
     let receiver = entry_expression(view, inner, span, depth + 1)
@@ -5825,15 +6020,25 @@ pure entry_assignment(view: EntryEnv, left: model.ValueExpression, operator: mod
     return accessed when accessed.reason != ""
     let diagnostics = [@outcome.diagnostics, @receiver.diagnostics, @accessed.diagnostics]
     guard let current = accessed.type else { return ExprOutcome(reason: "entry expression", at: span, diagnostics:) }
-    guard let ok = declared_compare(view, known, current) else {
+    var assigned = known
+    var ok = declared_compare(view, assigned, current)
+    if ok != true {
+      if let contextual = contextual_type(view, right, current, span, depth + 1) {
+        if declared_compare(view, contextual, current) == true {
+          assigned = contextual
+          ok = true
+        }
+      }
+    }
+    guard let accepted = ok else {
       return ExprOutcome(reason: "entry expression", at: span, diagnostics:)
     }
-    if ! ok {
+    if ! accepted {
       let at = name_token(view.text, span, "", member, false) ?? span
       let message = f"Type '{assignment_display(known, current)}' is not assignable to type '{type_display(current, false, 0)}'."
       return ExprOutcome(reason: "", diagnostics: [@diagnostics, problem(view.file, at, "TS2322", message)], type: known)
     }
-    return ExprOutcome(reason: "", diagnostics:, type: known)
+    return ExprOutcome(reason: "", diagnostics:, type: assigned)
   }
   if let .Indexed(base_expression, index_expression) = left {
     let receiver = entry_expression(view, base_expression, span, depth + 1)
@@ -5846,17 +6051,27 @@ pure entry_assignment(view: EntryEnv, left: model.ValueExpression, operator: mod
     guard let current = indexed_target(view, receiver, key_type) else {
       return ExprOutcome(reason: "entry expression", at: span, diagnostics:)
     }
-    guard let ok = declared_compare(view, known, current) else {
+    var assigned = known
+    var ok = declared_compare(view, assigned, current)
+    if ok != true {
+      if let contextual = contextual_type(view, right, current, span, depth + 1) {
+        if declared_compare(view, contextual, current) == true {
+          assigned = contextual
+          ok = true
+        }
+      }
+    }
+    guard let accepted = ok else {
       return ExprOutcome(reason: "entry expression", at: span, diagnostics:)
     }
-    if ! ok {
+    if ! accepted {
       let at = expression_anchor(base_expression)
       var located = span
       if at != "" { if let found = name_token(view.text, span, "", at, false) { located = found } }
       let message = f"Type '{assignment_display(known, current)}' is not assignable to type '{type_display(current, false, 0)}'."
       return ExprOutcome(reason: "", diagnostics: [@diagnostics, problem(view.file, located, "TS2322", message)], type: known)
     }
-    return ExprOutcome(reason: "", diagnostics:, type: known)
+    return ExprOutcome(reason: "", diagnostics:, type: assigned)
   }
   ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics)
 }
@@ -6475,12 +6690,13 @@ pure bind_pattern(view: EntryEnv, locals0: Map[LocalBinding], pattern: model.Pat
   BindingOutcome(reason: "", locals: locals0, diagnostics: [])
 }
 
-pure bind_parameters(view: EntryEnv, locals0: Map[LocalBinding], parameters: List[model.ParameterBinding], span: model.Span, depth: Int) -> BindingOutcome {
+pure bind_parameters(view: EntryEnv, locals0: Map[LocalBinding], parameters: List[model.ParameterBinding], span: model.Span) -> BindingOutcome {
   var locals = locals0
   var diagnostics: List[model.Diagnostic] = []
   for parameter in parameters {
     continue when parameter.kind == .ThisParameter
-    let bound = bind_pattern(view, locals, parameter.target, parameter.annotation, span, depth + 1)
+    # Pattern nesting counts from zero so a function expression reached deep in an expression walk keeps its own budget.
+    let bound = bind_pattern(view, locals, parameter.target, parameter.annotation, span, 0)
     if bound.reason != "" { return BindingOutcome(reason: bound.reason, at: bound.at, locals:, diagnostics: [@diagnostics, @bound.diagnostics]) }
     locals = bound.locals
     diagnostics = [@diagnostics, @bound.diagnostics]
@@ -6493,7 +6709,7 @@ pure entry_function_body(view: EntryEnv, function: model.FunctionValue, span: mo
   return BodyOutcome(reason: "nested function body", at: span, diagnostics: [], env: view) when depth > 64
   var locals = view.locals
   if "this" not in locals { locals["this"] = LocalBinding(.NamedType(["any"], [])) }
-  let bound = bind_parameters(view, locals, function.parameters, span, depth + 1)
+  let bound = bind_parameters(view, locals, function.parameters, span)
   if bound.reason != "" { return BodyOutcome(reason: bound.reason, at: bound.at, diagnostics: bound.diagnostics, env: view) }
   let inner = with_locals(view, bound.locals)
   if let .ArrowBlock(suite) = function.body {
@@ -6616,22 +6832,27 @@ pure entry_returns(view: EntryEnv, statement: model.FunctionStatement, span: mod
   if let .Switch(subject, clauses) = statement {
     let checked = entry_expression(view, subject, span, depth + 1)
     if checked.reason != "" { return ReturnOutcome(reason: checked.reason, at: checked.at, diagnostics: checked.diagnostics, types: found, env: view) }
+    var state = view
+    var clause_view = view
     var types = found
     var diagnostics = checked.diagnostics
     for clause in clauses {
       if let .Case(test) = clause {
-        let outcome = entry_expression(view, test, span, depth + 1)
+        let outcome = entry_expression(state, test, span, depth + 1)
         diagnostics = [@diagnostics, @outcome.diagnostics]
         if outcome.reason != "" { return ReturnOutcome(reason: outcome.reason, at: outcome.at, diagnostics:, types:, env: view) }
+        if let narrowed = narrowed_switch_clause(view, subject, test) { clause_view = narrowed } else { clause_view = state }
         continue
       }
       continue when clause == .DefaultCase
-      let walked = entry_returns(view, clause, span, depth + 1, types)
+      let walked = entry_returns(clause_view, clause, span, depth + 1, types)
       diagnostics = [@diagnostics, @walked.diagnostics]
       if walked.reason != "" { return ReturnOutcome(reason: walked.reason, at: walked.at, diagnostics:, types: walked.types, env: walked.env) }
       types = walked.types
+      state = walked.env
+      clause_view = state
     }
-    return ReturnOutcome(reason: "", diagnostics:, types:, env: view)
+    return ReturnOutcome(reason: "", diagnostics:, types:, env: state)
   }
   if let .NestedBlock(suite) = statement { return entry_suite_returns(view, suite, span, depth + 1, found) }
   let part = entry_statement(view, statement, span, depth + 1)
@@ -6670,7 +6891,7 @@ pure entry_function_result(view: EntryEnv, function: model.FunctionValue, span: 
   } else if "this" not in locals {
     locals["this"] = LocalBinding(.NamedType(["any"], []))
   }
-  let bound = bind_parameters(view, locals, function.parameters, span, depth + 1)
+  let bound = bind_parameters(view, locals, function.parameters, span)
   if bound.reason != "" { return ReturnOutcome(reason: bound.reason, at: bound.at, diagnostics: bound.diagnostics, types: [], env: view) }
   let inner = with_locals(view, bound.locals)
   var walked = ReturnOutcome(reason: "", diagnostics: [], types: [], env: inner)
@@ -6742,10 +6963,20 @@ pure entry_declarator(view: EntryEnv, kind: model.VariableKind, declarator: mode
             locals[name] = LocalBinding(annotation)
             return BodyOutcome(reason: "", diagnostics: outcome.diagnostics, env: with_locals(view, locals))
           }
-          guard let ok = declared_compare(view, known, checked) else {
+          var assigned = known
+          var ok = declared_compare(view, assigned, checked)
+          if ok != true {
+            if let contextual = contextual_type(view, initializer, checked, span, depth + 1) {
+              if declared_compare(view, contextual, checked) == true {
+                assigned = contextual
+                ok = true
+              }
+            }
+          }
+          guard let accepted = ok else {
             return BodyOutcome(reason: "entry declaration", at: span, diagnostics: outcome.diagnostics, env: view)
           }
-          if ! ok {
+          if ! accepted {
             let at = name_token(view.text, span, "", name, false) ?? span
             let message = f"Type '{assignment_display(known, annotation)}' is not assignable to type '{type_display(annotation, false, 0)}'."
             return BodyOutcome(reason: "", diagnostics: [@outcome.diagnostics, problem(view.file, at, "TS2322", message)], env: view)
@@ -6968,30 +7199,34 @@ pure narrow_target(view: EntryEnv, locals: Map[LocalBinding], target: model.Valu
     if let .ReadName(name) = inner {
       if let Ok(local) = locals.get(name) {
         var local_type = normalize_object_type(interface_object_value(local.type, view.entry_types, 0) ?? local.type)
-        if !(local_type is .ObjectType(_)) {
-          # A declaration-backed interface narrows through its template members materialized as an object type.
+        if !(local_type is .ObjectType(_)) and local.type is .NamedType(_, _) {
+          # A declaration-backed named interface narrows through its template members materialized as an object type.
           if let instance = global_receiver_instance(view, local.type) {
             local_type = normalize_object_type(.ObjectType(instance_object_members(instance, 0)))
           }
         }
         if let .ObjectType(members) = local_type {
+          var changed = false
           let updated: List[model.InterfaceMember] = collect {
             for item in members {
               if let .TypedProperty(field, _, field_type) = item {
                 if field == member {
                   let narrowed = if exclude { excluded_like(kind, field_type) } else { narrowed_like(kind, field_type) }
+                  if narrowed != field_type { changed = true }
                   yield .TypedProperty(field, false, narrowed)
                 } else { yield item }
               } else if let .RequiredProperty(property) = item {
                 if property.name == member {
                   let original = typeref_type(property.target)
                   let narrowed = if exclude { excluded_like(kind, original) } else { narrowed_like(kind, original) }
+                  if narrowed != original { changed = true }
                   yield .TypedProperty(property.name, false, narrowed)
                 } else { yield item }
               } else if let .OptionalProperty(property) = item {
                 if property.name == member {
                   let original = typeref_type(property.target)
                   let narrowed = if exclude { excluded_like(kind, original) } else { narrowed_like(kind, original) }
+                  if narrowed != original { changed = true }
                   yield .TypedProperty(property.name, false, narrowed)
                 } else { yield item }
               } else {
@@ -6999,6 +7234,8 @@ pure narrow_target(view: EntryEnv, locals: Map[LocalBinding], target: model.Valu
               }
             }
           }
+          # A guard that leaves the member unchanged must not replace the holder's named type with its expanded object form.
+          return locals unless changed
           var next = locals
           next[name] = LocalBinding(type: .ObjectType(updated), wide: local.wide ?? local.type)
           return next
@@ -7238,10 +7475,20 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
     if outcome.reason != "" { return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view) }
     guard let known = outcome.type else { return BodyOutcome(reason: "entry assignment", at: span, diagnostics: outcome.diagnostics, env: view) }
     let declared_type = current.wide ?? current.type
-    guard let ok = declared_compare(view, known, declared_type) else {
+    var assigned = known
+    var ok = declared_compare(view, assigned, declared_type)
+    if ok != true {
+      if let contextual = contextual_type(view, expression, declared_type, span, depth + 1) {
+        if declared_compare(view, contextual, declared_type) == true {
+          assigned = contextual
+          ok = true
+        }
+      }
+    }
+    guard let accepted = ok else {
       return BodyOutcome(reason: "entry assignment", at: span, diagnostics: outcome.diagnostics, env: view)
     }
-    if ! ok {
+    if ! accepted {
       let at = name_token(view.text, span, "", name, false) ?? span
       let message = f"Type '{assignment_display(known, declared_type)}' is not assignable to type '{type_display(declared_type, false, 0)}'."
       return BodyOutcome(reason: "", diagnostics: [@outcome.diagnostics, problem(view.file, at, "TS2322", message)], env: view)
@@ -7250,7 +7497,7 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
     var next = view.locals
     var kept_instance = current.instance
     if let given = outcome.instance { kept_instance = given }
-    next[name] = LocalBinding(type: known, instance: kept_instance, wide: current.wide ?? current.type)
+    next[name] = LocalBinding(type: assigned, instance: kept_instance, wide: current.wide ?? current.type)
     return BodyOutcome(reason: "", diagnostics: outcome.diagnostics, env: with_locals(view, next))
   }
   if let .ReturnValue(expression) = statement {
@@ -10548,6 +10795,22 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let at = name_token(text, span, "print", name, true) ?? span
         diagnostics += [missing_name(file, at, name, value_candidates)]
       }
+    } else if let .Invoke(argument) = stmt.kind {
+      # A bare top-level `name(...);` statement parses as Invoke; check it like the call it is.
+      let view = EntryEnv(
+        file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
+        export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
+        handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:, no_implicit_any:,
+      )
+      var call_arguments: List[model.ValueExpression] = []
+      if let given = argument { call_arguments = [.Scalar(.NumberLiteral(f"{given}"))] }
+      let outcome = entry_named_call(view, stmt.name, call_arguments, span, 0)
+      if outcome.reason != "" {
+        var at = span
+        if let given = outcome.at { at = given }
+        return unsupported(file, at, outcome.reason)
+      }
+      diagnostics += outcome.diagnostics
     } else if let .TypeAlias(alias) = stmt.kind {
       continue when simple_type_alias(alias) or alias_slot(alias.target, ids, nodes, labels, stmt.name, 0).node >= 0
       continue when entry_alias_problem(alias.target, entry_scope, 0) == null
