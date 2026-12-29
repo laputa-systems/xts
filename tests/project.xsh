@@ -2508,7 +2508,7 @@ assert entry_import_missing_used[0].span == model.Span(start: 9, end: 16)
 # Linked modules run the body checks against their own declarations and the bindings their imports provide: member access, returns, calls and generic constraints report at the module's file, and a missing import reports TS2305 at its name.
 pure linked_check(extra: Map[Str]) -> List[model.Diagnostic] {
   var all: Map[Str] = {"main.ts": "import { thing } from './m';\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}
-  for {key: name, value: text} in extra { all[name] = text }
+  for {key: extra_name, value: source_text} in extra { all[extra_name] = source_text }
   check_compile(all, .Check).diagnostics
 }
 let linked_member = linked_check({"m.ts": "interface App { x: number }\nexport function f(app: App): boolean { return app.bogus; }\nexport const thing: number = 1;\n"})

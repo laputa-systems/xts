@@ -2,8 +2,8 @@
 use src.build.linker
 use src.build.modules
 use src.checker.checker
-use src.checker.entry
 use src.checker.edits
+use src.checker.entry
 use src.checker.environment
 use src.checker.environment_cache
 use src.checker.globals
@@ -565,7 +565,7 @@ export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.S
 pure declared_function_values(values: Map[model.SignatureType], parsed: model.Parsed) -> Map[model.SignatureType] {
   var out = values
   for stmt in parsed.statements {
-    if stmt.name == "" { continue }
+    continue when stmt.name == ""
     if let .Declare(signature) = stmt.kind {
       out[stmt.name] = .FunctionType(signature.type_parameters, signature.parameters, signature.result)
     }
@@ -586,7 +586,7 @@ pure ambient_values(files: Map[Str], settings: resolver.ProjectSettings?, ambien
 }
 
 # Body diagnostics for every linked module: its semantic audit with the module's own declarations and the type and value bindings its imports and root ambient declarations provide, reported at that module's positions.
-pure module_diagnostics(files: Map[Str], settings: resolver.ProjectSettings?, graph: Graph, linked: checker.LinkedModules, ambients: List[model.Parsed], global_env: environment.Environment) -> List[model.Diagnostic] {
+pure module_diagnostics(files: Map[Str], settings: resolver.ProjectSettings?, linked: checker.LinkedModules, ambients: List[model.Parsed], global_env: environment.Environment) -> List[model.Diagnostic] {
   var targets: Map[entry.ModuleDeclared] = {}
   var target_values: Map[Map[model.SignatureType]] = {}
   for {key: name, value: module} in linked.libraries {
@@ -597,7 +597,7 @@ pure module_diagnostics(files: Map[Str], settings: resolver.ProjectSettings?, gr
   }
   let ambient = ambient_values(files, settings, ambients)
   var diagnostics: List[model.Diagnostic] = []
-  for {key: name, value: module} in linked.libraries {
+  for {key: _, value: module} in linked.libraries {
     let parsed = module.parsed
     continue when model.declaration_file(parsed.source.name)
     var templates: List[model.AmbientTemplateSite] = []
@@ -664,7 +664,7 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
       Err(result) => return result
       Ok(ambients) => {
         let checked = checker.audit(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics), global_env, std_declarations)
-        let diagnostics = checked.diagnostics + module_diagnostics(files, settings, graph, linked, ambients, global_env)
+        let diagnostics = checked.diagnostics + module_diagnostics(files, settings, linked, ambients, global_env)
         if ! diagnostics.is_empty() or operation == .Check {
           return ResultSet(diagnostics:, artifacts: [], bundle: "", sources: [source.source.name for source in sources], unresolved: checked.unresolved + graph.entry_unresolved)
         }

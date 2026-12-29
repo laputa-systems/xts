@@ -654,8 +654,8 @@ pure generic_parameters(text: Str, from: Int, stop: Int) -> GenericParameters {
   var tails = 0
   var expecting = true
   var defaults = 0
-  var names: List[Str] = []
-  var constraints: List[Str] = []
+  var names = []
+  var constraints = []
   while index < stop and angles > 0 {
     let c = byte(text, index)
     if c == 60 { angles += 1; index += 1; expecting = false; continue }
@@ -684,14 +684,14 @@ pure generic_parameters(text: Str, from: Int, stop: Int) -> GenericParameters {
               let d = byte(text, j)
               if d == 60 { inner_angles += 1; j += 1; continue }
               if d == 62 {
-                if inner_angles == 0 { break }
+                break when inner_angles == 0
                 inner_angles -= 1
                 j += 1
                 continue
               }
               if d == 40 or d == 91 or d == 123 { inner_tails += 1; j += 1; continue }
               if d == 41 or d == 93 or d == 125 { inner_tails -= 1; j += 1; continue }
-              if inner_angles == 0 and inner_tails == 0 and (d == 44 or d == 61) { break }
+              break when inner_angles == 0 and inner_tails == 0 and (d == 44 or d == 61)
               j += 1
             }
             constraints[constraints.len() - 1] = text.byte_slice(start, j - start).trim()
