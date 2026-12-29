@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 32
+Next: 33
 
 ### XTS-21 · P2 · Two emit choices need the owner
 
@@ -7,6 +7,7 @@ Next: 32
 - **Where:** src/emit/printer.xsh; dev/corpus/judge.mjs `difference`; dev/corpus/parked.tsv
 - **Problem:** (1) XTS adds `.js` to an extensionless relative specifier, and tsc keeps it as written. It is the only cause that keeps 7 of the 46 Tier 1 files from token identity, and it turns `./` into `./.js`, `./sub/` into `./sub/.js` and `./data?raw` into `./data?raw.js`. The evaluator accepts the suffix today. (2) Settled 2026-12-26: the CommonJS printer for `.cts` files landed (prologue, exports chain, require bindings, helpers, re-exports, dynamic import, exported enums/namespaces, default re-exports, destructured exports; 78 corpus rows gained, residuals in XTS-29).
 - **Recommendation:** Keep specifiers as written, and drop the tolerance from the evaluator in the same change. The `.cts` choice is settled: the CommonJS printer exists (XTS-29).
+- **Blocked by:** owner: decision:XTS-21/specifier
 - **Fix with:** none
 - **Effort:** S
 
