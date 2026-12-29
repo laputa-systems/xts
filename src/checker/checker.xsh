@@ -8105,6 +8105,13 @@ pure extra_unreported(bound: List[model.Diagnostic], diagnostics: List[model.Dia
   }
 }
 
+pure initializer_unresolved(initializer: model.ValueExpression?, unresolved: List[Str]) -> Bool {
+  if let given = initializer {
+    if let .ReadName(name) = given { return name in unresolved }
+  }
+  false
+}
+
 pure resolve_declaration(
   file: model.FileId,
   text: Str,
@@ -8112,6 +8119,7 @@ pure resolve_declaration(
   known_types: Set[Str],
   type_candidates: List[Str],
   value_candidates: List[Str],
+  unresolved: List[Str],
 ) -> ResolvedDecl {
   if let .ModuleStatement(_, inner) = stmt.kind {
     if let .Declaration(_, declarators) = inner {
@@ -8119,6 +8127,7 @@ pure resolve_declaration(
         if let .NamePattern(_) = declarators[0].target {
           let decl = declarators[0]
           var safe = true
+          let unresolved_use = initializer_unresolved(decl.initializer, unresolved)
           let missing: List[model.Diagnostic] = collect {
             if let annotation = decl.annotation {
               if let .NamedType(path, arguments) = annotation {
@@ -8134,15 +8143,17 @@ pure resolve_declaration(
             }
             if let initializer = decl.initializer {
               if let .ReadName(name) = initializer {
-                if name not in value_candidates {
-                  if let at = name_token(text, stmt.span, stmt.name, name, true) {
-                    yield missing_name(file, at, name, value_candidates)
+                if name not in unresolved {
+                  if name not in value_candidates {
+                    if let at = name_token(text, stmt.span, stmt.name, name, true) {
+                      yield missing_name(file, at, name, value_candidates)
+                    } else { safe = false }
                   } else { safe = false }
-                } else { safe = false }
+                }
               } else if !(initializer is .Scalar(_)) { safe = false }
             }
           }
-          return ResolvedDecl(true, missing) when safe and ! missing.is_empty()
+          return ResolvedDecl(true, missing) when safe and (! missing.is_empty() or unresolved_use)
         }
       }
     }
@@ -9277,7 +9288,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         }
         continue
       }
-      let resolved = resolve_declaration(file, text, stmt, known_types, type_candidates, value_candidates)
+      let resolved = resolve_declaration(file, text, stmt, known_types, type_candidates, value_candidates, unresolved)
       if resolved.decided {
         diagnostics += resolved.diagnostics
         continue

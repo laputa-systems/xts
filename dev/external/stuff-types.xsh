@@ -8,7 +8,7 @@ use src.resolve.resolver
 type Recorded = {name: Str, sha256: Str}
 type Expected = {path: Str, line: Int, column: Int, code: Str}
 type XtsDiag = {file: Str, line: Int, column: Int, code: Str, message: Str, unsupported: Bool}
-type CaseSpec = {label: Str, entry: Str, coordinator: Str, expected: List[Expected]}
+type ControlSpec = {label: Str, file: Str, find: Str, replace: Str, code: Str = "", column: Int = 0}
 
 const usage = "usage: xsh dev/external/stuff-types.xsh -- TSC [--tamper]"
 const print_ambient = "declare function print(x: number): void;\n"
@@ -18,6 +18,17 @@ const entry_control_tail = "export const stuffTypeControl: number = \"x\";\n"
 const coordinator_control_tail = "export const stuffModuleControl: number = \"y\";\n"
 const check_tsconfig = "{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"target\":\"es2022\",\"lib\":[\"ES2022\",\"DOM\",\"DOM.Iterable\"]}}\n"
 const checked_paths = ["src/coordinator.ts", "src/gateway.ts", "src/globals.d.ts", "src/runtime-types.ts", "src/s3.ts", "src/sigv4.ts", "src/telemetry.ts", "build/wasm/stuff_worker.d.ts", "build/wasm/stuff_worker.js", "build/wasm/stuff_worker_bg.wasm.d.ts", "vendor/stats-producer/frames.d.ts", "vendor/stats-producer/frames.js", "vendor/stats-producer/index.d.ts", "vendor/stats-producer/index.js", "vendor/stats-producer/protocol.d.ts", "vendor/stats-producer/protocol.js", "vendor/stats-producer/upstream.json"]
+let controls: List[ControlSpec] = [
+  ControlSpec(label: "entry-control", file: "entry.ts", find: "", replace: entry_control_tail, code: "TS2322", column: 14),
+  ControlSpec(label: "module-control", file: "src/coordinator.ts", find: "", replace: coordinator_control_tail, code: "TS2322", column: 14),
+  ControlSpec(label: "entry-member", file: "entry.ts", find: "", replace: "export const stuffControlMember = EMPTY_OCI_SNAPSHOT.bogusMember;\n"),
+  ControlSpec(label: "entry-arg", file: "entry.ts", find: "", replace: "export const stuffControlArg = sha256(42);\n"),
+  ControlSpec(label: "entry-arg-local", file: "entry.ts", find: "", replace: "export const stuffControlArgLocal = utf8ByteLength(42);\n"),
+  ControlSpec(label: "entry-generic", file: "entry.ts", find: "", replace: "export const stuffControlGeneric = [1, 2].map((x: string) => x.length);\n"),
+  ControlSpec(label: "entry-return", file: "entry.ts", find: "  return new TextEncoder().encode(text).byteLength;", replace: "  return \"bytes\";"),
+  ControlSpec(label: "entry-return-append", file: "entry.ts", find: "", replace: "export function stuffControlReturn(): number { return \"bytes\"; }\n"),
+  ControlSpec(label: "entry-import", file: "entry.ts", find: "", replace: "import { missingTelemetry } from \"./src/telemetry.js\";\nexport const stuffControlImport = missingTelemetry;\n"),
+]
 
 guard args.len() == 1 or (args.len() == 2 and args[1] == "--tamper") else {
   print $usage
@@ -64,6 +75,11 @@ pure same_diagnostics(actual: List[Expected], expected: List[Expected]) -> Bool 
 
 pure describe(items: List[Expected]) -> Str {
   [f"{item.path}({item.line},{item.column}) {item.code}" for item in items].join("; ")
+}
+
+pure mutation_apply(original: Str, find: Str, replace: Str) -> Str {
+  return original + replace when find == ""
+  original.replace(find, with: replace)
 }
 
 pure as_main(items: List[Expected]) -> List[Expected] {
@@ -214,81 +230,143 @@ guard clean_run.status.ok and clean_output == "" else {
   exit code
 }
 
-let entry_text = fp"{pkg}/entry.ts".read_text()?
-let coordinator_text = fp"{pkg}/src/coordinator.ts".read_text()?
-guard entry_text.ends_with("\n") and coordinator_text.ends_with("\n") else {
+var control_want: Map[Str, List[Expected]] = {}
+var entry_base = fp"{pkg}/entry.ts".read_text()?
+var coordinator_base = fp"{pkg}/src/coordinator.ts".read_text()?
+guard entry_base.ends_with("\n") and coordinator_base.ends_with("\n") else {
   print "input mismatch: a controlled fixture source does not end with a newline"
   workspace.close()
   let code = finish(receipt, "input-mismatch: control site", 2)
   exit code
 }
-let entry_control_text = entry_text + entry_control_tail
-let coordinator_control_text = coordinator_text + coordinator_control_tail
-let entry_control_lines = entry_text.split("\n").len() - 1
-let coordinator_control_lines = coordinator_text.split("\n").len() - 1
-
-let entry_dir = fp"{root}/entry-control"
-let entry_copy = run.capture --text cp -R $pkg $entry_dir
-guard entry_copy.status.ok else {
-  workspace.close()
-  let code = finish(receipt, "unexpected: copy of the entry-control project failed", 3)
-  exit code
+for control in controls {
+  let control_dir = fp"{root}/control-{control.label}"
+  let control_copy = run.capture --text cp -R $pkg $control_dir
+  guard control_copy.status.ok else {
+    workspace.close()
+    let code = finish(receipt, f"unexpected: copy of the {control.label} control project failed", 3)
+    exit code
+  }
+  let target = fp"{control_dir}/{control.file}"
+  let original = target.read_text()?
+  guard control.find == "" or original.split(control.find).len() == 2 else {
+    print f"input mismatch: control {control.label} text does not occur exactly once in {control.file}"
+    workspace.close()
+    let code = finish(receipt, f"input-mismatch: control {control.label} site", 2)
+    exit code
+  }
+  let append_line = original.split("\n").len()
+  target.write(mutation_apply(original, control.find, control.replace))
+  let control_run = run.capture --text sh -c "cd \"$1\" && shift && exec \"$@\"" sh $control_dir $tsc -p tsconfig.json
+  let control_diags = tsc_diagnostics(control_run.stdout + "\n" + control_run.stderr)
+  guard control_run.status.exited_with(2) and !control_diags.is_empty() else {
+    print f"oracle mismatch: control '{control.label}' gives {control_diags.len()} diagnostics: {describe(control_diags)}"
+    workspace.close()
+    let code = finish(receipt, f"oracle-mismatch: control '{control.label}'", 1)
+    exit code
+  }
+  if control.code != "" {
+    var control_code = control.code
+    if tamper and control.label == "entry-control" { control_code = "TS2345" }
+    let expected_control = [Expected(path: control.file, line: append_line, column: control.column, code: control_code)]
+    guard same_diagnostics(control_diags, expected_control) else {
+      print f"oracle mismatch: control '{control.label}' gives {control_diags.len()} diagnostics: {describe(control_diags)}"
+      workspace.close()
+      let code = finish(receipt, f"oracle-mismatch: control '{control.label}'", 1)
+      exit code
+    }
+  }
+  control_want[control.label] = control_diags
+  print f"oracle: control {control.label} {control.file}: {describe(control_diags)}"
 }
-fp"{entry_dir}/entry.ts".write(entry_control_text)
-let entry_run = run.capture --text sh -c "cd \"$1\" && shift && exec \"$@\"" sh $entry_dir $tsc -p tsconfig.json
-let entry_diags = tsc_diagnostics(entry_run.stdout + "\n" + entry_run.stderr)
-let control_code = if tamper { "TS2345" } else { "TS2322" }
-let entry_expected = [Expected(path: "entry.ts", line: entry_control_lines + 1, column: 14, code: control_code)]
-guard entry_run.status.exited_with(2) and same_diagnostics(entry_diags, entry_expected) else {
-  print f"oracle mismatch: entry-control gives {entry_diags.len()} diagnostics: {describe(entry_diags)}"
-  workspace.close()
-  let code = finish(receipt, "oracle-mismatch: entry control", 1)
-  exit code
+let oracle_controls: List[Map[Any]] = collect {
+  for control in controls {
+    let want = control_want.get(control.label) ?? []
+    yield {label: control.label, file: control.file, count: want.len(), diagnostics: describe(want)}
+  }
 }
+receipt["oracle"] = {clean: 0, controls: oracle_controls}
+print f"oracle: clean 0 diagnostics; {oracle_controls.len()} controls match the mutations, as Microsoft 7.1.2 reports"
 
-let module_dir = fp"{root}/module-control"
-let module_copy = run.capture --text cp -R $pkg $module_dir
-guard module_copy.status.ok else {
-  workspace.close()
-  let code = finish(receipt, "unexpected: copy of the module-control project failed", 3)
-  exit code
-}
-fp"{module_dir}/src/coordinator.ts".write(coordinator_control_text)
-let module_run = run.capture --text sh -c "cd \"$1\" && shift && exec \"$@\"" sh $module_dir $tsc -p tsconfig.json
-let module_diags = tsc_diagnostics(module_run.stdout + "\n" + module_run.stderr)
-let module_expected = [Expected(path: "src/coordinator.ts", line: coordinator_control_lines + 1, column: 14, code: "TS2322")]
-guard module_run.status.exited_with(2) and same_diagnostics(module_diags, module_expected) else {
-  print f"oracle mismatch: module-control gives {module_diags.len()} diagnostics: {describe(module_diags)}"
-  workspace.close()
-  let code = finish(receipt, "oracle-mismatch: module control", 1)
-  exit code
-}
-
-receipt["oracle"] = {clean: 0, entry_control: entry_diags.len(), module_control: module_diags.len()}
-print f"oracle: clean 0 diagnostics; entry-control {entry_diags.len()} diagnostics ({control_code} at {entry_control_lines + 1}:14); module-control {module_diags.len()} diagnostics (TS2322 at {coordinator_control_lines + 1}:14), as Microsoft 7.1.2 reports"
-
-# The check project: main.ts holds the entry bytes at the root (directory mode places the entry there), src/, build/wasm/ and vendor/ keep their relative paths, and the ambient *.wasm module declaration sits at the root as directory mode reads root-level declarations only.
+# The check project: main.ts holds the entry bytes at the root (directory mode places the entry there), src/, build/wasm/ and vendor/ keep their relative paths, and the ambient *.wasm module declaration sits at the root as directory mode reads root-level declarations only. Each control mutates one real project file in the tsc scratch tree and the XTS scratch tree and requires tsc and XTS to report the same diagnostics and CLI exit.
 let globals_text = fp"{pkg}/src/globals.d.ts".read_text()?
-var cases: List[CaseSpec] = [
-  CaseSpec(label: "clean", entry: entry_text, coordinator: coordinator_text, expected: []),
-  CaseSpec(label: "entry-control", entry: entry_control_text, coordinator: coordinator_text, expected: as_main(entry_diags)),
-  CaseSpec(label: "module-control", entry: entry_text, coordinator: coordinator_control_text, expected: as_main(module_diags)),
-]
-
+var control_results: List[Map[Any]] = []
+var control_failures: List[Str] = []
 var unresolved_ops = 0
+
 env ({XTS_LIB_DIR: f"{lib_dir}"}) {
-for spec in cases {
-  let directory = fp"{root}/check-{spec.label}"
+let clean_directory = fp"{root}/check-clean"
+fp"{clean_directory}/src".mkdir()
+fp"{clean_directory}/build/wasm".mkdir()
+fp"{clean_directory}/vendor/stats-producer".mkdir()
+fp"{clean_directory}/main.ts".write(entry_base)
+var clean_texts: Map[Str] = {"main.ts": entry_base, "globals.d.ts": globals_text, "ambient.d.ts": print_ambient, "tsconfig.json": check_tsconfig}
+for name in checked_paths {
+  let source = fp"{pkg}/{name}".read_text()?
+  fp"{clean_directory}/{name}".write(source)
+  clean_texts[name] = source
+}
+fp"{clean_directory}/globals.d.ts".write(globals_text)
+fp"{clean_directory}/ambient.d.ts".write(print_ambient)
+fp"{clean_directory}/tsconfig.json".write(check_tsconfig)
+let clean_cli = run.capture --text xsh src/xts.xsh check $clean_directory
+let clean_cli_exit = if clean_cli.status.ok { 0 } else if clean_cli.status.exited_with(1) { 1 } else if clean_cli.status.exited_with(2) { 2 } else if clean_cli.status.exited_with(3) { 3 } else { -1 }
+let clean_cli_codes = [code for code in clean_cli.stdout.split("\n") if code != ""]
+var clean_diags: List[XtsDiag] = []
+if let Ok(result) = program.directory(clean_directory, .Check) {
+  unresolved_ops += result.unresolved.len()
+  var names = result.sources
+  if names.is_empty() { names = ["main.ts"] }
+  clean_diags = render_diagnostics(result.diagnostics, clean_texts, names)
+} else {
+  workspace.close()
+  let code = finish(receipt, "unexpected: XTS project directory failed for clean", 3)
+  exit code
+}
+let clean_unsupported = [item for item in clean_diags if item.unsupported]
+if !clean_unsupported.is_empty() {
+  let first = clean_unsupported[0]
+  let where = f"{first.file}:{first.line}:{first.column}"
+  receipt["xts"] = {case: "clean", cli_exit: clean_cli_exit, cli_codes: clean_cli_codes, diagnostics: clean_diags.len(), first: f"{first.file}({first.line},{first.column}): error {first.code}: {first.message}"}
+  print f"xts: clean: CLI exit {clean_cli_exit}, {clean_diags.len()} diagnostics; first {first.file}({first.line},{first.column}): error {first.code}: {first.message}"
+  workspace.close()
+  print f"blocked: XTS check unsupported at {where}"
+  let code = finish(receipt, f"blocked: XTS check unsupported at {where}", 1)
+  exit code
+}
+if !clean_diags.is_empty() {
+  let first = clean_diags[0]
+  let where = f"{first.file}:{first.line}:{first.column}"
+  receipt["xts"] = {case: "clean", cli_exit: clean_cli_exit, cli_codes: clean_cli_codes, diagnostics: clean_diags.len(), first: f"{first.file}({first.line},{first.column}): error {first.code}: {first.message}"}
+  print f"xts: clean: CLI exit {clean_cli_exit}, {clean_diags.len()} diagnostics; first {first.file}({first.line},{first.column}): error {first.code}: {first.message}"
+  workspace.close()
+  print f"blocked: XTS check reports {first.code} at {where} on the clean project"
+  let code = finish(receipt, f"blocked: XTS check reports {first.code} at {where}", 1)
+  exit code
+}
+let clean_cli_ok = clean_cli.status.ok and clean_cli.stdout.trim() == "" and clean_cli.stderr.trim() == ""
+if clean_diags.is_empty() and clean_cli_ok {
+  print f"xts: clean: 0 diagnostics match Microsoft 7.1.2; CLI exit {clean_cli_exit}"
+} else {
+  print f"xts mismatch: clean: CLI exit {clean_cli_exit} codes {clean_cli_codes.join(",")}"
+  workspace.close()
+  let code = finish(receipt, "xts-mismatch: clean", 1)
+  exit code
+}
+for control in controls {
+  let directory = fp"{root}/check-{control.label}"
   fp"{directory}/src".mkdir()
   fp"{directory}/build/wasm".mkdir()
   fp"{directory}/vendor/stats-producer".mkdir()
-  fp"{directory}/main.ts".write(spec.entry)
-  var texts: Map[Str] = {"main.ts": spec.entry, "globals.d.ts": globals_text, "ambient.d.ts": print_ambient, "tsconfig.json": check_tsconfig}
+  var entry = entry_base
+  if control.file == "entry.ts" { entry = mutation_apply(entry_base, control.find, control.replace) }
+  fp"{directory}/main.ts".write(entry)
+  var texts: Map[Str] = {"main.ts": entry, "globals.d.ts": globals_text, "ambient.d.ts": print_ambient, "tsconfig.json": check_tsconfig}
   for name in checked_paths {
-    let source = fp"{pkg}/{name}".read_text()?
-    let text = if name == "src/coordinator.ts" { spec.coordinator } else { source }
-    fp"{directory}/{name}".write(text)
-    texts[name] = text
+    var source = fp"{pkg}/{name}".read_text()?
+    if name == control.file { source = mutation_apply(source, control.find, control.replace) }
+    fp"{directory}/{name}".write(source)
+    texts[name] = source
   }
   fp"{directory}/globals.d.ts".write(globals_text)
   fp"{directory}/ambient.d.ts".write(print_ambient)
@@ -304,64 +382,46 @@ for spec in cases {
     diags = render_diagnostics(result.diagnostics, texts, names)
   } else {
     workspace.close()
-    let code = finish(receipt, f"unexpected: XTS project directory failed for {spec.label}", 3)
+    let code = finish(receipt, f"unexpected: XTS project directory failed for {control.label}", 3)
     exit code
   }
+  let want: List[Expected] = as_main(control_want.get(control.label) ?? [])
+  let want_codes = [item.code for item in want]
+  let actual = [Expected(path: item.file, line: item.line, column: item.column, code: item.code) for item in diags]
+  let first_diag = if diags.is_empty() { "" } else { f"{diags[0].file}({diags[0].line},{diags[0].column}): error {diags[0].code}: {diags[0].message}" }
+  receipt["xts"] = {case: control.label, cli_exit: cli_exit, cli_codes: cli_codes, diagnostics: diags.len(), first: first_diag}
   let unsupported = [item for item in diags if item.unsupported]
   if !unsupported.is_empty() {
+    control_results += [{label: control.label, file: control.file, tsc: describe(want), xts: describe(actual), cli_exit: cli_exit, match: false}]
+    receipt["controls"] = control_results
     let first = unsupported[0]
-    let where = f"{first.file}:{first.line}:{first.column}"
-    receipt["xts"] = {
-      case: spec.label,
-      cli_exit: cli_exit,
-      cli_codes: cli_codes,
-      diagnostics: diags.len(),
-      first: f"{first.file}({first.line},{first.column}): error {first.code}: {first.message}",
-    }
-    print f"xts: {spec.label}: CLI exit {cli_exit}, {diags.len()} diagnostics; first {first.file}({first.line},{first.column}): error {first.code}: {first.message}"
-    workspace.close()
-    print f"blocked: XTS check unsupported at {where}"
-    let code = finish(receipt, f"blocked: XTS check unsupported at {where}", 1)
-    exit code
-  }
-  let actual = [Expected(path: item.file, line: item.line, column: item.column, code: item.code) for item in diags]
-  let want_codes = [item.code for item in spec.expected]
-  let cli_ok = if spec.expected.is_empty() {
-    cli.status.ok and cli.stdout.trim() == "" and cli.stderr.trim() == ""
-  } else {
-    cli.status.exited_with(1) and cli_codes == want_codes and cli.stderr.trim() == ""
-  }
-  receipt["xts"] = {
-    case: spec.label,
-    cli_exit: cli_exit,
-    cli_codes: cli_codes,
-    diagnostics: diags.len(),
-    first: if diags.is_empty() { "" } else { f"{diags[0].file}({diags[0].line},{diags[0].column}): error {diags[0].code}: {diags[0].message}" },
-  }
-  if same_diagnostics(actual, spec.expected) and cli_ok {
-    print f"xts: {spec.label}: {diags.len()} diagnostics match Microsoft 7.1.2; CLI exit {cli_exit}"
+    let detail = f"blocked: control '{control.label}' XTS unsupported at {first.file}:{first.line}:{first.column}: {first.code}"
+    print $detail
+    control_failures += [detail]
     continue
   }
-  if spec.expected.is_empty() and !diags.is_empty() {
-    let first = diags[0]
-    let where = f"{first.file}:{first.line}:{first.column}"
-    print f"xts: {spec.label}: CLI exit {cli_exit}, {diags.len()} diagnostics; first {first.file}({first.line},{first.column}): error {first.code}: {first.message}"
-    workspace.close()
-    print f"blocked: XTS check reports {first.code} at {where} on the clean project"
-    let code = finish(receipt, f"blocked: XTS check reports {first.code} at {where}", 1)
-    exit code
+  let cli_ok = cli.status.exited_with(1) and cli_codes == want_codes and cli.stderr.trim() == ""
+  let matched = same_diagnostics(actual, want) and cli_ok
+  control_results += [{label: control.label, file: control.file, tsc: describe(want), xts: describe(actual), cli_exit: cli_exit, match: matched}]
+  receipt["controls"] = control_results
+  if matched {
+    print f"xts: control {control.label}: {diags.len()} diagnostics match Microsoft 7.1.2; CLI exit {cli_exit}"
+    continue
   }
-  print f"xts mismatch: {spec.label}: {diags.len()} diagnostics: {describe(actual)}; CLI exit {cli_exit} codes {cli_codes.join(",")}"
-  print f"xts mismatch: {spec.label}: expected {describe(spec.expected)}"
-  workspace.close()
-  let code = finish(receipt, f"xts-mismatch: {spec.label}", 1)
-  exit code
+  let detail = f"blocked: control '{control.label}' ({control.file}) expects {describe(want)}; XTS reports {describe(actual)}; CLI exit {cli_exit} codes {cli_codes.join(",")}"
+  print f"xts: control {control.label}: CLI exit {cli_exit}, {diags.len()} diagnostics; first {first_diag}"
+  print $detail
+  control_failures += [detail]
+}
 }
 
-}
-
+receipt["control_count"] = controls.len()
 receipt["unresolved"] = unresolved_ops
 workspace.close()
+if !control_failures.is_empty() {
+  let code = finish(receipt, control_failures[0], 1)
+  exit code
+}
 guard unresolved_ops == 0 else {
   print f"unresolved: XTS check recorded {unresolved_ops} unresolved operations"
   let code = finish(receipt, "unresolved: XTS check recorded unresolved operations", 1)
