@@ -1,5 +1,5 @@
 Prefix: XTS
-Next: 32
+Next: 33
 
 ### XTS-21 · P2 · Two emit choices need the owner
 
