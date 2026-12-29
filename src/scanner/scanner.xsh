@@ -245,9 +245,28 @@ export pure identifier_part(c: Str, initial: Bool) -> Bool {
   unicode.identifier(n, initial)
 }
 
+# Whether the byte at a position starts an identifier, without slicing the scalar for ASCII.
+pure identifier_start_at(text: Str, at: Int) -> Bool {
+  let b = text.byte_at(at) ?? -1
+  return false when b < 0
+  return b == 36 or b == 95 or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) when b < 128
+  unicode.identifier(scalar(text, at).ord() ?? -1, true)
+}
+
+# Whether every byte of a slice is an ASCII digit; the empty slice is excluded.
+pure all_digits(text: Str, start: Int, end: Int) -> Bool {
+  var at = start
+  while at < end {
+    let b = text.byte_at(at) ?? -1
+    return false when b < 48 or b > 57
+    at += 1
+  }
+  at > start
+}
+
 pure private_name_start(text: Str, at: Int) -> Bool {
   return identifier_part(identifier_escape(text, at).value, true) when text.byte_at(at) == 92
-  scalar(text, at) |> identifier_part(_, true)
+  identifier_start_at(text, at)
 }
 
 pure line_break(c: Str) -> Bool {
@@ -822,7 +841,7 @@ pure scan_number(state: Cursor) -> Cursor {
   return problem(s, "TS1489", "Decimals with leading zeros are not allowed.") when leading_zero
   let bigint = fixed_end == s.end and text.byte_at(s.end) == 110
   if bigint { s.end += 1 }
-  if identifier_part(scalar(text, s.end), true) {
+  if identifier_start_at(text, s.end) {
     let end = s.end
     let lookahead = scan_word(s, end, end)
     s.end = lookahead.end
@@ -832,7 +851,7 @@ pure scan_number(state: Cursor) -> Cursor {
     }
     s = problem_at(s, end, "TS1351", "An identifier or keyword cannot immediately follow a numeric literal.")
     s.end = end
-  } else if fixed_end == s.end and rx"^[0-9]+$".matches(text.byte_slice(s.start, s.end - s.start)) {
+  } else if fixed_end == s.end and all_digits(text, s.start, s.end) {
     s.kind = kind_integer
   }
   s

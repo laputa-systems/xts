@@ -561,18 +561,27 @@ export pure hoisted_vars(statements: List[FunctionStatement]) -> List[Str] {
 
 ## Whether a file name is a declaration file's, including one for another extension such as file.d.css.ts.
 export pure declaration_file(name: Str) -> Bool {
-  let base = name.split("/")[-1]
-  base.ends_with(".d.ts") or base.ends_with(".d.mts") or base.ends_with(".d.cts") or (base.ends_with(".ts") and ".d." in base)
+  if name.ends_with(".d.ts") or name.ends_with(".d.mts") or name.ends_with(".d.cts") { return true }
+  return false unless name.ends_with(".ts")
+  # ".d." inside the last path segment, found by bytes so no split list or segment slice is built.
+  var start = name.byte_len()
+  while start > 0 and name.byte_at(start - 1) != 47 { start -= 1 }
+  var at = start
+  while at + 2 < name.byte_len() {
+    return true when name.byte_at(at) == 46 and name.byte_at(at + 1) == 100 and name.byte_at(at + 2) == 46
+    at += 1
+  }
+  false
 }
 
 pure identifier_byte(byte: Int) -> Bool {
   byte >= 128 or (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte in [36, 95]
 }
 
-pure keyword_at(text: Str, at: Int, word: List[Int]) -> Bool {
+pure keyword_at(text: Str, at: Int, word: Str) -> Bool {
   var offset = 0
-  for byte in word {
-    return false when text.byte_at(at + offset) != byte
+  while offset < word.byte_len() {
+    return false when text.byte_at(at + offset) != word.byte_at(offset)
     offset += 1
   }
   !identifier_byte(text.byte_at(at + offset) ?? -1)
@@ -585,14 +594,14 @@ export pure has_module_syntax(text: Str, statements: List[Statement]) -> Bool {
       ClassDeclared(declaration) => { return true when declaration.exported }
       NamespaceExport => { continue }
       TypeOnly(clause) => {
-        return true when keyword_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116])
-        continue when clause == .NamedImport and stmt.specifier == "" and keyword_at(text, stmt.span.start + 7, [116, 121, 112, 101])
-        return true when keyword_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116])
+        return true when keyword_at(text, stmt.span.start, "export")
+        continue when clause == .NamedImport and stmt.specifier == "" and keyword_at(text, stmt.span.start + 7, "type")
+        return true when keyword_at(text, stmt.span.start, "import")
       }
-      ModuleStatement(_, _) => { return true when keyword_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116]) }
+      ModuleStatement(_, _) => { return true when keyword_at(text, stmt.span.start, "export") }
       else => {
-        return true when keyword_at(text, stmt.span.start, [101, 120, 112, 111, 114, 116])
-        return true when keyword_at(text, stmt.span.start, [105, 109, 112, 111, 114, 116])
+        return true when keyword_at(text, stmt.span.start, "export")
+        return true when keyword_at(text, stmt.span.start, "import")
       }
     }
   }

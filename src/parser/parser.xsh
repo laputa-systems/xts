@@ -3803,7 +3803,9 @@ pure remember_values(state: scanner.Cursor, statement: model.Statement) -> scann
   if bound and statement.name != "" and statement.name not in s.context.value_names { s.context.value_names += [statement.name] }
   let updates = folded_constant(statement, s.context.known)
   return s when updates.is_empty()
-  var merged: Map[model.Folded] = {name: value for {key: name, value} in s.context.known}
+  # The map is persistent: assigning the entries shares the untouched structure, while rebuilding the
+  # comprehension copies every entry on each statement (quadratic over a run of folded constants).
+  var merged = s.context.known
   for item in updates { merged[item.name] = item.value }
   s.context.known = merged
   s
@@ -12051,11 +12053,6 @@ pure is_module(source: model.Source, statements: List[model.Statement]) -> Bool 
   source.name.ends_with(".mts") or "import.meta" in source.text or model.has_module_syntax(source.text, statements)
 }
 
-pure external_module(source: model.Source, statements: List[model.Statement]) -> Bool {
-  if !model.declaration_file(source.name) and (source.name.ends_with(".mts") or source.name.ends_with(".cts")) { return true }
-  "import.meta" in source.text or model.has_module_syntax(source.text, statements)
-}
-
 pure binary_diagnostic(source: model.Source) -> model.Diagnostic? {
   return null when (source.text.find("\u{fffd}") ?? -1) < 0
   var s = scanner.first(source)
@@ -13216,8 +13213,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     if !s.context.defaults.is_empty() { s = settled_defaults(s, statements) }
     if let conflict = scope_conflict(statements) { s = redeclaration_at(s, conflict.span, conflict.name) }
   }
+  # One scan of the statements decides module syntax for both the external-module and the
+  # script-vs-module question below.
+  let module_syntax = model.has_module_syntax(source.text, statements)
   if s.diagnostics.is_empty() {
-    let external = external_module(source, statements)
+    let external = ((source.name.ends_with(".mts") or source.name.ends_with(".cts")) and !model.declaration_file(source.name)) or "import.meta" in source.text or module_syntax
     for stmt in statements {
       if stmt.kind == .NamespaceExport {
         if !external {
@@ -13250,7 +13250,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   s = resolve_satisfies_bindings(s, statements)
   var diagnostics = s.diagnostics
   var checks: List[model.Diagnostic] = []
-  let elsewhere = if is_module(source, statements) { in_script } else { in_module }
+  let elsewhere = if source.name.ends_with(".mts") or "import.meta" in source.text or module_syntax { in_script } else { in_module }
   s.deferred = [item for item in s.deferred if !item.code.starts_with(elsewhere)]
   if diagnostics.is_empty() and !s.deferred.is_empty() and !model.declaration_file(source.name) {
     let promised = promise_aliases(statements)
