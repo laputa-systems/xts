@@ -7209,10 +7209,11 @@ pure narrow_target(view: EntryEnv, locals: Map[LocalBinding], target: model.Valu
           var changed = false
           let updated: List[model.InterfaceMember] = collect {
             for item in members {
-              if let .TypedProperty(field, _, field_type) = item {
+              if let .TypedProperty(field, optional, field_type) = item {
                 if field == member {
                   let narrowed = if exclude { excluded_like(kind, field_type) } else { narrowed_like(kind, field_type) }
-                  if narrowed != field_type { changed = true }
+                  # Dropping the optional marker is itself a narrowing a truthy guard performed.
+                  if optional or narrowed != field_type { changed = true }
                   yield .TypedProperty(field, false, narrowed)
                 } else { yield item }
               } else if let .RequiredProperty(property) = item {
@@ -7226,7 +7227,7 @@ pure narrow_target(view: EntryEnv, locals: Map[LocalBinding], target: model.Valu
                 if property.name == member {
                   let original = typeref_type(property.target)
                   let narrowed = if exclude { excluded_like(kind, original) } else { narrowed_like(kind, original) }
-                  if narrowed != original { changed = true }
+                  changed = true
                   yield .TypedProperty(property.name, false, narrowed)
                 } else { yield item }
               } else {
@@ -10367,9 +10368,12 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       entry_interfaces[stmt.name] = 0
       entry_templates[stmt.name] = ambient_template(declaration)
       entry_names[stmt.name] = true
-    } else if let .Generic(_) = stmt.kind {
+    } else if let .Generic(shape) = stmt.kind {
       entry_interfaces[stmt.name] = 1
       entry_names[stmt.name] = true
+      # A one-parameter interface parses as Generic; give it a template so its members expand like any other entry interface.
+      let parameter = model.TypeParameter(name: stmt.annotation, constraint: null, fallback: null, modifiers: [])
+      entry_templates[stmt.name] = model.InterfaceTemplate(exported: shape.exported, parameters: [parameter], bases: [], members: [.RequiredProperty(property) for property in shape.properties])
     } else if let .ClassDeclared(_) = stmt.kind {
       entry_names[stmt.name] = true
     } else if let .TypeAlias(alias) = stmt.kind {
@@ -10796,6 +10800,8 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         diagnostics += [missing_name(file, at, name, value_candidates)]
       }
     } else if let .Invoke(argument) = stmt.kind {
+      # An entry audit diagnostic on the statement decides it, as an unresolved callee does.
+      continue when extra_covers(extra, file, span)
       # A bare top-level `name(...);` statement parses as Invoke; check it like the call it is.
       let view = EntryEnv(
         file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
@@ -11018,21 +11024,22 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       }
       continue when covered
       if let .ModuleStatement(_, inner) = stmt.kind {
-        # Top-level statements share the entry statement walk: declarations keep flow narrowing, and assignments or control flow check like function bodies.
-        let view = EntryEnv(
-          file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
-          export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:, no_implicit_any:,
-        )
-        let outcome = entry_statement(view, inner, span, 0)
-        if outcome.reason != "" {
-          var at = span
-          if let given = outcome.at { at = given }
-          return unsupported(file, at, outcome.reason)
+        if let .Declaration(_, _) = inner {
+          let view = EntryEnv(
+            file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
+            export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
+            handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:, no_implicit_any:,
+          )
+          let outcome = entry_statement(view, inner, span, 0)
+          if outcome.reason != "" {
+            var at = span
+            if let given = outcome.at { at = given }
+            return unsupported(file, at, outcome.reason)
+          }
+          diagnostics += outcome.diagnostics
+          entry_locals = outcome.env.locals
+          continue
         }
-        diagnostics += outcome.diagnostics
-        entry_locals = outcome.env.locals
-        continue
       }
       if let .ClassDeclared(implementation) = stmt.kind {
         let view = EntryEnv(
