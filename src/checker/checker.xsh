@@ -10059,6 +10059,13 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         continue
       } else if let .PrimitiveValue(index) = members[exported] {
         locals[name] = index
+        # An imported literal constant is a value the entry expressions may name: its primitive type is the kind the module recorded.
+        var primitive: model.SignatureType = .NamedType(["any"], [])
+        if index == 0 { primitive = .NamedType(["number"], []) }
+        if index == 1 { primitive = .NamedType(["string"], []) }
+        if index == 2 { primitive = .NamedType(["boolean"], []) }
+        if index == 4 { primitive = .NamedType(["null"], []) }
+        entry_locals[name] = LocalBinding(primitive)
       } else if let .DefaultFunction(_) = members[exported] {
         default_functions[name] = stmt.specifier
         function_exports[name] = exported
