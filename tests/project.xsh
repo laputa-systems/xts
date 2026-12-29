@@ -2762,6 +2762,45 @@ assert audit_refused == 1 and audit_kind == "check", f"expected one unresolved o
 assert audit_code == "unsupported", audit_code
 assert audit_message == "Unsupported ambient declaration", audit_message
 
+# An import-only synthetic main.ts (the shape the voxl harness used before real entries) stays clean with no unresolved operations.
+let synthetic_entry = check_compile({
+  "main.ts": "import {} from \"./a\";\nimport {} from \"./b\";\n",
+  "a.ts": "export const a: number = 1;\n",
+  "b.ts": "export function b(x: number): number { return x; }\n",
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+}, .Check)
+assert synthetic_entry.diagnostics.is_empty(), "synthetic import-only main stays clean"
+assert synthetic_entry.unresolved.is_empty(), "synthetic import-only main records no unresolved operations"
+
+# A typeof guard narrows a union parameter after an early return, and a typeof guard on a member narrows a global-style interface property.
+var typeof_project: Map[Str] = {
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "interface ArrayBuffer { readonly byteLength: number; }\ndeclare function takeBuffer(b: ArrayBuffer): void;\n",
+  "main.ts": "function f(e: string | ArrayBuffer) {\n  if (typeof e === 'string') return;\n  takeBuffer(e);\n}\n",
+}
+assert check_compile(typeof_project, .Check).diagnostics.is_empty(), "typeof guard narrows a union parameter"
+typeof_project["main.ts"] = "interface MessageEvent<T> { data: T; }\nfunction f(e: MessageEvent<string | ArrayBuffer>) {\n  if (typeof e.data === 'string') return;\n  takeBuffer(e.data);\n}\n"
+assert check_compile(typeof_project, .Check).diagnostics.is_empty(), "typeof guard narrows an interface property"
+typeof_project["main.ts"] = "function f(e: string | ArrayBuffer) {\n  takeBuffer(e);\n}\n"
+assert !check_compile(typeof_project, .Check).diagnostics.is_empty(), "an unnarrowed union argument is refused"
+
+# A destructured object parameter binds its properties with their annotation types.
+let destructure_project: Map[Str] = {
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "declare function takeNumber(x: number): void;\n",
+  "main.ts": "interface Chunk { l: Float32Array; r?: Float32Array; }\ninterface Float32Array { length: number; }\nfunction push({ l, r }: Chunk) {\n  takeNumber(l.length);\n  if (r) takeNumber(r.length);\n}\n",
+}
+assert check_compile(destructure_project, .Check).diagnostics.is_empty(), "destructured parameter properties bind"
+
+# A switch on a discriminated union member narrows the local in each clause.
+let switch_case_project: Map[Str] = {
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "declare function takeNumber(x: number): void;\ndeclare function takeString(x: string): void;\n",
+  "main.ts": "type Msg = { t: 'a'; n: number } | { t: 'b'; s: string };\nfunction f(m: Msg) {\n  switch (m.t) {\n    case 'a':\n      takeNumber(m.n);\n      break;\n    case 'b':\n      takeString(m.s);\n      break;\n  }\n}\n",
+}
+assert check_compile(switch_case_project, .Check).diagnostics.is_empty(), "switch clauses narrow the discriminated union local"
+
 print "project passed"
 
 pure check_compile(project_files: Map[Str], check_operation: program.Operation, check_libraries: List[model.Source] = []) -> program.ResultSet {
