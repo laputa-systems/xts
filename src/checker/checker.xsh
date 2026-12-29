@@ -483,8 +483,8 @@ export pure check(entry: model.Parsed, linked: LinkedModules, ambients: List[mod
 }
 
 ## Check the entry module and return the complete outcome, including the unresolved resolutions recorded while checking.
-export pure audit(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations()) -> Checked {
-  evaluate(entry, linked, ambients, null, extra, global_env, declarations)
+export pure audit(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any: Bool = true) -> Checked {
+  evaluate(entry, linked, ambients, null, extra, global_env, declarations, no_implicit_any)
 }
 
 ## Assignments served by a previous snapshot count as hits.
@@ -496,8 +496,8 @@ pure unsupported(file: model.FileId, span: model.Span, message: Str) -> Checked 
 }
 
 ## Supply an empty snapshot or an intact prior result. Refresh diagnostic spans and explanations even on hits.
-export pure recheck(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations()) -> Checked {
-  evaluate(entry, linked, ambients, previous, extra, global_env, declarations)
+export pure recheck(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any: Bool = true) -> Checked {
+  evaluate(entry, linked, ambients, previous, extra, global_env, declarations, no_implicit_any)
 }
 
 pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.Statement]?) -> Result[edits.Arena, Checked] {
@@ -3528,6 +3528,7 @@ type EntryEnv = {
   ambient_values: List[Str] = [],
   ambient_typed: Map[model.SignatureType] = {},
   classes: Map[model.ClassDeclaration] = {},
+  no_implicit_any: Bool = true,
   env: environment.Environment,
   declarations: environment_cache.Declarations,
 }
@@ -3557,7 +3558,7 @@ pure with_locals(view: EntryEnv, locals: Map[LocalBinding]) -> EntryEnv {
     file: view.file, entry: view.entry, text: view.text, objects: view.objects, overloads: view.overloads,
     functions: view.functions, export_names: view.export_names, exports: view.exports, types: view.types,
     entry_types: view.entry_types, scope: view.scope, ids: view.ids, shapes: view.shapes, handlers: view.handlers, locals:, ambient_values: view.ambient_values, ambient_typed: view.ambient_typed, classes: view.classes, env: view.env,
-    declarations: view.declarations,
+    declarations: view.declarations, no_implicit_any: view.no_implicit_any,
   )
 }
 
@@ -5782,6 +5783,7 @@ pure constructed_unchecked(view: EntryEnv, arguments: List[model.ValueExpression
 pure constructed_without_signature(view: EntryEnv, arguments: List[model.ValueExpression], span: model.Span, depth: Int, carried: List[model.Diagnostic]) -> ExprOutcome {
   let checked = constructed_arguments(view, arguments, span, depth, carried)
   return checked when checked.reason != ""
+  return checked when !view.no_implicit_any
   let diagnostic = problem(view.file, span, "TS7009", "'new' expression, whose target lacks a construct signature, implicitly has an 'any' type.")
   ExprOutcome(reason: "", diagnostics: [@checked.diagnostics, diagnostic], type: checked.type)
 }
@@ -8653,7 +8655,7 @@ pure resolve_declaration(
   ResolvedDecl(false, [])
 }
 
-pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot?, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations()) -> Checked {
+pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.Parsed], previous: edits.Snapshot?, extra: List[model.Diagnostic] = [], global_env: environment.Environment = environment.empty(), declarations: environment_cache.Declarations = environment_cache.empty_declarations(), no_implicit_any: Bool = true) -> Checked {
   let {libraries, entry: entry_links, ..} = linked
   let file = entry.source.id
   let start = model.Span(start: 0, end: 0)
@@ -9422,7 +9424,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       var pre = EntryEnv(
         file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
         export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-        handlers:, locals: pre_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:,
+        handlers:, locals: pre_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:, no_implicit_any:,
       )
       for declarator in declarators {
         if let .NamePattern(name) = declarator.target {
@@ -9579,7 +9581,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let ambient_view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:,
+          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:, no_implicit_any:,
         )
         entry_locals[name] = LocalBinding(expand_annotation(ambient_view, declared))
       }
@@ -9736,7 +9738,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       let view = EntryEnv(
         file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
         export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-        handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:,
+        handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:, no_implicit_any:,
       )
       let outcome = entry_expression(view, expression, span, 0)
       if outcome.reason != "" {
@@ -9751,7 +9753,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:,
+          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:, no_implicit_any:,
         )
         let outcome = entry_expression(view, expression, span, 0)
         if outcome.reason != "" {
@@ -9856,7 +9858,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: generic_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:,
+          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:, no_implicit_any:,
         )
         let walked = entry_local_function(view, function, span, 0)
         if walked.reason != "" {
@@ -9888,7 +9890,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: generic_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:,
+          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:, no_implicit_any:,
         )
         let walked = entry_local_function(view, function, span, 0)
         if walked.reason != "" {
@@ -9924,7 +9926,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           let view = EntryEnv(
             file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
             export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-            handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:,
+            handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:, no_implicit_any:,
           )
           let outcome = entry_statement(view, inner, span, 0)
           if outcome.reason != "" {
@@ -9941,7 +9943,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:,
+          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:, no_implicit_any:,
         )
         let outcome = entry_local_class(view, stmt.name, implementation, span, 0)
         if outcome.reason != "" {

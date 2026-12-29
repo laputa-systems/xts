@@ -16,7 +16,12 @@ assert resolver.project_roots("""{"compilerOptions":{"moduleResolution":"bundler
 assert resolver.project_roots("""{"compilerOptions":{"target":null}}""") == null
 assert resolver.project_roots("""{"compilerOptions":{"lib":"es5"}}""") == null
 assert resolver.project_roots("""{"compilerOptions":{"moduleResolution":"node","noLib":true}}""") == null
-assert resolver.project_roots("""{"compilerOptions":{"noLib":true,"strict":true}}""") == null
+assert resolver.project_roots("""{"compilerOptions":{"noLib":true,"strict":true}}""") == []
+if let default_strict = resolver.project_settings("""{"compilerOptions":{"noLib":true}}""") { assert default_strict.no_implicit_any } else { assert false }
+if let strict_off = resolver.project_settings("""{"compilerOptions":{"noLib":true,"strict":false}}""") { assert ! strict_off.no_implicit_any } else { assert false }
+if let explicit_on = resolver.project_settings("""{"compilerOptions":{"noLib":true,"strict":false,"noImplicitAny":true}}""") { assert explicit_on.no_implicit_any } else { assert false }
+if let explicit_off = resolver.project_settings("""{"compilerOptions":{"noLib":true,"noImplicitAny":false}}""") { assert ! explicit_off.no_implicit_any } else { assert false }
+assert resolver.project_settings("""{"compilerOptions":{"noLib":true,"strict":"yes"}}""") == null
 assert resolver.project_roots("""{"compilerOptions":{"noLib":true,"moduleResolution":null}}""") == null
 assert resolver.project_roots("""{"compilerOptions":{"noLib":true},"compilerOptions":{"noLib":true}}""") == null
 assert resolver.project_roots("""{/*x*/"compilerOptions":{"noLib":true,},"files":["main.ts",],}""") == ["main.ts"]

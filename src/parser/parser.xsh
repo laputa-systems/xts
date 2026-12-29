@@ -8554,11 +8554,17 @@ pure overload_param_type(parameter: model.Parameter) -> model.SignatureType {
   base
 }
 
+pure overload_unmodeled_type(target: model.SignatureType) -> Bool {
+  target is .FunctionType(_, _, _) or target is .ConstructorType(_, _, _, _) or target is .IndexedAccess(_, _) or target is .KeyOf(_) or target is .TupleType(_) or target is .ReadonlyType(_) or target is .IntersectionType(_) or target is .MappedType(_) or target is .ConditionalType(_, _, _, _) or target is .TypeQuery(_, _) or target is .TypeOfImport(_, _, _) or target is .ImportedType(_, _, _) or target is .UniqueSymbol or target is .ThisType or target is .InferType(_, _) or target is .TypePredicate(_, _) or target is .Assertion(_, _) or target is .TemplateType(_, _) or target is .LiteralTypeNode(_)
+}
+
 pure overload_named(source: model.SignatureType, target: model.SignatureType, erased: List[Str], known: Map[Bool], depth: Int) -> Bool {
   return false when depth > 8
   if let .ParenthesizedType(inner) = source { return overload_named(inner, target, erased, known, depth + 1) }
   if let .ParenthesizedType(inner) = target { return overload_named(source, inner, erased, known, depth + 1) }
   return true when source == target
+  # TS2394 needs a demonstrated mismatch; a shape this comparison cannot model stays compatible.
+  return true when overload_unmodeled_type(source) or overload_unmodeled_type(target)
   if let .NamedType(path, arguments) = target {
     return true when path.len() == 1 and !(path[0] in known)
     if path.len() == 1 and arguments.is_empty() {

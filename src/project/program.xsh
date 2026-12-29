@@ -554,7 +554,8 @@ export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.S
   let linked = linked_modules(graph)?
   let ambients = declarations(files, graph, ! linked.libraries.is_empty(), previous.sources, parsed, settings:)?
   let entry = graph.sources[0]
-  let checked = checker.recheck(entry, linked, ambients, previous.relations, extra_diagnostics(entry, graph.entry_diagnostics), global_env)
+  let no_implicit_any = if let config = settings { config.no_implicit_any } else { true }
+  let checked = checker.recheck(entry, linked, ambients, previous.relations, extra_diagnostics(entry, graph.entry_diagnostics), global_env, no_implicit_any:)
   let modules = module_audits(files, settings, linked, ambients, global_env, checked.diagnostics)
   let diagnostics = checked.diagnostics + modules.diagnostics
   let unresolved = checked.unresolved + graph.entry_unresolved + modules.unresolved
@@ -686,7 +687,8 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
     match declarations(files, graph, ! linked.libraries.is_empty(), [], parsed_libraries, settings:, std_declarations:) {
       Err(result) => return result
       Ok(ambients) => {
-        let checked = checker.audit(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics), global_env, std_declarations)
+        let no_implicit_any = if let config = settings { config.no_implicit_any } else { true }
+        let checked = checker.audit(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics), global_env, std_declarations, no_implicit_any:)
         let modules = module_audits(files, settings, linked, ambients, global_env, checked.diagnostics)
         let diagnostics = checked.diagnostics + modules.diagnostics
         if ! diagnostics.is_empty() or operation == .Check {
