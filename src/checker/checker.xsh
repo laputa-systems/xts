@@ -3178,6 +3178,101 @@ pure declared_member_assignable(source: model.SignatureType, target: model.Signa
   null
 }
 
+# Every member of a declaration interface template, inherited bases included, with its written member types.
+pure template_members_with_bases(template: model.InterfaceTemplate, types: LibraryTypes, depth: Int) -> List[model.InterfaceMember] {
+  return [] when depth > 8
+  var members: List[model.InterfaceMember] = []
+  for base in template.bases {
+    if let .NamedType(path, _) = base {
+      if path.len() == 1 {
+        if let Ok(parent) = types.interfaces.get(path[0]) {
+          members += template_members_with_bases(parent, types, depth + 1)
+        }
+      }
+    }
+  }
+  if let normalized = normalize_members(template.members) { members += normalized }
+  members
+}
+
+# Whether an object-shaped source satisfies a declared interface template: every required member must exist and compare assignable, while optional members may be absent.
+pure template_assignable(view: EntryEnv, source: model.SignatureType, template: model.InterfaceTemplate, types: LibraryTypes, depth: Int) -> Bool? {
+  return null when depth > 4
+  var present: List[model.InterfaceMember] = []
+  if let .ObjectType(items) = source {
+    present = normalize_members(items) ?? []
+  } else if let .NamedType(path, _) = source {
+    if path.len() == 1 {
+      if let Ok(found) = types.interfaces.get(path[0]) {
+        present = template_members_with_bases(found, types, depth + 1)
+      } else if let found = environment_cache.interface_named(view.declarations, path[0]) {
+        present = template_members_with_bases(plain_template(found), global_library(view.declarations, [path[0]]), depth + 1)
+      }
+    }
+  } else {
+    return null
+  }
+  var incomplete = false
+  for member in template_members_with_bases(template, types, depth + 1) {
+    if let .TypedProperty(name, optional, field) = member {
+      continue when optional
+      var found = false
+      var given: model.SignatureType = .NamedType(["any"], [])
+      for item in present {
+        if let .TypedProperty(source_name, source_optional, source_field) = item {
+          if source_name == name {
+            found = true
+            given = if source_optional { make_union([source_field, .NamedType(["undefined"], [])]) } else { source_field }
+          }
+        }
+      }
+      return false when !found
+      let expected = eval_type(field, [], types, view.shapes, 0) ?? field
+      let value = eval_type(given, [], types, view.shapes, 0) ?? given
+      var verdict = is_assignable(value, expected, view.shapes, 0)
+      if verdict == null { verdict = declared_member_assignable(value, expand_declared_aliases(view, expected, 0), view.env) }
+      return false when verdict == false
+      if verdict == null { incomplete = true }
+    }
+  }
+  return null when incomplete
+  true
+}
+
+# The structural comparison against a declaration interface the shapes table cannot name: a union target needs one satisfied part.
+pure declared_structural(view: EntryEnv, source: model.SignatureType, target: model.SignatureType, depth: Int) -> Bool? {
+  return null when depth > 8 or view.declarations.files.is_empty()
+  if let .UnionType(parts) = target {
+    var incomplete = false
+    for part in parts {
+      let one = declared_structural(view, source, part, depth + 1)
+      return true when one == true
+      if one == null { incomplete = true }
+    }
+    return null when incomplete
+    return false
+  }
+  if let .IntersectionType(parts) = target {
+    var incomplete = false
+    for part in parts {
+      let one = declared_structural(view, source, part, depth + 1)
+      return false when one == false
+      if one == null { incomplete = true }
+    }
+    return null when incomplete
+    return true
+  }
+  if let .NamedType(path, arguments) = target {
+    if path.len() == 1 and arguments.is_empty() {
+      if let template = environment_cache.interface_named(view.declarations, path[0]) {
+        let types = global_library(view.declarations, [path[0]])
+        return template_assignable(view, source, plain_template(template), types, depth + 1)
+      }
+    }
+  }
+  null
+}
+
 # Assignability with declaration-library aliases expanded on both sides: a union alias the shapes table cannot compare resolves through the closure of names the types mention.
 pure declared_compare(view: EntryEnv, source: model.SignatureType, target: model.SignatureType) -> Bool? {
   let direct = is_assignable(source, target, view.shapes, 0)
@@ -3197,9 +3292,13 @@ pure declared_compare(view: EntryEnv, source: model.SignatureType, target: model
       let right = eval_type(right_entry, [], types, view.shapes, 0) ?? right_entry
       let again = is_assignable(left, right, view.shapes, 0)
       if again != null { return again }
+      let structural = declared_structural(view, left, right, 0)
+      if structural != null { return structural }
       let declared = declared_member_assignable(left, right, view.env)
       if declared != null { return declared }
     }
+    let structural = declared_structural(view, left_entry, right_entry, 0)
+    if structural != null { return structural }
   }
   let fallback = declared_member_assignable(left_entry, right_entry, view.env)
   if fallback != null { return fallback }
@@ -9937,6 +10036,11 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
             entry_aliases[stmt.name] = alias
             entry_names[stmt.name] = true
           }
+          # The imported module's own type models join the entry's expansion tables so nested named types in an imported alias resolve, without making them nameable in annotations.
+          if let Ok(models) = type_models.get(resolved_module) {
+            for {key: k, value: v} in models.interfaces { if k not in entry_templates { entry_templates[k] = v } }
+            for {key: k, value: v} in models.aliases { if k not in entry_aliases { entry_aliases[k] = v } }
+          }
         } else {
           value_candidates += [stmt.name]
         }
@@ -9965,6 +10069,10 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         }
         entry_aliases[stmt.name] = model.AliasDeclaration(exported: false, type_parameters: [], target: .NamedType(["any"], []))
         entry_names[stmt.name] = true
+      }
+      if let Ok(models) = type_models.get(resolved_module) {
+        for {key: k, value: v} in models.interfaces { if k not in entry_templates { entry_templates[k] = v } }
+        for {key: k, value: v} in models.aliases { if k not in entry_aliases { entry_aliases[k] = v } }
       }
     }
   }
