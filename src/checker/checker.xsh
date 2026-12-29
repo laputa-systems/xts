@@ -154,9 +154,10 @@ pure target_literal(name: Str) -> model.LiteralType? {
   .NumberLiteral(name)
 }
 
-type TargetParts = {parts: List[Int], nodes: List[relations.Node], labels: List[Str]}
+type TargetParts = {parts: List[Int], nodes: List[relations.Node], labels: List[Str], ids: Map[Int]}
 
-pure target_parts(targets: List[model.TypeRef], ids: Map[Int], nodes0: List[relations.Node], labels0: List[Str]) -> TargetParts {
+pure target_parts(targets: List[model.TypeRef], ids0: Map[Int], nodes0: List[relations.Node], labels0: List[Str], known: Set[Str] = set.empty()) -> TargetParts {
+  var ids = ids0
   var nodes = nodes0
   var labels = labels0
   var parts = []
@@ -165,14 +166,22 @@ pure target_parts(targets: List[model.TypeRef], ids: Map[Int], nodes0: List[rela
       if index not in parts { parts += [index] }
       continue
     }
-    return TargetParts(parts: [], nodes:, labels:) when ref.argument != ""
-    guard let literal = target_literal(ref.name) else { return TargetParts(parts: [], nodes:, labels:) }
+    if ref.argument == "" and ref.name in known {
+      let index = nodes.len()
+      nodes += [.Object({})]
+      labels += [ref.name]
+      ids[ref.name] = index
+      if index not in parts { parts += [index] }
+      continue
+    }
+    return TargetParts(parts: [], nodes:, labels:, ids:) when ref.argument != ""
+    guard let literal = target_literal(ref.name) else { return TargetParts(parts: [], nodes:, labels:, ids:) }
     let slot = literal_slot(nodes, labels, literal)
     nodes = slot.nodes
     labels = slot.labels
     if slot.node not in parts { parts += [slot.node] }
   }
-  TargetParts(parts: ordered_members(parts), nodes:, labels:)
+  TargetParts(parts: ordered_members(parts), nodes:, labels:, ids:)
 }
 
 pure find_literal(nodes: List[relations.Node], kind: Int, label: Str) -> Int? {
@@ -708,6 +717,7 @@ pure build_arena(entry: model.Parsed, prior: edits.Arena?, changed: List[model.S
         let resolved = target_parts(targets, ids, nodes, labels)
         nodes = resolved.nodes
         labels = resolved.labels
+        ids = resolved.ids
         let parts = resolved.parts
         if ! parts.is_empty() { target = parts[0] }
         if parts.len() > 1 {
@@ -4107,8 +4117,22 @@ pure entry_member(view: EntryEnv, receiver: ExprOutcome, member: Str, span: mode
           return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: .FunctionType([], [callback_finally], promise))
         }
       }
+      if path.len() == 1 and !view.declarations.files.is_empty() {
+        if let _ = environment_cache.alias_named(view.declarations, path[0]) {
+          let types = global_library(view.declarations, [path[0]])
+          if let evaluated = eval_type(target, [], types, view.shapes, 0) {
+            return entry_member(view, ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: evaluated, types:), member, span) when evaluated != target
+          }
+          let at = name_token(view.text, span, "", member, false) ?? span
+          return ExprOutcome(reason: f"unresolved global type alias '{path[0]}'", at:, diagnostics: receiver.diagnostics)
+        }
+        if environment.type_known(view.env, path[0]) {
+          let at = name_token(view.text, span, "", member, false) ?? span
+          return ExprOutcome(reason: f"unresolved global type '{path[0]}'", at:, diagnostics: receiver.diagnostics)
+        }
+      }
       if path.len() == 1 and environment.type_known(view.env, path[0]) {
-        # A declared global type whose template or alias the declaration index cannot resolve stays any (see the round-13 audit).
+        # Without a declaration index the declared global types are opaque names (the no-lib fixture declares them without members).
         return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: .NamedType(["any"], []))
       }
     }
@@ -5738,6 +5762,26 @@ pure entry_returns(view: EntryEnv, statement: model.FunctionStatement, span: mod
     let walked = entry_suite_returns(bound.env, body, span, depth + 1, found)
     return ReturnOutcome(reason: walked.reason, at: walked.at, diagnostics: [@source.diagnostics, @bound.diagnostics, @walked.diagnostics], types: walked.types, env: walked.env)
   }
+  if let .Switch(subject, clauses) = statement {
+    let checked = entry_expression(view, subject, span, depth + 1)
+    if checked.reason != "" { return ReturnOutcome(reason: checked.reason, at: checked.at, diagnostics: checked.diagnostics, types: found, env: view) }
+    var types = found
+    var diagnostics = checked.diagnostics
+    for clause in clauses {
+      if let .Case(test) = clause {
+        let outcome = entry_expression(view, test, span, depth + 1)
+        diagnostics = [@diagnostics, @outcome.diagnostics]
+        if outcome.reason != "" { return ReturnOutcome(reason: outcome.reason, at: outcome.at, diagnostics:, types:, env: view) }
+        continue
+      }
+      continue when clause == .DefaultCase
+      let walked = entry_returns(view, clause, span, depth + 1, types)
+      diagnostics = [@diagnostics, @walked.diagnostics]
+      if walked.reason != "" { return ReturnOutcome(reason: walked.reason, at: walked.at, diagnostics:, types: walked.types, env: walked.env) }
+      types = walked.types
+    }
+    return ReturnOutcome(reason: "", diagnostics:, types:, env: view)
+  }
   if let .NestedBlock(suite) = statement { return entry_suite_returns(view, suite, span, depth + 1, found) }
   let part = entry_statement(view, statement, span, depth + 1)
   if part.reason != "" { return ReturnOutcome(reason: part.reason, at: part.at, diagnostics: part.diagnostics, types: found, env: view) }
@@ -6217,6 +6261,39 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
     return BodyOutcome(reason: "", diagnostics: [@source.diagnostics, @bound.diagnostics, @walked.diagnostics], env: walked.env)
   }
   if statement is .Break or statement is .Continue { return BodyOutcome(reason: "", diagnostics: [], env: view) }
+  if let .Switch(subject, clauses) = statement {
+    let checked = entry_expression(view, subject, span, depth + 1)
+    if checked.reason != "" { return BodyOutcome(reason: checked.reason, at: checked.at, diagnostics: checked.diagnostics, env: view) }
+    var state = view
+    var diagnostics = checked.diagnostics
+    var cursor = span.start
+    for clause in clauses {
+      if let .Case(test) = clause {
+        let outcome = entry_expression(state, test, span, depth + 1)
+        diagnostics = [@diagnostics, @outcome.diagnostics]
+        if outcome.reason != "" { return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics:, env: view) }
+        continue
+      }
+      continue when clause == .DefaultCase
+      let anchor = statement_anchor(clause)
+      var at = span
+      if anchor != "" {
+        var located = false
+        for token in binder.identifiers(view.text, cursor, span.end) {
+          if !located and view.text.byte_slice(token.start, token.end - token.start) == anchor {
+            at = model.Span(start: token.start, end: span.end)
+            cursor = token.end
+            located = true
+          }
+        }
+      }
+      let walked = entry_statement(state, clause, at, depth + 1)
+      diagnostics = [@diagnostics, @walked.diagnostics]
+      if walked.reason != "" { return BodyOutcome(reason: walked.reason, at: walked.at, diagnostics:, env: view) }
+      state = walked.env
+    }
+    return BodyOutcome(reason: "", diagnostics:, env: state)
+  }
   if let .NestedBlock(suite) = statement { return entry_suite(view, suite, span, depth + 1) }
   if let .LocalClass(name, implementation) = statement { return entry_local_class(view, name, implementation, span, depth + 1) }
   if let .LocalFunction(function) = statement { return entry_local_function(view, function, span, depth + 1) }
@@ -8755,7 +8832,38 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       }
     }
   }
-  let {nodes, labels, ids, annotations, ..} = current
+  var nodes = current.nodes
+  var labels = current.labels
+  var ids = current.ids
+  var annotations = current.annotations
+  if !global_env.types.is_empty() {
+    var known: Set[Str] = set.empty()
+    for known_name in global_env.types.keys() { known = known.add(known_name) }
+    var patched: List[edits.Annotation] = []
+    for annotation in annotations {
+      var target = annotation.target
+      if target < 0 {
+        let stmt = entry.statements[annotation.statement]
+        var refs: List[model.TypeRef] = []
+        if let .Ambient(variable) = stmt.kind { refs = variable.targets }
+        if let .Constant(call) = stmt.kind { refs = call.targets }
+        if !refs.is_empty() {
+          let resolved = target_parts(refs, ids, nodes, labels, known)
+          nodes = resolved.nodes
+          labels = resolved.labels
+          ids = resolved.ids
+          if resolved.parts.len() == 1 { target = resolved.parts[0] }
+          if resolved.parts.len() > 1 {
+            target = nodes.len()
+            nodes += [.Union(resolved.parts)]
+            labels += [[labels[part] for part in resolved.parts].join(" | ")]
+          }
+        }
+      }
+      patched += [edits.Annotation(statement: annotation.statement, target:)]
+    }
+    annotations = patched
+  }
   let scope = bind(entry, annotations)
   let bound = binder.bind(entry)
   let text = entry.source.text
@@ -9037,9 +9145,19 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         return unsupported(file, span, "Unsupported function declaration")
       }
       imports += [name]
-    } else if stmt.kind is .Ambient(_) {
+    } else if let .Ambient(variable) = stmt.kind {
       if name in locals or name in imports { return unsupported(file, span, "Duplicate binding") }
       locals[name] = target
+      if !variable.targets.is_empty() {
+        var declared = typeref_type(variable.targets[0])
+        if variable.targets.len() > 1 { declared = .UnionType([typeref_type(ref) for ref in variable.targets]) }
+        let ambient_view = EntryEnv(
+          file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
+          export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
+          handlers:, locals: entry_locals, ambient_values:, env: global_env, declarations:,
+        )
+        entry_locals[name] = LocalBinding(expand_annotation(ambient_view, declared))
+      }
     } else if let .Constant(call) = stmt.kind {
       if let Ok(_) = default_functions.get(stmt.specifier) {
         return unsupported(file, span, "Unsupported call to imported function")

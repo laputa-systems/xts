@@ -2532,6 +2532,11 @@ assert linked_missing_type[0].span == model.Span(start: 14, end: 21)
 let linked_missing_value = linked_check({"m.ts": "import { nope } from './n';\nexport const thing: number = 1;\n", "n.ts": "export const n: number = 1;\n"})
 assert linked_missing_value.len() == 1 and linked_missing_value[0].code == "TS2305" and linked_missing_value[0].file == model.FileId(1)
 assert linked_missing_value[0].span == model.Span(start: 9, end: 13)
+# Every reachable module runs the same audit as the entry: parser-side checks report in linked modules and a two-hop leaf is reached.
+let linked_comma = linked_check({"m.ts": "export function f(): number { const x = (1, 2); return 1; }\nexport const thing: number = 1;\n"})
+assert linked_comma.len() == 1 and linked_comma[0].code == "TS2695" and linked_comma[0].file == model.FileId(1)
+let linked_leaf = linked_check({"m.ts": "export { leaf as thing } from './leaf';\n", "leaf.ts": "export function g(): number { return \"s\"; }\nexport const leaf: number = 1;\n"})
+assert linked_leaf.len() == 1 and linked_leaf[0].code == "TS2322" and linked_leaf[0].file == model.FileId(2)
 
 # Ambient value imports (a default export of a wildcard ambient module) resolve as values in entry expressions.
 proc wildcard_diags(source: Str) -> List[model.Diagnostic] {
