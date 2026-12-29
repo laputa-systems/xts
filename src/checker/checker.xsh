@@ -3535,6 +3535,30 @@ pure binding_of_type(evaluated: model.SignatureType, types: LibraryTypes, ids: M
   ResultBinding()
 }
 
+# An explicit type argument that violates its parameter's constraint reports TS2344 at the type argument, matching tsc before any parameter comparison.
+pure supplied_constraint_diagnostic(view: EntryEnv, type_parameters: List[model.TypeParameter], supplied: List[model.CallTypeArgument], types: LibraryTypes) -> model.Diagnostic? {
+  let bindings: List[TypeBinding] = collect {
+    for i in range(supplied.len()) {
+      break when i >= type_parameters.len()
+      yield TypeBinding(type_parameters[i].name, supplied[i].target)
+    }
+  }
+  for i in range(supplied.len()) {
+    break when i >= type_parameters.len()
+    let parameter = type_parameters[i]
+    guard let constraint = parameter.constraint else { continue }
+    guard let expected = eval_type(constraint, bindings, types, view.shapes, 0) else { continue }
+    let argument = supplied[i].target
+    var verdict = is_assignable(argument, expected, view.shapes, 0)
+    if verdict == null { verdict = declared_member_assignable(argument, expected, view.env) }
+    if verdict == false {
+      let message = f"Type '{type_display(argument, false, 0)}' does not satisfy the constraint '{type_display(constraint, false, 0)}'."
+      return problem(view.file, supplied[i].span, "TS2344", message)
+    }
+  }
+  null
+}
+
 # Check a call against a library function's overload set: the first applicable signature wins; with none applicable, report tsc's arity or overload diagnostic.
 pure entry_overload_call(
   view: EntryEnv,
@@ -3573,6 +3597,21 @@ pure entry_overload_call(
     let count = signatures[0].type_parameters.len()
     let diagnostic = problem(view.file, supplied[0].span, "TS2558", f"Expected {count} type arguments, but got {supplied.len()}.")
     return OverloadOutcome(reason: "", diagnostics: [@diagnostics, diagnostic])
+  }
+  if !supplied.is_empty() {
+    var failure: model.Diagnostic? = null
+    var satisfied = false
+    for signature in candidates {
+      let one = supplied_constraint_diagnostic(view, signature.type_parameters, supplied, types)
+      if one == null {
+        satisfied = true
+        break
+      }
+      if failure == null { failure = one }
+    }
+    if let failed = failure {
+      guard satisfied else { return OverloadOutcome(reason: "", diagnostics: [@diagnostics, failed]) }
+    }
   }
   var argument_index = -1
   var argument_type: model.SignatureType = .NamedType(["any"], [])
@@ -4809,6 +4848,11 @@ pure entry_function_check(
   }
   if let .FunctionType(type_parameters, parameters, result) = function_type {
     return entry_parameter_call(view, parameters, result, callee_at, arguments, argument_spans, span, depth + 1) when type_parameters.is_empty()
+    if !supplied.is_empty() {
+      if let failed = supplied_constraint_diagnostic(view, type_parameters, supplied, view.entry_types) {
+        return ExprOutcome(reason: "", diagnostics: [failed])
+      }
+    }
     var bindings: List[TypeBinding] = []
     for i in range(type_parameters.len()) {
       let parameter = type_parameters[i]
@@ -10444,6 +10488,11 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         } else {
           value_candidates += [stmt.name]
         }
+      } else if stmt.name != "" {
+        # A missing import binding still binds the local name as any, as tsc does after TS2305.
+        entry_aliases[stmt.name] = model.AliasDeclaration(exported: false, type_parameters: [], target: .NamedType(["any"], []))
+        entry_names[stmt.name] = true
+        known_types = known_types.add(stmt.name)
       }
     }
     if let .TypeOnly(.NamedImport) = stmt.kind {
