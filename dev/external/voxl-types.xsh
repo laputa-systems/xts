@@ -8,7 +8,7 @@ use src.resolve.resolver
 type Recorded = {name: Str, sha256: Str}
 type Expected = {path: Str, line: Int, column: Int, code: Str}
 type XtsDiag = {file: Str, line: Int, column: Int, code: Str, message: Str, unsupported: Bool}
-type ProjectSpec = {label: Str, config: Str, lib: List[Str], root_decl: Str, root_decl_source: Str, imports: List[Str]}
+type ProjectSpec = {label: Str, config: Str, entry: Str, lib: List[Str], root_decl: Str, root_decl_source: Str, imports: List[Str]}
 type ControlSpec = {label: Str, project: Int, file: Str, find: Str, replace: Str, code: Str = "", column: Int = 0}
 
 const usage = "usage: xsh dev/external/voxl-types.xsh -- TSC [--tamper]"
@@ -16,9 +16,9 @@ const source_repository = "https://github.com/laputa-systems/voxl"
 const source_revision = "11102c1988737199b3320958dabb30046d66a815"
 const control_tail = "export const voxlTypeControl: number = \"x\";\n"
 let projects: List[ProjectSpec] = [
-  ProjectSpec(label: "page", config: "tsconfig.json", lib: ["ES2022", "DOM", "DOM.Iterable"], root_decl: "dom-extra.d.ts", root_decl_source: "src/types/dom-extra.d.ts", imports: ["./src/client/main"]),
-  ProjectSpec(label: "worker", config: "tsconfig.worker.json", lib: ["ES2022", "WebWorker"], root_decl: "", root_decl_source: "", imports: ["./src/worker"]),
-  ProjectSpec(label: "worklet", config: "tsconfig.worklet.json", lib: ["ES2022", "WebWorker"], root_decl: "worklet.d.ts", root_decl_source: "src/types/worklet.d.ts", imports: ["./src/worklets/audio", "./src/worklets/mic"]),
+  ProjectSpec(label: "page", config: "tsconfig.json", entry: "src/client/main.ts", lib: ["ES2022", "DOM", "DOM.Iterable"], root_decl: "dom-extra.d.ts", root_decl_source: "src/types/dom-extra.d.ts", imports: []),
+  ProjectSpec(label: "worker", config: "tsconfig.worker.json", entry: "src/worker.ts", lib: ["ES2022", "WebWorker"], root_decl: "", root_decl_source: "", imports: []),
+  ProjectSpec(label: "worklet", config: "tsconfig.worklet.json", entry: "src/worklets/audio.ts", lib: ["ES2022", "WebWorker"], root_decl: "worklet.d.ts", root_decl_source: "src/types/worklet.d.ts", imports: ["./src/worklets/mic"]),
 ]
 let controls: List[ControlSpec] = [
   ControlSpec(label: "page-assign", project: 0, file: "src/client/app.ts", find: "", replace: control_tail, code: "TS2322", column: 14),
@@ -117,6 +117,61 @@ pure describe(items: List[Expected]) -> Str {
 pure mutation_apply(original: Str, find: Str, replace: Str) -> Str {
   return original + replace when find == ""
   original.replace(find, with: replace)
+}
+
+# A relative module specifier written in the entry at `entry`, normalized against the project root.
+pure rooted_specifier(entry: Str, specifier: Str) -> Str {
+  var parts = []
+  let segments = entry.split("/")
+  for i in range(segments.len() - 1) { parts += [segments[i]] }
+  for segment in specifier.split("/") {
+    continue when segment == "." or segment == ""
+    if segment == ".." {
+      if !parts.is_empty() { parts = parts[..parts.len() - 1] }
+      continue
+    }
+    parts += [segment]
+  }
+  "./" + parts.join("/")
+}
+
+# The relocated root main.ts text for a real entry module: the entry's own source with its relative import specifiers rewritten to the project root, so every line keeps its original number and every column before the specifier.
+pure relocated_entry(text: Str, entry: Str) -> Str {
+  var out = ""
+  var rest = text
+  while true {
+    var hit_at = -1
+    var quote = "'"
+    var start = 0
+    for needle in ["from '", "from \"", "import '", "import \""] {
+      let at = rest.find(needle) ?? -1
+      continue when at < 0
+      if hit_at < 0 or at < hit_at {
+        hit_at = at
+        quote = needle.byte_slice(needle.byte_len() - 1, 1)
+        start = at + needle.byte_len()
+      }
+    }
+    break when hit_at < 0
+    if rest.byte_slice(start, 1) != "." {
+      out += rest.byte_slice(0, start)
+      rest = rest.byte_slice(start, rest.byte_len() - start)
+      continue
+    }
+    let close = rest.find(quote, start + 1) ?? -1
+    break when close <= start
+    let specifier = rest.byte_slice(start, close - start)
+    out += rest.byte_slice(0, start) + rooted_specifier(entry, specifier)
+    rest = rest.byte_slice(close, rest.byte_len() - close)
+  }
+  out + rest
+}
+
+# The root main.ts text for a check project: the entry (after any control mutation) relocated to the root plus the extra modules the project's tsconfig includes outside the entry's own import graph.
+pure entry_main(text: Str, spec: ProjectSpec) -> Str {
+  var main_text = relocated_entry(text, spec.entry)
+  for path in spec.imports { main_text += "import {} from \"" + path + "\";\n" }
+  main_text
 }
 
 pure render_diagnostics(diagnostics: List[model.Diagnostic], texts: Map[Str], names: List[Str]) -> List[XtsDiag] {
@@ -319,9 +374,7 @@ for spec in projects {
     let code = finish(receipt, f"unexpected: copy of the {label} check project failed", 3)
     exit code
   }
-  var main_text = ""
-  for path in spec.imports { main_text += "import {} from \"" + path + "\";\n" }
-  fp"{directory}/main.ts".write(main_text)
+  fp"{directory}/main.ts".write(entry_main(fp"{directory}/{spec.entry}".read_text()?, spec))
   var roots = ["main.ts"]
   if spec.root_decl != "" {
     fp"{directory}/{spec.root_decl}".write(fp"{web}/{spec.root_decl_source}".read_bytes()?)
@@ -392,9 +445,6 @@ for control in controls {
     let code = finish(receipt, f"unexpected: copy of the {control.label} check project failed", 3)
     exit code
   }
-  var main_text = ""
-  for path in spec.imports { main_text += "import {} from \"" + path + "\";\n" }
-  fp"{directory}/main.ts".write(main_text)
   var roots = ["main.ts"]
   if spec.root_decl != "" {
     fp"{directory}/{spec.root_decl}".write(fp"{web}/{spec.root_decl_source}".read_bytes()?)
@@ -410,6 +460,7 @@ for control in controls {
     exit code
   }
   target.write(mutation_apply(original, control.find, control.replace))
+  fp"{directory}/main.ts".write(entry_main(fp"{directory}/{spec.entry}".read_text()?, spec))
   let cli = run.capture --text xsh src/xts.xsh check $directory
   let cli_exit = if cli.status.ok { 0 } else if cli.status.exited_with(1) { 1 } else if cli.status.exited_with(2) { 2 } else if cli.status.exited_with(3) { 3 } else { -1 }
   let cli_codes = [code for code in cli.stdout.split("\n") if code != ""]
@@ -427,15 +478,19 @@ for control in controls {
     let code = finish(receipt, f"unexpected: XTS project directory failed for {control.label}", 3)
     exit code
   }
-  let want: List[Expected] = control_want.get(control.label) ?? []
-  let want_codes = [item.code for item in want]
+  let want_raw: List[Expected] = control_want.get(control.label) ?? []
+  # The root main.ts copy carries the entry's lines, so diagnostics tsc reports on the entry file map to main.ts positions.
+  let want = if control.file == spec.entry {
+    [Expected(path: "main.ts", line: item.line, column: item.column, code: item.code) for item in want_raw]
+  } else { want_raw }
+  let want_codes = [item.code for item in want_raw]
   let actual = [Expected(path: item.file, line: item.line, column: item.column, code: item.code) for item in diags]
   let first_diag = if diags.is_empty() { "" } else { f"{diags[0].file}({diags[0].line},{diags[0].column}): error {diags[0].code}: {diags[0].message}" }
   let unsupported = [item for item in diags if item.unsupported]
   xts_log += [{case: f"control {control.label}", cli_exit: cli_exit, cli_codes: cli_codes, diagnostics: diags.len(), first: first_diag}]
   receipt["xts"] = xts_log
   if !unsupported.is_empty() {
-    control_results += [{label: control.label, project: spec.label, file: control.file, tsc: describe(want), xts: describe(actual), cli_exit: cli_exit, match: false}]
+    control_results += [{label: control.label, project: spec.label, file: control.file, tsc: describe(want_raw), xts: describe(actual), cli_exit: cli_exit, match: false}]
     receipt["controls"] = control_results
     let first = unsupported[0]
     let detail = f"blocked: control '{control.label}' XTS unsupported at {first.file}:{first.line}:{first.column}: {first.code}"
@@ -445,13 +500,13 @@ for control in controls {
   }
   let cli_ok = cli.status.exited_with(1) and cli_codes == want_codes and cli.stderr.trim() == ""
   let matched = same_diagnostics(actual, want) and cli_ok
-  control_results += [{label: control.label, project: spec.label, file: control.file, tsc: describe(want), xts: describe(actual), cli_exit: cli_exit, match: matched}]
+  control_results += [{label: control.label, project: spec.label, file: control.file, tsc: describe(want_raw), xts: describe(actual), cli_exit: cli_exit, match: matched}]
   receipt["controls"] = control_results
   if matched {
     print f"xts: control {control.label}: {diags.len()} diagnostics match Microsoft 7.1.2; CLI exit {cli_exit}"
     continue
   }
-  let detail = f"blocked: control '{control.label}' ({control.file}) expects {describe(want)}; XTS reports {describe(actual)}; CLI exit {cli_exit} codes {cli_codes.join(",")}"
+  let detail = f"blocked: control '{control.label}' ({control.file}) expects {describe(want_raw)}; XTS reports {describe(actual)}; CLI exit {cli_exit} codes {cli_codes.join(",")}"
   print f"xts: control {control.label}: CLI exit {cli_exit}, {diags.len()} diagnostics; first {first_diag}"
   print $detail
   control_failures += [detail]
