@@ -3196,7 +3196,9 @@ pure overload_candidate(
     }
     guard let value = target else { continue }
     guard let expected = eval_type(constraint, completed, types, shapes, 0) else { return null }
-    guard let ok = is_assignable(value, expected, shapes, 0) else { return null }
+    var verdict = is_assignable(value, expected, shapes, 0)
+    if verdict == null { verdict = declared_member_assignable(value, expected, env) }
+    guard let ok = verdict else { return null }
     if ! ok {
       var index = 0
       if let Ok(at) = inferred_at.get(parameter.name) { index = at }
@@ -4445,6 +4447,8 @@ pure entry_argument(view: EntryEnv, argument: model.ValueExpression, target: mod
   return ExprOutcome(reason: "entry argument", at: span, diagnostics: []) when depth > 48
   var wanted = target
   if let .ParenthesizedType(inner) = wanted { wanted = inner }
+  var checked_wanted = wanted
+  if let expanded = eval_type(wanted, [], view.entry_types, view.shapes, 0) { checked_wanted = expanded }
   if let .FunctionExpression(function) = argument {
     if function.type_parameters.is_empty() {
       var matches = false
@@ -4471,7 +4475,7 @@ pure entry_argument(view: EntryEnv, argument: model.ValueExpression, target: mod
   var inferred = model.NamedType(["any"], [])
   if let known = assignable_value_type(outcome) { inferred = known }
   # Named interface values and parameters compare through their object forms so optional members and nested literals participate, while the diagnostic keeps the written names.
-  var wanted_type = wanted
+  var wanted_type = checked_wanted
   if optional { wanted_type = make_union([wanted_type, .NamedType(["undefined"], [])]) }
   var comparable = wanted_type
   if let expanded = interface_object_value(wanted_type, view.entry_types, 0) { comparable = expanded }
@@ -6752,6 +6756,8 @@ pure entry_local_class(view: EntryEnv, name: Str, implementation: model.ClassImp
       if error_constructor(base_name) and environment.value_known(view.env, base_name) {
         if let .ObjectType(items) = error_instance_type() { members = items }
         base_parameters = [model.Parameter("message", .OptionalParameter, .NamedType(["string"], []))]
+      } else if let Ok(shape) = view.classes.get(base_name) {
+        members = ambient_class_members(shape)
       } else {
         return BodyOutcome(reason: "local class", at: span, diagnostics: [], env: view)
       }
@@ -6865,6 +6871,7 @@ pure entry_local_class(view: EntryEnv, name: Str, implementation: model.ClassImp
   if let function = constructor {
     var inner = locals
     inner["this"] = LocalBinding(instance)
+    if implementation.base != null { inner["super"] = LocalBinding(.FunctionType([], [], .NamedType(["void"], []))) }
     let walked = entry_function_body(with_locals(view, inner), function, span, depth + 1)
     diagnostics = [@diagnostics, @walked.diagnostics]
     if walked.reason != "" {
@@ -9355,7 +9362,12 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       if stmt.kind is .Interface(_) or stmt.kind is .Generic(_) or stmt.kind is .AmbientInterface(_) or stmt.kind is .TypeAlias(_) {
         known_types = known_types.add(stmt.name)
         type_candidates += [stmt.name]
-      } else if stmt.kind is .AmbientClass(_) or stmt.kind is .ClassDeclared(_) {
+      } else if let .AmbientClass(shape) = stmt.kind {
+        known_types = known_types.add(stmt.name)
+        type_candidates += [stmt.name]
+        value_candidates += [stmt.name]
+        ambient_classes[stmt.name] = shape
+      } else if stmt.kind is .ClassDeclared(_) {
         known_types = known_types.add(stmt.name)
         type_candidates += [stmt.name]
         value_candidates += [stmt.name]
