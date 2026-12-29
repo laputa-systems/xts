@@ -2085,7 +2085,9 @@ assert local_function[0].span == model.Span(start: 120, end: 121)
 let local_function_arity = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  function add(a: number, b: number) {\n    return a + b\n  }\n  add(1);\n});\n")
 assert local_function_arity.len() == 1 and local_function_arity[0].code == "TS2554" and local_function_arity[0].message == "Expected 2 arguments, but got 1."
 assert local_function_arity[0].span == model.Span(start: 114, end: 117)
-assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  function Names() {\n    this.array = []\n  }\n  const n = new Names();\n  n.array;\n});\n").is_empty()
+let constructed_function = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  function Names() {\n    this.array = []\n  }\n  const n = new Names();\n  n.array;\n});\n")
+assert constructed_function.len() == 1 and constructed_function[0].code == "TS7009" and constructed_function[0].message == "'new' expression, whose target lacks a construct signature, implicitly has an 'any' type."
+assert constructed_function[0].span == model.Span(start: 105, end: 124)
 let arrow_result = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const f = (x: number) => x + 1;\n  const s: string = f(1);\n});\n")
 assert arrow_result.len() == 1 and arrow_result[0].code == "TS2322" and arrow_result[0].message == "Type 'number' is not assignable to type 'string'."
 assert arrow_result[0].span == model.Span(start: 94, end: 95)
@@ -2098,7 +2100,7 @@ assert ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  co
 assert ambient_check("import { test } from 'vitest';\nimport { Window } from 'happy-dom';\ntest('name', () => {\n  const w = new Window();\n  w.document.head.appendChild;\n});\n").is_empty()
 assert library_diags("import { test } from 'vitest';\nimport { spyOn } from './m';\ntest('a', () => {\n  const sym = Symbol();\n  const obj = { [sym]: () => {} };\n  const spy = spyOn(obj, sym);\n  spy.called;\n});\n", overload_library).is_empty()
 let computed_missing = library_diags("import { test } from 'vitest';\nimport { spyOn } from './m';\ntest('a', () => {\n  const sym = Symbol();\n  const obj = { [sym]: () => {} };\n  const spy = spyOn(obj, sym);\n  spy.missing;\n});\n", overload_library)
-assert computed_missing.len() == 1 and computed_missing[0].code == "TS2339" and computed_missing[0].message == "Property 'missing' does not exist on type 'SpyResult<unknown[], unknown>'."
+assert computed_missing.len() == 1 and computed_missing[0].code == "TS2339" and computed_missing[0].message == "Property 'missing' does not exist on type 'SpyResult<[], void>'."
 assert computed_missing[0].span == model.Span(start: 174, end: 181)
 let callable_instance_name = library_diags("import { test } from 'vitest';\nimport { spy } from './m';\ntest('a', () => {\n  const a = spy();\n  const s: number = a.name;\n  const n: number = a.length;\n});\n", callable_instance_library)
 assert callable_instance_name.len() == 1 and callable_instance_name[0].code == "TS2322" and callable_instance_name[0].message == "Type 'string' is not assignable to type 'number'."

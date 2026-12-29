@@ -1572,24 +1572,41 @@ pure shape_of(shapes: Shapes, name: Str) -> model.Shape? {
   null
 }
 
-pure object_names(value: model.SignatureType, shapes: Shapes) -> List[Str]? {
+pure object_key_types(value: model.SignatureType, shapes: Shapes) -> List[model.SignatureType]? {
   if let .ObjectType(members) = value {
-    var names = []
-    for member in members {
-      if let .TypedProperty(name, _, _) = member {
-        if name not in names { names += [name] }
-      } else if let .RequiredProperty(property) = member {
-        if property.name not in names { names += [property.name] }
-      } else if let .OptionalProperty(property) = member {
-        if property.name not in names { names += [property.name] }
-      } else { return null }
+    let keys: List[model.SignatureType] = collect {
+      for member in members {
+        if let .TypedProperty(name, _, _) = member {
+          yield .LiteralTypeNode(.StringLiteral("\"" + name + "\""))
+        } else if let .RequiredProperty(property) = member {
+          yield .LiteralTypeNode(.StringLiteral("\"" + property.name + "\""))
+        } else if let .OptionalProperty(property) = member {
+          yield .LiteralTypeNode(.StringLiteral("\"" + property.name + "\""))
+        } else if let .TypedIndex(_, key, _) = member {
+          if let .NamedType(path, arguments) = key {
+            guard path.len() == 1 and arguments.is_empty() else { return null }
+            if path[0] == "string" {
+              for kind in ["string", "number"] { yield .NamedType([kind], []) }
+            } else if path[0] == "number" or path[0] == "symbol" {
+              yield .NamedType([path[0]], [])
+            } else {
+              return null
+            }
+          } else {
+            return null
+          }
+        } else {
+          return null
+        }
+      }
     }
-    return names
+    return keys
   }
   if let .NamedType(path, arguments) = value {
     if path.len() == 1 and arguments.is_empty() {
       guard let shape = shape_of(shapes, path[0]) else { return null }
-      return [property.name for property in shape.properties]
+      let literals: List[model.SignatureType] = [.LiteralTypeNode(.StringLiteral("\"" + property.name + "\"")) for property in shape.properties]
+      return literals
     }
   }
   null
@@ -1607,6 +1624,8 @@ pure indexed_lookup(base: model.SignatureType, key: Str, shapes: Shapes) -> mode
         return typeref_type(property.target) when property.name == key
       } else if let .OptionalProperty(property) = member {
         if property.name == key { return make_union([typeref_type(property.target), .NamedType(["undefined"], [])]) }
+      } else if member is .TypedIndex(_, _, _) {
+        continue
       } else { return null }
     }
     return null
@@ -1652,7 +1671,8 @@ pure indexed_type(base: model.SignatureType, index: model.SignatureType, shapes:
   }
   if index is .LiteralTypeNode(.StringLiteral(_)) {
     if let .LiteralTypeNode(.StringLiteral(raw)) = index {
-      return indexed_lookup(base, unquoted_literal(raw), shapes)
+      if let found = indexed_lookup(base, unquoted_literal(raw), shapes) { return found }
+      return index_signature_value(base, index)
     }
   }
   if let .UnionType(parts) = index {
@@ -1663,6 +1683,49 @@ pure indexed_type(base: model.SignatureType, index: model.SignatureType, shapes:
       }
     }
     return make_union(collected)
+  }
+  if let found = index_signature_value(base, index) { return found }
+  null
+}
+
+pure index_signature_value(base: model.SignatureType, index: model.SignatureType) -> model.SignatureType? {
+  if let .ObjectType(members) = base {
+    for member in members {
+      if let .TypedIndex(_, key, field) = member {
+        if let .NamedType(path, arguments) = key {
+          if path.len() == 1 and arguments.is_empty() {
+            let kind = path[0]
+            if kind == "string" {
+              if index is .LiteralTypeNode(.StringLiteral(_)) or index is .LiteralTypeNode(.NumberLiteral(_)) or index == .NamedType(["string"], []) or index == .NamedType(["number"], []) {
+                return field
+              }
+            } else if kind == "number" {
+              if index is .LiteralTypeNode(.NumberLiteral(_)) or index == .NamedType(["number"], []) { return field }
+            } else if kind == "symbol" {
+              return field when index == .NamedType(["symbol"], [])
+            }
+          }
+        }
+      }
+    }
+  }
+  null
+}
+
+pure primitive_key_kinds(value: model.SignatureType) -> List[Str]? {
+  if let .NamedType(path, arguments) = value {
+    if path.len() == 1 and arguments.is_empty() and path[0] in ["string", "number", "symbol"] { return [path[0]] }
+    return null
+  }
+  if let .UnionType(parts) = value {
+    var kinds = []
+    for part in parts {
+      guard let inner = primitive_key_kinds(part) else { return null }
+      for kind in inner {
+        if kind not in kinds { kinds += [kind] }
+      }
+    }
+    return kinds when !kinds.is_empty()
   }
   null
 }
@@ -1702,8 +1765,8 @@ pure normalize_members(members: List[model.InterfaceMember]) -> List[model.Inter
       } else if let .ReadonlyMember(inner) = member {
         guard let unwrapped = normalize_members([inner]) else { return null }
         for item in unwrapped { yield item }
-      } else if let .TypedIndex(_, _, _) = member {
-        continue
+      } else if let .TypedIndex(name, key, field) = member {
+        yield .TypedIndex(name, key, field)
       } else if let .IndexMember(_) = member {
         continue
       } else if member is .ComputedProperty(_, _, _) {
@@ -1743,6 +1806,10 @@ pure adjust_members(members: List[model.InterfaceMember], partial: Bool) -> mode
         var value = strip_undefined(field)
         if partial { value = make_union([field, .NamedType(["undefined"], [])]) }
         yield .TypedProperty(name, partial, value)
+      } else if let .TypedIndex(name, key, field) = member {
+        var value = strip_undefined(field)
+        if partial { value = make_union([field, .NamedType(["undefined"], [])]) }
+        yield .TypedIndex(name, key, value)
       }
     }
   }
@@ -1785,6 +1852,8 @@ pure interface_object_of(template: model.InterfaceTemplate, arguments: List[mode
     for member in normalized {
       if let .TypedProperty(name, optional, field) = member {
         yield .TypedProperty(name, optional, substitute_bindings(field, bindings))
+      } else if let .TypedIndex(name, key, field) = member {
+        yield .TypedIndex(name, substitute_bindings(key, bindings), substitute_bindings(field, bindings))
       }
     }
   }
@@ -2152,9 +2221,8 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
   if let .KeyOf(inner) = target {
     guard let value = eval_type(inner, bindings, types, shapes, depth + 1) else { return null }
     return .UnionType([.NamedType(["string"], []), .NamedType(["number"], []), .NamedType(["symbol"], [])]) when value == .NamedType(["any"], [])
-    guard let names = object_names(value, shapes) else { return null }
-    let literals: List[model.SignatureType] = [.LiteralTypeNode(.StringLiteral("\"" + name + "\"")) for name in names]
-    return make_union(literals)
+    guard let keys = object_key_types(value, shapes) else { return null }
+    return make_union(keys)
   }
   if let .IndexedAccess(base, index) = target {
     guard let base_raw = eval_type(base, bindings, types, shapes, depth + 1) else { return null }
@@ -2254,11 +2322,26 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
       }
     }
     guard let key_value = eval_type(mapping.keys, bindings, types, shapes, depth + 1) else { return null }
+    let optional = mapping.optional == "?" or mapping.optional == "+?"
+    if let kinds = primitive_key_kinds(key_value) {
+      let indexed: List[model.InterfaceMember] = collect {
+        for kind in kinds {
+          let scoped = [TypeBinding(mapping.name, .NamedType([kind], [])), @bindings]
+          var field: model.SignatureType = .NamedType(["any"], [])
+          if let body = mapping.target {
+            guard let value = eval_type(body, scoped, types, shapes, depth + 1) else { return null }
+            field = value
+          }
+          if optional { field = make_union([field, .NamedType(["undefined"], [])]) }
+          yield .TypedIndex("__index", .NamedType([kind], []), field)
+        }
+      }
+      return .ObjectType(indexed)
+    }
     guard let keys = key_literals(key_value) else {
       return .NamedType(["any"], []) when key_value == .NamedType(["any"], []) or key_value is .UnionType(_)
       return null
     }
-    let optional = mapping.optional == "?" or mapping.optional == "+?"
     let members: List[model.InterfaceMember] = collect {
       for key in keys {
         let scoped = [TypeBinding(mapping.name, .LiteralTypeNode(key)), @bindings]
@@ -2310,6 +2393,10 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
         } else if let .OptionalMethod(name, signature) = member {
           guard let evaluated = eval_signature(signature, bindings, types, shapes, depth + 1) else { return null }
           yield .OptionalMethod(name, evaluated)
+        } else if let .TypedIndex(name, key, field) = member {
+          guard let evaluated_key = eval_type(key, bindings, types, shapes, depth + 1) else { return null }
+          guard let evaluated_field = eval_type(field, bindings, types, shapes, depth + 1) else { return null }
+          yield .TypedIndex(name, evaluated_key, evaluated_field)
         } else {
           return null
         }
@@ -3426,6 +3513,7 @@ pure widen_stored(value: model.SignatureType) -> model.SignatureType {
     let mapped: List[model.InterfaceMember] = collect {
       for member in members {
         if let .TypedProperty(name, optional, field) = member { yield .TypedProperty(name, optional, widen_stored(field)) }
+        if let .TypedIndex(name, key, field) = member { yield .TypedIndex(name, key, widen_stored(field)) }
       }
     }
     return .ObjectType(mapped)
@@ -4871,8 +4959,8 @@ pure object_index_signature(members: List[model.InterfaceMember], index: model.S
   for member in members {
     if let .TypedIndex(_, key_type, value_type) = member {
       let kword = signature_word(key_type)
-      if kword == iword or iword == "any" or iword == "unknown" { return value_type }
-      if kword == "string" and iword == "symbol" { return value_type }
+      return value_type when kword == iword or iword == "any" or iword == "unknown"
+      return value_type when kword == "string" and iword == "symbol"
     }
   }
   null
@@ -4954,7 +5042,7 @@ pure indexed_value(base: model.SignatureType, index: model.SignatureType) -> mod
     if let found = object_index_signature(members, index) { return found }
     # A string, number, boolean or other non-literal key on an object without an index signature is TS7053/TS2538 with an any result.
     let iword = signature_word(index)
-    if iword == "" { return null }
+    return null when iword == ""
     return .NamedType(["any"], [])
   }
   null
@@ -5186,6 +5274,7 @@ pure normalize_member_type(member: model.InterfaceMember) -> model.InterfaceMemb
   if let .RequiredProperty(property) = member { return .TypedProperty(property.name, false, normalize_object_type(typeref_type(property.target))) }
   if let .OptionalProperty(property) = member { return .TypedProperty(property.name, true, normalize_object_type(typeref_type(property.target))) }
   if let .LiteralProperty(name, optional, literal) = member { return .TypedProperty(name, optional, .LiteralTypeNode(literal)) }
+  if let .TypedIndex(name, key, field) = member { return .TypedIndex(name, normalize_object_type(key), normalize_object_type(field)) }
   member
 }
 
@@ -9241,9 +9330,9 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       } else if let .AmbientClass(_) = members[exported] {
         ambient_imports += [name]
         ambient_objects[name] = AmbientCallableSet(calls: [], members: {})
-      } else if let .AmbientTyped(target) = members[exported] {
+      } else if let .AmbientTyped(declared_typed) = members[exported] {
         ambient_imports += [name]
-        ambient_typed[name] = target
+        ambient_typed[name] = declared_typed
       } else if members[exported] == .AmbientValue {
         ambient_imports += [name]
         ambient_values += [name]
