@@ -1632,6 +1632,12 @@ var plain_missing = false
 if let Err(_) = arity_scan.type_generics.get("Plain") { plain_missing = true }
 assert arity_scan.type_generics.get("Map") == Ok("K, V") and arity_scan.type_generics.get("Box") == Ok("T") and plain_missing, "scan reads generic parameter names from declaration text"
 assert arity_scan.type_required.get("Map") == Ok(2) and arity_scan.type_required.get("Box") == Ok(1), "scan counts required type parameters"
+assert arity_scan.type_constraints.get("Box") == Ok([""]) and arity_scan.type_constraints.get("Map") == Ok(["", ""]), "scan records each generic parameter's constraint text, empty without one"
+let cons_scan = environment.scan([model.Source(id: model.FileId(2), name: "cons.d.ts", text: "interface Limits<T extends number> { value: T }\ninterface Shape<T extends object> {}\n")])
+assert cons_scan.type_constraints.get("Limits") == Ok(["number"]) and cons_scan.type_constraints.get("Shape") == Ok(["object"]), "scan reads a simple extends constraint"
+let cons_globals = parser.parse(model.Source(id: model.FileId(3), name: "cons.d.ts", text: "interface Limits<T extends number> { value: T }\n"))
+let cons_env = environment.from_parsed([cons_globals])
+assert cons_env.type_constraints.get("Limits") == Ok(["number"]), "from_parsed records a declared type parameter's constraint"
 let opt_globals = parser.parse(model.Source(id: model.FileId(3), name: "opt.d.ts", text: "interface Def<T, U = string> { t: T; u: U }\ninterface AllOpt<T = number> { t: T }\n"))
 let opt_env = environment.from_parsed([opt_globals])
 assert opt_env.type_required.get("Def") == Ok(1) and opt_env.type_required.get("AllOpt") == Ok(0), "from_parsed counts required type parameters"

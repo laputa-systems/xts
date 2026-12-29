@@ -5837,6 +5837,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = inputs.cursor
       let site = model.CallSite(start: open, end: s.previous_end, arguments: inputs.spans, type_arguments: construct_type_arguments)
       if s.context.function_depth == 0 { s.context.calls += [site] } else { s.context.body_calls += [site] }
+      if s.context.record_sites and s.context.module_checks and s.diagnostics.is_empty() and inputs.cursor.diagnostics.is_empty() {
+        s.context.call_checks += [model.CallCheckSite(callee: target.value, argument_spans: inputs.spans, arguments: inputs.items, type_arguments: construct_type_arguments, scopes: current_scopes(s), construct: true)]
+      }
     }
     value = .Construct(target.value, items)
   } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
@@ -6661,6 +6664,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         s = inputs.cursor
         let site = model.CallSite(start: open, end: s.previous_end, arguments: inputs.spans)
         if s.context.function_depth == 0 { s.context.calls += [site] } else { s.context.body_calls += [site] }
+        if s.context.record_sites and s.context.module_checks and s.diagnostics.is_empty() and inputs.cursor.diagnostics.is_empty() {
+          s.context.call_checks += [model.CallCheckSite(callee: value, argument_spans: inputs.spans, arguments: inputs.items, scopes: current_scopes(s))]
+        }
         value = .Apply(value, inputs.items)
       } else {
         let open = s.start
@@ -6703,6 +6709,9 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = inputs.cursor
           let site = model.CallSite(start: open, end: s.previous_end, arguments: inputs.spans, type_arguments: attempt.arguments)
           if s.context.function_depth == 0 { s.context.calls += [site] } else { s.context.body_calls += [site] }
+          if s.context.record_sites and s.context.module_checks and s.diagnostics.is_empty() and inputs.cursor.diagnostics.is_empty() {
+            s.context.call_checks += [model.CallCheckSite(callee: value, argument_spans: inputs.spans, arguments: inputs.items, type_arguments: attempt.arguments, scopes: current_scopes(s))]
+          }
           value = .Apply(value, inputs.items)
         } else if (s.text == "." and !ellipsis_ahead(s)) or (operator_text(s) == "?." and skip(s, 2).kind == .Word) {
           s = postpone(s, attempt.open, attempt.close, "TS1477", "An instantiation expression cannot be followed by a property access.")
@@ -12011,10 +12020,10 @@ pure unresolved_check_covered(spans: List[model.Span], code: Str, start: Int, te
   false
 }
 
-pure parse_outcome(source: model.Source, checking: Bool, known: Map[model.Folded], entry_checks: Bool, global_env: environment.Environment = environment.empty(), templates: List[model.AmbientTemplateSite] = [], aliases: List[model.AmbientAliasSite] = []) -> ParseOutcome {
-  let assumed = parse_as(source, false, checking, known, entry_checks, global_env, templates, aliases)
+pure parse_outcome(source: model.Source, checking: Bool, known: Map[model.Folded], entry_checks: Bool, global_env: environment.Environment = environment.empty(), templates: List[model.AmbientTemplateSite] = [], aliases: List[model.AmbientAliasSite] = [], values: Map[model.SignatureType] = {}, module_checks = false) -> ParseOutcome {
+  let assumed = parse_as(source, false, checking, known, entry_checks, global_env, templates, aliases, values, module_checks)
   return assumed when "await" not in source.text or (assumed.parsed.diagnostics.is_empty() and assumed.parsed.checks.is_empty() and !assumed.parsed.module_await) or is_module(source, assumed.parsed.statements)
-  let script = parse_as(source, true, checking, known, entry_checks, global_env, templates, aliases)
+  let script = parse_as(source, true, checking, known, entry_checks, global_env, templates, aliases, values, module_checks)
   let both_failed = (!script.parsed.diagnostics.is_empty() or !script.parsed.checks.is_empty()) and (!assumed.parsed.diagnostics.is_empty() or !assumed.parsed.checks.is_empty())
   if is_module(source, script.parsed.statements) or (both_failed and module_text(source)) { assumed } else { script }
 }
@@ -12027,6 +12036,11 @@ export pure parse(source: model.Source, checking = false, known: Map[model.Folde
 ## Parse an entry module and return the semantic diagnostics decided by the entry checker alongside it.
 export pure parse_checked(source: model.Source, known: Map[model.Folded] = {}, global_env: environment.Environment = environment.empty(), templates: List[model.AmbientTemplateSite] = [], aliases: List[model.AmbientAliasSite] = []) -> ParseOutcome {
   parse_outcome(source, true, known, true, global_env, templates, aliases)
+}
+
+## Parse a linked module with site recording and the module semantic checks, taking the values its imports and module declare.
+export pure parse_module_checked(source: model.Source, global_env: environment.Environment = environment.empty(), templates: List[model.AmbientTemplateSite] = [], aliases: List[model.AmbientAliasSite] = [], values: Map[model.SignatureType] = {}) -> ParseOutcome {
+  parse_outcome(source, true, {}, true, global_env, templates, aliases, values, true)
 }
 
 pure module_text(source: model.Source) -> Bool {
@@ -12075,12 +12089,16 @@ pure function_declaration_name(stmt: model.Statement, source: model.Source) -> m
   model.Span(start: at, end: at + stmt.name.byte_len())
 }
 
-pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[model.Folded] = {}, entry_checks = false, global_env: environment.Environment = environment.empty(), templates: List[model.AmbientTemplateSite] = [], aliases: List[model.AmbientAliasSite] = []) -> ParseOutcome {
+pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[model.Folded] = {}, entry_checks = false, global_env: environment.Environment = environment.empty(), templates: List[model.AmbientTemplateSite] = [], aliases: List[model.AmbientAliasSite] = [], values: Map[model.SignatureType] = {}, module_checks = false) -> ParseOutcome {
   if let binary = binary_diagnostic(source) { return ParseOutcome(parsed: model.Parsed(source:, statements: [], diagnostics: [binary]), entry: []) }
   var statements: List[model.Statement] = []
   var s = self_references(scanner.first(source))
   if model.declaration_file(source.name) { s.context.ambient_depth = 1 }
   if entry_checks and checking and !model.declaration_file(source.name) { s.context.record_sites = true }
+  if module_checks and checking and !model.declaration_file(source.name) {
+    s.context.record_sites = true
+    s.context.module_checks = true
+  }
   s.context.global_types = global_env.types
   if !known.is_empty() {
     s.context.known = {name: value for {key: name, value} in known}
@@ -12737,7 +12755,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           let scoped = {...generic.cursor, context: {...generic.cursor.context, scopes: scope_chain, next_scope: generic.cursor.context.next_scope + 1, function_scope: scope_chain}}
           var inputs = parameter_list(scoped, 0)
           for input in inputs.parameters {
-            if input.kind != .ThisParameter { inputs.cursor = note_binding(inputs.cursor, input.name) }
+            if input.kind != .ThisParameter {
+              inputs.cursor = note_binding(inputs.cursor, input.name)
+              if inputs.cursor.context.record_sites { inputs.cursor = note_parameter_name(inputs.cursor, input.name, input.target) }
+            }
           }
           var seen = []
           for input in inputs.parameters {
@@ -13304,7 +13325,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   var entry_diags: List[model.Diagnostic] = []
   var entry_unresolved: List[model.UnresolvedOp] = []
   if entry_checks and checking and diagnostics.is_empty() and !model.declaration_file(source.name) {
-    let audited = entry.audit(source, s.context, global_env, statements, templates, aliases)
+    let audited = entry.audit(source, s.context, global_env, statements, templates, aliases, values, module_checks)
     entry_diags = audited.diagnostics
     entry_unresolved = audited.unresolved
   }

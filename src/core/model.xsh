@@ -408,6 +408,9 @@ export type CallTypeArgument = {target: SignatureType, span: Span}
 ## A call expression's argument list range and the spans of its arguments, with its type arguments when written.
 export type CallSite = {start: Int, end: Int, arguments: List[Span], type_arguments: List[CallTypeArgument] = []}
 
+## A call expression recorded for semantic checking of a linked module: its callee expression, argument and type-argument spans, scope chain and whether it constructs a type.
+export type CallCheckSite = {callee: ValueExpression, argument_spans: List[Span], arguments: List[ValueExpression] = [], type_arguments: List[CallTypeArgument] = [], scopes: List[Int] = [], construct: Bool = false}
+
 ## A comment directive ignores errors on the following code line or expects one there.
 export enum DirectiveKind { Ignore, ExpectError }
 
