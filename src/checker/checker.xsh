@@ -5661,8 +5661,31 @@ pure entry_assignment(view: EntryEnv, left: model.ValueExpression, operator: mod
     return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics)
   }
   if operator != .Assign {
-    guard let computed = binary_result(null, if operator == .AddAssign { model.Add } else { model.Subtract }, null) else { return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics) }
-    return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: computed)
+    # A compound assignment combines the target's current type with the right side, so numeric and string targets keep their type.
+    let combine = if operator == .AddAssign { model.Add } else { model.Subtract }
+    var current: model.SignatureType? = null
+    if let .ReadName(name) = left {
+      if let Ok(local) = view.locals.get(name) { current = local.type }
+    } else if let .PropertyAccess(inner, member) = left {
+      let receiver = entry_expression(view, inner, span, depth + 1)
+      return receiver when receiver.reason != ""
+      let accessed = entry_member(view, receiver, member, span)
+      return accessed when accessed.reason != ""
+      current = accessed.type
+    } else if let .Indexed(base, index) = left {
+      let receiver = entry_expression(view, base, span, depth + 1)
+      return receiver when receiver.reason != ""
+      let key = entry_expression(view, index, span, depth + 1)
+      return key when key.reason != ""
+      var key_type: model.SignatureType = .NamedType(["any"], [])
+      if let known_key = key.type { key_type = known_key }
+      current = indexed_target(view, receiver, key_type)
+    }
+    var computed: model.SignatureType? = null
+    if let existing = current { computed = binary_result(existing, combine, known) }
+    if computed == null { computed = binary_result(null, combine, null) }
+    guard let result = computed else { return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics) }
+    return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: result)
   }
   if let .ReadName(name) = left {
     guard let current = view.locals.get(name) else { return ExprOutcome(reason: f"unknown value '{name}'", at: span, diagnostics: outcome.diagnostics) }
