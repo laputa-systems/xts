@@ -865,22 +865,31 @@ export pure scan(state: Cursor) -> Cursor {
   if start == 0 and text.byte_at(0) == 35 and text.byte_at(1) == 33 {
     result = scan_slow(state)
   } else {
-    while start < limit and space_byte(text.byte_at(start) ?? -1) {
-      let space = text.byte_at(start) ?? -1
+    # The fast path inlines the ASCII class tests of space_byte, word_start_byte, word_byte,
+    # punct_start and digit; they are the same predicates, kept here so each byte is read once
+    # and a token costs no helper calls.
+    var space = if start < limit { text.byte_at(start) ?? -1 } else { -1 }
+    while space == 32 or (space >= 9 and space <= 13) {
       if space == 10 or space == 13 { newline = true }
       start += 1
+      space = if start < limit { text.byte_at(start) ?? -1 } else { -1 }
     }
-    let b = text.byte_at(start) ?? -1
+    let b = space
     var end = start + 1
-    if word_start_byte(b) {
-      while end < limit and word_byte(text.byte_at(end) ?? -1) { end += 1 }
-      let stop = text.byte_at(end) ?? -1
-      if stop < 128 and stop != 92 {
+    var word = (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 36 or b == 95
+    let after = if end < limit { text.byte_at(end) ?? -1 } else { -1 }
+    if word {
+      var next = after
+      while (next >= 97 and next <= 122) or (next >= 65 and next <= 90) or next == 36 or next == 95 or (next >= 48 and next <= 57) {
+        end += 1
+        next = if end < limit { text.byte_at(end) ?? -1 } else { -1 }
+      }
+      if next < 128 and next != 92 {
         taken = true
         result = word_at(state, start, end, newline)
       }
-    } else if punct_start(b) or (b == 46 and !digit(text.byte_at(end) ?? -1, 10)) {
-      if (b == 43 or b == 45) and text.byte_at(end) == 61 { end += 1 }
+    } else if (b >= 33 and b < 128 and b != 35 and b != 39 and b != 34 and b != 46 and b != 47 and b != 92 and b != 96 and (b < 48 or b > 57)) or (b == 46 and (after < 48 or after > 57)) {
+      if (b == 43 or b == 45) and after == 61 { end += 1 }
       taken = true
       result = punct_at(state, start, end, newline)
     } else if b < 0 {
