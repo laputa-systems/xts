@@ -3344,8 +3344,9 @@ pure declared_compare(view: EntryEnv, source: model.SignatureType, target: model
       let expanded_left = deep_interface_object(left, types, 0)
       let expanded_right = deep_interface_object(right, types, 0)
       if expanded_left != left or expanded_right != right {
+        # Expanded object forms confirm assignability; a failed comparison falls through to the declaration checks below.
         let expanded_verdict = is_assignable(expanded_left, expanded_right, view.shapes, 0)
-        if expanded_verdict != null { return expanded_verdict }
+        if expanded_verdict == true { return true }
       }
       let structural = declared_structural(view, left, right, 0)
       if structural != null { return structural }
@@ -3500,7 +3501,8 @@ pure overload_candidate(
       let deep_parameter = deep_expand(comparable, types, shapes, 0)
       var deep_verdict = is_assignable(deep_argument, deep_parameter, shapes, 0)
       if deep_verdict == null { deep_verdict = library_assignable(deep_argument, deep_parameter, types, shapes, 0) }
-      if deep_verdict != null { verdict = deep_verdict }
+      # The expanded comparison only confirms assignability; an unproven or failed one still falls back to the declaration checks below.
+      if deep_verdict == true { verdict = true }
     }
     if verdict == null { verdict = declared_member_assignable(evaluated_argument, comparable, env) }
     if verdict == null { verdict = declared_member_assignable(argument_types[i], comparable, env) }
