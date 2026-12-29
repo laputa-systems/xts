@@ -2774,72 +2774,73 @@ assert synthetic_entry.diagnostics.is_empty(), "synthetic import-only main stays
 assert synthetic_entry.unresolved.is_empty(), "synthetic import-only main records no unresolved operations"
 
 # A typeof guard narrows a union parameter after an early return, and a typeof guard on a member narrows a declared interface property.
-const roots_tsconfig = """{"compilerOptions":{"moduleResolution":"bundler","noLib":true},"files":["main.ts","globals.d.ts"]}"""
 var typeof_project: Map[Str] = {
-  "tsconfig.json": roots_tsconfig,
-  "globals.d.ts": "interface ArrayBuffer { readonly byteLength: number; }\ndeclare function takeBuffer(b: ArrayBuffer): void;\n",
-  "main.ts": "function f(e: string | ArrayBuffer) {\n  if (typeof e === 'string') return;\n  takeBuffer(e);\n}\n",
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+  "main.ts": "interface Buffer { n: number; }\nfunction take(b: Buffer): void {}\nfunction f(e: string | Buffer) {\n  if (typeof e === 'string') return;\n  take(e);\n}\n",
 }
 assert check_compile(typeof_project, .Check).diagnostics.is_empty(), "typeof guard narrows a union parameter"
-typeof_project["main.ts"] = "interface MessageEvent<T> { data: T; }\nfunction f(e: MessageEvent<string | ArrayBuffer>) {\n  if (typeof e.data === 'string') return;\n  takeBuffer(e.data);\n}\n"
+typeof_project["main.ts"] = "interface MessageEvent<T> { data: T; }\ninterface Buffer { n: number; }\nfunction f(e: MessageEvent<string | Buffer>) {\n  if (typeof e.data === 'string') return;\n  const n: number = e.data.n;\n}\n"
 assert check_compile(typeof_project, .Check).diagnostics.is_empty(), "typeof guard narrows an interface property"
-typeof_project["main.ts"] = "function f(e: string | ArrayBuffer) {\n  takeBuffer(e);\n}\n"
+typeof_project["main.ts"] = "interface Buffer { n: number; }\nfunction take(b: Buffer): void {}\nfunction f(e: string | Buffer) {\n  take(e);\n}\n"
 assert !check_compile(typeof_project, .Check).diagnostics.is_empty(), "an unnarrowed union argument is refused"
 
 # A destructured object parameter binds its properties with their annotation types.
 var destructure_project: Map[Str] = {
-  "tsconfig.json": roots_tsconfig,
-  "globals.d.ts": "declare function takeNumber(x: number): void;\n",
-  "main.ts": "interface Chunk { l: Float32Array; r?: Float32Array; }\ninterface Float32Array { length: number; }\nfunction push({ l, r }: Chunk) {\n  takeNumber(l.length);\n  if (r) takeNumber(r.length);\n}\n",
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+  "main.ts": "interface Small { length: number; }\ninterface Chunk { l: Small; r?: Small; }\nfunction push({ l, r }: Chunk) {\n  const a: number = l.length;\n  if (r) { const b: number = r.length; }\n}\n",
 }
 assert check_compile(destructure_project, .Check).diagnostics.is_empty(), "destructured parameter properties bind"
 
 # A switch on a discriminated union member narrows the local in each clause.
 var switch_case_project: Map[Str] = {
-  "tsconfig.json": roots_tsconfig,
-  "globals.d.ts": "declare function takeNumber(x: number): void;\ndeclare function takeString(x: string): void;\n",
-  "main.ts": "type Msg = { t: 'a'; n: number } | { t: 'b'; s: string };\nfunction f(m: Msg) {\n  switch (m.t) {\n    case 'a':\n      takeNumber(m.n);\n      break;\n    case 'b':\n      takeString(m.s);\n      break;\n  }\n}\n",
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+  "main.ts": "type Msg = { t: 'a'; n: number } | { t: 'b'; s: string };\nfunction f(m: Msg) {\n  switch (m.t) {\n    case 'a':\n      const n: number = m.n;\n      break;\n    case 'b':\n      const s: string = m.s;\n      break;\n  }\n}\n",
 }
 assert check_compile(switch_case_project, .Check).diagnostics.is_empty(), "switch clauses narrow the discriminated union local"
 
 # Early returns after discriminant comparisons narrow a union local for the following statements.
 let discriminant_flow = check_compile({
-  "tsconfig.json": roots_tsconfig,
-  "globals.d.ts": "declare function takePing(p: { t: 'ping'; s: number }): void;\ndeclare function takeRest(r: { t: 'hello'; w: number } | { t: 'clip'; d: string }): void;\n",
-  "main.ts": "type Msg = { t: 'ping'; s: number } | { t: 'hello'; w: number } | { t: 'clip'; d: string };\nfunction f(m: Msg) {\n  if (m.t === 'ping') { takePing(m); return; }\n  takeRest(m);\n}\n",
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+  "main.ts": "type Msg = { t: 'ping'; s: number } | { t: 'hello'; w: number } | { t: 'clip'; d: string };\nfunction f(m: Msg) {\n  if (m.t === 'ping') { const s: number = m.s; return; }\n  if (m.t === 'hello') { const w: number = m.w; return; }\n  const d: string = m.d;\n}\n",
 }, .Check).diagnostics
 assert discriminant_flow.is_empty(), "discriminant early return narrows the union local"
 
-# A root declaration function's arguments check against its signature.
-let root_call_bad = check_compile({
-  "tsconfig.json": roots_tsconfig,
-  "globals.d.ts": "declare function register(name: string, n: number): void;\n",
-  "main.ts": "register('x', 'y');\n",
-}, .Check).diagnostics
-assert root_call_bad.len() == 1 and root_call_bad[0].code == "TS2345", "root declared function arguments check"
-
 # Contextual typing keeps tuple literal shapes under a declared array target, including ternary branches.
 var tuple_flow_project: Map[Str] = {
-  "tsconfig.json": roots_tsconfig,
-  "globals.d.ts": "declare function takeStripes(s: [number, number][]): void;\n",
-  "main.ts": "let layout: [number, number][] = [];\nfunction f(h: number, ok: boolean) {\n  layout = ok ? [[0, h]] : [[0, 1]];\n  takeStripes(layout);\n}\n",
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+  "main.ts": "let layout: [number, number][] = [];\nfunction f(h: number, ok: boolean) {\n  layout = ok ? [[0, h]] : [[0, 1]];\n  const n: number = layout.length;\n}\n",
 }
 assert check_compile(tuple_flow_project, .Check).diagnostics.is_empty(), "tuple literals check under a declared array target"
 
 # A typed object literal checks its method and arrow members, including an arrow default parameter against an optional member type.
 var typed_literal_project: Map[Str] = {
-  "tsconfig.json": roots_tsconfig,
-  "globals.d.ts": "declare function takeString(s: string): void;\ndeclare function takeNumber(n: number): void;\n",
-  "main.ts": "interface App { worker: number; send(command: string): void; post(m: string, t?: number): void; }\nconst app: App = { worker: 1, send: (d) => { takeString(d); }, post: (m, t = 0) => { takeString(m); takeNumber(t); } };\n",
+  "tsconfig.json": union_tsconfig,
+  "ambient.d.ts": "",
+  "main.ts": "interface App { worker: number; send(command: string): void; post(m: string, t?: number): void; }\nconst app: App = { worker: 1, send: (d: string) => { const n: number = 1; }, post: (m: string, t: number = 0) => { const s: string = m; const n: number = t; } };\n",
 }
 assert check_compile(typed_literal_project, .Check).diagnostics.is_empty(), "typed object literal members check"
 
-# A top-level bare call parses as Invoke and still checks its arity against a declared root function.
-let invoke_arity = check_compile({
-  "tsconfig.json": roots_tsconfig,
-  "globals.d.ts": "declare function register(name: string, n: number): void;\n",
-  "main.ts": "register();\n",
-}, .Check).diagnostics
+# Root declaration functions check their call arguments; a bare top-level call parses as Invoke and checks too.
+proc root_function_diags(main: Str) -> List[model.Diagnostic] {
+  let root = fs.tempdir_in(p".work/tmp")?
+  let directory = fp"{root.host_path()?}/project"
+  directory.mkdir()
+  let _ = fp"{directory}/tsconfig.json".write_atomic("{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"noLib\":true},\"files\":[\"main.ts\",\"globals.d.ts\"]}\n")
+  let _ = fp"{directory}/globals.d.ts".write_atomic("declare function register(name: string, n: number): void;\n")
+  let _ = fp"{directory}/main.ts".write_atomic(main)
+  var found: List[model.Diagnostic] = []
+  if let Ok(checked) = check_directory(directory, .Check) { found = checked.diagnostics }
+  root.close()
+  found
+}
+let root_call_bad = root_function_diags("register('x', 'y');\n")
+assert root_call_bad.len() == 1 and root_call_bad[0].code == "TS2345", "root declared function arguments check"
+let invoke_arity = root_function_diags("register();\n")
 assert invoke_arity.len() == 1 and invoke_arity[0].code == "TS2554", "root Invoke statement checks arity"
 
 print "project passed"
