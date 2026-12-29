@@ -3155,6 +3155,14 @@ pure declared_member_assignable(source: model.SignatureType, target: model.Signa
     return null
   }
   if target is .ArrayType(_) { return null }
+  # A constructor value satisfies a constructor target when the instance it builds satisfies the target instance.
+  if let .ConstructorType(_, _, source_result, _) = source {
+    if let .ConstructorType(_, _, target_result, _) = target {
+      return declared_member_assignable(source_result, target_result, env)
+    }
+    return null
+  }
+  if target is .ConstructorType(_, _, _, _) { return null }
   if let .NamedType(path, _) = target {
     return null unless path.len() == 1
     guard let needed = environment.complete_members(env, path[0]) else { return null }
@@ -7017,8 +7025,8 @@ pure narrow_compared(view: EntryEnv, locals: Map[LocalBinding], operand: model.V
 }
 
 # Whether a union part's member at the discriminant name holds one of the case literal's values.
-pure switch_member_matches(part: model.SignatureType, member: Str, test: model.LiteralType) -> Bool {
-  if let .ObjectType(members) = normalize_object_type(part) {
+pure switch_member_matches(view: EntryEnv, part: model.SignatureType, member: Str, test: model.LiteralType) -> Bool {
+  if let .ObjectType(members) = normalize_object_type(deep_interface_object(part, view.entry_types, 0)) {
     for item in members {
       if let .TypedProperty(name, _, field) = item {
         if name == member {
@@ -7073,7 +7081,7 @@ pure narrowed_switch_clause(view: EntryEnv, subject: model.ValueExpression, test
     if let .ReadName(name) = inner {
       if let Ok(local) = view.locals.get(name) {
         if let .UnionType(parts) = expand_annotation(view, local.type) {
-          let kept = [part for part in parts if switch_member_matches(part, member, literal)]
+          let kept = [part for part in parts if switch_member_matches(view, part, member, literal)]
           if !kept.is_empty() and kept.len() < parts.len() {
             var locals = view.locals
             locals[name] = LocalBinding(type: make_union(kept), instance: local.instance, wide: local.wide ?? local.type)
@@ -7115,9 +7123,9 @@ pure narrow_discriminant(view: EntryEnv, locals: Map[LocalBinding], left: model.
       let expanded = expand_annotation(view, local.type)
       if let .UnionType(parts) = expanded {
         let kept = if equal {
-          [part for part in parts if switch_member_matches(part, member_name, found)]
+          [part for part in parts if switch_member_matches(view, part, member_name, found)]
         } else {
-          [part for part in parts if !switch_member_matches(part, member_name, found)]
+          [part for part in parts if !switch_member_matches(view, part, member_name, found)]
         }
         if !kept.is_empty() and kept.len() < parts.len() {
           var next = locals
@@ -8557,14 +8565,104 @@ pure construction_problem(path: List[Str], arguments: List[model.SignatureType],
 
 type ExportInference = {binding: ExportBinding?, reason: Str}
 
+# The result type of a concise arrow body when its expression is a scalar, template or simple update; other bodies stay any so callers do not reject valid code.
+pure concise_return_type(expression: model.ValueExpression, depth: Int) -> model.SignatureType {
+  let any: model.SignatureType = .NamedType(["any"], [])
+  return any when depth > 8
+  if let .ParenthesizedValue(inner) = expression { return concise_return_type(inner, depth + 1) }
+  if let .Scalar(literal) = expression { return widened_type(.LiteralTypeNode(literal)) }
+  if let .TemplateValue(_, _) = expression { return .NamedType(["string"], []) }
+  if let .Unary(_, _) = expression { return .NamedType(["number"], []) }
+  if let .Binary(left, operator, right) = expression {
+    if operator == .Add {
+      let lhs = concise_return_type(left, depth + 1)
+      let rhs = concise_return_type(right, depth + 1)
+      if lhs == .NamedType(["string"], []) or rhs == .NamedType(["string"], []) { return .NamedType(["string"], []) }
+      if lhs == .NamedType(["number"], []) and rhs == .NamedType(["number"], []) { return .NamedType(["number"], []) }
+      return any
+    }
+    return any
+  }
+  if let .Ternary(_, yes, no) = expression {
+    let first = concise_return_type(yes, depth + 1)
+    let second = concise_return_type(no, depth + 1)
+    if first == second { return first }
+    return any
+  }
+  any
+}
+
+# The signature type of a literal object, array or scalar expression: scalar members widen unless the initializer is a const assertion, arrows keep parameter annotations and infer simple returns, and any unsupported member form gives null so the export stays an untyped value.
+pure const_literal_type(expression: model.ValueExpression, depth: Int, asserted: Bool) -> model.SignatureType? {
+  return null when depth > 8
+  if let .ParenthesizedValue(inner) = expression { return const_literal_type(inner, depth + 1, asserted) }
+  if let .AsExpression(inner, target) = expression {
+    if target == .NamedType(["const"], []) { return const_literal_type(inner, depth + 1, true) }
+    return null
+  }
+  if let .Scalar(literal) = expression {
+    let node: model.SignatureType = .LiteralTypeNode(literal)
+    return node when asserted
+    return widened_type(node)
+  }
+  if let .TemplateValue(_, _) = expression { return .NamedType(["string"], []) }
+  if let .Unary(_, _) = expression { return .NamedType(["number"], []) }
+  if let .FunctionExpression(function) = expression {
+    if !function.type_parameters.is_empty() { return null }
+    var result: model.SignatureType = .NamedType(["void"], [])
+    if let annotated = function.result {
+      result = annotated
+    } else if let .Concise(body) = function.body {
+      result = concise_return_type(body, depth + 1)
+    } else if !function.asynchronous {
+      result = .NamedType(["any"], [])
+    }
+    if function.asynchronous {
+      if function.result != null {
+        result = function.result ?? .NamedType(["any"], [])
+      } else {
+        result = .NamedType(["Promise"], [.NamedType(["any"], [])])
+      }
+    }
+    return handler_type(EntryFunction(parameters: binding_parameters(function.parameters), result:))
+  }
+  if let .ObjectLiteral(elements, _) = expression {
+    var members: List[model.InterfaceMember] = []
+    for element in elements {
+      if element.computed != null or element.name == "" { return null }
+      guard let initializer = element.initializer else { return null }
+      guard let value = const_literal_type(initializer, depth + 1, asserted) else { return null }
+      members += [.TypedProperty(unquoted_literal(element.name), false, value)]
+    }
+    return .ObjectType(members)
+  }
+  if let .ArrayLiteral(elements, _) = expression {
+    if elements.is_empty() { return .ArrayType(.NamedType(["any"], [])) }
+    var parts: List[model.SignatureType] = []
+    for element in elements {
+      if element == .Omitted { return null }
+      guard let item = const_literal_type(element, depth + 1, asserted) else { return null }
+      if item not in parts { parts += [item] }
+    }
+    return .ArrayType(make_union(parts))
+  }
+  null
+}
+
 # The export binding of a variable initializer: literals, function expressions, object and array literals and constructor calls have a modeled binding; other expressions report the construct that stops the check.
 pure export_inference(expression: model.ValueExpression, scope: ModelScope, values: List[Str], depth: Int) -> ExportInference {
   return ExportInference(null, "nested initializer") when depth > 8
   if let .ParenthesizedValue(inner) = expression { return export_inference(inner, scope, values, depth + 1) }
   if let .AsExpression(inner, target) = expression {
-    if target != .NamedType(["const"], []) {
-      if let reason = alias_target_problem(target, scope, 0) { return ExportInference(null, reason) }
+    if target == .NamedType(["const"], []) {
+      let base = export_inference(inner, scope, values, depth + 1)
+      if base.reason != "" { return base }
+      if base.binding == .AmbientValue {
+        if let typed = const_literal_type(inner, depth + 1, true) { return ExportInference(.AmbientTyped(typed), "") }
+      }
+      return base
     }
+    if let reason = alias_target_problem(target, scope, 0) { return ExportInference(null, reason) }
     return export_inference(inner, scope, values, depth + 1)
   }
   if let .Scalar(literal) = expression {
@@ -8586,10 +8684,12 @@ pure export_inference(expression: model.ValueExpression, scope: ModelScope, valu
   }
   if let .ObjectLiteral(_, _) = expression {
     if let reason = value_problem(expression, values, scope, depth + 1) { return ExportInference(null, reason) }
+    if let typed = const_literal_type(expression, depth + 1, false) { return ExportInference(.AmbientTyped(typed), "") }
     return ExportInference(.AmbientValue, "")
   }
   if let .ArrayLiteral(_, _) = expression {
     if let reason = value_problem(expression, values, scope, depth + 1) { return ExportInference(null, reason) }
+    if let typed = const_literal_type(expression, depth + 1, false) { return ExportInference(.AmbientTyped(typed), "") }
     return ExportInference(.AmbientValue, "")
   }
   if let .Construct(_, _) = expression {
