@@ -1552,6 +1552,8 @@ pure make_union(parts: List[model.SignatureType]) -> model.SignatureType {
   var items: List[model.SignatureType] = []
   for part in flatten_union(parts) {
     continue when part == never
+    # any absorbs a union, as tsc simplifies it.
+    return part when part == .NamedType(["any"], [])
     if part not in items { items += [part] }
   }
   let true_literal: model.SignatureType = .LiteralTypeNode(.BooleanLiteral(true))
@@ -1882,6 +1884,34 @@ pure interface_object_value(value: model.SignatureType, types: LibraryTypes, dep
       return interface_object_of(template, arguments, types, depth + 1)
     }
     return value
+  }
+  value
+}
+
+# Interface templates expanded to object members through unions, arrays and object member fields.
+pure deep_interface_object(value: model.SignatureType, types: LibraryTypes, depth: Int) -> model.SignatureType {
+  return value when depth > 6
+  if let .UnionType(parts) = value {
+    return make_union([deep_interface_object(part, types, depth + 1) for part in parts])
+  }
+  if let .ArrayType(item) = value { return .ArrayType(deep_interface_object(item, types, depth + 1)) }
+  if let .ReadonlyType(item) = value { return .ReadonlyType(deep_interface_object(item, types, depth + 1)) }
+  if let .ParenthesizedType(inner) = value { return deep_interface_object(inner, types, depth + 1) }
+  if let expanded = interface_object_value(value, types, depth + 1) {
+    if let .ObjectType(members) = expanded {
+      let mapped: List[model.InterfaceMember] = collect {
+        for member in members {
+          if let .TypedProperty(name, optional, field) = member {
+            yield .TypedProperty(name, optional, deep_interface_object(field, types, depth + 1))
+          } else if let .TypedIndex(name, key, field) = member {
+            yield .TypedIndex(name, deep_interface_object(key, types, depth + 1), deep_interface_object(field, types, depth + 1))
+          } else {
+            yield member
+          }
+        }
+      }
+      return .ObjectType(mapped)
+    }
   }
   value
 }
@@ -2992,8 +3022,11 @@ pure infer_named(parameter: model.SignatureType, argument: model.SignatureType, 
       var updated = bindings
       if parameters.len() == 1 and parameters[0].kind == .RestParameter {
         updated = infer_named(parameters[0].target, parameter_tuple(argument_parameters), type_parameters, updated, types, depth + 1)
-      } else if parameters.len() == argument_parameters.len() {
-        for i in range(parameters.len()) {
+      } else {
+        # A callback with fewer parameters than the signature still infers from the parameters it accepts and from its result.
+        var count = parameters.len()
+        if argument_parameters.len() < count { count = argument_parameters.len() }
+        for i in range(count) {
           updated = infer_named(parameters[i].target, argument_parameters[i].target, type_parameters, updated, types, depth + 1)
         }
       }
@@ -3003,6 +3036,8 @@ pure infer_named(parameter: model.SignatureType, argument: model.SignatureType, 
   }
   if let .ArrayType(inner) = parameter {
     if let .ArrayType(argument_inner) = argument { return infer_named(inner, argument_inner, type_parameters, bindings, types, depth + 1) }
+    # An array type parameter inferred from an any argument binds any, as a callback returning any does through map.
+    if argument == .NamedType(["any"], []) { return infer_named(inner, argument, type_parameters, bindings, types, depth + 1) }
     return bindings
   }
   if let .UnionType(parts) = parameter {
@@ -3135,19 +3170,27 @@ pure declared_member_assignable(source: model.SignatureType, target: model.Signa
 pure declared_compare(view: EntryEnv, source: model.SignatureType, target: model.SignatureType) -> Bool? {
   let direct = is_assignable(source, target, view.shapes, 0)
   return direct when direct != null
+  let left_entry = deep_interface_object(source, view.entry_types, 0)
+  let right_entry = deep_interface_object(target, view.entry_types, 0)
+  if left_entry != source or right_entry != target {
+    let entry_verdict = is_assignable(left_entry, right_entry, view.shapes, 0)
+    if entry_verdict != null { return entry_verdict }
+  }
   if !view.declarations.files.is_empty() {
-    var roots = heads_in_type(target, [])
-    roots = heads_in_type(source, roots)
+    var roots = heads_in_type(right_entry, [])
+    roots = heads_in_type(left_entry, roots)
     if !roots.is_empty() {
       let types = global_library(view.declarations, roots)
-      let left = eval_type(source, [], types, view.shapes, 0) ?? source
-      let right = eval_type(target, [], types, view.shapes, 0) ?? target
+      let left = eval_type(left_entry, [], types, view.shapes, 0) ?? left_entry
+      let right = eval_type(right_entry, [], types, view.shapes, 0) ?? right_entry
       let again = is_assignable(left, right, view.shapes, 0)
       if again != null { return again }
       let declared = declared_member_assignable(left, right, view.env)
       if declared != null { return declared }
     }
   }
+  let fallback = declared_member_assignable(left_entry, right_entry, view.env)
+  if fallback != null { return fallback }
   declared_member_assignable(source, expand_declared_aliases(view, target, 0), view.env)
 }
 
