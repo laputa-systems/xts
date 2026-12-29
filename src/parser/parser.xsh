@@ -1833,6 +1833,7 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
   var declared = []
   var defaulted = false
   var trailing = false
+  var added = []
   var type_parameters: List[model.TypeParameter] = []
     if s.text == "<" {
       let opening = s
@@ -1858,6 +1859,11 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
         let site = s
         let name = s.text
         s = type_name(s, "TS2368", "Type parameter")
+        # A type parameter is in scope in its own and later siblings' constraints and defaults.
+        if name != "" and name not in s.context.active_type_params {
+          s.context.active_type_params += [name]
+          added += [name]
+        }
         var constraint: model.SignatureType? = null
         if s.text == "extends" {
           let keyword = expect(s, "extends")
@@ -1893,13 +1899,8 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
       }
       s = if s.text in ["extends", "implements", "(", "{"] { expect_syntax(s, ">") } else { expect(s, ">") }
     }
-  var added = []
   for parameter in type_parameters {
     if parameter.name != "" and parameter.name not in s.context.type_params { s.context.type_params += [parameter.name] }
-    if parameter.name != "" and parameter.name not in s.context.active_type_params {
-      s.context.active_type_params += [parameter.name]
-      added += [parameter.name]
-    }
   }
   TypeParameters(s, type_parameters, trailing:, added:)
 }
@@ -8976,6 +8977,11 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
 type LegacyFunction = {cursor: scanner.Cursor, kind: model.Kind, annotation: Str, value: Str}
 
 pure legacy_function(state: scanner.Cursor) -> LegacyFunction {
+  # The generic export probe discards its parse when the general path takes over, so its speculative walks record no sites.
+  legacy_function_probe({...state, context.record_sites: false})
+}
+
+pure legacy_function_probe(state: scanner.Cursor) -> LegacyFunction {
   let parsed = function_signature(state, true)
   let signature = parsed.signature
   var s = expect(parsed.cursor, "{")
@@ -12568,7 +12574,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           if escaped or name in ["arguments", "eval"] { s = reject(s, false); break }
           s = expect(s, "new")
           if s.kind != .Word or !identifier(s.text) or s.end - s.start != s.text.byte_len() { s = reject(s, false); break }
+          # A `new` expression names a constructor value, not a type application, so its path is not a type reference site.
+          let recorded = s.context.record_sites
+          if recorded { s.context.record_sites = false }
           let constructor = primary_type(s, 0)
+          if recorded { s.context.record_sites = true }
           if let .NamedType(path, arguments) = constructor.target {
             kind = .ExportConstruction(path, arguments)
             s = expect(expect(constructor.cursor, "("), ")")
@@ -12739,6 +12749,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         name = s.text
         let name_span = model.Span(start: s.start, end: s.end)
         s = name_token(s)
+        if name != "" { s = note_binding(s, name) }
         let generic_candidate = !default_export and s.text == "<" and name not in ["eval", "arguments"] and !ambient_source(source.name)
         var candidate = LegacyFunction(cursor: s, kind: .Identity, annotation: "", value: "")
         if generic_candidate { candidate = legacy_function(s) }
@@ -13325,7 +13336,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   var entry_diags: List[model.Diagnostic] = []
   var entry_unresolved: List[model.UnresolvedOp] = []
   if entry_checks and checking and diagnostics.is_empty() and !model.declaration_file(source.name) {
-    let audited = entry.audit(source, s.context, global_env, statements, templates, aliases, values, module_checks)
+    let audited = entry.audit(source, s.context, global_env, statements, templates, aliases, values)
     entry_diags = audited.diagnostics
     entry_unresolved = audited.unresolved
   }
