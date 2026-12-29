@@ -1470,7 +1470,7 @@ assert entry_mapped_result[0].message == "Type '\"a\"[]' is not assignable to ty
 let overload_root = fs.tempdir_in(p".work/tmp")?
 let overload_lib = fp"{overload_root.host_path()?}/lib"
 overload_lib.mkdir()
-let _ = fp"{overload_lib}/lib.es5.d.ts".write_atomic("interface ArrayBufferTypes { ArrayBuffer: number }\ninterface Thing { fix(x: ArrayBufferTypes[keyof ArrayBufferTypes]): string; fix(x: number): number }\ndeclare var thing: Thing;\n")
+let _ = fp"{overload_lib}/lib.es5.d.ts".write_atomic("interface ArrayBufferTypes { ArrayBuffer: number }\ninterface Thing { fix(x: ArrayBufferTypes[keyof any]): string; fix(x: number): number }\ndeclare var thing: Thing;\n")
 let overload_project = fp"{overload_root.host_path()?}/project"
 overload_project.mkdir()
 let _ = fp"{overload_project}/ambient.d.ts".write_atomic("")
@@ -2088,6 +2088,9 @@ assert local_function_arity[0].span == model.Span(start: 114, end: 117)
 let constructed_function = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  function Names() {\n    this.array = []\n  }\n  const n = new Names();\n  n.array;\n});\n")
 assert constructed_function.len() == 1 and constructed_function[0].code == "TS7009" and constructed_function[0].message == "'new' expression, whose target lacks a construct signature, implicitly has an 'any' type."
 assert constructed_function[0].span == model.Span(start: 105, end: 124)
+let constructed_instance = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  class C {}\n  const c = new C();\n  new c();\n});\n")
+assert constructed_instance.len() == 1 and constructed_instance[0].code == "TS2351" and constructed_instance[0].message == "This expression is not constructable.\n  Type '{}' has no construct signatures."
+assert constructed_instance[0].span == model.Span(start: 92, end: 93)
 let arrow_result = ambient_check("import { test } from 'vitest';\ntest('name', () => {\n  const f = (x: number) => x + 1;\n  const s: string = f(1);\n});\n")
 assert arrow_result.len() == 1 and arrow_result[0].code == "TS2322" and arrow_result[0].message == "Type 'number' is not assignable to type 'string'."
 assert arrow_result[0].span == model.Span(start: 94, end: 95)
