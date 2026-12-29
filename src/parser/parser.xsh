@@ -1484,7 +1484,7 @@ pure mapped_type(state: scanner.Cursor, depth: Int) -> ParsedType {
   ParsedType(s, .MappedType(model.Mapping(name: binding.text, keys: keys.target, target:, rename:, readonly:, optional:)))
 }
 
-pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true) -> ParsedType {
+pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted = true, head_site = true) -> ParsedType {
   return tuple_type(state, depth) when state.text == "["
   if state.text == "(" {
     let nested = signature_type(expect(state, "("), depth + 1)
@@ -1568,7 +1568,7 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
     return ParsedType(scanner.scan(escaped_keyword(state)), .NamedType([state.text], []))
   }
   var type_site: model.TypeRefSite? = null
-  if state.context.record_sites and state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
+  if state.context.record_sites and head_site and state.kind == .Word and state.diagnostics.is_empty() and state.text != "" and state.text not in predefined_types and state.text.byte_len() == state.end - state.start {
     type_site = model.TypeRefSite(span: model.Span(start: state.start, end: state.end), name: state.text, param: state.text in state.context.active_type_params)
   }
   var path = [state.text]
@@ -1833,6 +1833,7 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
   var declared = []
   var defaulted = false
   var trailing = false
+  var added = []
   var type_parameters: List[model.TypeParameter] = []
     if s.text == "<" {
       let opening = s
@@ -1858,6 +1859,11 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
         let site = s
         let name = s.text
         s = type_name(s, "TS2368", "Type parameter")
+        # A type parameter is in scope in its own and later siblings' constraints and defaults.
+        if name != "" and name not in s.context.active_type_params {
+          s.context.active_type_params += [name]
+          added += [name]
+        }
         var constraint: model.SignatureType? = null
         if s.text == "extends" {
           let keyword = expect(s, "extends")
@@ -1893,13 +1899,8 @@ pure parse_type_parameters(state: scanner.Cursor, depth = 0, variance = false, c
       }
       s = if s.text in ["extends", "implements", "(", "{"] { expect_syntax(s, ">") } else { expect(s, ">") }
     }
-  var added = []
   for parameter in type_parameters {
     if parameter.name != "" and parameter.name not in s.context.type_params { s.context.type_params += [parameter.name] }
-    if parameter.name != "" and parameter.name not in s.context.active_type_params {
-      s.context.active_type_params += [parameter.name]
-      added += [parameter.name]
-    }
   }
   TypeParameters(s, type_parameters, trailing:, added:)
 }
@@ -8553,11 +8554,17 @@ pure overload_param_type(parameter: model.Parameter) -> model.SignatureType {
   base
 }
 
+pure overload_unmodeled_type(target: model.SignatureType) -> Bool {
+  target is .FunctionType(_, _, _) or target is .ConstructorType(_, _, _, _) or target is .IndexedAccess(_, _) or target is .KeyOf(_) or target is .TupleType(_) or target is .ReadonlyType(_) or target is .IntersectionType(_) or target is .MappedType(_) or target is .ConditionalType(_, _, _, _) or target is .TypeQuery(_, _) or target is .TypeOfImport(_, _, _) or target is .ImportedType(_, _, _) or target is .UniqueSymbol or target is .ThisType or target is .InferType(_, _) or target is .TypePredicate(_, _) or target is .Assertion(_, _) or target is .TemplateType(_, _) or target is .LiteralTypeNode(_)
+}
+
 pure overload_named(source: model.SignatureType, target: model.SignatureType, erased: List[Str], known: Map[Bool], depth: Int) -> Bool {
   return false when depth > 8
   if let .ParenthesizedType(inner) = source { return overload_named(inner, target, erased, known, depth + 1) }
   if let .ParenthesizedType(inner) = target { return overload_named(source, inner, erased, known, depth + 1) }
   return true when source == target
+  # TS2394 needs a demonstrated mismatch; a shape this comparison cannot model stays compatible.
+  return true when overload_unmodeled_type(source) or overload_unmodeled_type(target)
   if let .NamedType(path, arguments) = target {
     return true when path.len() == 1 and !(path[0] in known)
     if path.len() == 1 and arguments.is_empty() {
@@ -8976,6 +8983,11 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
 type LegacyFunction = {cursor: scanner.Cursor, kind: model.Kind, annotation: Str, value: Str}
 
 pure legacy_function(state: scanner.Cursor) -> LegacyFunction {
+  # The generic export probe discards its parse when the general path takes over, so its speculative walks record no sites.
+  legacy_function_probe({...state, context.record_sites: false})
+}
+
+pure legacy_function_probe(state: scanner.Cursor) -> LegacyFunction {
   let parsed = function_signature(state, true)
   let signature = parsed.signature
   var s = expect(parsed.cursor, "{")
@@ -12568,7 +12580,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           if escaped or name in ["arguments", "eval"] { s = reject(s, false); break }
           s = expect(s, "new")
           if s.kind != .Word or !identifier(s.text) or s.end - s.start != s.text.byte_len() { s = reject(s, false); break }
-          let constructor = primary_type(s, 0)
+          # A `new` expression names a constructor value, not a type application, so its head path is not a type reference site; its type arguments still are.
+          let constructor = primary_type(s, 0, head_site: false)
           if let .NamedType(path, arguments) = constructor.target {
             kind = .ExportConstruction(path, arguments)
             s = expect(expect(constructor.cursor, "("), ")")
@@ -12739,6 +12752,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         name = s.text
         let name_span = model.Span(start: s.start, end: s.end)
         s = name_token(s)
+        if name != "" { s = note_binding(s, name) }
         let generic_candidate = !default_export and s.text == "<" and name not in ["eval", "arguments"] and !ambient_source(source.name)
         var candidate = LegacyFunction(cursor: s, kind: .Identity, annotation: "", value: "")
         if generic_candidate { candidate = legacy_function(s) }
@@ -13325,7 +13339,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
   var entry_diags: List[model.Diagnostic] = []
   var entry_unresolved: List[model.UnresolvedOp] = []
   if entry_checks and checking and diagnostics.is_empty() and !model.declaration_file(source.name) {
-    let audited = entry.audit(source, s.context, global_env, statements, templates, aliases, values, module_checks)
+    let audited = entry.audit(source, s.context, global_env, statements, templates, aliases, values)
     entry_diags = audited.diagnostics
     entry_unresolved = audited.unresolved
   }

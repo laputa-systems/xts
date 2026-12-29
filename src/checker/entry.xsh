@@ -8,6 +8,9 @@ use src.scanner.scanner
 # Node's global names tsc reports with its install-@types/node message instead of plain TS2304, per its cannot-find-name diagnostic table.
 const node_globals = ["process", "require", "Buffer", "module", "NodeJS"]
 
+# Standard library utility types the checker models intrinsically, so their names resolve without a declaration file that names them.
+const builtin_type_names = ["Required", "Partial", "Readonly", "Record", "Pick", "Omit", "NonNullable", "Exclude", "Extract", "Awaited", "ReturnType", "Parameters", "InstanceType", "ThisParameterType", "OmitThisParameter", "Uppercase", "Lowercase", "Capitalize", "Uncapitalize"]
+
 # A lowercase primitive alias and the declared wrapper interface whose members it reads.
 const wrapper_interfaces = [["string", "String"], ["number", "Number"], ["boolean", "Boolean"], ["object", "Object"], ["bigint", "BigInt"], ["symbol", "Symbol"]]
 
@@ -108,6 +111,7 @@ pure known_value_name(name: Str, scopes: List[Int], nested: Bool, index: EntryIn
 pure known_type_name(site: model.TypeRefSite, index: EntryIndex, global_env: environment.Environment) -> Bool {
   return true when site.param
   return true when environment.type_known(global_env, site.name)
+  return true when site.name in builtin_type_names
   return true when site.name in index.types
   if let Ok(_) = index.bindings.get(site.name) { return true }
   if let Ok(_) = index.immutables.get(site.name) { return true }
@@ -2155,9 +2159,8 @@ pure jsx_audit(source: model.Source, context: scanner.CursorContext, statements:
 ## The outcome of entry-module semantic checks: diagnostics and the resolutions the declared checker could not model.
 export type EntryAudit = {diagnostics: List[model.Diagnostic], unresolved: List[model.UnresolvedOp]}
 
-## Entry-module semantic checks with the resolutions the declared checker could not model reported as unresolved ops.
-export pure audit(source: model.Source, context: scanner.CursorContext, global_env: environment.Environment, statements: List[model.Statement], templates: List[model.AmbientTemplateSite] = [], aliases_list: List[model.AmbientAliasSite] = [], values: Map[model.SignatureType] = {}, module_checks = false) -> EntryAudit {
-  return module_audit(source, context, global_env, templates, aliases_list, values) when module_checks
+## Every module's semantic checks with the resolutions the declared checker could not model reported as unresolved ops: the entry module and every linked module run this same audit, with module_values carrying the types of the module's own and imported values.
+export pure audit(source: model.Source, context: scanner.CursorContext, global_env: environment.Environment, statements: List[model.Statement], templates: List[model.AmbientTemplateSite] = [], aliases_list: List[model.AmbientAliasSite] = [], module_values: Map[model.SignatureType] = {}) -> EntryAudit {
   let index = index_context(context)
   let values = value_candidates(index, global_env)
   let types = type_candidates(index, global_env)
@@ -2359,42 +2362,14 @@ export pure audit(source: model.Source, context: scanner.CursorContext, global_e
     for site in context.indexed_accesses {
       for item in indexed_access_diagnostics(source, context, scope, index, site) { yield item }
     }
+    for site in context.call_checks {
+      for item in call_check_diagnostics(source, context, scope, global_env, module_values, site) { yield item }
+    }
   }
   let jsx = jsx_audit(source, context, statements, templates, aliases_list)
   let unresolved = jsx.unresolved
   let diagnostics = sort_diagnostics(found + jsx.diagnostics)
   EntryAudit(diagnostics:, unresolved:)
-}
-
-# Linked-module semantic checks: member access, return values and call argument and type-argument constraints decided against the module's declarations and the values its imports and declarations provide.
-pure module_audit(source: model.Source, context: scanner.CursorContext, global_env: environment.Environment, templates: List[model.AmbientTemplateSite], aliases_list: List[model.AmbientAliasSite], values: Map[model.SignatureType]) -> EntryAudit {
-  let index = index_context(context)
-  let scope = declared_scope(context, templates, aliases_list)
-  let found = collect {
-    for site in context.name_members {
-      guard let receiver = typed_name_type(context, site.name, site.scopes) else { continue }
-      guard let table = member_names_of(receiver, scope, global_env) else { continue }
-      continue when site.member in table.members
-      continue when environment.member_known(global_env, "Object", site.member)
-      var candidates = table.members
-      for name in environment.members_of(global_env, "Object") ?? [] {
-        if name not in candidates { candidates += [name] }
-      }
-      yield missing_member(source.id, site.span, site.member, table.display, candidates)
-    }
-    for site in context.return_sites {
-      guard let annotation = site.annotation else { continue }
-      if site.kind == "value" {
-        continue when site.generator
-        for item in return_value_diagnostics(source, context, scope, index, site, annotation) { yield item }
-        continue
-      }
-    }
-    for site in context.call_checks {
-      for item in call_check_diagnostics(source, context, scope, global_env, values, site) { yield item }
-    }
-  }
-  EntryAudit(diagnostics: sort_diagnostics(found), unresolved: [])
 }
 
 # The type of a module-level or imported value: named function and constructor types keep their annotations, object literals and arrows fold into structural types.
