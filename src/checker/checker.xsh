@@ -850,6 +850,8 @@ pure type_text(target: model.SignatureType) -> Str {
           yield property.name + ": " + property.target.name + ";"
         } else if let .OptionalProperty(property) = member {
           yield property.name + "?: " + property.target.name + ";"
+        } else if let .TypedIndex(_, key_type, field) = member {
+          yield "[x: " + type_text(key_type) + "]: " + type_text(field) + ";"
         }
       }
     }
@@ -1477,6 +1479,8 @@ pure type_display(target: model.SignatureType, drop_undefined: Bool, depth: Int)
           yield property.name + ": " + type_display(typeref_type(property.target), false, depth + 1) + ";"
         } else if let .OptionalProperty(property) = member {
           yield property.name + "?: " + type_display(typeref_type(property.target), false, depth + 1) + ";"
+        } else if let .TypedIndex(_, key_type, field) = member {
+          yield "[x: " + type_display(key_type, false, depth + 1) + "]: " + type_display(field, false, depth + 1) + ";"
         }
       }
     }
@@ -3319,7 +3323,7 @@ pure entry_block(
 
 type AmbientCallableSet = {calls: List[DefaultSignature], members: Map[List[DefaultSignature]]}
 
-enum ExportBinding { IdentityFunction, DefaultFunction(DefaultSignature), PrimitiveValue(Int), AmbientCallable(List[DefaultSignature]), AmbientObject(AmbientCallableSet), AmbientClass(model.ClassDeclaration), AmbientValue, TypeOnly }
+enum ExportBinding { IdentityFunction, DefaultFunction(DefaultSignature), PrimitiveValue(Int), AmbientCallable(List[DefaultSignature]), AmbientObject(AmbientCallableSet), AmbientClass(model.ClassDeclaration), AmbientTyped(model.SignatureType), AmbientValue, TypeOnly }
 
 # The entry check's view of its imports, library models and local bindings while a function body is walked.
 type EntryEnv = {
@@ -3339,6 +3343,7 @@ type EntryEnv = {
   handlers: Map[EntryFunction],
   locals: Map[LocalBinding],
   ambient_values: List[Str] = [],
+  ambient_typed: Map[model.SignatureType] = {},
   env: environment.Environment,
   declarations: environment_cache.Declarations,
 }
@@ -3367,7 +3372,7 @@ pure with_locals(view: EntryEnv, locals: Map[LocalBinding]) -> EntryEnv {
   EntryEnv(
     file: view.file, entry: view.entry, text: view.text, objects: view.objects, overloads: view.overloads,
     functions: view.functions, export_names: view.export_names, exports: view.exports, types: view.types,
-    entry_types: view.entry_types, scope: view.scope, ids: view.ids, shapes: view.shapes, handlers: view.handlers, locals:, ambient_values: view.ambient_values, env: view.env,
+    entry_types: view.entry_types, scope: view.scope, ids: view.ids, shapes: view.shapes, handlers: view.handlers, locals:, ambient_values: view.ambient_values, ambient_typed: view.ambient_typed, env: view.env,
     declarations: view.declarations,
   )
 }
@@ -4050,6 +4055,13 @@ pure entry_member(view: EntryEnv, receiver: ExprOutcome, member: Str, span: mode
           }
         }
       }
+      for item in members {
+        if let .TypedIndex(_, key_type, field) = item {
+          if signature_word(key_type) == "string" {
+            return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: field)
+          }
+        }
+      }
       let at = name_token(view.text, span, "", member, false) ?? span
       let diagnostic = missing_property(view.file, at, member, type_display(target, false, 0))
       return ExprOutcome(reason: "", diagnostics: [@receiver.diagnostics, diagnostic], type: .NamedType(["any"], []))
@@ -4115,6 +4127,23 @@ pure entry_member(view: EntryEnv, receiver: ExprOutcome, member: Str, span: mode
         if member == "finally" {
           let callback_finally = model.Parameter("onfinally", .OptionalParameter, .FunctionType([], [], any))
           return ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: .FunctionType([], [callback_finally], promise))
+        }
+      }
+      if path.len() == 1 {
+        for {key: _, value: types} in view.types {
+          if let Ok(template) = types.interfaces.get(path[0]) {
+            let instance = InterfaceInstance(declaration: path[0], bindings: [], template: plain_template(template), types:)
+            return global_member(view, receiver, instance, member, span, target)
+          }
+          if let Ok(alias) = types.aliases.get(path[0]) {
+            if alias.type_parameters.is_empty() {
+              if let evaluated = eval_type(alias.target, [], types, view.shapes, 0) {
+                return entry_member(view, ExprOutcome(reason: "", diagnostics: receiver.diagnostics, type: evaluated, types:), member, span) when evaluated != target
+              }
+              let at = name_token(view.text, span, "", member, false) ?? span
+              return ExprOutcome(reason: f"unresolved alias '{path[0]}'", at:, diagnostics: receiver.diagnostics)
+            }
+          }
         }
       }
       if path.len() == 1 and !view.declarations.files.is_empty() {
@@ -4478,7 +4507,10 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     if let Ok(handler) = view.handlers.get(name) { return expr_type(handler_type(handler)) }
     if let Ok(shape) = view.objects.get(name) { return ExprOutcome(reason: "", diagnostics: [], ambient: shape) }
     let at = name_token(view.text, span, "", name, false) ?? span
-    # An ambient module value import has no modeled type yet; the named-type ambient bindings stay any (see the round-13 audit).
+    if let Ok(target) = view.ambient_typed.get(name) {
+      return expr_type(expand_annotation(view, target))
+    }
+    # An ambient module value whose binding carries no modeled type stays any.
     return expr_type(.NamedType(["any"], [])) when name in view.ambient_values
     if environment.value_known(view.env, name) {
       if let declared = environment_cache.value_named(view.declarations, name) { return expr_type(declared) }
@@ -4493,22 +4525,34 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     var members: List[model.InterfaceMember] = []
     var fields = []
     var diagnostics: List[model.Diagnostic] = []
-    var opaque = false
     for element in elements {
+      var field = ""
+      var index_kind = ""
       if let computed = element.computed {
-        opaque = true
         let key = entry_expression(view, computed, span, depth + 1)
         diagnostics = [@diagnostics, @key.diagnostics]
         return ExprOutcome(reason: key.reason, at: key.at, diagnostics:) when key.reason != ""
-        if let initializer = element.initializer {
-          let outcome = entry_expression(view, initializer, span, depth + 1)
-          diagnostics = [@diagnostics, @outcome.diagnostics]
-          if outcome.reason != "" { return ExprOutcome(reason: outcome.reason, at: outcome.at, diagnostics:) }
+        let key_type = key.type ?? .NamedType(["any"], [])
+        if let .LiteralTypeNode(.StringLiteral(raw)) = key_type {
+          field = unquoted_literal(raw)
+        } else if let .LiteralTypeNode(.NumberLiteral(raw)) = key_type {
+          field = raw
+        } else {
+          let word = signature_word(key_type)
+          if word == "string" {
+            index_kind = "string"
+          } else if word == "number" or word == "any" {
+            index_kind = "number"
+          } else if word == "symbol" {
+            index_kind = "symbol"
+          } else {
+            return ExprOutcome(reason: "entry computed key", at: span, diagnostics:)
+          }
         }
-        continue
+      } else {
+        return ExprOutcome(reason: "entry object literal", at: span, diagnostics:) when element.name == ""
+        field = unquoted_literal(element.name)
       }
-      return ExprOutcome(reason: "entry object literal", at: span, diagnostics:) when element.name == ""
-      let field = unquoted_literal(element.name)
       var value: model.SignatureType? = null
       var getter = false
       if let initializer = element.initializer {
@@ -4548,10 +4592,24 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
           value = outcome.type
           if value == null { return ExprOutcome(reason: "entry object literal", at: span, diagnostics:) }
         }
-      } else if let Ok(local) = view.locals.get(field) {
-        value = local.type
+      } else if index_kind == "" {
+        if let Ok(local) = view.locals.get(field) { value = local.type }
       }
       guard let known = value else { return ExprOutcome(reason: "entry object literal", at: span, diagnostics:) }
+      if index_kind != "" {
+        var replaced = false
+        for i in range(members.len()) {
+          if let .TypedIndex(_, key_type, old) = members[i] {
+            if signature_word(key_type) == index_kind {
+              members[i] = .TypedIndex("__index", .NamedType([index_kind], []), make_union([old, known]))
+              replaced = true
+              break
+            }
+          }
+        }
+        if !replaced { members += [.TypedIndex("__index", .NamedType([index_kind], []), known)] }
+        continue
+      }
       var previous = -1
       for i in range(fields.len()) {
         if fields[i] == field { previous = i }
@@ -4563,8 +4621,7 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
         members[previous] = .TypedProperty(field, false, known)
       }
     }
-    return ExprOutcome(reason: "", diagnostics:, type: .ObjectType(members)) unless opaque
-    return ExprOutcome(reason: "", diagnostics:, type: .NamedType(["any"], []))
+    return ExprOutcome(reason: "", diagnostics:, type: .ObjectType(members))
   }
   if let .FunctionExpression(function) = expression {
     return ExprOutcome(reason: "entry expression", at: span, diagnostics: []) unless function.type_parameters.is_empty()
@@ -4801,7 +4858,37 @@ pure entry_await(view: EntryEnv, inner: model.ValueExpression, span: model.Span,
   ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: known)
 }
 
+# The single written type name a signature type is, or empty for unions, literals and other forms.
+pure signature_word(target: model.SignatureType) -> Str {
+  if let .NamedType(path, arguments) = target {
+    return path[0] when path.len() == 1 and arguments.is_empty()
+  }
+  ""
+}
+
+pure object_index_signature(members: List[model.InterfaceMember], index: model.SignatureType) -> model.SignatureType? {
+  let iword = signature_word(index)
+  for member in members {
+    if let .TypedIndex(_, key_type, value_type) = member {
+      let kword = signature_word(key_type)
+      if kword == iword or iword == "any" or iword == "unknown" { return value_type }
+      if kword == "string" and iword == "symbol" { return value_type }
+    }
+  }
+  null
+}
+
 pure indexed_value(base: model.SignatureType, index: model.SignatureType) -> model.SignatureType? {
+  if let .UnionType(parts) = index {
+    let kept: List[model.SignatureType] = collect {
+      for part in parts {
+        guard let one = indexed_value(base, part) else { return null }
+        yield one
+      }
+    }
+    return null when kept.is_empty()
+    return make_union(kept)
+  }
   if let .NamedType(path, arguments) = base {
     if path.len() == 1 and arguments.is_empty() {
       return .NamedType(["any"], []) when path[0] == "any" or path[0] == "unknown"
@@ -4849,7 +4936,25 @@ pure indexed_value(base: model.SignatureType, index: model.SignatureType) -> mod
           }
         }
       }
+      if let found = object_index_signature(members, index) { return found }
+      return .NamedType(["any"], [])
     }
+    if let .LiteralTypeNode(.NumberLiteral(raw)) = index {
+      for member in members {
+        if let .TypedProperty(name, optional, field) = member {
+          if name == raw {
+            return make_union([field, .NamedType(["undefined"], [])]) when optional
+            return field
+          }
+        }
+      }
+      if let found = object_index_signature(members, index) { return found }
+      return .NamedType(["any"], [])
+    }
+    if let found = object_index_signature(members, index) { return found }
+    # A string, number, boolean or other non-literal key on an object without an index signature is TS7053/TS2538 with an any result.
+    let iword = signature_word(index)
+    if iword == "" { return null }
     return .NamedType(["any"], [])
   }
   null
@@ -5376,7 +5481,7 @@ pure entry_construct(view: EntryEnv, callee: model.ValueExpression, arguments: L
     }
     if let Ok(local) = view.locals.get(name) {
       if local.type is .FunctionType(_, _, _) or local.instance != null {
-        return constructed_any(view, arguments ?? [], span, depth + 1, [])
+        return constructed_without_signature(view, arguments ?? [], span, depth + 1, [])
       }
     }
     if let Ok(_) = view.objects.get(name) {
@@ -5385,13 +5490,26 @@ pure entry_construct(view: EntryEnv, callee: model.ValueExpression, arguments: L
   }
   let outcome = entry_expression(view, callee, span, depth + 1)
   if outcome.reason != "" { return ExprOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics) }
+  if let known = outcome.type {
+    if known is .FunctionType(_, _, _) {
+      return constructed_without_signature(view, arguments ?? [], span, depth + 1, outcome.diagnostics)
+    }
+  }
   if outcome.type != null or outcome.instance != null or outcome.ambient != null {
     return constructed_any(view, arguments ?? [], span, depth + 1, outcome.diagnostics)
   }
   ExprOutcome(reason: "Unsupported constructor", at: span, diagnostics: [])
 }
 
-# Constructing a plain function, a callable instance or an ambient class yields any after its arguments check as expressions.
+# Constructing a target with no construct signature reports TS7009 and yields the any tsc infers, after checking the arguments as expressions.
+pure constructed_without_signature(view: EntryEnv, arguments: List[model.ValueExpression], span: model.Span, depth: Int, carried: List[model.Diagnostic]) -> ExprOutcome {
+  let checked = constructed_any(view, arguments, span, depth, carried)
+  return checked when checked.reason != ""
+  let diagnostic = problem(view.file, span, "TS7009", "'new' expression, whose target lacks a construct signature, implicitly has an 'any' type.")
+  ExprOutcome(reason: "", diagnostics: [@checked.diagnostics, diagnostic], type: checked.type)
+}
+
+# Constructing an ambient class yields any after its arguments check as expressions.
 pure constructed_any(view: EntryEnv, arguments: List[model.ValueExpression], span: model.Span, depth: Int, carried: List[model.Diagnostic]) -> ExprOutcome {
   var diagnostics = carried
   for argument in arguments {
@@ -7151,7 +7269,7 @@ pure ambient_binding_of(target: model.SignatureType) -> ExportBinding {
       return .PrimitiveValue(4) when path[0] == "null"
       return .PrimitiveValue(5) when path[0] == "symbol"
     }
-    return .AmbientValue
+    return .AmbientTyped(target)
   }
   if let .FunctionType(type_parameters, parameters, result) = target {
     return .AmbientCallable([DefaultSignature(type_parameters:, parameters: signature_parameters(parameters), result:)])
@@ -8808,6 +8926,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
   var function_exports: Map[Str] = {}
   var ambient_imports = []
   var ambient_values = []
+  var ambient_typed: Map[model.SignatureType] = {}
   var ambient_objects: Map[AmbientCallableSet] = {}
   var library_overloads: Map[List[DefaultSignature]] = {}
   var library_functions: Map[Str] = {}
@@ -8964,6 +9083,10 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         entry_aliases[stmt.name] = alias
         entry_names[stmt.name] = true
       } else if resolved_module in type_models {
+        let members = exports.get(resolved_module) ?? {}
+        if original in members {
+          return unsupported(file, stmt.span, f"Imported value '{original}' has no type meaning")
+        }
         entry_aliases[stmt.name] = model.AliasDeclaration(exported: false, type_parameters: [], target: .NamedType(["any"], []))
         entry_names[stmt.name] = true
       }
@@ -9001,7 +9124,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       var pre = EntryEnv(
         file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
         export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-        handlers:, locals: pre_locals, ambient_values:, env: global_env, declarations:,
+        handlers:, locals: pre_locals, ambient_values:, ambient_typed:, env: global_env, declarations:,
       )
       for declarator in declarators {
         if let .NamePattern(name) = declarator.target {
@@ -9118,6 +9241,9 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       } else if let .AmbientClass(_) = members[exported] {
         ambient_imports += [name]
         ambient_objects[name] = AmbientCallableSet(calls: [], members: {})
+      } else if let .AmbientTyped(target) = members[exported] {
+        ambient_imports += [name]
+        ambient_typed[name] = target
       } else if members[exported] == .AmbientValue {
         ambient_imports += [name]
         ambient_values += [name]
@@ -9154,7 +9280,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let ambient_view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: entry_locals, ambient_values:, env: global_env, declarations:,
+          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, env: global_env, declarations:,
         )
         entry_locals[name] = LocalBinding(expand_annotation(ambient_view, declared))
       }
@@ -9311,7 +9437,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       let view = EntryEnv(
         file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
         export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-        handlers:, locals: entry_locals, ambient_values:, env: global_env, declarations:,
+        handlers:, locals: entry_locals, ambient_values:, ambient_typed:, env: global_env, declarations:,
       )
       let outcome = entry_expression(view, expression, span, 0)
       if outcome.reason != "" {
@@ -9326,7 +9452,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: entry_locals, ambient_values:, env: global_env, declarations:,
+          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, env: global_env, declarations:,
         )
         let outcome = entry_expression(view, expression, span, 0)
         if outcome.reason != "" {
@@ -9407,6 +9533,45 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           }
         }
       }
+      if let .Implementation(implementation) = stmt.kind {
+        if implementation.default_export { return unsupported(file, span, "Unsupported statement in entry module") }
+        let bound_parameters: List[model.ParameterBinding] = collect {
+          for parameter in implementation.parameters {
+            yield model.ParameterBinding(target: .NamePattern(parameter.name), kind: parameter.kind, annotation: parameter.target, fallback: null)
+          }
+        }
+        let function = model.FunctionValue(form: .DeclarationForm, asynchronous: false, name: stmt.name, type_parameters: implementation.type_parameters, parameters: bound_parameters, result: implementation.result, body: .ArrowBlock(implementation.body), generator: false)
+        let generic_scope = with_type_parameters(entry_scope, function.type_parameters)
+        for parameter in function.parameters {
+          if let parameter_type = parameter.annotation {
+            if let reason = annotation_problem(parameter_type, generic_scope, 0) {
+              return unsupported(file, span, f"Unsupported function declaration: {reason}")
+            }
+          }
+        }
+        if let result = function.result {
+          if let reason = annotation_problem(result, generic_scope, 0) {
+            return unsupported(file, span, f"Unsupported function declaration: {reason}")
+          }
+        }
+        let view = EntryEnv(
+          file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
+          export_names: library_export_names, exports:, types: type_models, entry_types:, scope: generic_scope, ids:, shapes: entry_shapes,
+          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, env: global_env, declarations:,
+        )
+        let walked = entry_local_function(view, function, span, 0)
+        if walked.reason != "" {
+          var at = span
+          if let given = walked.at { at = given }
+          return unsupported(file, at, walked.reason)
+        }
+        diagnostics += walked.diagnostics
+        entry_locals = walked.env.locals
+        if let Ok(binding) = walked.env.locals.get(stmt.name) {
+          if let handler = entry_handler_of(binding.type) { handlers[stmt.name] = handler }
+        }
+        continue
+      }
       if let .ModuleStatement(_, .LocalFunction(function)) = stmt.kind {
         let generic_scope = with_type_parameters(entry_scope, function.type_parameters)
         for parameter in function.parameters {
@@ -9424,7 +9589,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: generic_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: entry_locals, ambient_values:, env: global_env, declarations:,
+          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, env: global_env, declarations:,
         )
         let walked = entry_local_function(view, function, span, 0)
         if walked.reason != "" {
@@ -9460,7 +9625,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           let view = EntryEnv(
             file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
             export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-            handlers:, locals: entry_locals, ambient_values:, env: global_env, declarations:,
+            handlers:, locals: entry_locals, ambient_values:, ambient_typed:, env: global_env, declarations:,
           )
           let outcome = entry_statement(view, inner, span, 0)
           if outcome.reason != "" {
@@ -9477,7 +9642,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         let view = EntryEnv(
           file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
           export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
-          handlers:, locals: entry_locals, ambient_values:, env: global_env, declarations:,
+          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, env: global_env, declarations:,
         )
         let outcome = entry_local_class(view, stmt.name, implementation, span, 0)
         if outcome.reason != "" {

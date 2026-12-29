@@ -1376,6 +1376,10 @@ assert entry_assign[0].message == "Cannot assign to 'x' because it is a constant
 let entry_missing = entry_diag("missing();\n")
 assert entry_missing.len() == 1 and entry_missing[0].code == "TS2304" and entry_missing[0].span == model.Span(start: 0, end: 7)
 assert entry_missing[0].message == "Cannot find name 'missing'."
+# An exported function declaration in the entry module walks like a local function declaration.
+assert entry_diag("export function f(x: number): number { return x; }\n").is_empty()
+let entry_export_return = entry_diag("export function f(): number { return \"x\"; }\n")
+assert entry_export_return.len() == 1 and entry_export_return[0].code == "TS2322"
 let entry_dup = entry_diag("let x = 1;\nlet x = 2;\n")
 assert [item.code for item in entry_dup] == ["TS2451", "TS2451"] and [item.span.start for item in entry_dup] == [4, 15]
 let entry_comma = entry_diag("const r = (1, 2);\n")
@@ -2537,6 +2541,9 @@ let linked_comma = linked_check({"m.ts": "export function f(): number { const x 
 assert linked_comma.len() == 1 and linked_comma[0].code == "TS2695" and linked_comma[0].file == model.FileId(1)
 let linked_leaf = linked_check({"m.ts": "export { leaf as thing } from './leaf';\n", "leaf.ts": "export function g(): number { return \"s\"; }\nexport const leaf: number = 1;\n"})
 assert linked_leaf.len() == 1 and linked_leaf[0].code == "TS2322" and linked_leaf[0].file == model.FileId(2)
+# A linked module's unresolved operations roll into the program result count.
+let leaf_refused = program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": "export const thing: Missing = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check, [], standard_library)
+assert !leaf_refused.diagnostics.is_empty() and leaf_refused.unresolved.len() == 1
 
 # Ambient value imports (a default export of a wildcard ambient module) resolve as values in entry expressions.
 proc wildcard_diags(source: Str) -> List[model.Diagnostic] {
