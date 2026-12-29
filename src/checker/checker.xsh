@@ -2225,6 +2225,22 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
       }
       return eval_type(alias.target, [@alias_bindings, @bindings], types, shapes, depth + 1)
     }
+    if arguments.len() == 2 and name in ["Exclude", "Extract"] {
+      guard let subject = eval_type(arguments[0], bindings, types, shapes, depth + 1) else { return null }
+      guard let against = eval_type(arguments[1], bindings, types, shapes, depth + 1) else { return null }
+      let parts: List[model.SignatureType] = if let .UnionType(items) = subject { items } else { [subject] }
+      let kept: List[model.SignatureType] = collect {
+        for part in parts {
+          let holds = is_assignable(part, against, shapes, depth + 1)
+          if name == "Exclude" {
+            if holds == false or holds == null { yield part }
+          } else if holds == true {
+            yield part
+          }
+        }
+      }
+      return make_union(kept)
+    }
     if arguments.len() == 1 and name in ["Required", "Partial", "Readonly", "NonNullable"] {
       guard let inner = eval_type(arguments[0], bindings, types, shapes, depth + 1) else { return null }
       let expanded = interface_object_value(inner, types, depth + 1) ?? inner
@@ -2267,17 +2283,13 @@ pure eval_type(target: model.SignatureType, bindings: List[TypeBinding], types: 
     guard let value = eval_type(inner, bindings, types, shapes, depth + 1) else { return null }
     return .UnionType([.NamedType(["string"], []), .NamedType(["number"], []), .NamedType(["symbol"], [])]) when value == .NamedType(["any"], [])
     if let keys = object_key_types(value, shapes) { return make_union(keys) }
-    # A declaration-backed interface named by the value keys through its template members.
+    # A declaration-backed interface named by the value keys through its members, inherited bases included.
     if let .NamedType(path, arguments) = value {
       if path.len() == 1 and arguments.is_empty() {
-        if let Ok(template) = types.interfaces.get(path[0]) {
-          guard let normalized = normalize_members(template.members) else { return null }
-          let keys: List[model.SignatureType] = collect {
-            for member in normalized {
-              if let .TypedProperty(name, _, _) = member { yield .LiteralTypeNode(.StringLiteral("\"" + name + "\"")) }
-            }
+        if let Ok(_) = types.interfaces.get(path[0]) {
+          if let object = interface_object_value(value, types, 0) {
+            if let keys = object_key_types(object, shapes) { return make_union(keys) }
           }
-          return make_union(keys)
         }
       }
     }
@@ -6048,9 +6060,13 @@ pure entry_named_call(view: EntryEnv, name: Str, arguments: List[model.ValueExpr
     }
   }
   if !signatures.is_empty() {
-    var types = LibraryTypes(interfaces: {}, aliases: {})
+    # The called module's own interfaces and aliases plus the entry's imported and root ones: a parameter typed by an imported interface compares through both.
+    var types = view.entry_types
     if linked_name != "" {
-      if let Ok(found) = view.types.get(linked_name) { types = found }
+      if let Ok(found) = view.types.get(linked_name) {
+        for {key: k, value: v} in found.interfaces { types.interfaces[k] = v }
+        for {key: k, value: v} in found.aliases { types.aliases[k] = v }
+      }
     }
     let site = entry_span_site(view.entry, span, at)
     var argument_spans: List[model.Span] = []
@@ -9810,6 +9826,22 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         entry_interfaces[stmt.name] = merged.parameters.len()
         entry_templates[stmt.name] = merged
         entry_names[stmt.name] = true
+      } else if let .Declare(signature) = stmt.kind {
+        # A root declaration function joins the entry's overload set so calls to globals such as registerProcessor check their arguments.
+        let item = DefaultSignature(type_parameters: signature.type_parameters, parameters: signature_parameters(signature.parameters), result: signature.result)
+        var existing: List[DefaultSignature] = []
+        if let Ok(found) = library_overloads.get(stmt.name) { existing = found }
+        library_overloads[stmt.name] = [@existing, item]
+      } else if let .AmbientTyped(_, _, target) = stmt.kind {
+        ambient_typed[stmt.name] = target
+      } else if let .AmbientVariable(_, _, target) = stmt.kind {
+        ambient_typed[stmt.name] = target
+      } else if let .Ambient(variable) = stmt.kind {
+        if !variable.targets.is_empty() {
+          var declared = typeref_type(variable.targets[0])
+          if variable.targets.len() > 1 { declared = .UnionType([typeref_type(ref) for ref in variable.targets]) }
+          ambient_typed[stmt.name] = declared
+        }
       }
     }
   }
