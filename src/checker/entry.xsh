@@ -694,6 +694,23 @@ pure typed_name_type(context: scanner.CursorContext, name: Str, scopes: List[Int
   found
 }
 
+# The members and display text a named receiver exposes: first the declared global interface environment, then the declared interface templates, aliases and object types in scope (a module's own and imported declarations).
+pure member_names_of(receiver: model.SignatureType, scope: DeclaredScope, global_env: environment.Environment) -> MemberTable? {
+  if let .NamedType(path, arguments) = receiver {
+    if path.len() == 1 and arguments.is_empty() and (scope.interfaces.get(path[0]) is Ok(_) or scope.aliases.get(path[0]) is Ok(_)) {
+      let normalized = declared_normalize(receiver, scope, 0)
+      guard let fields = declared_fields(normalized, scope, 0) else { return null }
+      let display = member_type_display(receiver, 0) ?? declared_type_text(normalized, scope, 0)
+      return MemberTable(members: [field.name for field in fields], display:)
+    }
+  }
+  if let table = member_table(global_env, receiver) { return table }
+  let normalized = declared_normalize(receiver, scope, 0)
+  guard let fields = declared_fields(normalized, scope, 0) else { return null }
+  let display = member_type_display(receiver, 0) ?? declared_type_text(normalized, scope, 0)
+  MemberTable(members: [field.name for field in fields], display:)
+}
+
 pure literal_type_display(target: model.SignatureType, depth: Int) -> Str? {
   return null when depth > 8
   if let .NamedType(path, args) = target {
@@ -2139,7 +2156,8 @@ pure jsx_audit(source: model.Source, context: scanner.CursorContext, statements:
 export type EntryAudit = {diagnostics: List[model.Diagnostic], unresolved: List[model.UnresolvedOp]}
 
 ## Entry-module semantic checks with the resolutions the declared checker could not model reported as unresolved ops.
-export pure audit(source: model.Source, context: scanner.CursorContext, global_env: environment.Environment, statements: List[model.Statement], templates: List[model.AmbientTemplateSite] = [], aliases_list: List[model.AmbientAliasSite] = []) -> EntryAudit {
+export pure audit(source: model.Source, context: scanner.CursorContext, global_env: environment.Environment, statements: List[model.Statement], templates: List[model.AmbientTemplateSite] = [], aliases_list: List[model.AmbientAliasSite] = [], values: Map[model.SignatureType] = {}, module_checks = false) -> EntryAudit {
+  return module_audit(source, context, global_env, templates, aliases_list, values) when module_checks
   let index = index_context(context)
   let values = value_candidates(index, global_env)
   let types = type_candidates(index, global_env)
@@ -2286,7 +2304,7 @@ export pure audit(source: model.Source, context: scanner.CursorContext, global_e
     }
     for site in context.name_members {
       guard let receiver = typed_name_type(context, site.name, site.scopes) else { continue }
-      guard let table = member_table(global_env, receiver) else { continue }
+      guard let table = member_names_of(receiver, scope, global_env) else { continue }
       continue when site.member in table.members
       continue when environment.member_known(global_env, "Object", site.member)
       var candidates = table.members
@@ -2346,4 +2364,312 @@ export pure audit(source: model.Source, context: scanner.CursorContext, global_e
   let unresolved = jsx.unresolved
   let diagnostics = sort_diagnostics(found + jsx.diagnostics)
   EntryAudit(diagnostics:, unresolved:)
+}
+
+# Linked-module semantic checks: member access, return values and call argument and type-argument constraints decided against the module's declarations and the values its imports and declarations provide.
+pure module_audit(source: model.Source, context: scanner.CursorContext, global_env: environment.Environment, templates: List[model.AmbientTemplateSite], aliases_list: List[model.AmbientAliasSite], values: Map[model.SignatureType]) -> EntryAudit {
+  let index = index_context(context)
+  let scope = declared_scope(context, templates, aliases_list)
+  let found = collect {
+    for site in context.name_members {
+      guard let receiver = typed_name_type(context, site.name, site.scopes) else { continue }
+      guard let table = member_names_of(receiver, scope, global_env) else { continue }
+      continue when site.member in table.members
+      continue when environment.member_known(global_env, "Object", site.member)
+      var candidates = table.members
+      for name in environment.members_of(global_env, "Object") ?? [] {
+        if name not in candidates { candidates += [name] }
+      }
+      yield missing_member(source.id, site.span, site.member, table.display, candidates)
+    }
+    for site in context.return_sites {
+      guard let annotation = site.annotation else { continue }
+      if site.kind == "value" {
+        continue when site.generator
+        for item in return_value_diagnostics(source, context, scope, index, site, annotation) { yield item }
+        continue
+      }
+    }
+    for site in context.call_checks {
+      for item in call_check_diagnostics(source, context, scope, index, global_env, values, site) { yield item }
+    }
+  }
+  EntryAudit(diagnostics: sort_diagnostics(found), unresolved: [])
+}
+
+# The type of a module-level or imported value: named function and constructor types keep their annotations, object literals and arrows fold into structural types.
+pure value_expression_type(expression: model.ValueExpression, scope: DeclaredScope, depth: Int) -> model.SignatureType? {
+  return null when depth > 8
+  if let .ParenthesizedValue(inner) = expression { return value_expression_type(inner, scope, depth + 1) }
+  if let .AsExpression(inner, target) = expression {
+    if target == .NamedType(["const"], []) { return value_expression_type(inner, scope, depth + 1) }
+    return target
+  }
+  if let .Scalar(literal) = expression { return .LiteralTypeNode(literal) }
+  if let .TemplateValue(_, spans) = expression {
+    if !spans.is_empty() { return .NamedType(["string"], []) }
+    return .LiteralTypeNode(.StringLiteral(""))
+  }
+  if let .Unary(operator, inner) = expression {
+    if operator == .Minus {
+      if let .Scalar(.NumberLiteral(raw)) = inner { return .LiteralTypeNode(.NumberLiteral("-" + raw)) }
+    }
+    return .NamedType(["number"], [])
+  }
+  if let .FunctionExpression(function) = expression { return function_value_signature(function, scope) }
+  if let .ObjectLiteral(elements, _) = expression {
+    let members: model.TypeMembers = collect {
+      for element in elements {
+        return null when element.name == "" or element.computed != null
+        var name = element.name
+        if name.starts_with("\"") or name.starts_with("'") {
+          if let decoded = constants.decoded_string(name) { name = decoded } else { return null }
+        }
+        guard let initializer = element.initializer else { return null }
+        guard let target = value_expression_type(initializer, scope, depth + 1) else { return null }
+        yield .TypedProperty(name, false, target)
+      }
+    }
+    return object_of(members)
+  }
+  if let .ArrayLiteral(elements, _) = expression {
+    let items: List[model.SignatureType] = collect {
+      for element in elements {
+        continue when element == .Omitted
+        guard let item_type = value_expression_type(element, scope, depth + 1) else { return null }
+        yield item_type
+      }
+    }
+    return .ArrayType(any_signature()) when items.is_empty()
+    return .ArrayType(items[0]) when items.len() == 1
+    return .ArrayType(.UnionType(items))
+  }
+  return null
+}
+
+pure function_value_signature(function: model.FunctionValue, scope: DeclaredScope) -> model.SignatureType {
+  var parameters: List[model.Parameter] = []
+  for parameter in function.parameters {
+    continue when parameter.kind == .ThisParameter
+    var name = ""
+    if let .NamePattern(bound) = parameter.target { name = bound }
+    var target: model.SignatureType = any_signature()
+    if let annotation = parameter.annotation { target = annotation }
+    parameters += [model.Parameter(name:, kind: parameter.kind, target:)]
+  }
+  var result: model.SignatureType = any_signature()
+  if let annotation = function.result { result = annotation }
+  .FunctionType(function.type_parameters, parameters, result)
+}
+
+pure arrow_signature(arrow: model.ArrowDeclaration) -> model.SignatureType {
+  var parameters: List[model.Parameter] = []
+  for parameter in arrow.parameters {
+    var target: model.SignatureType = any_signature()
+    if let annotation = parameter.target { target = annotation }
+    parameters += [model.Parameter(parameter.name, .RequiredParameter, target)]
+  }
+  var result: model.SignatureType = any_signature()
+  if let annotation = arrow.result { result = annotation }
+  .FunctionType([], parameters, result)
+}
+
+## The type declarations one module makes at top level and the declared scope they give.
+export type ModuleDeclared = {templates: Map[model.InterfaceTemplate], aliases: Map[model.AliasDeclaration], scope: DeclaredScope}
+
+## The top-level interface templates and type aliases a module declares.
+export pure module_declared(parsed: model.Parsed) -> ModuleDeclared {
+  var templates: Map[model.InterfaceTemplate] = {}
+  var aliases: Map[model.AliasDeclaration] = {}
+  for stmt in parsed.statements {
+    continue when stmt.name == ""
+    if let .Interface(shape) = stmt.kind {
+      templates[stmt.name] = model.InterfaceTemplate(exported: shape.exported, parameters: [], bases: [], members: [.RequiredProperty(property) for property in shape.properties])
+      continue
+    }
+    if let .TemplateInterface(template) = stmt.kind {
+      templates[stmt.name] = template
+      continue
+    }
+    if let .AmbientInterface(declaration) = stmt.kind {
+      templates[stmt.name] = model.InterfaceTemplate(exported: declaration.exported, parameters: [], bases: [declared_ref(base) for base in declaration.bases], members: declaration.members)
+      continue
+    }
+    if let .TypeAlias(alias) = stmt.kind {
+      aliases[stmt.name] = alias
+    }
+  }
+  ModuleDeclared(templates:, aliases:, scope: DeclaredScope(interfaces: templates, aliases:))
+}
+
+## The value types a module's own top-level declarations give: functions, arrows and initialized variables, restricted to exports when asked.
+export pure module_value_types(parsed: model.Parsed, exported_only: Bool = true) -> Map[model.SignatureType] {
+  let declared = module_declared(parsed)
+  var values: Map[model.SignatureType] = {}
+  for stmt in parsed.statements {
+    if let .Implementation(implementation) = stmt.kind {
+      var result: model.SignatureType = any_signature()
+      if let annotation = implementation.result { result = annotation }
+      let signature: model.SignatureType = .FunctionType(implementation.type_parameters, implementation.parameters, result)
+      if implementation.default_export {
+        values["default"] = signature
+      } else if stmt.name != "" {
+        values[stmt.name] = signature
+      }
+      continue
+    }
+    if let .ExportFunction(signature, _) = stmt.kind {
+      if stmt.name != "" { values[stmt.name] = .FunctionType(signature.type_parameters, signature.parameters, signature.result) }
+      continue
+    }
+    if let .DefaultFunction(function) = stmt.kind {
+      values["default"] = function_value_signature(function, declared.scope)
+      continue
+    }
+    if let .ArrowLet(arrow) = stmt.kind {
+      continue when exported_only and !arrow.exported
+      if stmt.name != "" { values[stmt.name] = arrow_signature(arrow) }
+      continue
+    }
+    if let .ModuleStatement(exported, inner) = stmt.kind {
+      continue when exported_only and !exported
+      if let .LocalFunction(function) = inner {
+        let name = if stmt.name != "" { stmt.name } else { function.name }
+        if name != "" { values[name] = function_value_signature(function, declared.scope) }
+        continue
+      }
+      if let .Declaration(_, declarators) = inner {
+        for declarator in declarators {
+          if let .NamePattern(name) = declarator.target {
+            var target: model.SignatureType? = null
+            if let annotation = declarator.annotation {
+              target = annotation
+            } else if let initializer = declarator.initializer {
+              target = value_expression_type(initializer, declared.scope, 0)
+            }
+            if let found = target { values[name] = found }
+          }
+        }
+        continue
+      }
+    }
+  }
+  values
+}
+
+pure constraint_violated(argument: model.SignatureType, constraint: model.SignatureType, scope: DeclaredScope, global_env: environment.Environment) -> Bool {
+  let a = declared_normalize(argument, scope, 0)
+  # A named constraint the declared scope does not model (a global interface or library alias) stays written instead of normalizing to any.
+  var c = declared_normalize(constraint, scope, 0)
+  if let .NamedType(path, arguments) = constraint {
+    if path.len() == 1 and arguments.is_empty() and !(path[0] in ["any", "unknown", "string", "number", "boolean", "symbol", "bigint", "object", "never", "void", "undefined", "null"]) and !(scope.interfaces.get(path[0]) is Ok(_)) and !(scope.aliases.get(path[0]) is Ok(_)) { c = constraint }
+  }
+  return false when declared_assignable(a, c, scope, 0)
+  let sw = declared_word(a)
+  let cw = declared_word(c)
+  if a is .LiteralTypeNode(_) {
+    if cw != "" { return !declared_assignable(a, c, scope, 0) }
+    return c is .ObjectType(_)
+  }
+  if sw == "" or !(sw in ["number", "string", "boolean", "void", "undefined", "null", "symbol", "bigint"]) { return false }
+  if cw != "" {
+    if cw == "object" { return true }
+    if cw in ["any", "unknown", "never", "Object", "String", "Number", "Boolean", "PropertyKey"] { return false }
+    if scope.interfaces.get(cw) is Ok(_) or scope.aliases.get(cw) is Ok(_) { return true }
+    return environment.type_known(global_env, cw)
+  }
+  if c is .ArrayType(_) or c is .TupleType(_) or c is .FunctionType(_, _, _) { return true }
+  if c is .ObjectType(_) {
+    guard let fields = declared_fields(c, scope, 0) else { return false }
+    return !fields.is_empty()
+  }
+  false
+}
+
+pure call_check_diagnostics(source: model.Source, context: scanner.CursorContext, scope: DeclaredScope, index: EntryIndex, global_env: environment.Environment, values: Map[model.SignatureType], site: model.CallCheckSite) -> List[model.Diagnostic] {
+  var callee_type: model.SignatureType? = null
+  if site.construct {
+    if let .ReadName(name) = site.callee {
+      if let Ok(constraint) = global_env.type_constraints.get(name) {
+        var diagnostics: List[model.Diagnostic] = []
+        for i in range(site.type_arguments.len()) {
+          if i >= constraint.len() { continue }
+          let text = constraint[i]
+          if text == "" { continue }
+          guard let target = simple_constraint_type(text) else { continue }
+          let argument = site.type_arguments[i].target
+          if constraint_violated(argument, target, scope, global_env) {
+            let shown = declared_type_text(declared_normalize(argument, scope, 0), scope, 0)
+            diagnostics += [model.Diagnostic(category: .Semantic, code: "TS2344", message: f"Type '{shown}' does not satisfy the constraint '{text}'.", file: source.id, span: site.type_arguments[i].span)]
+          }
+        }
+        return diagnostics
+      }
+    }
+    return []
+  }
+  if let .ReadName(name) = site.callee {
+    if let Ok(found) = values.get(name) { callee_type = found }
+    if callee_type == null { callee_type = typed_name_type(context, name, site.scopes) }
+  } else if let .PropertyAccess(base, member) = site.callee {
+    if let .ReadName(name) = base {
+      var receiver: model.SignatureType? = null
+      if let Ok(found) = values.get(name) { receiver = found }
+      if receiver == null { receiver = typed_name_type(context, name, site.scopes) }
+      if let found = receiver {
+        let normalized = declared_normalize(found, scope, 0)
+        if let fields = declared_fields(normalized, scope, 0) {
+          if let field = field_lookup(fields, member) { callee_type = field_effective_target(field, scope) }
+        }
+      }
+    }
+  }
+  guard let resolved = callee_type else { return [] }
+  var type_parameters: List[model.TypeParameter] = []
+  var parameters: List[model.Parameter] = []
+  if let .FunctionType(items, inputs, _) = resolved {
+    type_parameters = items
+    parameters = inputs
+  } else if let .ConstructorType(items, inputs, _, _) = resolved {
+    type_parameters = items
+    parameters = inputs
+  } else {
+    return []
+  }
+  var diagnostics: List[model.Diagnostic] = []
+  for i in range(site.type_arguments.len()) {
+    if i >= type_parameters.len() { continue }
+    guard let constraint = type_parameters[i].constraint else { continue }
+    let argument = site.type_arguments[i].target
+    if constraint_violated(argument, constraint, scope, global_env) {
+      let shown = declared_type_text(declared_normalize(argument, scope, 0), scope, 0)
+      let target_text = declared_type_text(constraint, scope, 0)
+      diagnostics += [model.Diagnostic(category: .Semantic, code: "TS2344", message: f"Type '{shown}' does not satisfy the constraint '{target_text}'.", file: source.id, span: site.type_arguments[i].span)]
+    }
+  }
+  for i in range(site.arguments.len()) {
+    if i >= parameters.len() { break }
+    let parameter = parameters[i]
+    if parameter.kind == .RestParameter { break }
+    guard let argument_type = value_expression_type(site.arguments[i], scope, 0) else { continue }
+    let normalized = declared_normalize(argument_type, scope, 0)
+    let target = declared_normalize(parameter.target, scope, 0)
+    continue when !declared_unmodeled(normalized, scope, 0).is_empty()
+    continue when !declared_unmodeled(target, scope, 0).is_empty()
+    continue when declared_word(normalized) in ["any", "unknown", "never"] or declared_word(target) in ["any", "unknown", "never", "void", "object"]
+    continue when declared_assignable(normalized, target, scope, 0)
+    let shown = declared_type_text(widened_literal(normalized), scope, 0)
+    let target_text = declared_type_text(parameter.target, scope, 0)
+    var at = model.Span(start: 0, end: 0)
+    if i < site.argument_spans.len() { at = site.argument_spans[i] }
+    diagnostics += [model.Diagnostic(category: .Semantic, code: "TS2345", message: f"Argument of type '{shown}' is not assignable to parameter of type '{target_text}'.", file: source.id, span: at)]
+  }
+  diagnostics
+}
+
+pure simple_constraint_type(text: Str) -> model.SignatureType? {
+  let trimmed = text.trim()
+  return null when trimmed == ""
+  return null unless rx"^[A-Za-z_$][A-Za-z0-9_$.]*$".matches(trimmed)
+  return .NamedType(trimmed.split("."), [])
 }

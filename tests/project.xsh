@@ -2173,7 +2173,7 @@ assert reexport_duplicate.len() == 1 and reexport_duplicate[0].category == .Unsu
 assert reexport_duplicate[0].span == model.Span(start: 30, end: 59) and reexport_duplicate[0].message == "Duplicate export"
 let reexport_duplicate_local = reexport_check({"main.ts": "import { y } from './b';\nconst n: number = y;\n", "b.ts": "export const y: number = 3;\nexport { x as y } from './a';\n", "a.ts": "export const x: number = 1;\n"})
 assert reexport_duplicate_local.len() == 1 and reexport_duplicate_local[0].category == .Unsupported and reexport_duplicate_local[0].span == model.Span(start: 28, end: 57)
-assert reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export * from './a';\n", "a.ts": "import { helper } from './helper';\nconst q = 1;\ninterface Local { a: number }\nfunction localFn() {}\nexport const x: number = 1;\n", "helper.ts": "export function h() {}\n"}).is_empty()
+assert reexport_check({"main.ts": "import { x } from './b';\nconst n: number = x;\n", "b.ts": "export * from './a';\n", "a.ts": "import { h } from './helper';\nconst q = 1;\ninterface Local { a: number }\nfunction localFn() {}\nexport const x: number = 1;\n", "helper.ts": "export function h() {}\n"}).is_empty()
 let reexport_missing_target = reexport_check({"main.ts": "import { x } from './b';\n", "b.ts": "export * from './missing';\n"})
 assert reexport_missing_target.len() == 1 and reexport_missing_target[0].code == "TS2307" and reexport_missing_target[0].file == model.FileId(1)
 assert reexport_missing_target[0].span == model.Span(start: 0, end: 26)
@@ -2436,10 +2436,11 @@ assert reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "imp
 assert reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Handler } from './b';\nexport function f(h: Handler<number>): void { h(1) }\nexport const thing: number = 1;\n", "b.ts": "export type Handler<T> = (x: T) => void;\n"}).is_empty()
 assert reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Base as Root } from './b';\nexport interface Derived extends Root { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"}).is_empty()
 let imported_missing = reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Missing } from './b';\nexport interface Derived extends Missing { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"})
-assert imported_missing.len() == 1 and imported_missing[0].category == .Unsupported and imported_missing[0].file == model.FileId(1)
-assert imported_missing[0].message == "Unsupported exported interface: named type reference 'Missing'" and imported_missing[0].span == model.Span(start: 36, end: 94)
+assert imported_missing.len() == 1 and imported_missing[0].code == "TS2305" and imported_missing[0].file == model.FileId(1)
+assert imported_missing[0].message == "Module '\"./b\"' has no exported member 'Missing'." and imported_missing[0].span == model.Span(start: 14, end: 21)
 let imported_hidden = reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Hidden } from './b';\nexport function f(x: Hidden): void {}\nexport const thing: number = 1;\n", "b.ts": "interface Hidden { a: number }\n"})
-assert imported_hidden.len() == 1 and imported_hidden[0].message == "Unsupported exported function: named type reference 'Hidden'"
+assert imported_hidden.len() == 1 and imported_hidden[0].code == "TS2305" and imported_hidden[0].file == model.FileId(1)
+assert imported_hidden[0].message == "Module '\"./b\"' has no exported member 'Hidden'." and imported_hidden[0].span == model.Span(start: 14, end: 20)
 let imported_arity = reexport_check({"main.ts": "import { thing } from './a';\n", "a.ts": "import type { Base } from './b';\nexport interface Derived extends Base<number> { extra: number }\nexport const thing: number = 1;\n", "b.ts": "export interface Base { value: number }\n"})
 assert imported_arity.len() == 1 and imported_arity[0].message == "Unsupported exported interface: generic type reference 'Base'"
 
@@ -2503,6 +2504,34 @@ let entry_import_missing_used = reexport_check({"main.ts": "import { missing } f
 assert entry_import_missing_used.len() == 1 and entry_import_missing_used[0].code == "TS2305"
 assert entry_import_missing_used[0].message == "Module '\"./lib\"' has no exported member 'missing'."
 assert entry_import_missing_used[0].span == model.Span(start: 9, end: 16)
+
+# Linked modules run the body checks against their own declarations and the bindings their imports provide: member access, returns, calls and generic constraints report at the module's file, and a missing import reports TS2305 at its name.
+pure linked_check(extra: Map[Str]) -> List[model.Diagnostic] {
+  var all: Map[Str] = {"main.ts": "import { thing } from './m';\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}
+  for {key: name, value: text} in extra { all[name] = text }
+  check_compile(all, .Check).diagnostics
+}
+let linked_member = linked_check({"m.ts": "interface App { x: number }\nexport function f(app: App): boolean { return app.bogus; }\nexport const thing: number = 1;\n"})
+assert linked_member.len() == 1 and linked_member[0].code == "TS2339" and linked_member[0].file == model.FileId(1)
+assert linked_member[0].span == model.Span(start: 78, end: 83) and linked_member[0].message == "Property 'bogus' does not exist on type 'App'."
+let linked_return = linked_check({"m.ts": "export function f(): number { return \"s\"; }\nexport const thing: number = 1;\n"})
+assert linked_return.len() == 1 and linked_return[0].code == "TS2322" and linked_return[0].file == model.FileId(1)
+assert linked_return[0].span == model.Span(start: 30, end: 36) and linked_return[0].message == "Type 'string' is not assignable to type 'number'."
+let linked_call = linked_check({"m.ts": "export const cmd = { resize: (w: number, h: number) => \"x\" } as const;\nexport const thing = cmd.resize(\"wide\", 2);\n"})
+assert linked_call.len() == 1 and linked_call[0].code == "TS2345" and linked_call[0].file == model.FileId(1)
+assert linked_call[0].span == model.Span(start: 103, end: 109) and linked_call[0].message == "Argument of type 'string' is not assignable to parameter of type 'number'."
+let linked_imported_call = linked_check({"m.ts": "import { cmd } from './a';\nexport const thing = cmd.resize(\"wide\", 2);\n", "a.ts": "export const cmd = { resize: (w: number, h: number) => \"x\" } as const;\n"})
+assert linked_imported_call.len() == 1 and linked_imported_call[0].code == "TS2345" and linked_imported_call[0].file == model.FileId(1)
+assert linked_imported_call[0].span == model.Span(start: 59, end: 65)
+let linked_generic = linked_check({"m.ts": "interface Base { x: number }\nexport function el<T extends Base>(id: string): T { throw 1; }\nexport const thing = el<number>(\"screen\");\n"})
+assert linked_generic.len() == 1 and linked_generic[0].code == "TS2344" and linked_generic[0].file == model.FileId(1)
+assert linked_generic[0].span == model.Span(start: 116, end: 122) and linked_generic[0].message == "Type 'number' does not satisfy the constraint 'Base'."
+let linked_missing_type = linked_check({"m.ts": "import type { Missing } from './n';\nexport type Alias = Missing;\nexport const thing: number = 1;\n", "n.ts": "export const n: number = 1;\n"})
+assert linked_missing_type.len() == 1 and linked_missing_type[0].code == "TS2305" and linked_missing_type[0].file == model.FileId(1)
+assert linked_missing_type[0].span == model.Span(start: 14, end: 21)
+let linked_missing_value = linked_check({"m.ts": "import { nope } from './n';\nexport const thing: number = 1;\n", "n.ts": "export const n: number = 1;\n"})
+assert linked_missing_value.len() == 1 and linked_missing_value[0].code == "TS2305" and linked_missing_value[0].file == model.FileId(1)
+assert linked_missing_value[0].span == model.Span(start: 9, end: 13)
 
 # Ambient value imports (a default export of a wildcard ambient module) resolve as values in entry expressions.
 proc wildcard_diags(source: Str) -> List[model.Diagnostic] {

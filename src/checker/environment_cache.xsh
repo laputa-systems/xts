@@ -13,10 +13,10 @@ use src.checker.environment_codec
 use src.core.model
 
 ## Artifact format version: bump when the payload schema or the scan semantics change.
-export const format_version = 7
+export const format_version = 8
 
 ## An artifact carries the key it was built for and its kind: an environment artifact holds the sorted global name sets and the generic parameter display map, a declarations artifact holds the encoded per-file type declarations.
-export type Artifact = {format: Int, key: Str, kind: Str, values: List[Str], types: List[Str], declarations: List[Any]? = null, members: Map[List[Str]]? = null, bases: Map[List[Str]]? = null, generics: Map[Str]? = null, required: Map[Int]? = null}
+export type Artifact = {format: Int, key: Str, kind: Str, values: List[Str], types: List[Str], declarations: List[Any]? = null, members: Map[List[Str]]? = null, bases: Map[List[Str]]? = null, generics: Map[Str]? = null, required: Map[Int]? = null, constraints: Map[List[Str]]? = null}
 
 ## The content-addressed key of a selected library closure: format version and each file's name with the SHA-256 of its text, in library order, hashed again.
 export pure key(sources: List[model.Source]) -> Str {
@@ -39,7 +39,7 @@ export pure declarations_path(directory: Path, cache_key: Str) -> Path {
 
 ## Serialize an environment as the environment artifact text for the key. Field and name order stay sorted so identical environments encode to identical bytes.
 export pure encode(known: environment.Environment, cache_key: Str) -> Result[Str, Error] {
-  let artifact = Artifact(format: format_version, key: cache_key, kind: "env", values: known.values.keys() |> sort(), types: known.types.keys() |> sort(), members: known.type_members, bases: known.type_bases, generics: known.type_generics, required: known.type_required)
+  let artifact = Artifact(format: format_version, key: cache_key, kind: "env", values: known.values.keys() |> sort(), types: known.types.keys() |> sort(), members: known.type_members, bases: known.type_bases, generics: known.type_generics, required: known.type_required, constraints: known.type_constraints)
   json.encode(artifact)
 }
 
@@ -52,7 +52,8 @@ export pure decode(text: Str, cache_key: Str) -> environment.Environment? {
   guard let bases = artifact.bases else { return null }
   guard let generics = artifact.generics else { return null }
   guard let required = artifact.required else { return null }
-  environment.from_lists(artifact.values, artifact.types, members, bases, generics, required)
+  guard let constraints = artifact.constraints else { return null }
+  environment.from_lists(artifact.values, artifact.types, members, bases, generics, required, constraints)
 }
 
 ## Serialize an already encoded declarations payload as the declarations artifact text for the key.

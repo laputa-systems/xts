@@ -8255,6 +8255,10 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       } else if let Ok(alias) = models.aliases.get(original) {
         if stmt.name != "" and stmt.name not in aliases { aliases[stmt.name] = alias }
         if stmt.name != "" { modeled[stmt.name] = true }
+      } else if stmt.name != "" and stmt.name not in templates and stmt.name not in aliases {
+        # An import naming no export is reported as TS2305; modeling the missing binding as any lets the module's own type declarations validate instead of refusing.
+        aliases[stmt.name] = model.AliasDeclaration(exported: false, type_parameters: [], target: .NamedType(["any"], []))
+        modeled[stmt.name] = true
       }
     }
     let module_values = library_value_names(library)
@@ -8689,6 +8693,35 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
     var existing: List[model.Diagnostic] = []
     if let Ok(found) = by_file.get(module_name) { existing = found }
     by_file[module_name] = existing + items
+  }
+
+  # A linked module's imports must name exports of their target modules; a missing name reports TS2305 (or TS1192 for a default import) at the import name.
+  for {key: module_name, value: module} in libraries {
+    let library = module.parsed
+    for stmt in library.statements {
+      continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind is .TypeOnly(.NamedImport)
+      guard let target = module.links.get(stmt.specifier) else { continue }
+      guard let members = exports.get(target) else { continue }
+      var exported = stmt.name
+      if stmt.kind == .DefaultImport { exported = "default" } else if stmt.value != "" { exported = stmt.value }
+      continue when exported in members
+      var at = stmt.name_span ?? stmt.span
+      if let .Import(site) = stmt.kind {
+        at = site.member
+      } else if stmt.kind != .DefaultImport and stmt.value != "" {
+        for token in binder.identifiers(library.source.text, stmt.span.start, stmt.span.end) {
+          if library.source.text.byte_slice(token.start, token.end - token.start) == exported { at = token; break }
+        }
+      }
+      let diagnostic = if stmt.kind == .DefaultImport {
+        problem(library.source.id, at, "TS1192", f"Module '\"{stmt.specifier}\"' has no default export.")
+      } else {
+        problem(library.source.id, at, "TS2305", f"Module '\"{stmt.specifier}\"' has no exported member '{exported}'.")
+      }
+      var existing: List[model.Diagnostic] = []
+      if let Ok(found) = by_file.get(module_name) { existing = found }
+      by_file[module_name] = existing + [diagnostic]
+    }
   }
 
   var diagnostics: List[model.Diagnostic] = []
