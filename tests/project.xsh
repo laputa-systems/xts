@@ -2549,6 +2549,31 @@ assert linked_leaf.len() == 1 and linked_leaf[0].code == "TS2322" and linked_lea
 # A linked module's unresolved operations roll into the program result count.
 let leaf_refused = program.compile({"main.ts": "import { thing } from './m';\n", "m.ts": "export const thing: Missing = 1;\n", "tsconfig.json": union_tsconfig, "ambient.d.ts": ""}, .Check, [], standard_library)
 assert !leaf_refused.diagnostics.is_empty() and leaf_refused.unresolved.len() == 1
+# Two linked modules with errors report both at their defining module positions.
+let linked_attribution = linked_check({"main.ts": "import { thing } from './m';\nimport { other } from './n';\n", "m.ts": "export function f(): number { return \"s\"; }\nexport const thing: number = 1;\n", "n.ts": "export const other: number = \"t\";\n"})
+assert linked_attribution.len() == 2
+let attributed_m = [item for item in linked_attribution if item.file == model.FileId(1)]
+let attributed_n = [item for item in linked_attribution if item.file == model.FileId(2)]
+assert attributed_m.len() == 1 and attributed_m[0].code == "TS2322" and attributed_m[0].span == model.Span(start: 37, end: 40)
+assert attributed_n.len() == 1 and attributed_n[0].code == "TS2322" and attributed_n[0].span == model.Span(start: 29, end: 32)
+
+# An entry argument expands a named type alias from the module's imported types before comparing members.
+var alias_argument_project: Map[Str] = {"tsconfig.json": union_tsconfig, "ambient.d.ts": "", "protocol.ts": "export type FromWorker = { t: 'status'; s: 'open' | 'closed' } | { t: 'log'; s: string };\n", "main.ts": "import type { FromWorker } from './protocol';\nfunction post(m: FromWorker) {}\npost({ t: 'status', s: 'open' });\n"}
+assert check_compile(alias_argument_project, .Check).diagnostics.is_empty()
+alias_argument_project["main.ts"] = "import type { FromWorker } from './protocol';\nfunction post(m: FromWorker) {}\npost({ t: 'status', s: 'nope' });\n"
+let alias_argument_bad = check_compile(alias_argument_project, .Check).diagnostics
+assert alias_argument_bad.len() == 1 and alias_argument_bad[0].code == "TS2345"
+
+# A local class may extend a declared ambient class: it inherits the ambient instance members and its constructor calls super().
+let ambient_base_project: Map[Str] = {"tsconfig.json": union_tsconfig, "ambient.d.ts": "", "worklet.d.ts": "declare abstract class AudioWorkletProcessor {\n  readonly port: MessagePort;\n  constructor();\n}\ninterface MessagePort {\n  start(): void;\n}\ninterface Float32Array {}\n", "main.ts": "class PcmPlayer extends AudioWorkletProcessor {\n  private cap = 48000;\n  constructor() {\n    super();\n    this.port.start();\n  }\n  process(_: Float32Array[][], outputs: Float32Array[][]): boolean {\n    return true;\n  }\n}\n"}
+assert check_compile(ambient_base_project, .Check).diagnostics.is_empty()
+
+# A generic call's explicit type argument checks its constraint against declared global interfaces when the shapes table is unmodeled.
+var constraint_project: Map[Str] = {"tsconfig.json": union_tsconfig, "ambient.d.ts": "", "app.ts": "export function el<T extends HTMLElement = HTMLElement>(id: string): T { throw 1; }\n", "dom.d.ts": "interface HTMLElement { id: string; }\ninterface HTMLCanvasElement extends HTMLElement { width: number; }\n", "main.ts": "import { el } from './app';\nconst canvas = el<HTMLCanvasElement>('screen');\n"}
+assert check_compile(constraint_project, .Check).diagnostics.is_empty()
+constraint_project["main.ts"] = "import { el } from './app';\nconst canvas = el<number>('screen');\n"
+let constraint_bad = check_compile(constraint_project, .Check).diagnostics
+assert constraint_bad.len() == 1 and constraint_bad[0].code == "TS2344" and constraint_bad[0].span == model.Span(start: 46, end: 52)
 
 # Ambient value imports (a default export of a wildcard ambient module) resolve as values in entry expressions.
 proc wildcard_diags(source: Str) -> List[model.Diagnostic] {
