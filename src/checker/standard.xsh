@@ -419,13 +419,14 @@ export pure select(files: Map[Str], options: resolver.LibraryOptions) -> Result[
       yield file
     }
   }
-  for root in roots {
-    if let problem = check_root(files, root, from_default) { return Err(problem) }
+  let closures = [expand(files, root) for root in roots]
+  for index in range(roots.len()) {
+    if let problem = check_root(files, roots[index], from_default, closures[index]) { return Err(problem) }
   }
   var seen: Set[Str] = set.empty()
   let found = collect {
-    for root in roots {
-      for name in closure(files, root) {
+    for expanded in closures {
+      for name in expanded.files {
         continue when name in seen
         seen = seen.add(name)
         yield name
@@ -435,11 +436,11 @@ export pure select(files: Map[Str], options: resolver.LibraryOptions) -> Result[
   Ok(order(found))
 }
 
-# Why a root or its closure cannot be selected from files, or null when it can: a root files does not hold, named as a missing default lib when it was the target's default, or a referenced lib file that lib_file knows but files does not hold. A reference lib_file does not know is ignored.
-pure check_root(files: Map[Str], root: Str, from_default: Bool) -> Str? {
+# Why a root or its closure cannot be selected from files, or null when it can: a root files does not hold, named as a missing default lib when it was the target's default, or a referenced lib file that lib_file knows but files does not hold. A reference lib_file does not know is ignored. The closure is the one expand() already computed for the root.
+pure check_root(files: Map[Str], root: Str, from_default: Bool, expanded: Closure) -> Str? {
   return f"Missing default lib {root}" when root not in files and from_default
   return f"Missing lib file {root}" when root not in files
-  for reference in unresolved(files, root) {
+  for reference in expanded.unresolved {
     if let file = lib_file(reference) {
       return f"Missing lib file {file}"
     }
