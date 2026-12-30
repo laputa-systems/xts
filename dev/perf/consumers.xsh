@@ -1,7 +1,7 @@
+use dev.perf.native_acceptance
 use src.checker.environment_cache
 use src.checker.standard
 use src.resolve.resolver
-use dev.perf.native_acceptance
 
 enum Normalize { Plain, XshtTiming, TinyspyPhases, ExternalRows }
 enum Mode { Cold, Warm, Precompiled }
