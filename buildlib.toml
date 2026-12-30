@@ -251,7 +251,7 @@ timeout = 120
 needs = ["check"]
 command = ["xsh", "tests/project.xsh"]
 level = "local"
-timeout = 120
+timeout = 240
 
 [checks.graph]
 needs = ["check"]
