@@ -5,6 +5,12 @@ use src.core.model
 use src.parser.parser
 use src.project.program
 
+const index_key = "index-key"
+let whole_box: Map[Any] = {n: "Box", k: "iface"}
+let whole_box2: Map[Any] = {n: "Box", k: "iface2"}
+let whole_fn: Map[Any] = {n: "fn", k: "fn"}
+let whole_file: Map[Any] = {n: "lib.a.d.ts", t: [whole_box, whole_box2], a: [], d: [whole_fn]}
+
 const lib_text = "declare var alpha: number;\ninterface Beta {}\ntype Gamma = string;\n"
 const heritage_text = "interface Base { base(): void; }\ninterface Derived extends Base { extra: number; }\ninterface Loose extends Missing { own: number; }\n"
 const member_text = "interface Object {\n  toString(): string;\n  hasOwnProperty(v: string): boolean;\n}\ninterface Function {\n  apply(thisArg: any): any;\n  readonly name: string;\n}\ninterface Box<T> {\n  value: T;\n  label?: string;\n  get(key: string): T;\n  put(item: T): void;\n  readonly items: T[];\n  [key: string]: T;\n  (item: T): void;\n  new (item: T): Box<T>;\n  map<U>(fn: (value: T) => U): Box<U>;\n  readonly: string;\n}\n"
@@ -485,5 +491,62 @@ assert (warm_env.values.keys() |> sort()) == (typed_expected_env.values.keys() |
 assert (warm_env.types.keys() |> sort()) == (typed_expected_env.types.keys() |> sort()), "warm environment types equal the scan"
 assert typed_artifact.read_text()? == typed_warm_text, "warm runs leave the declarations artifact untouched"
 typed_dir.close()
+
+proc located_text(locs: List[environment_cache.Located]) -> Str {
+  let items = [f"{l.file}/{l.row}/{l.offset}/{l.length}/{l.kind}" for l in locs]
+  items.join(",")
+}
+proc indexed_text(m: Map[List[environment_cache.Located]], name: Str) -> Str {
+  if let Ok(found) = m.get(name) { return located_text(found) }
+  "-"
+}
+
+## The declarations index reader: rows index by kind and name in order, and malformed indexes are misses.
+let index_head = "{\"format\":" + f"{environment_cache.format_version}" + ",\"key\":\"" + index_key + "\",\"kind\":\"types-index\",\"files\":[\"lib.a.d.ts\",\"lib.b.d.ts\"]}\n"
+let empty_index = index_head + "---\nbody\n"
+if let empty_decls = environment_cache.decode_declarations(empty_index, index_key) {
+  assert empty_decls.files.len() == 2 and empty_decls.interfaces.is_empty() and empty_decls.aliases.is_empty() and empty_decls.values.is_empty(), "an empty index decodes to empty maps"
+  assert empty_decls.body == index_head.byte_len() + 4 and empty_decls.raw == empty_index, "the body starts after the separator line"
+} else {
+  assert false, "an empty index decodes"
+}
+let rows_index = index_head + "t\tBox\t0\t0\t12\nt\tBox\t1\t3\t4\na\tBox\t0\t1\t1\nd\tBox\t0\t2\t2\nd\tfn\t1\t4\t6\n---\nchunk\n"
+if let rows_decls = environment_cache.decode_declarations(rows_index, index_key) {
+  assert indexed_text(rows_decls.interfaces, "Box") == "0/0/0/12/t,1/0/3/4/t", "duplicate names keep source order with file, offset and length"
+  assert indexed_text(rows_decls.aliases, "Box") == "0/0/1/1/a", "aliases index separately"
+  assert indexed_text(rows_decls.values, "Box") == "0/0/2/2/d" and indexed_text(rows_decls.values, "fn") == "1/0/4/6/d", "values index in order"
+  assert rows_decls.body == rows_index.byte_len() - "chunk\n".byte_len(), "the body starts at the first chunk"
+} else {
+  assert false, "a five-field index decodes"
+}
+# parse_int's accepted forms still decode: plus sign, spaces, leading zeros and minus zero.
+if let numeric_decls = environment_cache.decode_declarations(index_head + "t\tA\t+0\t 5\t007\nt\tB\t-0\t1\t2\nt\tC\t3 \t4\t5\nt\tD\t0\t0\t0\n---\n", index_key) {
+  assert indexed_text(numeric_decls.interfaces, "A") == "0/0/5/7/t", "spaced and zero-padded numbers decode"
+  assert indexed_text(numeric_decls.interfaces, "B") == "0/0/1/2/t" and indexed_text(numeric_decls.interfaces, "D") == "0/0/0/0/t", "minus zero and zero lengths decode"
+  assert indexed_text(numeric_decls.interfaces, "C") == "3/0/4/5/t", "trailing spaces decode"
+} else {
+  assert false, "parse_int forms decode"
+}
+# A CR before the newline rides in the length field, which parse_int trims; a CRLF separator does not match "---".
+if let crlf_rows = environment_cache.decode_declarations(index_head + "t\tBox\t0\t0\t12\r\n---\n", index_key) {
+  assert indexed_text(crlf_rows.interfaces, "Box") == "0/0/0/12/t", "a CR before the line end is trimmed from the length"
+} else {
+  assert false, "CR-terminated index rows decode"
+}
+assert environment_cache.decode_declarations(index_head + "t\tBox\t0\t0\t12\n---\r\nbody\n", index_key) == null, "a CRLF separator is not the separator"
+# Malformed lines, kinds and numbers are misses, and so is a missing or unterminated separator.
+for bad in ["t\tBox\t0\t0\n", "t\tBox\t0\t0\t1\t2\n", "x\tBox\t0\t0\t1\n", "tt\tBox\t0\t0\t1\n", "T\tBox\t0\t0\t1\n", "t\tBox\t-1\t0\t1\n", "t\tBox\t0\t99999999999999999999999\t1\n", "t\tBox\t\t0\t1\n", "t\tBox\t0\t1x\t1\n", "t\tBox 0 0 1\n"] {
+  assert environment_cache.decode_declarations(index_head + bad + "---\n", index_key) == null, "a malformed index row is a miss"
+}
+assert environment_cache.decode_declarations(index_head + "t\tBox\t0\t0\t1\n", index_key) == null, "an index without a separator is a miss"
+assert environment_cache.decode_declarations(index_head + "t\tBox\t0\t0\t1\n---", index_key) == null, "a separator without a following line break is a miss"
+# The whole-payload artifact (no index lines) still indexes every row through the same kind maps.
+guard let whole_text = environment_cache.encode_artifact([whole_file], index_key) else { assert false, "a whole-payload declarations artifact encodes"; exit 1 }
+if let whole_decls = environment_cache.decode_declarations(whole_text, index_key) {
+  assert indexed_text(whole_decls.interfaces, "Box") == "0/0/0/0/t,0/1/0/0/t", "a whole-payload artifact indexes duplicate names by row"
+  assert indexed_text(whole_decls.values, "fn") == "0/0/0/0/d", "a whole-payload artifact indexes values"
+} else {
+  assert false, "a whole-payload declarations artifact decodes"
+}
 
 print "environment cache tests passed"

@@ -139,12 +139,6 @@ pure map_value(entry: Map[Any], field: Str) -> Any {
   entry.get(field) ?? null
 }
 
-pure indexed(by_name: Map[List[Located]], name: Str, at: Located) -> Map[List[Located]] {
-  var found = by_name
-  found[name] = (found.get(name) ?? []) + [at]
-  found
-}
-
 pure index_kind(files: List[Any], field: Str, by_name: Map[List[Located]]) -> Map[List[Located]]? {
   var found = by_name
   for file_index in range(files.len()) {
@@ -154,7 +148,7 @@ pure index_kind(files: List[Any], field: Str, by_name: Map[List[Located]]) -> Ma
     for row_index in range(rows.len()) {
       guard let row = any_map(rows[row_index]) else { return null }
       guard let name = name_of(row) else { return null }
-      found = indexed(found, name, Located(file: file_index, row: row_index, offset: 0, length: 0, kind: field))
+      found = found.push(name, Located(file: file_index, row: row_index, offset: 0, length: 0, kind: field))
     }
   }
   found
@@ -230,18 +224,6 @@ export pure encode_declarations(payload: List[Any], cache_key: Str) -> Result[St
   Ok(head + "\n" + lines.join("\n") + "\n---\n" + chunks.join("\n") + "\n")
 }
 
-type IndexLine = {kind: Str, name: Str, file: Int, offset: Int, length: Int}
-
-pure parse_index_line(line: Str) -> IndexLine? {
-  let parts = line.split("\t")
-  return null unless parts.len() == 5
-  let file = parts[2].parse_int() ?? -1
-  let offset = parts[3].parse_int() ?? -1
-  let length = parts[4].parse_int() ?? -1
-  return null when file < 0 or offset < 0 or length < 0
-  IndexLine(kind: parts[0], name: parts[1], file:, offset:, length:)
-}
-
 pure index_chunked(text: Str, first_break: Int, cache_key: Str) -> Declarations? {
   let head_line = text.byte_slice(0, first_break)
   guard let head_value = json.decode(head_line) else { return null }
@@ -256,32 +238,31 @@ pure index_chunked(text: Str, first_break: Int, cache_key: Str) -> Declarations?
   var type_map: Map[List[Located]] = {}
   var alias_map: Map[List[Located]] = {}
   var value_map: Map[List[Located]] = {}
-  var cursor = first_break + 1
-  var body_start = -1
-  while cursor < text.byte_len() {
-    let next_break = text.find("\n", cursor) ?? -1
-    return null when next_break < 0
-    let line = text.byte_slice(cursor, next_break - cursor)
-    let consumed = next_break + 1 - cursor
-    if line == "---" {
-      body_start = next_break + 1
-      break
+  let marker = text.find("\n---\n", first_break) ?? -1
+  return null when marker < first_break
+  if marker > first_break {
+    for line in text.byte_slice(first_break + 1, marker - first_break - 1).split("\n") {
+      let parts = line.split("\t")
+      return null unless parts.len() == 5
+      let row_kind = parts[0]
+      return null unless row_kind == "t" or row_kind == "a" or row_kind == "d"
+      let file = parts[2].parse_int() ?? -1
+      return null when file < 0
+      let offset = parts[3].parse_int() ?? -1
+      return null when offset < 0
+      let length = parts[4].parse_int() ?? -1
+      return null when length < 0
+      let loc = Located(file:, row: 0, offset:, length:, kind: row_kind)
+      if row_kind == "t" {
+        type_map = type_map.push(parts[1], loc)
+      } else if row_kind == "a" {
+        alias_map = alias_map.push(parts[1], loc)
+      } else {
+        value_map = value_map.push(parts[1], loc)
+      }
     }
-    guard let row = parse_index_line(line) else { return null }
-    let loc = Located(file: row.file, row: 0, offset: row.offset, length: row.length, kind: row.kind)
-    if row.kind == "t" {
-      type_map = indexed(type_map, row.name, loc)
-    } else if row.kind == "a" {
-      alias_map = indexed(alias_map, row.name, loc)
-    } else if row.kind == "d" {
-      value_map = indexed(value_map, row.name, loc)
-    } else {
-      return null
-    }
-    cursor += consumed
   }
-  return null when body_start < 0
-  Declarations(files: names, interfaces: type_map, aliases: alias_map, values: value_map, raw: text, body: body_start)
+  Declarations(files: names, interfaces: type_map, aliases: alias_map, values: value_map, raw: text, body: marker + 5)
 }
 
 ## Decode a declarations artifact into its name index: a line-indexed artifact parses only its header and index lines, while a whole-payload artifact indexes its rows. Null when the format, key or kind differ or the index is malformed.
