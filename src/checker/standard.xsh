@@ -215,31 +215,32 @@ pure white_length(text: Str, pos: Int) -> Int {
   0
 }
 
-# Whether a line terminator starts at pos: CR, LF, U+2028 or U+2029.
-pure line_break(text: Str, pos: Int) -> Bool {
-  let first = byte(text, pos)
-  return true when first == 10 or first == 13
-  first == 226 and byte(text, pos + 1) == 128 and (byte(text, pos + 2) == 168 or byte(text, pos + 2) == 169)
-}
+# The line that starts at start: its text and the byte offset of the line terminator (CR, LF, U+2028 or U+2029) that ends it, or of the text end when none starts there. The line text stops before the terminator.
+type LineText = {end: Int, text: Str}
 
-# The byte length of the rune at pos for a rune that is not a line terminator.
-pure rune_length(text: Str, pos: Int) -> Int {
-  let first = byte(text, pos)
-  return 1 when first < 128
-  return 2 when first < 224
-  return 3 when first < 240
-  4
+pure line_text(text: Str, start: Int) -> LineText {
+  let length = text.byte_len()
+  let stop = text.find("\n", start) ?? length
+  var end = stop
+  var line = text.byte_slice(start, stop - start)
+  if start < stop {
+    if let at = line.find("\r") { if start + at < end { end = start + at } }
+    if let at = line.find("\u{2028}") { if start + at < end { end = start + at } }
+    if let at = line.find("\u{2029}") { if start + at < end { end = start + at } }
+    if end != stop { line = text.byte_slice(start, end - start) }
+  }
+  LineText(end:, text: line)
 }
 
 # The comments that reach from position 0 through whitespace alone: the leading comment region iterate_comment_ranges scans from 0, which skips a shebang and then whitespace and comments and stops at the first other byte.
 pure leading_comments(text: Str) -> List[Str] {
   var pos = 0
   if byte(text, 0) == 35 and byte(text, 1) == 33 {
-    pos = 2
-    while pos < text.byte_len() and !line_break(text, pos) { pos += rune_length(text, pos) }
+    pos = line_text(text, 2).end
   }
+  let length = text.byte_len()
   let comments = collect {
-    while pos < text.byte_len() {
+    while pos < length {
       let first = byte(text, pos)
       if first == 13 {
         pos += 1
@@ -249,10 +250,9 @@ pure leading_comments(text: Str) -> List[Str] {
       } else if white_length(text, pos) > 0 {
         pos += white_length(text, pos)
       } else if first == 47 and byte(text, pos + 1) == 47 {
-        let start = pos
-        pos += 2
-        while pos < text.byte_len() and !line_break(text, pos) { pos += rune_length(text, pos) }
-        yield text.byte_slice(start, pos - start)
+        let line = line_text(text, pos)
+        pos = line.end
+        yield line.text
       } else if first == 47 and byte(text, pos + 1) == 42 {
         let start = pos
         let close = text.find("*/", pos + 2) ?? -1
