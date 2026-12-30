@@ -497,7 +497,7 @@ pure linked_modules(graph: Graph) -> Result[checker.LinkedModules, ResultSet] {
   Ok(checker.LinkedModules(entry: links, libraries:))
 }
 
-# The parsed declaration files a check audits with: the ambient declarations, and the tsconfig declaration roots when the configuration lists roots (then no ambient declarations are read).
+# The parsed declaration files a check audits with: the ambient declarations, and the root declaration files `declaration_file_names` selects for the project — the tsconfig declaration roots when the configuration lists roots (then no ambient declarations are read), else the ambient declarations.
 type Declared = {ambients: List[model.Parsed], roots: List[model.Parsed]}
 
 pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[model.Parsed], libraries: List[model.Parsed] = [], settings: resolver.ProjectSettings? = null, std_declarations: environment_cache.Declarations = environment_cache.empty_declarations()) -> Result[Declared, ResultSet] {
@@ -531,6 +531,7 @@ pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[mod
     return Err(problem(model.FileId(index:), model.Span(start: 0, end: 0), "TS6053", "File 'ambient.d.ts' not found."))
   }
   var names = ambient_file_names(files, settings)
+  let has_ambients = !names.is_empty()
   if names.is_empty() { names = ["ambient.d.ts"] }
   var ambients: List[model.Parsed] = []
   for name in names {
@@ -538,12 +539,9 @@ pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[mod
     return Err(failed(ambient.diagnostics)) unless ambient.diagnostics.is_empty()
     ambients += [ambient]
   }
-  Ok(Declared(ambients:, roots: []))
-}
-
-# The declaration files the entry audit treats as roots: the tsconfig declaration roots when the configuration lists them, else the ambient declarations, as declaration_file_names selects.
-pure declaration_roots(declared: Declared) -> List[model.Parsed] {
-  if declared.roots.is_empty() { declared.ambients } else { declared.roots }
+  # Without tsconfig declaration roots, declaration_file_names selects the ambient declarations themselves; the empty ambient.d.ts name is a placeholder no declaration_file_names list holds.
+  let roots: List[model.Parsed] = if has_ambients { ambients } else { [] }
+  Ok(Declared(ambients:, roots:))
 }
 
 ## Keep parsed identities and checker decisions from one in-memory check.
@@ -565,8 +563,7 @@ export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.S
   let graph = load(files, .Check, previous.sources, parsed.len(), previous.entry_diagnostics, settings:, global_env:, prior_unresolved: previous.entry_unresolved)?
   let linked = linked_modules(graph)?
   let declared = declarations(files, graph, ! linked.libraries.is_empty(), previous.sources, parsed, settings:)?
-  let ambients = declared.ambients
-  let roots = declaration_roots(declared)
+  let {ambients, roots} = declared
   let entry = graph.sources[0]
   let no_implicit_any = if let config = settings { config.no_implicit_any } else { true }
   let checked = checker.recheck(entry, linked, ambients, previous.relations, extra_diagnostics(entry, graph.entry_diagnostics), global_env, no_implicit_any:, declaration_roots: roots)
@@ -695,8 +692,7 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
     match declarations(files, graph, ! linked.libraries.is_empty(), [], parsed_libraries, settings:, std_declarations:) {
       Err(result) => return result
       Ok(declared) => {
-        let ambients = declared.ambients
-        let roots = declaration_roots(declared)
+        let {ambients, roots} = declared
         let no_implicit_any = if let config = settings { config.no_implicit_any } else { true }
         let checked = checker.audit(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics), global_env, std_declarations, no_implicit_any:, declaration_roots: roots)
         let modules = module_audits(linked, ambients, roots, global_env, checked.diagnostics)
