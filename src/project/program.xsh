@@ -148,7 +148,7 @@ proc library_declarations(sources: List[model.Source]) -> environment_cache.Decl
   environment_cache.parsed_declarations(sources)
 }
 
-# The standard library sources XTS_LIB_DIR names when the project's library options select libs. An absent variable, a missing configuration or noLib select nothing.
+# The standard library sources XTS_LIB_DIR names when the project's library options select libs. An absent variable, a missing configuration or noLib select nothing. XTS_ENV_CACHE names the directory whose selection cache standard.load_selected reuses beside the environment artifacts.
 proc standard_sources(files: Map[Str]) [fs, env, error] -> Result[List[model.Source], ResultSet] {
   var lib_directory = ""
   if let Ok(found) = e"XTS_LIB_DIR" { lib_directory = found }
@@ -159,7 +159,11 @@ proc standard_sources(files: Map[Str]) [fs, env, error] -> Result[List[model.Sou
     options = declared
   }
   return Ok([]) when options.no_lib
-  if let Ok(sources) = standard.load_options(fp"{lib_directory}", options) { return Ok(sources) }
+  var cache_directory = ""
+  if let Ok(found) = e"XTS_ENV_CACHE" { cache_directory = found }
+  if cache_directory != "" {
+    if let Ok(sources) = standard.load_selected(fp"{lib_directory}", options, fp"{cache_directory}") { return Ok(sources) }
+  } else if let Ok(sources) = standard.load_options(fp"{lib_directory}", options) { return Ok(sources) }
   Err(problem(model.FileId(0), model.Span(start: 0, end: 0), "unsupported", "Unsupported standard library directory"))
 }
 
