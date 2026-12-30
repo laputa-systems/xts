@@ -19,6 +19,9 @@ use src.resolve.resolver
 
 # tsc's LIB_MAP: a lib name to the file that defines it. es6 and es7 are
 # aliases, and the esnext.* fallbacks name an earlier release's file.
+## The selection cache record format version: bump when the record or its key text changes.
+export const select_cache_format = 1
+
 const lib_map: Map[Str] = {
   es5: "lib.es5.d.ts",
   es6: "lib.es2015.d.ts",
@@ -371,13 +374,13 @@ export pure references(text: Str) -> List[Str] {
 ## A lib root's reference closure, and the directives the walk could not follow.
 export type Closure = {files: List[Str], unresolved: List[Str]}
 
-# The depth-first walk of filesparser: visit a lib file, then its reference directives in source order, each before its next sibling. A lib file is visited once, so a cycle stops at the second sight of a file.
-pure expand(files: Map[Str], root: Str) -> Closure {
+# The depth-first walk of filesparser over each lib file's reference lib names: visit a lib file, then its reference directives in source order, each before its next sibling. A lib file is visited once, so a cycle stops at the second sight of it. A directive naming a lib tsc does not know, or a lib file not in directives, is recorded as unresolved.
+pure expand_directives(directives: Map[List[Str]], root: Str) -> Closure {
   var discovered = []
   var missing = []
   var seen: Set[Str] = set.empty()
   var pending = []
-  if root in files { pending += [root] }
+  if root in directives { pending += [root] }
   while !pending.is_empty() {
     let name = pending[0]
     pending = pending[1..pending.len()]
@@ -385,9 +388,9 @@ pure expand(files: Map[Str], root: Str) -> Closure {
       seen = seen.add(name)
       discovered += [name]
       var children = []
-      for reference in references(files.get(name) ?? "") {
+      for reference in directives.get(name) ?? [] {
         let target = lib_file(reference)
-        if target == null or target not in files {
+        if target == null or target not in directives {
           missing += [reference]
           continue
         }
@@ -397,6 +400,16 @@ pure expand(files: Map[Str], root: Str) -> Closure {
     }
   }
   Closure(files: discovered, unresolved: missing)
+}
+
+# The reference lib names each lib file's leading comments carry, keyed by lib file name.
+pure references_by_file(files: Map[Str]) -> Map[List[Str]] {
+  {name: references(files.get(name) ?? "") for name in files.keys()}
+}
+
+# The depth-first walk over lib file texts: a file's directive names are the lib references its leading comments carry.
+pure expand(files: Map[Str], root: Str) -> Closure {
+  expand_directives(references_by_file(files), root)
 }
 
 ## The ordered, duplicate-free lib file names that root and its reference directives reach: the root, then each referenced lib and its own references before the next reference, as tsc's file loader visits lib subtasks. A reference whose name lib_file does not know, or whose lib file is not in files, is left out; unresolved names those. A root missing from files gives an empty list.
@@ -441,6 +454,12 @@ export pure order(files: List[Str]) -> List[Str] {
 ## The lib file names a configuration's library options select, as tsc's file loader picks them. no_lib selects nothing. An explicit lib selects the union of each named lib's reference closure; an unknown name is an error naming it lowercased, as tsc reports it. An empty lib selects the default lib for the target. A selected root or a referenced lib file that files does not hold is an error naming the file; a reference lib_file does not know is ignored. The selected files are deduplicated and returned in tsc's program order, order().
 export pure select(files: Map[Str], options: resolver.LibraryOptions) -> Result[List[Str], Str] {
   return Ok([]) when options.no_lib
+  select_directives(references_by_file(files), options)
+}
+
+## The lib file names options select from each lib file's reference lib names, as select does from the lib files' texts.
+export pure select_directives(directives: Map[List[Str]], options: resolver.LibraryOptions) -> Result[List[Str], Str] {
+  return Ok([]) when options.no_lib
   let from_default = options.lib.is_empty()
   let roots = collect {
     yield default_lib(options.target) when from_default
@@ -449,9 +468,9 @@ export pure select(files: Map[Str], options: resolver.LibraryOptions) -> Result[
       yield file
     }
   }
-  let closures = [expand(files, root) for root in roots]
+  let closures = [expand_directives(directives, root) for root in roots]
   for index in range(roots.len()) {
-    if let problem = check_root(files, roots[index], from_default, closures[index]) { return Err(problem) }
+    if let problem = check_root(directives, roots[index], from_default, closures[index]) { return Err(problem) }
   }
   var seen: Set[Str] = set.empty()
   let found = collect {
@@ -467,9 +486,9 @@ export pure select(files: Map[Str], options: resolver.LibraryOptions) -> Result[
 }
 
 # Why a root or its closure cannot be selected from files, or null when it can: a root files does not hold, named as a missing default lib when it was the target's default, or a referenced lib file that lib_file knows but files does not hold. A reference lib_file does not know is ignored. The closure is the one expand() already computed for the root.
-pure check_root(files: Map[Str], root: Str, from_default: Bool, expanded: Closure) -> Str? {
-  return f"Missing default lib {root}" when root not in files and from_default
-  return f"Missing lib file {root}" when root not in files
+pure check_root(directives: Map[List[Str]], root: Str, from_default: Bool, expanded: Closure) -> Str? {
+  return f"Missing default lib {root}" when root not in directives and from_default
+  return f"Missing lib file {root}" when root not in directives
   for reference in expanded.unresolved {
     if let file = lib_file(reference) {
       return f"Missing lib file {file}"
@@ -498,4 +517,161 @@ export proc load_options(directory: Path, options: resolver.LibraryOptions) [fs,
 ## Read a lib directory into sources: every lib file (lib.d.ts and lib.*.d.ts) there, then the default_lib root for target and its closure in order(closure) order, each source named by its lib file name and given the next file slot. A missing root or a referenced lib file the directory does not hold is an Error naming it; a reference lib_file does not know is ignored.
 export proc load(directory: Path, target: Str) [fs, error] -> Result[List[model.Source], Error] {
   load_options(directory, resolver.LibraryOptions(target:, lib: [], no_lib: false))
+}
+
+# The library options as a selection cache compares them, JSON encoded so target, lib list and flag cannot read alike for different settings.
+type SelectOptionsKey = {target: Str, lib: List[Str], no_lib: Bool}
+
+## The canonical text of library options for a selection cache record: the target, the lib list as given and the no_lib flag.
+export pure select_options_key(options: resolver.LibraryOptions) -> Str {
+  json.encode(SelectOptionsKey(options.target, options.lib, options.no_lib)) ?? ""
+}
+
+## One lib file of a selection cache record: its name, size and modification time in nanoseconds, and the SHA-256 of its text when the selection reads it.
+export type SelectFile = {name: Str, size: Int, mtime_ns: Int, sha256: Str = ""}
+
+## A cached lib directory selection: the key it was written under, the canonical options and resolved directory it was made for, every lib file the directory listed with its size and modification time, each file's reference lib names, and the selected lib file names in select order.
+export type SelectCache = {format: Int, key: Str, options: Str, directory: Str, files: List[SelectFile], directives: Map[List[Str]], selected: List[Str]}
+
+## The cache key of a lib selection under a canonical options text and resolved directory: the hash of the format version and both, naming the sibling file stdlib-select-<key>.json beside the environment artifacts.
+export pure select_cache_key(options: Str, directory: Str) -> Str {
+  bytes.from_text(f"xts-stdlib-select-v{select_cache_format}\n{options}\n{directory}").sha256().hex()
+}
+
+## The selection cache file for a key under the cache directory.
+export pure select_cache_path(cache_directory: Path, key: Str) -> Path {
+  fp"{cache_directory}/stdlib-select-{key}.json"
+}
+
+## The cache record text for a selection.
+export pure encode_select_cache(record: SelectCache) -> Str? {
+  json.encode(record) ?? null
+}
+
+## The cache record a text carries, or null when it is not a selection cache record of this format.
+export pure decode_select_cache(text: Str) -> SelectCache? {
+  guard let value = json.decode(text) else { return null }
+  guard let record = value.require(SelectCache) else { return null }
+  return null unless record.format == select_cache_format
+  record
+}
+
+# A lib file the directory lists, with the path that reads it and the size and modification time fs.stat reported.
+type ListedLib = {name: Str, path: Path, size: Int, mtime_ns: Int}
+
+# The lib files load_options reads: every lib.d.ts and lib.*.d.ts under directory, ordered by name.
+proc list_lib_files(directory: Path) -> Result[List[ListedLib], Error] {
+  let listed = collect {
+    for item in directory.glob("lib*.d.ts")? {
+      let name = f"{item}".split("/")[-1]
+      continue unless name.starts_with("lib.")
+      let info = fs.stat(item)?
+      yield ListedLib(name:, path: item, size: info.size, mtime_ns: info.mtime_ns)
+    }
+  }
+  Ok(listed |> sort-by .name)
+}
+
+# Whether a cache record lists exactly these files with their sizes and modification times.
+pure same_listing(files: List[SelectFile], listed: List[ListedLib]) -> Bool {
+  return false unless files.len() == listed.len()
+  for index in range(listed.len()) {
+    let file = files[index]
+    let item = listed[index]
+    return false unless file.name == item.name and file.size == item.size and file.mtime_ns == item.mtime_ns
+  }
+  true
+}
+
+# The sources a cache record selects when every selected file reads and its text still has the recorded SHA-256: null on a read failure, an unlisted selected file or a digest mismatch.
+proc cached_selected_sources(listed: List[ListedLib], record: SelectCache) -> List[model.Source]? {
+  let paths = {item.name: item.path for item in listed}
+  let digests = {file.name: file.sha256 for file in record.files}
+  var sources: List[model.Source] = []
+  for name in record.selected {
+    let path = paths.get(name) ?? { |_| return null }
+    guard let text = path.read_text() else { return null }
+    let digest = digests.get(name) ?? ""
+    return null when digest == "" or bytes.from_text(text).sha256().hex() != digest
+    sources += [model.Source(id: model.FileId(index: sources.len()), name:, text:)]
+  }
+  sources
+}
+
+# The record for the listed files and a selection: selected files carry the SHA-256 of the text read for them, unselected files an empty digest.
+pure selection_record(key: Str, options: Str, directory: Str, listed: List[ListedLib], directives: Map[List[Str]], selected: List[Str], digests: Map[Str]) -> SelectCache {
+  let files = [SelectFile(name: item.name, size: item.size, mtime_ns: item.mtime_ns, sha256: digests.get(item.name) ?? "") for item in listed]
+  SelectCache(format: select_cache_format, key:, options:, directory:, files:, directives:, selected:)
+}
+
+# The text of a cache file that is a regular file rather than a symbolic link, or null when it is absent, unreadable or cannot be examined.
+proc cache_text(file: Path) -> Str? {
+  return null unless file.exists() ?? false
+  return null when file.is_symlink() ?? true
+  return null unless file.is_file() ?? false
+  file.read_text() ?? null
+}
+
+## The lib sources library options select from a lib directory, reusing the selection cache file under cache_directory when its key, listing and selected text digests all match, and rewriting it from the directory otherwise. The sibling file sits beside the environment artifacts and holds the selected names, the reference lib names of every lib file and the SHA-256 of each selected file's text; the environment artifact stays the semantic authority. Any cache problem — missing, corrupt, stale, unreadable or unwritable — leaves the selection to the same read and select path as load_options: a cache never fails a check.
+export proc load_selected(directory: Path, options: resolver.LibraryOptions, cache_directory: Path) [fs, error] -> Result[List[model.Source], Error] {
+  let listed = list_lib_files(directory)?
+  let options_text = select_options_key(options)
+  let directory_text = f"{directory.resolve() ?? directory}"
+  let key = select_cache_key(options_text, directory_text)
+  let file = select_cache_path(cache_directory, key)
+  var cached: SelectCache? = null
+  if let text = cache_text(file) {
+    if let record = decode_select_cache(text) {
+      if record.key == key and record.options == options_text and record.directory == directory_text and same_listing(record.files, listed) {
+        cached = record
+      }
+    }
+  }
+  if let record = cached {
+    if let sources = cached_selected_sources(listed, record) { return Ok(sources) }
+  }
+  recompute_selected(directory, options, file, key, options_text, directory_text, listed, cached)
+}
+
+# The selection read from the directory: every listed file's directives come from the cached record when its size and modification time match, else from its text; selected files' texts are read and hashed, and the cache record rewritten.
+proc recompute_selected(directory: Path, options: resolver.LibraryOptions, file: Path, key: Str, options_text: Str, directory_text: Str, listed: List[ListedLib], cached: SelectCache?) -> Result[List[model.Source], Error] {
+  var directives: Map[List[Str]] = {}
+  var texts: Map[Str] = {}
+  for item in listed {
+    var reused = false
+    if let record = cached {
+      for old in record.files {
+        if old.name == item.name and old.size == item.size and old.mtime_ns == item.mtime_ns {
+          if let Ok(refs) = record.directives.get(item.name) {
+            directives[item.name] = refs
+            reused = true
+          }
+          break
+        }
+      }
+    }
+    continue when reused
+    let text = item.path.read_text()?
+    texts[item.name] = text
+    directives[item.name] = references(text)
+  }
+  let selected = select_directives(directives, options) ?? { |reason| return Err(error.failure(f"{reason} in {directory}")) }
+  let paths = {item.name: item.path for item in listed}
+  var digests: Map[Str] = {}
+  var sources: List[model.Source] = []
+  for name in selected {
+    var text = texts.get(name) ?? ""
+    if name not in texts {
+      let path = paths.get(name) ?? { |_| return Err(error.failure(f"Missing lib file {name} in {directory}")) }
+      text = path.read_text()?
+    }
+    digests[name] = bytes.from_text(text).sha256().hex()
+    sources += [model.Source(id: model.FileId(index: sources.len()), name:, text:)]
+  }
+  let record = selection_record(key, options_text, directory_text, listed, directives, selected, digests)
+  if let encoded = encode_select_cache(record) {
+    let _ = file.parent().mkdir()
+    let _ = file.write_atomic(encoded)
+  }
+  Ok(sources)
 }

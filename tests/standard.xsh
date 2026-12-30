@@ -231,6 +231,7 @@ const gap: Map[Str] = {
 const unknown_only: Map[Str] = {
   "lib.dom.d.ts": "/// <reference lib=\"bogus.nope\" />\n/// <reference lib=\"\" />\n",
 }
+const codec_directives: Map[List[Str]] = {"lib.d.ts": ["es5"]}
 # Library selection: noLib selects nothing; an explicit lib selects the union of its roots' reference closures; an empty lib selects the target's default lib closure. The explicit lib orders below match tsc 7.1.2 --lib es5,dom and --lib dom,es5, which rank-sort explicit roots rather than keeping input order, and --lib es2015.promise adds no default lib.
 pure configured(target: Str, lib: List[Str], no_lib = false) -> resolver.LibraryOptions {
   resolver.LibraryOptions(target:, lib:, no_lib:)
@@ -325,5 +326,118 @@ var options_reference = ""
 if let Err(problem) = standard.load_options(option_path, configured("es5", ["es5", "es2015.promise"])) { options_reference = problem.message }
 exit 157 unless options_reference == f"Missing lib file lib.es2015.collection.d.ts in {option_path}"
 option_dir.close()
+
+# Selection cache: load_selected reuses the record written under the cache directory for the same options and directory, and any cache problem falls back to the directory read and select load_options does.
+let sel_dir = fs.tempdir_in(p".work/tmp")?
+sel_dir.write(p"lib.d.ts", "/// <reference lib=\"dom\" />\n/// <reference lib=\"es5\" />\n")
+sel_dir.write(p"lib.es5.d.ts", "/// <reference lib=\"decorators\" />\n")
+sel_dir.write(p"lib.dom.d.ts", "/// <reference lib=\"es2015\" />\n")
+sel_dir.write(p"lib.es2015.d.ts", "/// <reference lib=\"es5\" />\n")
+sel_dir.write(p"lib.decorators.d.ts", "declare var d: number;\n")
+sel_dir.write(p"lib.es2015.promise.d.ts", "declare var u: number;\n")
+sel_dir.write(p"library.d.ts", "declare var not_lib: number;\n")
+let sel_path = sel_dir.host_path()?
+let sel_cache = fs.tempdir_in(p".work/tmp")?
+let sel_cache_path = sel_cache.host_path()?
+let sel_options = configured("es5", [])
+let sel_plain = standard.load_options(sel_path, sel_options)?
+assert [s.name for s in sel_plain] == ["lib.d.ts", "lib.es5.d.ts", "lib.es2015.d.ts", "lib.dom.d.ts", "lib.decorators.d.ts"]
+let sel_first = standard.load_selected(sel_path, sel_options, sel_cache_path)?
+assert [s.name for s in sel_first] == [s.name for s in sel_plain], "the first cached selection equals load_options"
+assert [s.text for s in sel_first] == [s.text for s in sel_plain] and [s.id.index for s in sel_first] == [s.id.index for s in sel_plain]
+let sel_dir_text = f"{sel_path.resolve()?}"
+let sel_options_text = standard.select_options_key(sel_options)
+let sel_key = standard.select_cache_key(sel_options_text, sel_dir_text)
+let sel_file = standard.select_cache_path(sel_cache_path, sel_key)
+assert sel_file.is_file()?, "a valid selection writes the sibling record"
+guard let sel_record = standard.decode_select_cache(sel_file.read_text()?) else { assert false, "the written selection record decodes"; exit 159 }
+assert sel_record.format == standard.select_cache_format and sel_record.key == sel_key, "the record carries the format and the key of the options and directory"
+assert sel_record.options == sel_options_text and sel_record.directory == sel_dir_text
+assert sel_record.selected == [s.name for s in sel_plain], "the record holds the selected names in select order"
+assert sel_record.files.len() == 6 and sel_record.directives.len() == 6, "the record lists every lib file of the directory, not library.d.ts"
+let sel_digests = {file.name: file.sha256 for file in sel_record.files}
+assert (sel_digests.get("lib.d.ts") ?? "") != "" and (sel_digests.get("lib.es2015.promise.d.ts") ?? "x") == "", "only selected files carry a text digest"
+assert (sel_record.directives.get("lib.d.ts") ?? []) == ["dom", "es5"] and (sel_record.directives.get("lib.es2015.promise.d.ts") ?? ["x"]) == [], "the record holds each file's reference lib names"
+# A second run reads the record and returns the same sources; other options keep their own record; noLib selects nothing.
+let sel_again = standard.load_selected(sel_path, sel_options, sel_cache_path)?
+assert [s.name for s in sel_again] == [s.name for s in sel_plain] and [s.text for s in sel_again] == [s.text for s in sel_plain]
+let sel_explicit = configured("es5", ["es5"])
+let sel_explicit_plain = standard.load_options(sel_path, sel_explicit)?
+let sel_explicit_cached = standard.load_selected(sel_path, sel_explicit, sel_cache_path)?
+assert [s.name for s in sel_explicit_cached] == [s.name for s in sel_explicit_plain] and [s.name for s in sel_explicit_cached] == ["lib.es5.d.ts", "lib.decorators.d.ts"]
+let sel_other_key = standard.select_cache_key(standard.select_options_key(sel_explicit), sel_dir_text)
+assert sel_other_key != sel_key and standard.select_cache_path(sel_cache_path, sel_other_key).is_file()?
+assert standard.load_selected(sel_path, configured("es5", ["es5"], true), sel_cache_path)? == []
+# Options whose names differ only in case or order still key apart or together by the canonical options text.
+assert standard.select_options_key(configured("es5", ["dom", "es5"])) != standard.select_options_key(configured("es5", ["es5", "dom"]))
+# Stale: editing a lib file changes the listing and the selection is recomputed to what load_options reads, rewriting the record.
+sel_dir.write(p"lib.es5.d.ts", "/// <reference lib=\"decorators\" />\n/// <reference lib=\"es2015.promise\" />\n")
+let sel_stale_plain = standard.load_options(sel_path, sel_options)?
+let sel_stale = standard.load_selected(sel_path, sel_options, sel_cache_path)?
+assert [s.name for s in sel_stale] == [s.name for s in sel_stale_plain] and [s.text for s in sel_stale] == [s.text for s in sel_stale_plain]
+assert "lib.es2015.promise.d.ts" in [s.name for s in sel_stale], "an edited reference is followed"
+if let rewritten = standard.decode_select_cache(sel_file.read_text()?) {
+  assert rewritten.selected == [s.name for s in sel_stale_plain], "a stale record is rewritten with the new selection"
+} else {
+  assert false, "the rewritten selection record decodes"
+  exit 160
+}
+# Corrupt and truncated records are ignored and rewritten.
+let sel_good_text = sel_file.read_text()?
+sel_file.write_atomic(sel_good_text.byte_slice(0, sel_good_text.byte_len() / 2))
+let sel_truncated = standard.load_selected(sel_path, sel_options, sel_cache_path)?
+assert [s.name for s in sel_truncated] == [s.name for s in sel_stale_plain] and [s.text for s in sel_truncated] == [s.text for s in sel_stale_plain]
+if let rewritten = standard.decode_select_cache(sel_file.read_text()?) {
+  assert rewritten.selected == [s.name for s in sel_stale_plain], "a truncated record is rewritten"
+} else {
+  assert false, "the truncated record is rewritten valid"
+}
+sel_file.write_atomic("{not a selection record")
+let sel_garbage = standard.load_selected(sel_path, sel_options, sel_cache_path)?
+assert [s.name for s in sel_garbage] == [s.name for s in sel_stale_plain]
+assert standard.decode_select_cache(sel_file.read_text()?) != null, "a garbage record is rewritten valid"
+# A record for another key, format, or with a wrong selected text digest is ignored.
+if let record = standard.decode_select_cache(sel_file.read_text()?) {
+  let bad_key = standard.encode_select_cache(standard.SelectCache(format: record.format, key: "other", options: record.options, directory: record.directory, files: record.files, directives: record.directives, selected: record.selected)) ?? ""
+  sel_file.write_atomic(bad_key)
+  assert [s.name for s in standard.load_selected(sel_path, sel_options, sel_cache_path)?] == [s.name for s in sel_stale_plain], "a record under another key is ignored"
+}
+if let record = standard.decode_select_cache(sel_file.read_text()?) {
+  let bad_format = standard.encode_select_cache(standard.SelectCache(format: record.format + 1, key: record.key, options: record.options, directory: record.directory, files: record.files, directives: record.directives, selected: record.selected)) ?? ""
+  sel_file.write_atomic(bad_format)
+  assert [s.name for s in standard.load_selected(sel_path, sel_options, sel_cache_path)?] == [s.name for s in sel_stale_plain], "a record of another format is ignored"
+}
+if let record = standard.decode_select_cache(sel_file.read_text()?) {
+  let flipped = [standard.SelectFile(name: file.name, size: file.size, mtime_ns: file.mtime_ns, sha256: if file.sha256 == "" { "" } else { "0000000000000000000000000000000000000000000000000000000000000000" }) for file in record.files]
+  let bad_digest = standard.encode_select_cache(standard.SelectCache(format: record.format, key: record.key, options: record.options, directory: record.directory, files: flipped, directives: record.directives, selected: record.selected)) ?? ""
+  sel_file.write_atomic(bad_digest)
+  let sel_bad_digest = standard.load_selected(sel_path, sel_options, sel_cache_path)?
+  assert [s.name for s in sel_bad_digest] == [s.name for s in sel_stale_plain] and [s.text for s in sel_bad_digest] == [s.text for s in sel_stale_plain], "a record whose selected text digest does not match is ignored"
+  if let rewritten = standard.decode_select_cache(sel_file.read_text()?) {
+    let sel_digest_again = {file.name: file.sha256 for file in rewritten.files}
+    assert (sel_digest_again.get("lib.d.ts") ?? "") != "0000000000000000000000000000000000000000000000000000000000000000", "the record is rewritten with the real digest"
+  } else {
+    assert false, "the digest-mismatched record is rewritten valid"
+  }
+}
+# A cache directory that cannot be created or written is ignored: the selection is still the directory's.
+let sel_blocked = fp"{sel_path}/lib.d.ts/nested"
+let sel_blocked_sources = standard.load_selected(sel_path, sel_options, sel_blocked)?
+assert [s.name for s in sel_blocked_sources] == [s.name for s in sel_stale_plain] and [s.text for s in sel_blocked_sources] == [s.text for s in sel_stale_plain]
+let sel_file_as_cache = standard.load_selected(sel_path, sel_options, fp"{sel_path}/lib.d.ts")?
+assert [s.name for s in sel_file_as_cache] == [s.name for s in sel_stale_plain]
+# Codec round trip and malformed input.
+let codec_record = standard.SelectCache(format: standard.select_cache_format, key: sel_key, options: sel_options_text, directory: sel_dir_text, files: [standard.SelectFile(name: "lib.d.ts", size: 10, mtime_ns: 123456789, sha256: "abc")], directives: codec_directives, selected: ["lib.d.ts"])
+let codec_text = standard.encode_select_cache(codec_record) ?? ""
+if let codec_back = standard.decode_select_cache(codec_text) {
+  assert codec_back.key == sel_key and codec_back.selected == ["lib.d.ts"] and codec_back.files.len() == 1
+  assert codec_back.files[0].name == "lib.d.ts" and codec_back.files[0].size == 10 and codec_back.files[0].mtime_ns == 123456789 and codec_back.files[0].sha256 == "abc"
+  assert (codec_back.directives.get("lib.d.ts") ?? []) == ["es5"]
+} else {
+  assert false, "the selection record codec round-trips"
+}
+assert standard.decode_select_cache("not json") == null and standard.decode_select_cache("{\"format\":999}") == null and standard.decode_select_cache("") == null
+sel_dir.close()
+sel_cache.close()
 
 print "standard library tests passed"
