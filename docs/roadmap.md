@@ -166,6 +166,72 @@ The warm column here includes the first-hit promotion proof (~240–300 ms full 
 5. `map_assign` 21 allocs / 10,576 B per update (BTreeMap node copies) → persistent map with cheaper single-key update.
 6. XTS-side next profile: printer, name-analysis/export tables and linking on the warm path (exec-only is still 17–730 ms per row, voxl 1,316 ms), plus the two stuff transpile rows above: re-profile after the pin.
 
+### Milestone 2 ladder v2 — XSH pin 72cf45b24 (XSH-746 wall fix), Linux arm64 · 2026-12-30
+
+Pin bump `7c7137dd1` → `72cf45b24` (xsh master cf94a1530 = #1829 XSH-741 memory + #1835 XSH-746 record ground-check wall fix; 72cf45b24 adds docs-only #1827/#1838, so the 72cf45b24 binaries differ from the cf94a1530 build only in the embedded revision string). The arm64 tables below were measured on the **cf94a1530 Linux aarch64 pair** (the publishable Linux build at the time), plus a short parse-only confirmation run on the genuine 72cf45b24 Linux aarch64 pair; the macOS parser bench is on the genuine pinned 72cf45b24 pair.
+
+Host-load caveat: the arm64 run (ctrs container `r59`, ubuntu:26.04, kernel 7.3.7 aarch64, 17 cpus, 13:58–14:11Z) ran while host `sentry` load was ~10–12 (uptime 1/5/15: 7.12 / 10.77 / 11.59 at start; 13.56 / 10.52 / 9.95 at 14:15Z), while the previous arm64 run (`r57`, 7c7137dd1) ran at ~4–5; container `/proc/loadavg` was 1.20 → 1.14 in r59 (r57: 0.00 → 1.00). The macOS run (15:39–15:42Z) ran at host load 12–17. Wall numbers are therefore not strictly comparable across runs; allocation counters are deterministic. Where r59's warm wall is higher than r57's (small emit rows, parser-bench warm rows), the gap is consistent with load; the rows that improve clearly (transpile-tinyspy, both stuff transpiles, voxl) improve well beyond it, and the macOS warm walls fell 2–3× even under higher load.
+
+**XSH producer acceptance** (`dev/perf/xsh-parser-bench.xsh`, before `aeff83c03` → `7c7137dd1` → `72cf45b24`; release pair Linux arm64, macOS host in parentheses):
+
+| parse row | steady allocs/pass aeff → 7c71 → cf94a1530 / 72cf45b24 | ratio_permille | steady bytes | steady exec ms/pass (7c7137dd1 → cf94a1530 → 72cf45b24) |
+| --- | ---: | ---: | ---: | ---: |
+| tinyspy-test | 363,166 → 180,144 → 177,609 / 176,393 (macOS 176,530) | 998 → 495 → 488 / 484 (macOS 485) | 82.31 → 75.82 / 75.34 MB | 468.1 → 300.5 / 260.1 (macOS 620.0 → 317.4) |
+| tinyspy-spyon | 100,796 → 57,035 → 56,915 / 56,671 (macOS 56,744) | – | 20.39 → 20.26 MB | 73.3 → 91.4 / 64.6 (macOS 160.2 → 82.5) |
+| mitt-index | 34,816 → 20,456 → 20,415 / 20,372 (macOS 20,413) | – | 7.28 → 7.27 MB | 23.2 → 32.2 / 22.5 (macOS 37.9 → 29.9) |
+
+Per-record construction (allocs / bytes per iteration) unchanged at the #1819 targets: `span` 1.0/96 B; `payload` 1.0/160; `statement` 2.0/672; `list` 3.0/160; `fieldwrite` 0/0; `spread` 2.0/4,752; `map_assign` 21/10,576; `map_rebuild` 29.0/12,256 arm64 / 30.0/12,320 macOS.
+
+**Equivalent-work Bun 1.5.0 vs XTS** (`xsh-bun-equivalent.xsh --rounds 3`; arm64, 7c7137dd1 → cf94a1530):
+
+| row | XTS cold ms | XTS warm ms | warm allocs / bytes | Bun ms | gap to 0.80 | target ms | met |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| xts-emit-project | 4,150 → 3,606 | 80 → 123 | 10,639 / 2.8 MB | 1 | 98× | 50 | no |
+| xts-emit-mitt | 3,354 → 3,485 | 122 → 138 | 34,484 / 11.2 MB | 1 | 110× | 50 | no |
+| xts-transpile-mitt | 3,375 → 3,765 | 212 → 225 | 123,272 / 44.6 MB | 1 | 180× | 200 | no |
+| xts-bundle-mitt | 3,332 → 3,404 | 115 → 118 | 33,804 / 11.1 MB | 6 | 16× | 200 | yes |
+| xts-emit-tinyspy | 3,370 → 3,564 | 239 → 257 | 152,214 / 50.6 MB | 1 | 206× | 100 | no |
+| xts-transpile-tinyspy | 3,925 → 3,652 | 721 → 475 | 445,721 / 171.1 MB | 1 | 380× | – | – |
+| xts-bundle-tinyspy | 3,397 → 3,609 | 241 → 229 | 167,231 / 55.2 MB | 2 | 92× | – | – |
+| stuff-dashboard-transpile | 4,989 → 4,210 | 1,755 → 862 | 862,313 / 317.1 MB | 2 | 345× | – | – |
+| stuff-worker-transpile | 4,781 → 4,895 | 1,556 → 1,138 | 946,504 / 343.9 MB | 3 | 303× | – | – |
+| voxl-bundles | 14,381 → 17,029 | 1,455 → 1,230 | 1,057,640 / 366.6 MB | 24 | 41× | 500 | no |
+
+Bun 0 → 1 ms shifts are timer granularity. The two stuff transpile rows are back below the pre-#1810 warm walls (1,755 → 862, 1,556 → 1,138), voxl 1,455 → 1,230 and transpile-tinyspy 721 → 475; the small emit rows sit within the load noise of the 7c7137dd1 numbers (host load ~10–12 vs ~4–5).
+
+**XTS consumer three-mode** (`consumers.xsh --modes cold,warm,precompiled --rounds 1 --warmup 1`, arm64, cf94a1530):
+
+| row | cold ms (7c7137dd1 → cf94a1530) | warm ms | warm/cold | speedup | gate |
+| --- | ---: | ---: | ---: | ---: | --- |
+| xsh-frontend | 3,463 → 3,710 | 3,316 → 3,199 | 86% | 1.2× | ok/ok |
+| xts-check-project | 3,436 → 3,518 | 336 → 431 | 12% | 8.2× | failed/ok |
+| xts-check-multiple | 3,549 → 3,363 | 347 → 441 | 13% | 7.6× | failed/ok |
+| xts-bundle-check-multiple | 4,091 → 3,331 | 377 → 475 | 14% | 7.0× | failed/ok |
+| xts-emit-project | 3,800 → 3,311 | 368 → 506 | 15% | 6.5× | ok/ok |
+| xts-emit-mitt | 3,518 → 3,596 | 369 → 554 | 15% | 6.5× | ok/ok |
+| xts-transpile-mitt | 4,474 → 3,867 | 457 → 617 | 16% | 6.3× | ok/ok |
+| xts-bundle-mitt | 3,306 → 4,706 | 384 → 511 | 11% | 9.2× | ok/ok |
+| xts-emit-tinyspy | 3,376 → 3,587 | 491 → 548 | 15% | 6.5× | ok/ok |
+| xts-transpile-tinyspy | 4,377 → 4,923 | 1,038 → 792 | 16% | 6.2× | failed/ok |
+| xts-bundle-tinyspy | 3,670 → 4,713 | 548 → 521 | 11% | 9.0× | ok/ok |
+| bench-tinyspy | 3,023 → 4,093 | 415 → 481 | 12% | 8.5× | ok/ok |
+| bench-external-tinyspy | 3,976 → 3,844 | 423 → 421 | 11% | 9.1× | ok/ok |
+| stuff-worker-transpile | 5,001 → 5,452 | 2,041 → 1,319 | 24% | 4.1× | failed/ok |
+| stuff-dashboard-transpile | 5,066 → 4,468 | 2,035 → 2,030 | 45% | 2.2× | failed/ok |
+| voxl-bundles | 14,595 → 16,120 | 1,546 → 1,419 | 9% | 11.4× | ok/ok |
+| xts-check-project-lib | 23,457 → 19,075 | 422 → 610 | 3% | 31.3× | ok/ok |
+
+Warm 17/17 `gate=ok` (receipts hit; voxl trusted 4/4). Cold 11/17 ok: the 6 failures are allocation/byte drift only (all lower — `xts-check-project`, `xts-check-multiple`, `xts-bundle-check-multiple` alloc counts, `xts-transpile-tinyspy`, `stuff-worker-transpile`, `stuff-dashboard-transpile` bytes), which is the #1829 memory win showing up in cold counters; the consumer baseline was refreshed on the new pair. `precompiled` unavailable for all 17 (pinned xsh has no native/AOT execution command). The warm column still includes the first-hit promotion proof (~240–300 ms full proof), so it sits ~250 ms above the trusted-hit walls in the equivalent-work table.
+
+**Read.** The #1835 fix recovers the #1810 wall regression on the parser hot path: steady parse exec 468 → 300 ms/pass on arm64 (72cf45b24 confirmation: 260 ms; macOS 620 → 317 ms) while the allocation win is kept and slightly deepened (tinyspy-test 177,609 → 176,393 allocs, 488 → 484‰, bytes 82.3 → 75.3 MB). The record probes are flat. The biggest warm consumers recover to or below their pre-#1810 baselines (transpile-tinyspy 721 → 475, stuff-dashboard 1,755 → 862, stuff-worker 1,556 → 1,138, voxl 1,455 → 1,230); the small emit rows' up-drift is consistent with the higher host load during these runs. Cold alloc counters fell a further 0.5–7% (baseline refreshed on the pair). The warm emit ladder (50 ms tier) is still far off: warm-hit preparation (decode ~28–44 ms + structure ~4 ms) plus process startup bound the emit rows at ~120–260 ms.
+
+**XSH asks, ranked** (after the fix):
+1. Warm-hit preparation decode ~28–44 ms per hit (plus ~4 ms structure): the floor for the 50 ms emit tier.
+2. `map_assign` 21 allocs / 10,576 B per update and `map_rebuild` 29–30 allocs / 12.2 KB (persistent-map update cost).
+3. One-element `[Span]` list 3.0 allocs / 160 B → single allocation.
+4. `spread` 2.0 allocs / 4,752 B per iteration (107-field record copy) → shared copy-on-write body or in-place update when uniquely owned.
+5. Warm wall beyond parser: XTS printer / names / exports / linking and `locations.locate` (exec-only still 12–475 ms per row in warm runs; voxl ~1.2 s).
+
 ### Transition: checker qualification and performance · 2026-12-26
 
 On the principal's 2026-12-26 review the frontend hillclimb reached its strategic milestone at main `16272cc` (emit 13388/13462, declaration 1315/1318, grammar 1547/1584, syntax 724/730, jsx 477/477). The campaign transitions: absolute corpus closure is no longer a gate; parked rows stay visible in the denominator as debt, and the frontend corpus becomes a permanent regression gate for every later check. Capacity moves to (1) native checker qualification, first the mitt type-compilation tests (`tests/external/mitt/test/test-types-compilation.ts`, 12 `@ts-expect-error` markers, run by upstream as `tsc test/test-types-compilation.ts --noEmit --strict`), then Tinyspy, Stuff and Voxl, with exact-revision receipts and `@ts-expect-error`-aware negative controls; (2) end-to-end performance hillclimbing on the real consumers (mitt, Tinyspy, Stuff, Voxl, the xsht/xsh frontend) for compile, check, emit and bundle time and memory, profiling XTS phases against the XSH producer and runtime costs and coordinating XSH producer work with the XSH captain (landed there: shared list literals #1669, byte-native paths #1686, borrowed list iteration #1688, byte reads/writes #1689/#1691, inline method arguments #1690, dense scalar lists #1693); and (3) independent held-out and generated differential tests beyond the visible corpus. Semantic diagnostics such as TS1240/TS1241 come from the checker's type model, not from parser heuristics. The remaining genuine frontend defects are finished first: the CommonJS `.cts` printer (XTS-21, 79 verdicts), TS1240/TS1241 decorator signature checks (XTS-22, 27 verdicts), the remaining syntax rows, the two large/deep inputs, and the three reference-oracle and three nested-package declaration rows.
