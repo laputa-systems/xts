@@ -1,3 +1,4 @@
+use dev.perf.native_acceptance
 use src.checker.environment_cache
 use src.checker.standard
 use src.resolve.resolver
@@ -132,6 +133,7 @@ type WorkloadResult = {
   instrumented: InstrumentedStats?,
   receipt: ReceiptSummary?,
   precompiled: PrecompiledStatus?,
+  native_evidence: native_acceptance.Evidence? = null,
   lib: LibClosure?,
   env_cache: EnvCacheState?,
   alloc_count_gated: Bool = true,
@@ -147,12 +149,13 @@ type Report = {
   results: List[ModeResult],
 }
 
+const no_native_plan = "no explicit verified native-kit plan supplied"
 const perf_root = p".work/tmp/perf"
 const out_root = p".work/tmp/perf/out"
 const reports_root = p".work/tmp/perf/reports"
 const baseline_path = p"dev/perf/consumers.baseline.jsonl"
 const lib_requirement = ".work/tmp/climb/package/lib/tsc"
-const usage_text = "usage: xsh dev/perf/consumers.xsh [--list] [--workload ID...] [--mode cold|warm|precompiled|all] [--modes cold,warm,precompiled] [--rounds N] [--warmup N] [--no-instrumented] [--update-baseline] [--json PATH]"
+const usage_text = "usage: xsh dev/perf/consumers.xsh [--list] [--workload ID...] [--mode cold|warm|precompiled|all] [--modes cold,warm,precompiled] [--rounds N] [--warmup N] [--no-instrumented] [--update-baseline] [--json PATH] [--native-kit-plan PATH]"
 const base_env = ["/usr/bin/env", "-i", "PATH=.work/tools:/usr/bin:/bin", "TMPDIR=.work/tmp", "XSH_MODULE_PATH=."]
 
 const tinyspy_src_files = [
@@ -611,47 +614,6 @@ proc sample_after(round: Round, mode: Mode, receipt_path: Path, receipt_seen: In
   ))
 }
 
-## The xsh revision tools.toml pins, or "" when the file or its revision line is unreadable.
-proc pinned_revision() -> Str {
-  if let Ok(text) = p"tools.toml".read_text() {
-    for line in text.split("\n") {
-      let trimmed = line.trim()
-      if trimmed.starts_with("revision = ") {
-        let parts = trimmed.split("\"")
-        return parts[1] when parts.len() >= 2
-      }
-    }
-  }
-  ""
-}
-
-## Why precompiled mode is unavailable: the pinned pair advertises no native/AOT execution command in `xsh --help` or `xsht --help`.
-proc precompiled_unavailable_reason() -> Str {
-  let pin = pinned_revision()
-  let chars = pin.split("")
-  guard chars.len() >= 8 else {
-    return "pinned xsh has no native/AOT execution command"
-  }
-  let head = chars[..8].join("")
-  f"pinned xsh {head} has no native/AOT execution command"
-}
-
-## Native/AOT execution is probed here, in one place. The pinned pair offers
-## only SCRIPT, --startup and -V in `xsh --help`, and no native build in
-## `xsht --help`, so every workload reports unavailable with the pinned
-## revision from tools.toml. A future pin that adds a native build and run
-## command is detected here and wired into the precompiled branch of the
-## workload loop.
-proc precompiled_status() -> Result[PrecompiledStatus, Error] {
-  let xsh_help = run_command(["xsh", "--help"], cold_env())?
-  let xsht_help = run_command(["xsht", "--help"], cold_env())?
-  let xsh_text = (xsh_help.stdout as Str).lower()
-  let xsht_text = (xsht_help.stdout as Str).lower()
-  let offered = "native" in xsh_text or "aot" in xsh_text or "aot" in xsht_text or "native build" in xsht_text or "build-native" in xsht_text
-  let reason = if offered { "native/AOT command advertised in xsh or xsht help" } else { precompiled_unavailable_reason() }
-  Ok(PrecompiledStatus(offered, reason))
-}
-
 pure format_ms(ns: Int) -> Str {
   let tenths = (ns + 50000) / 100000
   let whole = tenths / 10
@@ -1108,6 +1070,7 @@ var use_instrumented = true
 var warmup = 1
 var rounds_override = -1
 var json_path = ""
+var native_plan = ""
 var want_cold = false
 var want_warm = false
 var want_precompiled = false
@@ -1156,6 +1119,12 @@ let selected: List[Str] = collect {
     warmup = args[arg_index].parse_int() ?? -1
     guard warmup >= 0 else { print "--warmup needs a non-negative integer"; exit 2 }
     arg_index += 1
+  } else if arg == "--native-kit-plan" {
+    arg_index += 1
+    guard arg_index < args.len() and args[arg_index] != "" and !args[arg_index].starts_with("--") else { print "--native-kit-plan needs a path"; exit 2 }
+    guard native_plan == "" else { print "--native-kit-plan specified twice"; exit 2 }
+    native_plan = args[arg_index]
+    arg_index += 1
   } else if arg == "--json" {
     arg_index += 1
     guard arg_index < args.len() else { print $usage_text; exit 2 }
@@ -1202,6 +1171,11 @@ let no_mode = !want_cold and !want_warm and !want_precompiled
 let selected_modes = chosen_modes(want_cold or no_mode, want_warm, want_precompiled)
 let mode_names = [mode_name(mode) for mode in selected_modes]
 
+guard native_plan == "" or ("precompiled" in mode_names and selected_workload("xts-emit-project", selected)) else {
+  print "--native-kit-plan requires precompiled mode and the xts-emit-project row"
+  exit 2
+}
+
 guard !(update_baseline and ("warm" in mode_names or "precompiled" in mode_names)) else {
   print "--update-baseline is cold-only: pass --mode cold or drop --mode"
   exit 2
@@ -1245,10 +1219,6 @@ print f"load before: {before.load_one} {before.load_five} {before.load_fifteen}"
 var updated_rows: Map[Gate] = {}
 var gate_failed = false
 var mode_results: List[ModeResult] = []
-var precompiled = PrecompiledStatus(false, precompiled_unavailable_reason())
-if "precompiled" in mode_names {
-  precompiled = precompiled_status()?
-}
 
 for mode in selected_modes {
   let mode_label = mode_name(mode)
@@ -1301,10 +1271,41 @@ for mode in selected_modes {
       continue
     }
     if mode == .Precompiled {
-      guard !precompiled.available else {
-        print f"{workload.id}: precompiled available ({precompiled.reason}); wire the native build and run in precompiled_status"
-        exit 3
+      if native_plan != "" and workload.id == "xts-emit-project" {
+        guard workload.steps.len() == 1 and workload.steps[0].argv == ["xsh", "src/xts.xsh", "--", "emit", "tests/project"]
+          and workload.artifact_root == "" and workload.stage.is_empty() else { eprint "native acceptance row contract changed"; exit 3 }
+        guard workload.id in baseline else { eprint "native acceptance requires the existing baseline row"; exit 3 }
+        let inputs = input_hashes(workload.inputs, prefixes)?
+        let expected = baseline[workload.id]
+        guard compare_inputs(expected.inputs, inputs).is_empty() and expected.commands == [step.argv for step in workload.steps] else {
+          eprint "native acceptance input/command baseline differs"
+          exit 3
+        }
+        let rounds = if rounds_override > 0 { rounds_override } else { 5 }
+        let qualified = native_acceptance.qualify(fp"{native_plan}", root, xsh_tool.resolve()?, rounds, warmup)?
+        let samples: List[Sample] = [Sample(wall_ns: arm.wall_ns, cpu_ns: arm.cpu_ns, max_rss_bytes: arm.max_rss_bytes, receipt: null) for arm in qualified.runs]
+        let first = qualified.runs[0]
+        let reference = output_of(workload, Round(exit_status: first.status, stdout_text: first.stdout as Str,
+          stderr_text: first.stderr as Str, artifacts: [], wall_ns: first.wall_ns, cpu_ns: first.cpu_ns, max_rss_bytes: first.max_rss_bytes))?
+        let actual = Gate(id: workload.id, commands: [step.argv for step in workload.steps], inputs: input_hashes(workload.inputs, prefixes)?,
+          ...reference, alloc_count: null, alloc_bytes: null)
+        let differences = compare_gate(expected, actual, false, false)
+        let gate = if differences.is_empty() { "ok" } else { "failed" }
+        if gate == "failed" { gate_failed = true }
+        let walls = [sample.wall_ns for sample in samples] |> sort |> collect()
+        let cpus = [sample.cpu_ns for sample in samples] |> sort |> collect()
+        let rss = [sample.max_rss_bytes for sample in samples] |> sort |> collect()
+        let precompiled = PrecompiledStatus(gate == "ok", if gate == "ok" { "actual installed native proof and parity" } else { "native baseline differs" })
+        print f"{workload.id}: precompiled actual installed execution gate={gate} rounds={rounds}"
+        for difference in differences { print f"  diff: {difference}" }
+        results += [WorkloadResult(id: workload.id, mode: mode_label, skipped: false, reason: "", rounds:,
+          ...reference, samples:, wall_ns_median: walls[walls.len() / 2], wall_ns_min: walls[0], wall_ns_max: walls[-1],
+          cpu_ns_median: cpus[cpus.len() / 2], max_rss_bytes: rss[-1], instrumented: null, receipt: null,
+          precompiled:, native_evidence: qualified.evidence, lib: null, env_cache: null, gate:, differences:)]
+        continue
       }
+      let reason = if native_plan == "" { no_native_plan } else { "no qualified native entry route for this workload" }
+      let precompiled = PrecompiledStatus(false, reason)
       print f"{workload.id}: precompiled unavailable ({precompiled.reason})"
       results += [WorkloadResult(
         id: workload.id,
@@ -1533,8 +1534,10 @@ for mode in selected_modes {
     )]
   }
   if mode == .Precompiled {
-    let unavailable = [row for row in results if !row.skipped]
-    print f"precompiled: {unavailable.len()} workloads unavailable ({precompiled.reason})"
+    let unavailable = [row for row in results if !row.skipped and row.gate == "unavailable"]
+    let qualified = [row for row in results if row.gate == "ok"]
+    let failed = [row for row in results if row.gate == "failed"]
+    print f"precompiled: {qualified.len()} workloads qualified; {unavailable.len()} workloads unavailable; {failed.len()} failed"
   }
   mode_results += [ModeResult(mode_label, results)]
 }
