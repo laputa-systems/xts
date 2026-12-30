@@ -267,63 +267,93 @@ pure leading_comments(text: Str) -> List[Str] {
   comments
 }
 
-# End of the spaces and tabs skip_blanks passes.
-pure blanks(text: Str, pos: Int) -> Int {
-  var at = pos
-  while byte(text, at) == 32 or byte(text, at) == 9 { at += 1 }
-  at
-}
-
 # Whether a byte can be part of a pragma name: ASCII letters and the hyphen.
 pure name_byte(value: Int) -> Bool {
   return true when (value >= 65 and value <= 90) or (value >= 97 and value <= 122) or value == 45
   false
 }
 
-# The lowercased name of the ASCII letters and hyphens extract_name reads from pos, or "" when none start there.
-pure name_at(text: Str, pos: Int) -> Str {
-  var at = pos
-  while name_byte(byte(text, at)) { at += 1 }
-  text.byte_slice(pos, at - pos).lower()
-}
-
-# The value inside the quoted string starting at pos, as extract_quoted_string reads it, or null when no quote or closing quote is there.
-pure quoted(text: Str, pos: Int) -> Str? {
-  let quote = byte(text, pos)
-  return null unless quote == 34 or quote == 39
-  let mark = if quote == 34 { "\"" } else { "'" }
-  let close = text.find(mark, pos + 1) ?? -1
-  return null when close < 0
-  text.byte_slice(pos + 1, close - pos - 1)
+# Whether the ASCII letters and hyphens in [start, end) spell word, compared case-insensitively.
+pure word_is(text: Str, start: Int, end: Int, word: Str) -> Bool {
+  return false unless end - start == word.byte_len()
+  var at = start
+  while at < end {
+    let got = text.byte_at(at) ?? -1
+    let want = word.byte_at(at - start) ?? -1
+    return false unless got == want or got == want - 32
+    at += 1
+  }
+  true
 }
 
 # The lib argument of the reference directive this leading comment carries, as extract_pragmas and process_pragmas_into_fields decide it, or null when the comment is not a lib reference directive. Only a single-line comment counts: a multi-line comment carries no reference pragma. A directive is a triple-slash comment whose tag after optional spaces is <reference, case-insensitive, whose arguments are name = "value" pairs of ASCII letters and hyphens, with spaces and tabs allowed around the punctuation and the closing /> optional. A later argument of the same name wins. no-default-lib="true" makes the directive ignored, a types argument outranks lib, and lib outranks path.
 pure lib_reference(comment: Str) -> Str? {
-  return null unless byte(comment, 0) == 47 and byte(comment, 1) == 47
+  let length = comment.byte_len()
+  return null unless (comment.byte_at(0) ?? -1) == 47 and (comment.byte_at(1) ?? -1) == 47
   var pos = 2
-  let triple = byte(comment, pos) == 47
+  let triple = (comment.byte_at(pos) ?? -1) == 47
   if triple { pos += 1 }
-  pos = blanks(comment, pos)
-  return null unless triple and byte(comment, pos) == 60
-  return null unless name_at(comment, pos + 1) == "reference"
-  pos += 10
-  var args: Map[Str] = {}
-  while pos <= comment.byte_len() {
-    pos = blanks(comment, pos)
-    break when byte(comment, pos) == 47 and byte(comment, pos + 1) == 62
-    let name = name_at(comment, pos)
-    break when name == ""
-    pos = blanks(comment, pos + name.byte_len())
-    break when byte(comment, pos) != 61
-    pos = blanks(comment, pos + 1)
-    let value = quoted(comment, pos)
-    break when value == null
-    args[name] = value
-    pos += value.byte_len() + 2
+  var at = comment.byte_at(pos) ?? -1
+  while at == 32 or at == 9 {
+    pos += 1
+    at = comment.byte_at(pos) ?? -1
   }
-  return null when (args.get("no-default-lib") ?? "") == "true"
-  return null when "types" in args
-  return args["lib"] when "lib" in args
+  return null unless triple and at == 60
+  pos += 1
+  at = comment.byte_at(pos) ?? -1
+  let tag_start = pos
+  while name_byte(at) {
+    pos += 1
+    at = comment.byte_at(pos) ?? -1
+  }
+  return null unless word_is(comment, tag_start, pos, "reference")
+  var has_lib = false
+  var lib = ""
+  var has_types = false
+  var no_default_lib = ""
+  while pos <= length {
+    while at == 32 or at == 9 {
+      pos += 1
+      at = comment.byte_at(pos) ?? -1
+    }
+    break when at == 47 and (comment.byte_at(pos + 1) ?? -1) == 62
+    let name_start = pos
+    while name_byte(at) {
+      pos += 1
+      at = comment.byte_at(pos) ?? -1
+    }
+    break when pos == name_start
+    let name_end = pos
+    while at == 32 or at == 9 {
+      pos += 1
+      at = comment.byte_at(pos) ?? -1
+    }
+    break when at != 61
+    pos += 1
+    at = comment.byte_at(pos) ?? -1
+    while at == 32 or at == 9 {
+      pos += 1
+      at = comment.byte_at(pos) ?? -1
+    }
+    break when at != 34 and at != 39
+    let mark = if at == 34 { "\"" } else { "'" }
+    let close = comment.find(mark, pos + 1) ?? -1
+    break when close < 0
+    let value_start = pos + 1
+    pos = close + 1
+    at = comment.byte_at(pos) ?? -1
+    if word_is(comment, name_start, name_end, "lib") {
+      has_lib = true
+      lib = comment.byte_slice(value_start, close - value_start)
+    } else if word_is(comment, name_start, name_end, "no-default-lib") {
+      no_default_lib = comment.byte_slice(value_start, close - value_start)
+    } else if word_is(comment, name_start, name_end, "types") {
+      has_types = true
+    }
+  }
+  return null when no_default_lib == "true"
+  return null when has_types
+  return lib when has_lib
   null
 }
 
