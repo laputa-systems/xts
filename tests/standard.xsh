@@ -273,6 +273,8 @@ exit 141 unless rejected(selection, configured("", [])) == "Missing default lib 
 exit 142 unless rejected(gap, configured("es5", ["dom"])) == "Missing lib file lib.es5.d.ts"
 # A reference lib_file does not know is ignored, not an error.
 exit 143 unless chosen(unknown_only, configured("es5", ["dom"])) == ["lib.dom.d.ts"]
+# Each root is expanded once: a later explicit lib whose file is missing fails naming that root after earlier roots validate.
+exit 158 unless rejected(selection, configured("es5", ["esnext.array", "esnext.iterator"])) == "Missing lib file lib.esnext.iterator.d.ts"
 
 # Select from a lib directory under .work/tmp: lib*.d.ts files whose basename starts with lib., with ids in selection order.
 p".work/tmp".mkdir()
