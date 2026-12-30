@@ -1,0 +1,16 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xts",
+    "id": "XTS-30"
+  },
+  "title": "Differential harness shares one global JSX declaration across cases",
+  "priority": "P3",
+  "state": "open",
+  "problem": "Every generated jsx case declares `declare global { namespace JSX { interface IntrinsicElements { ... } } }`. When a mutated case changes a property (e.g. `id` mutated to `idasync`), every later syntax-clean jsx case in the same 200-file tsc check pass reports TS2717 (`Subsequent property declarations must have the same type`), so 14 rows mismatch even though each file checks clean alone. Where: dev/differential/ generator (jsx template) and runner; verified on seed 20 report (`632` classes: 14 `accepted-tsc-error TS2717`).",
+  "recommendation": "Check jsx cases per file (or give each case local JSX types instead of `declare global`), then re-baseline the seed-20 numbers. Harness artifact, not an XTS defect.",
+  "scope": [
+    "dev/differential"
+  ]
+}

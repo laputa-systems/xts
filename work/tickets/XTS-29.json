@@ -1,0 +1,17 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xts",
+    "id": "XTS-29"
+  },
+  "title": "CommonJS emitter residuals",
+  "priority": "P3",
+  "state": "open",
+  "problem": "After the CommonJS emitter and its residuals landed (`e2816d0`, `420aff1`: exported destructuring, default re-exports, default named imports, exported enums and namespaces via `exports.E = E = {}`; 0 corpus rows moved, since these shapes are outside the corpus) what remains: `export { a as default } from \"m\"`, namespace+named import mixes, `import.meta` in `.cts`, and the one emit incorrect row `moduleDetectionIsolatedModulesCjsFileScope.ts#filename.cts` (helper ordering/format diff). Where: src/emit/printer.xsh CommonJS emitter, tests/commonjs.xsh; verified on e2816d0.",
+  "recommendation": "Add the default getter through `__importDefault(m_1).default`, then the remaining import/export mixes and the moduleDetection diff.",
+  "scope": [
+    "src/emit/printer.xsh",
+    "tests/commonjs.xsh"
+  ]
+}
